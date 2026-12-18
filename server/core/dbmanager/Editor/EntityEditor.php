@@ -17,8 +17,7 @@
  * returned as "" and kept on update when the new value leaves the key out or sends "" (null clears it), so a client can
  * write a JSON column back whole without seeing or losing a stored secret. A record matching the entity's
  * undeletable_when is refused on delete. Database rule failures (duplicate key, missing reference, check) answer 400 or
- * 409 with a fixed message. Every write is one statement on the session's native connection (see write()), so it commits
- * or fails as a whole and no transaction is opened.
+ * 409 with a fixed message. Library edits and connector reference checks hold locks through their writes.
  *
  * Ported from the generic core of chevo's EntityEditor (list, read, create, update, delete, describe). chevo's NPC
  * revisions, relationships, player background, settings overrides, Oghma and connector setup are not part of it.
@@ -443,6 +442,10 @@ final class EntityEditor
             return $this->changeLibraryRow($name, null, $values, null);
         }
 
+        if ($name === 'profile' && isset($values['metadata'])) {
+            return $this->withFallbackLocks((array) $values['metadata'], fn () => $this->insertRecord($name, $values));
+        }
+
         return $this->insertRecord($name, $values);
     }
 
@@ -491,6 +494,10 @@ final class EntityEditor
     {
         if (in_array($name, self::LIBRARY, true)) {
             return $this->changeLibraryRow($name, $key, $values, $expectedRevision);
+        }
+
+        if ($name === 'profile' && isset($values['metadata'])) {
+            return $this->withFallbackLocks((array) $values['metadata'], fn () => $this->updateRecord($name, $key, $values, $expectedRevision));
         }
 
         return $this->updateRecord($name, $key, $values, $expectedRevision);
@@ -564,7 +571,81 @@ final class EntityEditor
             return;
         }
 
+        if ($name === 'llm-connector') {
+            [, $params] = $this->keyCondition($name, $key);
+            $this->inReferenceTransaction(function () use ($name, $key, $params): void {
+                $db = $this->db();
+                if ($db->fetchOne('SELECT id FROM core_llm_connector WHERE id = ? FOR UPDATE', $params) === false) {
+                    throw EditError::notFound('No record has this key.', 'record_not_found');
+                }
+                // A separate READ COMMITTED statement sees profiles committed while the lock waited.
+                $rows = $db->iterateAssociative(
+                    "SELECT metadata->'LLM_FALLBACK_2_ID' AS second, metadata->'LLM_FALLBACK_3_ID' AS third
+                     FROM core_profiles WHERE metadata->'LLM_FALLBACK_2_ID' IS NOT NULL
+                        OR metadata->'LLM_FALLBACK_3_ID' IS NOT NULL"
+                );
+                foreach ($rows as $row) {
+                    if (self::fallbackId(json_decode($row['second'] ?? 'null')) === $params[0]
+                        || self::fallbackId(json_decode($row['third'] ?? 'null')) === $params[0]) {
+                        throw EditError::conflict('A profile uses this backup connector.', 'reference');
+                    }
+                }
+                $this->deleteRecord($name, $key);
+            });
+            return;
+        }
+
         $this->deleteRecord($name, $key);
+    }
+
+    // Accept integer JSON numbers and text IDs, including padded values. Empty and zero mean no backup.
+    private static function fallbackId(mixed $value): ?int
+    {
+        if (!is_scalar($value) || !preg_match('/^\+?0*([1-9]\d*)(?:\.0+)?$/D', trim((string) $value), $match)) {
+            return null;
+        }
+
+        return filter_var($match[1], FILTER_VALIDATE_INT) ?: null;
+    }
+
+    // Metadata has no foreign keys. Hold the same row locks as a foreign key until the profile is stored.
+    private function withFallbackLocks(array $metadata, \Closure $save): array
+    {
+        $ids = [];
+        foreach (['LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID'] as $key) {
+            $id = self::fallbackId($metadata[$key] ?? null);
+            if ($id !== null) {
+                $ids[$id] = $id;
+            }
+        }
+        if (!$ids) {
+            return $save();
+        }
+        sort($ids);
+
+        return $this->inReferenceTransaction(function () use ($ids, $save): array {
+            foreach ($ids as $id) {
+                if ($this->db()->fetchOne('SELECT id FROM core_llm_connector WHERE id = ? FOR KEY SHARE', [$id]) === false) {
+                    throw EditError::conflict('A backup connector no longer exists.', 'reference');
+                }
+            }
+
+            return $save();
+        });
+    }
+
+    // Join a caller's import transaction. The shared session opens it outside DBAL.
+    private function inReferenceTransaction(\Closure $work): mixed
+    {
+        $db = $this->db();
+        $driver = $db->getDriver();
+        if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver) {
+            return pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
+                ? $work()
+                : $driver->session()->withManagementTransaction($work);
+        }
+
+        return $db->isTransactionActive() ? $work() : $db->transactional($work);
     }
 
     // Delete by exact key after the caller checks the Library revision.
