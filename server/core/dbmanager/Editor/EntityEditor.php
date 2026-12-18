@@ -952,6 +952,9 @@ final class EntityEditor
     {
         $platform = $this->platform();
         $record = [];
+        if (isset($row['biography_alias'])) {
+            $record['biography_alias'] = $row['biography_alias'];
+        }
         foreach ($this->columns($name) as $column) {
             if ($this->isWriteOnly($name, $column['column'])) {
                 continue;
@@ -1293,6 +1296,10 @@ final class EntityEditor
             }
         }
 
+        // Use database case folding for the editor's stock and custom name comparison.
+        if (in_array($name, ['npc-biography-template', 'npc-biography-template-custom'], true)) {
+            $list[] = 'lower(npc_name) AS biography_alias';
+        }
         if ($name === 'profile') {
             $list[] = self::PROFILE_REVISION . ' AS revision';
         } elseif ($name === 'npc-biography-template-custom') {

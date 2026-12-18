@@ -34,7 +34,6 @@ SynthUi.page('biographies', ctx => {
         if (/^\s*\[\s*\]\s*$/.test(record.relationships)) record.relationships = '{}';
         return record;
     };
-    const identity = name => name.trim().toLowerCase();
     let stockNames = new Map();
     const ambiguous = new Set();
     // Empty text is stored as null and the name in lower case, as the classic page does; Relationships is checked.
@@ -61,15 +60,16 @@ SynthUi.page('biographies', ctx => {
             stockNames = new Map();
             ambiguous.clear();
             const exactStock = new Set(stock.map(item => item.npc_name));
-            for (const name of exactStock) {
-                const key = identity(name);
+            for (const {npc_name: name, biography_alias} of stock) {
+                const key = biography_alias?.trim();
+                if (!key) continue;
                 if (stockNames.has(key)) ambiguous.add(key);
                 stockNames.set(key, name);
             }
             const customNames = new Set(custom.map(item => item.npc_name));
             return [
                 ...custom.map(item => ({source: 'custom', replaces: exactStock.has(item.npc_name),
-                    alias: !exactStock.has(item.npc_name) && stockNames.has(identity(item.npc_name)), item})),
+                    alias: !exactStock.has(item.npc_name) && stockNames.has(item.biography_alias?.trim()), item})),
                 ...stock.filter(item => !customNames.has(item.npc_name)).map(item => ({source: 'stock', replaces: false, item})),
             ].map(row => ({...row, id: row.item.npc_name, name: row.item.npc_name,
                 text: [row.item.npc_name, row.item.core, row.item.worldknowledge_tags, row.item.occupation].join(' ')}))
@@ -104,9 +104,10 @@ SynthUi.page('biographies', ctx => {
         const name = row.item.npc_name;
         const snapshot = pick(row.item);
         if (snapshot.relationships?.trim() === '') snapshot.relationships = null;
-        const target = stockNames.get(identity(name)) ?? name;
+        const key = row.item.biography_alias?.trim();
+        const target = stockNames.get(key) ?? name;
         if (!target.trim() || /[\x00-\x1f\x7f]/.test(target) || new Blob([target]).size > 512
-            || !snapshot.core?.trim() || ambiguous.has(identity(name)) || !toRecord(snapshot)) {
+            || !snapshot.core?.trim() || !key || ambiguous.has(key) || !toRecord(snapshot)) {
             ctx.toast('Cannot safely undo this deletion. Check the summary, relationships and name first.', {kind: 'error'});
             return;
         }
