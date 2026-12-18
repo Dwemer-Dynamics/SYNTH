@@ -1473,11 +1473,16 @@
     function showProfile(index, focus = false) {
         if (profileDirty) return;
         const { profiles, assigned, slot, mode } = inspection;
-        const start = index - index % 4;
+        // Older stylesheets need the four-card pager to keep detail within reach.
+        const continuous = getComputedStyle(list).getPropertyValue('--profile-scroll-ready').trim() === '1';
+        const start = continuous ? 0 : index - index % 4;
+        const reuseCards = continuous && list.classList.contains('continuous') && list.childElementCount;
+        list.classList.toggle('continuous', continuous);
+        back.parentElement.hidden = continuous;
         const row = profiles[index];
         inspectedProfileId = row.id;
         const current = profiles.find(item => item.current);
-        // Names can repeat even when the assigned card is on another page.
+        // Names can repeat regardless of which card is selected.
         const profileName = item => item.label.trim() ? item.label + ' (#' + item.id + ')' : '#' + item.id;
         const summary = byId('profile-summary');
         summary.textContent = (assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
@@ -1494,21 +1499,34 @@
             placement.append(element('strong', '', 'Profile slot ' + position + ' '), owner);
             summary.append(document.createElement('br'), placement);
         }
-        list.replaceChildren();
-        profiles.slice(start, start + 4).forEach((item, i) => {
-            const card = element('button', 'button secondary');
-            const title = element('span', 'profile-card-title');
-            const name = element('strong', '', item.label.trim() ? item.label : '#' + item.id);
-            name.title = name.textContent;
-            title.append(name, element('span', 'profile-badge', item.slot ? 'Slot ' + item.slot : 'Unslotted'));
-            const identity = item.label.trim() ? 'Profile ' + item.id : 'Unnamed profile';
-            card.append(title, element('small', '', identity +
-                (item.current ? (assigned ? ' · Assigned' : ' · Display default') : '')));
-            card.type = 'button';
-            card.setAttribute('aria-pressed', String(start + i === index));
-            card.onclick = () => showProfile(start + i, true);
-            list.append(card);
-        });
+        // Reuse the loaded buttons while browsing so focus and scroll stay on the list.
+        if (!reuseCards) {
+            list.replaceChildren();
+            const visible = continuous ? profiles : profiles.slice(start, start + 4);
+            visible.forEach((item, i) => {
+                const card = element('button', 'button secondary');
+                const title = element('span', 'profile-card-title');
+                const name = element('strong', '', item.label.trim() ? item.label : '#' + item.id);
+                name.title = name.textContent;
+                title.append(name, element('span', 'profile-badge', item.slot ? 'Slot ' + item.slot : 'Unslotted'));
+                const identity = item.label.trim() ? 'Profile ' + item.id : 'Unnamed profile';
+                card.append(title, element('small', '', identity +
+                    (item.current ? (assigned ? ' · Assigned' : ' · Display default') : '')));
+                card.type = 'button';
+                card.setAttribute('aria-pressed', 'false');
+                card.onclick = () => showProfile(start + i, true);
+                if (continuous) card.tabIndex = -1;
+                list.append(card);
+            });
+        }
+        const previous = list.querySelector('[aria-pressed=true]');
+        if (previous) {
+            previous.setAttribute('aria-pressed', 'false');
+            previous.tabIndex = -1;
+        }
+        const selected = list.children[index - start];
+        selected.setAttribute('aria-pressed', 'true');
+        selected.tabIndex = 0;
         back.disabled = !start;
         forward.disabled = start + 4 >= profiles.length;
         byId('profile-position').textContent = (start / 4 + 1) + ' of ' + Math.ceil(profiles.length / 4);
@@ -1570,8 +1588,25 @@
         line('Native /talk requires an assigned profile with a primary connector. Without a named mode it uses primary.');
         line('Named modes fall back to Standard, then primary. Rotation is picked per exchange. Profiles outside rotation use Standard.');
         line('Without randomization or a forced override, slot dialogue rejects an empty requested slot. An empty stored slot falls back to the first configured slot.');
-        if (focus) list.children[index - start].focus();
+        if (focus) selected.focus();
+        else if (continuous) {
+            // Reveal a restored ID inside the sidebar without scrolling the page away from Refresh.
+            const card = selected.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+            list.scrollTop += card.top - bounds.top - (bounds.height - card.height) / 2;
+        }
     }
+
+    // One Tab stop for the whole list, followed by the detail panel.
+    list.onkeydown = event => {
+        if (!list.classList.contains('continuous') || profileDirty || event.altKey || event.ctrlKey || event.metaKey) return;
+        const index = Array.prototype.indexOf.call(list.children, event.target);
+        if (index < 0) return;
+        const last = list.childElementCount - 1;
+        const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: last }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        if (next >= 0 && next <= last && next !== index) showProfile(next, true);
+    };
 
     function clearProfiles(keepSelection = false) {
         if (!keepSelection) inspectedProfileId = null;

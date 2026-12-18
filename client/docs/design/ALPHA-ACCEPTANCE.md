@@ -121,8 +121,8 @@
       Check read-only fallback without an edit acknowledgement. Preserve a local draft during refresh.
 - [ ] Change one switch, discard, then make and save a different change. Reopen and verify only the saved change persisted.
       After a conflicting edit or lost reply, choose Discard and check the reloaded values before retrying.
-- [ ] Inspect an assigned NPC and one using the default. Page through profiles without changing the
-      assignment. Verify a missing target leaves the list empty.
+- [ ] Inspect an assigned NPC and one using the default. Browse with Up, Down, Home and End.
+      Tab to details and Shift+Tab back. Refresh after reordering and check the selected ID and assignment. Verify a missing target leaves the list empty.
 - [ ] Close, reopen or change loads during each request. Check that late replies cannot populate
       the new page. Check older servers and VR cannot enable unsupported operations.
 

@@ -98,7 +98,8 @@ the exact reply shape. Keep the fixture objects separate from production builds.
 `installFlatFixture()` or supplies `window.synthCommonTest`. There is no additional init
 grant, VR path or proxy fallback.
 
-The read-only overview lists profile slots 1–4 across all pages. A single match shows
+The read-only overview lists profile slots 1–4 across the full list.
+Use Up, Down, Home or End to select a card and Tab to reach its details. A single match shows
 the profile ID and name. **Duplicate** gives the number of matches. **Unreported** means
 the snapshot provided no match. Profiles above slot 4 remain in the list. These placement
 numbers are independent of the model slots shown in the selected profile.
