@@ -528,6 +528,10 @@ been seen in the game.
 
 ## Manual diary shortcut and reader
 
+- [ ] On flat, compare Diaries at 100% and 200% Menu Scale at 720p and 1080p. Check both
+      authors when available, scroll a long entry and reach Older and Newer by keyboard.
+      After a failed read, confirm Load latest entry is reachable and returns to the same author.
+
 - [x] Flat: user confirms F6 requests the crosshair NPC's diary; Sturges' entry
   completed on the first attempt in about 33 seconds, with valid published
   ownership/hashes and dashboard visibility (4 November 2026).

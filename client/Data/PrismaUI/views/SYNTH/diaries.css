@@ -24,6 +24,13 @@
     overflow: hidden;
 }
 
+/* Keep the enlarged reader centered within the original viewport bounds. */
+.enlarged #synth-diaries-panel {
+    zoom: var(--scale);
+    max-width: calc(90vw / var(--scale));
+    height: calc(80vh / var(--scale));
+}
+
 /* Header */
 #synth-diaries-panel .panel-header {
     display: flex;
