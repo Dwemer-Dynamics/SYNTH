@@ -17,6 +17,22 @@ class NpcDao
     use FailSoftQueries;
     use UsesEntityManager;
 
+    /** Keep both dashboard revisions and their original JSON numbers in one statement snapshot. */
+    public function savedSettings(int $id): ?array {
+        // Scope the unqualified revision expression to each base row, including an absent assignment.
+        $revision = EntityEditor::PROFILE_REVISION;
+        $row = $this->connection()->fetchAssociative(
+            "SELECT n.*, p.metadata::text AS profile_metadata, p.revision AS profile_revision
+             FROM (SELECT id, actor_identity_id, profile_id, lock_profile, dynamic_profile,
+                          metadata::text AS metadata, extended_data::text AS extended_data, $revision AS revision
+                   FROM public.core_npc WHERE id = ?) n
+             LEFT JOIN (SELECT id, metadata, $revision AS revision FROM public.core_profiles) p ON p.id = n.profile_id",
+            [$id]
+        );
+
+        return $row === false ? null : $row;
+    }
+
     /** One row by its primary key, or null. */
     public function find(int $id): ?AbstractNpc
     {

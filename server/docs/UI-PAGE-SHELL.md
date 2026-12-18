@@ -161,7 +161,9 @@ R13d moved the classic page's last tools into the editor and deleted `ui/core/np
 this page): From template (`GET /api/v1/npcs/{id}/template`; fills the form, Save keeps it), AI Generate (an event preview,
 then one model call that rewrites the profile: `POST /api/v1/npcs/{id}/ai-profile/preview` and `/ai-profile`), Evolution
 report on History (`POST /api/v1/npcs/{id}/evolution-report`, the Memory summary connector) and the Diary consent block on
-Info (`/api/v1/diary/wait-consent`). The model calls run only when pressed, behind the edit API write gate and the session token.
+Info (`/api/v1/diary/wait-consent`). Info also shows saved, inherited and effective automatic diary
+settings. The dedicated save checks the NPC and assigned profile revisions and never changes destination approval.
+The model calls run only when pressed, behind the edit API write gate and the session token.
 
 Settings, Profiles and the Prompts Manager followed (P35), styled by `assets/settings.css`:
 

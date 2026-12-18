@@ -40,6 +40,8 @@ use Exception;
 use PgSql\Connection as PgSqlConnection;
 use RuntimeException;
 use Synth\Core\DbManager\Database;
+use Synth\Core\Entities\System\NpcProfileRevision;
+use Synth\Managers\Diary\NpcDiarySettings;
 
 final class EntityEditor
 {
@@ -57,8 +59,9 @@ final class EntityEditor
     private const ITEM_REVISION = "encode(sha256(convert_to(json_build_array(plugin, baseid, name, description, origin, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
 
     // Bind a web draft to one PostgreSQL row version without hashing any stored secrets.
-    private const PROFILE_REVISION = "encode(sha256(convert_to(json_build_array(id, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
+    public const PROFILE_REVISION = "encode(sha256(convert_to(json_build_array(id, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
 
+    private const DIARY_KEYS = ['auto_diary_enabled', 'auto_diary_wait_enabled'];
     private const COMMENT_KEYS = ['RPG_COMMENTS_COMPANION_CHANCE', 'RPG_COMMENTS_QUEST_CHANCE'];
 
     /** Query parameters a list accepts; anything else is refused. */
@@ -573,6 +576,96 @@ final class EntityEditor
         return $this->read($name, array_map(static fn (mixed $part): string => (string) $part, array_values($stored)));
     }
 
+    /** Accept only a complete pair of witnesses and explicit changes to the two saved switches. */
+    public function editDiaryOverrides(int $id, array $values): array {
+        $fields = ['expected_revision', 'expected_profile_id', 'expected_profile_revision', 'diary_overrides'];
+        $revision = static fn (mixed $value): bool => is_string($value) && preg_match('/^[a-f0-9]{64}$/D', $value) === 1;
+        $profile = $values['expected_profile_id'] ?? null;
+        $choices = $values['diary_overrides'] ?? null;
+        if (count($values) !== count($fields) || array_diff($fields, array_keys($values))
+            || !$revision($values['expected_revision'])
+            || ($profile === null ? $values['expected_profile_revision'] !== null
+                : !is_int($profile) || $profile < 1 || $profile > 2147483647 || !$revision($values['expected_profile_revision']))
+            || !is_array($choices) || !$choices || array_diff(array_keys($choices), self::DIARY_KEYS)
+            || array_filter($choices, static fn ($choice) => !in_array($choice, ['inherit', 'on', 'off'], true))) {
+            throw EditError::invalid('Send only diary choices and the saved NPC and profile witnesses.', 'invalid_diary_edit');
+        }
+
+        // recordedEdit takes the NPC lock before the profile lock and owns rollback through verification.
+        return NpcProfileRevision::recordedEdit($id, fn (): array => $this->writeDiaryOverrides($id, $values));
+    }
+
+    /** Check the locked assignment before taking a shared lock on the exact profile the editor saw. */
+    private function writeDiaryOverrides(int $id, array $values): array {
+        $db = $this->db();
+        if ($db !== Database::getEntityManager()->getConnection()) {
+            throw new \LogicException('Diary edits require the shared editor session.');
+        }
+        $revision = self::PROFILE_REVISION;
+        $npc = $db->fetchAssociative(
+            "SELECT profile_id, lock_profile, $revision AS revision FROM public.core_npc WHERE id = ? FOR UPDATE",
+            [$id]
+        );
+        if (!$npc) {
+            throw EditError::notFound('No record has this key.', 'record_not_found');
+        }
+        if ($npc['lock_profile']) {
+            throw EditError::conflict('Unlock the NPC profile and read it again.', 'profile_locked');
+        }
+        $profile = $npc['profile_id'] === null ? null : (int) $npc['profile_id'];
+        if ($npc['revision'] !== $values['expected_revision'] || $profile !== $values['expected_profile_id']
+            || ($profile !== null && $db->fetchOne(
+                "SELECT $revision FROM public.core_profiles WHERE id = ? FOR SHARE", [$profile]
+            ) !== $values['expected_profile_revision'])) {
+            throw EditError::conflict('The NPC or profile changed. Read settings again.', 'stale_revision');
+        }
+
+        $before = NpcDiarySettings::saved($id)['diary_overrides'] ?? null;
+        if ($before === null) {
+            throw EditError::conflict('Invalid stored diary settings.', 'invalid_diary_settings');
+        }
+
+        // Only fixed paths enter SQL. An inherit-only edit must leave SQL NULL and legacy [] alone.
+        $original = $expression = "CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END";
+        foreach (self::DIARY_KEYS as $key) {
+            if (!isset($values['diary_overrides'][$key])) {
+                continue;
+            }
+            $choice = $values['diary_overrides'][$key];
+            if ($choice === 'inherit') {
+                $expression = "($expression - '$key')";
+            } else {
+                $boolean = $choice === 'on' ? 'true' : 'false';
+                $expression = "jsonb_set($expression, ARRAY['$key'], '$boolean'::jsonb)";
+            }
+        }
+        $where = "id = ? AND $revision = ?";
+        $params = [$id, $values['expected_revision']];
+        // Compare the complete PostgreSQL document without decoding and rounding unrelated numbers.
+        $target = $db->fetchAssociative(
+            "SELECT ($expression)::text AS expected, ($original)::text AS original
+             FROM public.core_npc WHERE $where", $params
+        );
+        if (!$target) {
+            throw EditError::conflict('Read settings again.', 'stale_revision');
+        }
+        if ($target['original'] === $target['expected']) {
+            return ['changed' => false, 'diary_overrides' => $before];
+        }
+        if ($db->executeStatement("UPDATE public.core_npc SET extended_data = $expression WHERE $where", $params) !== 1
+            || $db->fetchOne('SELECT extended_data::text FROM public.core_npc WHERE id = ?', [$id]) !== $target['expected']) {
+            throw EditError::conflict('The diary edit could not be verified.', 'diary_edit_failed');
+        }
+
+        $after = NpcDiarySettings::saved($id)['diary_overrides'] ?? null;
+        if ($after === null || $after['revision'] === $before['revision'] || $after['lock_profile']
+            || $after['profile_id'] !== $profile || $after['profile_revision'] !== $before['profile_revision']) {
+            throw EditError::conflict('The diary edit could not be verified.', 'diary_edit_failed');
+        }
+
+        return ['changed' => true, 'diary_overrides' => $after];
+    }
+
     /**
      * Changes the given columns of one record and returns it as stored. Key columns cannot change.
      *
@@ -677,14 +770,19 @@ final class EntityEditor
         return count($fields) === count((array) $visible);
     }
 
-    // Whole-document editors can echo or omit a chance. Retain its exact stored JSON, even for malformed legacy values.
-    private static function preserveCommentChances(string $name, string $column, array|\stdClass|null $document, ?string $raw): string {
+    // Keep protected values from the locked row in PostgreSQL, including nulls and legacy JSON.
+    private static function preserveProtectedFields(string $name, string $column, array|\stdClass|null $document, ?string $raw): string {
         // Inspect a field map without changing the JSON object bound to the update.
         $incoming = (array) $document;
         // Profile PATCH preserves JSON objects. NPC PATCH decodes them as associative arrays.
         $stored = $raw === null ? [] : (array) json_decode($raw, $name === 'npc', 512, JSON_THROW_ON_ERROR);
         $expression = '?';
-        foreach (self::COMMENT_KEYS as $field) {
+        $fields = self::COMMENT_KEYS;
+        if ($name === 'npc' && $column === 'extended_data') {
+            // Diary copies were discarded before binding. Restore only keys present on the current NPC.
+            $fields = array_merge($fields, self::DIARY_KEYS);
+        }
+        foreach ($fields as $field) {
             $exists = array_key_exists($field, $stored);
             if (array_key_exists($field, $incoming)) {
                 // Accept the editor's off projection and older browser echoes. SQL restores the original JSON.
@@ -698,7 +796,7 @@ final class EntityEditor
                 continue;
             }
             if (is_array($document) && $incoming && array_is_list($incoming)) {
-                throw EditError::invalid('Cannot preserve comment chances in a list.', 'invalid_value');
+                throw EditError::invalid('Cannot preserve protected settings in a list.', 'invalid_value');
             }
             if ($expression === '?') {
                 $expression = $incoming ? '?::jsonb' : "COALESCE(NULLIF(?::jsonb, '[]'::jsonb), '{}'::jsonb)";
@@ -744,7 +842,7 @@ final class EntityEditor
                     if (!$stored && $name === 'profile') {
                         throw EditError::conflict('The profile changed. Reload before saving.', 'stale_revision');
                     }
-                    $expressions[$columnName] = self::preserveCommentChances($name, $columnName, $set[$columnName][0], $stored[$columnName] ?? null);
+                    $expressions[$columnName] = self::preserveProtectedFields($name, $columnName, $set[$columnName][0], $stored[$columnName] ?? null);
                 }
                 $set[$columnName][0] = self::restoreSecrets($this->db(), $set[$columnName][0], $stored[$columnName] ?? null);
             }
@@ -1106,6 +1204,13 @@ final class EntityEditor
                     if (!is_int($value[$field]) || $value[$field] < 0 || $value[$field] > 100) {
                         throw EditError::invalid('Use a whole percentage from 0 to 100.', 'invalid_value');
                     }
+                }
+            }
+            if ($name === 'npc' && $columnName === 'extended_data' && (is_array($value) || $value instanceof \stdClass)) {
+                // Old imports and snapshots carry stale overrides. A new NPC always inherits both.
+                $data = (array) $value;
+                if (array_intersect(self::DIARY_KEYS, array_keys($data))) {
+                    $value = (object) array_diff_key($data, array_flip(self::DIARY_KEYS));
                 }
             }
             $converted[$column['column']] = [$this->convertInput($column, $value), $column['type']];

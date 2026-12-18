@@ -4,6 +4,9 @@ Standing consent for automatic NPC diaries. An NPC diary written after a wait or
 recent history to the selected diary connector without the player asking, so it needs the player's consent
 for that exact destination first. Manual diaries, the player's diary and the narrator's diary need none.
 
+The saved NPC settings read explains master and wait separately through NpcDiarySettings.
+A wait needs both switches. Neither switch grants consent.
+
 ## Diary model
 
 A relationship update, management repair or profile refresh on an existing NPC keeps the stored

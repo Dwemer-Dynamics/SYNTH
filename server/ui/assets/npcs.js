@@ -577,7 +577,7 @@ SynthUi.page('npcs', ctx => {
 
     async function updateChances(read) {
         const current = editor;
-        if (!current || current.busy || Object.keys(changes()).length) return;
+        if (!current || current.busy || diaryDirty() || Object.keys(changes()).length) return;
         const {id, record, chanceDraft} = current;
         const body = {expected_revision: record.revision, comment_chances: {}};
         for (const [key, raw] of chanceDraft) body.comment_chances[key] = raw === '' ? {clear: true} : Number(raw);
@@ -622,14 +622,16 @@ SynthUi.page('npcs', ctx => {
         }
     }
 
-    const dirty = () => chanceDirty() || Object.keys(changes()).length > 0;
+    const diaryDirty = () => Boolean(Object.keys(editor?.diaryDraft ?? {}).length);
+    const dirty = () => diaryDirty() || chanceDirty() || Object.keys(changes()).length > 0;
     const draft = $('[data-draft]');
     const refreshSave = () => {
         if (!editor) return;
         const changed = Object.keys(changes()).length > 0;
-        editor.refreshChances?.(changed);
-        saveButton.disabled = editor.busy || editor.createUnknown || !changed;
-        draft.textContent = chanceDirty() ? 'Unsaved chances on General' : changed ? 'Unsaved changes' : 'No unsaved changes';
+        editor.refreshChances?.(changed || diaryDirty());
+        editor.refreshDiary?.(changed || chanceDirty());
+        saveButton.disabled = editor.busy || editor.createUnknown || diaryDirty() || !changed;
+        draft.textContent = diaryDirty() ? 'Unsaved diary settings on Info' : chanceDirty() ? 'Unsaved chances on General' : changed ? 'Unsaved changes' : 'No unsaved changes';
     };
 
     // Apply server normalization only to fields that still match the submitted draft.
@@ -770,27 +772,153 @@ SynthUi.page('npcs', ctx => {
             record.id ? diaryConsent(record) : null);
     };
 
-    // Diary consent (R13d, from the classic Info tab): the player's standing consent for automatic diaries after waiting or
-    // sleeping, per NPC and bound to the connector shown (managers/Diary). Saved at once; not part of Save.
-    const diaryConsent = record => {
-        const npcId = Number(record.id);
-        const profile = profiles.find(item => String(item.id) === String(record.profile_id));
-        // Mirror synth_diary_resolve_automation for the saved NPC and the profile snapshot loaded with this page.
-        const setting = (key, inherited) => {
-            const value = record.extended_data?.[key];
-            if (value != null && value !== '') {
-                if (typeof value === 'object') return 'Unknown';
-                return value && value !== '0' ? 'On (NPC override)' : 'Off (NPC override)';
+    const diaryKeys = ['auto_diary_enabled', 'auto_diary_wait_enabled'];
+    const diaryRevision = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+    const diaryValues = ['inherit', 'on', 'off'];
+    const resolved = (choice, inherited) => choice === 'inherit' ? inherited : choice === 'on';
+
+    // The settings read joins both rows. Never pair its profile revision with another NPC read.
+    const diaryBasis = (id, record, snapshot) => {
+        if (!validId(id) || !validId(record?.id) || Number(record.id) !== id || !versioned(record)
+            || snapshot?.npc_id !== id || snapshot.revision !== record.revision
+            || ![0, 1, '0', '1', false, true].includes(record.lock_profile)
+            || snapshot.lock_profile !== Boolean(Number(record.lock_profile))) return null;
+        if (record.profile_id === null) {
+            if (snapshot.profile_id !== null || snapshot.profile_revision !== null) return null;
+        } else if (!validId(record.profile_id) || snapshot.profile_id !== Number(record.profile_id)
+            || !diaryRevision(snapshot.profile_revision)) return null;
+        return diaryKeys.every(key => {
+            const value = snapshot[key];
+            return diaryValues.includes(value?.override) && typeof value.inherited === 'boolean'
+                && (snapshot.profile_id !== null || !value.inherited)
+                && value.effective === resolved(value.override, value.inherited);
+        }) ? snapshot : null;
+    };
+
+    // Check the untouched sibling too. A profile-only edit can change inheritance without changing the NPC.
+    const confirmsDiary = (before, edits, receipt, fresh) => {
+        const saved = receipt?.diary_overrides;
+        return receipt?.ok === true && receipt.changed === true && saved?.npc_id === before.npc_id
+            && saved.lock_profile === false && !fresh.lock_profile && saved.revision === fresh.revision
+            && fresh.revision !== before.revision && ['profile_id', 'profile_revision'].every(key =>
+                saved[key] === before[key] && fresh[key] === before[key])
+            && diaryKeys.every(key => saved[key]?.override === (edits[key] ?? before[key].override)
+                && fresh[key].override === saved[key].override && saved[key].inherited === before[key].inherited
+                && fresh[key].inherited === saved[key].inherited && fresh[key].effective === saved[key].effective);
+    };
+
+    async function updateDiary(current, basis, write) {
+        if (editor !== current || current.busy || chanceDirty() || Object.keys(changes()).length) return;
+        const {id, diaryDraft: edits} = current;
+        const path = url.edit('/npc/' + id);
+        const timeout = () => AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+        current.busy = true;
+        tabsBox.inert = panelsBox.inert = more.inert = true;
+        refreshSave();
+        status(editorLine, write ? 'Saving diary settings…' : 'Checking saved diary settings…');
+        let receipt;
+        try {
+            if (write) {
+                const body = {expected_revision: basis.revision, expected_profile_id: basis.profile_id,
+                    expected_profile_revision: basis.profile_revision, diary_overrides: edits};
+                receipt = await api.json(path, {method: 'PATCH', body, purpose: api.EDIT, signal: timeout()}).catch(() => null);
+                if (editor !== current || signal.aborted) return;
             }
-            if (record.profile_id === null) return 'Off (no profile)';
-            if (inherited == null) return 'Unknown (profile unavailable)';
-            return inherited ? 'On (inherited from profile)' : 'Off (inherited from profile)';
+            const [row, read] = await Promise.all([api.json(path, {signal: timeout()}), api.json(path + '/settings', {signal: timeout()})]);
+            if (editor !== current || signal.aborted) return;
+            const fresh = diaryBasis(id, row.item, read.settings?.diary_overrides);
+            if (!fresh || row.ok !== true || read.ok !== true || read.npc_id !== id) throw new Error();
+            if (!read.settings.private_thoughts?.inherited || !read.settings.dynamic_profile
+                || !read.settings.dynamic_profile_fields) throw new Error();
+            const confirmed = write && confirmsDiary(basis, edits, receipt, fresh);
+            current.record = row.item;
+            current.settings = {...read.settings, relationships: read.relationships};
+            current.diaryReview = write && !confirmed;
+            if (confirmed) current.diaryDraft = {};
+            else if (!write) {
+                for (const key of diaryKeys) if (edits[key] === fresh[key].override) delete edits[key];
+            }
+            fillForm();
+            explainOverrides();
+            status(editorLine, confirmed ? 'Diary settings saved and verified.' : write
+                ? 'Save unconfirmed. Compare your draft with saved values, then reload before saving again.'
+                : 'Reloaded. Matching choices cleared from the draft. Review remaining changes.');
+        } catch {
+            if (editor !== current || signal.aborted) return;
+            current.diaryReview = true;
+            if (current.settings) current.settings.diary_overrides = null;
+            status(editorLine, 'Could not verify diary settings. Reload before saving.', 'error');
+        } finally {
+            if (editor === current && !signal.aborted) {
+                current.busy = false;
+                tabsBox.inert = panelsBox.inert = more.inert = false;
+                fillInfo();
+                if (!current.panels.info.hidden) loadObservations();
+                refreshSave();
+                current.panels.info.querySelector('[data-diary-reload]').focus();
+            }
+        }
+    }
+
+    const diaryConsent = record => {
+        const current = editor;
+        const npcId = current.id;
+        const basis = diaryBasis(npcId, record, current.settings?.diary_overrides);
+        const edits = current.diaryDraft ??= {};
+        const controls = [];
+        const box = h('fieldset', {class: 'npcs-consent', 'data-diary-settings': ''},
+            h('legend', {text: 'Automatic diaries'}),
+            h('small', {text: 'Sleep needs Auto Diary and a nearby NPC. Waiting needs both switches and a party member. Inherit uses the assigned profile or Off by default.'}));
+        const state = value => value ? 'On' : 'Off';
+        const title = value => value[0].toUpperCase() + value.slice(1);
+        diaryKeys.forEach((key, index) => {
+            const name = index ? 'Auto Diary on wait' : 'Auto Diary';
+            const saved = basis?.[key];
+            const select = h('select', {'aria-label': name}, diaryValues.map(value => h('option', {value, text: title(value)})));
+            select.value = edits[key] ?? saved?.override ?? '';
+            controls.push(select);
+            select.addEventListener('change', () => {
+                if (select.disabled || !diaryValues.includes(select.value)) return;
+                if (select.value === saved.override) delete edits[key];
+                else edits[key] = select.value;
+                refreshSave();
+            });
+            box.append(h('label', {class: 'npcs-field'}, h('span', {text: name}), select,
+                h('small', {text: saved ? 'Saved ' + title(saved.override) + ' · Inherited ' + state(saved.inherited)
+                    + ' · Effective ' + state(saved.effective) : 'Saved value unavailable'})));
+        });
+        const note = h('small', {role: 'status'});
+        const save = h('button', {type: 'button', text: 'Save diary settings'});
+        const reload = h('button', {type: 'button', 'data-diary-reload': '', text: 'Reload diary settings'});
+        const discard = h('button', {type: 'button', text: 'Discard diary edits'});
+        let ready = 0;
+        current.refreshDiary = other => {
+            const reason = !basis ? 'Settings unavailable or outdated. Reload or check server support.'
+                : basis.lock_profile ? 'NPC locked. Unlock and save on General first.'
+                : current.diaryReview ? 'Save unconfirmed. Reload to compare your draft.'
+                : other ? 'Resolve other edits first, or discard diary edits to save them.' : '';
+            controls.forEach(select => { select.disabled = current.busy || Boolean(reason); });
+            reload.disabled = current.busy || other;
+            discard.disabled = current.busy || !diaryDirty();
+            save.disabled = current.busy || Boolean(reason) || ready !== 2 || !diaryDirty();
+            note.textContent = reason || (ready !== 2 ? 'Both approval statuses are required. Reload if unavailable.' : '');
         };
+        save.addEventListener('click', () => {
+            if (box.isConnected && !save.disabled) updateDiary(current, basis, true);
+        });
+        reload.addEventListener('click', () => updateDiary(current, basis, false));
+        discard.addEventListener('click', () => {
+            controls.forEach((select, i) => {
+                delete edits[diaryKeys[i]];
+                select.value = basis?.[diaryKeys[i]].override ?? '';
+            });
+            refreshSave();
+        });
         const call = async (path, body) => {
             try {
                 const response = await fetch(url.root('/diary/wait-consent' + path), {method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
                     headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-Synth-Request': 'wait-consent'}, body: JSON.stringify(body)});
-                return await response.json();
+                return response.ok ? await response.json() : null;
             } catch {
                 return null;
             }
@@ -800,7 +928,18 @@ SynthUi.page('npcs', ctx => {
             const note = h('small', {class: 'synth-muted', text: 'Loading…'});
             let fingerprint = '';
             const show = answer => {
-                if (!answer || !answer.ok) { note.textContent = answer?.error || 'Consent status unavailable.'; toggle.disabled = true; return; }
+                if (editor !== current || !box.isConnected) return;
+                if (answer?.ok !== true || answer.npc_id !== npcId || answer.scope !== scope
+                    || typeof answer.granted !== 'boolean' || !(answer.connector === null
+                        ? !answer.granted && answer.consent_fingerprint === null
+                        : validId(answer.connector?.id) && diaryRevision(answer.consent_fingerprint))) {
+                    note.textContent = 'Consent status unavailable.';
+                    toggle.disabled = true;
+                    toggle.checked = false;
+                    return;
+                }
+                ready++;
+                refreshSave();
                 fingerprint = answer.consent_fingerprint || '';
                 toggle.checked = answer.granted === true;
                 toggle.disabled = !answer.connector;
@@ -810,6 +949,9 @@ SynthUi.page('npcs', ctx => {
             };
             call('', {npc_id: npcId, scope}).then(show);
             toggle.addEventListener('change', async () => {
+                if (editor !== current || current.busy || toggle.disabled || !box.isConnected) return;
+                ready--;
+                refreshSave();
                 const body = toggle.checked ? {npc_id: npcId, scope, consent: true, consent_fingerprint: fingerprint} : {npc_id: npcId, scope};
                 toggle.disabled = true;
                 const answer = await call(toggle.checked ? '/grant' : '/revoke', body);
@@ -819,12 +961,13 @@ SynthUi.page('npcs', ctx => {
             });
             return h('label', {class: 'npcs-field npcs-check'}, toggle, h('span', {text: label}), note);
         };
-        return h('fieldset', {class: 'npcs-consent'}, h('legend', {text: 'Diary consent'}),
-            h('small', {text: 'Auto Diary — ' + setting('auto_diary_enabled', profile?.autoDiary)}),
-            h('small', {text: 'Auto Diary on wait — ' + setting('auto_diary_wait_enabled', profile?.autoDiaryWait)}),
-            h('small', {class: 'synth-muted', text: 'Profile values are from when you opened this page. Sleep requires Auto Diary and a nearby NPC. Waiting requires both settings and a party member. The checkboxes below approve destinations without changing these settings.'}),
+        box.append(h('strong', {text: 'Destination approvals'}),
+            h('small', {text: 'Approval changes apply immediately. Saving switches never grants or revokes approval. Turning On may allow future diaries under an existing approval. Turning Off leaves approval in place.'}),
             row('party_wait', 'Wait (party only)'), row('nearby_sleep', 'Sleep (nearby NPCs)'),
-            h('small', {class: 'synth-muted', text: 'Approval changes take effect immediately without Save. Renaming this NPC, changing their profile or changing the diary connector withdraws approval.'}));
+            h('small', {class: 'synth-muted', text: 'Review the destination again after a name, profile or connector change.'}),
+            note, save, reload, discard);
+        current.refreshDiary(chanceDirty() || Object.keys(changes()).length > 0);
+        return box;
     };
 
     // ---- R13c: export, import, history restore, pictures and the bulk actions ----
@@ -860,13 +1003,17 @@ SynthUi.page('npcs', ctx => {
         download(String(record.npc_name || 'npc').toLowerCase().replace(/[^a-z0-9_-]+/g, '_') + '_export.json', JSON.stringify(data, null, 4));
     });
 
-    // Generic imports and history restores must leave both protected scopes to the dedicated editor.
-    const omitChances = body => {
+    // Imports and snapshots cannot supply comment chances or NPC diary overrides.
+    const omitProtectedSettings = body => {
         for (const column of ['metadata', 'extended_data']) {
             const data = body[column];
             if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
             body[column] = {...data};
             for (const key of Object.keys(families)) delete body[column][key];
+            if (column === 'extended_data') {
+                delete body[column].auto_diary_enabled;
+                delete body[column].auto_diary_wait_enabled;
+            }
         }
         return body;
     };
@@ -879,7 +1026,7 @@ SynthUi.page('npcs', ctx => {
         const extended = file.extended_data && typeof file.extended_data === 'object' ? withoutMarker(file.extended_data) : null;
         const seed = typeof file.relationships === 'string' ? asObject(file.relationships) : (file.relationships && typeof file.relationships === 'object' ? file.relationships : null);
         if (extended || (seed && Object.keys(seed).length)) body.extended_data = {...(extended ?? {}), ...(seed && Object.keys(seed).length ? {relationships: seed} : {})};
-        return omitChances(body);
+        return omitProtectedSettings(body);
     };
     const readFile = async input => {
         const chosen = input.files[0];
@@ -894,7 +1041,7 @@ SynthUi.page('npcs', ctx => {
         try {
             const file = await readFile(event.target);
             if (!file) return;
-            const name = window.prompt('Comment chances are skipped. Set them on General after import. Name of the new NPC:', String(file.npc_name ?? '').trim());
+            const name = window.prompt('Comment chances are skipped. Auto Diary inherits profile settings. Name of the new NPC:', String(file.npc_name ?? '').trim());
             if (name === null || !name.trim()) return;
             const answer = await api.json(url.edit('/npc'), {method: 'POST', body: {...importBody(file), npc_name: name.trim()}, purpose: api.EDIT, signal});
             toast(name.trim() + ' imported.');
@@ -913,7 +1060,7 @@ SynthUi.page('npcs', ctx => {
             const file = await readFile(event.target);
             if (!file || editor !== current || current.record !== record || current.busy) return;
             if (dirty()) { status(editorLine, 'Save or discard your changes before importing.', 'error'); return; }
-            if (!window.confirm('Replace this NPC\'s biography with the file? Its name and comment chances stay.')) return;
+            if (!window.confirm('Replace this NPC\'s biography with the file? Its name, comment chances and Auto Diary overrides stay.')) return;
             const body = importBody(file);
             // Legacy expertise joins the background once; skills stay clear (the classic import's rule).
             if (typeof body.skills === 'string' && body.skills.trim()) {
@@ -935,7 +1082,7 @@ SynthUi.page('npcs', ctx => {
             if (!editor || editor.id === null) return;
             if (editor.busy || dirty()) { status(editorLine, 'Save or discard edits before restoring.', 'error'); return; }
             if (editor.record.lock_profile) { status(editorLine, 'Unlock the NPC before restoring a snapshot.', 'error'); return; }
-            if (!window.confirm('Copy this snapshot back over the NPC? Comment chances stay.')) return;
+            if (!window.confirm('Copy this snapshot back over the NPC? Comment chances and Auto Diary overrides stay.')) return;
             const body = {};
             ['npc_name', 'profile_id', 'gender', 'race', 'voiceid', 'refid', 'core', 'base', 'npc_static_bio', 'personality', 'relationships',
                 'occupation', 'appearance', 'skills', 'speechstyle', 'goals', 'worldknowledge_tags', 'emote_moods', 'prompt_head', 'tags']
@@ -943,7 +1090,7 @@ SynthUi.page('npcs', ctx => {
             body.dynamic_profile = item.dynamic_profile ? 1 : 0;
             if ('metadata' in item) body.metadata = item.metadata;
             if ('extended_data' in item) body.extended_data = withoutMarker(item.extended_data);
-            omitChances(body);
+            omitProtectedSettings(body);
             button.disabled = true;
             try {
                 await api.json(url.edit('/npc/' + editor.id), {method: 'PATCH', body, purpose: api.EDIT, signal});
@@ -1829,6 +1976,7 @@ SynthUi.page('npcs', ctx => {
     };
 
     const deleteNpc = async () => {
+        if (diaryDirty()) { status(editorLine, 'Save or discard diary edits first.', 'error'); return; }
         if (!editor || editor.id === null || editor.busy) return;
         const name = editor.record.npc_name || 'this NPC';
         if (Number(editor.record.lock_profile) === 1) {
@@ -1854,7 +2002,7 @@ SynthUi.page('npcs', ctx => {
 
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (!editor || editor.busy || editor.createUnknown) return;
+        if (!editor || editor.busy || diaryDirty() || editor.createUnknown) return;
         if (!editor.controls.npc_name.value.trim()) {
             selectTab('general', false);
             editor.controls.npc_name.focus();
@@ -1909,6 +2057,8 @@ SynthUi.page('npcs', ctx => {
             if (editor !== current || editor.record !== saved) return;
             if (settings?.ok === true && settings.npc_id === current.id && settings.settings) editor.settings = {...settings.settings, relationships: settings.relationships};
             explainOverrides();
+            const panel = current.panels.info.querySelector('[data-diary-settings]');
+            if (panel && !current.busy) panel.replaceWith(diaryConsent(saved));
             if (created && editor.tab === 'relationships') loadRelationships();
         } catch (error) {
             if (editor !== current || signal.aborted) return;

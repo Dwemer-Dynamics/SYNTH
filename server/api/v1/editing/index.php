@@ -82,7 +82,7 @@ if (!function_exists('synthEditServeEntity')) {
  *
  * @param list<string> $parts
  */
-function synthEditServeEntity(array $parts, string $method): void
+function synthEditServeEntity(array $parts, string $method, string $route): void
 {
     $entityName = $parts[0];
     $key = array_slice($parts, 1);
@@ -327,7 +327,7 @@ function synthEditServeEntity(array $parts, string $method): void
                 return;
             }
             if ($method !== 'DELETE') {
-                $values = synthEditReadBody($importProfile, in_array($entityName, ['profile', 'llm-connector', 'tts-connector'], true));
+                $values = synthEditReadBody($importProfile, in_array($entityName, ['profile', 'llm-connector', 'tts-connector'], true), $entityName === 'npc');
                 if ($values === null) {
                     return;
                 }
@@ -405,6 +405,17 @@ function synthEditServeEntity(array $parts, string $method): void
             return;
         }
         $library = in_array($entityName, EntityEditor::LIBRARY, true);
+        // Route the exclusive diary operation before creation or any other NPC field handler.
+        if ($entityName === 'npc' && array_intersect(array_keys($values), [
+            'diary_overrides', 'expected_profile_id', 'expected_profile_revision',
+        ])) {
+            if ($method !== 'PATCH' || $query !== [] || !preg_match('#^edit/npc/([1-9][0-9]{0,9})$#D', $route, $match)
+                || (int) $match[1] > 2147483647) {
+                throw EditError::invalid('Use one saved NPC ID without query parameters.', 'invalid_key');
+            }
+            synthApiSend(200, ['ok' => true] + $editor->editDiaryOverrides((int) $match[1], $values));
+            return;
+        }
         if ($library && $key === [] && $method === 'POST') {
             if ($query !== ['expected_revision' => 'absent']) {
                 throw EditError::invalid('Create requires expected_revision=absent.', 'invalid_revision');
@@ -525,7 +536,7 @@ function synthEditObjectFields(mixed $value): mixed
  *
  * @return array<string, mixed>|null
  */
-function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = false): ?array
+function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = false, bool $npc = false): ?array
 {
     $limit = 1048576;
     $status = \Synth\Lib\RequestBody::refusalStatus($_SERVER, $limit);
@@ -550,6 +561,12 @@ function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = 
         }
         if ($preserveObjects && is_object($body)) {
             $body = (array) synthEditObjectFields($body);
+        }
+        // No valid diary string contains a colon. Count separators before duplicate keys can go unnoticed.
+        if ($npc && is_array($body) && array_key_exists('diary_overrides', $body)
+            && (!is_array($body['diary_overrides']) || substr_count($raw, ':') !== 4 + count($body['diary_overrides']))) {
+            synthApiRefuse(400, 'Invalid diary edit body.', 'invalid_diary_edit');
+            return null;
         }
         // Associative decoding alone turns {} and objects with numeric keys into lists.
         if (is_array($body) && array_key_exists('dynamic_profile_fields', $body)
@@ -595,7 +612,7 @@ function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = 
     $parts = array_map('rawurldecode', array_slice(explode('/', $route), 1));
     $entityName = $parts[0] ?? null;
     if ($entityName !== null && $entityName !== 'config' && !in_array('', $parts, true)) {
-        synthEditServeEntity($parts, $method);
+        synthEditServeEntity($parts, $method, $route);
         return;
     }
     $key = $parts[1] ?? null;

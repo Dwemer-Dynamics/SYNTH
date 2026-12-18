@@ -682,6 +682,14 @@ receipts only; nothing below has been seen in the game or with a live model.
   same receipt produces no second relationship reward.
 
 
+## NPC automatic diary settings
+
+- [ ] On Info, compare Inherit, On and Off with the saved profile. Check both switches
+      with and without an assignment. Verify that a locked NPC cannot save.
+- [ ] Change the profile in a second editor. Confirm the old draft survives a rejected
+      save and Reload compares it with the latest values. Simulate a lost reply and
+      check that no write repeats. Verify both destination approvals remain unchanged.
+
 ## Manual diary shortcut and reader
 
 - [ ] Change one automatic diary override and clear the other while a relationship update waits.

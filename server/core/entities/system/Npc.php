@@ -16,6 +16,11 @@ final class Npc extends AbstractNpc
 {
     use CopiesMappedEntity;
 
+    /** Read the selected saved row and its assigned profile together for the settings manager. */
+    public static function savedSettings(int $id): ?array {
+        return NpcDao::current()->savedSettings($id);
+    }
+
     /** Return only the names and IDs available to dashboard search. */
     public static function searchNames(string $query): array {
         return NameLookup::search('npc', $query);
