@@ -587,10 +587,15 @@ public:
     [[nodiscard]] Bridge::Opening opening() const { return opening_; }
 
     // Echo the opening and request while keeping native actor handles out of the browser.
-    std::string life_page(const BglAction& action, bool ok, Array rows, Id page, bool more) const {
+    std::string life_page(const BglAction& action, bool ok, Array rows, Id page, bool more, Id wheelSlot = 0) const {
+        const auto count = rows.size();
         Object fields{{"request", action.request}, {"slot", action.slot}, {"ok", ok},
             {"rows", std::move(rows)}, {"pageIndex", page}, {"more", more}};
-        if (ok && !action.slot) fields.emplace_back("roster", action.roster);
+        if (ok && !action.slot) {
+            fields.emplace_back("roster", action.roster);
+            if (!action.roster.empty() && wheelSlot && wheelSlot <= count)
+                fields.emplace_back("wheelSlot", wheelSlot);
+        }
         return message("bglPage", std::move(fields));
     }
 

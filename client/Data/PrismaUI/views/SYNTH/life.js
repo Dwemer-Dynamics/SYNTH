@@ -9,10 +9,11 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     let pending = 0, slot = 0, page = 0, selectedForm = '', restoreRow = false;
 
     const target = byId('home-target'), tabs = roster.parentElement, content = byId('life-content');
-    let displayed, home;
+    let displayed, home, fromWheel;
 
     function clear() {
         displayed = home = undefined;
+        fromWheel = false;
         target.textContent = '';
         target.hidden = true;
         panel.classList.remove('home');
@@ -28,6 +29,12 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     // Keep only same-roster refreshes and confirmed earlier pages visible during a read.
     function read(direction) {
         if (panel.hidden || (home && !home.read)) return;
+        if (fromWheel) {
+            target.hidden = true;
+            target.textContent = '';
+            list.querySelector('.wheel-match')?.classList.remove('wheel-match');
+            if (!slot && !restoreRow) selectedForm = '';
+        }
         if (!slot) displayed = undefined;
         const append = direction === 'older';
         const keepRoster = !slot && actor.length > 0;
@@ -89,9 +96,9 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     };
     back.onclick = () => {
         if (panel.hidden) return;
-        const wasHome = !!home, owned = !home || home.read;
+        const wasHome = !!home, wasWheel = fromWheel, owned = !home || home.read;
         clear();
-        menu(wasHome);
+        menu(wasHome, wasWheel);
         if (owned) send('back');
     };
     server.onclick = event => {
@@ -122,7 +129,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         displayed = binding;
         if (home) summary.textContent = 'Background Life · ' + rows.length + (rows.length === 1 ? ' NPC' : ' NPCs');
         history.onclick = () => {
-            if (displayed === binding && !slot && !pending && actor.length) selectActor(actor.selectedIndex);
+            if (displayed === binding && !slot && !pending && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
         };
         actor.onchange = () => {
             if (displayed === binding && slot && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
@@ -178,6 +185,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
 
     function receive(data) {
         if (panel.hidden || !pending || pending !== data.request || slot !== data.slot) return;
+        const ticket = pending;
         pending = 0;
         list.inert = false;
         older.hidden = true;
@@ -186,9 +194,13 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         const size = Array.isArray(data.rows) ? data.rows.length : -1;
         const invalid = slot ? data.pageIndex !== page || page > 9 || size > 10 ||
             (page > 0 && !size) || (data.more && (page === 9 || size !== 10)) : size > 200;
-        const invalidRoster = home && !slot && (data.pageIndex !== 0 || data.more ||
+        // The wheel hint belongs only to this successful, complete roster ticket.
+        const invalidWheel = fromWheel && !slot && (data.ok !== true || data.more !== false ||
+            data.roster !== data.opening + '/' + ticket);
+        const invalidRoster = (home || fromWheel) && !slot && (data.pageIndex !== 0 || data.more ||
             (size > 0 && (typeof data.roster !== 'string' || !data.roster)));
-        if (!data.ok || size < 0 || invalid || invalidRoster) {
+        if (!data.ok || size < 0 || invalid || invalidRoster || invalidWheel) {
+            if (fromWheel) restoreRow = false;
             list.replaceChildren();
             byId('life-columns').hidden = true;
             if (!slot) actor.replaceChildren();
@@ -200,6 +212,24 @@ function createLifeReader(byId, send, menu, close, dashboard) {
             renderRoster(data.rows, {roster: data.roster});
             if (restoreRow && document.activeElement === roster && actor.value === selectedForm)
                 list.children[actor.selectedIndex]?.querySelector('button').focus();
+            if (fromWheel && Number.isInteger(data.wheelSlot) && data.wheelSlot > 0 && data.wheelSlot <= size) {
+                const index = data.wheelSlot - 1, line = list.children[index];
+                line.classList.add('wheel-match');
+                target.textContent = 'Selected NPC · ' + actor.options[index].text;
+                target.hidden = false;
+                // Keep explicit History return focus and never pull focus back from other controls.
+                if (!restoreRow || actor.value !== selectedForm) {
+                    actor.selectedIndex = index;
+                    if ([roster, refresh].includes(document.activeElement)) {
+                        line.querySelector('button').focus({preventScroll: true});
+                        line.scrollIntoView({block: 'nearest'});
+                    }
+                }
+            } else if (fromWheel && (!restoreRow || actor.value !== selectedForm)) {
+                // Without a match, require a deliberate row choice instead of defaulting to row one.
+                actor.selectedIndex = -1;
+                history.disabled = true;
+            }
             restoreRow = false;
             return;
         }
@@ -237,14 +267,15 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     }
 
     // Both presentations use one native cursor. Home may have only the external grant.
-    function open(granted, context) {
+    function open(granted, context, wheelEntry = false) {
         clear();
         home = context;
+        fromWheel = wheelEntry;
         panel.hidden = false;
         server.hidden = !granted;
         byId('life-title').textContent = home ? 'Server Home' : 'Background Life';
         byId('life-close').textContent = home ? '× Close' : '×';
-        back.textContent = home ? 'Back' : 'Menu';
+        back.textContent = home || fromWheel ? 'Back' : 'Menu';
         tabs.hidden = refresh.hidden = content.hidden = !!home && !home.read;
         if (home) {
             panel.classList.add('home');
@@ -263,6 +294,6 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     }
 
     // Drop local observations if focus is lost before native retirement.
-    window.addEventListener('blur', () => { if (home) back.click(); });
+    window.addEventListener('blur', () => { if (home || fromWheel) back.click(); });
     return {open, clear, receive, key, active: () => !panel.hidden};
 }

@@ -49,6 +49,11 @@
     font-weight: 600;
 }
 #life-body { overflow: auto; min-height: 0; flex: auto; }
+#life-list > .wheel-match {
+    background: var(--wash);
+    box-shadow: inset 3px 0 var(--accent);
+    color: var(--accent);
+}
 #life-list[inert] { opacity: .45; }
 #life-list > div {
     display: grid;
