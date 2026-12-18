@@ -13,8 +13,8 @@ use Synth\Managers\GameRpc\ActiveQuests;
 /** Inspect stored work and withdraw one routine or commitment. */
 final class Automations {
     /** Check the displayed load before the live probe. No database lock is held while waiting for the game. */
-    private static function verifiedLoad(array $body): ?array {
-        $load = AiQuest::loadedSession();
+    private static function verifiedLoad(array $body, ?array $load = null): ?array {
+        $load ??= AiQuest::loadedSession();
 
         return $load !== null && hash('sha256', json_encode($load, JSON_THROW_ON_ERROR)) === $body['load']
             && ActiveQuests::verifiesLoad($load['session_id'], $load['playthrough_id'], (int) $load['active_generation'])
@@ -33,6 +33,26 @@ final class Automations {
         $load = self::verifiedLoad($body);
 
         return $load !== null && Automation::cancelRoutine($load, $body['id'], $body['revision']);
+    }
+
+    /** Both steps probe the displayed load before locking. Only the reviewed digest can confirm a change. */
+    public static function routineHours(array $body): ?array {
+        $edit = new RoutineHoursEdit(Automation::routineHours(...),
+            static fn (array $load): bool => self::verifiedLoad($body, $load) !== null);
+        $id = (int) $body['id'];
+        $hours = ['from_hour' => $body['from_hour'], 'to_hour' => $body['to_hour']];
+        if ($body['confirm'] === 'REVIEW_ROUTINE_HOURS') {
+            $proposal = $edit->review($id, $hours);
+            if ($proposal === null) {
+                return null;
+            }
+            $proposal['id'] = $body['id'];
+
+            return ['review' => $proposal];
+        }
+        $decision = ['confirm' => $body['confirm'], 'expected' => $body['expected']];
+
+        return $edit->confirm($id, $hours, $decision) ? ['saved' => true] : null;
     }
 
     /** Discard the overview if the active load changes during the read. */

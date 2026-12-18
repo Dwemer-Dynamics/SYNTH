@@ -133,6 +133,163 @@ final class AutomationDao {
         });
     }
 
+    /**
+     * The manager supplies the pure proposal check and a trusted live probe. A null digest is review only.
+     * Never join an outer transaction or report success before our own commit.
+     */
+    public function routineHours(int $id, array $hours, \Closure $review, \Closure $verifyLoad, ?string $expected): ?array {
+        $db = $this->connection();
+        $idle = static fn (): bool => $db->isAutoCommit() && !$db->isTransactionActive()
+            && (!($db->getDriver() instanceof \Synth\Core\Doctrine\SharedSessionDriver)
+                || pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_IDLE);
+        $sessions = AiQuestDao::using($this->entityManager);
+        if ($id < 1 || !$idle() || !($load = $sessions->loadedSession())
+            || $verifyLoad($load) !== true || !$idle()) {
+            return null;
+        }
+
+        return $this->inTransaction(function () use ($db, $sessions, $load, $id, $hours, $review, $expected): ?array {
+            $play = $load['playthrough_id'];
+            // A reconnect must never let the final update escape the original transaction.
+            $transaction = $db->fetchOne('SELECT pg_current_xact_id()::text');
+            $form = $db->fetchOne('SELECT npc_form_id FROM public.core_npc_schedule WHERE playthrough_id = ? AND id = ?',
+                [$play, $id]);
+            if (!$form || $db->fetchOne("SELECT current_setting('transaction_isolation')
+                FROM pg_advisory_xact_lock(hashtextextended('synth-schedule:' || ? || ':' || ?, 0))",
+                [$play, $form]) !== 'read committed') {
+                return null;
+            }
+
+            // Same slot ordering for either activity. Cancellation locks its row before the load too.
+            $rows = $db->fetchAllAssociative(
+                'SELECT id, playthrough_id, npc_form_id, npc_plugin, npc_name, activity, start_minute, end_minute,
+                        place_name, location_form_id, location_plugin, revision, xmin::text AS version
+                   FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ? ORDER BY id FOR UPDATE',
+                [$play, $form]
+            );
+            $ownerSql = "SELECT id AS actor, playthrough_id, full_form_id AS npc_form_id, origin_plugin AS npc_plugin
+                           FROM public.core_actor_identity WHERE game = 'fo4' AND playthrough_id = ?
+                            AND upper(full_form_id) = upper(?) ORDER BY id";
+            $owners = $db->fetchAllAssociative($ownerSql . ' FOR SHARE', [$play, $form]);
+            if (count($owners) !== 1 || $sessions->loadedSession(true) !== $load
+                || !($context = $this->context($load, true))) {
+                return null;
+            }
+            $owner = $owners[0];
+            $owner['actor'] = (int) $owner['actor'];
+            $owner['npc_form_id'] = $form;
+            $context['playthrough_id'] = $play;
+            $context['player_identity_id'] = (int) $context['player_identity_id'];
+            $context['history_event_id'] = (int) $context['history_event_id'];
+            $context['capabilities'] = json_decode($context['capabilities'], false, 8, JSON_THROW_ON_ERROR);
+            if (!is_array($context['capabilities']) || !in_array('context.saved_anchor', $context['capabilities'], true)
+                || !($player = $this->hoursPlayer($load, $context))) {
+                return null;
+            }
+
+            // Calculate global ranks after all lock waits, including a wait on a concurrent withdrawal.
+            $rankSql = 'SELECT s.id, (SELECT count(*) FROM public.core_npc_schedule prior
+                                        WHERE prior.playthrough_id = s.playthrough_id AND prior.id <= s.id) AS rank
+                          FROM public.core_npc_schedule s WHERE s.playthrough_id = ? AND s.npc_form_id = ? ORDER BY s.id';
+            $ranks = $db->fetchAllKeyValue($rankSql, [$play, $form]);
+            $slots = [];
+            $target = null;
+            foreach ($rows as $row) {
+                foreach (['id', 'start_minute', 'end_minute', 'revision'] as $key) {
+                    $row[$key] = (int) $row[$key];
+                }
+                $row['actor'] = $owner['actor'];
+                $row['rank'] = (int) ($ranks[$row['id']] ?? 0);
+                $row['place'] = $row['place_name'] === null ? null : [
+                    'name' => $row['place_name'], 'location_form_id' => $row['location_form_id'],
+                    'location_plugin' => $row['location_plugin'],
+                ];
+                $slots[] = $row;
+                if ($row['id'] === $id) {
+                    $target = $row;
+                }
+            }
+            // Row locks do not exclude newly inserted owners, sessions or snapshots.
+            $current = fn (): bool => $sessions->loadedSession() === $load
+                && ($this->context($load)['snapshot_sequence'] ?? null) === $context['snapshot_sequence']
+                && $db->fetchAllAssociative($ownerSql, [$play, $form]) === $owners
+                && $db->fetchAllKeyValue($rankSql, [$play, $form]) === $ranks;
+            if (!$target || !($proposal = $review($context, $owner, $slots, $id, $hours)) || !$current()) {
+                return null;
+            }
+
+            // Ordinary publications can advance the frontier without changing the reviewed save.
+            $from = $hours['from_hour'] * 60;
+            $to = $hours['to_hour'] * 60;
+            $digest = hash('sha256', json_encode(['edit-routine-hours-v1', $load, $context['runtime_variant'],
+                $player, $context['anchor'], $context['capabilities'], $owner, $slots,
+                $id, $from, $to], JSON_THROW_ON_ERROR));
+            if ($expected === null) {
+                return $proposal + ['expected' => $digest];
+            }
+            if (!hash_equals($digest, $expected)) {
+                return null;
+            }
+
+            $changed = $db->executeStatement(
+                'UPDATE public.core_npc_schedule SET start_minute = ?, end_minute = ?, revision = revision + 1,
+                        updated_at = clock_timestamp()
+                  WHERE playthrough_id = ? AND id = ? AND npc_form_id = ? AND npc_plugin = ? AND activity = ?
+                    AND start_minute = ? AND end_minute = ? AND revision = ? AND xmin::text = ?
+                    AND pg_current_xact_id()::text = ?',
+                [$from, $to, $play, $id, $form, $target['npc_plugin'], $target['activity'], $target['start_minute'],
+                    $target['end_minute'], $target['revision'], $target['version'], $transaction]
+            );
+            // A trigger can retain or rewrite values even when PostgreSQL counts one updated row.
+            $saved = $changed === 1 && $db->fetchOne(
+                'SELECT 1 FROM public.core_npc_schedule
+                  WHERE playthrough_id = ? AND id = ? AND npc_form_id = ? AND npc_plugin = ? AND activity = ?
+                    AND start_minute = ? AND end_minute = ? AND revision = ? AND npc_name = ?
+                    AND place_name IS NOT DISTINCT FROM ? AND location_form_id IS NOT DISTINCT FROM ?
+                    AND location_plugin IS NOT DISTINCT FROM ? AND pg_current_xact_id()::text = ?',
+                [$play, $id, $form, $target['npc_plugin'], $target['activity'], $from, $to, $target['revision'] + 1,
+                    $target['npc_name'], $target['place_name'], $target['location_form_id'], $target['location_plugin'],
+                    $transaction]
+            );
+            if (!$saved || !$current()) {
+                throw new \RuntimeException('Routine changed during confirmation.');
+            }
+
+            return ['saved' => true];
+        });
+    }
+
+    /** Require the current saved player and a real flat anchor for that same player and playthrough. */
+    private function hoursPlayer(array $load, array $context): ?array {
+        $anchor = json_decode($context['anchor'] ?? 'null', true, 8, JSON_THROW_ON_ERROR);
+        $player = $context['player_identity_id'];
+        if (!is_array($anchor) || count($anchor) !== 4 || ($anchor['playthrough_id'] ?? null) !== $load['playthrough_id']
+            || !is_string($anchor['session_id'] ?? null) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $anchor['session_id'])
+            || !is_int($anchor['generation'] ?? null) || !is_int($anchor['context_sequence'] ?? null)
+            || min($anchor['generation'], $anchor['context_sequence']) < 1
+            || max($anchor['generation'], $anchor['context_sequence']) > 9007199254740991
+            || !($identity = $this->connection()->fetchAssociative(
+                'SELECT id, full_form_id, origin_plugin FROM public.core_actor_identity WHERE id = ? FOR SHARE', [$player]
+            ))) {
+            return null;
+        }
+
+        $contexts = RuntimeContextDao::using($this->entityManager);
+
+        return $contexts->savedPlayerIdentityId($load['session_id'],
+            (int) $load['active_generation'], (int) $context['snapshot_sequence']) === $player
+            && $this->connection()->fetchOne(
+                "SELECT c.player_identity_id FROM public.core_runtime_context c
+                   JOIN public.core_runtime_session r ON r.session_id = c.session_id
+                  WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ?
+                    AND c.playthrough_id = ? AND c.player_identity_id = ? AND r.runtime_variant = 'flat'
+                  FOR SHARE OF c, r",
+                [$anchor['session_id'], $anchor['generation'], $anchor['context_sequence'], $load['playthrough_id'], $player]
+            ) !== false
+            && $contexts->savedPlayerIdentityId($anchor['session_id'], $anchor['generation'], $anchor['context_sequence']) === $player
+            ? $identity : null;
+    }
+
     /** Keep the stored origin on each row, even when two plugins share a form number. */
     public function entries(array $load, array $context): array {
         $playthrough = $load['playthrough_id'];
