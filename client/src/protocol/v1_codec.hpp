@@ -229,6 +229,8 @@ struct Action {
 };
 // conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
 struct Start { std::string server_version; std::string conversation_id; };
+// One Fallout4.esm IDLE (local FormID) named by its reviewed cue.
+struct DialogueGesture { std::string cue; std::uint32_t idle_form_id{}; };
 struct Dialogue {
     Speaker speaker;
     std::string text;
@@ -241,6 +243,8 @@ struct Dialogue {
     // Spectator (dialogue.spectator.v1): an NPC line addressed to the player carries the policy revision its request was
     // admitted under; the client withdraws the whole reply once a newer revision is applied.
     std::optional<std::uint64_t> spectator_revision;
+    // speech.gesture.v1 (flat): the speaker's gesture idle as this line starts; absent when none or malformed.
+    std::optional<DialogueGesture> gesture;
 };
 // dialogue.spectator.v1: the policy snapshot and this runtime's private binding, granted only by a v2 init acknowledgement.
 struct SpectatorGrant { std::string epoch; std::uint64_t revision{}; bool enabled{}; std::string binding; };
@@ -267,7 +271,7 @@ struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Iden
 // The NPC of a meeting entry reached its place on that day (context.schema.json schedule_arrival; flat npc.schedules).
 struct ScheduleArrival { std::string schedule_id; std::uint64_t revision{}; std::uint32_t day{}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
@@ -705,6 +709,26 @@ inline NarratorState narrator_state(const json::Value& value) {
     }
     return out;
 }
+// speech.gesture.v1: a malformed gesture is refused on its own; the line that carries it is still delivered.
+[[nodiscard]] inline std::optional<DialogueGesture> dialogue_gesture(const json::Value& value) noexcept {
+    try {
+        closed_object(value, {"cue", "plugin", "form_id"});
+        auto cue = text(value, "cue");
+        const auto form = text(value, "form_id");
+        const auto upper_hex = [](unsigned char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F'); };
+        if (cue.empty() || cue.size() > 48 || cue.front() < 'a' || cue.front() > 'z' ||
+            !std::ranges::all_of(cue, [](unsigned char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_'; }) ||
+            text(value, "plugin") != "Fallout4.esm" || form.size() != 8 || !form.starts_with("0x") ||
+            !std::ranges::all_of(std::string_view{form}.substr(2), upper_hex))
+            return std::nullopt;
+        std::uint32_t idle{};
+        std::from_chars(form.data() + 2, form.data() + form.size(), idle, 16);
+        if (idle == 0) return std::nullopt;
+        return DialogueGesture{std::move(cue), idle};
+    } catch (...) {
+        return std::nullopt;
+    }
+}
 inline Line decode_line(std::string_view wire) {
     auto root = json::parse(wire);
     const auto version = integer(root, "protocol_version");
@@ -734,12 +758,13 @@ inline Line decode_line(std::string_view wire) {
     }
     else if(type=="dialogue") {
         if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required",
-                                                  "player_directed", "spectator_revision"});
+                                                  "player_directed", "spectator_revision", "gesture"});
         else closed_object(payload, {"speaker", "text", "media", "speech"});
         Dialogue d{speaker(required(payload,"speaker")), text(payload,"text"), std::nullopt,
                    std::nullopt};
         if(auto* m=payload.find("media")) d.media=media(*m);
         if(auto* s=payload.find("speech")) d.speech=speech(*s);
+        if(const auto* value=payload.find("gesture")) d.gesture=dialogue_gesture(*value);
         if(const auto* marker=payload.find("native_turn")) {
             if(!marker->as_bool() || !std::holds_alternative<Identity>(d.speaker))
                 throw std::invalid_argument{"native_turn marker requires an identified speaker"};
@@ -853,7 +878,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -950,6 +975,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).readable_notes = boolean(payload, "readable_notes");
         if (payload.find("npc_hypnosis"))
             std::get<Status>(line.payload).npc_hypnosis = boolean(payload, "npc_hypnosis");
+        if (payload.find("speech_gesture"))
+            std::get<Status>(line.payload).speech_gesture = boolean(payload, "speech_gesture");
         if (payload.find("plugin_actions"))
             std::get<Status>(line.payload).plugin_actions = boolean(payload, "plugin_actions");
         if (payload.find("menu_portraits"))

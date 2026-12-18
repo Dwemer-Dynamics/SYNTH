@@ -13,7 +13,7 @@ defaults to SYNTH's earlier behaviour, so nothing changes until a player turns i
 | Microphone calibration | `[OpenMic] Calibrate` button | yes | INI only (`Calibrate=true`) |
 | Head tracking held for the exchange | `[Audio] HeadTracking`, `HeadTrackingReleaseSeconds` | yes (Papyrus `SetLookAt`) | no |
 | Vanilla voice mute: listener and restore delay | `[Audio] MuteListenerVoice`, `VanillaVoiceRestoreSeconds` | yes (audited stop) | no |
-| Named gesture idles while speaking | — | skipped | skipped |
+| Gesture idle on the first line of a reply (A81-3) | `[Speech] Gestures` plus server `DIALOGUE_GESTURES` | yes (Papyrus `PlayIdle`) | no |
 
 VR has no settings pages (the F4SE Menu Framework is flat-only), so VR uses `SYNTH_custom.ini`. Head
 tracking and the vanilla voice hold need flat engine paths that VR does not have audited, so VR keeps
@@ -107,11 +107,37 @@ actor, so nothing needs restoring. Load and new game clear the list; a cancelled
 interruption) adds no hold. At most 8 actors are held.
 Source: `src/features/speech/VoiceMuteHold.*`, `src/fallout/flat/flat_speech_exclusion.hpp`.
 
-## Skipped: gesture idles while speaking
+## Gesture idles on the first line (A81-3)
 
-CHIM_4 plays a gesture only when the server sends `result.resolved_gesture` (idle record, event name,
-plugin and form ID) for a line. Porting it needs a new protocol field, which P49 does not change, and
-Fallout 4 idle records and conditions that have not been verified here. Left for a protocol package.
+Built 2026-12-18; flat and VR plugins compile, not run in game. Both switches are off by default: `[Speech] Gestures=true` makes the flat
+client list `speech.gesture.v1`, and the server grants it (init status `speech_gesture`) only while the global
+`DIALOGUE_GESTURES` is on. VR never lists it.
+
+The server picks the gesture from the reply's mood (`GestureCatalog`), so there is no model call. A direct reply to typed
+or spoken input gets at most one `payload.gesture` (`cue`, `plugin`, `form_id`); never a reply that carries an action,
+Rechat, the narrator, Director lines, bored lines or companion remarks.
+
+The gesture rides the first NPC line sent once the reply's mood and action are known. A buffered reply is sent whole, so
+that is its first line. A streamed line can leave before the model names them:
+
+- The default prompt format names the mood and action before the message, so the first line carries the gesture.
+- The structured-output schema and `JSON_DIALOGUE_FORMAT_REORDER` put the message first. Earlier sentences leave without
+  a gesture, and it rides a later line. The last sentence always waits for the end of the stream, so a reply with a
+  mapped mood and no action still gets its gesture, and speech is never held back for it.
+
+A mood with no reviewed idle gives no gesture. The client decodes a malformed gesture as absent and still plays the line.
+
+Each cue is one standalone Fallout4.esm IDLE read from the game master (no parent idle and no conditions, human behaviour
+graph): `positive_response` HeadShakeYes `0x038C7B`, `negative_response` HeadShakeNo `0x038C7A`, `shrug` Shrug
+`0x038C7C`, `laugh` ActionCustomLaughingStandingA `0x118013` (no own conditions, under the standing laugh branch),
+`hand_on_chin` IdleThinking `0x1E81AC`, `point_far` PointForward `0x1793E3`, `salute` Salute `0x1793E7`, `applause`
+IdleClapping `0x141F3C`.
+
+When the line starts playing or reading, the game thread checks the speaker (same playthrough and plugin, loaded,
+alive, out of combat, standing, not interacting, not in a scene package or kill move) and dispatches
+`SYNTHWait.GestureByFormIds(actorId, idleId)`, which calls `Actor.PlayIdle`. One gesture per line, and one per NPC every
+10 s. A held or seated pose is skipped.
+Source: `server/managers/DialogueManager/GestureCatalog.php`, `src/fallout/flat/flat_gesture.hpp`.
 
 ## Not verified
 
@@ -121,3 +147,6 @@ Fallout 4 idle records and conditions that have not been verified here. Left for
   script imports at packaging time). `Actor.SetLookAt` / `ClearLookAt` behaviour on Fallout 4 NPCs, and
   ordering of queued static calls, are unobserved.
 - The duck on spatial lines and the barge-in timing are unit-tested only.
+- Gesture idles: `SYNTHWait.pex` needs a rebuild with `GestureByFormIds`. Whether each idle plays from `PlayIdle`
+  outside a scene, and how it blends with lip sync and head tracking, is unobserved. With a message-first reply format
+  the gesture plays on a later line, not as the NPC starts speaking.

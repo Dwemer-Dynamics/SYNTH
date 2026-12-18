@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -53,6 +54,9 @@ struct DialogueCaption final {
     // Consumed once by the flat game thread on presentation, even if a paused caption resumes later.
     mutable bool recent_npc_pending{};
     std::weak_ptr<const DialogueCaption> preceding_player{};
+    // speech.gesture.v1 (flat): the retained speaker and the Fallout4.esm idle it plays once as this line starts.
+    struct Gesture { std::uint32_t speaker_form_id{}; std::string speaker_plugin, playthrough_id, cue; std::uint32_t idle_form_id{}; };
+    std::optional<Gesture> gesture{};
 
     // Both playback and captions check this without blocking the game thread or the media worker.
     [[nodiscard]] bool waiting_for_player() const noexcept {

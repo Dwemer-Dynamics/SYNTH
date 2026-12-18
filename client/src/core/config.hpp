@@ -133,6 +133,8 @@ struct AudioConfig {
     // Flat: keep speaker and listener heads on each other for the whole exchange.
     bool head_tracking{};
     std::uint32_t head_tracking_release_seconds{10};
+    // Flat [Speech] Gestures: offer speech.gesture.v1 so a reply's first line may carry a gesture idle. VR never does.
+    bool speech_gestures{};
     std::uint32_t pre_clip_ms{100};
     std::uint32_t post_clip_ms{100};
     std::uint32_t lip_animation_resolution{500};
@@ -500,6 +502,8 @@ inline void apply(Config& config,
         config.audio.head_tracking = parse_bool(value, qualified);
     else if (section == "Audio" && key == "HeadTrackingReleaseSeconds")
         config.audio.head_tracking_release_seconds = parse_range(value, 0, 60, qualified);
+    else if (section == "Speech" && key == "Gestures")
+        config.audio.speech_gestures = parse_bool(value, qualified);
     else if (section == "Menu" && (key == "ContextCorner" || key == "InfoHudCorner")) {
         auto& corner = key == "ContextCorner" ? config.hud_corners.context : config.hud_corners.status;
         corner = value.size() == 1 && value.front() >= '0' && value.front() <= '3'
@@ -539,7 +543,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "PipVision" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
-                section != "Audio" && section != "OpenMic" && section != "Tools" &&
+                section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools" &&
                 section != "Actions") {
                 throw ConfigError{"unknown configuration section at " + std::string{source} + ":" +
                                   std::to_string(line_number)};

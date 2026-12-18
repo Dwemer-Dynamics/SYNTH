@@ -686,6 +686,16 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
     EndIf
 EndFunction
 
+; Gesture idles (speech.gesture.v1, flat): the native side already checked the speaker is loaded, alive, out of combat,
+; standing and not in a scene. idleId is a Fallout4.esm IDLE local FormID. No answer is reported back.
+Function GestureByFormIds(Int actorId, Int idleId) Global
+    Actor subject = Game.GetForm(actorId) as Actor
+    Idle gesture = Game.GetFormFromFile(idleId, "Fallout4.esm") as Idle
+    If subject && gesture && !subject.IsDead() && !subject.IsInCombat()
+        subject.PlayIdle(gesture)
+    EndIf
+EndFunction
+
 ; Companion orders (SYNTH_OrderOwnership, SYNTH.esp 0xC00). Per slot: alias slot follows the player, alias 4 + slot sits
 ; on the seat in alias 8 + slot. Mode 0 follow, 1 sit, 2 release. Only this quest's aliases change; a native follower
 ; role is never touched. The native side reads the game's state before it reports a result.

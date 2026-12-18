@@ -652,6 +652,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // In-game Hypnosis: a flat init that listed it, only while NPC_HYPNOSIS_ENABLED is on.
     $npcHypnosis=$status==='init_accepted'
         && \Synth\Managers\CharacterManager\NpcHypnosisWire::isOffered(\Synth\Bootstrap::has('db') ? \Synth\Bootstrap::db() : null,$event);
+    // Gesture idles (speech.gesture.v1): a flat init that listed it, only while DIALOGUE_GESTURES is on.
+    $speechGesture=$status==='init_accepted' && \Synth\Managers\DialogueManager\GestureCatalog::isOffered($event);
     if ($status === 'init_accepted' && ($event['type'] ?? '') === 'init'
         && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat') {
         $quests = in_array('context.quest_events', $event['capabilities'] ?? [], true);
@@ -732,6 +734,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($overheardReactions) $statusPayload['overheard_reactions'] = true;
     if ($readableNotes) $statusPayload['readable_notes'] = true;
     if ($npcHypnosis) $statusPayload['npc_hypnosis'] = true;
+    if ($speechGesture) $statusPayload['speech_gesture'] = true;
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.
     if (is_array($detail['spectator'] ?? null) && ($event['type'] ?? '') === 'init'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')) $statusPayload['spectator'] = $detail['spectator'];
@@ -876,6 +879,9 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
 {
     if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
     synth_protocol_ensure_response_started();
+    // A buffered batch shows its command lines; GestureCatalog reads the model's reply for the rest.
+    $gestureStreamed = synth_json_streaming_enabled();
+    $batchHasCommand = in_array('rolecommand', array_map(static fn ($line) => strtolower(trim(strval($line['action'] ?? ''))), $lines), true);
     foreach ($lines as $line) {
         if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
         $action = strtolower(trim(strval($line['action'] ?? '')));
@@ -943,6 +949,10 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                         $payload['speech']['media'] = $ttsStatus['media'];
                     }
                 }
+                // speech.gesture.v1: one per direct reply without an action, on its first NPC line whose mood is known.
+                $gesture = \Synth\Managers\DialogueManager\GestureCatalog::forLine(\Synth\Bootstrap::requestEvent()['json'] ?? [],
+                    $line, $gestureStreamed, $batchHasCommand);
+                if ($gesture !== null) $payload['gesture'] = $gesture;
                 synth_protocol_write_response_line('dialogue', $payload, synth_protocol_next_line_suffix('dialogue'), $line);
                 \Synth\Managers\DialogueManager\TurnState::current()->timing?->published(
                     $line['speech_role'] ?? '', $payload['speech']['status'] ?? null);
@@ -1149,10 +1159,13 @@ function synth_buffer_speech_response_line(
     string $rechatTarget = "",
     string $utteranceId = "",
     string $ttsCacheKey = "",
-    ?string $speechRole = null
+    ?string $speechRole = null,
+    string $mood = ""
 ): void {
     if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
     $metadata = [
+        // The line's own mood; speech.gesture.v1 derives the reply's gesture from it.
+        "mood" => trim($mood),
         "expression" => trim($expression),
         "listener" => trim($listener),
         "animation" => trim($animation),

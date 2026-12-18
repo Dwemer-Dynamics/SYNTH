@@ -617,7 +617,8 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                     $volumeBoost,
                     (string)\Synth\Bootstrap::config("SCRIPTLINE_RECHAT_TARGET"),
                     $currentUtteranceId,
-                    $pendingNpcTtsCacheKey !== "" ? md5($pendingNpcTtsCacheKey) : ""
+                    $pendingNpcTtsCacheKey !== "" ? md5($pendingNpcTtsCacheKey) : "",
+                    mood: (string)$mood
                 );
                 synth_relationship_capture_route($relationshipLineToken,(string)\Synth\Bootstrap::config("SCRIPTLINE_LISTENER_ATOMIC"),$currentUtteranceId);
 
