@@ -54,6 +54,8 @@
     let revision = '';
     let writing = false;
     let savingNote = false;
+    // The write lock ends at timeout, but the retry read must still reconcile the original intent.
+    let noteIntent = null; // null for a read, empty for Clear, otherwise the expected saved text.
     let noteTimer, profileTimer, haltTimer;
     // Allow the native ten-second panel deadline to settle before requesting fresh state.
     const panelTimeout = 12000;
@@ -256,6 +258,7 @@
         byId('context-status').textContent = '';
         showContext(true);
         savingNote = false;
+        noteIntent = null;
         note.dataset.saved = '';
         byId('description').classList.remove('has-note');
         writing = false;
@@ -940,7 +943,10 @@
         } else if (!drawer.hidden && !byId('notes').hidden && document.activeElement === document.body) {
             byId('description').focus();
         }
-        byId('note-status').textContent = 'Note unconfirmed. Reopen to refresh.';
+        byId('note-status').textContent = noteIntent === '' ?
+            'Clear unconfirmed. Reopen to refresh.' : noteIntent ?
+            'Save unconfirmed. Copy your draft before reopening.' : 'Note unconfirmed. Reopen to refresh.';
+        noteIntent = null;
     }
 
     function watchNote(number, retrying = false) {
@@ -1173,8 +1179,16 @@
             byId('note-status').textContent = 'Enter 1–500 characters.';
             return;
         }
-        byId('note-status').textContent = 'Saving…';
-        note.disabled = byId('save').disabled = byId('clear').disabled = true;
+        // Match SceneNote::clean without changing the draft or the submitted text.
+        const expected = clear ? '' : note.value.replace(/[<>]/g, '').replace(/[\x00-\x1f\x7f\p{White_Space}]+/gu, ' ').replace(/^ | $/g, '');
+        if (!clear && !expected) {
+            byId('note-status').textContent = 'Enter a note without angle brackets.';
+            return;
+        }
+        noteIntent = expected;
+        byId('note-status').textContent = clear ? 'Clearing…' : 'Saving…';
+        // Move before disabling the button, even when the bridge replies synchronously.
+        if (byId('notes').contains(document.activeElement)) byId('description').focus();
         savingNote = true;
         pendingNote = ++request;
         syncControls();
@@ -1273,16 +1287,23 @@
         case 'chatSetStandingNote': {
             if (!pendingNote || data.request !== pendingNote) return;
             clearTimeout(noteTimer);
-            const saving = savingNote;
             savingNote = false;
             pendingNote = 0;
-            if (data.status !== 'ready') {
+            if (data.status !== 'ready' || !(data.text === null || typeof data.text === 'string')) {
                 return lockNote();
             }
-            note.value = data.text || '';
-            byId('note-status').textContent = saving ? 'Saved' : '';
-            note.dataset.saved = note.value;
-            byId('description').classList.toggle('has-note', !!note.value);
+            const saved = data.text || '';
+            note.dataset.saved = saved;
+            byId('description').classList.toggle('has-note', !!saved);
+            const status = byId('note-status');
+            if (noteIntent === null || saved === noteIntent) {
+                note.value = saved;
+                status.textContent = noteIntent === null ? '' : saved ? 'Saved' : 'Cleared';
+            } else {
+                status.textContent = noteIntent === '' ? 'Clear unconfirmed. Press Clear to retry.' :
+                    'Save unconfirmed. Draft kept. Press Save to retry.';
+            }
+            noteIntent = null;
             syncControls();
             break;
         }
