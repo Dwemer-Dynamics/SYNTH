@@ -82,6 +82,13 @@ every unlocked NPC, move the NPCs on one profile to another; each needs its type
 image gallery (copied to `data/pictures/profile`, stored as `metadata.portrait`). Routes: `GET /api/v1/npcs/pictures`,
 `POST /api/v1/npcs/bulk/{unlock|delete|switch-profile}` and `POST /api/v1/npcs/{id}/picture` (`api/v1/npc/admin.php`; the
 edit API write gate and the session token). Export, import and history restore run on the page through the edit API.
+Before a bulk write, POST the same options and session token to the action URL with `/preview` appended.
+Review every matched NPC across saves, including skipped locks and blocked deletions. The review is
+limited to 2,000 matches and 1 MiB of encoded response data. Empty or blocked operations have no digest.
+Apply requires the same session and options, the typed word and the returned `preview_digest` within
+five minutes. The database transaction rechecks membership, row versions and profiles before writing.
+A conflict requires a fresh preview. Never automatically repeat a write after a lost response.
+
 R13d moved the classic page's last tools here and deleted `ui/core/npc_master.php` and `npc_report.php`:
 `GET /api/v1/npcs/{id}/template` (`NpcAdmin::template`, Reset from template: the biography template with the NPC's
 saved name; the page fills the form and Save keeps it), `POST /api/v1/npcs/{id}/evolution-report`

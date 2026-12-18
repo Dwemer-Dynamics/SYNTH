@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Synth\Managers\CharacterManager;
 
-use Synth\Core\DbManager\Dao\ProfileDao;
 use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\NpcBiographyTemplate;
 use Synth\Core\Entities\System\NpcHistory;
@@ -22,40 +21,38 @@ final class NpcAdmin
     public const CONFIRM = ['unlock' => 'Unlock', 'delete' => 'Delete', 'switch-profile' => 'Switch'];
     public const PICTURE_TYPES = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
 
-    /**
-     * Runs one bulk action and answers its counts.
-     * @param array<string, mixed> $body confirm, and for switch-profile source_profile_id, target_profile_id, include_locked
-     * @return array<string, mixed>
-     * @throws \InvalidArgumentException when the word, a profile or an option is wrong
-     */
-    public static function bulk(string $action, array $body): array
+    /** Only the preview route may omit the typed word and the session-bound review. */
+    public static function bulk(string $action, array $body, bool $preview, #[\SensitiveParameter] string $key): array
     {
         if (!isset(self::CONFIRM[$action])) {
             throw new \InvalidArgumentException('Unknown bulk action.');
         }
-        if (($body['confirm'] ?? null) !== self::CONFIRM[$action]) {
-            throw new \InvalidArgumentException('Type ' . self::CONFIRM[$action] . ' to confirm.');
+        $digest = null;
+        if (!$preview) {
+            if (($body['confirm'] ?? null) !== self::CONFIRM[$action]) {
+                throw new \InvalidArgumentException('Type ' . self::CONFIRM[$action] . ' to confirm.');
+            }
+            $digest = $body['preview_digest'] ?? null;
+            if (!is_string($digest) || !preg_match('/^[0-9]{10}\.[0-9a-f]{64}$/D', $digest)) {
+                throw new \InvalidArgumentException('Review the NPCs before applying changes.');
+            }
         }
-        if ($action === 'unlock') {
-            return ['unlocked' => Npc::unlockAll()];
-        }
-        if ($action === 'delete') {
-            return ['deleted' => Npc::deleteUnlocked()];
-        }
-        $source = $body['source_profile_id'] ?? null;
-        $target = $body['target_profile_id'] ?? null;
-        if (!is_int($source) || !is_int($target) || $source <= 0 || $target <= 0 || !is_bool($body['include_locked'] ?? false)) {
-            throw new \InvalidArgumentException('Choose a source and a target profile.');
-        }
-        if ($source === $target) {
-            throw new \InvalidArgumentException('Source and target profiles must be different.');
-        }
-        $profiles = ProfileDao::current(\Synth\Bootstrap::db());
-        if (!$profiles->exists($source) || !$profiles->exists($target)) {
-            throw new \InvalidArgumentException('Choose existing profiles.');
+        $options = [];
+        if ($action === 'switch-profile') {
+            $source = $body['source_profile_id'] ?? null;
+            $target = $body['target_profile_id'] ?? null;
+            $include = $body['include_locked'] ?? false;
+            if (!is_int($source) || !is_int($target) || min($source, $target) < 1
+                || max($source, $target) > 2147483647 || !is_bool($include)) {
+                throw new \InvalidArgumentException('Choose a source and a target profile.');
+            }
+            if ($source === $target) {
+                throw new \InvalidArgumentException('Source and target profiles must be different.');
+            }
+            $options = ['source_profile_id' => $source, 'target_profile_id' => $target, 'include_locked' => $include];
         }
 
-        return Npc::switchProfile($source, $target, (bool) ($body['include_locked'] ?? false));
+        return Npc::bulk($action, $options, $digest, $key);
     }
 
     /**

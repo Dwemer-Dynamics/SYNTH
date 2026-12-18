@@ -4,7 +4,8 @@
  * The SYNTH NPCs page's admin routes (managers/CharacterManager/NpcAdmin, R13c); included by routes.php.
  *
  * - GET  npcs/pictures                 the image gallery's pictures: {"pictures": [{path, name, modified}]}, newest first.
- * - POST npcs/bulk/{action}            {csrf_token, confirm, ...}: unlock, delete (every unlocked NPC) or switch-profile
+ * - POST npcs/bulk/{action}/preview    Review all matches with csrf_token and the action options.
+ * - POST npcs/bulk/{action}            Add preview_digest and confirm: unlock, delete (every unlocked NPC) or switch-profile
  *                                      (source_profile_id, target_profile_id, include_locked); confirm is the typed word.
  * - POST npcs/{id}/picture             {csrf_token, source}: makes a gallery picture the NPC's portrait.
  * - GET  npcs/{id}/template            the biography template with the NPC's saved name: {"template": {...}|null} (R13d).
@@ -34,7 +35,8 @@ if (!isset($route, $method)) {
     }
     $root = dirname(__DIR__, 3);
     $isWrite = $method === 'POST';
-    $bulk = preg_match('#^npcs/bulk/([a-z-]+)$#D', $route, $bulkMatch) === 1 ? $bulkMatch[1] : null;
+    $bulk = preg_match('#^npcs/bulk/([a-z-]+)(/preview)?$#D', $route, $bulkMatch) === 1 ? $bulkMatch[1] : null;
+    $preview = isset($bulkMatch[2]);
     $pictureId = preg_match('#^npcs/([1-9][0-9]{0,9})/picture$#D', $route, $pictureMatch) === 1 ? (int) $pictureMatch[1] : null;
     $templateId = preg_match('#^npcs/([1-9][0-9]{0,9})/template$#D', $route, $templateMatch) === 1 ? (int) $templateMatch[1] : null;
     if (PHP_SAPI !== 'cli' && (synthManagementRequestRefusal($_SERVER, 'browser', $isWrite) !== null || ($isWrite && (
@@ -51,8 +53,18 @@ if (!isset($route, $method)) {
     if ($isWrite) {
         \Synth\Lib\RequestBody::limit(4096);
         $raw = \Synth\Lib\RequestBody::read();
-        $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 4) : null;
-        $allowed = $bulk !== null ? ['csrf_token', 'confirm', 'source_profile_id', 'target_profile_id', 'include_locked'] : ['csrf_token', 'source'];
+        $body = is_string($raw) && strlen($raw) <= 4096 && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 4) : null;
+        $allowed = ['csrf_token'];
+        if ($bulk === null) {
+            $allowed[] = 'source';
+        } else {
+            if ($bulk === 'switch-profile') {
+                array_push($allowed, 'source_profile_id', 'target_profile_id', 'include_locked');
+            }
+            if (!$preview) {
+                array_push($allowed, 'confirm', 'preview_digest');
+            }
+        }
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');
             return;
@@ -60,6 +72,10 @@ if (!isset($route, $method)) {
         if (!synthManagementCsrfValid($body['csrf_token'] ?? null)) {
             synthApiRefuse(403, 'The page expired. Reload it and try again.', 'csrf');
             return;
+        }
+        if ($bulk !== null) {
+            // Keep the signing key server-side and release the session before taking database locks.
+            $key = $_SESSION['npc_bulk_key'] ??= bin2hex(random_bytes(32));
         }
         session_write_close();
     }
@@ -76,13 +92,15 @@ if (!isset($route, $method)) {
             return;
         }
         if ($bulk !== null) {
-            synthApiSend(200, ['ok' => true] + NpcAdmin::bulk($bulk, $body));
+            synthApiSend(200, ['ok' => true] + NpcAdmin::bulk($bulk, $body, $preview, $key));
             return;
         }
         if (!is_string($body['source'] ?? null)) {
             throw new \InvalidArgumentException('Choose a picture from the image gallery.');
         }
         synthApiSend(200, ['ok' => true, 'portrait' => NpcAdmin::setPicture((int) $pictureId, $body['source'], $root)]);
+    } catch (\Synth\Core\DbManager\Editor\EditError $error) {
+        synthApiRefuse($error->getStatus(), $error->getMessage(), $error->errorCode());
     } catch (\InvalidArgumentException $invalid) {
         synthApiRefuse(400, $invalid->getMessage(), 'invalid');
     } catch (\Throwable $error) {
