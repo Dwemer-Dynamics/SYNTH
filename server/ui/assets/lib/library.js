@@ -183,15 +183,22 @@
             undoBox.hidden = false;
         };
 
+        let pendingDeletion = null;
+
         // One change, then a fresh list. A refusal keeps the API's own fixed text.
         const write = async (run, done) => {
             if (busy) return false;
+            if (pendingDeletion && run !== pendingDeletion) {
+                status(line, 'Check the unconfirmed deletion before making another change.', 'error');
+                return false;
+            }
             busy = true;
-            undoBox.hidden = true;
+            if (!config.collection) undoBox.hidden = true;
             root.setAttribute('aria-busy', 'true');
             let failure = '';
             try {
                 const answer = await run();
+                undoBox.hidden = true;
                 toast(typeof done === 'function' ? done(answer) : done);
             } catch (error) {
                 if (error?.name === 'AbortError') return false;
@@ -277,6 +284,10 @@
             const check = async () => {
                 const current = await exact(item);
                 uncertain = false;
+                if (pendingDeletion === check) {
+                    pendingDeletion = null;
+                    undoBox.hidden = true;
+                }
                 if (current) throw new Error('An entry still exists. Review it before deleting.');
             };
             const remove = async () => {
@@ -296,6 +307,7 @@
                 if (await write(run, label + ' deleted.')) {
                     offerUndo('Deleted ' + label + '.', () => store(snapshot, null), true);
                 } else if (uncertain && !signal.aborted) {
+                    pendingDeletion = check;
                     const button = h('button', {type: 'button', class: 'btn-sm', text: 'Check deletion'});
                     button.addEventListener('click', () => confirm(check));
                     undoBox.replaceChildren(h('span', {text: 'Deletion unconfirmed for ' + label + '.'}), button);
