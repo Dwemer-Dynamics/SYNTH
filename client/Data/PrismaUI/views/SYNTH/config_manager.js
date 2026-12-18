@@ -314,6 +314,7 @@
                 data.revision === (confirmed?.revision ?? '0')) window.synthMcmCommand(json);
             return;
         }
+        if (pending?.type === 'settings.utilities.v1') return;
         if (!data || data.schema !== 1 || !['ok', 'error'].includes(data.outcome) ||
             ![data.opening, data.generation, data.revision].every(id => typeof id === 'string' && /^\d+$/.test(id))) return;
         if (!origin || data.opening !== origin.opening || data.generation !== origin.generation ||
@@ -544,6 +545,58 @@
         return card;
     }
 
+    // Navigation retires the editor. Leave unconfirmed values intact until the player agrees.
+    function catalogCard() {
+        const card = element('section', 'settings-section');
+        const row = element('div', 'field mcm-row');
+        const open = element('button', 'button secondary compact', 'Open Utilities');
+        open.id = 'open-utilities';
+        row.dataset.help = 'Review voice import progress, send samples or stop an import in Utilities. Opening it sends nothing.';
+        row.append(element('span', '', 'Game voices'), open);
+        card.append(element('h2', '', 'Server Catalog'), row);
+        open.disabled = expired || !!pending;
+        function leave(event) {
+            if (!event.isTrusted || !event.currentTarget.isConnected || !document.hasFocus() ||
+                retired || expired || pending || capture || keyConflict || page !== 'Status' ||
+                byId('mcm-page').hidden || profileDirty || profileSaving || saving || dirtyGlobals() ||
+                starWork || waiting || npcPending || awaitingProfile || origin?.utilities !== true) return;
+            if (drafts.size && event.currentTarget === open) {
+                const box = element('div', 'mcm-confirm');
+                box.setAttribute('role', 'alertdialog');
+                box.setAttribute('aria-label', 'Discard unconfirmed changes?');
+                const actions = element('div', 'mcm-control');
+                const discard = element('button', 'button secondary compact', 'Discard and open');
+                const cancel = element('button', 'button secondary compact', 'Cancel');
+                discard.onclick = leave;
+                cancel.id = 'cancel-utilities';
+                cancel.onclick = () => {
+                    box.remove();
+                    open.disabled = false;
+                    open.focus();
+                };
+                actions.append(discard, cancel);
+                box.append(element('span', '', 'Discard unconfirmed local changes and open Utilities?'), actions);
+                open.disabled = true;
+                card.append(box);
+                cancel.focus();
+                return;
+            }
+            const { opening, generation, revision } = confirmed;
+            pending = { type: 'settings.utilities.v1', opening, generation, revision };
+            message('Opening Utilities…');
+            render();
+            timer = setTimeout(timeout, 10000);
+            try {
+                window.synthMcmCommand(JSON.stringify(pending));
+            } catch {
+                clearTimeout(timer);
+                timeout();
+            }
+        }
+        open.onclick = leave;
+        return card;
+    }
+
     function render() {
         document.querySelector('.mcm-confirm')?.remove();
         hideHelp();
@@ -564,7 +617,10 @@
         for (const column of pages[page]) {
             if (!Object.keys(column).length) continue;
             const holder = element('div', 'mcm-column');
-            if (page === 'Status') holder.append(openingStatusCard());
+            if (page === 'Status') {
+                holder.append(openingStatusCard());
+                if (origin?.utilities === true) holder.append(catalogCard());
+            }
             for (const [title, items] of Object.entries(column)) {
                 const card = element('section', 'settings-section');
                 card.append(element('h2', '', title), ...items.map(rowControl));
@@ -1271,6 +1327,7 @@
             message('Key change cancelled.');
             render();
         }
+        if (byId('cancel-utilities')) render();
         if (!byId('mcm-page').hidden) localMessage = [status.textContent, status.parentElement.classList.contains('error')];
         clearTimeout(globalTimer);
         waiting = 0;
@@ -1335,6 +1392,7 @@
         if (!capture && event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
+        if (byId('cancel-utilities')) return byId('cancel-utilities').click();
         if (keyConflict && !pending && !expired) return cancelConflict();
         if (!capture) return send('close');
         if (event.key === 'Escape') {

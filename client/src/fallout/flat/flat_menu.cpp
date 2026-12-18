@@ -59,6 +59,14 @@ std::optional<core::CancellationToken> settings_session;
 #if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
 std::weak_ptr<client::PluginSession::FlatFixture> fixtureView;
 #endif
+// Retain identity only. The replacement view must earn its own permissions and voice ticket.
+struct UtilitiesReturn {
+    Target target;
+    std::optional<core::SceneIdentity> scene;
+    std::string runtime;
+};
+std::optional<UtilitiesReturn> utilities_return;
+bool opening_utilities{};
 std::uint64_t settings_revision{};
 std::shared_ptr<client::NativeGlobals> globals, globalsBase;
 client::SynthClient::ContextReceipt globalsReader, globalsOwner;
@@ -361,12 +369,19 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             }
         }
         if (owner->connection_ready()) allowed.voice_ticket = ui::detail::voice_import.ticket();
+        const bool utilities = opening_utilities;
+        if (utilities && (!allowed.voice_ticket || owner->halting() ||
+            scene->player().playthrough_id() != target.playthrough_id)) return false;
+        allowed.initial_utilities = utilities;
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true);
         if (state.empty()) return false;
         if (!focus_view()) return false;
         native_choices.clear();
         if (!publish(epoch, state)) return false;
-        if (view && epoch == serial) start_portraits(false);
+        if (view && epoch == serial) {
+            opening_utilities = false;
+            if (!utilities) start_portraits(false);
+        }
         return true;
     }
     if (!views.HasFocus(view)) return false;
@@ -396,9 +411,11 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (wheelDirectoryOwner && owner->menu_receipt(target.session) == wheelDirectoryOwner)
             directory.capture(wheelDirectoryOwner, *scene, rows, frozen);
         const auto session = target.session;
+        UtilitiesReturn back{target, scene_id, runtime_id};
         close();
         if (epoch != serial || session.is_cancelled() || !foreground() || !available() || captures_input()) return true;
         settings_session = session;
+        utilities_return = std::move(back);
         npcDirectory = std::move(directory);
         return create_view();
     }
@@ -499,6 +516,8 @@ bool captures_input() noexcept {
 void close() noexcept {
     const auto old = std::exchange(view, 0);
     if (!old && !recipient && !startup_generation && !settings_session) return;
+    utilities_return.reset();
+    opening_utilities = false;
     if (settings_session) {
         mcm::revoke();
 #if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
@@ -700,6 +719,21 @@ static bool pump_settings(client::PluginSession& argOwner) {
             const auto ready = argOwner.halting() ? std::nullopt : std::optional{argOwner.connection_ready()};
             mcm::begin(page, *settings_session, settings_timeout, ready);
         }
+    } else if (focused && event.command.starts_with(R"({"type":"settings.utilities.v1",)")) {
+        if (!utilities_return || settings_timeout != Clock::time_point{} ||
+            (globals && !globals->expected.empty()) || (profileInspection && !profileInspection->expected.empty()) ||
+            !mcm::leave_for_utilities(page, settings_revision, event.command)) return true;
+        auto back = std::move(*utilities_return);
+        close();
+        if (serial != page.opening || back.target.session.is_cancelled() || !available() || captures_input()) return true;
+        // Recreate only the original target. handle() recaptures it before granting any access.
+        recipient = std::move(back.target);
+        scene_id = std::move(back.scene);
+        runtime_id = std::move(back.runtime);
+        frozen = {*recipient};
+        rows = {{recipient->form_id, recipient->display_name, {}}};
+        opening_utilities = true;
+        return create_view();
     } else if (!event.command.empty() && focused && !event.command.starts_with(R"({"type":"mcmProbe",)")) {
 #if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
         if (auto fixture = argOwner.flatFixture().lock(); fixture &&
@@ -838,7 +872,8 @@ static bool pump_settings(client::PluginSession& argOwner) {
     if (now >= next_probe) {
         expected_echo = R"({"type":"mcmProbe","opening":")" + token +
             R"(","generation":")" + std::to_string(page.generation) +
-            R"(","revision":")" + std::to_string(settings_revision) +
+            (utilities_return && !argOwner.halting() && argOwner.connection_ready() && ui::detail::voice_import.ticket()
+                ? R"(","utilities":true,"revision":")" : R"(","revision":")") + std::to_string(settings_revision) +
             R"(","nonce":")" + std::to_string(++probe_id) + R"("})";
         deadline = now + std::chrono::seconds{5};
         interop.InteropCall(view, mcm::Bridge::receiver, expected_echo.c_str());
@@ -858,7 +893,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     }
     const auto failure = [] {
         std::optional<Fallback> fallback;
-        if (active() && recipient && !focused && foreground() && !recipient->session.is_cancelled() &&
+        if (!opening_utilities && active() && recipient && !focused && foreground() && !recipient->session.is_cancelled() &&
             (!available() || !provider.HasAnyActiveFocus() || (views.IsValid(view) && views.HasFocus(view))))
             fallback = Fallback{*recipient, std::move(native_choices)};
         close();

@@ -48,6 +48,18 @@ inline void revoke() noexcept {
     wake();
 }
 
+// Navigation consumes one idle editor. It cannot race a write or take an unread reply.
+inline bool leave_for_utilities(Page page, std::uint64_t revision, std::string_view command) {
+    if (!revision || command != R"({"type":"settings.utilities.v1","opening":")" + std::to_string(page.opening) +
+        R"(","generation":")" + std::to_string(page.generation) +
+        R"(","revision":")" + std::to_string(revision) + R"("})") return false;
+    std::scoped_lock lock{mutex};
+    if (page != focused || session.is_cancelled() || busy || pending || reply) return false;
+    focused.reset();
+    wake();
+    return true;
+}
+
 inline void begin(Page page, core::CancellationToken source, std::chrono::steady_clock::time_point expires,
                   std::optional<bool> ready) {
     std::scoped_lock lock{mutex};
