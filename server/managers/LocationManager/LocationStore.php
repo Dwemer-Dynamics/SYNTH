@@ -7,8 +7,8 @@ use Synth\Core\DbManager\Dao\LocationCatalogStateDao;
 use Synth\Core\DbManager\Dao\LocationDao;
 use Synth\Core\DbManager\Dao\LocationStateDao;
 use Synth\Core\DbManager\Dao\PluginsDao;
-use Synth\Core\DbManager\Dao\RuntimeSessionDao;
 use Synth\Core\DbManager\Dao\WorldspaceDao;
+use Synth\Core\Entities\System\Location;
 use Synth\Managers\Notification\NotifyPublisher;
 
 // LocationStore: writes one shape-valid `location_catalog` request (batch or first-entry upsert) into the catalog
@@ -40,32 +40,34 @@ final class LocationStore
     public function store(array $event): ?array
     {
         $sessionId = (string) ($event['session_id'] ?? '');
-        $session = RuntimeSessionDao::current($this->db)->generationAndState($sessionId);
-        if ($session === null || (string) $session['state'] !== 'active' || (int) $session['active_generation'] !== (int) ($event['generation'] ?? -1)) {
-            return null;
-        }
         $payload = $event['payload'];
         $review = LocationCatalog::review($payload);
         $refused = [];
         foreach ($review['refused'] as $refusal) $refused[$refusal['index']] = $refusal['reason'];
 
-        $plugins = $this->loadedPlugins();
-        $accepted = [];
-        foreach ($payload['locations'] as $index => $location) {
-            if (isset($refused[$index])) continue;
-            $reason = $this->refIssue($location['ref'], $plugins);
-            if ($reason !== null) { $refused[$index] = $reason; continue; }
-            $accepted[$index] = $location;
-        }
-
-        $playthrough = RuntimeSessionDao::current($this->db)->playthroughOf($sessionId);
-        $statePlaythrough = $playthrough !== null && $playthrough === $payload['playthrough_id'] ? $playthrough : null;
         $summary = ['inserted' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped_markers' => 0, 'markers' => 0];
         $final = $payload['mode'] === 'batch' && $payload['final'] === true;
 
         $this->begin();
         try {
-            \Synth\Core\Entities\System\Location::lockCatalogWriter($this->db);
+            $session = Location::lockCatalogSession($this->db, $sessionId);
+            if ($session === null || $session['state'] !== 'active' || (int) $session['active_generation'] !== (int) ($event['generation'] ?? -1)) {
+                $this->rollback();
+
+                return null;
+            }
+            $playthrough = $session['playthrough_id'];
+            $statePlaythrough = $playthrough !== null && $playthrough === $payload['playthrough_id'] ? $playthrough : null;
+
+            Location::lockCatalogWriter($this->db);
+            $plugins = $this->loadedPlugins();
+            $accepted = [];
+            foreach ($payload['locations'] as $index => $location) {
+                if (isset($refused[$index])) continue;
+                $reason = $this->refIssue($location['ref'], $plugins);
+                if ($reason !== null) { $refused[$index] = $reason; continue; }
+                $accepted[$index] = $location;
+            }
             foreach ($accepted as $location) {
                 $outcome = $this->storeOne($location, $plugins, $statePlaythrough, $summary);
                 $summary[$outcome]++;

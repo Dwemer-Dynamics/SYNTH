@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\LocationDao;
+use Synth\Core\DbManager\Dao\RequestExecutionDao;
+use Synth\Core\DbManager\Dao\RuntimeSessionDao;
 use Synth\Core\DbManager\Dao\WorldspaceDao;
 use Synth\Core\Entities\Base\AbstractLocation;
 
@@ -19,6 +21,15 @@ final class Location extends AbstractLocation
     public static function fromMapped(AbstractLocation $mapped): self
     {
         return self::copyOf($mapped);
+    }
+
+    /** Follow claim lock order and hold the generation and playthrough stable until the catalog transaction ends. */
+    public static function lockCatalogSession(object $db, string $sessionId): ?array {
+        if (!RequestExecutionDao::current($db)->lockSession($sessionId)) {
+            throw new \RuntimeException('location_catalog_session_lock_failed');
+        }
+
+        return RuntimeSessionDao::current($db)->lockForClaim($sessionId);
     }
 
     /** Take the catalog writer lock inside the caller's transaction. */
