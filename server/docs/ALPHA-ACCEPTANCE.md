@@ -173,6 +173,12 @@ See `managers/ContextManager/README.md` ("NpcPerception").
       targets and actor overrides. Verify no credentials, connector details or edit revision appear.
 - [ ] Refuse stale contexts, active turns, browser or proxy requests and VR on both routes.
 
+## NPC profile selection
+
+- [ ] Use two profiles with the same name. Check IDs in the filter, editor and history.
+- [ ] Check the source, target and locked NPC choice before typing Switch. Cancel without a write.
+- [ ] Open an NPC whose profile is missing from the choices. Verify the ID stays visible without a pending change.
+
 ## Background Life history
 
 - [ ] On flat, select two enrolled NPCs with the same name by form ID. Append older entries for each and refresh to see the latest.

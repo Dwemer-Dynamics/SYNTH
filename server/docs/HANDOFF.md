@@ -154,6 +154,11 @@ difference between a predicted routine place and an observed position.
 
 Settings → Tools → Automations shows the loaded playthrough and can drop one confirmed commitment on flat. See [NpcTaskManager](../managers/NpcTaskManager/README.md#automations).
 
+## NPC profile selection
+
+The NPC filter, editor, history and bulk move use profile IDs to distinguish identical names.
+The Switch prompt shows both profiles and whether the move includes locked NPCs.
+
 ## Background Life history
 
 See [BglManager](../managers/BglManager/README.md#history) for the history page, route and visibility rules.
