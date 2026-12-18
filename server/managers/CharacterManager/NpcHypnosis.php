@@ -18,6 +18,7 @@ use Closure;
 use DomainException;
 use InvalidArgumentException;
 use RuntimeException;
+use Synth\Core\DbManager\Dao\CharacterGenerationRevisionDao;
 use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\NpcProfileRevision;
 
@@ -77,9 +78,12 @@ final class NpcHypnosis
     /**
      * Rewrites the NPC's personality, speech style and goals from $instruction and stores them as one profile change.
      *
-     * undo is null only when the answer equals the stored profile, so nothing was stored.
+     * undo is null only when the answer equals the stored profile, so nothing was stored. shadowed lists the rewritten
+     * fields a save's dynamic profile revision shows its own value for instead (all of them, since a revision replaces
+     * every dynamic field), so the change is not seen in game in that save; null when that could not be read (the change
+     * is stored either way).
      *
-     * @return array{changed: bool, fields: list<string>, undo: array{revision_id: int, expected_revision: int}|null}
+     * @return array{changed: bool, fields: list<string>, shadowed: list<string>|null, undo: array{revision_id: int, expected_revision: int}|null}
      * @throws DomainException With one of the reason constants as message; nothing is stored. Only changed_meanwhile
      *                         comes after the model call.
      * @throws InvalidArgumentException When the instruction is not usable.
@@ -119,10 +123,17 @@ final class NpcHypnosis
             throw new DomainException($refusal);
         }
         $changed = $saved['outcome'] === 'changed';
+        $actorId = (int) ($npc['actor_identity_id'] ?? 0);
+        try {
+            $shadowed = $changed && $actorId > 0 && CharacterGenerationRevisionDao::current()->hasNpcRevision($actorId) ? self::FIELDS : [];
+        } catch (RuntimeException) {
+            $shadowed = null;
+        }
 
         return [
             'changed' => $changed,
             'fields' => self::FIELDS,
+            'shadowed' => $shadowed,
             'undo' => $changed ? ['revision_id' => $saved['revision'], 'expected_revision' => $saved['revision']] : null,
         ];
     }

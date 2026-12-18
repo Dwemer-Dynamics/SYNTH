@@ -26,6 +26,22 @@ final class CharacterGenerationRevisionDao
     }
 
     /**
+     * Whether any save holds a dynamic NPC profile revision for this actor identity. Such a revision replaces all five
+     * dynamic fields of the base profile in that save. Throws when the read fails.
+     */
+    public function hasNpcRevision(int $actorIdentityId): bool
+    {
+        try {
+            return $this->connection()->fetchOne(
+                "SELECT 1 FROM public.core_character_generation_revision WHERE actor_identity_id = ? AND profile_role = 'npc' LIMIT 1",
+                [$actorIdentityId]
+            ) !== false;
+        } catch (\Throwable $error) {
+            throw new \RuntimeException('Unable to read native profile revisions.', 0, $error);
+        }
+    }
+
+    /**
      * Whether the accepted revision of this request, actor and role (when one exists) holds exactly this input and result;
      * null when the request has no accepted revision. Throws when the read fails.
      */

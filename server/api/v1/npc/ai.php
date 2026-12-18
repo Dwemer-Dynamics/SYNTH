@@ -8,7 +8,7 @@
  *                                      profile with the legacy generator (one model call) and answers its JSON.
  * - POST npcs/{id}/evolution-report    {csrf_token}: a Markdown report from the Memory summary connector; nothing is stored.
  * - POST npcs/{id}/hypnosis            {csrf_token, instruction}: rewrites personality, speech style and goals from one
- *                                      instruction (NpcHypnosis, one model call) and answers {changed, fields, undo}. Undo is
+ *                                      instruction (NpcHypnosis, one model call) and answers {changed, fields, shadowed, undo}. Undo is
  *                                      POST /edit/npc/{id}/profile-revisions with undo. 409 disabled while
  *                                      NPC_HYPNOSIS_ENABLED is off (no model call), no_connector, profile_locked or
  *                                      changed_meanwhile; 404 not_found; 502 when the answer is unusable. Nothing is stored then.

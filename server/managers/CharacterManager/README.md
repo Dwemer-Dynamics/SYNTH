@@ -139,8 +139,10 @@ profile and history witness are still the ones read before the model call; other
 records one `server` change in `core_npc_profile_revision` in the same transaction. The answer's `undo`
 (`revision_id` and `expected_revision`, both that change) is the body of the ordinary Revert,
 `POST /edit/npc/{id}/profile-revisions`: it puts back the exact profile from before while that change is still the newest,
-and a second Undo is refused as `stale_revision`. The dialog warns when the NPC's dynamic profile is on for a rewritten
-field, since a later dynamic update may replace it. There is no in-game chat mode yet.
+and a second Undo is refused as `stale_revision`. The answer's `shadowed` lists the rewritten fields not visible in game: a
+save's dynamic profile revision (`core_character_generation_revision`, role `npc`, for the NPC's actor identity) replaces
+all five dynamic fields on every turn, whatever `dynamic_profile` says now. When any save holds one, all three fields are
+listed and the dialog says so. There is no in-game chat mode yet.
 
 ## NPC editor observations
 

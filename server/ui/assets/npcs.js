@@ -1544,11 +1544,11 @@ SynthUi.page('npcs', ctx => {
             state.undo = answer.undo || null;
             state.changed = state.changed || Boolean(answer.changed);
             hypnosisUndo.hidden = !state.undo;
-            const fields = editor && editor.id === state.id && editor.settings ? editor.settings : null;
-            const dynamic = fields && fields.dynamic_profile.value
-                ? (fields.dynamic_profile_fields?.value || []).filter(name => ['personality', 'speechstyle', 'goals'].includes(name)) : [];
+            const shadowed = Array.isArray(answer.shadowed) ? answer.shadowed : [];
             status(hypnosisLine, (answer.changed ? 'Saved. Undo puts back the profile from before.' : 'The answer matched the current profile; nothing changed.')
-                + (answer.changed && dynamic.length ? ' The dynamic profile is on and may later rewrite: ' + dynamic.join(', ') + '.' : ''));
+                + (shadowed.length ? ' Not visible in game while a save holds a dynamic profile revision for this NPC: '
+                    + shadowed.join(', ') + '.' : '')
+                + (answer.changed && answer.shadowed === null ? ' Could not check whether a dynamic profile revision hides it in game.' : ''));
         } catch (error) {
             if (error?.name === 'AbortError' || hypnosisState !== state) return;
             hypnosisRun.disabled = false;
