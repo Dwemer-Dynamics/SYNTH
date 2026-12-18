@@ -74,7 +74,11 @@ SynthUi.page('questgen', ctx => {
             const field = row.querySelector('[name="' + name + '"]');
             if (field) field.value = value ?? '';
         });
-        row.querySelector('[data-remove]').addEventListener('click', () => { row.remove(); dirty = true; });
+        if (container === topics) row.querySelector('[data-remove]').addEventListener('click', () => {
+            if (pending || recovery) return;
+            row.remove();
+            dirty = true;
+        });
         container.append(row);
     };
     const addStep = step => addRow(steps, '[data-step-template]', {
@@ -102,6 +106,7 @@ SynthUi.page('questgen', ctx => {
         steps.replaceChildren();
         topics.replaceChildren();
         definition.steps.forEach(addStep);
+        syncSteps();
         (definition.topics ?? []).forEach(addTopic);
         $('[data-form-title]').textContent = quest ? definition.title : 'New quest';
         showRevision(quest);
@@ -251,7 +256,66 @@ Type STOP ALL to confirm.`);
     });
 
     form.addEventListener('input', () => { dirty = true; });
-    $('[data-add-step]').addEventListener('click', () => { addStep({id: 'step_' + (steps.children.length + 1)}); dirty = true; });
+    const addStepButton = $('[data-add-step]');
+    const maxSteps = 8;
+    // Position changes independently of the authored ID. Recheck duplicates in the new order.
+    const syncSteps = () => {
+        const count = steps.children.length;
+        const used = new Set();
+        Array.from(steps.children).forEach((row, index) => {
+            const number = index + 1;
+            row.querySelector('[data-position]').textContent = 'Step ' + number;
+            for (const direction of ['up', 'down']) {
+                const button = row.querySelector('[data-move="' + direction + '"]');
+                button.disabled = direction === 'up' ? index === 0 : number === count;
+                button.setAttribute('aria-label', 'Move step ' + number + ' ' + direction);
+            }
+            const remove = row.querySelector('[data-remove]');
+            remove.disabled = count <= 1;
+            remove.setAttribute('aria-label', 'Remove step ' + number);
+            const field = row.querySelector('[name=id]');
+            const id = field.value.trim();
+            const message = id && used.has(id) ? 'This step ID is already in use.' : '';
+            field.setCustomValidity(message);
+            row.querySelector('[data-id-error]').textContent = message;
+            used.add(id);
+        });
+        addStepButton.disabled = count >= maxSteps;
+        addStepButton.textContent = `Add step (${count} of ${maxSteps})`;
+    };
+    steps.addEventListener('input', event => {
+        if (event.target.name === 'id') syncSteps();
+    });
+    steps.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button || button.disabled || pending || recovery) return;
+        const row = button.closest('li');
+        const up = button.dataset.move === 'up';
+        const adjacent = up ? row.previousElementSibling : row.nextElementSibling;
+        if (button.hasAttribute('data-remove')) {
+            const next = adjacent || row.previousElementSibling;
+            if (!next) return;
+            row.remove();
+            syncSteps();
+            next.querySelector('[name=id]').focus();
+        } else if (adjacent && button.hasAttribute('data-move')) {
+            if (up) adjacent.before(row);
+            else adjacent.after(row);
+            syncSteps();
+            (button.disabled ? row.querySelector('[data-move]:enabled') : button).focus();
+        } else return;
+        dirty = true;
+    });
+    addStepButton.addEventListener('click', () => {
+        if (pending || recovery || steps.children.length >= maxSteps) return;
+        const used = new Set(Array.from(steps.querySelectorAll('[name=id]'), field => field.value.trim()));
+        let n = 1;
+        while (used.has('step_' + n)) n++;
+        addStep({id: 'step_' + n});
+        syncSteps();
+        dirty = true;
+        steps.lastElementChild.querySelector('[name=objective]').focus();
+    });
     $('[data-add-topic]').addEventListener('click', () => { addTopic({}); dirty = true; });
     $('[data-new]').addEventListener('click', () => {
         if (pending || recovery || (dirty && !window.confirm('Discard the unsaved changes?'))) return;

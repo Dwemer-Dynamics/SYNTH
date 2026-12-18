@@ -33,3 +33,7 @@
 @media (max-width: 640px) {
     .questgen-page .pf-rule-grid { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 400px) {
+    .questgen-page .questgen-layout:not([hidden]), .questgen-page .pf-editor,
+    .questgen-page ol > li { padding-inline: 6px; }
+}
