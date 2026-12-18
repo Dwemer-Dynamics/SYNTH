@@ -342,8 +342,9 @@ days: a work shift happens only inside the NPC's work window (`off_shift` outsid
 
 **Meetings.** A done visit, and a done deal with an enrolled merchant, is a meeting of the two (`BglDrive::meet()`, after the
 run is stored, through `BglEncounter::record()`: once per pair and 4 game hours, the load's day cap of conversations), so both
-learn they met (gameplay World Knowledge) and, with `BGL_CONVERSATIONS` on, `BglConversation` writes their talk. A meeting at the
-game time of a deal between the two is told as a trade talk (`BglActivity::dealBetween()`: "The deal: ...").
+learn they met (gameplay World Knowledge) and, with `BGL_CONVERSATIONS` on, `BglConversation` writes their talk. The prompt includes a
+recorded trade only when the same pair, load snapshot, game time and place identify one completed deal without a competing
+visit or deal. It gives a unit price only for exact whole caps and leaves remaining shop stock unknown.
 
 ## Caps economy and merchants
 
