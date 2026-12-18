@@ -1263,6 +1263,13 @@ or `readable` (only a readable carries the note's `text` and optional `title`, a
 `narrator_state` lists the `triggers` the server's settings switch on. The server applies its switch, chance and
 cooldown before recording anything; a refused cue ends with status `narrator_trigger_skipped` (detail `disabled`,
 `chance` or `cooldown`) and no reply. An admitted cue is a normal turn: a recorded label, a reply and its receipt.
+`narrator.smart_wait.v1` (flat, with exact rest observation) adds trigger kind `smart_wait`: the player's own
+one-line description of a wait (`text`, at most 500 UTF-8 bytes, no control characters) and the game `hours` of
+the finished, uninterrupted wait (above 0, at most 24). The client holds the description from `/narrator wait
+<text>` and sends it once, after a wait (never a sleep) that reached its chosen end, in the same runtime generation.
+Only a client with the grant is told `smart_wait` in `triggers`. The server's switch is the Narration page's Smart
+Wait (off by default); it has no chance or cooldown, and the request ID claim keeps one reply per wait. The
+description reaches only that narrator turn's quoted facts and the private transcript label, never NPC history.
 `narrator.roster.v1` adds `narrator_command` action `retire` with a `definition_id` the state applies: a new state
 without it, unselected when it was selected (`narrator_not_applied` otherwise).
 

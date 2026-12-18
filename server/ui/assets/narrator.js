@@ -20,13 +20,14 @@ SynthUi.page('narrator', ctx => {
         ['Narrator', 'Whether the narrator speaks, under which name and voice, and with which profile’s connectors.', [
             ['enabled', 'Narrator talks'], ['roleplay_name', 'Roleplay name'], ['voiceid', 'Voice ID'], ['profile_id', 'Profile'],
             ['hide_from_context', 'Hide narrator lines from NPC context']]],
-        ['When it speaks', 'Welcome lines, random comments, boredom, quest and note comments. Private narrators speak them for the narrator selected in the save. Cooldowns are in minutes.', [
+        ['When it speaks', 'Welcome lines, random comments, boredom, quest and note comments, and Smart Wait (/narrator wait in game). Private narrators speak them for the narrator selected in the save. Cooldowns are in minutes.', [
             ['welcome_enabled', 'Welcome'], ['welcome_cooldown', 'Welcome cooldown', {min: 1, max: 1440}],
             ['random_enabled', 'Random narration'], ['random_chance', 'Random chance (%)', {min: 1, max: 100}], ['random_cooldown', 'Random cooldown', {min: 0, max: 10}],
             ['bored_enabled', 'Bored comments'], ['bored_chance', 'Bored chance (%)', {min: 1, max: 100}],
             ['quest_comment_enabled', 'Quest comments'], ['quest_comment_chance', 'Quest comment chance (%)', {min: 1, max: 100}],
             ['quest_comment_cooldown', 'Quest comment cooldown', {min: 1, max: 60}],
-            ['readable_enabled', 'Note comments'], ['readable_cooldown', 'Note comment cooldown', {min: 1, max: 60}]]],
+            ['readable_enabled', 'Note comments'], ['readable_cooldown', 'Note comment cooldown', {min: 1, max: 60}],
+            ['smart_wait_enabled', 'Smart Wait (tells a described wait; one model call per wait)']]],
         ['Narration text', 'Inline narration and how *asterisk* text is handled.', [
             ['inline_narration_mode', 'Inline narration'], ['preserve_asterisks_in_context', 'Keep asterisk text in context'],
             ['remove_asterisks_from_player_input', 'Remove asterisk text from player input'],

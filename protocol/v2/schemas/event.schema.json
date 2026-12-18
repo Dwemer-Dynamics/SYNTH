@@ -2446,6 +2446,11 @@
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.triggers.v1"}}}}
     },
     {
+      "$comment": "narrator-smart-wait-capability",
+      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"properties": {"trigger": {"properties": {"kind": {"const": "smart_wait"}}, "required": ["kind"]}}, "required": ["trigger"]}}, "required": ["type", "payload"]},
+      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.smart_wait.v1"}}}}
+    },
+    {
       "$comment": "narrator-offer-capability",
       "if": {"properties": {"type": {"const": "narrator_command"}, "payload": {"properties": {"action": {"enum": ["accept_offer", "decline_offer"]}}, "required": ["action"]}}, "required": ["type", "payload"]},
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.offers.v1"}}}}

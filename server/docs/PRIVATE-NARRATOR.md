@@ -15,6 +15,7 @@ Open SYNTH chat and type `/narrator` for help:
 - `/narrator scene` requests private commentary on the captured scene.
 - `/narrator transcript` opens the latest transcript page in chat; `/narrator older` opens the previous page.
 - `/narrator cancel` stops the current private reply.
+- `/narrator wait <what happens>` (flat) holds a Smart Wait description for your next wait; see below.
 
 An acknowledged context checkpoint captures the applied revisions, selection and transcript branch. The next
 game save stores that existing checkpoint. A save made before the latest acknowledgment keeps its older state.
@@ -38,10 +39,24 @@ each kind on; all are off by default:
 | Quest | A quest journal change that no nearby NPC reacted to | Quest comment chance and cooldown; names come from the playthrough's quest memory |
 | Note | The first quiet moment within a minute of reading a note (flat) | Note comment cooldown; the note's text is quoted data |
 | Bored, random | A quiet spell of `bored_event_seconds` (60 s by default) with no speech, request or combat; the two alternate when both are on | Bored chance (60 s floor) or random chance and cooldown |
+| Smart Wait | After a wait you described with `/narrator wait` reaches its chosen end (flat) | Switch only; one reply per wait. See below |
 
 A line goes only to the narrator the save selected, never while a narrator reply is playing or the player is talking
 to an object. A refused cue records nothing and shows nothing. An admitted cue records a short label such as
 "(The game was loaded.)" as the player's side of the transcript, like scene commentary.
+
+## Smart Wait (flat)
+
+Describe what happens while you wait, then wait, and the selected narrator tells only you what happened. Switch
+**Smart Wait** on in the **When it speaks** card first; it is off by default and costs one model call per described
+wait.
+
+1. Type `/narrator wait <what happens>` in SYNTH chat: one line of up to 500 bytes.
+2. Within five minutes, sit down and wait in the game's Wait menu.
+3. When the wait reaches the hours you chose, the narrator tells it in two to four past-tense sentences.
+
+A sleep, a wait that was cut short, a load, or no wait within five minutes drops the description, and the game says so.
+The description is never sent to NPCs or their history; it appears only in the narrator's private transcript.
 
 ## Actions (flat)
 

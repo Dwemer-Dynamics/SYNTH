@@ -754,6 +754,7 @@ void pump_runtime_impl() {
     trace_pump_phase("menu and combat query");
     const auto menu_mode = synth::adapters::commonlib::menu_mode_active();
     if(menu_mode)synth::adapters::commonlib::FlatWaitPackage::note_menu_pause(now);
+    else synth::adapters::FlatRestEvents::note_menu_free(); // Smart Wait: read the calendar as the Wait menu closes.
     if (!session || menu_mode) dialogue_subtitles.present({});
     if (menu_mode) synth::adapters::FlatPickedReference::invalidate();
     else synth::adapters::FlatPickedReference::arm();
@@ -980,7 +981,8 @@ void pump_runtime_impl() {
             synth::integration::external_requests.set_available(false);
             return;
         }
-        if (session->automatic_diary_ready() && synth::adapters::FlatRestEvents::available()) {
+        // Rest starts feed automatic diaries and a held Smart Wait description.
+        if ((session->automatic_diary_ready() || session->smart_wait_held()) && synth::adapters::FlatRestEvents::available()) {
             synth::adapters::FlatRestEvents::arm();
         } else {
             synth::adapters::FlatRestEvents::invalidate();
@@ -1477,7 +1479,8 @@ void pump_runtime_impl() {
             REX::INFO("SYNTH external API: kind {}, actor {:08X}, admitted {}",external->kind,external->form_id,external->admitted);
         }
         if (session.get() != external_owner || runtime->generation() != external_generation) return;
-        if (!menu_mode && !regular_dialogue_blocked && session->automatic_diary_ready()) {
+        const bool diaries = session->automatic_diary_ready(), smart_wait = session->smart_wait_held();
+        if (!menu_mode && !regular_dialogue_blocked && (diaries || smart_wait)) {
             const auto starts = synth::adapters::FlatRestEvents::take();
             if (starts.size != 0) {
                 // Capture at this safe pump, never inside the engine callback or from a previous cached frame.
@@ -1485,7 +1488,23 @@ void pump_runtime_impl() {
                 const auto generation = runtime->generation();
                 auto snapshot = runtime->capture_snapshot(now);
                 if (session.get() != owner || runtime->generation() != generation) return;
-                const auto queued = session->queue_automatic_diaries(std::move(snapshot), starts);
+                if (smart_wait) {
+                    // The wait counts only when the calendar, read at the first menu-free pump after it (before any
+                    // combat hold), reached the end the player chose (a two-minute tolerance); a sleep among these
+                    // starts drops the description.
+                    const auto window = synth::adapters::FlatRestEvents::take_wait_window();
+                    const auto hours = window ? window->closed_hours : std::nullopt;
+                    const bool slept = std::ranges::any_of(starts.events.begin(), starts.events.begin() + starts.size,
+                        [](synth::core::RestStart start) { return start == synth::core::RestStart::sleep; });
+                    const bool finished = window && hours && *hours + 2.0 / 60.0 >= window->end_hours;
+                    session->smart_wait_rested(snapshot, slept,
+                        finished ? std::optional{window->end_hours - window->start_hours} : std::nullopt);
+                    REX::INFO("SYNTH Smart Wait: rest observed (window {}, finished {}, sleep {})",
+                        window.has_value(), finished, slept);
+                } else {
+                    (void)synth::adapters::FlatRestEvents::take_wait_window(); // A later Smart Wait never reads this wait.
+                }
+                const auto queued = diaries ? session->queue_automatic_diaries(std::move(snapshot), starts) : 0;
                 REX::INFO("SYNTH rest observation: {} starts, {} automatic diaries queued from safe-pump capture, generation {}",
                     starts.size, queued, runtime->generation().value());
             }

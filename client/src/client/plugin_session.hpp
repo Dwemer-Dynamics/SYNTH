@@ -2085,6 +2085,12 @@ public:
 
     [[nodiscard]] bool automatic_diary_ready() const { return diary_.automatic_ready(); }
 
+    // Smart Wait (flat): whether `/narrator wait` holds a description, and the rest starts the game reported after it.
+    [[nodiscard]] bool smart_wait_held() const { return narrator_.wait_held(); }
+    void smart_wait_rested(Snapshot snapshot, bool slept, std::optional<double> waited_hours) {
+        narrator_.rested(std::move(snapshot), slept, waited_hours);
+    }
+
     // DiaryRequests owns the rest queue, pending diary and every diary RPC; the session keeps selection.
     [[nodiscard]] std::size_t queue_automatic_diaries(Snapshot snapshot, const core::RestEventBatch& starts) {
         return diary_.queue_automatic(std::move(snapshot), starts);

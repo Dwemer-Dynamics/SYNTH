@@ -625,9 +625,10 @@ inline NarratorObjectRef narrator_object(const json::Value& value) {
     if (!narrator_object_valid(out)) throw std::invalid_argument{"invalid narrator object"};
     return out;
 }
-// The automatic narrator line kinds of narrator.triggers.v1.
+// The automatic narrator line kinds of narrator.triggers.v1, and smart_wait of narrator.smart_wait.v1.
 inline bool narrator_trigger_kind(std::string_view value) noexcept {
-    return value == "welcome" || value == "random" || value == "bored" || value == "quest" || value == "readable";
+    return value == "welcome" || value == "random" || value == "bored" || value == "quest" || value == "readable" ||
+        value == "smart_wait";
 }
 inline NarratorState narrator_state(const json::Value& value) {
     closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id"});
@@ -657,7 +658,7 @@ inline NarratorState narrator_state(const json::Value& value) {
         }
     }
     if (const auto* triggers = value.find("triggers")) {
-        if (!triggers->is_array() || triggers->as_array().size() > 5) throw std::invalid_argument{"invalid narrator triggers"};
+        if (!triggers->is_array() || triggers->as_array().size() > 6) throw std::invalid_argument{"invalid narrator triggers"};
         for (const auto& entry : triggers->as_array()) {
             auto kind = entry.is_string() ? entry.as_string() : std::string{};
             if (!narrator_trigger_kind(kind) || std::ranges::find(out.triggers, kind) != out.triggers.end())
@@ -1759,10 +1760,12 @@ struct RuntimeActorResult { std::string operation, runtime_actor_id, status, rea
 // context and require the negotiated capability set; a receipt names its exact reply and checkpoint.
 enum class NarratorAction { state, select, cancel, transcript, bind_object, retire, accept_offer, decline_offer };
 enum class NarratorTurnKind { typed, voice, scene, trigger, guest };
-// One automatic cue (narrator.triggers.v1). Only a readable carries its note's text, and optionally a title.
+// One automatic cue (narrator.triggers.v1). Only a readable carries its note's text, and optionally a title. A
+// smart_wait (narrator.smart_wait.v1) carries the player's one-line description and the finished wait's game hours.
 struct NarratorTrigger {
     std::string kind;
     std::string title, text;
+    double hours{};
 };
 struct NarratorTurn {
     NarratorTurnKind kind{NarratorTurnKind::typed};
@@ -1841,13 +1844,20 @@ inline std::string encode_narrator_turn(const EventContext& context, const Narra
             throw std::invalid_argument{"narrator triggers require the negotiated narrator.triggers.v1 capability"};
         const auto& trigger = *turn.trigger;
         const auto readable = trigger.kind == "readable";
+        const auto smart_wait = trigger.kind == "smart_wait";
         // Byte limits keep the schema's character limits; the sender cuts on a character boundary.
-        if (!narrator_trigger_kind(trigger.kind) || readable == trigger.text.empty() || (!readable && !trigger.title.empty()) ||
-            trigger.title.size() > 128 || trigger.text.size() > 2000)
+        if (!narrator_trigger_kind(trigger.kind) || (readable || smart_wait) == trigger.text.empty() ||
+            (!readable && !trigger.title.empty()) || trigger.title.size() > 128 || trigger.text.size() > 2000 ||
+            smart_wait != (trigger.hours != 0.0) ||
+            (smart_wait && (trigger.text.size() > 500 || !(trigger.hours > 0.0 && trigger.hours <= 24.0) ||
+                std::ranges::any_of(trigger.text, [](char ch) { return static_cast<unsigned char>(ch) < 0x20 || ch == 0x7F; }))))
             throw std::invalid_argument{"invalid narrator trigger"};
+        if (smart_wait && std::ranges::find(context.capabilities, "narrator.smart_wait.v1") == context.capabilities.end())
+            throw std::invalid_argument{"Smart Wait requires the negotiated narrator.smart_wait.v1 capability"};
         auto fields = object({{"kind", trigger.kind}});
         if (!trigger.title.empty()) fields.emplace_back("title", json::Value{trigger.title});
-        if (readable) fields.emplace_back("text", json::Value{trigger.text});
+        if (readable || smart_wait) fields.emplace_back("text", json::Value{trigger.text});
+        if (smart_wait) fields.emplace_back("hours", json::Value{trigger.hours});
         payload.emplace_back("trigger", json::Value{std::move(fields)});
     }
     if (turn.object) {

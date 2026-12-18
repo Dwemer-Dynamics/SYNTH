@@ -46,7 +46,8 @@ final class PrivateNarratorManager
             $this->offers = in_array(PrivateNarratorProtocol::OFFERS_CAPABILITY, $event['capabilities'] ?? [], true);
             if (in_array(PrivateNarratorProtocol::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true)) {
                 $this->settings = NarratorSettings::read();
-                $this->triggers = PrivateNarratorTriggers::enabled($this->settings);
+                $this->triggers = PrivateNarratorTriggers::enabled($this->settings,
+                    in_array(PrivateNarratorProtocol::SMART_WAIT_CAPABILITY, $event['capabilities'] ?? [], true));
             }
             match ($event['type']) {
                 'narrator_command' => $this->command($event['payload']),
