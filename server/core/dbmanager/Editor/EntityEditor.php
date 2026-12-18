@@ -1345,6 +1345,14 @@ final class EntityEditor
                 $value = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
                 if (is_object($value) && in_array($name, ['profile', 'npc'], true)
                     && in_array($column['column'], ['metadata', 'extended_data'], true)) {
+                    // Diary switches reject floats. Keep 1.0 off when JSON or a browser would turn it into integer 1.
+                    if ($name === 'profile' && $column['column'] === 'metadata') {
+                        foreach (['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED'] as $field) {
+                            if (($value->{$field} ?? null) === 1.0) {
+                                $value->{$field} = false;
+                            }
+                        }
+                    }
                     // EventCommentChance treats floats as off. Project that before a copy can turn 37.0 into 37.
                     foreach (self::COMMENT_KEYS as $field) {
                         if (is_float($value->{$field} ?? null)) {
