@@ -78,7 +78,7 @@ public:
         bool quest_events_available = false, bool actor_events_available = false,
         bool observed_dialogue_available = false, bool reading_events_available = false,
         bool location_catalog_available = false, bool world_events_available = false,
-        bool readable_notes_available = false) {
+        bool readable_notes_available = false, bool orders_available = false) {
         if (!snapshot) return 0;
         std::scoped_lock lock{mutex_};
         if (stopping_) return 0;
@@ -93,7 +93,8 @@ public:
         }
         const auto request_id = ++next_request_id_;
         pending_ = Request{request_id, epoch_, save_lifetime, std::move(snapshot), &dispatcher, std::move(save_binding), rest_events_available, quest_events_available, actor_events_available,
-            observed_dialogue_available, reading_events_available, location_catalog_available, world_events_available, readable_notes_available};
+            observed_dialogue_available, reading_events_available, location_catalog_available, world_events_available, readable_notes_available,
+            orders_available};
         condition_.notify_one();
         return request_id;
     }
@@ -206,6 +207,7 @@ private:
         bool location_catalog_available{};
         bool world_events_available{};
         bool readable_notes_available{};
+        bool orders_available{};
     };
 
     // Host epoch and request id: a request invalidated or superseded after the worker popped it.
@@ -290,11 +292,14 @@ private:
                 } else if (request->dispatcher == nullptr) {
                     result.error = "game-thread dispatcher is unavailable";
                 } else if (!request_stale(*request) && !writer_lost()) {
+                    // Companion orders need the runtime adapter and the opt-in [Actions] CompanionOrders setting.
+                    const bool orders = request->orders_available && configuration.behavior.companion_orders;
                     result.session = std::make_unique<PluginSession>(
                         std::move(configuration), variant_, runtime_version_, *request->dispatcher,
                         request->snapshot->generation(), save_context_, std::move(request->save_binding),
                         request->rest_events_available, request->quest_events_available, request->actor_events_available,
-                        request->observed_dialogue_available, false, request->reading_events_available,
+                        request->observed_dialogue_available,
+                        orders, request->reading_events_available,
                         request->location_catalog_available, request->world_events_available, request->readable_notes_available);
                     if (request_stale(*request) || writer_lost()) {
                         retire_and_destroy(result.session);
