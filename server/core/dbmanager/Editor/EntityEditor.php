@@ -659,19 +659,38 @@ final class EntityEditor
         });
     }
 
+    // Compare the visible JSON by value. Object order can change in a browser, but lists and scalar types matter.
+    private static function sameChanceEcho(mixed $incoming, mixed $visible): bool {
+        if (!is_object($visible) && !is_array($visible)) {
+            return $incoming === $visible || (is_float($visible) && is_int($incoming) && (float) $incoming === $visible);
+        }
+        $list = is_array($visible) && array_is_list($visible);
+        if ((!is_object($incoming) && !is_array($incoming)) || $list !== (is_array($incoming) && array_is_list($incoming))) {
+            return false;
+        }
+        $fields = (array) $incoming;
+        foreach ($visible as $key => $value) {
+            if (!array_key_exists($key, $fields) || !self::sameChanceEcho($fields[$key], $value)) {
+                return false;
+            }
+        }
+        return count($fields) === count((array) $visible);
+    }
+
     // Whole-document editors can echo or omit a chance. Retain its exact stored JSON, even for malformed legacy values.
-    private static function preserveCommentChances(string $column, array|\stdClass|null $document, ?string $raw): string {
+    private static function preserveCommentChances(string $name, string $column, array|\stdClass|null $document, ?string $raw): string {
         // Inspect a field map without changing the JSON object bound to the update.
         $incoming = (array) $document;
-        $stored = $raw === null ? null : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        // Profile PATCH preserves JSON objects. NPC PATCH decodes them as associative arrays.
+        $stored = $raw === null ? [] : (array) json_decode($raw, $name === 'npc', 512, JSON_THROW_ON_ERROR);
         $expression = '?';
         foreach (self::COMMENT_KEYS as $field) {
-            $exists = is_array($stored) && array_key_exists($field, $stored);
+            $exists = array_key_exists($field, $stored);
             if (array_key_exists($field, $incoming)) {
                 // Accept the editor's off projection and older browser echoes. SQL restores the original JSON.
-                $echo = is_float($stored[$field] ?? null) && is_int($incoming[$field])
-                    && ($incoming[$field] === 0 || (float) $incoming[$field] === $stored[$field]);
-                if (!$exists || (!$echo && $incoming[$field] !== $stored[$field])) {
+                $visible = self::redactSecrets($stored[$field] ?? null);
+                $off = is_float($visible) && $incoming[$field] === 0;
+                if (!$exists || (!$off && !self::sameChanceEcho($incoming[$field], $visible))) {
                     throw EditError::invalid('Edit comment chances separately.', 'invalid_value');
                 }
             }
@@ -725,7 +744,7 @@ final class EntityEditor
                     if (!$stored && $name === 'profile') {
                         throw EditError::conflict('The profile changed. Reload before saving.', 'stale_revision');
                     }
-                    $expressions[$columnName] = self::preserveCommentChances($columnName, $set[$columnName][0], $stored[$columnName] ?? null);
+                    $expressions[$columnName] = self::preserveCommentChances($name, $columnName, $set[$columnName][0], $stored[$columnName] ?? null);
                 }
                 $set[$columnName][0] = self::restoreSecrets($this->db(), $set[$columnName][0], $stored[$columnName] ?? null);
             }

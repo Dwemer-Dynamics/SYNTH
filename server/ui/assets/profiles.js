@@ -66,6 +66,7 @@ SynthUi.page('profiles', ctx => {
     };
     const chanceKeys = Object.keys(chances);
     const percentage = value => Number.isInteger(value) && value >= 0 && value <= 100;
+    const parseChance = raw => /^(0|[1-9][0-9]?|100)$/.test(raw) ? Number(raw) : NaN;
     const frequency = n => {
         if (n === 0) return 'Never';
         if (n <= 3) return 'Very rare';
@@ -409,7 +410,7 @@ SynthUi.page('profiles', ctx => {
             const stored = present ? metadata[key] : undefined;
             const valid = percentage(stored);
             const limits = {min: 0, max: 100, step: 1};
-            const input = h('input', {...limits, id: 'pf-' + key, type: 'number', 'aria-label': name + ' percent'});
+            const input = h('input', {id: 'pf-' + key, type: 'text', inputmode: 'numeric', 'aria-label': name + ' percent'});
             const range = h('input', {...limits, type: 'range', 'aria-label': name});
             const word = h('span', {class: 'pf-frequency'});
             const clear = h('button', {type: 'button', text: 'Inherit', 'aria-label': 'Inherit ' + name});
@@ -426,7 +427,8 @@ SynthUi.page('profiles', ctx => {
             // Missing means inherited. Only the Inherit button can clear a stored override.
             const paint = () => {
                 const inherited = draft[key] === null || (!Object.hasOwn(draft, key) && !present);
-                const value = input.valueAsNumber;
+                const value = parseChance(input.value);
+                input.setAttribute('aria-invalid', String(!inherited && !percentage(value)));
                 word.textContent = inherited ? 'Inherited' : percentage(value) ? frequency(value)
                     : present && !valid && !Object.hasOwn(draft, key) ? 'Invalid stored value' : 'Enter a whole number from 0 to 100.';
                 range.value = percentage(value) ? value : 0;
@@ -438,7 +440,7 @@ SynthUi.page('profiles', ctx => {
             };
             const edit = raw => {
                 if (raw !== undefined) input.value = raw ?? '';
-                if (raw === null ? !present : valid && input.valueAsNumber === stored) delete draft[key];
+                if (raw === null ? !present : valid && parseChance(input.value) === stored) delete draft[key];
                 else draft[key] = raw === null ? null : input.value;
                 paint();
                 changed();
@@ -463,7 +465,7 @@ SynthUi.page('profiles', ctx => {
         current = {profile, dirty: () => hasDraft() || Object.keys(changes()).length > 0 || !reload.hidden};
         const changed = () => {
             const other = Object.keys(changes()).length > 0;
-            const invalid = Object.values(draft).some(raw => raw !== null && (!raw || !percentage(Number(raw))));
+            const invalid = Object.values(draft).some(raw => raw !== null && !percentage(parseChance(raw)));
             saveProfile.disabled = busy || !reload.hidden || !other;
             chanceSave.disabled = busy || !reload.hidden || !hasDraft() || other || invalid || !versioned(profile, id);
             if (!busy && reload.hidden) {
@@ -510,14 +512,27 @@ SynthUi.page('profiles', ctx => {
             changed();
             if (chanceSave.disabled) return;
             const comment_chances = Object.fromEntries(Object.entries(draft)
-                .map(([key, raw]) => [key, raw === null ? {clear: true} : Number(raw)]));
+                .map(([key, raw]) => [key, raw === null ? {clear: true} : parseChance(raw)]));
             setBusy(true);
             changed();
             status(chanceStatus, 'Saving chances…');
             try {
-                const answer = await api.json(patchPath(profile), {method: 'PATCH', body: {comment_chances}, purpose: api.EDIT, signal});
-                const values = metadataOf(answer?.item || {});
-                if (Object.entries(comment_chances).some(([key, value]) => value.clear ? Object.hasOwn(values, key) : !Object.hasOwn(values, key) || values[key] !== value)) {
+                const {status: code, response, data: answer} = await api.send(patchPath(profile), {
+                    method: 'PATCH', body: {comment_chances}, purpose: api.EDIT, signal,
+                });
+                if (code >= 400 && code < 500 && !response.redirected && answer?.ok === false
+                    && typeof answer.error === 'string' && answer.error && !('item' in answer)) {
+                    throw Object.assign(new Error(answer.error), {status: code, code: answer.code});
+                }
+                // Only the exact Profile PATCH receipt confirms a write. An empty PHP map may arrive as [].
+                const item = answer?.item;
+                const values = item?.metadata;
+                if (code !== 200 || response.redirected !== false || answer?.ok !== true || Object.keys(answer).length !== 2
+                    || !Object.hasOwn(answer, 'ok') || !Object.hasOwn(answer, 'item') || typeof item?.revision !== 'string'
+                    || (item.label !== null && typeof item.label !== 'string')
+                    || !values || typeof values !== 'object' || (Array.isArray(values) && values.length)
+                    || Object.entries(comment_chances).some(([key, value]) => value.clear
+                        ? Object.hasOwn(values, key) : !Object.hasOwn(values, key) || values[key] !== value)) {
                     throw Object.assign(new Error(), {unknown: true});
                 }
                 accept(answer);

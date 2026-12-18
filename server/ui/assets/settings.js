@@ -411,36 +411,44 @@ SynthUi.page('settings', ctx => {
     };
     bindFinder($('[data-find]'));
     // Only the physical general row is known. Never position a slider at a guessed fallback.
-    const validChance = item => item?.source === 'default' ? item.value === null
-        : item?.source === 'global' && Number.isInteger(item.value) && item.value >= 0 && item.value <= 100;
+    // Keep a damaged baseline distinct from both zero and Inherit, including after Discard.
+    const invalidSaved = {invalid: true};
+    const validChance = item => item?.source === 'default' ? item.value === null && !Object.hasOwn(item, 'invalid_saved')
+        : item?.source === 'global' && (!Object.hasOwn(item, 'invalid_saved') || item.invalid_saved === true)
+            && Number.isInteger(item.value) && item.value >= 0 && item.value <= 100;
     const chanceControl = (key, id, label) => {
         const fallback = key === 'RPG_COMMENTS_CHANCE' ? 'Local configuration' : 'Shared chance';
-        const number = h('input', {id, type: 'number', min: 0, max: 100, step: 1, style: 'width:5rem;min-height:30px;padding:4px;margin:0', 'aria-describedby': id + '-state'});
+        const number = h('input', {id, type: 'text', inputmode: 'numeric', style: 'width:5rem;min-height:30px;padding:4px;margin:0', 'aria-describedby': id + '-state'});
         const slider = h('input', {type: 'range', min: 0, max: 100, step: 1, 'aria-label': label, style: 'flex:1;min-width:5rem;height:22px'});
         const state = h('span', {id: id + '-state', class: 'st-help'});
         const inherit = h('button', {type: 'button', class: 'btn-sm', text: 'Inherit', 'aria-label': label + ' · Inherit from ' + fallback});
         const frequency = n => n === 0 ? 'Never' : n <= 3 ? 'Very rare' : n <= 15 ? 'Rare'
             : n <= 35 ? 'Sometimes' : n <= 70 ? 'Often' : n < 100 ? 'Very often' : 'Always';
         // Empty typing is an unfinished draft. Only Inherit requests deletion.
-        let inherited;
-        const read = () => inherited ? null : number.value === '' ? '' : number.valueAsNumber;
-        const check = () => inherited || (number.value !== '' && number.validity.valid) ? '' : 'Enter a whole percentage from 0 to 100 or choose Inherit.';
+        let value;
+        const read = () => value;
+        const check = () => typeof value === 'string' ? 'Enter a whole percentage from 0 to 100 or choose Inherit.' : '';
         const paint = () => {
-            slider.hidden = inherited || !!check();
+            slider.hidden = typeof value !== 'number';
             slider.disabled = slider.hidden;
-            inherit.disabled = inherited;
-            state.textContent = inherited ? 'Inherited · ' + fallback : check() ? '' : frequency(read());
+            inherit.disabled = value === null;
+            state.textContent = value === invalidSaved ? 'Invalid saved value. Enter a percentage or choose Inherit.'
+                : value === null ? 'Inherited · ' + fallback : check() || frequency(value);
             if (!slider.hidden) {
                 slider.value = number.value;
                 slider.setAttribute('aria-valuetext', number.value + '%');
             }
         };
-        const write = value => {
-            inherited = value === null;
-            number.value = value ?? '';
+        const write = next => {
+            value = next;
+            number.value = next === invalidSaved ? '' : next ?? '';
             paint();
         };
-        number.addEventListener('input', () => { inherited = false; paint(); });
+        number.addEventListener('input', () => {
+            const raw = number.value;
+            value = /^(?:0|[1-9][0-9]?|100)$/.test(raw) ? Number(raw) : raw;
+            paint();
+        });
         slider.addEventListener('input', () => write(slider.valueAsNumber));
         inherit.addEventListener('click', () => { write(null); refresh(); number.focus(); });
         const ticks = [0, 5, 25, 50, 100].map(n => {
@@ -775,7 +783,7 @@ SynthUi.page('settings', ctx => {
                         definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
                         h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
                     const item = valueOf[key];
-                    made.write(item?.value ?? definition.default);
+                    made.write(chance && item.invalid_saved ? invalidSaved : item?.value ?? definition.default);
                     if (configVersioned && validRevision(item?.revision) && Object.hasOwn(item, 'value')) {
                         revisions.set(key, item.revision);
                     }
@@ -916,7 +924,7 @@ SynthUi.page('settings', ctx => {
                     method: 'PATCH', body: {value: payload, expected_revision: revisions.get(row.key)}, purpose: api.EDIT, signal,
                 });
                 if (answer.ok !== true || answer.revision_version !== 1 || answer.item?.key !== row.key
-                    || (chance && !validChance(answer.item))
+                    || (chance && (!validChance(answer.item) || answer.item.invalid_saved))
                     || !same(answer.item.value, row.foreign ? String(value) : value)
                     || answer.item.revision === revisions.get(row.key)
                     || !validRevision(answer.item.revision) || !Object.hasOwn(answer.item, 'value')) {

@@ -37,6 +37,10 @@ final class WebSettings {
             // The general runtime reads a physical SQL NULL as empty text, distinct from a missing row.
             $raw = (string) $raw;
             $value = CommentChance::stored($key, $raw);
+            // Legacy readers can disagree on malformed text. Flag it without exposing the raw setting.
+            if ($raw !== (string) $value) {
+                $definition['invalid_saved'] = true;
+            }
         } else {
             $value = $raw === null ? $definition['default'] : synthSettingsNormalizeScalar($raw, $definition);
         }
