@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_action_custom. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Catalog reads and transactional editor writes for core_action_custom.
 
 declare(strict_types=1);
 
@@ -8,10 +8,38 @@ namespace Synth\Core\DbManager\Dao;
 
 use Synth\Core\Entities\Base\AbstractActionCustom;
 
-/** Finds rows of core_action_custom. */
+/** Reads custom actions and applies editor changes. */
 final class ActionCustomDao
 {
     use UsesEntityManager;
+
+    /** Serialize prompt-name checks across codes, including the first override. Ordinary reads remain concurrent. */
+    public function withCatalogLock(\Closure $edit): array {
+        return $this->inTransaction(function () use ($edit): array {
+            $this->connection()->executeStatement('LOCK TABLE public.core_action_custom IN SHARE ROW EXCLUSIVE MODE');
+
+            return $edit();
+        });
+    }
+
+    /** Copy defaults only on creation. The combined view supplies the locked current values for omitted fields. */
+    public function patchCatalog(string $code, array $changes): bool {
+        return $this->connection()->executeStatement(
+            'INSERT INTO public.core_action_custom
+                (code_name, action_name, description, return_message, is_activated, available_to_npc,
+                 available_to_followers, available_to_narrator, parameters_json, metadata, game_function,
+                 import_version, script_proxy_program)
+             SELECT code_name, COALESCE(?, action_name), COALESCE(?, description), COALESCE(?, return_message),
+                    COALESCE(CAST(? AS boolean), is_activated), available_to_npc, available_to_followers,
+                    available_to_narrator, parameters_json, metadata, game_function, import_version, script_proxy_program
+             FROM synth.combined_core_action WHERE code_name = ?
+             ON CONFLICT (code_name) DO UPDATE SET
+                action_name = EXCLUDED.action_name, description = EXCLUDED.description,
+                return_message = EXCLUDED.return_message, is_activated = EXCLUDED.is_activated, updated_at = NOW()',
+            [$changes['action_name'] ?? null, $changes['description'] ?? null, $changes['return_message'] ?? null,
+                isset($changes['activated']) ? ($changes['activated'] ? 't' : 'f') : null, $code]
+        ) === 1;
+    }
 
     /** One row by its primary key, or null. */
     public function find(int $id): ?AbstractActionCustom

@@ -14,6 +14,16 @@ final class ActionCustom extends AbstractActionCustom
 {
     use CopiesMappedEntity;
 
+    /** Keep the override and prompt-name checks in one transaction. */
+    public static function withCatalogLock(\Closure $edit): array {
+        return ActionCustomDao::current()->withCatalogLock($edit);
+    }
+
+    /** Save changed editor fields while holding the catalog lock. */
+    public static function patchCatalog(string $code, array $changes): bool {
+        return ActionCustomDao::current()->patchCatalog($code, $changes);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractActionCustom $mapped): self
     {
