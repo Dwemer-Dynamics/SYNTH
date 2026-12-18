@@ -267,12 +267,19 @@ SynthUi.page('automations', ctx => {
     function recentVisits(query) {
         if (!data.social || !Array.isArray(data.recent_visits)) return null;
         const outcomes = {completed: 'Recorded complete', cancelled: 'Cancelled', failed: 'Failed'};
+        const steps = {
+            waiting_departure: 'Waiting to leave', waiting_return: 'Waiting for return',
+            ready: 'Ready', travelling: 'Travel claimed', arrived: 'Arrival confirmed'
+        };
         const rows = [];
         for (const row of data.recent_visits.slice(0, 5)) {
             if (!row || !Object.hasOwn(outcomes, row.status)) continue;
+            const showStep = (row.status === 'failed' || row.status === 'cancelled')
+                && typeof row.previous_step === 'string' && Object.hasOwn(steps, row.previous_step);
             const detail = row.npc_name + ' → ' + row.recipient + (row.place_name ? ' at ' + row.place_name : '')
                 + (row.when === 'on_return' ? ' · On return' : ' · Requested immediately')
-                + ' · ' + outcomes[row.status] + ' · Task ID ' + row.id;
+                + ' · ' + outcomes[row.status] + ' · Task ID ' + row.id
+                + (showStep ? ' · Last recorded step — ' + steps[row.previous_step] : '');
             const actors = row.npc_plugin + ' · ' + row.npc_form_id + ' → ' + row.recipient_plugin + ' · ' + row.recipient_form_id;
             // Only the server can date the observation in the loaded game.
             const game = typeof row.game_time === 'string' && row.game_time.trim() ? 'Game time ' + row.game_time + ' · ' : '';
