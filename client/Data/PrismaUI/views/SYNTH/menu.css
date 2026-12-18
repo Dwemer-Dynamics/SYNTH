@@ -456,7 +456,7 @@ output { color: var(--accent); font-size: 13px; }
 #chat-input { flex: 1; height: 57px; resize: none; font: 13px monospace; padding: 12px; }
 #composer button { height: 61px; min-width: 88px; font: bold 13px Arial, sans-serif; }
 #composer #send { background: var(--accent); color: #101614; }
-#profile-dialog { position: fixed; inset: 0; display: grid; place-items: center; background: #000a; }
+#profile-dialog { position: fixed; z-index: 2; inset: 0; display: grid; place-items: center; background: #000a; }
 #profile-panel { overflow: auto; padding: 16px; font-size: 14px; }
 #profile-panel header { align-items: start; padding: 0 0 12px; }
 #profile-panel-title { font-size: 16px; }
