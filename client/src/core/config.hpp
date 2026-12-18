@@ -101,6 +101,8 @@ struct BehaviorConfig {
     bool dynamic_profile_include_narrator{true};
     std::uint32_t bored_event_seconds{60};
     std::uint32_t end_conversation_cooldown_seconds{60};
+    // Flat companion orders (Follow, Stop Following, Take a Seat). Off by default; not checked in game yet.
+    bool companion_orders{};
 };
 
 struct AudioConfig {
@@ -430,6 +432,8 @@ inline void apply(Config& config,
         config.behavior.companion_combat_comments = parse_bool(value, qualified);
     else if (section == "RpgEvents" && key == "CrimeEvents")
         config.behavior.crime_events = parse_bool(value, qualified);
+    else if (section == "Actions" && key == "CompanionOrders")
+        config.behavior.companion_orders = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "HideHUD")
         config.behavior.pip_vision_hide_hud = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "PortraitFOV") {
@@ -539,7 +543,8 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "PipVision" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
-                section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools") {
+                section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools" &&
+                section != "Actions") {
                 throw ConfigError{"unknown configuration section at " + std::string{source} + ":" +
                                   std::to_string(line_number)};
             }

@@ -932,11 +932,11 @@ inline void __stdcall render_dialogue() {
     // Group Combat below HUD without changing the serialized settings catalog.
     static constexpr auto layout = [] {
         const auto& [scenes, safety, timeout, hold, mute, cooldown,
-                     combat, allow, cancel, barks, period, comments,
+                     combat, allow, cancel, barks, period, comments, orders,
                      hud, subtitles, scale, notice] = behavior_page;
         return std::array{scenes, safety, timeout, hold, mute, cooldown,
                           hud, subtitles, scale, notice,
-                          combat, allow, cancel, barks, period, comments};
+                          combat, allow, cancel, barks, period, comments, orders};
     }();
     draw_page({pages[2].title, layout, pages[2].right_heading});
 }

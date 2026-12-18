@@ -98,7 +98,17 @@ public:
         assert_game_thread();
         return say_ && say_(request, text);
     }
+    // Companion orders (fallout/flat/flat_order_action.hpp). Game thread: true only while the pump reports SYNTH.esp's
+    // order records and the SYNTHWait natives; the session adds the [Actions] CompanionOrders setting.
+    void set_orders_pump(std::function<bool()> ready) {
+        assert_game_thread();
+        orders_ = std::move(ready);
+    }
+    [[nodiscard]] bool orders_ready() const noexcept override {
+        try { return is_game_thread() && orders_ && orders_(); } catch (...) { return false; }
+    }
 private:
+    std::function<bool()> orders_;
     TravelPump travel_;
     SayPump say_;
     PositionsPump position_snapshot_;

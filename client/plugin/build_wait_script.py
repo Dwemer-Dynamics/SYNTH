@@ -57,7 +57,8 @@ def canonical(data):
             'VisitByFormIds', 'ResetVisitByFormId', 'CurrentGiftMenu', 'FinishedGiftMenu', 'GiftMenuByFormIds',
             'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'SurrenderByFormId', 'ReturnHomeByFormIds',
             'SleepByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds', 'MeetArriveByFormIds', 'CurrentTravel',
-            'FinishedTravel', 'TravelByFormIds', 'GestureByFormIds'}.issubset(strings):
+            'FinishedTravel', 'TravelByFormIds', 'GestureByFormIds', 'CurrentOrder', 'FinishedOrder', 'ObservedOrder',
+            'OrderByFormIds', 'ResetOrdersByFormId'}.issubset(strings):
         raise ValueError('missing wait entry points')
     header = data[:8] + bytes(8)
     for text in ('SYNTHWait.psc', '', ''):
