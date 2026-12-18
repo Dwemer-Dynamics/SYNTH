@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Connector catalog
+
+- [ ] Compare all four catalogs with the first 500 editor rows by ID. Check blank labels,
+      truncation at 501, cross-origin refusal and absence of provider settings.
+
 ## Prompt catalog
 
 - [ ] Compare catalog keys and descriptions with the editor before and after a custom edit.

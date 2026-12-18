@@ -135,6 +135,21 @@ final class EntityEditor
     }
 
     /**
+     * Read one extra label to detect overflow without fetching settings or counting the table.
+     *
+     * @return list<array{id: int|string, label: ?string}>
+     */
+    public function connectorLabels(string $kind): array {
+        if (!in_array($kind, EntityCatalog::CONNECTORS, true)) {
+            throw new \InvalidArgumentException('Unknown connector kind.');
+        }
+
+        return $this->db()->executeQuery(
+            'SELECT id, label FROM ' . $this->table($kind) . ' ORDER BY id ASC LIMIT ' . (self::MAX_LIMIT + 1)
+        )->fetchAllAssociative();
+    }
+
+    /**
      * Lists records: limit (1..500, default 50), offset, order ("column" or "-column"), q (text search across text
      * columns), filter[column]=value (exact match), prefix[column]=text (a text column starting with text, any case;
      * the NPC list's letter filter) and exclude[column][]=value (none of up to 100 values; empty columns stay listed;

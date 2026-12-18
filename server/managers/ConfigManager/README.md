@@ -1,5 +1,12 @@
 # ConfigManager
 
+## Connector catalog
+
+GET /api/v1/connectors/catalog?kind=llm-connector accepts exactly one of llm-connector,
+tts-connector, stt-connector or itt-connector. The management guard applies. The response
+contains items (positive integer id and string label) and truncated. Null labels become
+empty strings. Sort for display only after reading the first 500 by ascending ID.
+
 ## Common favorites
 
 The dashboard reads and changes one star at a time through settings/favorites. The ordered

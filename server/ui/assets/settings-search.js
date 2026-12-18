@@ -15,6 +15,8 @@
     let active;
     let catalogSource;
     let promptSource;
+    const connectors = new Map();
+    const tabs = new Map([['llm', 'llm'], ['ttscfg', 'tts'], ['sttcfg', 'stt'], ['pipvision', 'itt']]);
 
     const available = link =>
         link.matches('.synth-top-all a.synth-top-item[href]') && link.isConnected &&
@@ -22,13 +24,29 @@
 
     const current = source => available(source.link) && source.link.href === source.href;
 
+    // The roleplay gallery also uses pipvision. Only configuration links lead to the workbench.
+    const connectorKind = (link, root) => {
+        if (!root?.dataset.uiBase || !available(link) || link.origin !== location.origin) return;
+        const address = new URL(link.href);
+        const config = new URL(SynthUi.url.for(root).ui('/configuration'), location.href);
+        const params = address.searchParams;
+        if (config.origin !== location.origin || address.pathname !== config.pathname ||
+            address.username || address.password || address.hash || params.getAll('tab').length !== 1 ||
+            [...params.keys()].some(key => /^(tab\[|(?:record|section|settings_tab|prompt)(?:$|\[))/.test(key))) return;
+        return tabs.get(params.get('tab'));
+    };
+
+    const currentConnector = source => connectors.get(source.kind) === source && current(source) &&
+        source.link.lastElementChild?.textContent === source.label &&
+        connectorKind(source.link, document.querySelector('.synth-page-root[data-api-root]')) === source.kind;
+
     // The compact menu contains one copy of each destination even on desktop.
     const pages = () => {
         const items = [];
         catalogLink.hidden = true;
         catalogSource = null;
         for (const link of document.querySelectorAll('.synth-top-all a.synth-top-item[href]')) {
-            if (!available(link)) continue;
+            if (!available(link) || !link.lastElementChild) continue;
             if (link.hasAttribute('data-settings-section')) {
                 if (editor && !reveal) continue;
                 if (!editor && catalogLink.hidden) {
@@ -93,7 +111,10 @@
         active = null;
         let count = 0;
         const menu = pages();
-        for (const [kind, items, limit] of [['Settings', settings(menu), 12], ['Pages', menu, 8], ['Prompts', prompts?.items ?? [], 6]]) {
+        const sources = [...connectors.values()].filter(currentConnector);
+        const rows = sources.flatMap(source => source.items ?? []);
+        for (const [kind, items, limit] of [['Settings', settings(menu), 12], ['Pages', menu, 8],
+            ['Connectors', rows, 6], ['Prompts', prompts?.items ?? [], 6]]) {
             if (!terms.length) break;
             const rank = item => {
                 const name = item.label.toLowerCase();
@@ -109,13 +130,14 @@
             for (const item of matches) {
                 const source = item.link?.href;
                 const address = new URL(source ?? location.href);
-                if (kind === 'Prompts') address.searchParams.set('prompt', item.label);
+                if (item.connector) address.searchParams.set('record', item.record);
+                else if (kind === 'Prompts') address.searchParams.set('prompt', item.label);
                 else if (kind === 'Settings') {
                     if (editor) address.searchParams.set('settings_tab', item.category);
                     address.hash = item.id;
                 }
                 const option = h('a', {role: 'option', id: 'st-option-' + count++, href: address.href, tabindex: -1,
-                    title: kind === 'Prompts' || (kind === 'Settings' && !editor) ? item.label + ' · ' + item.where : null},
+                    title: item.connector || kind === 'Prompts' || (kind === 'Settings' && !editor) ? item.label + ' · ' + item.where : null},
                     h('span', {text: item.icon ? item.icon + ' ' + item.label : item.label}),
                     h('span', {class: 'synth-muted', text: item.where}));
                 const activate = event => {
@@ -123,7 +145,7 @@
                     const offPage = kind === 'Settings' && !editor;
                     const stale = offPage && !settings(pages()).some(row => row.link === item.link &&
                         row.id === item.id && row.label === item.label && row.where === item.where);
-                    if (stale ||
+                    if (stale || (item.connector && (!currentConnector(item.connector) || !item.connector.items.includes(item))) ||
                         option.href !== address.href || (item.link && (!available(item.link) || item.link.href !== source))) {
                         event.preventDefault();
                         render();
@@ -131,7 +153,7 @@
                     }
                     if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
                     dialog.close();
-                    if (offPage || kind === 'Prompts') return;
+                    if (item.connector || offPage || kind === 'Prompts') return;
                     event.preventDefault();
                     // Reuse the original category handler and the browser's leave-page guard.
                     if (item.link) item.link.click();
@@ -144,11 +166,16 @@
             list.append(group);
         }
         list.scrollTop = 0;
-        const prior = previous && document.getElementById(previous.id);
-        select(prior && prior.href === previous.href ? prior : list.querySelector('[role=option]'));
+        const prior = previous && [...list.querySelectorAll('[role=option]')].find(option => option.href === previous.href);
+        select(prior || list.querySelector('[role=option]'));
+        const loading = sources.some(source => !source.items);
+        const unavailable = sources.filter(source => source.failed).map(source => source.kind.toUpperCase());
+        const truncated = sources.filter(source => source.truncated).map(source => source.kind.toUpperCase());
         const summary = !terms.length ? '' : count ? count + ' shown.'
-            : prompts && !prompts.items ? '' : 'Nothing matches. Try another word.';
-        status.textContent = [summary, prompts?.status].filter(Boolean).join(' ');
+            : loading || (prompts && !prompts.items) ? '' : 'Nothing matches. Try another word.';
+        status.textContent = [summary, loading && 'Loading connectors…',
+            unavailable.length && 'Connectors unavailable: ' + unavailable.join(', ') + '.',
+            truncated.length && 'First 500 only: ' + truncated.join(', ') + '.', prompts?.status].filter(Boolean).join(' ');
     };
 
     // Only read searchable metadata. Reopening retries an unavailable or older server.
@@ -168,26 +195,65 @@
             source.items = [];
             source.status = 'Prompts unavailable.';
         }
-        if (!current(source)) resetPrompts();
+        if (!current(source)) promptSource = null;
         render(active);
     };
 
-    const resetPrompts = () => {
+    // Each available kind can succeed independently. Never fall back to the full editor list.
+    const readConnectors = async (source, root) => {
+        const {kind, link, controller} = source;
+        try {
+            const path = '/connectors/catalog?kind=' + kind + '-connector';
+            const reply = await SynthUi.api.json(SynthUi.url.for(root).root(path), {signal: controller.signal});
+            if (!dialog.open || !currentConnector(source)) return;
+            if (!Array.isArray(reply.items) || reply.items.length > 500 || typeof reply.truncated !== 'boolean') throw new Error();
+            const seen = new Set();
+            source.items = [];
+            for (const {id, label} of reply.items) {
+                if (!Number.isSafeInteger(id) || id < 1 || typeof label !== 'string') throw new Error();
+                if (seen.has(id)) continue;
+                seen.add(id);
+                const where = source.label + ' connector #' + id;
+                source.items.push({link, connector: source, record: id, label: label.trim() ? label : kind.toUpperCase() + ' #' + id, where});
+            }
+            source.truncated = reply.truncated;
+        } catch {
+            if (!dialog.open || !currentConnector(source)) return;
+            source.items = [];
+            source.failed = true;
+        }
+        render(active);
+    };
+
+    const resetSearch = () => {
+        for (const source of connectors.values()) source.controller.abort();
+        connectors.clear();
         promptSource?.controller.abort();
         promptSource = null;
     };
     dialog.addEventListener('close', () => {
-        if (!dialog.open) resetPrompts();
+        if (!dialog.open) resetSearch();
     });
 
     const open = () => {
         if (document.querySelector('dialog[open]')) return;
         field.value = '';
         dialog.showModal();
-        resetPrompts();
-        const link = [...document.querySelectorAll('.synth-top-all a.synth-top-item[href]')].find(item =>
+        resetSearch();
+        const links = [...document.querySelectorAll('.synth-top-all a.synth-top-item[href]')];
+        const link = links.find(item =>
             available(item) && item.origin === location.origin && new URL(item.href).searchParams.get('tab') === 'prompts');
         const root = document.querySelector('.synth-page-root[data-api-root]');
+        if (root?.dataset.apiRoot) {
+            for (const item of links) {
+                const kind = connectorKind(item, root);
+                const label = item.lastElementChild?.textContent;
+                if (!kind || !label?.trim() || connectors.has(kind)) continue;
+                const source = {kind, label, link: item, href: item.href, controller: new AbortController()};
+                connectors.set(kind, source);
+                readConnectors(source, root);
+            }
+        }
         if (link && root?.dataset.apiRoot) {
             promptSource = {link, href: link.href, controller: new AbortController(), status: 'Loading prompts…'};
             readPrompts(promptSource, root);
