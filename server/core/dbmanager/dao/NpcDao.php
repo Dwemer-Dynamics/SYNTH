@@ -1,11 +1,12 @@
 <?php
 
-// Reads core_npc. Writes stay with the statements that own them; the one exception is the default-profile repair below. No lock.
+// NPC reads, locked diary settings and default-profile repair.
 
 declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Core\Entities\Base\AbstractNpc;
 use Doctrine\DBAL\Exception as DbalException;
@@ -16,6 +17,68 @@ class NpcDao
 {
     use FailSoftQueries;
     use UsesEntityManager;
+
+    /** Lock the assigned profile after the NPC and reject stale settings before writing. */
+    public function lockDiarySettings(int $id, array $values): void {
+        $db = $this->connection();
+        $revision = EntityEditor::PROFILE_REVISION;
+        $npc = $db->fetchAssociative(
+            "SELECT profile_id, lock_profile, $revision AS revision FROM public.core_npc WHERE id = ? FOR UPDATE",
+            [$id]
+        );
+        if (!$npc) {
+            throw EditError::notFound('No record has this key.', 'record_not_found');
+        }
+        if ($npc['lock_profile']) {
+            throw EditError::conflict('Unlock the NPC profile and read it again.', 'profile_locked');
+        }
+        $profile = $npc['profile_id'] === null ? null : (int) $npc['profile_id'];
+        if ($npc['revision'] !== $values['expected_revision'] || $profile !== $values['expected_profile_id']
+            || ($profile !== null && $db->fetchOne(
+                "SELECT $revision FROM public.core_profiles WHERE id = ? FOR SHARE", [$profile]
+            ) !== $values['expected_profile_revision'])) {
+            throw EditError::conflict('The NPC or profile changed. Read settings again.', 'stale_revision');
+        }
+    }
+
+    /** Apply just the submitted keys under both locks and verify the entire resulting document. */
+    public function writeDiaryOverrides(int $id, array $values): bool {
+        $db = $this->connection();
+        $revision = EntityEditor::PROFILE_REVISION;
+        // Only fixed paths enter SQL. An inherit-only edit must leave SQL NULL and legacy [] alone.
+        $original = $expression = "CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END";
+        foreach (EntityEditor::DIARY_KEYS as $key) {
+            if (!isset($values['diary_overrides'][$key])) {
+                continue;
+            }
+            $choice = $values['diary_overrides'][$key];
+            if ($choice === 'inherit') {
+                $expression = "($expression - '$key')";
+            } else {
+                $boolean = $choice === 'on' ? 'true' : 'false';
+                $expression = "jsonb_set($expression, ARRAY['$key'], '$boolean'::jsonb)";
+            }
+        }
+        $where = "id = ? AND $revision = ?";
+        $params = [$id, $values['expected_revision']];
+        // Compare the complete PostgreSQL document without decoding and rounding unrelated numbers.
+        $target = $db->fetchAssociative(
+            "SELECT ($expression)::text AS expected, ($original)::text AS original
+             FROM public.core_npc WHERE $where", $params
+        );
+        if (!$target) {
+            throw EditError::conflict('Read settings again.', 'stale_revision');
+        }
+        if ($target['original'] === $target['expected']) {
+            return false;
+        }
+        if ($db->executeStatement("UPDATE public.core_npc SET extended_data = $expression WHERE $where", $params) !== 1
+            || $db->fetchOne('SELECT extended_data::text FROM public.core_npc WHERE id = ?', [$id]) !== $target['expected']) {
+            throw EditError::conflict('The diary edit could not be verified.', 'diary_edit_failed');
+        }
+
+        return true;
+    }
 
     /** Keep both dashboard revisions and their original JSON numbers in one statement snapshot. */
     public function savedSettings(int $id): ?array {

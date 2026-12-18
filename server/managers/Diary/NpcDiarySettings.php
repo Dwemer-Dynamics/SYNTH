@@ -6,7 +6,10 @@ declare(strict_types=1);
 
 namespace Synth\Managers\Diary;
 
+use Synth\Core\DbManager\Editor\EditError;
+use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Core\Entities\System\Npc;
+use Synth\Core\Entities\System\NpcProfileRevision;
 
 final class NpcDiarySettings {
     /** Keep profile matching strict and preserve PHP truthiness for legacy NPC choices. */
@@ -59,5 +62,40 @@ final class NpcDiarySettings {
         ];
 
         return $npc;
+    }
+
+    /** Accept only a complete pair of witnesses and explicit changes to the two saved switches. */
+    public static function edit(int $id, array $values): array {
+        $fields = ['expected_revision', 'expected_profile_id', 'expected_profile_revision', 'diary_overrides'];
+        $revision = static fn (mixed $value): bool => is_string($value) && preg_match('/^[a-f0-9]{64}$/D', $value) === 1;
+        $profile = $values['expected_profile_id'] ?? null;
+        $choices = $values['diary_overrides'] ?? null;
+        if (count($values) !== count($fields) || array_diff($fields, array_keys($values))
+            || !$revision($values['expected_revision'])
+            || ($profile === null ? $values['expected_profile_revision'] !== null
+                : !is_int($profile) || $profile < 1 || $profile > 2147483647 || !$revision($values['expected_profile_revision']))
+            || !is_array($choices) || !$choices || array_diff(array_keys($choices), EntityEditor::DIARY_KEYS)
+            || array_filter($choices, static fn ($choice) => !in_array($choice, ['inherit', 'on', 'off'], true))) {
+            throw EditError::invalid('Send only diary choices and the saved NPC and profile witnesses.', 'invalid_diary_edit');
+        }
+
+        return NpcProfileRevision::recordedEdit($id, static function () use ($id, $values): array {
+            Npc::lockDiarySettings($id, $values);
+            $before = self::saved($id)['diary_overrides'] ?? null;
+            if ($before === null) {
+                throw EditError::conflict('Invalid stored diary settings.', 'invalid_diary_settings');
+            }
+            if (!Npc::writeDiaryOverrides($id, $values)) {
+                return ['changed' => false, 'diary_overrides' => $before];
+            }
+
+            $after = self::saved($id)['diary_overrides'] ?? null;
+            if ($after === null || $after['revision'] === $before['revision'] || $after['lock_profile']
+                || $after['profile_id'] !== $before['profile_id'] || $after['profile_revision'] !== $before['profile_revision']) {
+                throw EditError::conflict('The diary edit could not be verified.', 'diary_edit_failed');
+            }
+
+            return ['changed' => true, 'diary_overrides' => $after];
+        });
     }
 }

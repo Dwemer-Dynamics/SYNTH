@@ -772,6 +772,8 @@ SynthUi.page('npcs', ctx => {
             record.id ? diaryConsent(record) : null);
     };
 
+    // An approval request can outlive its Info panel or even the NPC editor.
+    const pendingApprovals = new Set();
     const diaryKeys = ['auto_diary_enabled', 'auto_diary_wait_enabled'];
     const diaryRevision = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
     const diaryValues = ['inherit', 'on', 'off'];
@@ -891,22 +893,29 @@ SynthUi.page('npcs', ctx => {
         const save = h('button', {type: 'button', text: 'Save diary settings'});
         const reload = h('button', {type: 'button', 'data-diary-reload': '', text: 'Reload diary settings'});
         const discard = h('button', {type: 'button', text: 'Discard diary edits'});
-        let ready = 0;
+        const destinations = new Map();
         current.refreshDiary = other => {
+            const pending = pendingApprovals.has(npcId);
+            const approval = pending ? 'Updating destination approval…'
+                : destinations.size !== 2 ? 'Both approval statuses are required. Reload if unavailable.'
+                : destinations.get('party_wait') !== destinations.get('nearby_sleep')
+                    ? 'Diary destinations differ. Reload before saving.' : '';
             const reason = !basis ? 'Settings unavailable or outdated. Reload or check server support.'
                 : basis.lock_profile ? 'NPC locked. Unlock and save on General first.'
                 : current.diaryReview ? 'Save unconfirmed. Reload to compare your draft.'
                 : other ? 'Resolve other edits first, or discard diary edits to save them.' : '';
             controls.forEach(select => { select.disabled = current.busy || Boolean(reason); });
-            reload.disabled = current.busy || other;
+            reload.disabled = current.busy || other || pending;
             discard.disabled = current.busy || !diaryDirty();
-            save.disabled = current.busy || Boolean(reason) || ready !== 2 || !diaryDirty();
-            note.textContent = reason || (ready !== 2 ? 'Both approval statuses are required. Reload if unavailable.' : '');
+            save.disabled = current.busy || Boolean(reason) || Boolean(approval) || !diaryDirty();
+            note.textContent = reason || approval;
         };
         save.addEventListener('click', () => {
             if (box.isConnected && !save.disabled) updateDiary(current, basis, true);
         });
-        reload.addEventListener('click', () => updateDiary(current, basis, false));
+        reload.addEventListener('click', () => {
+            if (box.isConnected && !reload.disabled) updateDiary(current, basis, false);
+        });
         discard.addEventListener('click', () => {
             controls.forEach((select, i) => {
                 delete edits[diaryKeys[i]];
@@ -928,7 +937,7 @@ SynthUi.page('npcs', ctx => {
             const note = h('small', {class: 'synth-muted', text: 'Loading…'});
             let fingerprint = '';
             const show = answer => {
-                if (editor !== current || !box.isConnected) return;
+                if (editor !== current || !box.isConnected || pendingApprovals.has(npcId)) return;
                 if (answer?.ok !== true || answer.npc_id !== npcId || answer.scope !== scope
                     || typeof answer.granted !== 'boolean' || !(answer.connector === null
                         ? !answer.granted && answer.consent_fingerprint === null
@@ -938,7 +947,7 @@ SynthUi.page('npcs', ctx => {
                     toggle.checked = false;
                     return;
                 }
-                ready++;
+                destinations.set(scope, answer.connector ? Number(answer.connector.id) + '/' + answer.consent_fingerprint : null);
                 refreshSave();
                 fingerprint = answer.consent_fingerprint || '';
                 toggle.checked = answer.granted === true;
@@ -947,17 +956,20 @@ SynthUi.page('npcs', ctx => {
                 note.textContent = !c ? 'No diary destination available.' : 'Destination — ' + (c.label || 'connector ' + c.id) + ' (' + [c.driver, c.model, c.host].filter(Boolean).join(', ')
                     + '). Fingerprint ' + String(fingerprint).slice(0, 12) + '…' + (answer.granted ? (answer.granted_via === 'upgrade' ? ' Kept on by the upgrade.' : ' Granted.') : ' Not granted.');
             };
-            call('', {npc_id: npcId, scope}).then(show);
+            if (!pendingApprovals.has(npcId)) call('', {npc_id: npcId, scope}).then(show);
             toggle.addEventListener('change', async () => {
                 if (editor !== current || current.busy || toggle.disabled || !box.isConnected) return;
-                ready--;
+                pendingApprovals.add(npcId);
+                box.querySelectorAll('input[type=checkbox]').forEach(input => { input.disabled = true; });
                 refreshSave();
                 const body = toggle.checked ? {npc_id: npcId, scope, consent: true, consent_fingerprint: fingerprint} : {npc_id: npcId, scope};
-                toggle.disabled = true;
                 const answer = await call(toggle.checked ? '/grant' : '/revoke', body);
-                if (answer?.ok) { show(answer); return; }
-                show(await call('', {npc_id: npcId, scope}));
-                if (answer?.error) note.textContent = answer.error + ' ' + note.textContent;
+                pendingApprovals.delete(npcId);
+                if (signal.aborted || editor?.id !== npcId) return;
+                // Both scopes use the same destination. Reread both even if the response was lost.
+                const active = editor.panels.info.querySelector('[data-diary-settings]');
+                if (active) active.replaceWith(diaryConsent(editor.record));
+                if (!answer?.ok) status(editorLine, 'Approval change unconfirmed. Check the refreshed statuses.', 'error');
             });
             return h('label', {class: 'npcs-field npcs-check'}, toggle, h('span', {text: label}), note);
         };

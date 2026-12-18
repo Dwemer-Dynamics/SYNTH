@@ -73,6 +73,7 @@ use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\NpcProfileRefreshRequest;
 use Synth\Core\Entities\System\NpcProfileRevision;
 use Synth\Managers\CharacterManager\ProfileRefresh;
+use Synth\Managers\Diary\NpcDiarySettings;
 use Synth\Managers\ConfigManager\ConfigManager;
 use Synth\Managers\ConfigManager\WebSettings;
 
@@ -413,7 +414,7 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
                 || (int) $match[1] > 2147483647) {
                 throw EditError::invalid('Use one saved NPC ID without query parameters.', 'invalid_key');
             }
-            synthApiSend(200, ['ok' => true] + $editor->editDiaryOverrides((int) $match[1], $values));
+            synthApiSend(200, ['ok' => true] + NpcDiarySettings::edit((int) $match[1], $values));
             return;
         }
         if ($library && $key === [] && $method === 'POST') {
