@@ -215,7 +215,7 @@ final class BglDrive
      * A driven NPC's recent pace from its own done choices (BglActivity::ownDone, any order): the choices per action, counted
      * once per inner-life slot so repeated timestamps count once; the slots without a record between its oldest choice and the
      * run being asked for (`gaps`, left unknown); the work or travel choices in a row before that run (`streak`), broken by a
-     * rest or by any slot without a record; and whether it would rather rest (`rest`, from REST_AFTER in a row). A choice is not
+     * rest, by a slot with no work or travel, or by any slot without a record; and whether it would rather rest (`rest`, from REST_AFTER in a row). A choice is not
      * a duration: nothing here says how long an NPC worked, travelled or slept.
      *
      * @param list<array{action: string, gamets: int}> $rows
@@ -243,8 +243,9 @@ final class BglDrive
             }
             $missing = max(0, $next - $slot - 1);
             $gaps += $missing;
-            $running = $running && $missing === 0 && !isset($actions['rest']);
-            if ($running && (isset($actions['work']) || isset($actions['travel']))) {
+            $running = $running && $missing === 0 && !isset($actions['rest'])
+                && (isset($actions['work']) || isset($actions['travel']));
+            if ($running) {
                 $streak++;
             }
             $next = $slot;
