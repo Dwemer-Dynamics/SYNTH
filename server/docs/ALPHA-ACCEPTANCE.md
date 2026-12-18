@@ -684,6 +684,9 @@ receipts only; nothing below has been seen in the game or with a live model.
 
 ## Manual diary shortcut and reader
 
+- [ ] Change one automatic diary override and clear the other while a relationship update waits.
+      Confirm both choices survive the update and a profile refresh with empty data.
+
 - [x] Flat: user confirms F6 requests the crosshair NPC's diary; Sturges' entry
   completed on the first attempt in about 33 seconds, with valid published
   ownership/hashes and dashboard visibility (4 November 2026).

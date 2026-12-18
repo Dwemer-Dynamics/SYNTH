@@ -558,6 +558,9 @@ found, and remains deferred separately from basic nearby rechat.
 
 ## Diary button and written-entry viewer
 
+Legacy NPC updates and profile refreshes preserve existing automatic diary overrides, including
+missing keys. This leaves profile inheritance and destination approval unchanged.
+
 The paired candidate adds a selected-NPC Write Diary row to the flat game control
 menu, using the existing owned background request. The dashboard Diaries section
 reads accepted published reflections from their actual storage, filters by author

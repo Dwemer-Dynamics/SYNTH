@@ -606,7 +606,10 @@ class NpcDao
             extended_data = CASE
                 WHEN public.core_npc.lock_profile = 1
                     THEN COALESCE(public.core_npc.extended_data, '{}'::jsonb)
-                ELSE COALESCE(public.core_npc.extended_data, '{}'::jsonb) || EXCLUDED.extended_data
+                -- Empty PHP maps can encode as []. Merge objects so a refresh cannot wrap the stored settings in a list.
+                ELSE COALESCE(NULLIF(public.core_npc.extended_data, '[]'::jsonb), '{}'::jsonb)
+                    || (COALESCE(NULLIF(EXCLUDED.extended_data, '[]'::jsonb), '{}'::jsonb)
+                        - 'auto_diary_enabled' - 'auto_diary_wait_enabled')
             END,
             gamets_last_updated = EXCLUDED.gamets_last_updated{$ownership}",
             $parameters
