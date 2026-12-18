@@ -65,6 +65,7 @@ final class LocationStore
 
         $this->begin();
         try {
+            \Synth\Core\Entities\System\Location::lockCatalogWriter($this->db);
             foreach ($accepted as $location) {
                 $outcome = $this->storeOne($location, $plugins, $statePlaythrough, $summary);
                 $summary[$outcome]++;
