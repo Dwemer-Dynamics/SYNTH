@@ -4,7 +4,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'server-plugins', class: 'plugins-page', title: 'Server Plugins', note: 'Bundled plugins install when Fallout 4 loads. Updates keep settings and data.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/server-plugins.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/server-plugins.css?v=package-1">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" data-refresh>Refresh</button>'}) }}{% endblock %}
 {% block page_body %}
 <p class="synth-status" data-status role="status">Loading installed packages…</p>
@@ -13,4 +13,4 @@
     <ul class="plugins-grid" aria-label="Installed packages" data-rows hidden></ul>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/server-plugins.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/server-plugins.js?v=package-1" defer></script>{% endblock %}

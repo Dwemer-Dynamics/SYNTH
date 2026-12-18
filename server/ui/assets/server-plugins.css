@@ -20,6 +20,7 @@
     background: var(--synth-surface-1);
 }
 .plugins-page .plugin-card:hover { border-color: rgba(var(--synth-accent-rgb), 0.45); }
+.plugins-page .plugin-card:focus { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
 .plugins-page .plugin-picture {
     box-sizing: border-box;
     display: grid;
