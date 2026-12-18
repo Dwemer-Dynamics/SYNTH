@@ -62,11 +62,16 @@ An extension lists every hook it uses in `hooks`; registering an unlisted hook s
 
 ## Management
 
-- HTTP: `GET /api/v1/extensions`, `POST /api/v1/extensions/{id}/enable|disable` (`api/v1/extensions.php`). The id
-  must be an installed folder or still listed as enabled; answers carry a status code
-  (`enabled`, `disabled`, `invalid`, `load_failed`, `auto_disabled`), never exception text.
-- UI: `ui/extensions.php` (Config Hub, World & Behavior > Extensions).
-- CLI: `php bin/extensions.php`.
+- **Dashboard** — Open `/ui/configuration?tab=extensions` to enable or disable installed extensions.
+  The separate Server Plugins page lists installed packages and is read-only.
+- **Extension state** — `GET /api/v1/extensions` lists extensions. Use `POST /api/v1/extensions/{id}/enable`
+  or `POST /api/v1/extensions/{id}/disable` to switch one. The ID must be an installed folder or still
+  listed as enabled. Responses report `enabled`, `disabled`, `invalid`, `load_failed` or `auto_disabled`.
+- **Talk Awareness** — The [reference extension](../../extensions/talk-awareness/README.md) has one
+  editable setting. Read `GET /api/v1/extensions/talk-awareness/settings` and send `expected_revision`,
+  `changes` and `reset` by POST to the same path. On HTTP 409, reload settings and compare the draft.
+  The settings handler runs before extension hooks and leaves enablement unchanged.
+- **Command line** — Run `php bin/extensions.php` from the server root.
 
 ## Deferred events and the ExtensionEvents worker
 
