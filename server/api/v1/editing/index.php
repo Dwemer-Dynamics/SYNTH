@@ -17,6 +17,8 @@ declare(strict_types=1);
  * - PATCH  /edit/{entity}/{key...}       changes the columns given in a JSON object.
  *                                        For profile, pass ?expected_revision= from the list or read result.
  *                                        A stale profile returns 409 stale_revision. Read it again before editing.
+ *   Authored descriptions and biographies require expected_revision=absent on POST and the displayed revision on
+ *   PATCH and DELETE. GET the collection with exact=1 and all key columns to check authored presence after a lost reply.
  * - DELETE /edit/{entity}/{key...}       deletes the record.
  * - GET    /edit/{kind}-connector/_setup describes what an llm, tts, stt or itt connector needs (ConnectorReadiness).
  * - GET    /edit/{kind}-connector/{id}/readiness
@@ -375,6 +377,23 @@ function synthEditServeEntity(array $parts, string $method): void
         }
 
         $editor = EntityEditor::createDefault();
+        $library = in_array($entityName, EntityEditor::LIBRARY, true);
+        if ($library && $key === [] && $method === 'POST') {
+            if ($query !== ['expected_revision' => 'absent']) {
+                throw EditError::invalid('Create requires expected_revision=absent.', 'invalid_revision');
+            }
+            synthApiSend(201, ['ok' => true, 'changed' => true, 'item' => $editor->create($entityName, $values)]);
+            return;
+        }
+        if ($library && $key === [] && array_key_exists('exact', $query)) {
+            $columns = $editor->keyColumns($entityName);
+            if ($query['exact'] !== '1' || count($query) !== count($columns) + 1) {
+                throw EditError::invalid('Supply the exact authored key.', 'invalid_key');
+            }
+            $item = $editor->libraryRow($entityName, array_map(static fn ($column) => $query[$column] ?? null, $columns));
+            synthApiSend(200, ['ok' => true, 'absent' => $item === null, 'item' => $item]);
+            return;
+        }
         if ($key === []) {
             if ($method === 'POST') {
                 synthApiSend(201, ['ok' => true, 'item' => $editor->create($entityName, $values)]);
@@ -386,7 +405,7 @@ function synthEditServeEntity(array $parts, string $method): void
         $revision = null;
         // Profile PATCH needs the revision returned with the list or single record.
         if ((($entityName === 'profile' && $method === 'PATCH')
-                || ($entityName === 'item-description-custom' && in_array($method, ['PATCH', 'DELETE'], true)))
+                || ($library && in_array($method, ['PATCH', 'DELETE'], true)))
             && is_string($query['expected_revision'] ?? null)) {
             $revision = $query['expected_revision'];
             unset($query['expected_revision']);
@@ -439,10 +458,11 @@ function synthEditServeEntity(array $parts, string $method): void
             });
             synthApiSend(200, ['ok' => true, 'item' => $item]);
         } elseif ($method === 'PATCH') {
-            synthApiSend(200, ['ok' => true, 'item' => $editor->update($entityName, $key, $values, $revision)]);
+            $item = $editor->update($entityName, $key, $values, $revision);
+            synthApiSend(200, ['ok' => true, 'item' => $item] + ($library ? ['changed' => $item['revision'] !== $revision] : []));
         } elseif ($method === 'DELETE') {
             $editor->delete($entityName, $key, $revision);
-            synthApiSend(200, ['ok' => true, 'deleted' => true]);
+            synthApiSend(200, ['ok' => true, 'deleted' => true] + ($library ? ['changed' => true] : []));
         } else {
             synthApiSend(200, ['ok' => true, 'item' => $editor->read($entityName, $key)]);
         }

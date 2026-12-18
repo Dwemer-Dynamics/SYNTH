@@ -173,9 +173,12 @@
             }
         };
 
-        const offerUndo = (text, undo) => {
+        const offerUndo = (text, undo, retry = false) => {
             const button = h('button', {type: 'button', class: 'btn-sm', text: 'Undo'});
-            button.addEventListener('click', () => { undoBox.hidden = true; write(undo, 'Restored.'); });
+            button.addEventListener('click', async () => {
+                if (busy) return;
+                if (!await write(undo, 'Restored.') && retry && !signal.aborted) undoBox.hidden = false;
+            });
             undoBox.replaceChildren(h('span', {text}), button);
             undoBox.hidden = false;
         };
@@ -195,12 +198,113 @@
                 failure = error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message;
                 toast(failure, {kind: 'error'});
             } finally {
+                if (!signal.aborted) await reload();
                 busy = false;
                 root.removeAttribute('aria-busy');
             }
-            await reload();
             if (failure) status(line, failure, 'error');
             return failure === '';
+        };
+
+        // Only authored descriptions and biographies use this contract. Never infer absence from a list.
+        const validRevision = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+        const address = item => ctx.url.edit(config.collection + '/' + config.keys.map(k => encodeURIComponent(item[k])).join('/'));
+        const matchesKey = (item, record) => item && validRevision(item.revision)
+            && config.keys.every(k => item[k] === record[k])
+            && (!config.keys.includes('plugin') || ['manual', 'import'].includes(item.origin));
+        const exact = async record => {
+            const params = new URLSearchParams({exact: '1'});
+            config.keys.forEach(k => params.set(k, record[k]));
+            const answer = await api.json(ctx.url.edit(config.collection) + '?' + params, {signal});
+            if (answer.ok === true && answer.absent === true && answer.item === null) return null;
+            if (answer.ok === true && answer.absent === false && matchesKey(answer.item, record)) return answer.item;
+            throw new Error('Could not verify the saved entry. Check the server version.');
+        };
+
+        // If even the confirming read fails, the next Save for this key only checks the stored values.
+        const unconfirmed = new Set();
+        const store = async (record, editing) => {
+            const key = address(record);
+            const body = {...record};
+            if (editing) config.keys.forEach(k => delete body[k]);
+            const matches = item => matchesKey(item, record) && Object.keys(body).every(k =>
+                Object.hasOwn(item, k) && item[k] === body[k]);
+            const current = await exact(record);
+            if (unconfirmed.delete(key)) {
+                if (matches(current)) return;
+                throw new Error('Save unconfirmed. Review your draft before retrying.');
+            }
+            if (editing ? !current || current.revision !== editing.revision : current) {
+                throw new Error(editing ? 'This entry changed. Copy your draft and reopen the entry.'
+                    : 'An entry with this key already exists. Choose a different key or edit that entry.');
+            }
+            const target = editing ? key + '?expected_revision=' + editing.revision
+                : ctx.url.edit(config.collection) + '?expected_revision=absent';
+            try {
+                const result = await api.json(target, {method: editing ? 'PATCH' : 'POST', body, purpose: api.EDIT, signal});
+                if (result.ok === true && (result.changed === true || (editing && result.changed === false))
+                    && matches(result.item)) return;
+            } catch (error) {
+                if (signal.aborted || (!error.unknown && error.status >= 400 && error.status < 500)) throw error;
+            }
+            unconfirmed.add(key);
+            const saved = await exact(record);
+            unconfirmed.delete(key);
+            if (!matches(saved)) throw new Error('Save unconfirmed. Check the saved entry before retrying.');
+        };
+
+        const removeAuthored = async (item, snapshot, label) => {
+            // An uncertain DELETE may only be checked, never replayed. Keep the snapshot across read failures.
+            let uncertain = false;
+            const check = async () => {
+                const current = await exact(item);
+                uncertain = false;
+                if (current) throw new Error('An entry still exists. Review it before deleting.');
+            };
+            const remove = async () => {
+                if (!validRevision(item.revision)) throw new Error('Missing revision. Reload before deleting.');
+                try {
+                    const result = await api.json(address(item) + '?expected_revision=' + item.revision,
+                        {method: 'DELETE', purpose: api.EDIT, signal});
+                    if (result.ok === true && result.changed === true && result.deleted === true) return;
+                } catch (error) {
+                    if (signal.aborted || (!error.unknown && error.status >= 400 && error.status < 500)) throw error;
+                }
+                uncertain = true;
+                await check();
+            };
+            const confirm = async run => {
+                if (busy) return;
+                if (await write(run, label + ' deleted.')) {
+                    offerUndo('Deleted ' + label + '.', () => store(snapshot, null), true);
+                } else if (uncertain && !signal.aborted) {
+                    const button = h('button', {type: 'button', class: 'btn-sm', text: 'Check deletion'});
+                    button.addEventListener('click', () => confirm(check));
+                    undoBox.replaceChildren(h('span', {text: 'Deletion unconfirmed for ' + label + '.'}), button);
+                    undoBox.hidden = false;
+                }
+            };
+            await confirm(remove);
+        };
+
+        // Return a field to focus after the dialog re-enables its controls on refusal.
+        const authored = (title, fields, values, prepare) => {
+            const notice = h('div', {role: 'alert', class: 'synth-status', hidden: true});
+            form.querySelector('.library-dialog-actions').before(notice);
+            const save = async draft => {
+                const {record, editing, done, error, field} = prepare(draft);
+                const missing = fields.find(f => f.required && !draft[f.name]);
+                notice.hidden = false;
+                if (missing || error) {
+                    status(notice, missing ? missing.label + ' is required.' : error, 'error');
+                    return {field: missing?.name || field};
+                }
+                status(notice, 'Checking the saved entry…');
+                if (await write(() => store(record, editing), done)) return true;
+                status(notice, line.textContent || 'Save unconfirmed. Check the saved entry.', 'error');
+                return {};
+            };
+            return edit(title, fields, values, {save}).finally(() => notice.remove());
         };
 
         // The edit dialog: one labelled control per field, filled from values; resolves the trimmed values or null.
@@ -227,8 +331,14 @@
             const opener = document.activeElement;
             const baseline = options.save ? fields.map(field => form.elements[field.name].value) : [];
             let saving = false;
+            let lastField;
+            const rememberField = event => {
+                if (box.contains(event.target) && !event.target.readOnly) lastField = event.target;
+            };
+            form.addEventListener('focusin', rememberField);
             const finish = result => {
                 form.removeEventListener('submit', submit);
+                form.removeEventListener('focusin', rememberField);
                 dismiss = null;
                 dialog.close();
                 if (options.save && !opener?.isConnected) body.closest('.synth-table-scroll')?.focus({preventScroll: true});
@@ -241,14 +351,20 @@
                 if (!form.reportValidity()) return;
                 const draft = Object.fromEntries(fields.map(field => [field.name, String(form.elements[field.name].value).trim()]));
                 if (options.save) {
+                    let focus;
                     saving = true;
                     const controls = [...form.elements].filter(node => !node.disabled);
                     controls.forEach(node => { node.disabled = true; });
                     try {
-                        if (!await options.save(draft)) return;
+                        const result = await options.save(draft);
+                        if (result !== true) {
+                            if (result) focus = result.field ? form.elements.namedItem(result.field) : lastField;
+                            return;
+                        }
                     } finally {
                         controls.forEach(node => { node.disabled = false; });
                         saving = false;
+                        focus?.focus();
                     }
                 }
                 finish(draft);
@@ -331,7 +447,7 @@ Type ${words} to continue.`);
         const unguard = ctx.guard(() => busy || dialog.open);
         render();
         reload();
-        return {reload, edit, write, offerUndo, listAll, dispose: unguard};
+        return {reload, edit, authored, removeAuthored, write, offerUndo, listAll, dispose: unguard};
     };
 
     SynthUi.library = Object.freeze({LABELS, HINTS, mount});

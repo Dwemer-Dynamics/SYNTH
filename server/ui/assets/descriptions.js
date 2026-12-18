@@ -8,7 +8,7 @@
  */
 SynthUi.page('descriptions', ctx => {
     'use strict';
-    const {h, api, signal, url} = ctx;
+    const {h} = ctx;
     const CUSTOM = '/item-description-custom';
     const FIELDS = [
         {name: 'baseid', label: 'Base ID', required: true, maxlength: 128, help: 'The FormID of the base object, such as 00004822 or XX000001.'},
@@ -17,12 +17,11 @@ SynthUi.page('descriptions', ctx => {
         {name: 'description', label: 'Description', kind: 'textarea', rows: 6},
     ];
     const key = item => item.baseid + '\u0000' + item.plugin;
-    const path = item => url.edit(CUSTOM + '/' + encodeURIComponent(item.baseid) + '/' + encodeURIComponent(item.plugin))
-        + '?expected_revision=' + encodeURIComponent(item.revision);
     const normalizeId = id => (/^(XX[0-9A-Fa-f]{6}|FEXXX[0-9A-Fa-f]{3}|[0-9A-Fa-f]{8})$/.test(id) ? id.toUpperCase() : id);
     const pick = item => ({baseid: item.baseid, plugin: item.plugin, name: item.name ?? '', description: item.description ?? ''});
 
     const library = SynthUi.library.mount(ctx, {
+        collection: CUSTOM, keys: ['baseid', 'plugin'],
         noun: 'descriptions',
         stockLabel: 'Supplied',
         stockHint: 'Read-only descriptions from stock, game text or pictures.',
@@ -57,19 +56,15 @@ SynthUi.page('descriptions', ctx => {
     });
 
     // existing: the row being edited; copy: it is a supplied row, so the save creates yours under the same key.
-    const save = async (title, existing, copy) => {
+    const save = (title, existing, copy) => {
         const fields = FIELDS.map(field => (existing && (field.name === 'baseid' || field.name === 'plugin') ? {...field, readonly: true} : field));
-        const values = await library.edit(title, fields, existing ? pick(existing) : {});
-        if (!values) return;
-        const label = values.name || values.baseid;
-        if (existing && !copy) {
-            await library.write(() => api.json(path(existing), {method: 'PATCH', body: {name: values.name, description: values.description}, purpose: api.EDIT, signal}), label + ' saved.');
-            return;
-        }
-        const record = existing ? {...values, baseid: existing.baseid, plugin: existing.plugin}
-            : {...values, baseid: normalizeId(values.baseid)};
-        await library.write(() => api.json(url.edit(CUSTOM), {method: 'POST', body: record, purpose: api.EDIT, signal}),
-            copy ? 'Your description of ' + label + ' saved.' : label + ' added.');
+        return library.authored(title, fields, existing ? pick(existing) : {}, values => {
+            const record = existing ? {...values, baseid: existing.baseid, plugin: existing.plugin}
+                : {...values, baseid: normalizeId(values.baseid)};
+            const label = record.name || record.baseid;
+            return {record, editing: copy ? null : existing,
+                done: copy ? 'Your description of ' + label + ' saved.' : label + (existing ? ' saved.' : ' added.')};
+        });
     };
 
     const remove = async row => {
@@ -77,10 +72,7 @@ SynthUi.page('descriptions', ctx => {
         if (!window.confirm('Delete your description of ' + label + '?' + (row.replaces ? ' The supplied description shows again.' : ''))) return;
         const {baseid, plugin, name, description} = row.item;
         const snapshot = {baseid, plugin, name, description};
-        const done = await library.write(() => api.json(path(row.item), {method: 'DELETE', purpose: api.EDIT, signal}), label + ' deleted.');
-        if (done) {
-            library.offerUndo('Deleted ' + label + '.', () => api.json(url.edit(CUSTOM), {method: 'POST', body: snapshot, purpose: api.EDIT, signal}));
-        }
+        await library.removeAuthored(row.item, snapshot, label);
     };
 
     ctx.root.querySelector('[data-library-add]').addEventListener('click', () => save('Add a description', null, false));
