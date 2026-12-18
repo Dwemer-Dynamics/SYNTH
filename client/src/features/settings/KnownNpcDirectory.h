@@ -33,6 +33,9 @@ public:
         enum class State { unavailable, pending, page, detail } state{};
         std::vector<Row> rows;
         std::uint64_t total{};
+        std::optional<std::uint32_t> profile{}; // Absent for v1, zero for v2 All.
+        std::vector<Codec::Choice> choices{};
+        bool overflow{};
     };
 
     struct Work {
@@ -94,14 +97,22 @@ public:
     // Drop focus and outstanding work immediately, even before a debounced search.
     void discard() { clear(); }
 
+    static bool supportsProfiles(const Sample& argSample) {
+        if constexpr (requires { argSample.grant->knownProfiles; })
+            return argSample.grant && argSample.grant->knownProfiles;
+        return false;
+    }
+
     // A new search cancels detail even if the codec rejects the new query.
     Job page(const Sample& argSample, std::uint64_t argId, std::string argQuery, std::uint64_t argOffset,
-             Time argNow = Clock::now()) {
+             Time argNow = Clock::now(), std::optional<std::uint32_t> argProfile = {}) {
+        if (argProfile && !supportsProfiles(argSample)) return {};
         if (!admit(argSample, argId, argNow)) return {};
         clear();
         return start({receipt_->session_id, receipt_->playthrough_id, session_.generation().value(),
                       receipt_->context_request_id, receipt_->sequence, opening_, argId,
-                      std::move(argQuery), argOffset, argId, {}}, argNow + std::chrono::seconds{8});
+                      std::move(argQuery), argOffset, argId, {}, argProfile.has_value(),
+                      argProfile.value_or(0)}, argNow + std::chrono::seconds{8});
     }
 
     Job select(const Sample& argSample, std::uint64_t argId, std::string_view argHandle, Time argNow = Clock::now()) {
@@ -135,6 +146,11 @@ public:
                 items_ = page->items;
                 view_ = {View::State::page, {}, page->total};
                 view_.rows = answer->rows;
+                if (page_.filteredVersion) {
+                    view_.profile = page_.profile;
+                    view_.choices = page->choices;
+                    view_.overflow = page->overflow;
+                }
             } else {
                 const auto& item = std::get<Codec::Item>(*answer->decoded);
                 if (item.pick != selected_.pick || item.name != selected_.name ||

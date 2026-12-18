@@ -16,6 +16,40 @@ class ActorIdentityDao
     /** One snapshot for eligibility, total and page. Detail repeats every exclusion before comparing the offered row. */
     public function knownPlaced(string $playthrough, int $player, string $query, int $offset, int $limit,
         ?string $actor = null): array {
+        return $this->placedRows($playthrough, $player, $query, $offset, $limit, $actor, false, null);
+    }
+
+    // Only null requests All. Reject malformed selectors before they can become SQL parameters.
+    // A valid assignment may have no matches for this search or offset.
+    public function assignedPage(string $playthrough, int $player, string $query, int $offset, int $limit,
+        mixed $profile): array {
+        if ($offset < 0 || $offset > 100000 || $limit < 1 || $limit > 32 || strlen($query) > 64
+            || preg_match('/\p{Cc}/u', $query) !== 0
+            || ($profile !== null && (!is_int($profile) || $profile < 1 || $profile > 2147483647))) {
+            throw new \InvalidArgumentException();
+        }
+
+        return $this->placedRows($playthrough, $player, $query, $offset, $limit, null, true, $profile);
+    }
+
+    // Recheck the exact private row after the caller has revalidated its filtered page.
+    // The single-actor lookup cannot establish the playthrough-wide choice set on its own.
+    public function assignedDetail(string $playthrough, int $player, array $offered, mixed $profile): ?array {
+        $actor = $offered['actor_id'] ?? null;
+        if (!is_string($actor) || !ctype_digit($actor) || strlen($actor) > 19
+            || ($profile !== null && (!is_int($profile) || $profile < 1 || $profile > 2147483647))) {
+            return null;
+        }
+        $result = $this->placedRows($playthrough, $player, '', 0, 1, $actor, true, $profile);
+        $row = $result['rows'][0] ?? null;
+
+        return $row === $offered ? $row : null;
+    }
+
+    // Share all placement exclusions. Only private pages need the complete list of assignments.
+    // Keep v1 rows byte-compatible because their exact field order participates in the pick digest.
+    private function placedRows(string $playthrough, int $player, string $query, int $offset, int $limit,
+        ?string $actor, bool $assigned, ?int $profile): array {
         if ($player < 1 || $playthrough === 'unknown' || str_starts_with($playthrough, 'unbound:')
             || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $playthrough)) {
             throw new \InvalidArgumentException();
@@ -25,7 +59,7 @@ class ActorIdentityDao
             return ['total' => 0, 'rows' => []];
         }
         // CharacterKey keeps three digits for light plugins. Placed registration pads both kinds to six.
-        $rows = $this->connection()->fetchAllAssociative(<<<'SQL'
+        $eligible = <<<'SQL'
             WITH bindings AS NOT MATERIALIZED (
                 SELECT a.*, lower(btrim(origin_plugin, E' \t\n\r\013')) AS plugin,
                     a.metadata#>>'{base_identity,form_id}' AS observed_base,
@@ -51,11 +85,12 @@ class ActorIdentityDao
                     lpad(lower(right(observed_base, CASE WHEN upper(left(observed_base, 4)) = '0XFE'
                         THEN 3 ELSE 6 END)), 6, '0') AS base_local
                 FROM candidates b WHERE b.aliases = 1 AND b.forms = 1
-            ), matches AS (
+            ), eligible AS (
                 SELECT a.id AS sort_id, a.id::text AS actor_id, n.id::text AS npc_id, a.playthrough_id,
                     btrim(a.display_name) AS name, a.full_form_id, a.origin_plugin, a.local_id,
                     n.scope_playthrough_id, n.refid AS profile_refid, n.base AS profile_base,
-                    a.observed_base, a.observed_plugin, p.refid AS registration_refid, p.base_plugin, p.base_formid
+                    a.observed_base, a.observed_plugin, p.refid AS registration_refid, p.base_plugin, p.base_formid,
+                    n.profile_id AS assigned_id
                 FROM unique_bindings a
                 JOIN public.core_npc n ON n.actor_identity_id = a.id
                 LEFT JOIN public.core_npc_actor p ON p.plugin = a.plugin AND p.refid = a.local_id
@@ -89,22 +124,61 @@ class ActorIdentityDao
                         AND (x.plugin, x.refid) <> (a.plugin, a.local_id))
                   AND ((p.base_plugin IS NULL AND p.base_formid IS NULL)
                       OR (lower(p.base_plugin) = lower(a.observed_plugin) AND lower(p.base_formid) = a.base_local))
-                  AND strpos(lower(btrim(a.display_name)), lower(?)) > 0
             )
-            SELECT totals.total, page.*
+            SQL;
+        $choices = $assigned && $actor === null;
+        $sql = $eligible;
+        if ($choices) {
+            // Fetch one extra ID to detect overflow. Bound labels only after deduplicating IDs.
+            $sql .= <<<'SQL'
+                , options AS (
+                    SELECT p.id, left(p.label, 128) AS label
+                    FROM (SELECT DISTINCT assigned_id FROM eligible WHERE assigned_id > 0) e
+                    JOIN public.core_profiles p ON p.id = e.assigned_id
+                    ORDER BY p.id LIMIT 65
+                )
+                SQL;
+        }
+        $params = [$playthrough, $actor, $actor, $player, $query];
+        $sql .= ', matches AS (SELECT * FROM eligible WHERE strpos(lower(name), lower(?)) > 0';
+        if ($profile !== null) {
+            $sql .= ' AND assigned_id = ? AND EXISTS (SELECT 1 FROM public.core_profiles WHERE id = assigned_id)';
+            $params[] = $profile;
+        }
+        $sql .= ') SELECT totals.total, page.*';
+        if ($choices) {
+            $sql .= ', (SELECT json_agg(options ORDER BY id) FROM options) AS profiles';
+        }
+        $sql .= <<<'SQL'
+
             FROM (SELECT count(*) AS total FROM matches) totals
             LEFT JOIN (SELECT * FROM matches ORDER BY lower(name), sort_id LIMIT ? OFFSET ?) page ON true
             ORDER BY lower(page.name), page.sort_id
-            SQL, [$playthrough, $actor, $actor, $player, $query, $limit, $offset]);
+            SQL;
+        $rows = $this->connection()->fetchAllAssociative($sql, [...$params, $limit, $offset]);
+        $extra = [];
+        if ($choices) {
+            $options = json_decode($rows[0]['profiles'] ?? '[]', true, 8, JSON_THROW_ON_ERROR);
+            $overflow = count($options) > 64;
+            if ($profile !== null && ($overflow || !in_array($profile, array_column($options, 'id'), true))) {
+                throw new \DomainException();
+            }
+            $extra = ['choices' => $overflow ? [] : $options, 'overflow' => $overflow];
+        }
         $total = (int) $rows[0]['total'];
         if ($rows[0]['actor_id'] === null) {
-            return ['total' => $total, 'rows' => []];
+            return ['total' => $total, 'rows' => []] + $extra;
         }
         foreach ($rows as &$row) {
-            unset($row['total'], $row['sort_id']);
+            unset($row['total'], $row['sort_id'], $row['profiles']);
+            if (!$assigned) {
+                unset($row['assigned_id']);
+            } elseif ($row['assigned_id'] !== null) {
+                $row['assigned_id'] = (int) $row['assigned_id'];
+            }
         }
 
-        return ['total' => $total, 'rows' => $rows];
+        return ['total' => $total, 'rows' => $rows] + $extra;
     }
 
     /** One row by its primary key, or null. */

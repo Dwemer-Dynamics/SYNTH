@@ -25,8 +25,9 @@ public:
     Job command(const Sample& argSample, std::string_view argBytes, Time argNow = Clock::now()) {
         if (closed_) return {};
         json::Value message;
+        std::optional<std::uint32_t> profile;
         try {
-            message = json::parse(argBytes, {1024, 2, 64, 1, 7});
+            message = json::parse(argBytes, {1024, 2, 64, 1, 8});
             const auto& fields = message.as_object();
             if (fields.size() < 5 || fields[0].first != "type" || fields[0].second.as_string() != type ||
                 fields[1].first != "opening" || fields[1].second.as_string() != opening_ ||
@@ -36,8 +37,19 @@ public:
             if (id <= last_ || id > 9007199254740991ULL) return {};
             const auto& action = fields[4].second.as_string();
             if (action == "page") {
-                if (fields.size() != 7 || fields[5].first != "query" || fields[6].first != "offset" ||
+                if ((fields.size() != 7 && fields.size() != 8) || fields[5].first != "query" || fields[6].first != "offset" ||
                     fields[6].second.as_uint64() > 100000) return {};
+                if (fields.size() == 8) {
+                    if (fields[7].first != "profile" || !Directory::supportsProfiles(argSample)) return {};
+                    const auto& selector = fields[7].second;
+                    if (selector.is_null()) {
+                        profile = 0;
+                    } else {
+                        const auto value = selector.as_uint64();
+                        if (!value || value > 2147483647) return {};
+                        profile = static_cast<std::uint32_t>(value);
+                    }
+                }
                 const auto& query = fields[5].second.as_string();
                 for (std::size_t i = 0; i < query.size(); ++i) {
                     const auto byte = static_cast<unsigned char>(query[i]);
@@ -62,7 +74,8 @@ public:
         }
         displayed_ = State::pending;
         if (action == "page")
-            return directory_.page(argSample, last_, fields[5].second.as_string(), fields[6].second.as_uint64(), argNow);
+            return directory_.page(argSample, last_, fields[5].second.as_string(), fields[6].second.as_uint64(),
+                                   argNow, profile);
         auto job = directory_.select(argSample, last_, fields[5].second.as_string(), argNow);
         // An unknown handle must not republish the previous page under the new request.
         if (!job) directory_.discard();
@@ -83,13 +96,26 @@ public:
             reply.emplace_back("state", "page");
             reply.emplace_back("total", view.total);
             reply.emplace_back("rows", std::move(rows));
+            if (view.profile) {
+                reply.emplace_back("profile", *view.profile
+                    ? json::Value{static_cast<std::uint64_t>(*view.profile)} : json::Value{nullptr});
+                json::Value::Array choices;
+                for (const auto& choice : view.choices)
+                    choices.emplace_back(json::Value::Object{
+                        {"id", static_cast<std::uint64_t>(choice.id)}, {"label", choice.label}});
+                reply.emplace_back("choices", std::move(choices));
+                reply.emplace_back("overflow", view.overflow);
+            }
         } else if (view.state == State::detail) {
             reply.emplace_back("state", "detail");
             reply.emplace_back("label", view.rows.front().label);
         } else {
             reply.emplace_back("state", "unavailable");
         }
-        auto bytes = json::write(reply, {8192, 4, 400, 6, 7});
+        // The codec permits 16 KiB of choices plus six rows on a filtered page.
+        const auto limits = view.profile ? json::Limits{24576, 4, 512, 64, 10}
+                                         : json::Limits{8192, 4, 400, 6, 7};
+        auto bytes = json::write(reply, limits);
         displayed_ = view.state;
         return bytes;
     }

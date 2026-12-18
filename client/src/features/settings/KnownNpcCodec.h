@@ -15,15 +15,24 @@ public:
         std::string query;
         std::uint64_t offset{}, pageRequestId{};
         std::string pick; // Empty only for a page.
+        bool filteredVersion{};
+        std::uint32_t profile{}; // Zero selects All.
     };
 
     struct Item {
         std::string pick, name, plugin, local;
     };
 
+    struct Choice {
+        std::uint32_t id;
+        std::string label;
+    };
+
     struct Page {
         std::uint64_t total;
         std::vector<Item> items;
+        std::vector<Choice> choices{};
+        bool overflow{};
     };
 
     using Result = std::variant<Page, Item>;
@@ -34,6 +43,7 @@ public:
     static Result decode(std::string_view argBody, const Request& argExpected);
 
 private:
+    static constexpr std::uint32_t MAX_PROFILE = 2147483647;
     static constexpr std::uint64_t MAX_SAFE = 9007199254740991ULL;
     static constexpr std::string_view HEX_DIGITS = "0123456789abcdef";
 

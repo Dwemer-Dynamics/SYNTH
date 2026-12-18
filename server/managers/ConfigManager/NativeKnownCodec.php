@@ -8,6 +8,8 @@ namespace Synth\Managers\ConfigManager;
 final class NativeKnownCodec {
     private const PAGE = 'settings.known.page.v1';
     private const DETAIL = 'settings.known.detail.v1';
+    private const PAGE_V2 = 'settings.known.page.v2';
+    private const DETAIL_V2 = 'settings.known.detail.v2';
     private const MAX_SAFE = 9007199254740991;
     private const FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
         | JSON_UNESCAPED_LINE_TERMINATORS;
@@ -23,12 +25,19 @@ final class NativeKnownCodec {
         }
         $keys = ['type', 'session_id', 'playthrough_id', 'generation', 'context_request_id',
             'context_sequence', 'opening', 'request_id', 'query', 'offset', 'page_request_id'];
-        $detail = ($input['type'] ?? null) === self::DETAIL;
+        $type = $input['type'] ?? null;
+        $detail = $type === self::DETAIL || $type === self::DETAIL_V2;
+        if ($type === self::PAGE_V2 || $type === self::DETAIL_V2) {
+            $keys[] = 'profile';
+            if (isset($input['profile']) && !self::validProfile($input['profile'])) {
+                throw new \InvalidArgumentException();
+            }
+        }
         if ($detail) {
             $keys[] = 'pick';
             self::checkPick($input['pick'] ?? null);
         }
-        if (array_keys($input) !== $keys || (!$detail && $input['type'] !== self::PAGE)) {
+        if (array_keys($input) !== $keys || (!$detail && $type !== self::PAGE && $type !== self::PAGE_V2)) {
             throw new \InvalidArgumentException();
         }
         foreach (['session_id', 'playthrough_id', 'context_request_id'] as $key) {
@@ -57,7 +66,7 @@ final class NativeKnownCodec {
         unset($input['pick']);
         $data = array_diff_key($result, $input);
         foreach ($input as $key => $value) {
-            if (($result[$key] ?? null) !== $value) {
+            if (!array_key_exists($key, $result) || $result[$key] !== $value) {
                 throw new \DomainException();
             }
         }
@@ -69,13 +78,18 @@ final class NativeKnownCodec {
         } else {
             $total = $data['total'] ?? null;
             $items = $data['items'] ?? null;
-            if (count($data) !== 2 || !is_int($total) || $total < 0 || $total > self::MAX_SAFE
+            $filtered = $input['type'] === self::PAGE_V2;
+            if (count($data) !== ($filtered ? 4 : 2) || !is_int($total) || $total < 0 || $total > self::MAX_SAFE
                 || !is_array($items) || !array_is_list($items)
                 || count($items) !== min(6, max(0, $total - $input['offset']))) {
                 throw new \DomainException();
             }
             $input['total'] = $total;
             $input['items'] = array_map(self::item(...), $items);
+            if ($filtered) {
+                $input['choices'] = self::choices($data['choices'] ?? null, $data['overflow'] ?? null, $input['profile']);
+                $input['overflow'] = $data['overflow'];
+            }
             if (count(array_unique(array_column($input['items'], 'pick'))) !== count($items)) {
                 throw new \DomainException();
             }
@@ -85,6 +99,40 @@ final class NativeKnownCodec {
             throw new \DomainException();
         }
         return $body;
+    }
+
+    /** Accept only positive integer assignment IDs in the shared wire range. */
+    private static function validProfile(mixed $id): bool {
+        return is_int($id) && $id > 0 && $id <= 2147483647;
+    }
+
+    /** Overflow is decided before the coordinator binds the page. Never silently drop a selection. */
+    private static function choices(mixed $rows, mixed $overflow, ?int $profile): array {
+        if (!is_array($rows) || !array_is_list($rows) || count($rows) > 64
+            || !is_bool($overflow) || ($overflow && $rows !== [])) {
+            throw new \DomainException();
+        }
+        $choices = [];
+        $previous = 0;
+        $available = $profile === null;
+        foreach ($rows as $row) {
+            if (!is_array($row) || count($row) !== 2 || !array_key_exists('label', $row)
+                || !self::validProfile($row['id'] ?? null) || $row['id'] <= $previous) {
+                throw new \DomainException();
+            }
+            $label = $row['label'];
+            if ($label !== null && (!is_string($label) || strlen($label) > 512
+                || preg_match('/\A.{0,128}\z/us', $label) !== 1)) {
+                throw new \DomainException();
+            }
+            $previous = $row['id'];
+            $available = $available || $profile === $previous;
+            $choices[] = ['id' => $previous, 'label' => $label];
+        }
+        if (!$available || strlen(json_encode($choices, self::FLAGS)) > 16384) {
+            throw new \DomainException();
+        }
+        return $choices;
     }
 
     /** Accept only the exact digest spelling emitted by the page reader. */

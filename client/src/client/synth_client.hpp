@@ -143,7 +143,7 @@ namespace director { class DirectorSceneRequest; }
 
 class SynthClient final {
     friend class director::DirectorSceneRequest;
-    struct MenuGrant { core::CancellationToken token; bool portraits; };
+    struct MenuGrant { core::CancellationToken token; bool portraits; bool knownProfiles{}; };
 public:
     // Identities and sequence come from the same encoded publication, including negotiated runtime IDs.
     struct ContextActor {
@@ -755,7 +755,8 @@ public:
                 (!cancellation.generation().valid() ||
                     (cancellation.generation().value() == generation && !cancellation.is_cancelled())))
                 paired_menu_grant_.store(std::make_shared<const MenuGrant>(MenuGrant{cancellation,
-                    status->menu_portraits && std::ranges::find(options_.capabilities, "menu.portrait.v1") != options_.capabilities.end()}),
+                    status->menu_portraits && std::ranges::find(options_.capabilities, "menu.portrait.v1") != options_.capabilities.end(),
+                    status->menu_known_profiles && std::ranges::find(options_.capabilities, "menu.known_profiles.v2") != options_.capabilities.end()}),
                     std::memory_order_release);
         }
         // Capabilities must match init: an unacknowledged scene contract cannot silently downgrade.
@@ -1209,6 +1210,7 @@ public:
     [[nodiscard]] std::string readKnown(const KnownDirectory::Job& argJob) {
         using Clock = KnownDirectory::Clock;
         if (!argJob || !argJob->grant || !argJob->receipt || !argJob->token.child_of(argJob->grant->token) ||
+            (argJob->request.filteredVersion && !argJob->grant->knownProfiles) ||
             argJob->body.size() > 1024 || argJob->body != KnownNpcCodec::encode(argJob->request)) return {};
         const auto& r = argJob->request;
         const auto& owner = *argJob->receipt;

@@ -12,6 +12,9 @@ Keep the existing native panel and loaded-session checks. No new permission or e
 The server rechecks the page and selected placement before returning a no-store reply.
 Reject malformed requests (400), disallowed origins (403), unavailable or changed context
 or selection (409) and service failures (503). A refusal is never an empty page.
+The [assigned profile format](../../protocol/v2/README.md#assigned-profile-filter)
+checks stored assignments before pagination and repeats the check for detail.
+A changed or unavailable selection requires a fresh user choice.
 
 ## Flat Profiles edit fixture
 

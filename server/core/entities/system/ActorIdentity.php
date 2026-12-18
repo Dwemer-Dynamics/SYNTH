@@ -37,6 +37,19 @@ final class ActorIdentity extends AbstractActorIdentity
         return $row === $offered ? $row : null;
     }
 
+    /** Read assignments only for the validated player and playthrough. Null explicitly selects All. */
+    public static function assignedPage(string $playthrough, int $player, string $query, int $offset, int $limit,
+        mixed $profile): array {
+        return \Synth\Core\DbManager\Dao\ActorIdentityDao::current()
+            ->assignedPage($playthrough, $player, $query, $offset, $limit, $profile);
+    }
+
+    /** Repeat the assignment check within the same snapshot as the freshly validated page. */
+    public static function assignedDetail(string $playthrough, int $player, array $offered, mixed $profile): ?array {
+        return \Synth\Core\DbManager\Dao\ActorIdentityDao::current()
+            ->assignedDetail($playthrough, $player, $offered, $profile);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractActorIdentity $mapped): self
     {
