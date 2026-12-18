@@ -15,6 +15,9 @@ Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).
 
 ## Flat Settings layout
 
+Diaries follows the fitted Menu Scale for both Player and Narrator. The reader stays
+centered and keeps its own scroll area.
+
 [Voice & Audio spacing](CONTROL-MENU-PARITY.md#voice--audio-spacing) applies only to the
 two Voice & Audio columns, including when they stack. The native settings catalog is unchanged.
 
