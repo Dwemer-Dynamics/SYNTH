@@ -428,6 +428,91 @@ final class EntityEditor
             : $this->db()->transactional($work);
     }
 
+    // Source IDs belong to the file. Never let a missing mapping select a local connector.
+    private static function importId(mixed $value): int {
+        if (is_string($value) && preg_match('/^[1-9][0-9]{0,9}$/D', $value)) {
+            $value = (int) $value;
+        }
+        if (!is_int($value) || $value < 1 || $value > 2147483647) {
+            throw EditError::invalid('Invalid connector source ID.', 'invalid_value');
+        }
+        return $value;
+    }
+
+    // Only accept exported values. Keep empty redaction markers, never supplied credentials.
+    private static function importValues(mixed $values): array {
+        // Redaction mutates objects. Inspect the original without changing its contents.
+        $hasSecret = false;
+        self::publicContent($values, $hasSecret);
+        if (!is_array($values) || array_is_list($values) || array_key_exists('slot', $values) || $hasSecret) {
+            throw EditError::invalid('Invalid profile or connector values.', 'invalid_value');
+        }
+        return $values;
+    }
+
+    // Create each source once. Shared roles reuse the same new ID, including metadata backups.
+    // The browser receives the result only after all inserts and editor readbacks commit.
+    public function importProfile(array $body): array {
+        if (count($body) !== 3 || !array_key_exists('tts_connector', $body)
+            || !is_array($body['llm_connectors'] ?? null) || !array_is_list($body['llm_connectors'])
+            || count($body['llm_connectors']) > 9) {
+            throw EditError::invalid('Invalid profile import.', 'bad_body');
+        }
+        $profile = self::importValues($body['profile'] ?? null);
+        $rows = ['llm-connector' => $body['llm_connectors'],
+            'tts-connector' => $body['tts_connector'] === null ? [] : [$body['tts_connector']]];
+        $work = function () use ($profile, $rows): array {
+            $ids = $llmIds = [];
+            $ttsId = null;
+            foreach ($rows as $kind => $connectors) {
+                foreach ($connectors as $row) {
+                    if (!is_array($row) || count($row) !== 2) {
+                        throw EditError::invalid('Invalid connector entry.', 'bad_body');
+                    }
+                    $source = self::importId($row['source_id'] ?? null);
+                    if (isset($ids[$kind][$source])) {
+                        throw EditError::invalid('Duplicate connector source ID.', 'invalid_value');
+                    }
+                    $connector = $this->create($kind, self::importValues($row['values'] ?? null));
+                    $ids[$kind][$source] = $connector['id'];
+                    if ($kind === 'llm-connector') {
+                        $llmIds[] = ['source_id' => $source, 'id' => $connector['id']];
+                    } else {
+                        $ttsId = $connector['id'];
+                    }
+                }
+            }
+
+            $unused = $ids;
+            $resolve = static function (string $kind, mixed $value) use ($ids, &$unused): ?int {
+                if (in_array($value, [null, '', 0, '0'], true)) {
+                    return null;
+                }
+                $source = self::importId($value);
+                unset($unused[$kind][$source]);
+                return $ids[$kind][$source] ?? throw EditError::invalid('Missing connector.', 'invalid_value');
+            };
+            foreach (EntityCatalog::get('profile')['references'] as $column => $kind) {
+                if (array_key_exists($column, $profile)) {
+                    $profile[$column] = $resolve($kind, $profile[$column]);
+                }
+            }
+            foreach (['LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID'] as $key) {
+                if (is_array($profile['metadata'] ?? null) && isset($profile['metadata'][$key])) {
+                    $id = $resolve('llm-connector', $profile['metadata'][$key]);
+                    if ($id !== null) {
+                        $profile['metadata'][$key] = (string) $id;
+                    }
+                }
+            }
+            if (array_filter($unused)) {
+                throw EditError::invalid('Unreferenced connector.', 'invalid_value');
+            }
+            return ['item' => $this->create('profile', $profile), 'llm_ids' => $llmIds, 'tts_id' => $ttsId];
+        };
+        return $this->inReferenceTransaction($work);
+    }
+
     /**
      * Creates a record from column => value and returns it as stored.
      *
@@ -955,7 +1040,7 @@ final class EntityEditor
             return $value;
         }
         if ($type === 'json') {
-            if (!is_array($value)) {
+            if (!is_array($value) && !$value instanceof \stdClass) {
                 throw EditError::invalid("Column {$name} takes a JSON object or array.", 'invalid_value');
             }
 
@@ -1090,7 +1175,7 @@ final class EntityEditor
 
     // Keep masked objects intact, including {} and objects with only numeric keys. PHP can silently
     // round PostgreSQL numbers, so verify the original document before reusing any decoded secret.
-    public static function restoreSecrets(Connection $db, ?array $new, ?string $raw): ?array
+    public static function restoreSecrets(Connection $db, array|\stdClass|null $new, ?string $raw): array|\stdClass|null
     {
         if ($raw === null) {
             return $new;
@@ -1132,7 +1217,7 @@ final class EntityEditor
                 $value[$key] = self::publicContent($item, $hasSecret);
             }
         }
-        if (!$list && $value !== []) {
+        if (!$list) {
             ksort($value, SORT_STRING);
             // Keep numeric object keys distinct from list offsets after removing secret fields.
             return ['object', $value];
@@ -1188,9 +1273,13 @@ final class EntityEditor
                 throw EditError::invalid('Keep objects with masked data intact.', 'invalid_value');
             }
         }
-        if (!is_array($new) || (!is_object($stored) && !is_array($stored)) || ($new !== [] && array_is_list($new))) {
+        // Restore masked members by key without converting numeric-key objects to lists.
+        $object = $new instanceof \stdClass;
+        if ((!is_object($stored) && !is_array($stored))
+            || (!$object && (!is_array($new) || ($new !== [] && array_is_list($new))))) {
             return $new;
         }
+        $new = (array) $new;
         foreach ($stored as $key => $old) {
             if (is_string($key) && preg_match(self::SECRET_KEY, $key) === 1) {
                 if ((!array_key_exists($key, $new) || $new[$key] === '') && $old !== null && $old !== '') {
@@ -1202,7 +1291,7 @@ final class EntityEditor
             }
         }
 
-        return $new;
+        return $object ? (object) $new : $new;
     }
 
     // ---- description

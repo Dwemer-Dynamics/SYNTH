@@ -12,6 +12,7 @@ declare(strict_types=1);
  * - GET    /edit/{entity}/_schema        describes one entity.
  * - GET    /edit/{entity}                lists records (limit, offset, order, q, filter[column]);
  *                                        config takes `?scope=general` instead.
+ * - POST   /edit/profile/import          creates a profile and its referenced connectors atomically.
  * - POST   /edit/{entity}                creates a record from a JSON object of column => value.
  * - GET    /edit/{entity}/{key...}       reads one record; a composite key uses one segment per key column.
  * - PATCH  /edit/{entity}/{key...}       changes the columns given in a JSON object.
@@ -307,7 +308,11 @@ function synthEditServeEntity(array $parts, string $method): void
             return;
         }
 
-        if (!$answerMethods($key === [] ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD', 'PATCH', 'DELETE'])) {
+        $importProfile = $entityName === 'profile' && $key === ['import'];
+        if ($importProfile && !$answerMethods(['POST'])) {
+            return;
+        }
+        if (!$importProfile && !$answerMethods($key === [] ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD', 'PATCH', 'DELETE'])) {
             return;
         }
 
@@ -322,7 +327,7 @@ function synthEditServeEntity(array $parts, string $method): void
                 return;
             }
             if ($method !== 'DELETE') {
-                $values = synthEditReadBody();
+                $values = synthEditReadBody($importProfile, in_array($entityName, ['profile', 'llm-connector', 'tts-connector'], true));
                 if ($values === null) {
                     return;
                 }
@@ -377,6 +382,28 @@ function synthEditServeEntity(array $parts, string $method): void
         }
 
         $editor = EntityEditor::createDefault();
+        // Bind the browser's copy request to the assigned ID without persisting transport fields.
+        if ($entityName === 'profile' && $method === 'POST' && ($importProfile || $key === [])
+            && array_key_exists('_copy_request', $values)) {
+            $request = $values['_copy_request'];
+            if (!is_string($request) || !preg_match('/^[a-f0-9]{32}$/D', $request)) {
+                throw EditError::invalid('Invalid profile copy request.', 'invalid_value');
+            }
+            unset($values['_copy_request']);
+            if ($query !== []) {
+                throw EditError::invalid('Profile copies accept no query parameters.', 'unknown_parameter');
+            }
+            $copy = $importProfile ? $editor->importProfile($values) : ['item' => $editor->create($entityName, $values)];
+            synthApiSend(201, ['ok' => true, 'copy_request' => $request, 'copy_id' => $copy['item']['id']] + $copy);
+            return;
+        }
+        if ($importProfile) {
+            if ($query !== []) {
+                throw EditError::invalid('Profile import accepts no query parameters.', 'unknown_parameter');
+            }
+            synthApiSend(201, ['ok' => true] + $editor->importProfile($values));
+            return;
+        }
         $library = in_array($entityName, EntityEditor::LIBRARY, true);
         if ($library && $key === [] && $method === 'POST') {
             if ($query !== ['expected_revision' => 'absent']) {
@@ -481,13 +508,25 @@ function synthEditServeEntity(array $parts, string $method): void
 }
 
 if (!function_exists('synthEditReadBody')) {
+// Keep named fields accessible to existing validators. Only empty and sequential numeric-key
+// objects need an explicit object type to survive PHP's JSON encoder.
+function synthEditObjectFields(mixed $value): mixed
+{
+    if (!is_array($value) && !is_object($value)) {
+        return $value;
+    }
+    $fields = array_map('synthEditObjectFields', (array) $value);
+
+    return is_object($value) && array_is_list($fields) ? (object) $fields : $fields;
+}
+
 /**
  * Reads a write body: a JSON object of at most 1 MiB sent as application/json. Answers the refusal itself and
  * returns null when the body is not acceptable.
  *
  * @return array<string, mixed>|null
  */
-function synthEditReadBody(): ?array
+function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = false): ?array
 {
     $limit = 1048576;
     $status = \Synth\Lib\RequestBody::refusalStatus($_SERVER, $limit);
@@ -504,7 +543,15 @@ function synthEditReadBody(): ?array
     \Synth\Lib\RequestBody::limit($limit);
     $raw = \Synth\Lib\RequestBody::read();
     try {
-        $body = is_string($raw) && $raw !== '' ? json_decode($raw, true, 32, JSON_THROW_ON_ERROR) : null;
+        $preserveObjects = $importProfile || $preserveObjects;
+        $body = is_string($raw) && $raw !== '' ? json_decode($raw, !$preserveObjects, 32, JSON_THROW_ON_ERROR) : null;
+        if ($importProfile && is_object($body) && !is_array($body->llm_connectors ?? null)) {
+            synthApiRefuse(422, 'LLM connectors must be a JSON array.', 'bad_body');
+            return null;
+        }
+        if ($preserveObjects && is_object($body)) {
+            $body = (array) synthEditObjectFields($body);
+        }
         // Associative decoding alone turns {} and objects with numeric keys into lists.
         if (is_array($body) && array_key_exists('dynamic_profile_fields', $body)
             && !is_array(json_decode($raw, false, 32, JSON_THROW_ON_ERROR)->dynamic_profile_fields ?? null)) {
