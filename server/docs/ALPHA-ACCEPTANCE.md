@@ -456,6 +456,7 @@ See [WORLDKNOWLEDGE-PARITY-V1.md](WORLDKNOWLEDGE-PARITY-V1.md). Disposable loopb
 ## AI Quest Manager
 
 - [ ] Delay a save, fail its refresh and retry. Verify one write, the original playthrough and the saved revision. Check rejected writes, pending actions and Stop all with a draft.
+- [ ] Move a quest step by keyboard. Check its objective, trigger and reward after saving. Remove a middle step and add another. Verify unique IDs and the one-to-eight step limit.
 
 - [ ] Leave an unchanged game idle past ten seconds. Verify the editor makes no game calls on load and Stop all
   still works. Disconnect, connect a second game, omit the reply generation or reload the same playthrough
