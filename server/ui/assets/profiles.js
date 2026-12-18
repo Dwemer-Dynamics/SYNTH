@@ -734,6 +734,10 @@ SynthUi.page('profiles', ctx => {
     });
 
     (async () => {
+        // Finish the initial landing before a new or imported profile can replace the editor.
+        const importButton = $('[data-pf-import]');
+        create.disabled = importButton.disabled = true;
+        setBusy(true);
         let lists;
         try {
             lists = await Promise.all([
@@ -748,6 +752,9 @@ SynthUi.page('profiles', ctx => {
             listBox.removeAttribute('aria-busy');
             editorBox.replaceChildren(h('p', {class: 'error', role: 'alert', text: error.message || 'The profiles could not be read.'}));
             return;
+        } finally {
+            setBusy(false);
+            create.disabled = importButton.disabled = false;
         }
         [profiles, llm, tts] = lists.slice(0, 3).map(list => (Array.isArray(list.items) ? list.items : []));
         definitions = Object.fromEntries((lists[3].entity?.settings || []).map(definition => [definition.key, definition]));
