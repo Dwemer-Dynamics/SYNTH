@@ -104,15 +104,18 @@ SynthUi.page('connectors', ctx => {
 
     // Readiness of every listed connector, four requests at a time.
     const loadReadiness = async ids => {
+        const target = readiness;
         const queue = [...ids];
         const worker = async () => {
-            while (queue.length) {
+            while (queue.length && target === readiness) {
                 const id = queue.shift();
                 try {
                     const answer = await api.json(base + '/' + id + '/readiness', {signal});
+                    if (target !== readiness) return;
                     readiness.set(id, {...answer.connector.readiness, key: answer.connector.key});
                 } catch (error) {
                     if (error?.name === 'AbortError') return;
+                    if (target !== readiness) return;
                     readiness.set(id, {status: 'unknown', message: error.message});
                 }
                 if (current?.saved && current.record.id === id) editor.querySelector('[data-cw-ready]')?.replaceWith(readinessBox(id));
@@ -122,12 +125,16 @@ SynthUi.page('connectors', ctx => {
         await Promise.all([worker(), worker(), worker(), worker()]);
     };
 
-    const loadRecords = async () => {
+    const loadRecords = async (checkReadiness = true) => {
         const page = await api.json(base + '?limit=500', {signal});
         records = (page.items || []).sort((a, b) => String(a.label ?? '').localeCompare(String(b.label ?? '')) || a.id - b.id);
         status(sideStatus, page.total > records.length ? 'Showing the first ' + records.length + ' of ' + page.total + ' connectors.' : '');
+        readiness = new Map();
+        if (!checkReadiness) {
+            for (const {id} of records) readiness.set(id, {status: 'unknown', message: 'Reload to check readiness.'});
+        }
         renderList();
-        loadReadiness(records.map(record => record.id));
+        if (checkReadiness) loadReadiness(records.map(record => record.id));
     };
 
     // ---- Editor
@@ -284,14 +291,14 @@ SynthUi.page('connectors', ctx => {
         const formStatus = h('p', {class: 'synth-status', role: 'status'});
 
         // A failed refresh leaves the button in read-only mode. Never infer a created id from a label.
-        const checkSave = async () => {
+        const checkSave = async (confirmed = false) => {
             const {id, message, revision, key, uncertainRecord} = recovery;
             save.textContent = 'Check status';
             dirty = true;
             state.textContent = 'Check the saved connector.';
             try {
-                readiness = new Map();
-                await loadRecords();
+                await loadRecords(confirmed);
+                if (draft.saved) editor.querySelector('[data-cw-ready]')?.replaceWith(readinessBox(record.id));
             } catch {
                 status(formStatus, message + ' Could not refresh the list. Check status again.', 'error');
                 return;
@@ -324,11 +331,15 @@ SynthUi.page('connectors', ctx => {
         save.addEventListener('click', async () => {
             if (busy || current !== draft) return;
             const layout = root.querySelector('.cw-layout');
+            const restore = document.activeElement === save;
             busy = layout.inert = save.disabled = true;
             try {
                 if (recovery) await checkSave(); else await submit();
             } finally {
                 busy = layout.inert = save.disabled = false;
+                if (restore && document.activeElement === document.body && !signal.aborted) {
+                    (save.isConnected ? save : editor.querySelector('h2'))?.focus();
+                }
             }
         });
 
@@ -358,6 +369,7 @@ SynthUi.page('connectors', ctx => {
             const writeRecord = !draft.saved || Object.keys(changed).length > 0;
             let writingKey = false;
             let uncertainRecord = false;
+            let confirmed = false;
             let message = '';
             try {
                 if (writeRecord) {
@@ -377,6 +389,7 @@ SynthUi.page('connectors', ctx => {
                     if (reply.ok !== true || reply.id !== id || reply.key !== (keyToSave || null)) throw new Error('Invalid key response.');
                     message += 'Key selection saved.';
                 }
+                confirmed = true;
             } catch (error) {
                 if (signal.aborted) return;
                 if (writingKey) message += error.unknown === false ? 'Key change refused.' : 'Key change unconfirmed.';
@@ -387,7 +400,7 @@ SynthUi.page('connectors', ctx => {
                 }
             }
             recovery = {id, message, revision, key: keyToSave, uncertainRecord, values};
-            await checkSave();
+            await checkSave(confirmed);
         };
         exportButton?.addEventListener('click', () => {
             const names = ['id', ...schema.fields.filter(field => field.writable_on_create && !field.generated && !field.write_only && !field.server_set).map(field => field.name)];
@@ -532,7 +545,6 @@ SynthUi.page('connectors', ctx => {
     };
 
     const reload = async id => {
-        readiness = new Map();
         await loadRecords();
         const record = records.find(candidate => candidate.id === id);
         setRecordParam(record ? record.id : null);
