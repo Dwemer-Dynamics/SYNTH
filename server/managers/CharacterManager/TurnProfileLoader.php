@@ -154,8 +154,10 @@ final class TurnProfileLoader
                         }
                     }
 
-                    // Prefer the resolved NPC profile when available.
-                    if ($fallbackNpcData) {
+                    if (!$isNarratorScopedRequest) {
+                        $currentProfileData = self::ordinaryProfile($profile, $fallbackNpcData);
+                        $turnWriter = $npcMaster->forTurnMetadata();
+                    } elseif ($fallbackNpcData) {
                         if (empty($fallbackNpcData["profile_id"])) {
                             $defProfile = $profile->getDefaultNpc();
                             if ($defProfile) {
@@ -169,8 +171,8 @@ final class TurnProfileLoader
                         }
                     }
 
-                    if (!$currentProfileData) {
-                        // NPC/default profile should win for normal requests; narrator only for narrator-scoped requests.
+                    if ($isNarratorScopedRequest && !$currentProfileData) {
+                        // Keep the legacy Narrator recovery order.
                         $fallbackProfile = $isNarratorScopedRequest ? $profile->getDefaultNarrator() : $profile->getDefaultNpc();
                         if (!$fallbackProfile) {
                             $fallbackProfile = $isNarratorScopedRequest ? $profile->getDefaultNpc() : $profile->getDefaultNarrator();
@@ -241,24 +243,15 @@ final class TurnProfileLoader
 
                     $profile=new \Synth\Core\DbManager\Characters\CoreProfile();
 
-                    // Fallback: assign default profile if NPC has none (orphaned by profile deletion)
-                    if (empty($currentNpcData["profile_id"])) {
-                        $defProfile = $profile->getDefaultNpc();
-                        if ($defProfile) {
-                            $currentNpcData["profile_id"] = (int)$defProfile['id'];
-                            $npcMaster->updateByArray($currentNpcData);
-                            error_log("[CORE SYSTEM] NPC '{$currentNpcData["npc_name"]}' had no profile, assigned default profile #{$defProfile['id']}");
-                        }
-                    }
-
-                    $currentProfileData=$profile->getById($currentNpcData["profile_id"]);
+                    $currentProfileData = self::ordinaryProfile($profile, $currentNpcData);
+                    $turnWriter = $npcMaster->forTurnMetadata();
 
                     \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
                     if (!empty(\Synth\Bootstrap::config('AUTOFILL_CUSTOM_PROFILES'))) {
                         require_once $path . "ui" . DIRECTORY_SEPARATOR . "cmd" . DIRECTORY_SEPARATOR . "ai_profile_generation_service.php";
                         require_once $path . "workers/Profiles/Native/profile_autofill_async.php";
-                        if (aiProfileShouldAttemptAutofill($currentNpcData, $npcMaster)) {
+                        if (aiProfileShouldAttemptAutofill($currentNpcData, $turnWriter)) {
                             $trigger = aiProfileGetAutofillTrigger($currentNpcData, $npcMaster);
                             $queuedProfileJob = synthSpawnProfileAutofillWorker([
                                 'name' => $currentNpcData["npc_name"],
@@ -266,7 +259,7 @@ final class TurnProfileLoader
                                 'source' => 'auto',
                             ]);
                             if ($queuedProfileJob) {
-                                aiProfileStampAutofillQueued($currentNpcData, $npcMaster);
+                                aiProfileStampAutofillQueued($currentNpcData, $turnWriter);
                                 \Logger::info("[PROFILE_AUTOFILL] Queued async profile generation for {$currentNpcData["npc_name"]}; continuing dialogue turn");
                             } else {
                                 \Logger::warn("[PROFILE_AUTOFILL] Failed to queue async profile generation for {$currentNpcData["npc_name"]}; continuing dialogue turn");
@@ -281,7 +274,7 @@ final class TurnProfileLoader
                     $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
 
                     if ($choice === null) {
-                        $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $npcMaster);
+                        $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $turnWriter);
                         $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
                     } else {
                         $connectorSlot = \Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot'];
@@ -390,7 +383,7 @@ final class TurnProfileLoader
                 "npc" => \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA")["npc_name"] ?? "",
                 "voiceid" => \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA")["voiceid"] ?? "",
             ]);
-            $refreshedNpcData = self::maybeQueueNpcVoiceRefresh(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA"), $npcMasterForVoiceRefresh);
+            $refreshedNpcData = self::maybeQueueNpcVoiceRefresh(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA"), $turnWriter ?? $npcMasterForVoiceRefresh);
             \Logger::phaseEnd("profile_voice_refresh_check", [
                 "npc" => $refreshedNpcData["npc_name"] ?? "",
                 "voiceid" => $refreshedNpcData["voiceid"] ?? "",
@@ -438,6 +431,17 @@ final class TurnProfileLoader
         $loaded->result = $result ?? null;
         $loaded->isNarratorScopedRequest = $isNarratorScopedRequest ?? null;
         return $loaded;
+    }
+
+    // A missing explicit choice must never switch speakers to a different profile.
+    // An unset assignment inherits the NPC role for this turn only, including when locked.
+    private static function ordinaryProfile(\Synth\Core\DbManager\Characters\CoreProfile $profile, ?array $npc): array {
+        $id = $npc['profile_id'] ?? null;
+        $row = $id === null ? $profile->getDefaultNpc() : $profile->getById($id);
+        if (!$row) {
+            throw new \DomainException('provider_unsupported');
+        }
+        return $row;
     }
 
     // Refuse an empty requested slot before another profile can take over. The transcript may already
