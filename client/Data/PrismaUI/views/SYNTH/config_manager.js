@@ -125,8 +125,7 @@
                 "Initialization": [
                     ["Tools.InitializeSYNTH", "Initialize SYNTH", "action", "Reconnect SYNTH and republish the current Fallout runtime context to the SYNTH server."]
                 ]
-            },
-            {}
+            }
         ]
     };
     const rows = Object.values(pages).flatMap(columns => columns.flatMap(column => Object.values(column).flat()));
@@ -614,13 +613,14 @@
         }
         sections.replaceChildren();
         if (!confirmed) return;
+        if (page === 'Status') {
+            const opening = element('div', 'mcm-column');
+            opening.append(openingStatusCard());
+            if (origin?.utilities === true) opening.append(catalogCard());
+            sections.append(opening);
+        }
         for (const column of pages[page]) {
-            if (!Object.keys(column).length) continue;
             const holder = element('div', 'mcm-column');
-            if (page === 'Status') {
-                holder.append(openingStatusCard());
-                if (origin?.utilities === true) holder.append(catalogCard());
-            }
             for (const [title, items] of Object.entries(column)) {
                 const card = element('section', 'settings-section');
                 card.append(element('h2', '', title), ...items.map(rowControl));
