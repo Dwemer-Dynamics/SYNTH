@@ -35,19 +35,17 @@ try {
             foreach ($manager->failures() as $name => $reason) echo "LOAD FAILED {$name}: {$reason}\n";
             exit($command === 'validate' && $bad > 0 ? 1 : 0);
         case 'migrate':
-            $bootDatabase();
-            $done = (new \Synth\Managers\ExtensionManager\ExtensionMigrator(dirname(__DIR__)))->migrate($id);
+            $done = (new \Synth\Managers\ExtensionManager\ExtensionMigrator(dirname(__DIR__)))->migrate($id, $bootDatabase);
             echo $done === [] ? "Nothing to apply for {$id}.
 " : 'Applied: '.implode(', ', $done)."
 ";
             break;
         case 'enable':
-            if ((new \Synth\Managers\ExtensionManager\ExtensionMigrator(dirname(__DIR__)))->hasMigrations($id)) $bootDatabase();
-            $manager->enable($id);
+            $manager->enable($id, $bootDatabase);
             echo "Enabled {$id}.\n";
             break;
         case 'disable':
-            $manager->disable($id);
+            $manager->disable($id, $bootDatabase);
             echo "Disabled {$id}.\n";
             break;
         default:

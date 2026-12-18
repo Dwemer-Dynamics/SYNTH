@@ -222,24 +222,30 @@ final class ExtensionManager
     }
 
     // Only a valid, installed extension can be enabled.
-    public function enable(string $id): void
+    public function enable(string $id, ?callable $bootDatabase = null): void
     {
-        $found = $this->discover()[$id] ?? throw new \InvalidArgumentException("unknown_extension:{$id}");
-        if ($found['errors'] !== []) throw new \InvalidArgumentException('invalid_manifest: '.implode('; ', $found['errors']));
-        // Its own tables first: an extension whose migrations cannot be applied is not enabled.
-        if ((new ExtensionMigrator($this->root))->hasMigrations($id)) {
-            try { (new ExtensionMigrator($this->root))->migrate($id); }
-            catch (\Throwable $error) { throw new \RuntimeException('migration_failed: '.$error->getMessage()); }
-        }
-        $this->state->setEnabled($id, true);
-        unset($this->failureCounts[$id]);
-        $this->booted = false;
+        (new ExtensionMigrator($this->root))->withOperation($id, function (callable $apply) use ($id): void {
+            $found = $this->discover()[$id] ?? throw new \InvalidArgumentException("unknown_extension:{$id}");
+            if ($found['errors'] !== []) throw new \InvalidArgumentException('invalid_manifest: '.implode('; ', $found['errors']));
+            // A failed publication leaves committed files available for retry.
+            try {
+                $apply();
+            } catch (\Throwable $error) {
+                throw new \RuntimeException('migration_failed: '.$error->getMessage());
+            }
+            $this->state->setEnabled($id, true);
+            unset($this->failureCounts[$id]);
+            $this->booted = false;
+        }, $bootDatabase);
     }
 
-    public function disable(string $id): void
+    // Wait for any earlier enable to publish before disabling it.
+    public function disable(string $id, ?callable $bootDatabase = null): void
     {
-        $this->state->setEnabled($id, false);
-        $this->booted = false;
+        (new ExtensionMigrator($this->root))->withOperation($id, function () use ($id): void {
+            $this->state->setEnabled($id, false);
+            $this->booted = false;
+        }, $bootDatabase);
     }
 
     /** @return array<string, string> enabled extensions that failed to load, with the reason */
