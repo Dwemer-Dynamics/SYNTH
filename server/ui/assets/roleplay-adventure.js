@@ -12,6 +12,7 @@ SynthUi.page('roleplay-adventure', ctx => {
     const picker = root.querySelector('[data-picker]');
     const choose = root.querySelector('[data-choose]');
     choose.addEventListener('click', () => {
+        drawCalendar(months.findIndex(month => month.key === selectedMonth));
         picker.showModal();
         calendar.querySelector('[aria-current="date"]')?.focus();
     });
@@ -36,31 +37,54 @@ SynthUi.page('roleplay-adventure', ctx => {
     const parts = date => /^(\d{1,4})-(\d{2})-(\d{2})$/.exec(String(date ?? ''));
     const longDate = date => { const m = parts(date); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${Number(m[1])}` : String(date ?? ''); };
 
-    const drawCalendar = () => {
-        const months = new Map();
+    const retry = h('button', {type: 'button', text: 'Retry this day', hidden: true});
+    chapterStatus.after(retry);
+    const recover = h('button', {type: 'button', hidden: true});
+    line.after(recover);
+
+    // The index is oldest first. Skip unrecorded months without changing the open chapter.
+    let months = [];
+    let selectedMonth;
+    const groupMonths = () => {
+        const grouped = new Map();
         for (const item of days) {
             const m = parts(item.date);
-            if (!m) continue;
+            if (!m) throw new Error('The journal date could not be read.');
             const key = m[1] + '-' + m[2];
-            if (!months.has(key)) months.set(key, {year: Number(m[1]), month: Number(m[2]), days: new Map()});
-            months.get(key).days.set(Number(m[3]), item);
+            if (!grouped.has(key)) grouped.set(key, {key, year: Number(m[1]), month: Number(m[2]), days: new Map(), events: 0});
+            const month = grouped.get(key);
+            month.days.set(Number(m[3]), item);
+            month.events += item.events;
         }
-        calendar.replaceChildren(...[...months.values()].reverse().map(month => {
-            const lead = (new Date(Date.UTC(month.year, month.month - 1, 1)).getUTCDay() + 6) % 7;
-            const length = new Date(Date.UTC(month.year, month.month, 0)).getUTCDate();
-            const cells = [...Array(lead)].map(() => h('span', {class: 'adventure-blank', 'aria-hidden': 'true'}));
-            for (let day = 1; day <= length; day++) {
-                const item = month.days.get(day);
-                cells.push(item
-                    ? h('button', {type: 'button', class: 'adventure-day' + (item.day === current ? ' is-open' : ''), 'data-day': item.day,
-                        'aria-current': item.day === current ? 'date' : null, 'aria-label': `${longDate(item.date)}, ${item.events} entries`, text: day})
-                    : h('span', {class: 'adventure-empty', text: day}));
-            }
-            return h('section', {class: 'adventure-month'},
-                h('h3', {text: MONTHS[month.month - 1] + ' ' + month.year}),
-                h('div', {class: 'adventure-weekdays', 'aria-hidden': 'true'}, ...['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(name => h('span', {text: name}))),
-                h('div', {class: 'adventure-grid'}, ...cells));
-        }));
+        return [...grouped.values()];
+    };
+    const monthName = month => MONTHS[month.month - 1] + ' ' + month.year;
+    const drawCalendar = index => {
+        const month = months[index];
+        const jump = (offset, label, arrow) => {
+            const target = months[index + offset];
+            const name = target ? label + ' recorded month, ' + monthName(target) : label + ' recorded month';
+            const button = h('button', {type: 'button', disabled: !target, 'aria-label': name, title: name, text: arrow});
+            button.addEventListener('click', () => drawCalendar(index + offset));
+            return button;
+        };
+        const heading = h('h3', {tabindex: '-1'}, monthName(month),
+            h('small', {text: month.events + (month.events === 1 ? ' entry' : ' entries')}));
+        const lead = (new Date(Date.UTC(month.year, month.month - 1, 1)).getUTCDay() + 6) % 7;
+        const length = new Date(Date.UTC(month.year, month.month, 0)).getUTCDate();
+        const cells = [...Array(lead)].map(() => h('span', {class: 'adventure-blank', 'aria-hidden': 'true'}));
+        for (let day = 1; day <= length; day++) {
+            const item = month.days.get(day);
+            cells.push(item
+                ? h('button', {type: 'button', class: 'adventure-day' + (item.day === current ? ' is-open' : ''), 'data-day': item.day,
+                    'aria-current': item.day === current ? 'date' : null, 'aria-label': `${longDate(item.date)}, ${item.events} ${item.events === 1 ? 'entry' : 'entries'}`, text: day})
+                : h('span', {class: 'adventure-empty', text: day}));
+        }
+        calendar.replaceChildren(h('section', {class: 'adventure-month'},
+            h('div', {class: 'adventure-month-head'}, jump(-1, 'Earlier', '‹'), heading, jump(1, 'Later', '›')),
+            h('div', {class: 'adventure-weekdays', 'aria-hidden': 'true'}, ...['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(name => h('span', {text: name}))),
+            h('div', {class: 'adventure-grid'}, ...cells)));
+        if (picker.open) heading.focus();
         calendar.querySelectorAll('[data-day]').forEach(button => button.addEventListener('click', () => {
             picker.close();
             open(Number(button.dataset.day), true);
@@ -71,9 +95,10 @@ SynthUi.page('roleplay-adventure', ctx => {
         const index = days.findIndex(item => item.day === day);
         if (index < 0) return;
         current = day;
+        selectedMonth = days[index].date.slice(0, -3);
         const sequence = ++reading;
         history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'adventure', day}));
-        drawCalendar();
+        retry.hidden = true;
         previous.disabled = index === 0;
         next.disabled = index === days.length - 1;
         title.textContent = 'Day ' + (day + 1) + ' · ' + longDate(days[index].date);
@@ -82,17 +107,20 @@ SynthUi.page('roleplay-adventure', ctx => {
         status(chapterStatus, 'Loading the chapter…');
         try {
             const chapter = await api.json(url.root('/roleplay/adventure?day=' + day), {signal});
-            if (sequence !== reading) return;
-            entries.replaceChildren(...(chapter.events ?? []).map(event => h('li', {class: 'adventure-entry is-' + String(event.type).replace(/[^a-z_]/g, '')},
+            if (signal.aborted || sequence !== reading) return;
+            if (chapter.day !== day || !Array.isArray(chapter.events)) throw new Error('The chapter could not be read.');
+            entries.replaceChildren(...chapter.events.map(event => h('li', {class: 'adventure-entry is-' + String(event.type).replace(/[^a-z_]/g, '')},
                 h('span', {class: 'adventure-time', text: event.time ?? ''}),
                 h('span', {class: 'roleplay-type', text: LABELS[event.type] ?? event.type}),
                 h('div', {class: 'adventure-text'},
                     h('p', {text: event.text ?? ''}),
                     event.people || event.location ? h('p', {class: 'synth-muted', text: [event.location, event.people].filter(Boolean).join(' · ')}) : ''))));
             status(chapterStatus, chapter.truncated ? 'This day has more entries than one chapter shows; the first ' + chapter.events.length + ' are listed.'
-                : (chapter.events ?? []).length ? '' : 'No entries for this day any more.');
+                : chapter.events.length ? '' : 'No entries for this day any more.');
         } catch (error) {
-            if (error?.name !== 'AbortError' && sequence === reading) status(chapterStatus, error.message || 'The chapter could not be read.', 'error');
+            if (signal.aborted || sequence !== reading) return;
+            retry.hidden = false;
+            status(chapterStatus, error.message || 'The chapter could not be read.', 'error');
         }
     };
     const step = offset => {
@@ -102,22 +130,54 @@ SynthUi.page('roleplay-adventure', ctx => {
     previous.addEventListener('click', () => step(-1));
     next.addEventListener('click', () => step(1));
 
-    (async () => {
+    retry.addEventListener('click', () => open(current, true));
+
+    const showJournal = (day, focus) => {
+        recover.hidden = true;
+        status(line, days.length + (days.length === 1 ? ' day' : ' days') + ' in the Commonwealth so far.');
+        chapterStatus.before(line);
+        layout.hidden = false;
+        open(day, focus);
+    };
+    const load = async (focus = false) => {
+        const sequence = ++reading;
+        recover.hidden = true;
+        status(line, 'Loading the journal…');
+        if (focus) {
+            line.tabIndex = -1;
+            line.focus();
+        }
         try {
-            days = ((await api.json(url.root('/roleplay/adventure'), {signal})).days ?? []).filter(item => Number.isSafeInteger(item?.day));
+            const result = await api.json(url.root('/roleplay/adventure'), {signal});
+            if (signal.aborted || sequence !== reading) return;
+            if (!Array.isArray(result.days) || result.days.some(item => !Number.isSafeInteger(item?.day)
+                || item.day < 0 || !Number.isSafeInteger(item.events))) throw new Error('The journal could not be read.');
+            days = result.days;
+            months = groupMonths();
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'The journal could not be read.', 'error');
+            if (signal.aborted || sequence !== reading) return;
+            status(line, error.message || 'The journal could not be read.', 'error');
+            recover.textContent = 'Retry journal';
+            recover.hidden = false;
             return;
         }
         if (!days.length) {
             status(line, 'The journal is empty. Chapters appear once the game reports dialogue, quests and finds with an in-game time.');
             return;
         }
-        status(line, days.length + (days.length === 1 ? ' day' : ' days') + ' in the Commonwealth so far.');
-        chapterStatus.before(line);
-        layout.hidden = false;
-        const asked = Number(new URLSearchParams(window.location.search).get('day'));
-        open(days.some(item => item.day === asked) && /^\d+$/.test(new URLSearchParams(window.location.search).get('day') ?? '') ? asked : days[days.length - 1].day);
-    })();
+        const asked = new URLSearchParams(window.location.search).getAll('day');
+        if (asked.length && (asked.length !== 1 || !/^\d+$/.test(asked[0]) || !days.some(item => item.day === Number(asked[0])))) {
+            status(line, 'The requested day is unavailable in this journal.');
+            recover.textContent = 'Open newest day';
+            recover.hidden = false;
+            return;
+        }
+        showJournal(asked.length ? Number(asked[0]) : days[days.length - 1].day, focus);
+    };
+    recover.addEventListener('click', () => {
+        if (months.length) showJournal(days[days.length - 1].day, true);
+        else load(true);
+    });
+    load();
     return () => { reading++; };
 });

@@ -1270,6 +1270,10 @@ row id of an existing custom row; a malformed, missing or preset id answers `err
 and a failed delete (for example a row a connector still references) answers `err=save_failed`. Open checks are in
 [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#write-only-credential-forms).
 
+## Adventure Log navigation
+
+Adventure Log month navigation skips months without entries. Browsing months leaves the chapter unchanged until a day is selected. The index and chapter have separate retries.
+
 ## Settings page search
 
 The Settings menu searches the pages present in the rendered navigation. Only the Settings editor

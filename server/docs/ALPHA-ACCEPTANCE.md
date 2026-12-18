@@ -702,6 +702,10 @@ receipts only; nothing below has been seen in the game or with a live model.
 - [ ] Native `/talk` latest-diary context: loopback evidence only (fake provider, synthetic
   dialogue source). Flat in-game and VR use are not verified. The ordinary-route omission remains open.
 
+## Adventure Log navigation
+
+- [ ] Browse across a gap between recorded months. Check day zero, missing bookmarks, failed index and chapter reads and late replies after changing days.
+
 ## Location ancestry
 
 - [ ] Change the latest save while Locations is open. Check Details and related places against the
