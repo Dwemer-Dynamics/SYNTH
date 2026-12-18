@@ -422,7 +422,7 @@ SynthUi.page('npcs', ctx => {
     const refreshSave = () => {
         if (!editor) return;
         const changed = dirty();
-        saveButton.disabled = editor.busy || !changed;
+        saveButton.disabled = editor.busy || editor.createUnknown || !changed;
         draft.textContent = changed ? 'Unsaved changes' : 'No unsaved changes';
     };
 
@@ -1559,16 +1559,20 @@ SynthUi.page('npcs', ctx => {
         fillForm();
         explainOverrides();
         if (!startGeneral) fillInfo();
-        knowledge.disabled = Number(editor.record.id) !== id;
-        const remove = h('button', {type: 'button', class: 'danger', 'data-editor-delete': '', text: 'Delete'});
-        remove.addEventListener('click', deleteNpc);
-        $('.npcs-tools').append(remove);
+        enableRecordActions();
         let tab = 'general';
         if (!startGeneral) {
             try { tab = window.localStorage.getItem('synth.npcs.tab') || 'general'; } catch { /* storage blocked */ }
         }
         selectTab(TABS.some(entry => entry.key === tab) ? tab : 'general', false, !startGeneral);
         editorTitle.focus();
+    };
+
+    const enableRecordActions = () => {
+        knowledge.disabled = Number(editor.record.id) !== editor.id;
+        const remove = h('button', {type: 'button', class: 'danger', 'data-editor-delete': '', text: 'Delete'});
+        remove.addEventListener('click', deleteNpc);
+        $('.npcs-tools').append(remove);
     };
 
     // Returns true once the dialog is closed; unsaved edits ask first.
@@ -1608,7 +1612,7 @@ SynthUi.page('npcs', ctx => {
 
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (!editor || editor.busy) return;
+        if (!editor || editor.busy || editor.createUnknown) return;
         if (!editor.controls.npc_name.value.trim()) {
             selectTab('general', false);
             editor.controls.npc_name.focus();
@@ -1637,19 +1641,25 @@ SynthUi.page('npcs', ctx => {
                 : await api.json(url.edit('/npc/' + editor.id), {method: 'PATCH', body, purpose: api.EDIT, signal});
             if (editor !== current) return;
             const saved = answer.item;
-            if (answer.ok !== true || !validId(saved?.id) || (current.id !== null && Number(saved.id) !== current.id)) {
+            if (answer.ok !== true || !validId(saved?.id)
+                || (current.id === null && (typeof saved.npc_name !== 'string' || !saved.npc_name.trim()))
+                || (current.id !== null && Number(saved.id) !== current.id)) {
                 throw new Error('The server did not confirm the saved NPC. Reload to check.');
             }
             current.busy = false;
             more.inert = false;
             toast(importing ? 'Biography imported.' : (saved.npc_name || 'NPC') + ' saved.');
-            loadList();
-            if (current.id === null) { editor = null; openEditor(saved.id); return; }
+            // Keep the live controls so edits made during creation become a draft for this exact row.
+            const created = current.id === null;
+            if (created) current.id = Number(saved.id);
             editor.record = saved;
+            if (created) enableRecordActions();
+            loadList();
             if (editor.relationshipSeed === body.relationship_seed) editor.relationshipSeed = null;
             // The save may have added a profile change: History reads it again when it is opened next.
             editor.historyLoaded = false;
             fillForm(submitted);
+            if (created && editor.tab === 'history') loadHistory();
             status(editorLine, dirty() ? 'Saved. Newer changes are still unsaved.' : 'Saved.');
             fillInfo();
             if (!editor.panels.info.hidden) loadObservations();
@@ -1657,10 +1667,19 @@ SynthUi.page('npcs', ctx => {
             if (editor !== current || editor.record !== saved) return;
             if (settings?.ok === true && settings.npc_id === current.id && settings.settings) editor.settings = {...settings.settings, relationships: settings.relationships};
             explainOverrides();
+            if (created && editor.tab === 'relationships') loadRelationships();
         } catch (error) {
             if (editor !== current || signal.aborted) return;
             current.busy = false;
             more.inert = false;
+            // Unlike PATCH, repeating an unconfirmed POST can create a second NPC.
+            if (current.id === null && (error?.unknown || error?.name === 'AbortError'
+                || !(error?.status >= 400 && error.status < 500))) {
+                current.createUnknown = true;
+                refreshSave();
+                status(editorLine, 'Creation was not confirmed. Copy your draft and check the NPC list before creating another NPC.', 'error');
+                return;
+            }
             refreshSave();
             status(editorLine, error?.unknown || error?.name === 'AbortError'
                 ? 'The server did not confirm the write. Reload to check before trying again.'
