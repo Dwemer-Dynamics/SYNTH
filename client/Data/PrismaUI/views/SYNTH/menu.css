@@ -471,6 +471,11 @@ output { color: var(--accent); font-size: 13px; }
 #profile-select { width: 100%; margin-top: 6px; border-color: var(--accent); }
 small { display: block; color: var(--muted); font-size: 12px; font-weight: normal; margin-top: 4px; }
 #settings .profile-switch-row { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.enlarged #settings .npc-option { margin-top: 8px; padding-top: 6px; }
+#profile-middle-term[aria-checked=true], #profile-bgl[aria-checked=true] {
+    color: var(--accent);
+    border-color: var(--accent);
+}
 [role=switch] {
     display: flex;
     align-items: center;
