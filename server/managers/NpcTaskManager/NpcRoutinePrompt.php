@@ -2,9 +2,10 @@
 
 /**
  * Writes <npc_tasks> for the responding NPC's prompt: its open tasks (numbered, as Resolve_Task names them), the ones
- * that closed in the last game day, its daily routine and the places it remembers. Reading it first expires the open
- * tasks whose deadline passed. Only a placed NPC that is the request's captured target gets it, never the narrator.
- * Every read is that NPC's own (playthrough, form id and plugin) at the current game time. The numbered list it shows is
+ * that closed in the last game day, its daily routine, its meeting with the player (upcoming, or for one game day how
+ * it went) and the places it remembers. Reading it first expires the open tasks whose deadline passed and decides its
+ * meeting once the window ended (NpcSchedules, NPC_MEETINGS_ENABLED). Only a placed NPC that is the request's captured
+ * target gets it, never the narrator. Every read is that NPC's own (playthrough, form id and plugin) at the current game time. The numbered list it shows is
  * the only one Resolve_Task may close on this request (NpcTaskActions::holdOffer). Any failure writes nothing and the
  * turn goes on without the section.
  */
@@ -26,6 +27,13 @@ final class NpcRoutinePrompt
     private const CLOSED_SHOWN = 3;
 
     private const SAID = ['done' => 'done', 'failed' => 'failed', 'dropped' => 'given up', 'expired' => 'ran out of time'];
+
+    /** How a decided meeting reads, in the NPC's own words ({player} and {place} filled in). */
+    private const MET = [
+        'met' => 'I met {player} at {place} as agreed.',
+        'no_show' => 'I waited for {player} at {place} but they never came.',
+        'npc_missed' => 'I could not get to {place} in time.',
+    ];
 
     public static function forCurrentRequest(): string
     {
@@ -60,6 +68,15 @@ final class NpcRoutinePrompt
             } catch (Throwable $exception) {
                 Logger::log(Logger::INFO, 'NpcRoutinePrompt', 'Overdue tasks were not expired (' . $exception::class . ').');
             }
+            $load = NpcSchedules::load(\Synth\Bootstrap::requestEvent()['json'] ?? []);
+            if ($load !== null && NpcSchedules::meetingsEnabled()) {
+                try {
+                    NpcTaskActions::ownedWrite($db, static fn (): int => NpcSchedule::closeMeetings($db, $owner['playthrough'],
+                        $now, $load, $owner['form_id']));
+                } catch (Throwable $exception) {
+                    Logger::log(Logger::INFO, 'NpcRoutinePrompt', 'The meeting was not decided (' . $exception::class . ').');
+                }
+            }
             $open = NpcTask::open($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $now,
                 NpcTaskActions::MAX_OPEN_TASKS);
         }
@@ -77,7 +94,12 @@ final class NpcRoutinePrompt
             }
         }
         $routine = [];
+        $meeting = [];
         foreach (NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) as $entry) {
+            if ($entry['activity'] === NpcSchedule::MEET) {
+                $meeting = array_merge($meeting, self::meeting($entry, $now));
+                continue;
+            }
             $routine[] = '- ' . $entry['activity'] . ' ' . NpcSchedules::window($entry['start_minute'], $entry['end_minute'])
                 . ($entry['place'] === null ? '' : ' at ' . self::quoted($entry['place']['name']));
         }
@@ -85,7 +107,7 @@ final class NpcRoutinePrompt
         foreach (NpcPlace::forNpc($db, $owner['playthrough'], $owner['form_id'], NpcTaskActions::MAX_PLACES, $owner['plugin']) as $place) {
             $places[] = self::quoted($place['name']) . ($place['location_name'] === '' ? '' : ' (' . self::escape($place['location_name']) . ')');
         }
-        if ($lines === [] && $closed === [] && $routine === [] && $places === []) {
+        if ($lines === [] && $closed === [] && $routine === [] && $meeting === [] && $places === []) {
             return '';
         }
         $text = "\n\n<npc_tasks>\nYour own commitments, daily routine and remembered places in this playthrough. They are your "
@@ -102,11 +124,41 @@ final class NpcRoutinePrompt
         if ($routine !== []) {
             $text .= "\nDaily routine (game time):\n" . implode("\n", $routine);
         }
+        if ($meeting !== []) {
+            $text .= "\nMeeting with the player:\n" . implode("\n", $meeting);
+        }
         if ($places !== []) {
             $text .= "\nPlaces you remember: " . implode(', ', $places) . '.';
         }
 
         return $text . "\n</npc_tasks>";
+    }
+
+    /**
+     * The prompt line of one meet entry while meetings are on: the agreed meeting until its window ends, then for one game
+     * day how it went; nothing otherwise.
+     *
+     * @param array<string, mixed> $entry
+     * @return list<string>
+     */
+    private static function meeting(array $entry, int $now): array
+    {
+        if ($now <= 0 || $entry['place'] === null || !NpcSchedules::meetingsEnabled()) {
+            return [];
+        }
+        $player = self::escape(trim(strval(\Synth\Bootstrap::config('PLAYER_NAME') ?? '')) ?: 'the player');
+        $place = self::quoted($entry['place']['name']);
+        if ($entry['meeting_outcome'] !== null) {
+            return $now - (int) $entry['meeting_outcome_gamets'] <= self::CLOSED_WINDOW && isset(self::MET[$entry['meeting_outcome']])
+                ? ['- ' . strtr(self::MET[$entry['meeting_outcome']], ['{player}' => $player, '{place}' => $place])] : [];
+        }
+        if (NpcSchedule::meetingWindow($entry['once_day'], $entry['start_minute'], $entry['end_minute'])[1] <= $now) {
+            return [];
+        }
+        $day = $entry['once_day'] - intdiv($now, NpcSchedule::GAMETS_PER_DAY);
+
+        return ['- I agreed to meet ' . $player . ' at ' . $place . ' ' . ($day <= 0 ? 'today' : ($day === 1 ? 'tomorrow' : 'in ' . $day . ' days'))
+            . ', ' . NpcSchedules::window($entry['start_minute'], $entry['end_minute']) . ' (game time).'];
     }
 
     private static function quoted(string $text): string
