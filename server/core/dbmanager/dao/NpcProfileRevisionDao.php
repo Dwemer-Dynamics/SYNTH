@@ -18,6 +18,69 @@ final class NpcProfileRevisionDao
     use UsesEntityManager;
     use ProfileInspection;
 
+    /** Save one unbound generation atomically, leaving an enclosing transaction under its caller's control. */
+    public function saveGenerated(int $id, string $name, array $fields, array $flags, ?int $stamp): void {
+        $db = $this->connection();
+        $write = function () use ($db, $id, $name, $fields, $flags, $stamp): void {
+            $columns = implode(', ', NpcProfileRevision::FIELDS);
+            $before = $db->fetchAssociative(
+                "SELECT $columns FROM public.core_npc WHERE id = ? AND npc_name = ? AND actor_identity_id IS NULL FOR UPDATE",
+                [$id, $name]
+            );
+            if (!$before) {
+                throw new \RuntimeException('Dynamic profile target changed.');
+            }
+
+            // Copy the locked row in PostgreSQL so JSON objects and numeric values survive unchanged.
+            $snapshot = "$columns, npc_name, npc_favorite, lock_profile, relationships, voiceid, metadata, gender, race,
+                refid, profile_id, dynamic_profile, extended_data, md5, gamets_last_updated, scope_playthrough_id";
+            if ($db->executeStatement(
+                "INSERT INTO public.core_npc_history (npc_id, $snapshot) SELECT id, $snapshot FROM public.core_npc WHERE id = ?",
+                [$id]
+            ) !== 1) {
+                throw new \RuntimeException('Dynamic profile backup failed.');
+            }
+
+            $changes = array_intersect_key($fields, array_flip(NpcProfileRevision::FIELDS));
+            $set = array_map(static fn (string $field): string => "$field = ?", array_keys($changes));
+            $values = array_values($changes);
+            if ($stamp !== null) {
+                $set[] = 'gamets_last_updated = ?';
+                $values[] = $stamp;
+            }
+            if ($flags) {
+                $set[] = "extended_data = (COALESCE(NULLIF(extended_data, '[]'::jsonb), '{}'::jsonb)
+                    - 'auto_profile_last_error' - 'auto_profile_last_attempt_ts') || CAST(? AS jsonb)";
+                $values[] = json_encode($flags, JSON_THROW_ON_ERROR);
+            }
+            $after = $db->fetchAssociative(
+                'UPDATE public.core_npc SET ' . implode(', ', $set) . ' WHERE id = ?'
+                . ($flags ? " AND (extended_data IS NULL OR extended_data = '[]'::jsonb OR jsonb_typeof(extended_data) = 'object')" : '')
+                . " RETURNING $columns",
+                [...$values, $id]
+            );
+            if (!$after || $this->recordChange($id, 'server', $before, $after) === 0) {
+                throw new \RuntimeException('Dynamic profile update or revision failed.');
+            }
+        };
+
+        $driver = $db->getDriver();
+        if (!$driver instanceof \Synth\Core\Doctrine\SharedSessionDriver || $driver->session()->isTransactionIdle()) {
+            $this->inTransaction($write);
+            return;
+        }
+
+        $db->executeStatement('SAVEPOINT synth_generated_profile');
+        try {
+            $write();
+        } catch (\Throwable $e) {
+            $db->executeStatement('ROLLBACK TO SAVEPOINT synth_generated_profile');
+            throw $e;
+        } finally {
+            $db->executeStatement('RELEASE SAVEPOINT synth_generated_profile');
+        }
+    }
+
     /** Serialize with native context claims, then compare and write on the same locked NPC and profile rows. */
     public function chatProfile(array $request): array
     {
