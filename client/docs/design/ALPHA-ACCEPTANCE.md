@@ -24,6 +24,12 @@
 - [ ] Edit across both tabs and search. Save once and verify all eight values. Check that a late
       read cannot replace the draft and that reopening picks up dashboard changes.
 
+- [ ] In the private flat fixture, omit star support. Keep switches and any advertised positions.
+      Refuse a Common read with no uncertain change and check that switches can remain editable.
+- [ ] Lose a star reply after commit. Reopen, replace the publication and try an older peer.
+      Keep writes blocked through all three. Require fresh editable Globals negotiation and a
+      successful Common read. Verify stored order without resending the change.
+
 ## Flat NPC directory
 
 - [ ] Open Settings from a paired wheel with duplicate names and more than six eligible NPCs.

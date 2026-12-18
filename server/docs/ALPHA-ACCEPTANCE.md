@@ -31,6 +31,13 @@
       the save reply omits favorites and the next opted-in read reflects the new order.
 - [ ] Check plain reads retain the legacy shape and selecting positions alone grants no edits.
 
+- [ ] Check HTTP has no star route, special body limit or early dispatch. In the CLI fixture,
+      remove the handler and expect 404 with no offer. With readiness off, expect no offer and
+      refusal of both operations even when the route is registered.
+- [ ] In isolation, confirm withdrawal alone can leave an old change usable when readiness
+      returns. Drain and revoke, verify zero after commit, then reject the old receipt and
+      require a fresh read. Repeat after restore. Check switch grants and preferences survive.
+
 ## Home dialogue words
 
 - [ ] Compare the cloud and table after a save change. Verify that public input and delivered replies

@@ -246,7 +246,7 @@
             message('Save or discard your profile changes before closing.', true);
             return;
         }
-        if (op === 'close' && !globalPanel.hidden && (saving || dirtyGlobals())) {
+        if (op === 'close' && !globalPanel.hidden && (starWork || saving || dirtyGlobals())) {
             message(saving ? 'Saving global settings…' : 'Save or discard your changes before closing.', true);
             return;
         }
@@ -262,6 +262,7 @@
             clearTimeout(globalTimer);
             waiting = 0;
             restoreRefresh = false;
+            resetCommon();
             snapshot = null;
             showGlobals();
         }
@@ -303,6 +304,8 @@
         try { data = JSON.parse(json); } catch { return; }
         if (data?.type === 'settings.npcs.v1') return receiveNpcs(data);
         if (data?.type === 'settings.profiles.v1') return receiveProfiles(data);
+        if (data?.type === 'settings.draft.result.v1') return receiveDraft(data);
+        if (data?.type === 'settings.common.result.v1') return receiveCommon(data);
         if (data?.type === 'settings.globals.v1') return receiveGlobals(data);
         if (data?.type === 'mcmProbe') {
             if (![data.opening, data.generation, data.nonce].every(id => typeof id === 'string' && /^\d+$/.test(id))) return;
@@ -619,18 +622,131 @@
     const keys = Object.keys(switches);
     let draft, saving = false, uncertain = false;
 
+    // Only the offline fixture implements this separate port. Native MCM traffic stays unchanged.
+    let port, unconfirmedBits, starWork, starTimer, starFocus, ticket, display = 0, lastDisplay = 0;
+    let recovery = false, conflict = false, discardOnRead = false;
+    const bits = values => keys.map(key => values[key] ? '1' : '0').join('');
+    const positive = value => Number.isSafeInteger(value) && value > 0;
+
+    function resetCommon() {
+        clearTimeout(starTimer);
+        port = unconfirmedBits = starWork = starFocus = null;
+        ticket = display = 0;
+        recovery = conflict = discardOnRead = false;
+    }
+
+    // Share one pending slot with Common. The listener only queues bytes.
+    function queueDraft(values, action, focusKey) {
+        if (!port || waiting || starWork || recovery || uncertain || retired || expired || globalPanel.hidden) return;
+        const { opening, generation, request: base, draftSequence } = snapshot;
+        const command = { type: 'settings.draft.v1', opening, generation, base,
+            sequence: draftSequence + 1, bits: bits(values), action };
+        starWork = { ...command, values, focusKey, deadline: performance.now() + 10000 };
+        showGlobals();
+        starTimer = setTimeout(() => receiveDraft(command), 10000);
+        try { port.edit(JSON.stringify(command)); }
+        catch { receiveDraft(command); }
+    }
+
+    function receiveDraft(data) {
+        const work = starWork;
+        if (work?.type !== 'settings.draft.v1' || globalPanel.hidden || retired || expired ||
+            !['opening', 'generation', 'base', 'sequence'].every(id => data[id] === work[id])) return;
+        clearTimeout(starTimer);
+        starWork = null;
+        conflict = false;
+        if (performance.now() >= work.deadline || data.ok !== true || data.bits !== work.bits || Object.keys(data).length !== 7) {
+            // A recovery read can confirm either the old draft or this exact edit.
+            unconfirmedBits = work.bits;
+            recovery = true;
+            display = 0;
+            showGlobals();
+            refresh.focus();
+            return;
+        }
+        snapshot.draftSequence = work.sequence;
+        draft = work.values;
+        if (ticket && !display) {
+            globalsTab.focus();
+            return requestCommon();
+        }
+        showGlobals();
+        if (document.activeElement === document.body) {
+            const target = [...globalRows.querySelectorAll('[role=switch]')].find(button =>
+                button.getClientRects().length && (!work.focusKey || button.getAttribute('aria-label') === switches[work.focusKey]));
+            (target || search).focus({ preventScroll: true });
+        }
+    }
+
+    function requestCommon(position, favorite) {
+        if (!port || waiting || starWork || retired || expired || globalPanel.hidden || recovery || (conflict && !snapshot.reconcile) ||
+            (position && !display) || !positive(ticket)) return;
+        const { opening, generation, request: base } = snapshot;
+        const command = { type: position ? 'settings.common.set.v1' : 'settings.common.read.v1',
+            opening, generation, base, ticket: ticket++ };
+        if (position) Object.assign(command, { display, position, favorite });
+        display = 0;
+        starWork = command;
+        showGlobals();
+        starTimer = setTimeout(() => receiveCommon(command), 10000);
+        try { port.send(JSON.stringify(command)); }
+        catch { receiveCommon(command); }
+    }
+
+    function receiveCommon(data) {
+        const work = starWork;
+        if (!work || work.type === 'settings.draft.v1' || globalPanel.hidden || retired || expired ||
+            !['opening', 'generation', 'base', 'ticket'].every(id => data[id] === work[id])) return;
+        clearTimeout(starTimer);
+        starWork = null;
+        const order = data.positions;
+        if (data.ok === true && Object.keys(data).length === 8 && typeof order === 'string' &&
+            /^[1-8]{0,8}$/.test(order) && new Set(order).size === order.length &&
+            (work.position ? data.display === 0 : positive(data.display) && data.display > lastDisplay)) {
+            snapshot.favorites = [...order].map(n => keys[n - 1]);
+            if (work.position) return requestCommon();
+            display = lastDisplay = data.display;
+            if (discardOnRead) {
+                discardOnRead = false;
+                return queueDraft(snapshot.values, 'discard');
+            }
+        } else if (!work.position && data.ok === false && data.switchesOnly === true && Object.keys(data).length === 7) {
+            // The host retired a failed read. Local draft acknowledgements still work.
+            ticket = 0;
+        } else {
+            recovery = true;
+        }
+        showGlobals();
+        if (!starFocus && document.activeElement === document.body && (recovery || restoreRefresh)) {
+            refresh.focus({ preventScroll: true });
+        }
+        restoreRefresh = false;
+        if (starFocus && document.activeElement === document.body) {
+            const visible = [...globalRows.querySelectorAll('[data-star]:enabled')].filter(e => e.getClientRects().length);
+            (visible.find(e => e.dataset.star === starFocus.key) || visible[Math.min(starFocus.index, visible.length - 1)] ||
+                (recovery ? refresh : commonTab)).focus();
+        }
+        starFocus = null;
+    }
+
     function dirtyGlobals() {
         return snapshot && keys.some(key => draft[key] !== snapshot.values[key]);
     }
 
     function globalActions() {
         const dirty = dirtyGlobals();
-        saveGlobals.disabled = !dirty || saving || uncertain;
-        discardGlobals.disabled = !dirty || saving;
-        refresh.disabled = !!waiting || !!dirty || expired;
-        npcTab.disabled = profilesTab.disabled = localTab.disabled = !!dirty || saving;
-        close.disabled = saving;
-        if (uncertain) message('Save unconfirmed. Discard to reload server settings.', true);
+        const busy = !!starWork || !!waiting;
+        saveGlobals.disabled = !dirty || busy || uncertain || recovery || conflict || snapshot?.editable !== true;
+        discardGlobals.disabled = !dirty || busy;
+        refresh.disabled = busy || (!!dirty && !port) || expired || (conflict && !recovery) || uncertain;
+        npcTab.disabled = profilesTab.disabled = localTab.disabled = !!dirty || saving || !!starWork || (!!port && busy);
+        close.disabled = saving || !!starWork;
+        if (waiting && !saving && port) message('Reading global settings…');
+        else if (starWork?.type === 'settings.draft.v1') message('Confirming switch draft…');
+        else if (starWork) message(starWork.position ? 'Saving favorite…' : 'Reading favorites…');
+        else if (conflict) message('Stored switches changed. Review your draft or discard it.', true);
+        else if (recovery) message('Settings unconfirmed. Refresh before editing.', true);
+        else if (uncertain) message('Save unconfirmed. Discard to reload server settings.', true);
         else if (saving) message('Saving global settings…');
         else if (dirty) message('Unsaved changes · Save or discard before leaving.');
         else if (snapshot) message((snapshot.editable === true ? 'Revision ' : 'Read only · Revision ') + snapshot.revision.slice(0, 12));
@@ -641,9 +757,11 @@
         const query = search.value.trim().toLowerCase();
         let count = 0;
         for (const card of globalRows.children) {
+            if (card.classList.contains('draft-review')) continue;
             let matches = 0;
             for (const toggle of card.querySelectorAll('[role="switch"]')) {
                 toggle.hidden = !toggle.getAttribute('aria-label').toLowerCase().includes(query);
+                if (toggle.parentElement.classList.contains('starred-line')) toggle.parentElement.hidden = toggle.hidden;
                 if (!toggle.hidden) matches++;
             }
             card.hidden = !matches;
@@ -679,7 +797,7 @@
     function showGlobals() {
         globalRows.replaceChildren();
         commonTab.hidden = !Array.isArray(snapshot?.favorites);
-        search.disabled = lifeTab.disabled = commonTab.disabled = !snapshot || saving;
+        search.disabled = lifeTab.disabled = commonTab.disabled = !snapshot || saving || !!starWork || !!waiting;
         const selected = common && !commonTab.hidden ? commonTab : lifeTab;
         for (const tab of [commonTab, lifeTab]) {
             tab.classList.toggle('active', tab === selected);
@@ -689,10 +807,29 @@
         globalRows.tabIndex = snapshot && snapshot.editable !== true ? 0 : -1;
         globalActions();
         if (snapshot) {
+            if (conflict) {
+                const review = element('section', 'settings-section draft-review');
+                review.append(element('h2', '', 'Review switches'));
+                for (const key of keys) {
+                    review.append(element('div', '', switches[key] + ' · Stored ' + (snapshot.values[key] ? 'On' : 'Off') +
+                        ' · Draft ' + (draft[key] ? 'On' : 'Off')));
+                }
+                const keep = element('button', 'button', 'Keep draft for review');
+                keep.type = 'button';
+                keep.disabled = !!starWork;
+                keep.onclick = () => {
+                    if (keep.isConnected) queueDraft(draft, 'keep');
+                };
+                review.append(keep);
+                globalRows.append(review);
+            }
             let groups = [['Life and roster', keys.slice(0, 4)], ['Activities', keys.slice(4)]];
             if (selected === commonTab) {
                 const intro = element('div', 'settings-section common-intro');
-                intro.append(element('span', '', 'Starred settings'), element('small', '', snapshot.favorites.length
+                intro.append(element('span', '', 'Starred settings'), element('small', '', ticket
+                    ? (snapshot.favorites.length ? 'The settings you star here and on the web Settings page. Press a star to add or remove one immediately.'
+                        : 'No starred settings yet. Press a star in Background Life. Favorites save immediately.')
+                    : snapshot.favorites.length
                     ? 'These are the switches you starred on the web Settings page. Manage your favorites there.'
                     : 'No starred settings are available here. Choose favorites on the web Settings page.'));
                 globalRows.append(intro);
@@ -700,12 +837,13 @@
             }
             for (const [title, group] of groups) {
                 const card = element('section', 'settings-section');
+                if (ticket) card.classList.add('starred-card');
                 card.append(element('h2', '', title));
                 for (const key of group) {
                     const toggle = element('button', 'toggle-field');
                     const state = element('strong', '');
                     toggle.type = 'button';
-                    toggle.disabled = snapshot.editable !== true || saving || uncertain;
+                    toggle.disabled = snapshot.editable !== true || !!waiting || !!starWork || recovery || conflict || uncertain;
                     toggle.setAttribute('role', 'switch');
                     toggle.setAttribute('aria-label', switches[key]);
                     toggle.append(state, element('span', '', switches[key]));
@@ -716,11 +854,34 @@
                     };
                     update();
                     toggle.onclick = () => {
-                        draft[key] = !draft[key];
+                        if (!toggle.isConnected || toggle.disabled || !toggle.getClientRects().length) return;
+                        // A replacement document can recover only edits acknowledged by this opening.
+                        const next = { ...draft, [key]: !draft[key] };
+                        if (port) return queueDraft(next, 'edit', key);
+                        draft = next;
                         update();
                         globalActions();
                     };
-                    card.append(toggle);
+                    if (!ticket) {
+                        card.append(toggle);
+                        continue;
+                    }
+                    const active = snapshot.favorites.includes(key);
+                    const star = element('button', 'star-button' + (active ? ' active' : ''), active ? '★' : '☆');
+                    star.type = 'button';
+                    star.disabled = !display || toggle.disabled;
+                    star.title = active ? 'Remove from Common' : 'Add to Common';
+                    star.setAttribute('aria-label', star.title + ': ' + switches[key]);
+                    star.setAttribute('aria-pressed', String(active));
+                    star.dataset.star = key;
+                    star.onclick = () => {
+                        if (!star.isConnected || star.disabled || !star.getClientRects().length) return;
+                        starFocus = { key, index: snapshot.favorites.indexOf(key) };
+                        requestCommon(keys.indexOf(key) + 1, !active);
+                    };
+                    const line = element('div', 'starred-line');
+                    line.append(toggle, star);
+                    card.append(line);
                 }
                 globalRows.append(card);
             }
@@ -749,6 +910,7 @@
             !keys.every(key => typeof data.values[key] === 'boolean') ||
             (saved && (data.editable !== true || keys.some(key => draft[key] !== data.values[key])))) {
             uncertain = saved;
+            recovery = !saved && !!port;
             showGlobals();
             if (focusAfterSave) discardGlobals.focus();
             if (!saved) message('Global settings unavailable. Refresh or return to SYNTH MCM.', true);
@@ -761,10 +923,49 @@
         else if (typeof positions === 'string' && /^[1-8]{0,8}$/.test(positions) && new Set(positions).size === positions.length) {
             favorites = [...positions].map(position => keys[Number(position) - 1]);
         }
-        if (!saved) common = !!favorites && !search.value.trim();
+        // Refresh keeps the original draft until the stored values have been compared.
+        const retained = !saved && port && dirtyGlobals();
+        const fixture = window.synthCommonTest;
+        const negotiated = !saved && data.editable === true && data.draftSequence === 0 &&
+            typeof fixture?.send === 'function' && typeof fixture.edit === 'function' &&
+            [data.opening, data.generation].every(id => /^[1-9][0-9]{0,19}$/.test(id));
+        // A reopened view has no DOM baseline. Check the session before any automatic edit.
+        const discard = discardOnRead;
+        const sessionDirty = !saved && typeof data.draft === 'string' && data.draft !== bits(data.values);
+        // A lost local edit can also resolve to the prior clean draft on an older peer.
+        const confirmedClean = (retained || unconfirmedBits) && !sessionDirty && data.draft === bits(data.values) && data.conflict === false &&
+            (data.draft === bits(draft) || data.draft === unconfirmedBits);
+        if (((sessionDirty || data.reconcile || ((retained || unconfirmedBits) && !confirmedClean)) && !negotiated) ||
+            (data.reconcile && (!favorites || !positive(data.commonTicket))) || (negotiated && (data.draftSequence !== 0 ||
+            typeof data.draft !== 'string' || !/^[01]{8}$/.test(data.draft) ||
+            typeof data.conflict !== 'boolean' || (data.conflict && data.draft === bits(data.values)) ||
+            (!discard && (retained || unconfirmedBits) && data.draft !== bits(draft) &&
+                data.draft !== unconfirmedBits)))) {
+            recovery = true;
+            showGlobals();
+            return;
+        }
+        if (!saved && !port) common = !!favorites && !search.value.trim();
+        resetCommon();
+        if (negotiated) {
+            port = fixture;
+            ticket = favorites && positive(data.commonTicket) ? data.commonTicket : 0;
+            conflict = data.conflict;
+        }
         snapshot = { ...data, favorites };
-        draft = { ...data.values };
+        if (port) {
+            draft = Object.fromEntries(keys.map((key, i) => [key, data.draft[i] === '1']));
+            if (discard && dirtyGlobals()) {
+                if (!data.reconcile) return queueDraft(snapshot.values, 'discard');
+                discardOnRead = true;
+            }
+        } else draft = { ...data.values };
+        if (ticket && (!conflict || data.reconcile)) {
+            restoreRefresh = document.activeElement === refresh;
+            return requestCommon();
+        }
         showGlobals();
+        if (conflict) globalRows.querySelector('.draft-review button').focus();
         if (saved) {
             message('Global settings saved.');
             if (focusAfterSave) (globalRows.querySelector('button:not([hidden])') || search).focus();
@@ -772,7 +973,9 @@
     }
 
     function requestGlobals(save = false) {
-        if (waiting || !confirmed || pending || expired || uncertain || (save ? !dirtyGlobals() : dirtyGlobals())) return;
+        if (waiting || starWork || !confirmed || pending || expired || uncertain || (conflict && !recovery) ||
+            (save ? !dirtyGlobals() || recovery : dirtyGlobals() && !port)) return;
+        display = 0;
         const command = { type: 'settings.globals.v1', opening: confirmed.opening,
             generation: confirmed.generation, request: ++globalRequest };
         restoreRefresh = !save && document.activeElement === refresh;
@@ -781,7 +984,7 @@
             command.base = snapshot.request;
             command.switches = keys.map(key => draft[key] ? '1' : '0').join('');
         } else {
-            snapshot = null;
+            if (!port) snapshot = null;
             message('Reading global settings…');
         }
         waiting = command.request;
@@ -793,14 +996,17 @@
 
     saveGlobals.onclick = () => requestGlobals(true);
     discardGlobals.onclick = () => {
+        if (port && !recovery && !uncertain) return queueDraft(snapshot.values, 'discard');
         draft = { ...snapshot.values };
-        if (uncertain) {
+        if (uncertain || recovery) {
             uncertain = false;
+            // A fenced writer must reread before the session can acknowledge discard.
+            recovery = discardOnRead = !!port;
             globalsTab.focus();
             requestGlobals();
         } else {
             showGlobals();
-            (globalRows.querySelector('button:not([hidden])') || search).focus();
+            ([...globalRows.querySelectorAll('button:enabled')].find(button => button.getClientRects().length) || search).focus();
         }
     };
 
@@ -1058,7 +1264,7 @@
     }
 
     function selectPanel(target) {
-        if (profileDirty || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
+        if (profileDirty || starWork || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
         hideHelp();
         if (keyConflict) {
             keyConflict = null;
@@ -1068,6 +1274,7 @@
         if (!byId('mcm-page').hidden) localMessage = [status.textContent, status.parentElement.classList.contains('error')];
         clearTimeout(globalTimer);
         waiting = 0;
+        resetCommon();
         snapshot = null;
         restoreRefresh = false;
         search.value = '';
@@ -1109,6 +1316,7 @@
         clearProfiles();
         clearTimeout(globalTimer);
         waiting = 0;
+        resetCommon();
         snapshot = null;
         showGlobals();
         clearTimeout(timer);

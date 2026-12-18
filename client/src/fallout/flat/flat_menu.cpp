@@ -56,6 +56,9 @@ bool queue_portrait(Owner& owner, std::shared_ptr<Portraits::Work> work) {
 Clock::time_point deadline{};
 std::optional<Target> recipient;
 std::optional<core::CancellationToken> settings_session;
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+std::weak_ptr<client::PluginSession::FlatFixture> fixtureView;
+#endif
 std::uint64_t settings_revision{};
 std::shared_ptr<client::NativeGlobals> globals, globalsBase;
 client::SynthClient::ContextReceipt globalsReader, globalsOwner;
@@ -110,6 +113,9 @@ struct Event {
     PrismaView dom{};
     std::string command;
     bool edit{};
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+    Clock::time_point expires{Clock::now() + std::chrono::seconds{9}};
+#endif
 };
 std::mutex gate;
 std::deque<Event> events;
@@ -495,6 +501,10 @@ void close() noexcept {
     if (!old && !recipient && !startup_generation && !settings_session) return;
     if (settings_session) {
         mcm::revoke();
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+        if (auto fixture = fixtureView.lock()) fixture->close();
+        fixtureView.reset();
+#endif
         settings_session.reset();
         settings_revision = 0;
         globals.reset();
@@ -691,6 +701,20 @@ static bool pump_settings(client::PluginSession& argOwner) {
             mcm::begin(page, *settings_session, settings_timeout, ready);
         }
     } else if (!event.command.empty() && focused && !event.command.starts_with(R"({"type":"mcmProbe",)")) {
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+        if (auto fixture = argOwner.flatFixture().lock(); fixture &&
+            (event.command.starts_with(R"({"type":"settings.globals.v1",)") ||
+             event.command.starts_with(R"({"type":"settings.common.)") ||
+             event.command.starts_with(R"({"type":"settings.draft.v1",)"))) {
+            if (!settings_revision || settings_session->is_cancelled() || mcm::live() != page) return false;
+            if (auto previous = fixtureView.lock(); previous && previous != fixture) return false;
+            fixtureView = fixture;
+            fixture->opening->store(page.opening);
+            // Rejections have no callback. The page recovers with a newer read.
+            (void)fixture->bridge.command(event.command, event.expires);
+            return true;
+        }
+#endif
         // Globals have a separate sequence and never advance the local editor's write revision.
         if (event.command.starts_with(R"({"type":"settings.globals.v1",)")) {
             if (!settings_revision) return false;
@@ -748,6 +772,17 @@ static bool pump_settings(client::PluginSession& argOwner) {
     if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return false;
     if (focused) {
         if (mcm::live() != page) return false;
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+        if (auto fixture = fixtureView.lock()) {
+            if (fixture != argOwner.flatFixture().lock() || fixture->opening->load() != page.opening)
+                return false;
+            if (auto answer = fixture->bridge.pump()) {
+                if (settings_session->is_cancelled() || mcm::live() != page) return false;
+                interop.InteropCall(view, mcm::Bridge::receiver, answer->c_str());
+                return true;
+            }
+        }
+#endif
         if (npcDirectory.active() || !npcCommand.empty()) {
             const auto receipt = argOwner.diary_receipt(*settings_session);
             const auto reply = npcDirectory.poll(npcCommand, page.opening, page.generation, receipt);
@@ -995,6 +1030,11 @@ void pump_startup(core::RuntimeGeneration generation, const config::ServerConfig
 }
 
 std::optional<Fallback> pump(client::PluginSession& owner, core::RuntimeGeneration generation, bool blocked, Capture capture, Submit submit) {
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+    // Release cancelled work after the view has gone, without publishing to another document.
+    if (auto fixture = owner.flatFixture().lock(); fixture && !fixture->opening->load())
+        (void)fixture->bridge.pump();
+#endif
     return pump_view(&owner, generation, blocked, capture, submit, nullptr);
 }
 }  // namespace synth::adapters::flat_menu

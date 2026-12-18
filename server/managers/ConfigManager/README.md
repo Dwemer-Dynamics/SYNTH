@@ -29,8 +29,49 @@ Reload on conflict. Save All and presets do not write this preference.
 
 FavoriteSettings::flat projects the eight switch positions. Its revision includes hidden entries.
 Only call setFlat after verifying native edit authority and locking the session and switches in
-the same transaction. The preference revision alone confers no authority. No native route
-currently accepts these edits.
+the same transaction. The preference revision alone confers no authority. Players manage stars
+on the dashboard. Production HTTP accepts no native star changes.
+
+### Private flat fixture
+
+The handler file `api/v1/FavoriteFixture.php` exists on disk. Exclude it from a package that
+requires physical absence. Keep the 1024-byte request limit, early dispatch and route CLI-only.
+CLI can register the route when the file exists even with readiness off. Never ship a definition
+of `SYNTH_CLI_INDEPENDENT_STARS_READY`. Only strict boolean true permits offers or operations.
+
+Drain incompatible workers first and verify every worker supports independent receipts.
+Require the exact migration list through 58 (`Version20261229190000`) and valid grant storage.
+A retained column alone proves nothing. Both operations pin the migration inside the transaction.
+Offer `independent-v1` only on an opted-in editable Globals read with positions, the registered
+POST route, handler file and ready storage. A Common read rotates the favorite nonce. A change
+requires that receipt, the current switch edit and the full preference revision, including hidden
+keys. Read again before another change. A lost reply can hide a commit.
+
+### Receipt revocation
+
+Withdrawal can refuse a change with 409 yet allow the same packet when readiness returns.
+Removing the route or bootstrapping an already recorded 58 also leaves receipts intact.
+
+1. Close admission everywhere. Stop retries, drain queued and active reads and writes, then
+   retire cached handlers. A delayed read can issue another receipt. For route rollback remove
+   the route and retain 58. Never fall back to an enabled older handler.
+2. While closed, use the table owner to revoke only favorite receipts. The lock can briefly
+   block editable Globals requests.
+
+   ```sql
+   BEGIN;
+   SET LOCAL lock_timeout = '5s';
+   LOCK TABLE public.core_native_globals_edit IN EXCLUSIVE MODE;
+   UPDATE public.core_native_globals_edit SET favorite_nonce = NULL WHERE favorite_nonce IS NOT NULL;
+   COMMIT;
+   ```
+
+3. From a separate connection after commit, require zero from
+   `SELECT count(*) FROM public.core_native_globals_edit WHERE favorite_nonce IS NOT NULL`.
+   Check stored preferences separately. Stay closed on timeout, uncertainty or a nonzero count.
+4. Repeat after restore and before readmitting a compatible fixture fleet. Require fresh issuance.
+   For schema rollback follow [Native Globals receipts](../../docs/SCHEMA-MIGRATIONS.md#native-globals-receipts).
+   Clean upgrades and downgrades do not establish safety for arbitrary schema drift.
 
 ## Flat Global Settings
 

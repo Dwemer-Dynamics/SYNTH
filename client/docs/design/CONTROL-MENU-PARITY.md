@@ -63,6 +63,13 @@ numbers its own requests within an opening. Only the current request can publish
 - Profiles shows the published target's assignment or default, model availability and profile
   options. Browsing the roster is read-only. Neither page is available in VR.
 
+The private flat Common fixture changes one star immediately and retains the acknowledged
+switch draft separately. Other edits still require Save. The view includes
+fixture logic and styles. The ordinary Globals parser allows up to 14 fields and still checks
+the exact reply shape. Keep the fixture objects separate from production builds. Production never calls
+`installFlatFixture()` or supplies `window.synthCommonTest`. There is no additional init
+grant, VR path or proxy fallback.
+
 In the flat Profiles fixture, only the current, explicitly assigned slotted profile can
 offer **Middle Term Memory**. This is the shared value before NPC overrides. Saving changes
 it for every NPC using that profile unless an override applies. Browsing another card cannot

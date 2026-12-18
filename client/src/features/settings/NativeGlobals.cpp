@@ -52,7 +52,7 @@ std::string NativeGlobals::unavailable() const {
 
 // Decode a bounded answer and compare every echoed owner field before publishing any switch.
 std::string NativeGlobals::decode(std::string_view argBody, const json::Value::Object& argExpected) {
-    const auto reply = json::parse(argBody, {2048, 3, 128, 1, 13});
+    const auto reply = json::parse(argBody, {2048, 3, 128, 1, 14});
     const auto field = [](const json::Value& argObject, std::string_view argName) -> const json::Value& {
         if (auto value = argObject.find(argName)) return *value;
         throw std::invalid_argument{"missing settings field"};
