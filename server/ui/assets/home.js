@@ -661,35 +661,10 @@ SynthUi.page('home', ctx => {
     }
 
     // Browse saves: every saved playthrough, read-only.
-    const dialog = $('[data-saves-dialog]');
-    const rows = $('[data-saves-rows]');
-    const region = $('[data-saves-region]');
-    let savesSequence = 0;
-    $('[data-saves-close]').addEventListener('click', () => dialog.close());
-    $('[data-home-saves]').addEventListener('click', async () => {
-        if (signal.aborted) return;
-        // A closed dialog can reopen before its previous read settles.
-        const opening = ++savesSequence;
-        const current = () => dialog.open && !signal.aborted && opening === savesSequence;
-        region.hidden = true;
-        rows.replaceChildren();
-        dialog.showModal();
-        const line = $('[data-saves-status]');
-        status(line, 'Loading saved playthroughs…');
-        try {
-            const list = await api.json(url.edit('/playthrough-profile?limit=100&order=-created_at'), {signal});
-            if (!current()) return;
-            const items = Array.isArray(list.items) ? list.items : [];
-            rows.replaceChildren(...items.map(p => h('tr', {},
-                h('td', {text: p.name ?? ''}), h('td', {text: p.player_name ?? ''}), h('td', {text: number(p.eventlog_count ?? 0)}),
-                h('td', {class: 'synth-mono', text: String(p.created_at ?? '').slice(0, 19).replace('T', ' ')}),
-                h('td', {}, p.is_active ? h('span', {class: 'synth-pill is-ok', text: 'Active'}) : ''))));
-            region.hidden = items.length === 0;
-            status(line, items.length ? `${list.total} saved playthrough${list.total === 1 ? '' : 's'}.` : 'No playthroughs saved yet.');
-        } catch (error) {
-            if (current() && error?.name !== 'AbortError') status(line, error.message || 'The saved playthroughs could not be read.', 'error');
-        }
-    });
+    SynthSavePages(ctx, $('[data-saves-dialog]'), '-created_at', p => h('tr', {},
+        h('td', {text: p.name ?? ''}), h('td', {text: p.player_name ?? ''}), h('td', {text: number(p.eventlog_count ?? 0)}),
+        h('td', {class: 'synth-mono', text: String(p.created_at ?? '').slice(0, 19).replace('T', ' ')}),
+        h('td', {}, p.is_active ? h('span', {class: 'synth-pill is-ok', text: 'Active'}) : '')));
 
     // Test LLM: only on a press. The legacy test reads its plan with GET and runs one test with POST.
     const testButton = $('[data-test-llm]');

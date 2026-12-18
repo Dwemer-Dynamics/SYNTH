@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Saved playthrough pages
+
+- [ ] With more than 200 saves, browse to the end on Home and Control. Fail a page read and
+  verify Retry restores that page. Check Active with the active save on another page.
+
 ## Prompt bookmarks and recovery
 
 - [ ] Choose a prompt and reload its address. Fail the list read, then use Try again.
