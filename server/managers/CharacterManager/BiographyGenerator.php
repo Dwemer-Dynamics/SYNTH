@@ -155,11 +155,11 @@ final class BiographyGenerator
     }
 
     /**
-     * One text completion on the profile connector through its stored provider settings.
+     * One text completion on the profile connector through its stored provider settings. NpcHypnosis uses it too.
      *
      * @param list<array{role: string, content: string}> $messages
      */
-    private static function connectorCompletion(int $connectorId, array $messages): string
+    public static function connectorCompletion(int $connectorId, array $messages, string $purpose = self::PURPOSE): string
     {
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $settings = $connector->getById($connectorId);
@@ -169,11 +169,11 @@ final class BiographyGenerator
         $connector->setOldGlobals($settings);
         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $settings);
         \Synth\Bootstrap::set('CURRENT_CONNECTOR', $settings['driver']);
-        \Synth\Bootstrap::set('gameRequest', [self::PURPOSE]);
+        \Synth\Bootstrap::set('gameRequest', [$purpose]);
         \Synth\Bootstrap::set('COMMAND_PROMPT', '');
         \Synth\Bootstrap::set('BASE_FUNCTIONS', []);
         \Synth\Bootstrap::set('FORCE_MAX_TOKENS', self::MAX_TOKENS);
-        $text = $connector->getConnector($settings)->fast_request($messages, ['MAX_TOKENS' => self::MAX_TOKENS], self::PURPOSE);
+        $text = $connector->getConnector($settings)->fast_request($messages, ['MAX_TOKENS' => self::MAX_TOKENS], $purpose);
         if (!is_string($text) || trim($text) === '') {
             throw new RuntimeException('no_answer');
         }

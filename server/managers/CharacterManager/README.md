@@ -123,6 +123,27 @@ transaction as the change; at most 30 changes are kept per NPC. `NpcProfileRevis
 from before one change while the list's witness (`revision`) is still current and the NPC is unlocked, and records the
 revert. The save-bound dynamic profile revisions (`core_character_generation_revision`) are not touched.
 
+## NpcHypnosis
+
+**Hypnosis** (NPC editor, More > Hypnosis; chevo's `NpcHypnosis`) rewrites one NPC's `personality`, `speechstyle` and
+`goals` from one instruction of 1 to 500 characters. It is off unless `NPC_HYPNOSIS_ENABLED` is on, because it costs one
+model call on the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`, through `BiographyGenerator::connectorCompletion`)
+and changes the NPC for good. While it is off, `POST /api/v1/npcs/{id}/hypnosis` (in `api/v1/npc/ai.php`, behind the
+same write gate and session token as AI Generate) answers `409 disabled` before any model call. A locked profile is refused
+(`profile_locked`), as is a missing connector (`no_connector`). Name, background, occupation and the rest are sent as
+context only. The model answers one JSON object (`personality`, `speech_style`, 1 to 5 `goals`, stored as one `- goal`
+line each); anything else is refused with `502` and nothing is stored.
+
+The save (`NpcProfileRevision::hypnotize`) locks the NPC row and writes only while the NPC is unlocked and its whole
+profile and history witness are still the ones read before the model call; otherwise it answers `changed_meanwhile`. It
+records one `server` change in `core_npc_profile_revision` in the same transaction. The answer's `undo`
+(`revision_id` and `expected_revision`, both that change) is the body of the ordinary Revert,
+`POST /edit/npc/{id}/profile-revisions`: it puts back the exact profile from before while that change is still the newest,
+and a second Undo is refused as `stale_revision`. The answer's `shadowed` lists the rewritten fields not visible in game: a
+save's dynamic profile revision (`core_character_generation_revision`, role `npc`, for the NPC's actor identity) replaces
+all five dynamic fields on every turn, whatever `dynamic_profile` says now. When any save holds one, all three fields are
+listed and the dialog says so. There is no in-game chat mode yet.
+
 ## NPC editor observations
 
 GET /edit/npc/{id}/observations reads up to eight addressed snapshots from the latest initialized load.

@@ -24,6 +24,7 @@ $AUTO_LOCK_PROFILE=true; //When enabled, saving an NPC profile in SYNTH NPC page
 $AUTOFILL_CUSTOM_PROFILES=true; //When enabled, custom NPCs with blank profile fields can be auto-filled later using AI profile generation.
 $AUTOFILL_CUSTOM_PROFILES_TRIGGER=40; //Number of usable AI profile events required before blank custom NPCs are auto-filled. Range: 10-100.
 $BIOGRAPHY_AUTOFILL_ENABLED=false; //Writes a first biography for NPCs with none once they answered enough lines. Uses the Dynamic Profile connector.
+$NPC_HYPNOSIS_ENABLED=false; //Allows Hypnosis in the NPC editor: one instruction rewrites an NPC's personality, speech style and goals. Uses the Dynamic Profile connector.
 $BIOGRAPHY_AUTOFILL_MIN_LINES=40; //Lines an NPC must have answered before its first biography is written. Range: 10-100.
 $PROMPT_HEAD="You are #SYNTH_NAME#, a character in the Fallout 4 world. This is not a simulation or a game; this is your reality. You will embody this persona with absolute conviction, prioritizing narrative authenticity and psychological consistency.
 
