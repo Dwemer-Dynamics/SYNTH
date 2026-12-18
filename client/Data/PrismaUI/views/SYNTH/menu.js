@@ -161,8 +161,17 @@
     discardRoleplay.hidden = true;
     byId('profile-close').before(discardRoleplay);
 
+    // Match the server's blank-field rule without stripping surrounding whitespace from real text.
+    function roleplayValue(text) {
+        return /[^ \t\n\r\v]/.test(text) ? text : '';
+    }
+
+    function roleplayChanged(field) {
+        return roleplayValue(field.value) !== roleplayValue(field.dataset.saved);
+    }
+
     function roleplayDirty() {
-        return roleplayFields.some(field => field.value !== field.dataset.saved);
+        return roleplayFields.some(roleplayChanged);
     }
 
     function closeProfile() {
@@ -1016,8 +1025,7 @@
                 byId('roleplay-status').textContent = field.previousElementSibling.textContent + ' is too long.';
                 return field.focus();
             }
-            // Match PHP trim for blank fields only. Keep surrounding whitespace on real text.
-            fields[field.dataset.roleplay] = /[^ \t\n\r\v]/.test(field.value) ? field.value : '';
+            fields[field.dataset.roleplay] = roleplayValue(field.value);
         }
         // Reserve 1,536 bytes for the native IDs, escaped plugin, revision and JSON envelope.
         if (new TextEncoder().encode(JSON.stringify(fields)).length + 1536 > 20480) {
@@ -1094,11 +1102,11 @@
         for (const field of roleplayFields) {
             field.readOnly = !available;
             if (!available) {
-                if (field.value === field.dataset.saved) field.value = field.dataset.saved = '';
+                if (!roleplayChanged(field)) field.value = field.dataset.saved = '';
                 continue;
             }
             // A read rebases untouched fields. Only a confirmed write replaces the whole draft.
-            const keep = !saved && field.value !== field.dataset.saved;
+            const keep = !saved && roleplayChanged(field);
             field.dataset.saved = roleplay[field.dataset.roleplay].replace(/\r\n?/g, '\n');
             if (!keep) field.value = field.dataset.saved;
         }
