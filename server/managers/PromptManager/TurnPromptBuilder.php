@@ -321,6 +321,8 @@ final class TurnPromptBuilder
         );
 
         $systemPrompt = self::synthApplyPromptContextOptionsToSystemPrompt($systemPrompt);
+        // Resolve_Task may close only the numbered task list that survived composition into this prompt.
+        \Synth\Managers\NpcTaskManager\NpcTaskActions::confirmOffer($systemPrompt);
         $promptHeadMarkdownEnabled = filter_var(\Synth\Bootstrap::config('PROMPT_HEAD_MARKDOWN_ENABLED') ?? true, FILTER_VALIDATE_BOOLEAN);
         $systemPrompt = synthFormatPromptHeadSection($systemPrompt, $promptHeadMarkdownEnabled);
 
