@@ -22,7 +22,7 @@ final class Quickstart
     private const NAMES = ['omnivoice' => 'OmniVoice', 'pockettts' => 'PocketTTS', 'chatterbox' => 'Chatterbox', 'xtts-fastapi' => 'XTTS',
         'parakeet' => 'Parakeet', 'deepgram' => 'Deepgram', 'localwhisper' => 'Local Whisper', 'whisper' => 'Whisper', 'gemini' => 'Gemini',
         'azure' => 'Azure', 'inworld' => 'Inworld', 'cartesia' => 'Cartesia', 'none' => 'Disabled'];
-    private const GENERAL_CONNECTORS = ['CORE_CONNECTOR_SUMMARY' => 'Summaries', 'CORE_CONNECTOR_MEDIUMTERM' => 'Middle Term Memory',
+    private const GENERAL_CONNECTORS = ['CORE_CONNECTOR_SUMMARY' => 'Summaries', 'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections',
         'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier', 'CORE_CONNECTOR_PROFILES' => 'Dynamic Profile',
         'CORE_CONNECTOR_DIRECTOR' => 'Director Mode', 'RELLLM_CONNECTOR' => 'Relationship Management',
         'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Custom WorldKnowledge LLM'];
