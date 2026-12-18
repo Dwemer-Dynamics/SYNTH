@@ -38,6 +38,7 @@ final class NarratorSettings
         'quest_comment_cooldown' => ['int', 3, 1, 60],
         'readable_enabled' => ['bool', false],
         'readable_cooldown' => ['int', 5, 1, 60],
+        'smart_wait_enabled' => ['bool', false],
         'hide_from_context' => ['bool', false],
         'inline_narration_mode' => ['mode', 'disabled'],
         'preserve_asterisks_in_context' => ['bool', false],

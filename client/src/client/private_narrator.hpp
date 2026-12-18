@@ -68,7 +68,7 @@ public:
         Act act;
     };
 
-    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline };
+    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline, wait };
     struct TextCommand final {
         Command command{Command::help};
         std::string argument;
@@ -115,9 +115,10 @@ public:
             {"list", Command::list}, {"select", Command::select}, {"talk", Command::talk}, {"npcs", Command::npcs},
             {"npc", Command::npcs}, {"scene", Command::scene}, {"transcript", Command::transcript},
             {"older", Command::older},
-            {"cancel", Command::cancel}, {"retire", Command::retire}, {"accept", Command::accept}, {"decline", Command::decline}};
+            {"cancel", Command::cancel}, {"retire", Command::retire}, {"accept", Command::accept}, {"decline", Command::decline},
+            {"wait", Command::wait}};
         for (const auto& [name, command] : words)
-            if (word == name && (command == Command::select || command == Command::retire) == !argument.empty())
+            if (word == name && (command == Command::select || command == Command::retire || command == Command::wait) == !argument.empty())
                 return TextCommand{command, std::string{argument}};
         return TextCommand{Command::help, {}};
     }
@@ -125,7 +126,7 @@ public:
     [[nodiscard]] static constexpr std::string_view help_text() noexcept {
         return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator retire <number or name>, "
                "/narrator talk, /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object, "
-               "/narrator accept, /narrator decline";
+               "/narrator accept, /narrator decline, /narrator wait <what happens while you wait>";
     }
 
     [[nodiscard]] bool ready() const noexcept { return client_.private_narrator_ready() && !terminal_.load(std::memory_order_acquire); }
@@ -181,6 +182,7 @@ public:
         case Command::retire: (void)retire_named(std::move(snapshot), parsed->argument); break;
         case Command::accept: (void)answer_offer(std::move(snapshot), true); break;
         case Command::decline: (void)answer_offer(std::move(snapshot), false); break;
+        case Command::wait: (void)hold_wait(parsed->argument); break;
         }
         return true;
     }
@@ -361,8 +363,85 @@ public:
         notify_("Private transcript is in the chat window; /narrator older opens the previous page");
     }
 
+    // Smart Wait (narrator.smart_wait.v1, flat): the player's description waits this long for a wait to begin.
+    static constexpr std::chrono::minutes smart_wait_window{5};
+    // A wait that began in time may still be running when the window closes.
+    static constexpr std::chrono::minutes smart_wait_grace{1};
+    static constexpr std::size_t smart_wait_bytes = 500;
+
+    // The description as one line (white space runs become one space), or nothing when it is empty, over
+    // smart_wait_bytes or holds a control character, C1 controls included, as the server's \p{Cc} refuses them.
+    [[nodiscard]] static std::optional<std::string> smart_wait_line(std::string_view text) {
+        std::string line;
+        bool space = false;
+        unsigned char previous = 0;
+        for (const unsigned char ch : text) {
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') { space = !line.empty(); previous = ch; continue; }
+            if (ch < 0x20 || ch == 0x7F || (previous == 0xC2 && ch >= 0x80 && ch <= 0x9F)) return std::nullopt;
+            previous = ch;
+            if (space) { line.push_back(' '); space = false; }
+            line.push_back(static_cast<char>(ch));
+        }
+        if (line.empty() || line.size() > smart_wait_bytes) return std::nullopt;
+        return line;
+    }
+
+    // Game thread. `/narrator wait <text>`: keeps the description for this session's next wait. Only a selected
+    // narrator on a server that switched Smart Wait on for this client can tell it; nothing is sent now.
+    bool hold_wait(std::string_view argument) {
+        const auto current = view();
+        if (!current.available || !current.loaded || !current.state.selected) {
+            notify_("SYNTH Smart Wait is told by your private narrator; select one first (/narrator list, /narrator select <number>)");
+            return false;
+        }
+        if (std::ranges::find(current.state.triggers, "smart_wait") == current.state.triggers.end()) {
+            notify_("SYNTH Smart Wait is off; switch it on under When it speaks on the server Narration page");
+            return false;
+        }
+        auto line = smart_wait_line(argument);
+        if (!line) { notify_("SYNTH Smart Wait: describe what happens in one line of up to 500 bytes"); return false; }
+        {
+            std::scoped_lock lock{mutex_};
+            smart_wait_ = HeldWait{std::move(*line), std::chrono::steady_clock::now() + smart_wait_window};
+        }
+        notify_("SYNTH Smart Wait ready: sit down and wait within five minutes; " + current.state.selected->display_name +
+                " will tell you what happened");
+        return true;
+    }
+
+    [[nodiscard]] bool wait_held() const {
+        std::scoped_lock lock{mutex_};
+        return smart_wait_.has_value();
+    }
+
+    // Game thread, at the safe pump after the game reported rest starts. A held description goes, once, only with a
+    // wait that reached the end the player chose (waited_hours); a sleep, a cut-short or unreadable wait, or an expired
+    // hold drops it and the player is told.
+    void rested(Snapshot snapshot, bool slept, std::optional<double> waited_hours) {
+        std::optional<HeldWait> held;
+        {
+            std::scoped_lock lock{mutex_};
+            held.swap(smart_wait_);
+        }
+        if (!held) return;
+        const char* dropped = slept ? "a sleep is not a Smart Wait"
+            : std::chrono::steady_clock::now() > held->expires + smart_wait_grace ? "no wait began within five minutes"
+            : !waited_hours ? "the wait was cut short" : nullptr;
+        if (!dropped && trigger(std::move(snapshot), {"smart_wait", {}, std::move(held->text), std::min(*waited_hours, 24.0)})) return;
+        notify_(std::string{"SYNTH Smart Wait description dropped: "} + (dropped ? dropped : "the narrator is busy"));
+    }
+
     // Game thread: one bounded background drain of copied reply receipts.
     void pump(std::uint64_t generation) {
+        bool expired = false;
+        {
+            std::scoped_lock lock{mutex_};
+            if (smart_wait_ && std::chrono::steady_clock::now() > smart_wait_->expires + smart_wait_grace) {
+                smart_wait_.reset();
+                expired = true;
+            }
+        }
+        if (expired) notify_("SYNTH Smart Wait description dropped: no wait began within five minutes");
         std::deque<PendingReceipt> pending;
         {
             std::scoped_lock lock{mutex_};
@@ -843,6 +922,9 @@ private:
     const std::uint64_t transcript_lease_;
     std::atomic_bool talking_{};
     std::optional<Address> address_;
+    // One held Smart Wait description; this object lives for one runtime generation, so a load drops it.
+    struct HeldWait final { std::string text; std::chrono::steady_clock::time_point expires; };
+    std::optional<HeldWait> smart_wait_;
     mutable std::mutex mutex_;
     std::optional<std::uint64_t> known_;
     protocol_native::NarratorState state_;

@@ -266,6 +266,9 @@ public:
         // Keep the unfiltered directory when the manifest is full.
         if (variant == core::RuntimeVariant::flat && paired_menu_routes && result.size() < 128)
             result.push_back("menu.known_profiles.v2");
+        // Smart Wait tells a wait only the exact flat rest observation can see.
+        if (variant == core::RuntimeVariant::flat && rest_events_available && result.size() < 128)
+            result.push_back("narrator.smart_wait.v1");
         return result;
     }
 

@@ -18,7 +18,12 @@ final class PrivateNarratorProtocol
     // Narration page updates the player accepts or declines in game (accept_offer / decline_offer).
     public const OFFERS_CAPABILITY = 'narrator.offers.v1';
     public const CONVERSATION_CAPABILITY = 'narrator.conversation.v1';
-    public const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'quest', 'readable'];
+    // Smart Wait (flat): trigger kind smart_wait carries the player's description of a finished wait and its hours.
+    public const SMART_WAIT_CAPABILITY = 'narrator.smart_wait.v1';
+    public const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'quest', 'readable', 'smart_wait'];
+    // The longest Smart Wait description in UTF-8 bytes, and the longest wait the game's Wait menu offers.
+    public const SMART_WAIT_TEXT_BYTES = 500;
+    public const SMART_WAIT_MAX_HOURS = 24;
 
     public static function supported(array $event): bool
     {
@@ -34,7 +39,10 @@ final class PrivateNarratorProtocol
         $payload = is_array($event['payload'] ?? null) ? $event['payload'] : [];
         $needed = match (true) {
             $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'guest' => self::CONVERSATION_CAPABILITY,
-            $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger' => self::TRIGGER_CAPABILITY,
+            $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger'
+                && !in_array(self::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true) => self::TRIGGER_CAPABILITY,
+            $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger' && is_array($payload['trigger'] ?? null)
+                && ($payload['trigger']['kind'] ?? null) === 'smart_wait' => self::SMART_WAIT_CAPABILITY,
             $type === 'narrator_command' && ($payload['action'] ?? null) === 'retire' => self::ROSTER_CAPABILITY,
             $type === 'narrator_command' && in_array($payload['action'] ?? null, ['accept_offer', 'decline_offer'], true) => self::OFFERS_CAPABILITY,
             default => null,
@@ -104,19 +112,28 @@ final class PrivateNarratorProtocol
         return $payload;
     }
 
-    // One automatic cue: its kind, and for a readable the note's own title and text, kept as quoted data only.
+    // One automatic cue: its kind, for a readable the note's own title and text, and for a Smart Wait the player's
+    // one-line description and the finished wait's hours. Text is kept as quoted data only.
     private static function validateTrigger(mixed $trigger): array
     {
         $invalid = static fn() => synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.trigger', 'issue' => 'narrator_trigger_invalid']]);
         if (!is_array($trigger) || array_is_list($trigger)) $invalid();
-        $readable = ($trigger['kind'] ?? null) === 'readable';
-        synth_protocol_expect_exact_keys($trigger, $readable ? ['kind', 'text'] : ['kind'], $readable ? ['title'] : [], 'payload.trigger');
-        if (!in_array($trigger['kind'], self::TRIGGER_KINDS, true)) $invalid();
+        $kind = $trigger['kind'] ?? null;
+        $required = match ($kind) { 'readable' => ['kind', 'text'], 'smart_wait' => ['kind', 'text', 'hours'], default => ['kind'] };
+        synth_protocol_expect_exact_keys($trigger, $required, $kind === 'readable' ? ['title'] : [], 'payload.trigger');
+        if (!in_array($kind, self::TRIGGER_KINDS, true)) $invalid();
         foreach (['title' => 128, 'text' => 2000] as $field => $limit) {
             if (!array_key_exists($field, $trigger)) continue;
             $value = $trigger[$field];
             if (!is_string($value) || trim($value) === '' || mb_strlen($value) > $limit || str_contains($value, "\0")
                 || preg_match('//u', $value) !== 1) $invalid();
+        }
+        if ($kind === 'smart_wait') {
+            // One line without control characters, as the client sends it, and the hours of a wait the game finished.
+            $hours = $trigger['hours'];
+            if (strlen($trigger['text']) > self::SMART_WAIT_TEXT_BYTES || preg_match('/\p{Cc}/u', $trigger['text']) === 1
+                || (!is_int($hours) && !is_float($hours)) || !is_finite((float) $hours) || $hours <= 0
+                || $hours > self::SMART_WAIT_MAX_HOURS) $invalid();
         }
         return $trigger;
     }

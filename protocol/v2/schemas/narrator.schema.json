@@ -503,7 +503,7 @@
         },
         "triggers": {
           "type": "array",
-          "maxItems": 5,
+          "maxItems": 6,
           "uniqueItems": true,
           "items": {
             "enum": [
@@ -511,7 +511,8 @@
               "random",
               "bored",
               "quest",
-              "readable"
+              "readable",
+              "smart_wait"
             ]
           }
         },
@@ -615,7 +616,8 @@
             "random",
             "bored",
             "quest",
-            "readable"
+            "readable",
+            "smart_wait"
           ]
         },
         "title": {
@@ -627,6 +629,12 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2000
+        },
+        "hours": {
+          "$comment": "smart_wait only: the game hours of the finished, uninterrupted wait.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 24
         }
       },
       "allOf": [
@@ -641,22 +649,59 @@
           "then": {
             "required": [
               "text"
-            ]
+            ],
+            "not": {
+              "required": [
+                "hours"
+              ]
+            }
           },
           "else": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "title"
-                  ]
-                },
-                {
-                  "required": [
-                    "text"
-                  ]
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "smart_wait"
                 }
-              ]
+              }
+            },
+            "then": {
+              "$comment": "The player's one-line description, at most 500 UTF-8 bytes (checked by the server and client).",
+              "required": [
+                "text",
+                "hours"
+              ],
+              "properties": {
+                "text": {
+                  "maxLength": 500,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+                }
+              },
+              "not": {
+                "required": [
+                  "title"
+                ]
+              }
+            },
+            "else": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "title"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "hours"
+                    ]
+                  }
+                ]
+              }
             }
           }
         }

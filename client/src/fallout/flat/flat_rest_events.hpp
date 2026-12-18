@@ -3,6 +3,14 @@
 #include "core/rest_event_mailbox.hpp"
 #include <F4SE/F4SE.h>
 #include <RE/B/BSTEvent.h>
+#include <RE/C/Calendar.h>
+
+#include <atomic>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <optional>
 
 namespace synth::adapters {
 
@@ -45,6 +53,24 @@ public:
     [[nodiscard]] static core::RestEventBatch take() noexcept { return mailbox_.take(); }
     [[nodiscard]] static std::uint64_t dropped_total() noexcept { return mailbox_.dropped_total(); }
 
+    // Smart Wait: the game hours of the last observed wait, from its start to the end the player chose.
+    struct WaitWindow final { double start_hours{}, end_hours{}; };
+    // The last wait's window, taken once; nothing when no wait started since or its times could not be confirmed.
+    [[nodiscard]] static std::optional<WaitWindow> take_wait_window() noexcept {
+        const auto packed = last_wait_.exchange(0, std::memory_order_acq_rel);
+        if (packed == 0) return std::nullopt;
+        const auto start = std::bit_cast<float>(static_cast<std::uint32_t>(packed >> 32));
+        const auto end = std::bit_cast<float>(static_cast<std::uint32_t>(packed));
+        return WaitWindow{static_cast<double>(start) * 24.0, static_cast<double>(end) * 24.0};
+    }
+    // Game thread: the calendar's game hours now, or nothing when it is unavailable.
+    [[nodiscard]] static std::optional<double> hours_now() noexcept {
+        const auto* calendar = RE::Calendar::GetSingleton();
+        if (!calendar) return std::nullopt;
+        const auto hours = static_cast<double>(calendar->GetHoursPassed());
+        return std::isfinite(hours) && hours > 0.0 ? std::optional{hours} : std::nullopt;
+    }
+
 private:
     using Handler = RE::BSEventNotifyControl (*)(void*, const void*, void*);
 
@@ -58,12 +84,27 @@ private:
 
     static RE::BSEventNotifyControl wait_start(void* self, const void* event, void* source) {
         const auto owner = mailbox_.stamp();
+        const auto window = event ? wait_window(event) : 0;
         const auto result = original_wait_(self, event, source);
-        if (event) (void)mailbox_.record(owner, core::RestStart::wait);
+        if (event && mailbox_.record(owner, core::RestStart::wait)) last_wait_.store(window, std::memory_order_release);
         return result;
     }
 
+    // The wait start's two game-day times (Papyrus OnPlayerWaitStart's afWaitStartTime and afDesiredWaitEndTime),
+    // packed start:end. CommonLibF4 does not declare TESWaitStartEvent, so the pair is used only when the start
+    // matches the calendar's own clock and the end lies above it by at most the Wait menu's 24 hours; otherwise 0.
+    [[nodiscard]] static std::uint64_t wait_window(const void* event) noexcept {
+        float times[2]{};
+        std::memcpy(times, event, sizeof(times));
+        const auto now = hours_now();
+        const auto start = static_cast<double>(times[0]) * 24.0, end = static_cast<double>(times[1]) * 24.0;
+        if (!now || !std::isfinite(start) || !std::isfinite(end) || std::abs(start - *now) > 0.1 ||
+            end <= start || end - start > 24.0 + 0.1) return 0;
+        return (std::uint64_t{std::bit_cast<std::uint32_t>(times[0])} << 32) | std::bit_cast<std::uint32_t>(times[1]);
+    }
+
     static inline core::RestEventMailbox mailbox_;
+    static inline std::atomic_uint64_t last_wait_{};
     static inline Handler original_sleep_{}, original_wait_{};
     static inline std::atomic_bool installed_{};
 };
