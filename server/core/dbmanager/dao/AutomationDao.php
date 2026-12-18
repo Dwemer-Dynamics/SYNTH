@@ -160,8 +160,11 @@ final class AutomationDao {
         $social = new SocialTaskDao($db);
         $rows = $social->visibleRows($cte, $scope, $scope + ['request_id' => ''], $player);
         $visits = [];
+        $recentCount = 0;
         foreach ($rows as $row) {
-            if (in_array($row['status'], ['completed', 'cancelled', 'failed'], true)) {
+            // Keep the pending-first window intact and stop checking history after five verified results.
+            $terminal = in_array($row['status'], ['completed', 'cancelled', 'failed'], true);
+            if ($terminal && $recentCount >= 5) {
                 continue;
             }
             $proof = $this->connection()->fetchAssociative(
@@ -185,6 +188,11 @@ final class AutomationDao {
                 [$row['history_event_id'], $row['task_id'], $load['playthrough_id']]
             );
             if (!$proof) {
+                continue;
+            }
+            if ($terminal) {
+                $visits[] = $row + $proof + ['terminal' => true];
+                ++$recentCount;
                 continue;
             }
             $row['claimed'] = $row['progress_session'] === $session && (int) $row['progress_generation'] === $generation

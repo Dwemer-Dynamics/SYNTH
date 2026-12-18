@@ -101,6 +101,25 @@ SynthUi.page('automations', ctx => {
         }
     }
 
+    // Only terminal records belong here. Older overviews omit this list.
+    function recentVisits(query) {
+        if (!data.social || !Array.isArray(data.recent_visits)) return null;
+        const outcomes = {completed: 'Recorded complete', cancelled: 'Cancelled', failed: 'Failed'};
+        const rows = [];
+        for (const row of data.recent_visits.slice(0, 5)) {
+            if (!row || !Object.hasOwn(outcomes, row.status)) continue;
+            const detail = row.npc_name + ' → ' + row.recipient + (row.place_name ? ' at ' + row.place_name : '')
+                + (row.when === 'on_return' ? ' · On return' : ' · Requested immediately')
+                + ' · ' + outcomes[row.status];
+            const actors = row.npc_plugin + ' · ' + row.npc_form_id + ' → ' + row.recipient_plugin + ' · ' + row.recipient_form_id;
+            const item = h('li', {'data-outcome': row.status}, h('span', {text: stamp(row.recorded_at)}),
+                h('span', {text: detail, title: actors}));
+            if (!query || (item.textContent + ' ' + actors + ' ' + row.id).toLowerCase().includes(query)) rows.push(item);
+        }
+        return rows.length ? h('details', {class: 'visit-history', 'data-key': 'recent-visits'},
+            h('summary', {text: 'Recent visits (' + rows.length + ')'}), h('ul', {}, rows)) : null;
+    }
+
     // Restore disclosures and keyboard focus only within the same load.
     function render(sameLoad = true) {
         if (!data) return;
@@ -122,14 +141,22 @@ SynthUi.page('automations', ctx => {
                 cards.push(node);
             });
             count += cards.length;
-            if (cards.length) sections.push(h('section', {}, h('h2', {text: label + ' (' + cards.length + ')'}),
-                h('div', {class: 'work-grid'}, cards)));
+            const history = key === 'visits' && recentVisits(query);
+            if (history) {
+                history.open = open.has(history.dataset.key);
+                if (sameLoad && focused === history.dataset.key) focus = history.firstChild;
+            }
+            if (cards.length || history) sections.push(h('section', {},
+                h('h2', {text: label + (cards.length ? ' (' + cards.length + ')' : '')}),
+                cards.length ? h('div', {class: 'work-grid'}, cards) : null,
+                history && h('div', {class: 'work-grid'}, history)));
         }
         work.replaceChildren(...sections);
         if (focused) (focus || refresh).focus({preventScroll: true});
         context.textContent = data.playthrough + ' · ' + data.runtime + ' · Last context ' + stamp(data.context_at)
             + (data.social ? '' : ' · Social visits unavailable for this runtime');
         const message = count ? count + (count === 1 ? ' entry' : ' entries')
+            : sections.length ? 'No active entries shown.'
             : query || kind.value ? 'No entries match these filters.' : 'No routines, commitments or visits to show.';
         if (line.textContent !== message) status(line, message);
     }

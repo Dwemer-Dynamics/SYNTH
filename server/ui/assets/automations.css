@@ -46,3 +46,29 @@
 }
 .automations .control-filters > label { min-width: 0; max-width: 100%; }
 .automations .control-filters :is(input, select) { width: 100%; min-width: 0; }
+
+/* A single read-only disclosure follows the active visit cards. */
+.automations details.visit-history {
+    margin: 6px 13px 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: .85rem;
+}
+/* Align with the card text column above the stacked-controls breakpoint. */
+@media (min-width: 561px) { .automations details.visit-history { margin-inline-end: 78px; } }
+.automations .visit-history summary { display: list-item; }
+.automations .visit-history summary::after { display: none; }
+.automations .visit-history summary:hover { color: var(--synth-text); }
+.automations .visit-history ul { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; }
+.automations .visit-history li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 3px 8px;
+    border-inline-start: 3px solid var(--synth-warning);
+    border-radius: 3px;
+    background: var(--synth-surface-1);
+}
+.automations .visit-history li[data-outcome="completed"] { border-inline-start-color: var(--synth-success); }
+.automations .visit-history li span:first-child { color: var(--synth-text-muted); }
