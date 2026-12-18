@@ -12,6 +12,11 @@ Voice progress follows the current session and menu opening. The worker reports 
 including automatic samples and a pending Send All. Only the existing ticket grants actions.
 Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).
 
+## Flat Settings layout
+
+[Voice & Audio spacing](CONTROL-MENU-PARITY.md#voice--audio-spacing) applies only to the
+two Voice & Audio columns, including when they stack. The native settings catalog is unchanged.
+
 ## Flat NPC search
 
 The [NPC directory](CONTROL-MENU-PARITY.md#flat-npc-directory) opens on the wheel group.

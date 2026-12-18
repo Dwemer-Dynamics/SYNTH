@@ -643,6 +643,7 @@
         }
         for (const column of pages[page]) {
             const holder = element('div', 'mcm-column');
+            if (page === 'Voice & Audio') holder.classList.add('mcm-voice');
             for (const [title, items] of Object.entries(column)) {
                 const card = element('section', 'settings-section');
                 card.append(element('h2', '', title), ...items.map(rowControl));

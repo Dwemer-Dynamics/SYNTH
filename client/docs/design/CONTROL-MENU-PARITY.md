@@ -80,6 +80,11 @@ Save waits for a matching reply with the same profile, requested value and fresh
 If confirmation fails, keep the draft locked and choose **Discard** to reread. Closing drops
 the draft but cannot cancel a committed change. Reopen and check before trying again.
 
+### Voice & Audio spacing
+
+The flat Settings page uses compact spacing between Voice & Audio rows. The controls keep
+their usual sizes and keyboard order. Scroll to reach the lower groups on shorter screens.
+
 ### Flat NPC directory
 
 NPCs opens on **Wheel group**, with the target first and up to 15 other eligible placed actors.

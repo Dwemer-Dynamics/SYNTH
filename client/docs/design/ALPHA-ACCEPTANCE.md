@@ -37,6 +37,12 @@
       Keep writes blocked through all three. Require fresh editable Globals negotiation and a
       successful Common read. Verify stored order without resending the change.
 
+## Flat Voice & Audio
+
+- [ ] At normal and enlarged menu scale, open Voice & Audio in flat Settings. Navigate to
+      the final row with the keyboard and controller. Check focus visibility, label wrapping
+      and that changing tabs preserves an unconfirmed volume adjustment.
+
 ## Flat NPC directory
 
 - [ ] From the wheel, open Settings and switch from Wheel group to Known NPCs. Search for
