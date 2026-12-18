@@ -106,10 +106,10 @@ final class AutomationDao {
     public function cancelRoutine(array $load, string $id, string $revision): bool {
         return $this->inTransaction(function () use ($load, $id, $revision): bool {
             $playthrough = $load['playthrough_id'];
-            $row = $this->connection()->fetchAssociative(
-                self::ROUTINE . self::OWNER . ' AND s.id = ? FOR UPDATE OF s FOR SHARE OF a', [$playthrough, $id]
-            );
-            if (!$row || AiQuestDao::shared()->loadedSession(true) !== $load) {
+            // Keep the slot wait before load verification, then follow context order: session, player, NPC.
+            if (!$this->connection()->fetchOne(
+                'SELECT id FROM public.core_npc_schedule WHERE playthrough_id = ? AND id = ? FOR UPDATE', [$playthrough, $id]
+            ) || AiQuestDao::shared()->loadedSession(true) !== $load) {
                 return false;
             }
             $context = $this->context($load, true);
@@ -119,8 +119,11 @@ final class AutomationDao {
                 (int) $load['active_generation'], (int) $context['snapshot_sequence']) < 1) {
                 return false;
             }
+            $row = $this->connection()->fetchAssociative(
+                self::ROUTINE . self::OWNER . ' AND s.id = ? FOR SHARE OF a', [$playthrough, $id]
+            );
             $context['capabilities'] = json_decode($context['capabilities'], true, 8, JSON_THROW_ON_ERROR);
-            if ((self::routine($load, $row, $context)['cancel_revision'] ?? null) !== $revision
+            if (!$row || (self::routine($load, $row, $context)['cancel_revision'] ?? null) !== $revision
                 || AiQuestDao::shared()->loadedSession() !== $load) {
                 return false;
             }
@@ -165,17 +168,11 @@ final class AutomationDao {
                         place_name, location_form_id, location_plugin, revision, xmin::text AS version
                    FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ? ORDER BY id';
             $rows = $db->fetchAllAssociative($scheduleSql . ' FOR UPDATE', [$play, $form]);
-            $ownerSql = "SELECT id AS actor, playthrough_id, full_form_id AS npc_form_id, origin_plugin AS npc_plugin
-                           FROM public.core_actor_identity WHERE game = 'fo4' AND playthrough_id = ?
-                            AND upper(full_form_id) = upper(?) ORDER BY id";
-            $owners = $db->fetchAllAssociative($ownerSql . ' FOR SHARE', [$play, $form]);
-            if (count($owners) !== 1 || $sessions->loadedSession(true) !== $load
+            // Context claims lock the session and player before the audience, including this owner.
+            if ($sessions->loadedSession(true) !== $load
                 || !($context = $this->context($load, true))) {
                 return null;
             }
-            $owner = $owners[0];
-            $owner['actor'] = (int) $owner['actor'];
-            $owner['npc_form_id'] = $form;
             $context['playthrough_id'] = $play;
             $context['player_identity_id'] = (int) $context['player_identity_id'];
             $context['history_event_id'] = (int) $context['history_event_id'];
@@ -184,6 +181,17 @@ final class AutomationDao {
                 || !($player = $this->hoursPlayer($load, $context))) {
                 return null;
             }
+
+            $ownerSql = "SELECT id AS actor, playthrough_id, full_form_id AS npc_form_id, origin_plugin AS npc_plugin
+                           FROM public.core_actor_identity WHERE game = 'fo4' AND playthrough_id = ?
+                            AND upper(full_form_id) = upper(?) ORDER BY id";
+            $owners = $db->fetchAllAssociative($ownerSql . ' FOR SHARE', [$play, $form]);
+            if (count($owners) !== 1) {
+                return null;
+            }
+            $owner = $owners[0];
+            $owner['actor'] = (int) $owner['actor'];
+            $owner['npc_form_id'] = $form;
 
             // Calculate global ranks after all lock waits, including a wait on a concurrent withdrawal.
             $rankSql = 'SELECT s.id, (SELECT count(*) FROM public.core_npc_schedule prior
@@ -265,11 +273,20 @@ final class AutomationDao {
     public function hoursPlayer(array $load, array $context, bool $lock = true): ?array {
         $anchor = json_decode($context['anchor'] ?? 'null', true, 8);
         $player = (int) $context['player_identity_id'];
+        // The anchor may belong to another session. Lock that session before either actor too.
         if (!is_array($anchor) || count($anchor) !== 4 || ($anchor['playthrough_id'] ?? null) !== $load['playthrough_id']
             || !is_string($anchor['session_id'] ?? null) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $anchor['session_id'])
             || !is_int($anchor['generation'] ?? null) || !is_int($anchor['context_sequence'] ?? null)
             || min($anchor['generation'], $anchor['context_sequence']) < 1
             || max($anchor['generation'], $anchor['context_sequence']) > 9007199254740991
+            || $this->connection()->fetchOne(
+                "SELECT c.player_identity_id FROM public.core_runtime_context c
+                   JOIN public.core_runtime_session r ON r.session_id = c.session_id
+                  WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ?
+                    AND c.playthrough_id = ? AND c.player_identity_id = ? AND r.runtime_variant = 'flat'
+                  " . ($lock ? 'FOR SHARE OF c, r' : ''),
+                [$anchor['session_id'], $anchor['generation'], $anchor['context_sequence'], $load['playthrough_id'], $player]
+            ) === false
             || !($identity = $this->connection()->fetchAssociative(
                 'SELECT id, full_form_id, origin_plugin FROM public.core_actor_identity WHERE id = ?' . ($lock ? ' FOR SHARE' : ''), [$player]
             ))) {
@@ -280,14 +297,6 @@ final class AutomationDao {
 
         return $contexts->savedPlayerIdentityId($load['session_id'],
             (int) $load['active_generation'], (int) $context['snapshot_sequence']) === $player
-            && $this->connection()->fetchOne(
-                "SELECT c.player_identity_id FROM public.core_runtime_context c
-                   JOIN public.core_runtime_session r ON r.session_id = c.session_id
-                  WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ?
-                    AND c.playthrough_id = ? AND c.player_identity_id = ? AND r.runtime_variant = 'flat'
-                  " . ($lock ? 'FOR SHARE OF c, r' : ''),
-                [$anchor['session_id'], $anchor['generation'], $anchor['context_sequence'], $load['playthrough_id'], $player]
-            ) !== false
             && $contexts->savedPlayerIdentityId($anchor['session_id'], $anchor['generation'], $anchor['context_sequence']) === $player
             ? $identity : null;
     }
