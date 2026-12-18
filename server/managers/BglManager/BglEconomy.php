@@ -80,6 +80,24 @@ final class BglEconomy
     }
 
     /**
+     * Most caps of sales and purchases one purse takes part in over the last game day, rolling (BGL_TRADE_BUDGET_CAPS, 100 to
+     * 20000). The default 900 is three of the largest deals; shifts do not count.
+     */
+    public static function tradeBudgetCaps(): int
+    {
+        return BglRoster::bounded('BGL_TRADE_BUDGET_CAPS', 900, 100, 20000);
+    }
+
+    /**
+     * Most net caps one purse may gain or lose over the last game day, rolling, from shifts and deals (BGL_SUSPEND_NET_CAPS, 50
+     * to 20000). A settlement that would pass it is refused and suspends that purse's trading for a game day.
+     */
+    public static function suspendNetCaps(): int
+    {
+        return BglRoster::bounded('BGL_SUSPEND_NET_CAPS', 600, 50, 20000);
+    }
+
+    /**
      * One NPC's purse as the load sees it: its caps, its goods, and its shifts and deals since the start of the game day.
      *
      * @param array{drive: string, job: string, merchant: string} $rule
@@ -135,7 +153,8 @@ final class BglEconomy
 
     /**
      * Checks one work, sell or buy action and returns the activity to store: `done` with the caps and goods it moves, or
-     * `refused` with a fixed code and nothing moved.
+     * `refused` with a fixed code and nothing moved. Call inside the run's transaction: it holds the playthrough's economy
+     * lock, so purses and the rolling budget are read and written one settlement at a time.
      *
      * @param array{name: string, goods: ?string, count: ?int, with: ?string, reason: ?string} $action
      * @param array{drive: string, job: string, merchant: string} $rule
@@ -147,10 +166,75 @@ final class BglEconomy
     public static function settle(string $playthroughId, string $npcFormId, string $npcPlugin, array $action, array $rule,
         array $load, array $place, array $merchants): array
     {
-        $refuse = static fn (string $code): array => BglDrive::activity($action, 'refused', $code, $place['name']);
         if (!self::enabled()) {
-            return $refuse('economy_off');
+            return BglDrive::activity($action, 'refused', 'economy_off', $place['name']);
         }
+        BglActivity::lockEconomy(null, $playthroughId);
+        $activity = self::check($playthroughId, $npcFormId, $npcPlugin, $action, $rule, $load, $place, $merchants);
+
+        return $activity['status'] === 'done' ? self::budget($playthroughId, $npcFormId, $load, $place, $activity) : $activity;
+    }
+
+    /**
+     * The rolling game-day bounds on a settlement that passed every other check (CHIM 4 parity: chevo's over_daily_cap,
+     * anomaly and suspended, in caps). Each purse it moves, the NPC's and a merchant's, is checked on its own, in this order:
+     * a refused trigger in the last game day (`trade_suspended`, `merchant_suspended`); the caps of its deals with this one
+     * over BGL_TRADE_BUDGET_CAPS (`over_trade_budget`, `merchant_over_budget`; deals only); its net caps change with this one
+     * over BGL_SUSPEND_NET_CAPS (`caps_anomaly`, `merchant_anomaly`). An anomaly refusal is the trigger that suspends that
+     * purse for a game day from its own game time; a later suspended refusal is no trigger, so it never extends the window.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @param array{name: string, text: string} $place
+     * @param array<string, mixed> $activity a done economy activity of check()
+     * @return array<string, mixed>
+     */
+    private static function budget(string $playthroughId, string $npcFormId, array $load, array $place, array $activity): array
+    {
+        // Each purse with its caps change and its refusal codes: suspended, over the budget, the anomaly trigger.
+        $sides = [[$npcFormId, (int) $activity['caps'], ['trade_suspended', 'over_trade_budget', 'caps_anomaly']]];
+        if ($activity['other_form_id'] !== null) {
+            $sides[] = [(string) $activity['other_form_id'], -(int) $activity['caps'],
+                ['merchant_suspended', 'merchant_over_budget', 'merchant_anomaly']];
+        }
+        $window = BglActivity::tradeWindow(null, $playthroughId, array_column($sides, 0), $load,
+            $load['gamets'] - BglInnerLife::GAMETS_PER_DAY);
+        $traded = in_array($activity['action'], ['sell', 'buy'], true) ? abs((int) $activity['caps']) : 0;
+        for ($check = 0; $check < 3; $check++) {
+            foreach ($sides as $side => [$purse, $delta, $codes]) {
+                $seen = $window[$purse] ?? ['traded' => 0, 'net' => 0, 'suspended' => false];
+                $over = match ($check) {
+                    0 => $seen['suspended'],
+                    1 => $traded > 0 && $seen['traded'] + $traded > self::tradeBudgetCaps(),
+                    default => abs($seen['net'] + $delta) > self::suspendNetCaps(),
+                };
+                if ($over) {
+                    $refused = BglDrive::activity(['name' => $activity['action'], 'reason' => $activity['reason']], 'refused',
+                        $codes[$check], $place['name']);
+
+                    // A merchant's refusal names it, so its trigger suspends the merchant's purse.
+                    return $side === 0 ? $refused
+                        : ['other_form_id' => $activity['other_form_id'], 'other_name' => $activity['other_name']] + $refused;
+                }
+            }
+        }
+
+        return $activity;
+    }
+
+    /**
+     * The fixed checks of one work, sell or buy action (settle() adds the rolling budget): the activity to store.
+     *
+     * @param array{name: string, goods: ?string, count: ?int, with: ?string, reason: ?string} $action
+     * @param array{drive: string, job: string, merchant: string} $rule
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @param array{name: string, text: string} $place
+     * @param list<array<string, mixed>> $merchants as merchants() lists them
+     * @return array<string, mixed>
+     */
+    private static function check(string $playthroughId, string $npcFormId, string $npcPlugin, array $action, array $rule,
+        array $load, array $place, array $merchants): array
+    {
+        $refuse = static fn (string $code): array => BglDrive::activity($action, 'refused', $code, $place['name']);
         $purse = self::purse($playthroughId, $npcFormId, $rule, $load);
         if ($purse['busy'] >= self::tradesPerDay()) {
             return $refuse('daily_limit');

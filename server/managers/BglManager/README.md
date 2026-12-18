@@ -98,6 +98,8 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_CAPS_MAX` | 2000 (100 to 20000) | Most caps one NPC's off-screen purse holds. |
 | `BGL_TRADES_PER_DAY` | 3 (1 to 10) | Most work shifts, sales and purchases of one NPC per game day. |
 | `BGL_TRADE_MAX_CAPS` | 300 (10 to 2000) | Most caps one sale or purchase moves. |
+| `BGL_TRADE_BUDGET_CAPS` | 900 (100 to 20000) | Most caps of sales and purchases one purse takes part in over the last 24 game hours, rolling (three of the largest deals). Shifts do not count. |
+| `BGL_SUSPEND_NET_CAPS` | 600 (50 to 20000) | Most net caps one purse gains or loses over the last 24 game hours, rolling, from shifts and deals. Passing it suspends that purse's trading for 24 game hours. |
 
 ## Roster
 
@@ -381,6 +383,19 @@ food, scavenger 3–8 scrap).
 | Sale: the NPC carries that many; the value is at least 1 and at most `BGL_TRADE_MAX_CAPS`; the merchant has the caps | `not_carried`, `worthless`, `over_trade_cap`, `merchant_no_caps` |
 | Purchase: at most `BGL_TRADE_MAX_CAPS`; the NPC has the caps; the merchant's purse has room | `over_trade_cap`, `no_caps`, `merchant_purse_full` |
 | Neither purse passes `BGL_CAPS_MAX`; a pack holds at most 100 of one goods | `purse_full`, `pack_full` |
+| Neither purse is suspended (an anomaly refusal of its own in the last 24 game hours) | `trade_suspended`, `merchant_suspended` |
+| Sale or purchase: neither purse's deals of the last 24 game hours with this one pass `BGL_TRADE_BUDGET_CAPS` | `over_trade_budget`, `merchant_over_budget` |
+| Neither purse's net caps change of the last 24 game hours with this one passes `BGL_SUSPEND_NET_CAPS` either way | `caps_anomaly`, `merchant_anomaly` |
+
+The last three rows are chevo's rolling trade budget, anomaly and suspension in caps. The thresholds are Fallout caps
+amounts chosen for this economy, not chevo's gold defaults, and `BGL_TRADES_PER_DAY` stays a count per calendar game day.
+The window is the 24 game hours before the run, so deals cannot pile up across midnight. Only `done` rows of the loaded
+save's ancestry count: a deal counts once for each purse it moves (the NPC's and a merchant's, buyer or seller), a shift
+counts toward the net change only, and refused attempts count toward nothing. The anomaly refusal is stored once, on the
+run that would have passed the threshold (a merchant's names the merchant), and suspends that purse for 24 game hours from
+its own game time; the `*_suspended` refusals after it are not triggers, so they never extend the window. A loaded earlier
+save hides a trigger written after it. Settlements of one playthrough take an advisory lock inside the run's transaction,
+so two runs that share a purse never both pass on the same totals.
 
 A deal with a merchant moves the merchant's caps the other way (its purse adds the other side of every deal made with it). A
 merchant elsewhere is reached by a trip: the deal's place is the merchant's newest place. The merchants a run is told about
@@ -396,7 +411,7 @@ The page lists each NPC's activity under "Inner life", and its purse, pack and n
 Not ported from chevo: `real` mode and `bgl.transfer` (moving gold and items in the game), `bgl.item.find` job items,
 `bgl.merchant.get`/`bgl.merchant.list` (vendor containers, shop hours and the game's merchant catalog: merchants are the
 roster NPCs the player gives a shop), chained decisions, needs (the 8/8/8 day and sleep), `bgl.drive` packages, arrival
-detection, return home, find by game search, standing orders and the anomaly suspension.
+detection, return home, find by game search and standing orders.
 
 ## Map
 

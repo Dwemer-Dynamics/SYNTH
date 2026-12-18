@@ -39,6 +39,21 @@ final class BglActivity
     }
 
     /**
+     * @param list<string> $purses
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return array<string, array{traded: int, net: int, suspended: bool}>
+     */
+    public static function tradeWindow(?object $db, string $playthroughId, array $purses, array $load, int $since): array
+    {
+        return BglActivityDao::current($db)->tradeWindow($playthroughId, $purses, $load, $since);
+    }
+
+    public static function lockEconomy(?object $db, string $playthroughId): void
+    {
+        BglActivityDao::current($db)->lockEconomy($playthroughId);
+    }
+
+    /**
      * @param array{session_id: string, generation: int, sequence: int} $load
      * @return list<array<string, mixed>>
      */

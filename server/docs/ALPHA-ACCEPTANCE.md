@@ -308,6 +308,9 @@ See `managers/BglManager/README.md`, "Drive mode" and "Caps economy and merchant
 - [ ] A driven NPC's run stores one activity with the run; a model action outside the lists is `refused` with its code.
 - [ ] Economy: prices, the daily limit, `BGL_TRADE_MAX_CAPS` and `BGL_CAPS_MAX` hold; a deal with a merchant moves its caps the
   other way; the player's caps and every real inventory are unchanged in game.
+- [ ] Rolling budget: deals of one purse over 24 game hours stop at `BGL_TRADE_BUDGET_CAPS`, also across midnight; a net
+  change past `BGL_SUSPEND_NET_CAPS` is refused once as `caps_anomaly` (or `merchant_anomaly`) and suspends that purse for 24
+  game hours; later suspended attempts do not extend it.
 - [ ] A visit or a merchant deal stores a meeting, and with conversations on the two hold a trade talk.
 - [ ] Dialogue: `<background_life>` lists the NPC's activity and purse; a merchant may offer Barter and the player's box decides.
 - [ ] Save rollback: activity stored after the loaded save is gone from the purse, the prompt and the page.
