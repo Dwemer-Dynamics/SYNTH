@@ -412,7 +412,21 @@ function synthEditServeEntity(array $parts, string $method): void
         }
         if ($key === []) {
             if ($method === 'POST') {
-                synthApiSend(201, ['ok' => true, 'item' => $editor->create($entityName, $values)]);
+                // Correlate the clone with its assigned ID even when two users copy the same profile.
+                $receipt = [];
+                if ($entityName === 'profile' && array_key_exists('_copy_request', $values)) {
+                    $request = $values['_copy_request'];
+                    if (!is_string($request) || !preg_match('/^[a-f0-9]{32}$/D', $request)) {
+                        throw EditError::invalid('Invalid profile copy request.', 'invalid_value');
+                    }
+                    unset($values['_copy_request']);
+                    $receipt['copy_request'] = $request;
+                }
+                $item = $editor->create($entityName, $values);
+                if ($receipt) {
+                    $receipt['copy_id'] = $item['id'];
+                }
+                synthApiSend(201, ['ok' => true, 'item' => $item] + $receipt);
             } else {
                 synthApiSend(200, ['ok' => true, 'entity' => $entityName] + $editor->list($entityName, $query));
             }

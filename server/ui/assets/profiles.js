@@ -581,7 +581,9 @@ SynthUi.page('profiles', ctx => {
         setBusy(true);
         try {
             const fields = (await api.json(url.edit('/profile/_schema'), {signal})).entity.fields;
-            const values = creatable(fields, profile, ['slot', 'default_npc', 'default_narrator']);
+            const excluded = new Set(['id', 'revision', 'slot', 'default_npc', 'default_narrator']);
+            const values = creatable(fields, profile, [...excluded]);
+            if (Object.keys(profile).some(key => !excluded.has(key) && !Object.hasOwn(values, key))) throw new Error();
             values.label = String(profile.label || 'Profile').slice(0, 190) + ' (copy)';
 
             // An older identical copy can be outside the loaded list or have appeared since page load.
@@ -593,11 +595,15 @@ SynthUi.page('profiles', ctx => {
                 || Object.keys(profile).some(key => key !== 'revision' && !fields.some(field => field.name === key))
                 || fields.some(field => !field.write_only && !Object.hasOwn(profile, field.name))) throw new Error();
 
+            const request = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
             submitted = true;
-            const reply = await api.send(url.edit('/profile'), {method: 'POST', body: values, purpose: api.EDIT, signal});
+            const reply = await api.send(url.edit('/profile'), {
+                method: 'POST', body: {...values, _copy_request: request}, purpose: api.EDIT, signal,
+            });
             created = reply.data?.item;
             if (reply.response.redirected || reply.status !== 201 || reply.data?.ok !== true || 'error' in reply.data
                 || !validId(created?.id) || profiles.some(row => row.id === created.id) || rows.some(row => row.id === created.id)
+                || reply.data.copy_request !== request || reply.data.copy_id !== created?.id
                 || created.revision === profile.revision
                 || typeof created.revision !== 'string' || !/^[a-f0-9]{64}$/.test(created.revision)
                 || fields.some(field => !field.write_only && !Object.hasOwn(created, field.name))
