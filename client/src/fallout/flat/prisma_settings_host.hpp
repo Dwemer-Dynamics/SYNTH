@@ -21,7 +21,7 @@ inline bool registry_ready{};
 inline std::mutex mutex;
 inline std::optional<Page> focused;
 inline core::CancellationToken session;
-inline std::optional<bool> ready_at_open;
+inline std::optional<bool> pending_ready;
 inline std::optional<std::string> pending, reply;
 inline std::chrono::steady_clock::time_point pending_deadline{};
 inline bool busy{}, scheduled{};
@@ -65,17 +65,19 @@ inline void begin(Page page, core::CancellationToken source, std::chrono::steady
     std::scoped_lock lock{mutex};
     focused = page;
     session = std::move(source);
-    ready_at_open = ready;
+    pending_ready = ready;
     reply.reset();
     pending_deadline = expires;
     pending.emplace();  // Only native initial delivery may dispatch empty input.
     wake();
 }
 
-inline bool submit(Page page, std::string raw, std::chrono::steady_clock::time_point expires) {
+inline bool submit(Page page, std::string raw, std::chrono::steady_clock::time_point expires,
+                   std::optional<bool> argReady) {
     std::scoped_lock lock{mutex};
     if (page != focused || session.is_cancelled() || busy || pending || reply || raw.empty()) return false;
     pending_deadline = expires;
+    pending_ready = argReady;
     pending.emplace(std::move(raw));
     wake();
     return focused.has_value();
@@ -105,7 +107,7 @@ void dispatch() noexcept {
         }
         if (!bridge) {
             try {
-                bridge.emplace(*focused, ready_at_open);
+                bridge.emplace(*focused, pending_ready);
             } catch (...) {
                 focused.reset();
                 pending.reset();
@@ -114,6 +116,7 @@ void dispatch() noexcept {
             }
         }
         const auto expires = pending_deadline;
+        const auto ready = pending_ready;
         auto raw = std::move(*pending);
         pending.reset();
         busy = true;
@@ -123,7 +126,7 @@ void dispatch() noexcept {
         auto data = bridge->dispatch(raw, store, [expires]() -> std::optional<Page> {
             const auto page = live();
             return std::chrono::steady_clock::now() < expires ? page : std::nullopt;
-        });
+        }, ready);
         lock.lock();
         busy = false;
         if (current == focused) {

@@ -18,6 +18,13 @@ Voice progress follows the current session and menu opening. The worker reports 
 including automatic samples and a pending Send All. Only the existing ticket grants actions.
 Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).
 
+## Flat Settings Status
+
+The game thread copies optional readiness along with each Settings command.
+Only an accepted read replaces the opening sample. Older hosts keep reporting
+the opening state. A Ready sample cannot confirm server reachability or completion
+of Initialize. Reconnection waits for the menu to close.
+
 ## Flat Settings layout
 
 Diaries follows the fitted Menu Scale for both Player and Narrator. The reader stays

@@ -28,7 +28,7 @@ public:
     };
 
     explicit PrismaSettings(PageToken page, std::optional<bool> ready = std::nullopt)
-        : page_(page), ready_at_open_(ready) {}
+        : page_(page), ready_(ready) {}
     PrismaSettings(const PrismaSettings&) = delete;
     PrismaSettings& operator=(const PrismaSettings&) = delete;
 
@@ -38,7 +38,8 @@ public:
     // Empty input is permitted once for native initial delivery. The host drops empty JS events.
     // live() returns the current focused document, or nullopt on loss/cancellation.
     template<class Store, class Live>
-    [[nodiscard]] std::string dispatch(std::string_view raw, Store& store, Live live) noexcept {
+    [[nodiscard]] std::string dispatch(std::string_view raw, Store& store, Live live,
+                                       std::optional<bool> argReady) noexcept {
         try {
             const auto valid = [&] {
                 if (!active_ || live() != page_) retire();
@@ -90,7 +91,8 @@ public:
                 if (!matches(message, "revision", revision_) || current != acknowledged_) {
                     code = "stale";
                 } else if (op == "read" && message.as_object().size() == 6) {
-                    // Refresh the microphone picker even if the INI did not change.
+                    ready_ = argReady;
+                    refreshed_ = true;
                 } else {
                     code = edit(message, op, devices, current, store, valid, defaultConflict);
                 }
@@ -113,8 +115,8 @@ public:
                     return c < 33 || c > 126;
                 })) build = "unknown";
             Value::Object status{
-                {"asOf", "opening"}, {"build", std::string{build}},
-                {"session", !ready_at_open_ ? "unknown" : *ready_at_open_ ? "ready" : "not_ready"}};
+                {"asOf", refreshed_ ? "refresh" : "opening"}, {"build", std::string{build}},
+                {"session", !ready_ ? "unknown" : *ready_ ? "ready" : "not_ready"}};
             Value::Object reply{
                 {"schema", 1}, {"opening", std::to_string(page_.opening)},
                 {"generation", std::to_string(page_.generation)}, {"request", request},
@@ -219,7 +221,8 @@ private:
     }
 
     const PageToken page_;
-    const std::optional<bool> ready_at_open_;
+    std::optional<bool> ready_;
+    bool refreshed_{};
     bool active_{true};
     std::uint64_t last_{}, revision_{};
     config::Config acknowledged_;

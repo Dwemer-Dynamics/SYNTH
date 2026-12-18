@@ -14,6 +14,15 @@
 - [ ] Try switching with unsaved Roleplay edits. Confirm the draft survives and no assignment
       is sent. Test a failed change, reread and retry with the new revision.
 
+## Flat Settings Status
+
+- [ ] Open Settings and check that Status identifies the opening sample. Refresh
+      once and verify the sample changes to Refresh on a compatible host.
+- [ ] Verify Unknown replaces an earlier Ready sample when readiness is unavailable.
+      A stale response or ordinary setting change must not claim a new sample.
+- [ ] Verify Refresh never requests Initialize. Close and reopen after a load change
+      and confirm the previous sample is gone.
+
 ## Flat Utilities
 
 - [ ] Open Utilities from the launcher and from Status at enlarged scale. Verify the warning,

@@ -763,6 +763,12 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
     if ((!expected_echo.empty() && now >= deadline) ||
         (settings_timeout != Clock::time_point{} && now >= settings_timeout)) return false;
     const mcm::Page page{serial, settings_session->generation().value()};
+    // Copy readiness on the game thread. Only a validated Refresh can replace the opening sample.
+    const auto sampleReady = [&]() -> std::optional<bool> {
+        if (!settings_session || serial != page.opening || settings_session->is_cancelled() ||
+            settings_session->generation().value() != page.generation || argOwner.halting()) return std::nullopt;
+        return argOwner.connection_ready();
+    };
     Event event;
     std::string_view npcCommand;
     {
@@ -821,9 +827,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
             if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady ||
                 !focus_view() || !settings_session || serial != page.opening || settings_session->is_cancelled()) return false;
             settings_timeout = now + std::chrono::seconds{5};
-            // Sample once on the game thread. A settings refresh cannot attest to a new session.
-            const auto ready = argOwner.halting() ? std::nullopt : std::optional{argOwner.connection_ready()};
-            mcm::begin(page, *settings_session, settings_timeout, ready);
+            mcm::begin(page, *settings_session, settings_timeout, sampleReady());
         }
     } else if (focused && event.command.starts_with(R"({"type":"settings.utilities.v1",)")) {
         if (!utilities_return || settings_timeout != Clock::time_point{} ||
@@ -902,7 +906,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         } else {
             settings_timeout = now + std::chrono::seconds{5};
             if (!expected_echo.empty() && deadline < settings_timeout) settings_timeout = deadline;
-            if (!mcm::submit(page, std::move(event.command), settings_timeout)) return false;
+            if (!mcm::submit(page, std::move(event.command), settings_timeout, sampleReady())) return false;
         }
     }
     if (!listening) return true;
