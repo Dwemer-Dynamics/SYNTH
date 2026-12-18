@@ -6,7 +6,7 @@
   types go through the same route. ui/assets/roleplay-events.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'roleplay-events', class: 'control-view roleplay-view', title: 'Event Log', note: 'Everything the server recorded in your playthrough: dialogue, combat, quests, places and finds.'} %}
+{% set page = {key: 'roleplay-events', class: 'control-view roleplay-view', title: 'Event Log', note: 'Recorded events including dialogue, combat, quests, places and finds.'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -59,4 +59,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=read-retry-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=monitor-1" defer></script>{% endblock %}

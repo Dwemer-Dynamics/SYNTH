@@ -10,6 +10,12 @@ Control checks the active save separately and shows Unknown if that lookup fails
 The Event Log reads hidden types before loading rows. A failed preference read stops the list.
 Retry repeats reads only. A confirmed delete remains undoable after a failed refresh.
 
+## Event Log auto refresh
+
+Auto refresh reads the newest 50 matching events five seconds after each completed refresh.
+Larger bursts can skip events. Hidden tabs and failed reads pause updates. Resume is manual.
+Stop restores the ordinary page. Monitoring does not change which events the server returns.
+
 ## Prompt bookmarks and recovery
 
 Prompts keeps the requested key across a failed list read. Try again repeats only the

@@ -10,6 +10,11 @@
 - [ ] Delete one selected event and fail the next list read. Verify the acknowledgement and Undo
   remain visible. Retry and confirm only the list is read. Undo and verify the event returns.
 
+## Event Log auto refresh
+
+- [ ] Start Auto refresh from a filtered page. Check Pause, Resume and Stop. Hide the tab and
+      confirm updates stay paused on return. Stop and verify the original page and Undo offer return.
+
 ## Prompt bookmarks and recovery
 
 - [ ] Choose a prompt and reload its address. Fail the list read, then use Try again.

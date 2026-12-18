@@ -92,7 +92,7 @@ SynthUi.page('roleplay-events', ctx => {
 
     const render = list => {
         rows.replaceChildren(...list.items.map(item => h('tr', {},
-            h('td', {}, validId(item.rowid) ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event ' + item.rowid}) : ''),
+            h('td', {}, !live && validId(item.rowid) ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event ' + item.rowid}) : ''),
             h('td', {}, h('span', {class: 'roleplay-type', text: item.type ?? ''})),
             h('td', {class: 'roleplay-text', text: item.data ?? ''}),
             h('td', {class: 'roleplay-people', text: item.people ?? ''}),
@@ -103,6 +103,13 @@ SynthUi.page('roleplay-events', ctx => {
         rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
         refreshChoice();
         region.hidden = list.items.length === 0;
+        if (live) {
+            const summary = list.items.length ? `Showing the newest ${list.items.length} of ${list.total} events.`
+                : 'No events to show.';
+            if (line.textContent !== summary) status(line, summary);
+            updated.textContent = 'Updated ' + new Date().toLocaleTimeString();
+            return;
+        }
         const first = list.items.length ? state.offset + 1 : 0;
         status(line, list.items.length === 0
             ? (state.offset > 0 ? 'No events on this page.' : filtered ? 'No events match these filters.' : 'Nothing has been recorded yet. Events appear once you play with SYNTH running.')
@@ -127,6 +134,7 @@ SynthUi.page('roleplay-events', ctx => {
 
     let suspended = false;
     const retireRows = () => {
+        toggle.disabled = !live;
         retry.hidden = region.hidden = pager.hidden = true;
         actions.forEach(button => { button.disabled = true; });
         rows.replaceChildren();
@@ -139,48 +147,176 @@ SynthUi.page('roleplay-events', ctx => {
         const request = ++generation;
         const current = () => !signal.aborted && request === generation;
         acknowledgement = message;
-        retireRows();
-        status(line, message + 'Loading events…');
+        const limit = live ? 50 : state.limit;
+        const offset = live ? 0 : state.offset;
+        const readSignal = live ? flight.signal : signal;
+        if (!live) retireRows();
+        if (!live || region.hidden) status(line, message + 'Loading events…');
         try {
+            if (live) hiddenTypes = null;
             if (hiddenTypes === null) {
-                const saved = (await api.json(url.edit('/event-edits'), {signal})).hidden_types;
+                const saved = (await api.json(url.edit('/event-edits'), {signal: readSignal})).hidden_types;
                 if (!current()) return;
                 if (!Array.isArray(saved) || !saved.every(type => typeof type === 'string')) throw new Error();
                 hiddenTypes = saved;
                 showHiddenCount();
             }
-            const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset), order: '-rowid'});
+            const query = new URLSearchParams({limit: String(limit), offset: String(offset), order: '-rowid'});
             if (state.type) query.set('filter[type]', state.type);
             else hiddenTypes.forEach(type => query.append('exclude[type][]', type));
             if (state.q) query.set('q', state.q);
-            const list = await api.json(url.edit('/context-event?' + query), {signal});
+            const list = await api.json(url.edit('/context-event?' + query), {signal: readSignal});
             if (!current()) return;
-            if (list.ok !== true || list.entity !== 'context-event' || list.limit !== state.limit || list.offset !== state.offset
+            if (list.ok !== true || list.entity !== 'context-event' || list.limit !== limit || list.offset !== offset
                 || !Array.isArray(list.items) || !Number.isSafeInteger(list.total) || list.total < 0
-                || list.items.length > state.limit || list.items.some(item => !validRow(item))
+                || list.items.length > limit || list.items.some(item => !validRow(item))
                 || new Set(list.items.map(item => Number(item.rowid))).size !== list.items.length) throw new Error();
-            if (state.offset && state.offset >= list.total && !list.items.length) {
+            if (offset && offset >= list.total && !list.items.length) {
                 if (corrected) throw new Error();
                 state.offset = Math.max(0, Math.ceil(list.total / state.limit) - 1) * state.limit;
                 history.replaceState(history.state, '', pageUrl({offset: state.offset || ''}));
                 return load(message, true);
             }
-            if ((!list.items.length && list.total) || state.offset + list.items.length > list.total) throw new Error();
+            if ((!list.items.length && list.total) || offset + list.items.length > list.total) throw new Error();
             render(list);
+            if (live) return;
+            toggle.disabled = false;
             acknowledgement = '';
             actions.forEach(button => { button.disabled = false; });
         } catch {
             if (!current()) return;
+            if (live) {
+                retireRows();
+                updated.textContent = '';
+                pauseLive(hiddenTypes === null ? 'Could not read hidden types. Resume to try again.' : 'Refresh failed. Resume to try again.');
+                return;
+            }
             const reason = hiddenTypes === null ? 'Hidden types could not be read. Events have not been loaded.'
                 : 'Could not refresh the event list.';
             status(line, message + reason, 'error');
             retry.hidden = false;
         }
     };
-    retry.addEventListener('click', () => load());
+    retry.addEventListener('click', () => { if (!live && !retry.hidden) load(); });
+
+    // Monitoring is local to this visit. Keep the ordinary page and its Undo offer intact.
+    const edits = root.querySelector('.roleplay-edit-bar');
+    const toggle = h('button', {type: 'button', text: 'Auto refresh', disabled: true});
+    const pause = h('button', {type: 'button', text: 'Pause', hidden: true});
+    const badge = h('span', {class: 'synth-pill', hidden: true});
+    const updated = h('span', {class: 'synth-muted'});
+    const note = h('span', {class: 'synth-muted', hidden: true,
+        text: 'Newest 50 every 5 seconds. You may miss events when more than 50 arrive. Stop to edit.'});
+    edits.before(h('div', {class: 'synth-toolbar'}, toggle, badge, note, updated), pause);
+    let live = false;
+    let paused = false;
+    let timer;
+    let flight = null;
+    let undoVisible = false;
+
+    // A cancelled read can still settle late. Its successor waits for that settlement.
+    const cancelRead = () => {
+        ++generation;
+        clearTimeout(timer);
+        flight?.abort();
+    };
+    const pauseLive = message => {
+        paused = true;
+        cancelRead();
+        pause.textContent = 'Resume';
+        badge.textContent = 'Paused';
+        status(line, message);
+    };
+    // Stop restores the toolbar before an aborted request necessarily finishes.
+    const holdUndo = busy => {
+        undoBar.querySelector('[data-undo]').disabled = busy;
+        root.querySelector('[data-recent]').disabled = busy;
+    };
+    const poll = async () => {
+        if (!live || paused || suspended || signal.aborted || document.hidden || flight) return;
+        flight = new AbortController();
+        await load();
+        const cancelled = flight.signal.aborted;
+        flight = null;
+        if (suspended || signal.aborted) return;
+        if (!live) {
+            holdUndo(false);
+            return load();
+        }
+        if (paused) return;
+        if (cancelled) return poll();
+        timer = setTimeout(poll, 5000);
+    };
+    const setLive = enabled => {
+        cancelRead();
+        live = enabled;
+        paused = false;
+        if (live) {
+            ++recentRequest;
+            undoVisible = !undoBar.hidden;
+        }
+        pause.disabled = false;
+        holdUndo(live || Boolean(flight));
+        undoBar.hidden = live || !undoVisible;
+        edits.hidden = selectAll.disabled = selectAll.hidden = live;
+        pause.hidden = badge.hidden = note.hidden = !live;
+        toggle.textContent = live ? 'Stop' : 'Auto refresh';
+        pause.textContent = 'Pause';
+        badge.textContent = 'Live';
+        updated.textContent = '';
+        hiddenTypes = null;
+        retireRows();
+    };
+    const changed = () => form.elements.q.value.trim() !== state.q || typeSelect.value !== state.type;
+    toggle.addEventListener('click', () => {
+        if (toggle.disabled || writing || suspended || signal.aborted || document.hidden || recentDialog.open || hiddenDialog.open) return;
+        if (!live && changed()) {
+            status(line, 'Apply your filters before starting auto refresh.');
+            return;
+        }
+        setLive(!live);
+        if (live) return poll();
+        status(line, 'Loading events…');
+        if (!flight) load();
+    });
+    pause.addEventListener('click', () => {
+        if (!live || document.hidden) return;
+        if (changed()) return filtersChanged();
+        if (!paused) return pauseLive('Updates paused. Resume to see the newest events.');
+        paused = false;
+        badge.textContent = 'Live';
+        pause.textContent = 'Pause';
+        status(line, 'Refreshing events…');
+        poll();
+    });
+    const filtersChanged = () => {
+        if (!live) return;
+        pause.disabled = changed();
+        pauseLive(pause.disabled ? 'Apply your filters to return to the event list.' : 'Updates paused. Resume when ready.');
+    };
+    form.addEventListener('input', filtersChanged);
+    form.addEventListener('change', filtersChanged);
+    form.addEventListener('submit', filtersChanged);
+    document.addEventListener('visibilitychange', () => {
+        if (live && document.hidden && !paused) pauseLive('Updates paused while away. Resume when ready.');
+    }, {signal});
+    document.addEventListener('click', event => {
+        if (live && event.target.closest('a[href]') && !event.defaultPrevented) {
+            pauseLive('Updates paused.');
+        }
+    }, {signal});
+    window.addEventListener('popstate', () => {
+        if (live) {
+            suspended = true;
+            setLive(false);
+            window.location.reload();
+        }
+    }, {signal});
+    signal.addEventListener('abort', cancelRead);
 
     // ---- Writes: delete (chosen rows or the newest N) and undo. ----
     const edit = async body => {
+        if (live || suspended || signal.aborted) throw new DOMException('', 'AbortError');
         writing = true;
         try {
             const result = await api.json(url.edit('/event-edits'), {method: 'POST', body, purpose: api.EDIT, signal});
@@ -196,7 +332,7 @@ SynthUi.page('roleplay-events', ctx => {
         undoBar.hidden = false;
     };
     const undo = async removalId => {
-        if (writing) return false;
+        if (writing || live || flight || suspended || signal.aborted) return false;
         try {
             const result = await edit({action: 'undo', removal_id: removalId});
             undoBar.hidden = true;
@@ -213,7 +349,7 @@ SynthUi.page('roleplay-events', ctx => {
     undoBar.querySelector('[data-undo]').addEventListener('click', () => undo(Number(undoBar.dataset.removal)));
 
     const remove = async (body, what) => {
-        if (writing) return;
+        if (writing || live || suspended || signal.aborted) return;
         if (!window.confirm(`Delete ${what}? You can undo this for 30 days from Recently deleted. Memories and diaries already made from these lines stay.`)) return;
         try {
             const result = await edit({action: 'delete', ...body});
@@ -242,7 +378,7 @@ SynthUi.page('roleplay-events', ctx => {
     let recentRequest = 0;
     let gameUndoPending = false;
     const showRecent = async () => {
-        if (gameUndoPending) return;
+        if (gameUndoPending || live) return;
         const request = ++recentRequest;
         recentList.replaceChildren();
         status(recentStatus, 'Loading deletes…');
@@ -286,6 +422,7 @@ SynthUi.page('roleplay-events', ctx => {
         }
     };
     root.querySelector('[data-recent]').addEventListener('click', () => {
+        if (live) return;
         recentDialog.showModal();
         showRecent();
     });
@@ -294,7 +431,7 @@ SynthUi.page('roleplay-events', ctx => {
 
     // ---- Delete all events: typed words, checked again by the server; not undoable. ----
     root.querySelector('[data-delete-all]').addEventListener('click', async () => {
-        if (writing) return;
+        if (writing || live || suspended || signal.aborted) return;
         const words = 'DELETE ALL EVENTS';
         const typed = window.prompt(`This deletes every Event Log line and cannot be undone. Memories and diaries already made from them stay.
 
@@ -319,6 +456,7 @@ Type ${words} to continue.`);
     const hiddenStatus = hiddenDialog.querySelector('[data-hidden-status]');
     const showHiddenCount = () => { hiddenButton.textContent = hiddenTypes.length ? `Hidden types (${hiddenTypes.length})` : 'Hidden types'; };
     hiddenButton.addEventListener('click', () => {
+        if (live) return;
         const names = [...new Set([...typeNames, ...hiddenTypes])].sort();
         status(hiddenStatus, names.length ? '' : 'No event types are recorded yet.');
         hiddenList.replaceChildren(...names.map(name => h('label', {class: 'control-inline'},
@@ -328,7 +466,7 @@ Type ${words} to continue.`);
     hiddenDialog.querySelector('[data-close]').addEventListener('click', () => hiddenDialog.close());
     hiddenDialog.querySelector('[data-hidden-form]').addEventListener('submit', async event => {
         event.preventDefault();
-        if (writing) return;
+        if (writing || live || suspended || signal.aborted) return;
         const types = [...hiddenList.querySelectorAll('input:checked')].map(box => box.value);
         try {
             const saved = (await edit({action: 'hidden_types', types})).hidden_types;
@@ -352,6 +490,7 @@ Type ${words} to continue.`);
     window.addEventListener('pagehide', event => {
         if (!event.persisted) return;
         suspended = true;
+        if (live) setLive(false);
         ++generation;
         ++recentRequest;
         retireRows();
@@ -361,8 +500,9 @@ Type ${words} to continue.`);
     window.addEventListener('pageshow', event => {
         if (!event.persisted) return;
         suspended = false;
+        holdUndo(Boolean(flight));
         hiddenTypes = null;
-        load();
+        if (!flight) load();
     }, {signal});
 
     loadTypes();
