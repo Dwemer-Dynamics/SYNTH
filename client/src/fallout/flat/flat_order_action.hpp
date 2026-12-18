@@ -45,6 +45,9 @@ class FlatOrderAction final {
         bool reset{},done{},success{};
         core::SnapshotClock::time_point started;
         std::optional<Observation> observation;
+        // A follow or sit call made for a waiting request: the script installs nothing once that request is over.
+        std::optional<core::CancellationToken> owner;
+        core::SnapshotClock::time_point deadline{core::SnapshotClock::time_point::max()};
     };
     inline static std::mutex mutex_;
     inline static std::optional<Job> job_;
@@ -55,7 +58,9 @@ class FlatOrderAction final {
 
     static bool current(std::monostate,std::string_view ticket) {
         std::scoped_lock lock{mutex_};
-        return job_ && job_->ticket==ticket && !job_->done && core::SnapshotClock::now()<job_->started+std::chrono::seconds{30};
+        const auto now=core::SnapshotClock::now();
+        return job_ && job_->ticket==ticket && !job_->done && now<job_->started+std::chrono::seconds{30} &&
+            (!job_->owner || (!job_->owner->is_cancelled() && now<job_->deadline));
     }
     static void finished(std::monostate,std::string_view ticket,bool success) {
         std::scoped_lock lock{mutex_};
@@ -133,6 +138,19 @@ class FlatOrderAction final {
         if (!seat) { release(slot,"there is no free seat the NPC can reach");return; }
         slot.watch.target(runtime::SeatKind::furniture,seat->GetFormID(),static_cast<float>(distance(actor,*seat)),now);
         slot.seat=seat->GetFormID();slot.dirty=true;slot.applied=false;
+    }
+    // An order still awaiting its game state when its request expires or is cancelled reports that and is released, so
+    // the NPC does not keep following or walk off to sit after the server has given up on it. A pending release continues.
+    static void expire(Slot& slot,core::SnapshotClock::time_point now) {
+        const auto it=commands_.find(slot.command);
+        if (it==commands_.end() || it->second.result) return;
+        const auto& request=it->second.request;
+        const bool expired=now>=request.deadline;
+        if (!expired && !request.cancellation.is_cancelled()) return;
+        const bool releasing=slot.mode==Mode::release;
+        complete(slot,expired?Status::timed_out:Status::unavailable,std::string{expired?"order expired":"order cancelled"}+
+            (releasing?"; SYNTH's own order is still being released":"; SYNTH's own order is being released"));
+        if (!releasing) { slot.mode=Mode::release;slot.dirty=true; }
     }
     static void finish_job(Job& job,core::SnapshotClock::time_point now) {
         if (job.reset) {
@@ -275,6 +293,8 @@ public:
         if (now<next_tick_ || menu_mode_active()) return;
         next_tick_=now+std::chrono::milliseconds{250};
         if (!ready()) return;
+        // Before an in-flight call is read, so a call that stopped for an expired request is reported as expired.
+        for (auto& slot:slots_) if (slot.form!=0) expire(slot,now);
         std::optional<Job> done;
         {
             std::scoped_lock lock{mutex_};
@@ -299,7 +319,11 @@ public:
         if (slot==slots_.end()) return;
         slot->dirty=false;
         const auto mode=slot->mode==Mode::follow?0:slot->mode==Mode::sit?1:2;
-        dispatch(Job{{},static_cast<std::size_t>(slot-slots_.begin()),slot->mode,false,false,false,now,{}},mode,
+        Job job{{},static_cast<std::size_t>(slot-slots_.begin()),slot->mode,false,false,false,now,{}};
+        if (const auto it=commands_.find(slot->command);slot->mode!=Mode::release && it!=commands_.end() && !it->second.result) {
+            job.owner=it->second.request.cancellation;job.deadline=it->second.request.deadline;
+        }
+        dispatch(std::move(job),mode,
             std::bit_cast<std::int32_t>(slot->form),std::bit_cast<std::int32_t>(slot->seat));
     }
 };

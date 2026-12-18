@@ -539,7 +539,8 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "PipVision" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
-                section != "Audio" && section != "OpenMic" && section != "Tools") {
+                section != "Audio" && section != "OpenMic" && section != "Tools" &&
+                section != "Actions") {
                 throw ConfigError{"unknown configuration section at " + std::string{source} + ":" +
                                   std::to_string(line_number)};
             }
