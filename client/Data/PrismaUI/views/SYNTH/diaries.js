@@ -7,6 +7,7 @@ function createDiaryReader(byId, read, back) {
     const book = byId('diaries-book');
     const title = byId('diaries-book-title');
     const list = byId('diaries-list');
+    const status = byId('diaries-status');
     const newer = byId('diaries-newer');
     const older = byId('diaries-older');
     const labels = {player: 'My Diary', narrator: 'Narrator Diary'};
@@ -17,7 +18,10 @@ function createDiaryReader(byId, read, back) {
         ticket = 0;
         const loading = id === 'loading-indicator';
         byId('diaries-refresh').disabled = loading;
-        for (const row of authors.querySelectorAll('button')) row.disabled = loading;
+        // Keep focus on the author while the ticket blocks another read.
+        for (const row of authors.querySelectorAll('button')) row.setAttribute('aria-disabled', String(loading));
+        list.setAttribute('aria-busy', String(loading));
+        if (status) status.textContent = '';
         list.replaceChildren();
         book.scrollTop = 0;
         newer.hidden = older.hidden = true;
@@ -36,7 +40,7 @@ function createDiaryReader(byId, read, back) {
     function request(direction = 'latest') {
         if (panel.hidden || ticket) return;
         state('loading-indicator');
-        book.focus();
+        if (!authors.contains(document.activeElement)) book.focus();
         timer = setTimeout(() => state('error-message'), 20000);
         const id = read(role, direction);
         if (!panel.hidden) ticket = id;
@@ -103,6 +107,7 @@ function createDiaryReader(byId, read, back) {
         list.append(entry);
         newer.hidden = !data.newer;
         older.hidden = !data.older;
+        if (status) status.textContent = labels[role] + ', ' + data.topic;
     }
 
     byId('diaries-close').onclick = () => {
@@ -115,7 +120,17 @@ function createDiaryReader(byId, read, back) {
     newer.onclick = () => request('newer');
 
     function key(event) {
-        if (event.key === 'Escape') {
+        if (event.repeat && ['Enter', ' '].includes(event.key)) {
+            event.preventDefault();
+        } else if (authors.contains(event.target) && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+            event.preventDefault();
+            const buttons = [...authors.querySelectorAll('button')];
+            const last = buttons.length - 1;
+            const index = buttons.indexOf(document.activeElement);
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? last :
+                index + (event.key === 'ArrowDown' ? 1 : -1);
+            buttons[Math.max(0, Math.min(last, next))].focus();
+        } else if (event.key === 'Escape') {
             event.preventDefault();
             if (!event.repeat) byId('diaries-close').click();
         } else if (event.key === 'Tab') {
