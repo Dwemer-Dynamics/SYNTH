@@ -14,11 +14,12 @@
  * - Quest milestones (quest): when the game reports a quest started that has reviewed participants
  *   (data/fallout_quest_knowledge_rules.json), its participants have met.
  * - World events (crime, downed): a witnessed crime (context.world_events crime_witnessed) is a fact about the player
- *   for its witnesses, heard in the place after a game day, and a murder across the region after three. A registered
- *   NPC downed is a fact for the audience present, heard in the place after a game day.
+ *   for its witnesses. A registered NPC downed is a fact for the audience present, heard in the place after a game day.
  * - Deaths (death): a registered NPC's death in context.actor_events is a fact for itself, its registered killer and
- *   the audience present, heard in the place after a game day and across the region after three.
+ *   the audience present.
  * - Rumors of the day (rumor): written by the daily rumor scan (workers/RumorScan) through rumor(), off by default.
+ * - Crimes, deaths and rumors of the day are rated by RumorSeverity: their score sets how far they spread (witnesses
+ *   only, the place, the region, every region) and until when they are told (expires_gamets).
  * - Party changes (party): a registered companion joining or leaving (player_event party_changed) is a fact for itself
  *   and the companions present, heard in the place after a game day.
  * - A player kill and the witnessed murder of it arrive in separate contexts, in either order. Whichever comes second
@@ -38,9 +39,12 @@ namespace Synth\Managers\WorldKnowledgeManager;
 use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\WorldKnowledgeGameplay;
 use Synth\Managers\DialogueManager\TurnContext;
+use Synth\Managers\LocationManager\LocationTags;
+use Synth\Managers\LocationManager\LocationVicinity;
 use Throwable;
 
 require_once __DIR__ . '/GameplayKnowledge.php';
+require_once __DIR__ . '/RumorSeverity.php';
 require_once dirname(__DIR__) . '/QuestManager/Native/quest_access.php';
 require_once dirname(__DIR__) . '/ExtensionManager/Native/game_plugins.php';
 
@@ -177,6 +181,7 @@ final class GameplayLearning
         $day = GameplayKnowledge::GAMETS_PER_DAY;
         [$at, $place, $regions, $playerTag, $present] = self::scene($payload);
         $registered = null;
+        $settlement = null;
         foreach (\Synth\Managers\ContextManager\WorldEvent::validate($payload['world_events']) as $world) {
             $key = 'world:' . strval($event['session_id'] ?? '') . ':' . $world['event_id'];
             if (!isset($new[$world['event_id']]) || strlen($key) > 200) {
@@ -190,10 +195,9 @@ final class GameplayLearning
                         $witnesses[] = $tag;
                     }
                 }
-                $spread = $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]];
-                if ($world['crime'] === 'murder' && $regions !== []) {
-                    $spread[] = ['after' => $gamets + 3 * $day, 'tags' => $regions];
-                }
+                $settlement ??= self::inSettlement($db, $payload);
+                $rating = RumorSeverity::rate(RumorSeverity::score(in_array($world['crime'], ['murder', 'assault'], true)
+                    ? $world['crime'] : 'crime', false, false, $settlement, count(array_unique($witnesses))), $gamets, $place, $regions);
                 // A player kill already held as a death fact becomes this witnessed murder.
                 if ($world['crime'] === 'murder' && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'death',
                     ' was killed by ' . GameplayKnowledge::PLAYER . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
@@ -203,7 +207,7 @@ final class GameplayLearning
                 $what = ['murder' => 'committing murder', 'assault' => 'attacking someone', 'theft' => 'stealing',
                     'pickpocket' => 'picking someone\'s pocket'][$world['crime']];
                 self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'crime',
-                    GameplayKnowledge::PLAYER . ' was seen ' . $what . $at . '.', $witnesses, $spread, $key, $gamets);
+                    GameplayKnowledge::PLAYER . ' was seen ' . $what . $at . '.', $witnesses, $rating['spread'], $key, $gamets, $rating);
             } elseif ($world['kind'] === 'downed') {
                 $name = self::name($world['actor']['display_name']);
                 $tag = GameplayKnowledge::tag($name);
@@ -221,9 +225,8 @@ final class GameplayLearning
 
     /**
      * Facts from the deaths in a newly admitted actor_events batch (death records, killer in other_actor): a registered
-     * NPC killed or dead is a fact for itself, its registered killer and the audience present, heard in the place after
-     * a game day and across the region after three. Runs inside context admission, after worldEvents, only for a new
-     * batch. A player kill folds into a held witnessed murder fact instead (see the class comment).
+     * NPC killed or dead is a fact for itself, its registered killer and the audience present, spread by its severity
+     * (RumorSeverity). Runs inside context admission, after worldEvents, only for a new batch. A player kill folds into a held witnessed murder fact instead (see the class comment).
      *
      * @param array<string, mixed> $event The admitted v2 context event.
      */
@@ -237,15 +240,20 @@ final class GameplayLearning
         }
         $gamets = self::gamets($payload);
         [$at, $place, $regions, $playerTag, $present] = self::scene($payload);
-        $spread = self::spread($gamets, $place, $regions);
         // Names come from this context's actor_states, where admission already bound each actor exactly once.
         $names = [];
+        $followers = [];
         foreach ((array) ($payload['actor_states'] ?? []) as $state) {
             $actor = is_array($state) ? ($state['actor'] ?? null) : null;
             if (is_array($actor) && is_string($actor['form_id'] ?? null) && is_string($actor['origin_plugin'] ?? null)) {
                 $names[strtoupper($actor['form_id']) . '|' . strtolower($actor['origin_plugin'])] = self::name(strval($actor['display_name'] ?? ''));
+                if (($state['teammate'] ?? false) === true) {
+                    $followers[GameplayKnowledge::tag(strval($actor['display_name'] ?? ''))] = true;
+                }
             }
         }
+        $profiled = null;
+        $settlement = null;
         $nameOf = static fn (mixed $actor): string => is_array($actor)
             ? ($names[strtoupper(strval($actor['form_id'] ?? '')) . '|' . strtolower(strval($actor['origin_plugin'] ?? ''))] ?? '') : '';
         $registered = null;
@@ -278,9 +286,15 @@ final class GameplayLearning
             }
             $key = 'death:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
                 . strval($batch['batch_id'] ?? '') . ':' . $index;
-            if (strlen($key) <= 200) {
-                self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $spread, $key, $gamets);
+            if (strlen($key) > 200) {
+                continue;
             }
+            $profiled ??= self::profiledTags($db, $playthrough);
+            $settlement ??= self::inSettlement($db, $payload);
+            $rating = RumorSeverity::rate(RumorSeverity::score('death', isset($profiled[$victimTag]), isset($followers[$victimTag]),
+                $settlement, count(array_diff(array_unique($present), [$victimTag]))), $gamets, $place, $regions);
+            self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $rating['spread'],
+                $key, $gamets, $rating);
         }
     }
 
@@ -417,34 +431,44 @@ final class GameplayLearning
     }
 
     /**
-     * The spread of a death or a rumor of the day: heard in the place a game day after $gamets, and across the regions after
-     * three.
-     *
-     * @param list<string> $regions
-     * @return list<array{after: int, tags: list<string>}>
-     */
-    public static function spread(int $gamets, string $place, array $regions): array
-    {
-        $day = GameplayKnowledge::GAMETS_PER_DAY;
-        $spread = $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]];
-        if ($regions !== []) {
-            $spread[] = ['after' => $gamets + 3 * $day, 'tags' => $regions];
-        }
-
-        return $spread;
-    }
-
-    /**
-     * A rumor of the day (workers/RumorScan): rule `rumor`, within the table's bounds, skipped when nobody can read it. Runs
-     * inside the scan's marker transaction.
+     * A rumor of the day (workers/RumorScan): rule `rumor`, within the table's bounds, skipped when nobody can read it, spread
+     * from $place and $regions by its severity. A rumor about the player or a profiled NPC scores as a profiled subject.
+     * Runs inside the scan's marker transaction.
      *
      * @param list<string> $audience
-     * @param list<array{after: int, tags: list<string>}> $spread
+     * @param list<string> $regions
      */
     public static function rumor(string $playthrough, string $subject, string $subjectName, string $text, array $audience,
-        array $spread, string $sourceKey, int $gamets): void
+        string $place, array $regions, string $sourceKey, int $gamets): void
     {
-        self::fact(null, $playthrough, $subject, self::name($subjectName), 'rumor', $text, $audience, $spread, $sourceKey, $gamets);
+        $profiled = $subject === self::PLAYER_TAG || isset(self::profiledTags(null, $playthrough)[$subject]);
+        $rating = RumorSeverity::rate(RumorSeverity::score('rumor', $profiled, false, false, count(array_unique($audience))),
+            $gamets, $place, $regions);
+        self::fact(null, $playthrough, $subject, self::name($subjectName), 'rumor', $text, $audience, $rating['spread'], $sourceKey,
+            $gamets, $rating);
+    }
+
+    // The tags of the registered NPCs with an authored profile, as keys.
+    private static function profiledTags(?object $db, string $playthrough): array
+    {
+        $tags = [];
+        foreach (WorldKnowledgeGameplay::profiledNames($db, $playthrough, 2000) as $name) {
+            $tags[GameplayKnowledge::tag($name)] = true;
+        }
+        unset($tags['']);
+
+        return $tags;
+    }
+
+    // Whether a context happened in a settlement or a city: the location catalog's tags of its place or the place's region.
+    // An unknown place (no location_ref or not in the catalog) is not one.
+    private static function inSettlement(object $db, array $payload): bool
+    {
+        $ref = LocationVicinity::localRef($payload['world']['location_ref'] ?? null);
+        $place = $ref === null ? null
+            : \Synth\Core\DbManager\Dao\LocationDao::current($db)->placeFacts($ref[0], $ref[1], strval($payload['playthrough_id'] ?? ''));
+
+        return $place !== null && (LocationTags::isRegion($place['tags']) || LocationTags::isRegion($place['region_tags']));
     }
 
     // Both NPCs met on game day $day; PARTY_DAYS different days make it advanced, both ways.
@@ -482,9 +506,9 @@ final class GameplayLearning
         }
     }
 
-    // A fact with a valid audience, within the table's bounds; skipped when nobody can read it.
+    // A fact with a valid audience, within the table's bounds; skipped when nobody can read it. $rating is its severity, or null.
     private static function fact(?object $db, string $playthrough, string $subject, string $subjectName, string $rule, string $text,
-        array $audience, array $spread, string $sourceKey, int $gamets): void
+        array $audience, array $spread, string $sourceKey, int $gamets, ?array $rating = null): void
     {
         $audience = array_slice(array_values(array_unique($audience)), 0, 16);
         if ($audience === [] || $subjectName === '') {
@@ -496,7 +520,7 @@ final class GameplayLearning
             $spreadTags += count($spread[$index]['tags']);
         }
         WorldKnowledgeGameplay::addFact($db, $playthrough, $subject, mb_substr($subjectName, 0, 120, 'UTF-8'), $rule,
-            mb_substr($text, 0, 300, 'UTF-8'), $audience, $spread, $sourceKey, $gamets);
+            mb_substr($text, 0, 300, 'UTF-8'), $audience, $spread, $sourceKey, $gamets, $rating);
     }
 
     /**

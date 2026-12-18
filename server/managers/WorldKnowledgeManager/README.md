@@ -56,12 +56,12 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   letters or more.
 - **Quest milestones.** A started quest with reviewed participants (`data/fallout_quest_knowledge_rules.json`)
   introduces its participants to each other.
-- **World events.** `crime_witnessed`: "{{player}} was seen stealing at <place>." for the witnesses, the place after a
-  game day, and the worldspace region after three for murder. `downed` of a registered NPC: "<name> was badly hurt at
+- **World events.** `crime_witnessed`: "{{player}} was seen stealing at <place>." for the witnesses, spread by its
+  severity (below). `downed` of a registered NPC: "<name> was badly hurt at
   <place>." for the audience present, the place after a game day.
 - **Deaths.** A `death` record in a new `context.actor_events` batch whose victim is a registered NPC: "<victim> was
   killed by <killer> at <place>." (or "<victim> died at <place>." with no known killer) for the victim, a registered
-  killer and the audience present, the place after a game day and the worldspace region after three. Names come from
+  killer and the audience present, spread by its severity (below). Names come from
   the context's `actor_states`; a batch retry adds nothing. Deaths outside the captured actors are not seen.
 - **Witnessed player kills.** The client sends the kill (`actor_events`) and the witnessed murder (`world_events`) in
   separate contexts, in either order. The second folds into the first when both are at the same place within one game
@@ -86,23 +86,43 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   Summaries connector (`CORE_CONNECTOR_SUMMARY`) once, with no transaction open, for at most
   `WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY` (3) rumors of at most 300 characters, using only what the log shows. Rumors
   about anyone but the player or a registered NPC are dropped. Each kept one is a `rumor` fact (source
-  `rumor:<day>:<n>`) for the NPCs who heard the day's lines (at most 16), heard in its place (one the day named, else
-  the last line's) a game day later and across the worldspace region after three. The day's marker
+  `rumor:<day>:<n>`) for the NPCs who heard the day's lines (at most 16), spread from its place (one the day named, else
+  the last line's) by its severity (below). The day's marker
   (`core_worldknowledge_rumor_scan`) and its facts are written in one transaction after the load is checked again,
   both dated at the day's last line or fact, so loading a save from before it removes both and the day is read again.
   A day without a player line or a fact gets its marker and no call; an unusable answer gets its marker and no rumor;
-  a failed call leaves the day for a later run. CHIM 4's separate rumor judge, renewals and severities are not built.
+  a failed call leaves the day for a later run.
+- **Rumor severity.** Crimes, deaths and rumors of the day are scored when they are written (`RumorSeverity`, CHIM 4's
+  rumor severity for Fallout 4): the rule's base (death 2, murder 3, assault 2, other crime 1, rumor 1), +2 when the
+  subject is a registered NPC with a biography (or the player, for a rumor of the day), +1 for a follower (an
+  `actor_states` teammate), +1 when the place or its region is a settlement or city in the location catalog (an unknown
+  place adds nothing), +1 for 3 or more witnesses. Below 3 is minor (witnesses only), 3 to 5 notable (the place after a
+  game day), 6 to 8 major (the place after a day, the worldspace region after three: the reach every death had before)
+  and 9 and up legendary (the place and region after a day, every region after five). A fact is told for
+  `WORLDKNOWLEDGE_RUMOR_LIFETIME_<SEVERITY>` game days (2, 7, 30, 90; 1 to 365) and then no longer reaches a prompt.
+  `core_worldknowledge_fact` stores `severity`, `score`, `expires_gamets` and `judge`; older rows and `downed` and
+  `party` facts have none and keep their fixed reach and the 10-day window. Expired rows stay stored (no retirement).
+- **Rumor judge.** The `rumor-judge` worker (`workers/RumorJudge`, general lane, off by default with
+  `WORLDKNOWLEDGE_RUMOR_JUDGE`) reads up to 8 undecided rumors of the sole active load (a spreading severity, no verdict,
+  not expired) and asks the Two-Step connector (`CORE_CONNECTOR_TWO_STEP`) once, with no transaction open, `spread` or
+  `none` for each. The verdicts are written in one transaction after the load is checked again, so a load meanwhile drops
+  them. An answer that leaves a rumor out counts as `spread`; a failed call leaves them for a later run. Nothing waits for
+  a verdict: a rumor spreads by its severity until judged `none`, which keeps it with its audience. CHIM 4's renewals,
+  judged severities and rumor retirement are not built.
 
 The admission producers run inside context admission's transaction; every value is checked against the table
 constraints first.
 
-**Prompt.** `<gameplay_knowledge>` holds at most 4 people and 4 facts (no more than 10 game days old, facts about the
-people present or named first, never facts about the NPC itself), within 1600 bytes. The legacy v2 turn adds it in
+**Prompt.** `<gameplay_knowledge>` holds at most 4 people and 4 facts (not expired, or no more than 10 game days old for a
+fact without a severity, facts about the people present or named first, never facts about the NPC itself), within 1600
+bytes. The legacy v2 turn adds it in
 `TurnPromptBuilder`; the native turn appends it to `WorldKnowledgeManager::context()`. The narrator never gets it.
 Rows learned after the loaded game time are ignored, so loading an earlier save hides them.
 
 **Setting.** `WORLDKNOWLEDGE_GAMEPLAY` (global, on): records and reads the layer; needs World Knowledge on.
 `WORLDKNOWLEDGE_RUMOR_SCANNER` (global, off) adds the rumors of the day: one model call per game day with talk.
+`WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR`, `_NOTABLE`, `_MAJOR` and `_LEGENDARY` (global, 2, 7, 30, 90 game days) set how
+long rumors are told. `WORLDKNOWLEDGE_RUMOR_JUDGE` (global, off) adds the rumor judge: one model call per 8 new rumors.
 
 **NPC article pack (P25b).** The factory catalogue ships 193 `person` articles for the named NPCs in
 `data/fallout4_named_bios.csv`, authored in `tools/fallout_npc_articles.py` and merged by
@@ -117,7 +137,7 @@ An installed database picks the catalogue up through the Library page's catalogu
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).
 
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors
-(facts with a spread schedule). The management read `control/worldknowledge-play` accepts view, limit and offset.
+(facts with a spread schedule), with each fact's severity, expiry and judge verdict. The management read `control/worldknowledge-play` accepts view, limit and offset.
 Only one active session with a matching current-generation snapshot provides a scope. The newest snapshot sequence
 sets the time ceiling. This is stored history, including expired facts, not a prediction of prompt selection.
 The inspector never edits articles or gameplay rows. It omits meeting totals that can include later visits.

@@ -1,0 +1,7 @@
+# Structure of Version20261230120000 (rumor severity, expiry and judge verdict on gameplay facts). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_worldknowledge_fact|expires_gamets|bigint|int8|YES||
+column|public|core_worldknowledge_fact|judge|text|text|YES||
+column|public|core_worldknowledge_fact|score|smallint|int2|YES||
+column|public|core_worldknowledge_fact|severity|text|text|YES||
+constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_judge_check|c|t|CHECK ((judge = ANY (ARRAY['spread'::text, 'none'::text])))
+constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_severity_check|c|t|CHECK ((severity = ANY (ARRAY['minor'::text, 'notable'::text, 'major'::text, 'legendary'::text])))

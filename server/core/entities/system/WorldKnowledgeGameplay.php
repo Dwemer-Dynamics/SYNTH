@@ -60,12 +60,17 @@ final class WorldKnowledgeGameplay
         return WorldKnowledgeGameplayDao::current($db)->knownBy($playthroughId, $readerTag, $subjectTags, $gamets);
     }
 
-    /** Adds a fact unless its happening is held already. @param list<array{after: int, tags: list<string>}> $spread */
+    /**
+     * Adds a fact unless its happening is held already; $rating is its severity, score and expiry, or null.
+     *
+     * @param list<array{after: int, tags: list<string>}> $spread
+     * @param array{severity: string, score: int, expires: ?int}|null $rating
+     */
     public static function addFact(?object $db, string $playthroughId, string $subjectTag, string $subjectName, string $rule,
-        string $text, array $audienceTags, array $spread, string $sourceKey, int $gamets): bool
+        string $text, array $audienceTags, array $spread, string $sourceKey, int $gamets, ?array $rating = null): bool
     {
         return WorldKnowledgeGameplayDao::current($db)->addFact($playthroughId, $subjectTag, $subjectName, $rule, $text,
-            $audienceTags, $spread, $sourceKey, $gamets);
+            $audienceTags, $spread, $sourceKey, $gamets, $rating);
     }
 
     /** Folds one witnessed player murder into one held fact; see WorldKnowledgeGameplayDao::foldMurder. @param list<string> $audienceTags */
@@ -101,13 +106,33 @@ final class WorldKnowledgeGameplay
     }
 
     /**
-     * The newest facts between $since and $gamets that may have reached one of $readerTags, newest first.
+     * The newest facts up to $gamets that may have reached one of $readerTags and are still told at $now, newest first; see
+     * WorldKnowledgeGameplayDao::factsFor.
      *
      * @param list<string> $readerTags
      * @return list<array{subject_tag: string, subject_name: string, rule: string, fact_text: string, audience_tags: list<string>, spread: list<array{after: int, tags: list<string>}>, gamets: int}>
      */
-    public static function factsFor(?object $db, string $playthroughId, array $readerTags, int $since, int $gamets, int $limit): array
+    public static function factsFor(?object $db, string $playthroughId, array $readerTags, int $since, int $oldest, int $now,
+        int $gamets, int $limit): array
     {
-        return WorldKnowledgeGameplayDao::current($db)->factsFor($playthroughId, $readerTags, $since, $gamets, $limit);
+        return WorldKnowledgeGameplayDao::current($db)->factsFor($playthroughId, $readerTags, $since, $oldest, $now, $gamets, $limit);
+    }
+
+    /** The registered NPC names with an authored profile; see WorldKnowledgeGameplayDao::profiledNames. @return list<string> */
+    public static function profiledNames(?object $db, string $playthroughId, int $limit): array
+    {
+        return WorldKnowledgeGameplayDao::current($db)->profiledNames($playthroughId, $limit);
+    }
+
+    /** The rumors waiting for the rumor judge; see WorldKnowledgeGameplayDao::unjudgedRumors. */
+    public static function unjudgedRumors(array $load, int $limit): array
+    {
+        return WorldKnowledgeGameplayDao::current(null)->unjudgedRumors($load, $limit);
+    }
+
+    /** Writes the rumor judge's verdicts unless the load changed; see WorldKnowledgeGameplayDao::storeRumorVerdicts. */
+    public static function storeRumorVerdicts(array $load, array $verdicts): ?int
+    {
+        return WorldKnowledgeGameplayDao::current(null)->storeRumorVerdicts($load, $verdicts);
     }
 }

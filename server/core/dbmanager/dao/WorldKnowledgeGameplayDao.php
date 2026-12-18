@@ -3,7 +3,8 @@
 // Reads and writes core_worldknowledge_acquaintance and core_worldknowledge_fact, the gameplay layer of World Knowledge
 // (managers/WorldKnowledgeManager/GameplayKnowledge). Acquaintances are only added; the one update counts meeting days.
 // Facts are added, merged once into a witnessed murder, and removed when an earlier save is loaded. Also reads the day the
-// daily rumor scan (workers/RumorScan) reads next and writes its markers (core_worldknowledge_rumor_scan).
+// daily rumor scan (workers/RumorScan) reads next and writes its markers (core_worldknowledge_rumor_scan), and reads and writes
+// the optional rumor judge's verdicts (workers/RumorJudge).
 
 declare(strict_types=1);
 
@@ -23,7 +24,8 @@ final class WorldKnowledgeGameplayDao
             'world' => ['core_quest_milestone', 'quest_plugin, quest_form_id, quest_name, kind, stage, failed, source'],
             'people' => ['core_worldknowledge_acquaintance', 'subject_tag, subject_name, reader_tag, level, rule'],
             'facts', 'rumors' => ['core_worldknowledge_fact',
-                'subject_tag, subject_name, rule, fact_text, array_to_json(audience_tags) AS audience, spread'],
+                'subject_tag, subject_name, rule, fact_text, array_to_json(audience_tags) AS audience, spread, severity, score,
+                 expires_gamets, judge'],
         };
         $filter = $view === 'rumors' ? " AND jsonb_array_length(spread) > 0" : '';
         $rows = $this->connection()->fetchAllAssociative(
@@ -69,6 +71,8 @@ final class WorldKnowledgeGameplayDao
             if (isset($row['audience'])) {
                 $row['audience'] = json_decode($row['audience'], true, 8, JSON_THROW_ON_ERROR);
                 $row['spread'] = json_decode($row['spread'], true, 8, JSON_THROW_ON_ERROR);
+                $row['score'] = $row['score'] === null ? null : (int) $row['score'];
+                $row['expires_gamets'] = $row['expires_gamets'] === null ? null : (int) $row['expires_gamets'];
             }
             $items[] = $row;
         }
@@ -169,9 +173,15 @@ final class WorldKnowledgeGameplayDao
         return $known;
     }
 
-    /** Adds a fact unless its happening is held already; returns whether it was new. @param list<array{after: int, tags: list<string>}> $spread */
+    /**
+     * Adds a fact unless its happening is held already; returns whether it was new. $rating is the fact's severity, score and
+     * expiry (RumorSeverity::rate), or null for a fact without one.
+     *
+     * @param list<array{after: int, tags: list<string>}> $spread
+     * @param array{severity: string, score: int, expires: ?int}|null $rating
+     */
     public function addFact(string $playthroughId, string $subjectTag, string $subjectName, string $rule, string $text,
-        array $audienceTags, array $spread, string $sourceKey, int $gamets): bool
+        array $audienceTags, array $spread, string $sourceKey, int $gamets, ?array $rating = null): bool
     {
         $spreadTags = [];
         foreach ($spread as $step) {
@@ -180,12 +190,30 @@ final class WorldKnowledgeGameplayDao
 
         return $this->connection()->executeStatement(
             'INSERT INTO public.core_worldknowledge_fact
-                (playthrough_id, subject_tag, subject_name, rule, fact_text, audience_tags, spread, spread_tags, source_key, gamets)
-             VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS jsonb), CAST(? AS text[]), ?, ?)
+                (playthrough_id, subject_tag, subject_name, rule, fact_text, audience_tags, spread, spread_tags, source_key, gamets,
+                 severity, score, expires_gamets)
+             VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS jsonb), CAST(? AS text[]), ?, ?, ?, ?, ?)
              ON CONFLICT (playthrough_id, source_key) DO NOTHING',
             [$playthroughId, $subjectTag, $subjectName, $rule, $text, self::textArray($audienceTags),
-             json_encode($spread, JSON_THROW_ON_ERROR), self::textArray(array_values(array_unique($spreadTags))), $sourceKey, $gamets]
+             json_encode($spread, JSON_THROW_ON_ERROR), self::textArray(array_values(array_unique($spreadTags))), $sourceKey, $gamets,
+             $rating['severity'] ?? null, $rating['score'] ?? null, $rating['expires'] ?? null]
         ) > 0;
+    }
+
+    /**
+     * The registered NPC names of a playthrough that have an authored profile (a biography), at most $limit.
+     *
+     * @return list<string>
+     */
+    public function profiledNames(string $playthroughId, int $limit): array
+    {
+        return array_map('strval', $this->connection()->fetchFirstColumn(
+            "SELECT DISTINCT npc_name FROM public.core_npc
+             WHERE npc_name <> 'The Narrator' AND (scope_playthrough_id IS NULL OR scope_playthrough_id = ?)
+               AND COALESCE(btrim(npc_static_bio), '') <> ''
+             ORDER BY npc_name LIMIT " . max(1, $limit),
+            [$playthroughId]
+        ));
     }
 
     /**
@@ -370,6 +398,61 @@ final class WorldKnowledgeGameplayDao
         });
     }
 
+    /**
+     * The rumors of the load's playthrough waiting for the rumor judge, newest first, at most $limit: facts with a severity
+     * that spreads (not minor), no verdict, learned at or before the load's game time and not expired at it.
+     *
+     * @param array{playthrough_id: string, gamets: int} $load
+     * @return list<array{id: int, rule: string, severity: string, fact_text: string}>
+     */
+    public function unjudgedRumors(array $load, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT id, rule, severity, fact_text FROM public.core_worldknowledge_fact
+              WHERE playthrough_id = ? AND judge IS NULL AND severity IN ('notable', 'major', 'legendary')
+                AND jsonb_array_length(spread) > 0 AND gamets <= ? AND (expires_gamets IS NULL OR expires_gamets >= ?)
+              ORDER BY gamets DESC, id DESC LIMIT " . max(1, $limit),
+            [$load['playthrough_id'], $load['gamets'], $load['gamets']]
+        );
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'rule' => (string) $row['rule'],
+            'severity' => (string) $row['severity'], 'fact_text' => (string) $row['fact_text']], $rows);
+    }
+
+    /**
+     * Writes the rumor judge's verdicts ([fact id => spread|none]) in one transaction, unless the load changed since they
+     * were read (its session is no longer the sole active one or has a newer generation). A fact a rewind removed or
+     * another run judged is left alone. Returns how many facts were judged, or null when the load changed.
+     *
+     * @param array{session_id: string, generation: int, playthrough_id: string} $load
+     * @param array<int, string> $verdicts
+     */
+    public function storeRumorVerdicts(array $load, array $verdicts): ?int
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $load, $verdicts): ?int {
+            // FOR SHARE holds the session's generation until this commits, so a later load's rewind sees these rows.
+            $current = $connection->fetchOne(
+                "SELECT 1 FROM public.core_runtime_session r
+                  WHERE r.session_id = ? AND r.state = 'active' AND r.active_generation = ? AND r.playthrough_id = ?
+                    AND (SELECT count(*) FROM public.core_runtime_session WHERE state = 'active') = 1
+                    FOR SHARE",
+                [$load['session_id'], $load['generation'], $load['playthrough_id']]);
+            if ($current === false) {
+                return null;
+            }
+            $judged = 0;
+            foreach ($verdicts as $id => $verdict) {
+                $judged += $connection->executeStatement(
+                    'UPDATE public.core_worldknowledge_fact SET judge = ? WHERE id = ? AND playthrough_id = ? AND judge IS NULL',
+                    [$verdict, $id, $load['playthrough_id']]);
+            }
+
+            return $judged;
+        });
+    }
+
     // The dialogue lines of the load's saved history (BglLifeDao lineage; needs :lsession, :lgeneration, :lsequence,
     // :playthrough) with their scene's game time and place, and who heard each: the recorded hearers, else the scene's target
     // and audience. Wait consequences and lines without a game time are left out.
@@ -397,25 +480,29 @@ final class WorldKnowledgeGameplayDao
     }
 
     /**
-     * The newest facts learned between $since and $gamets whose audience or spread meets one of $readerTags, newest
-     * first, at most $limit. The caller still checks each spread step's game time.
+     * The newest facts learned at or before $gamets whose audience or spread meets one of $readerTags, newest first, at most
+     * $limit: a fact without an expiry learned at or after $since, a fact with one not expired at $now (0: unknown, never
+     * expired), learned at or after $oldest. A fact the rumor judge kept from spreading (judge none) reaches its audience
+     * only. The caller still checks each spread step's game time.
      *
      * @param list<string> $readerTags
      * @return list<array{subject_tag: string, subject_name: string, rule: string, fact_text: string, audience_tags: list<string>, spread: list<array{after: int, tags: list<string>}>, gamets: int}>
      */
-    public function factsFor(string $playthroughId, array $readerTags, int $since, int $gamets, int $limit): array
+    public function factsFor(string $playthroughId, array $readerTags, int $since, int $oldest, int $now, int $gamets, int $limit): array
     {
         if ($readerTags === []) {
             return [];
         }
         $tags = self::textArray($readerTags);
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT subject_tag, subject_name, rule, fact_text, array_to_json(audience_tags) AS audience, spread, gamets
+            "SELECT subject_tag, subject_name, rule, fact_text, array_to_json(audience_tags) AS audience, spread, gamets
              FROM public.core_worldknowledge_fact
              WHERE playthrough_id = ? AND gamets >= ? AND gamets <= ?
-               AND (audience_tags && CAST(? AS text[]) OR spread_tags && CAST(? AS text[]))
-             ORDER BY gamets DESC, id DESC LIMIT ' . max(1, $limit),
-            [$playthroughId, $since, $gamets, $tags, $tags]
+               AND ((expires_gamets IS NULL AND gamets >= ?) OR expires_gamets >= ?)
+               AND (audience_tags && CAST(? AS text[])
+                    OR (spread_tags && CAST(? AS text[]) AND judge IS DISTINCT FROM 'none'))
+             ORDER BY gamets DESC, id DESC LIMIT " . max(1, $limit),
+            [$playthroughId, min($oldest, $since), $gamets, $since, $now, $tags, $tags]
         );
 
         return array_map(static fn (array $row): array => [
