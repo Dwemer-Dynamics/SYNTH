@@ -1,0 +1,17 @@
+# Structure of Version20261230110000 (private narrator read-aloud position). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_narrator_reading|cursor|integer|int4|NO||
+column|public|core_narrator_reading|definition_id|text|text|NO||
+column|public|core_narrator_reading|generation|bigint|int8|NO||
+column|public|core_narrator_reading|playthrough_id|text|text|NO||
+column|public|core_narrator_reading|readable_id|bigint|int8|NO||
+column|public|core_narrator_reading|session_id|text|text|NO||
+column|public|core_narrator_reading|status|text|text|NO||
+column|public|core_narrator_reading|text_sha256|text|text|NO||
+column|public|core_narrator_reading|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_narrator_reading|core_narrator_reading_pkey|p|t|PRIMARY KEY (playthrough_id, session_id)
+constraint|public|core_narrator_reading|core_narrator_reading_position_check|c|t|CHECK (((generation > 0) AND (cursor >= 0)))
+constraint|public|core_narrator_reading|core_narrator_reading_readable_fkey|f|t|FOREIGN KEY (readable_id) REFERENCES core_readable(id) ON DELETE CASCADE
+constraint|public|core_narrator_reading|core_narrator_reading_sha_check|c|t|CHECK ((text_sha256 ~ '^[0-9a-f]{64}$'::text))
+constraint|public|core_narrator_reading|core_narrator_reading_status_check|c|t|CHECK ((status = ANY (ARRAY['reading'::text, 'finished'::text, 'stopped'::text])))
+index|public|core_narrator_reading|core_narrator_reading_pkey|CREATE UNIQUE INDEX core_narrator_reading_pkey ON public.core_narrator_reading USING btree (playthrough_id, session_id)
+table|public|core_narrator_reading|BASE TABLE

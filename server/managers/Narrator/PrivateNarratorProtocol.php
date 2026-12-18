@@ -18,6 +18,10 @@ final class PrivateNarratorProtocol
     // Narration page updates the player accepts or declines in game (accept_offer / decline_offer).
     public const OFFERS_CAPABILITY = 'narrator.offers.v1';
     public const CONVERSATION_CAPABILITY = 'narrator.conversation.v1';
+    // `/narrator read`: the selected narrator reads the readable just opened aloud, passage by passage (action read). It has
+    // no capability of its own (the v2 manifest is full); a client that can store a readable lists one of these (flat only).
+    public const READING_SOURCES = ['context.reading_events', 'note.share.v1'];
+    public const READING_OPS = ['start', 'next', 'stop'];
     // Smart Wait (flat): trigger kind smart_wait carries the player's description of a finished wait and its hours.
     public const SMART_WAIT_CAPABILITY = 'narrator.smart_wait.v1';
     public const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'quest', 'readable', 'smart_wait'];
@@ -45,6 +49,8 @@ final class PrivateNarratorProtocol
                 && ($payload['trigger']['kind'] ?? null) === 'smart_wait' => self::SMART_WAIT_CAPABILITY,
             $type === 'narrator_command' && ($payload['action'] ?? null) === 'retire' => self::ROSTER_CAPABILITY,
             $type === 'narrator_command' && in_array($payload['action'] ?? null, ['accept_offer', 'decline_offer'], true) => self::OFFERS_CAPABILITY,
+            $type === 'narrator_command' && ($payload['action'] ?? null) === 'read'
+                && array_intersect(self::READING_SOURCES, $event['capabilities'] ?? []) === [] => self::READING_SOURCES[0],
             default => null,
         };
         return $needed === null || in_array($needed, $event['capabilities'] ?? [], true) ? null : $needed;
@@ -68,11 +74,12 @@ final class PrivateNarratorProtocol
             $action = $payload['action'] ?? null;
             $needsDefinition = $action === 'select' || $action === 'bind_object' || $action === 'retire';
             $answersOffer = $action === 'accept_offer' || $action === 'decline_offer';
-            synth_protocol_expect_exact_keys($payload, $answersOffer ? ['action', 'offer_id']
-                : ($needsDefinition ? ['action', 'definition_id', ...($action === 'bind_object' ? ['object'] : [])] : ['action']),
+            synth_protocol_expect_exact_keys($payload, $answersOffer ? ['action', 'offer_id'] : ($action === 'read' ? ['action', 'op']
+                : ($needsDefinition ? ['action', 'definition_id', ...($action === 'bind_object' ? ['object'] : [])] : ['action'])),
                 $action === 'transcript' ? ['cursor', 'definition_id'] : [], 'payload');
             if ($answersOffer && !self::validRecordId($payload['offer_id'])) $invalid('narrator_command_invalid');
-            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object', 'retire', 'accept_offer', 'decline_offer'], true)
+            if ($action === 'read' && !in_array($payload['op'], self::READING_OPS, true)) $invalid('narrator_command_invalid');
+            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object', 'retire', 'accept_offer', 'decline_offer', 'read'], true)
                 || (($needsDefinition || array_key_exists('definition_id', $payload)) && !self::validDefinitionId($payload['definition_id']))) $invalid('narrator_command_invalid');
             if ($action === 'bind_object') $payload['object'] = NarratorObjectIdentity::validate($payload['object']);
             if (array_key_exists('cursor', $payload) && (!is_string($payload['cursor']) || preg_match('/^[0-9a-f]{64}$/D', $payload['cursor']) !== 1))

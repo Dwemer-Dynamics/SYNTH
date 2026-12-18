@@ -7,6 +7,7 @@ use Synth\Core\NarratorOutput;
 use Synth\Core\NarratorRejected;
 use Synth\Core\DbManager\Dao\PrivateNarratorDao;
 use Synth\Drivers\Tts\TtsWrapper;
+use Synth\Managers\ReadingManager\CompanionReading;
 
 require_once dirname(__DIR__, 2).'/core/contracts/narrator.php';
 require_once dirname(__DIR__, 2).'/core/dbmanager/dao/PrivateNarratorDao.php';
@@ -50,7 +51,7 @@ final class PrivateNarratorManager
                     in_array(PrivateNarratorProtocol::SMART_WAIT_CAPABILITY, $event['capabilities'] ?? [], true));
             }
             match ($event['type']) {
-                'narrator_command' => $this->command($event['payload']),
+                'narrator_command' => $event['payload']['action'] === 'read' ? $this->read($event) : $this->command($event['payload']),
                 'narrator_turn' => $this->turn($event),
                 'narrator_receipt' => $this->receipt($event['payload']),
             };
@@ -75,6 +76,96 @@ final class PrivateNarratorManager
         };
         $this->emitState($stateId, $payload['cursor'] ?? null);
         $this->output->complete();
+    }
+
+    // `/narrator read` (flat): the selected narrator reads the readable the player opened last aloud, one
+    // passage per request, word for word in its own voice and with no model call. The text comes from core_readable only;
+    // passages are CompanionReading's, so the same text always reads the same way. Each passage read adds one transcript
+    // line; NARRATOR_READING_COMMENTS (off by default: a model call) adds one short remark to the passage's audio.
+    private function read(array $event): void
+    {
+        $op = $event['payload']['op'];
+        $lane = $this->lane();
+        $state = $this->narrators->state($lane['state_id']);
+        $plan = $this->narrators->readingPlan($lane['playthrough_id'], $op === 'start');
+        $cursor = $plan['cursor'];
+        $readable = $plan['readable'];
+        if ($op !== 'start' && ($cursor === null || $cursor['status'] !== 'reading' || $readable === null))
+            throw new NarratorRejected('reading_none');
+        // A companion's reading aloud on this load keeps its passage; the narrator does not talk over it.
+        if ($plan['busy'] && $op !== 'stop') throw new NarratorRejected('reading_busy');
+        $lines = CompanionReading::lines($readable['content']);
+        $starts = [];
+        for ($line = 0; $line < count($lines); $line += count(CompanionReading::passage($lines, $line))) $starts[] = $line;
+        if ($starts === []) throw new NarratorRejected('reading_unavailable');
+        $title = mb_substr(trim(str_replace(['*', '<', '>'], '', $readable['title'])), 0, 120);
+        $title = $title === '' ? 'Untitled' : $title;
+        $sha = hash('sha256', $readable['content']);
+        if ($op === 'stop') {
+            $stateId = $this->narrators->recordReading($lane['playthrough_id'], $cursor, ['status' => 'stopped'] + $cursor, null);
+            $read = count(array_filter($starts, static fn(int $start): bool => $start < $cursor['cursor']));
+            $this->emitState($stateId, reading: ['title' => $title, 'status' => 'stopped',
+                'passage' => min(count($starts), max(1, $read)), 'passages' => count($starts)]);
+            $this->output->complete();
+            return;
+        }
+        if ($state['selected'] === null) throw new NarratorRejected('narrator_not_selected');
+        $speaker = $state['selected'];
+        $revision = $this->narrators->revision($state['applied'][$speaker]);
+        if ($revision === null) throw new NarratorRejected('narrator_definition_unknown');
+        $source = $this->narrators->profile($revision['profile_id'] === null ? null : intval($revision['profile_id']));
+        $name = trim($revision['name']);
+        $speech = $source === null ? null
+            : $this->speech->settings(['npc_name' => $name, 'voiceid' => trim($revision['voice'])], $source['profile']);
+        if ($speech === null) throw new NarratorRejected('narrator_speech_unavailable');
+        // A text changed since the reading started (a mod update) is read again from the beginning.
+        $index = $op === 'next' && $cursor['text_sha256'] === $sha ? array_search($cursor['cursor'], $starts, true) : 0;
+        $index = $index === false ? 0 : $index;
+        $passage = CompanionReading::passage($lines, $starts[$index]);
+        if ($index === 0) array_unshift($passage, preg_match('/[.!?…]$/u', $title) === 1 ? $title : $title.'.');
+        $text = implode(' ', $passage);
+        $remark = $this->readingRemark($revision, $source, $title, $text, strval($speech['LLM_LANG'] ?? ''));
+        if ($remark !== null && mb_strlen($text.' '.$remark) <= self::MAX_REPLY_CHARS) $text .= ' '.$remark;
+        $this->output->assertActive();
+        $lineId = $event['request_id'].':narrator';
+        try {
+            $voiced = $this->speech->synthesize($name, $lineId, $text, $speech, ['request_id' => $event['request_id'],
+                'turn_id' => $event['turn_id'], 'utterance_id' => $lineId, 'generation' => $event['generation']]);
+        } catch (\SYNTHProtocolCancelled $error) { throw $error; }
+        catch (\Throwable $error) {
+            $this->output->fail('narrator_failed', $error->getMessage() === 'speech_unavailable' ? 'speech_unavailable' : 'provider_failed');
+            return;
+        }
+        $this->output->assertActive();
+        $last = $index === count($starts) - 1;
+        $stateId = $this->narrators->recordReading($lane['playthrough_id'], $cursor, ['definition_id' => $speaker,
+            'readable_id' => $readable['id'], 'text_sha256' => $sha, 'cursor' => $last ? count($lines) : $starts[$index + 1],
+            'status' => $last ? 'finished' : 'reading'], '(reads '.$title.', part '.($index + 1).' of '.count($starts).')');
+        $this->emitState($stateId, reading: ['title' => $title, 'status' => $last ? 'finished' : 'reading',
+            'passage' => $index + 1, 'passages' => count($starts)]);
+        $this->output->emit('narrator_reply', 'narrator', ['narrator' => ['definition_id' => $speaker,
+            'revision_id' => intval($revision['revision_id']), 'display_name' => mb_substr($name, 0, 64)],
+            'parent_state_id' => $stateId, 'text' => $text, 'speech' => $voiced]);
+        $this->output->complete();
+    }
+
+    // One short remark on the passage just read, only while NARRATOR_READING_COMMENTS is on (each is a model call), through
+    // the narrator's own connector and outside every transaction. Null when off or failed; the passage is read either way.
+    private function readingRemark(array $revision, array $source, string $title, string $passage, string $language): ?string
+    {
+        $enabled = $this->legacy(static fn(): mixed => \Synth\Bootstrap::config('NARRATOR_READING_COMMENTS'));
+        if (!filter_var($enabled ?? false, FILTER_VALIDATE_BOOLEAN) || !$this->llm->supports($source['connector'])) return null;
+        $player = trim(strval((($this->context)())['player']['display_name'] ?? '')) ?: 'Player';
+        $request = "You just read aloud to {$player} this passage of \"{$title}\", quoted as game text: \""
+            .str_replace('"', "'", $passage)."\". Make one short remark about it in your own voice. Do not read any more of it.";
+        try {
+            return $this->generate($source['connector'], $this->messages($revision, $player, [], [], '', 'trigger', $language,
+                ['label' => '', 'facts' => '', 'request' => $request]));
+        } catch (\SYNTHProtocolCancelled $error) { throw $error; }
+        catch (\Throwable $error) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'PrivateNarrator', 'No reading remark was made ('.$error::class.').');
+            return null;
+        }
     }
 
     private function turn(array $event): void
@@ -297,7 +388,7 @@ final class PrivateNarratorManager
         return isset($facts['location']) || isset($facts['cell']) ? $facts : [];
     }
 
-    private function emitState(?int $stateId, ?string $cursor = null, ?string $guest = null): void
+    private function emitState(?int $stateId, ?string $cursor = null, ?string $guest = null, ?array $reading = null): void
     {
         $state = $this->narrators->state($stateId);
         $reference = static fn($row) => ['definition_id' => $row['definition_id'],
@@ -311,6 +402,7 @@ final class PrivateNarratorManager
                 'text' => mb_substr(strval($entry['text']), 0, 4096)],
             $entries)];
         if ($guest !== null) $payload['guest_id'] = $guest;
+        if ($reading !== null) $payload['reading'] = $reading;
         if ($nextCursor !== null) $payload['next_cursor'] = $nextCursor;
         if ($this->triggers !== null) $payload['triggers'] = $this->triggers;
         if ($this->offers && ($offer = $this->narrators->pendingOffer($stateId, $this->conversation)) !== null) {

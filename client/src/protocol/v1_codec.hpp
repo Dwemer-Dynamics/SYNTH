@@ -290,6 +290,8 @@ struct NarratorObjectRef {
 struct NarratorObjectBinding { std::string definition_id; NarratorObjectRef object; };
 // A Narration page update waiting for the player's answer (narrator.offers.v1): a revision or selection change.
 struct NarratorOffer { std::uint64_t offer_id{}; NarratorRef narrator; bool switch_selection{}; };
+// The answer to `/narrator read`: the readable's title and the passage read or reached, of all.
+struct NarratorReading { std::string title, status; std::uint64_t passage{}, passages{}; };
 struct NarratorState {
     std::uint64_t state_id{};
     std::optional<NarratorRef> selected;
@@ -304,6 +306,7 @@ struct NarratorState {
     bool triggers_known{};
     std::optional<NarratorOffer> offer;
     std::string guest_id;
+    std::optional<NarratorReading> reading;
 };
 using Payload = std::variant<Start, Dialogue, Action, Status, End, SocialTaskOffer, NarratorReply, NarratorState>;
 struct Line {
@@ -639,7 +642,7 @@ inline bool narrator_trigger_kind(std::string_view value) noexcept {
         value == "smart_wait";
 }
 inline NarratorState narrator_state(const json::Value& value) {
-    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id"});
+    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id", "reading"});
     NarratorState out{narrator_record_id(value, "state_id", 0), std::nullopt, {}, {}, {}, {}};
     if (const auto* selected = value.find("selected")) out.selected = narrator_ref(*selected);
     const auto& definitions = required(value, "definitions");
@@ -695,6 +698,13 @@ inline NarratorState narrator_state(const json::Value& value) {
                 })) throw std::invalid_argument{"invalid narrator switch"};
         }
         if (!narrator_definition_id(out.offer->narrator.definition_id)) throw std::invalid_argument{"invalid narrator offer"};
+    }
+    if (const auto* reading = value.find("reading")) {
+        closed_object(*reading, {"title", "status", "passage", "passages"});
+        out.reading = NarratorReading{bounded_text(*reading, "title", 120), text(*reading, "status"),
+                                      narrator_record_id(*reading, "passage"), narrator_record_id(*reading, "passages")};
+        if ((out.reading->status != "reading" && out.reading->status != "finished" && out.reading->status != "stopped") ||
+            out.reading->passage > out.reading->passages) throw std::invalid_argument{"invalid narrator reading"};
     }
     if (value.find("next_cursor")) {
         out.next_cursor = text(value, "next_cursor");
@@ -1803,7 +1813,7 @@ struct RuntimeActorResult { std::string operation, runtime_actor_id, status, rea
 }
 // Private narrator requests (protocol/v2/schemas/narrator.schema.json). All three are bound to an acknowledged
 // context and require the negotiated capability set; a receipt names its exact reply and checkpoint.
-enum class NarratorAction { state, select, cancel, transcript, bind_object, retire, accept_offer, decline_offer };
+enum class NarratorAction { state, select, cancel, transcript, bind_object, retire, accept_offer, decline_offer, read };
 enum class NarratorTurnKind { typed, voice, scene, trigger, guest };
 // One automatic cue (narrator.triggers.v1). Only a readable carries its note's text, and optionally a title. A
 // smart_wait (narrator.smart_wait.v1) carries the player's one-line description and the finished wait's game hours.
@@ -1841,9 +1851,22 @@ inline void require_private_narrator_object(const EventContext& context) {
     if (std::ranges::find(context.capabilities, "narrator.object.v1") == context.capabilities.end())
         throw std::invalid_argument{"talking objects require the negotiated narrator.object.v1 capability"};
 }
+// `/narrator read` has no capability of its own: it needs a manifest that can store a readable (flat reading capture or
+// note sharing). The server sends `reading` only in answer to a read command.
+inline bool narrator_reading_source(const std::vector<std::string>& capabilities) {
+    return std::ranges::find(capabilities, "context.reading_events") != capabilities.end() ||
+        std::ranges::find(capabilities, "note.share.v1") != capabilities.end();
+}
 inline std::string encode_narrator_command(const EventContext& context, NarratorAction action, std::string definition_id = {}, std::string cursor = {},
-                                           std::optional<NarratorObjectRef> bound_object = std::nullopt, std::uint64_t offer_id = 0) {
+                                           std::optional<NarratorObjectRef> bound_object = std::nullopt, std::uint64_t offer_id = 0,
+                                           std::string_view read_op = {}) {
     require_private_narrator(context);
+    // `/narrator read` names start, next or stop, and nothing else does.
+    const auto reads = action == NarratorAction::read;
+    if (reads && !narrator_reading_source(context.capabilities))
+        throw std::invalid_argument{"reading aloud requires context.reading_events or note.share.v1"};
+    if (reads != !read_op.empty() || (reads && read_op != "start" && read_op != "next" && read_op != "stop"))
+        throw std::invalid_argument{"invalid narrator read"};
     const auto binds = action == NarratorAction::bind_object, retires = action == NarratorAction::retire;
     if (binds) require_private_narrator_object(context);
     if (retires && std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
@@ -1857,7 +1880,9 @@ inline std::string encode_narrator_command(const EventContext& context, Narrator
         throw std::invalid_argument{"invalid narrator command"};
     auto payload = object({{"action", action == NarratorAction::state ? "state" : action == NarratorAction::select ? "select" :
         action == NarratorAction::transcript ? "transcript" : binds ? "bind_object" : retires ? "retire" :
-        action == NarratorAction::accept_offer ? "accept_offer" : action == NarratorAction::decline_offer ? "decline_offer" : "cancel"}});
+        action == NarratorAction::accept_offer ? "accept_offer" : action == NarratorAction::decline_offer ? "decline_offer" :
+        reads ? "read" : "cancel"}});
+    if (reads) payload.emplace_back("op", json::Value{std::string{read_op}});
     if (answers) payload.emplace_back("offer_id", json::Value{offer_id});
     if (!cursor.empty()) {
         if (action != NarratorAction::transcript || cursor.size() != 64 || !std::ranges::all_of(cursor, [](char ch) {

@@ -68,7 +68,7 @@ public:
         Act act;
     };
 
-    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline, wait };
+    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline, wait, read };
     struct TextCommand final {
         Command command{Command::help};
         std::string argument;
@@ -111,6 +111,11 @@ public:
         const auto argument = space == std::string_view::npos ? std::string_view{} : trim(rest.substr(space));
         // Talking objects: `/narrator object [status | bind <number or name> | talk]`; the argument is parsed later.
         if (word == "object") return TextCommand{Command::object, std::string{argument}};
+        // `/narrator read`, `/narrator read next` or `/narrator read stop`.
+        if (word == "read") {
+            if (argument.empty() || argument == "next" || argument == "stop") return TextCommand{Command::read, std::string{argument}};
+            return TextCommand{Command::help, {}};
+        }
         constexpr std::pair<std::string_view, Command> words[]{{"", Command::help}, {"help", Command::help},
             {"list", Command::list}, {"select", Command::select}, {"talk", Command::talk}, {"npcs", Command::npcs},
             {"npc", Command::npcs}, {"scene", Command::scene}, {"transcript", Command::transcript},
@@ -126,7 +131,7 @@ public:
     [[nodiscard]] static constexpr std::string_view help_text() noexcept {
         return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator retire <number or name>, "
                "/narrator talk, /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object, "
-               "/narrator accept, /narrator decline, /narrator wait <what happens while you wait>";
+               "/narrator accept, /narrator decline, /narrator wait <what happens while you wait>, /narrator read [next | stop]";
     }
 
     [[nodiscard]] bool ready() const noexcept { return client_.private_narrator_ready() && !terminal_.load(std::memory_order_acquire); }
@@ -183,6 +188,7 @@ public:
         case Command::accept: (void)answer_offer(std::move(snapshot), true); break;
         case Command::decline: (void)answer_offer(std::move(snapshot), false); break;
         case Command::wait: (void)hold_wait(parsed->argument); break;
+        case Command::read: (void)read_aloud(std::move(snapshot), parsed->argument); break;
         }
         return true;
     }
@@ -323,6 +329,16 @@ public:
         }
         if (address()) return false; // Talking to an object: the narrator keeps quiet.
         return submit_turn(std::move(snapshot), protocol_native::NarratorTurnKind::trigger, {}, {}, std::move(cue));
+    }
+
+    // `/narrator read [next | stop]` (flat): the selected narrator reads the terminal entry, mod book or shared
+    // note the player opened last aloud, one passage per command, word for word. The server keeps the place and the text;
+    // nothing here is player speech or NPC history. Stop silences the passage at once.
+    [[nodiscard]] bool read_aloud(Snapshot snapshot, std::string_view argument) {
+        if (!client_.private_narrator_reading_ready()) { notify_("SYNTH private narrator: reading aloud needs the flat game with reading capture or note sharing"); return false; }
+        if (argument == "stop") cancel_local();
+        return submit_command(std::move(snapshot), protocol_native::NarratorAction::read, {}, false, {}, std::nullopt, 0,
+                              argument.empty() ? std::string{"start"} : std::string{argument});
     }
 
     // Cancel Reply: the live turn and its playback stop locally at once; the server retires every unfinished reply.
@@ -578,12 +594,22 @@ private:
     [[nodiscard]] bool submit_command(Snapshot snapshot, protocol_native::NarratorAction action, std::string definition_id,
                                       bool announce, std::string cursor = {},
                                       std::optional<protocol_native::NarratorObjectRef> bound_object = std::nullopt,
-                                      std::uint64_t offer_id = 0) {
+                                      std::uint64_t offer_id = 0, std::string read_op = {}) {
         if (!admissible(snapshot)) return false;
+        // A passage read aloud is owned like a narrator turn, so Dialogue Stop, /narrator cancel or the next turn silences it.
+        const auto reads = action == protocol_native::NarratorAction::read && read_op != "stop";
+        auto owner = session_;
+        if (reads) {
+            std::scoped_lock lock{mutex_};
+            if (turn_) turn_->cancel();
+            turn_.emplace(session_);
+            owner = turn_->token();
+        }
         const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
-            tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{timeout_ms_}, session_,
+            tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{timeout_ms_}, owner,
             requests_.track_response([this, snapshot = std::move(snapshot), action, definition_id = std::move(definition_id), announce,
-                                      cursor = std::move(cursor), bound_object = std::move(bound_object), offer_id](const core::CancellationToken& cancellation) {
+                                      cursor = std::move(cursor), bound_object = std::move(bound_object), offer_id,
+                                      read_op = std::move(read_op), reads](const core::CancellationToken& cancellation) {
                 if (stopped(cancellation)) return;
                 try {
                     const auto context_turn = client_.begin_context_turn();
@@ -594,17 +620,18 @@ private:
                     }
                     const auto outcome = client_.send_narrator("narrator_command", context.context_binding,
                         [&](const protocol_native::EventContext& event) {
-                            return protocol_native::encode_narrator_command(event, action, definition_id, cursor, bound_object, offer_id);
+                            return protocol_native::encode_narrator_command(event, action, definition_id, cursor, bound_object, offer_id, read_op);
                         });
                     const auto mutating = action == protocol_native::NarratorAction::select || action == protocol_native::NarratorAction::bind_object ||
-                        action == protocol_native::NarratorAction::retire || action == protocol_native::NarratorAction::accept_offer;
+                        action == protocol_native::NarratorAction::retire || action == protocol_native::NarratorAction::accept_offer || reads;
                     if (failure_code(outcome) == "narrator_state_changed" && !stopped(cancellation))
                         resync(context.context_binding, cancellation);
                     if (!absorb(outcome, cancellation, mutating) || stopped(cancellation)) {
                         if (!stopped(cancellation)) notify_("SYNTH private narrator: " + failure(outcome));
                         return;
                     }
-                    if (action == protocol_native::NarratorAction::cancel) notify_("SYNTH private narrator reply cancelled");
+                    if (action == protocol_native::NarratorAction::read) present_reading(outcome, snapshot, cancellation);
+                    else if (action == protocol_native::NarratorAction::cancel) notify_("SYNTH private narrator reply cancelled");
                     else if (action == protocol_native::NarratorAction::transcript) show_transcript();
                     else if (action == protocol_native::NarratorAction::bind_object) notify_("SYNTH object narrator bound; /narrator object talk");
                     else if (action == protocol_native::NarratorAction::retire) notify_("SYNTH narrator retired from this save; the library and older saves keep it");
@@ -687,6 +714,28 @@ private:
             return false;
         }
         return true;
+    }
+
+    // Network worker: says where the reading stands and hands the passage to the narrator's voice. No receipt follows; the
+    // server recorded the passage when it answered.
+    void present_reading(const RequestOutcome& outcome, const Snapshot& snapshot, const core::CancellationToken& cancellation) {
+        const auto state = view().state;
+        if (!state.reading) return;
+        const auto& reading = *state.reading;
+        const auto part = "part " + std::to_string(reading.passage) + " of " + std::to_string(reading.passages);
+        const auto reader = state.selected ? state.selected->display_name : std::string{"The narrator"};
+        if (reading.status == "stopped") { notify_("SYNTH stopped reading " + reading.title + " at " + part); return; }
+        notify_("SYNTH " + reader + " reads " + reading.title + ", " + part +
+                (reading.status == "finished" ? " (the end)" : "; /narrator read next continues"));
+        for (const auto& candidate : outcome.lines) {
+            const auto* reply = std::get_if<protocol_native::NarratorReply>(&candidate.payload);
+            if (!reply || stopped(cancellation)) continue;
+            auto line = candidate;
+            protocol_native::Dialogue dialogue{protocol_native::Narrator{"narrator", reply->narrator.display_name}, reply->text,
+                                               std::nullopt, reply->speech, std::nullopt, false};
+            line.payload = dialogue;
+            present_(line, dialogue, snapshot, cancellation, [](presentation::DialogueDelivery, bool) {});
+        }
     }
 
     // Network worker. Upload, publish and the turn share one context transaction; the player's input is recorded by the
@@ -904,6 +953,10 @@ private:
         if (code == "narrator_object_mismatch") return "that is not the object this narrator belongs to";
         if (code == "narrator_object_bound") return "that narrator or object is already bound";
         if (code == "narrator_not_applied") return "that narrator is not in this save";
+        if (code == "reading_unavailable") return "open a terminal entry or mod book, or share a note, first";
+        if (code == "reading_kind_unsupported") return "magazines and holotapes are not read aloud";
+        if (code == "reading_none") return "nothing is being read; use /narrator read";
+        if (code == "reading_busy") return "a companion is reading aloud; ask them to stop first";
         if (!code.empty()) return code;
         return outcome.detail.empty() ? std::string{"request failed"} : outcome.detail;
     }
