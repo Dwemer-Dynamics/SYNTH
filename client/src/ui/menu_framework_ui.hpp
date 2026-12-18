@@ -1631,9 +1631,9 @@ public:
             F4SEMenuFramework::AddSectionItem(pages[0].title, detail::render_controls);
             F4SEMenuFramework::AddSectionItem(pages[1].title, detail::render_voice);
             F4SEMenuFramework::AddSectionItem(pages[2].title, detail::render_dialogue);
-            F4SEMenuFramework::AddSectionItem(pages[3].title, detail::render_activation);
             F4SEMenuFramework::AddSectionItem(pages[4].title, detail::render_world);
             F4SEMenuFramework::AddSectionItem(pages[5].title, detail::render_status);
+            F4SEMenuFramework::AddSectionItem(pages[3].title, detail::render_activation);
 
             // Defer SYNTH's windows - the chatbox and the control menu - to the
             // framework's render lifecycle. Both block game input while open so
