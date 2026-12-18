@@ -391,6 +391,18 @@ class NpcMaster
         return true;
     }
 
+    // Recheck the biography under the same row lock as the attempt, including in a caller transaction.
+    public function clearPendingAutofill(array $snapshot, callable $hasMeaningfulData): bool {
+        $id = (int) $snapshot['id'];
+        return $this->withProfileRowWrite($id, function ($row) use ($snapshot, $id, $hasMeaningfulData) {
+            return self::sameAutofillAttempt($snapshot, $row)
+                && empty($row['lock_profile'])
+                && !empty($this->getExtendedData($row)['auto_profile_pending'])
+                && $hasMeaningfulData($row)
+                && $this->rows->clearPendingAutofill($this->table, $id);
+        }, true);
+    }
+
     // Hold the row until dispatch and its marker commit together. A failed dispatch leaves no cooldown.
     public function queueAutofill(array $snapshot, callable $dispatch): bool {
         $id = (int) $snapshot['id'];
