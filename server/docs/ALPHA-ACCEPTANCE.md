@@ -1201,6 +1201,8 @@ See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
 - [ ] Simulate a failed API Keys read after an unconfirmed change. Retry with the keyboard.
       Verify the warning stays visible, unchanged drafts survive and only list reads are sent.
       Return an incomplete second page and verify Retry stays available. A complete empty list should clear the rows.
+- [ ] Simulate a failed local list query, then a failed shared query after readiness. Check that
+      both preserve drafts and offer Retry. Verify local rows remain usable without a shared store.
 - [ ] A 5 px horizontal overflow remains on the API Keys page at 390 px.
 - [ ] Browser keyboard, Save, Clear and confirm/cancel workflows. The evidence above is HTTP plus page inspection.
 - [x] Custom-key Delete id: on disposable PostgreSQL 17.11 in the same namespace setup, a valid custom id deletes

@@ -270,7 +270,7 @@ SynthUi.page('keys', ctx => {
         ctx.status(statusLine, saved + ' key(s) saved: ' + shared.length + ' global, ' + local.length + ' SYNTH-only.');
     };
 
-    // The full list, in pages of the API's maximum.
+    // Read 200 rows per page and render only after the last successful read.
     const load = async () => {
         try {
             const items = [];

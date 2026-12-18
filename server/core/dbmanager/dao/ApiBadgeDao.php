@@ -68,11 +68,13 @@ final class ApiBadgeDao
     /**
      * Every key as ApiBadge objects: global keys first (oldest first), then SYNTH-only keys (by id).
      *
+     * The dashboard requires a complete read so a failed query cannot replace drafts with an empty list.
+     *
      * @return list<ApiBadge>
      */
-    public function listAll(): array
+    public function listAll(bool $requireComplete = false): array
     {
-        return array_map($this->entity(...), $this->rows(null, false));
+        return array_map($this->entity(...), $this->rows(null, $requireComplete));
     }
 
     /**
@@ -299,11 +301,12 @@ final class ApiBadgeDao
      *
      * @return list<array<string,string>>
      */
-    private function rows(?string $store, bool $unused): array
+    private function rows(?string $store, bool $requireComplete): array
     {
         $out = [];
         if ($store !== ApiKeyRef::LOCAL && ($shared = $this->usable()) !== null) {
-            foreach ($this->guard(fn() => $shared->listActive(true), []) as $key) {
+            $keys = $requireComplete ? $shared->listActive(true) : $this->guard(fn() => $shared->listActive(true), []);
+            foreach ($keys as $key) {
                 $out[] = ['id' => 'shared:'.$key['id'], 'store' => ApiKeyRef::SHARED, 'label' => $key['label'], 'provider' => $key['provider'],
                     'origin' => $key['origin'], 'revision' => $key['revision'], 'secret' => $key['secret']];
             }
@@ -315,6 +318,9 @@ final class ApiBadgeDao
                         'revision' => '0', 'secret' => (string) $key['api_key']];
                 }
             } catch (\Doctrine\DBAL\Exception|\Doctrine\DBAL\Driver\Exception $error) {
+                if ($requireComplete) {
+                    throw $error;
+                }
                 self::note('SYNTH-only API key list could not be read');
             }
         }

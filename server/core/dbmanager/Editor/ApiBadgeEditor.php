@@ -94,7 +94,7 @@ final class ApiBadgeEditor
         if ($limit < 1 || $limit > EntityEditor::MAX_LIMIT) {
             throw EditError::invalid('limit must be from 1 to ' . EntityEditor::MAX_LIMIT . '.');
         }
-        $all = array_map(self::item(...), $this->dao->listAll());
+        $all = array_map(self::item(...), $this->dao->listAll(requireComplete: true));
 
         return [
             'items' => array_slice($all, $offset, $limit),
