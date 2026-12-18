@@ -25,25 +25,25 @@ final class PrivateNarratorLane
     }
 
     /**
-     * Inline narration in the selected private narrator's voice: its profile's text-to-speech connector (else the
-     * default narrator profile's) and its voice (else the old Narrator's). False when none is selected, so the caller
-     * keeps the old Narrator's voice.
+     * Only an inherited profile uses the saved Narrator setting. A missing explicit binding throws
+     * so the caller skips narration. False means there is no selection and permits legacy routing.
      */
     public static function loadInlineVoice(): bool
     {
         $selected = self::selected();
         if ($selected === null) return false;
         $profiles = new \Synth\Core\DbManager\Characters\CoreProfile();
-        $profile = $selected['profile_id'] !== null ? $profiles->getById($selected['profile_id']) : null;
-        if (!is_array($profile) || $profile === []) {
-            $fallback = (new \Synth\Core\DbManager\Settings\Narrator())->getProfileId();
-            $profile = $fallback ? $profiles->getById($fallback) : null;
-        }
+        $profileId = $selected['profile_id'] ?? (new \Synth\Core\DbManager\Settings\Narrator())->getProfileId();
+        $profile = $profileId ? $profiles->getById($profileId) : null;
         $connectorId = is_array($profile) ? intval($profile['tts_connector_id'] ?? 0) : 0;
-        if ($connectorId > 0) {
-            $connectors = new \Synth\Core\DbManager\Connectors\TTSConnector();
-            $connector = $connectors->getById($connectorId);
-            if (is_array($connector) && $connector !== []) $connectors->setOldGlobals($connector);
+        $connectors = new \Synth\Core\DbManager\Connectors\TTSConnector();
+        $connector = $connectorId > 0 ? $connectors->getById($connectorId) : null;
+        if (is_array($connector) && $connector !== []) {
+            $connectors->setOldGlobals($connector);
+        } elseif ($selected['profile_id'] !== null) {
+            // False requests the legacy narrator. Throw so the caller skips only this narration block
+            // instead of using the saved default or the NPC connector for a missing explicit binding.
+            throw new \RuntimeException('Selected narrator speech unavailable. Select another narrator or update its profile.');
         }
         \Synth\Bootstrap::forget('PATCH_OVERRIDE_TTS_LANGUAGE');
         \Synth\Bootstrap::forget('PATCH_OVERRIDE_TTS_OPTIONS');

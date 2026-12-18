@@ -117,6 +117,28 @@ final class NarratorLaneHeadDao
     {
         $connection = $this->connection();
         self::lockPlaythrough($connection, $playthroughId);
+        if ($stateId !== null) {
+            // Publish restored assignments under the same profile locks as a new selection. A pending
+            // update can also become eligible again on its original state. Lock in stable ID order.
+            // Missing rows never veto a load. Keep their explicit IDs for read-time refusal and recovery.
+            $connection->executeQuery(
+                "SELECT p.id FROM public.core_profiles p
+                 WHERE p.id IN (
+                     SELECT r.profile_id FROM public.core_narrator_state s
+                     CROSS JOIN LATERAL jsonb_each_text(s.applied_revisions) a
+                     JOIN public.core_narrator_definition_revision r
+                       ON r.revision_id = a.value::bigint AND r.definition_id = a.key
+                     WHERE s.state_id = ? AND s.playthrough_id = ?
+                     UNION ALL
+                     SELECT r.profile_id FROM public.core_narrator_offer o
+                     JOIN public.core_narrator_definition_revision r USING (definition_id, revision_id)
+                     WHERE o.target_state_id = ? AND o.playthrough_id = ? AND o.state = 'pending'
+                       AND NOT o.switch_selection
+                 )
+                 ORDER BY p.id FOR KEY SHARE OF p",
+                [$stateId, $playthroughId, $stateId, $playthroughId]
+            )->free();
+        }
         // The head locks exclude new claims and receipts. A live turn may still be transcribing without
         // output. If terminal commit wins the execution lock, revoke only its still-unheard reply.
         $connection->executeStatement(
