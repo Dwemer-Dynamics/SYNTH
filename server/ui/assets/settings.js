@@ -793,7 +793,7 @@ SynthUi.page('settings', ctx => {
         presetButtons.apply.disabled = presetSelect.disabled || favoritePending || !preset;
         presetButtons.save.disabled = presetSelect.disabled;
         presetButtons.overwrite.disabled = presetSelect.disabled || !preset || preset.built_in;
-        presetNote.textContent = preset?.description || 'Presets hold the global switches, limits and context selections. Prompts, connectors and profiles stay as they are.';
+        if (presetState.token) presetNote.textContent = preset?.description || 'Presets hold the global switches, limits and context selections. Prompts, connectors and profiles stay as they are.';
     };
     const showPresets = (presets, keep) => {
         presetState.presets = Array.isArray(presets) ? presets : [];
