@@ -20,6 +20,30 @@ SynthUi.page('automations', ctx => {
     const stamp = value => new Date(value).toLocaleString();
     let editor, data, request, timer, resultLoad, uncertainWrite;
 
+    // Upgrade the existing select so cached scripts can still use the original toolbar.
+    const filters = h('div', {class: 'work-filters', role: 'group', 'aria-label': 'Show'});
+    let selected = kind.value;
+    for (const option of kind.options) {
+        const button = h('button', {type: 'button', value: option.value}, option.text, ' ', h('span'));
+        button.addEventListener('click', () => {
+            selected = button.value;
+            render();
+        }, {signal});
+        filters.append(button);
+    }
+    kind.closest('label').remove();
+    search.closest('label').after(filters);
+
+    // Totals describe active work before search. Never carry them across loads.
+    function updateFilters() {
+        for (const button of filters.children) {
+            button.classList.toggle('btn-primary', button.value === selected);
+            button.setAttribute('aria-pressed', String(button.value === selected));
+            button.lastChild.textContent = !data ? '' : button.value ? data[button.value].length
+                : data.routines.length + data.commitments.length + data.visits.length;
+        }
+    }
+
     // Distinguish a stored plan from a current execution claim.
     function card(group, row, index) {
         const identity = row.npc_plugin + ' · ' + row.npc_form_id;
@@ -63,7 +87,8 @@ SynthUi.page('automations', ctx => {
         return h('details', {'data-key': JSON.stringify([group, row.id, row.npc_form_id, row.npc_plugin.toLowerCase()]),
             'data-claimed': row.claimed || false},
             h('summary', {}, h('strong', {text: row.npc_name}), h('span', {text: title})),
-            h('p', {text: identity + ' · ' + row.id}), h('p', {class: 'synth-muted', text: detail}), action, edit);
+            h('p', {text: identity + (group === 'visits' ? ' · Task ID ' : ' · ') + row.id}),
+            h('p', {class: 'synth-muted', text: detail}), action, edit);
     }
 
     // Bind the displayed decision to the selected row and both requested hours. Only review knows the place identity.
@@ -247,11 +272,14 @@ SynthUi.page('automations', ctx => {
             if (!row || !Object.hasOwn(outcomes, row.status)) continue;
             const detail = row.npc_name + ' → ' + row.recipient + (row.place_name ? ' at ' + row.place_name : '')
                 + (row.when === 'on_return' ? ' · On return' : ' · Requested immediately')
-                + ' · ' + outcomes[row.status];
+                + ' · ' + outcomes[row.status] + ' · Task ID ' + row.id;
             const actors = row.npc_plugin + ' · ' + row.npc_form_id + ' → ' + row.recipient_plugin + ' · ' + row.recipient_form_id;
-            const item = h('li', {'data-outcome': row.status}, h('span', {text: stamp(row.recorded_at)}),
+            // Only the server can date the observation in the loaded game.
+            const game = typeof row.game_time === 'string' && row.game_time.trim() ? 'Game time ' + row.game_time + ' · ' : '';
+            const item = h('li', {'data-outcome': row.status},
+                h('span', {text: game + 'Recorded (local) ' + stamp(row.recorded_at)}),
                 h('span', {text: detail, title: actors}));
-            if (!query || (item.textContent + ' ' + actors + ' ' + row.id).toLowerCase().includes(query)) rows.push(item);
+            if (!query || (item.textContent + ' ' + actors).toLowerCase().includes(query)) rows.push(item);
         }
         return rows.length ? h('details', {class: 'visit-history', 'data-key': 'recent-visits'},
             h('summary', {text: 'Recent visits (' + rows.length + ')'}), h('ul', {}, rows)) : null;
@@ -259,6 +287,7 @@ SynthUi.page('automations', ctx => {
 
     // Restore disclosures and keyboard focus only within the same load.
     function render(sameLoad = true) {
+        updateFilters();
         if (!data) return;
         const open = new Set(sameLoad ? [...work.querySelectorAll('details[open]')].map(node => node.dataset.key) : []);
         const focused = work.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.key : null;
@@ -266,7 +295,7 @@ SynthUi.page('automations', ctx => {
         const sections = [];
         let count = 0, focus;
         for (const [key, label] of Object.entries(groups)) {
-            if (kind.value && kind.value !== key) continue;
+            if (selected && selected !== key) continue;
             const cards = [];
             data[key].forEach((row, index) => {
                 const node = card(key, row, index);
@@ -295,7 +324,7 @@ SynthUi.page('automations', ctx => {
             + (data.social ? '' : ' · Social visits unavailable for this runtime');
         const message = count ? count + (count === 1 ? ' entry' : ' entries')
             : sections.length ? 'No active entries shown.'
-            : query || kind.value ? 'No entries match these filters.' : 'No routines, commitments or visits to show.';
+            : query || selected ? 'No entries match these filters.' : 'No routines, commitments or visits to show.';
         if (line.textContent !== message) status(line, message);
     }
 
@@ -308,6 +337,7 @@ SynthUi.page('automations', ctx => {
         }
         result.hidden = !resultLoad;
         data = null;
+        updateFilters();
         if (work.contains(document.activeElement)) refresh.focus();
         work.replaceChildren();
         context.textContent = '';
@@ -365,9 +395,9 @@ SynthUi.page('automations', ctx => {
     }
 
     search.addEventListener('input', () => render(), {signal});
-    kind.addEventListener('change', () => render(), {signal});
+    updateFilters();
     $('[data-clear]').addEventListener('click', () => {
-        kind.value = search.value = '';
+        selected = search.value = '';
         render();
         search.focus();
     }, {signal});
