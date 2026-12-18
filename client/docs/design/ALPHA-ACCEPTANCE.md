@@ -39,6 +39,9 @@
 
 ## Flat NPC directory
 
+- [ ] At normal and enlarged menu scale, open Voice & Audio in flat Settings. Navigate to
+      the final row with the keyboard and controller. Check focus visibility, label wrapping
+      and that changing tabs preserves an unconfirmed volume adjustment.
 - [ ] From the wheel, open Settings and switch from Wheel group to Known NPCs. Search for
       duplicate names across pages. Select the second result and check its plugin and local
       form ID. Verify Back refreshes the list and no chat, targeting or edit occurs.
