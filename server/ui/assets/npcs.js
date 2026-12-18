@@ -729,12 +729,25 @@ SynthUi.page('npcs', ctx => {
                 h('details', {}, h('summary', {text: 'Metadata'}), h('pre', {class: 'npcs-json', 'data-npc-metadata': '', text: JSON.stringify(record.metadata ?? null, null, 2)})),
                 h('details', {}, h('summary', {text: 'Extended data'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.extended_data ?? null, null, 2)}))),
             record.id && record.actor_identity_id ? h('section', {class: 'npcs-section', 'data-observations': ''}) : null,
-            record.id ? diaryConsent(Number(record.id)) : null);
+            record.id ? diaryConsent(record) : null);
     };
 
     // Diary consent (R13d, from the classic Info tab): the player's standing consent for automatic diaries after waiting or
     // sleeping, per NPC and bound to the connector shown (managers/Diary). Saved at once; not part of Save.
-    const diaryConsent = npcId => {
+    const diaryConsent = record => {
+        const npcId = Number(record.id);
+        const profile = profiles.find(item => String(item.id) === String(record.profile_id));
+        // Mirror synth_diary_resolve_automation for the saved NPC and the profile snapshot loaded with this page.
+        const setting = (key, inherited) => {
+            const value = record.extended_data?.[key];
+            if (value != null && value !== '') {
+                if (typeof value === 'object') return 'Unknown';
+                return value && value !== '0' ? 'On (NPC override)' : 'Off (NPC override)';
+            }
+            if (record.profile_id === null) return 'Off (no profile)';
+            if (inherited == null) return 'Unknown (profile unavailable)';
+            return inherited ? 'On (inherited from profile)' : 'Off (inherited from profile)';
+        };
         const call = async (path, body) => {
             try {
                 const response = await fetch(url.root('/diary/wait-consent' + path), {method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
@@ -754,7 +767,7 @@ SynthUi.page('npcs', ctx => {
                 toggle.checked = answer.granted === true;
                 toggle.disabled = !answer.connector;
                 const c = answer.connector;
-                note.textContent = !c ? 'No diary connector on this NPC\'s profile.' : 'Sends to ' + (c.label || 'connector ' + c.id) + ' (' + [c.driver, c.model, c.host].filter(Boolean).join(', ')
+                note.textContent = !c ? 'No diary destination available.' : 'Destination — ' + (c.label || 'connector ' + c.id) + ' (' + [c.driver, c.model, c.host].filter(Boolean).join(', ')
                     + '). Fingerprint ' + String(fingerprint).slice(0, 12) + '…' + (answer.granted ? (answer.granted_via === 'upgrade' ? ' Kept on by the upgrade.' : ' Granted.') : ' Not granted.');
             };
             call('', {npc_id: npcId, scope}).then(show);
@@ -769,8 +782,11 @@ SynthUi.page('npcs', ctx => {
             return h('label', {class: 'npcs-field npcs-check'}, toggle, h('span', {text: label}), note);
         };
         return h('fieldset', {class: 'npcs-consent'}, h('legend', {text: 'Diary consent'}),
-            row('party_wait', 'After waiting'), row('nearby_sleep', 'After sleeping'),
-            h('small', {class: 'synth-muted', text: 'Automatic diaries are written only with your consent for the connector shown. Changing this NPC\'s name or profile, the profile\'s diary connector or that connector withdraws it. Saved at once; not part of Save.'}));
+            h('small', {text: 'Auto Diary — ' + setting('auto_diary_enabled', profile?.autoDiary)}),
+            h('small', {text: 'Auto Diary on wait — ' + setting('auto_diary_wait_enabled', profile?.autoDiaryWait)}),
+            h('small', {class: 'synth-muted', text: 'Profile values are from when you opened this page. Sleep requires Auto Diary and a nearby NPC. Waiting requires both settings and a party member. The checkboxes below approve destinations without changing these settings.'}),
+            row('party_wait', 'Wait (party only)'), row('nearby_sleep', 'Sleep (nearby NPCs)'),
+            h('small', {class: 'synth-muted', text: 'Approval changes take effect immediately without Save. Renaming this NPC, changing their profile or changing the diary connector withdraws approval.'}));
     };
 
     // ---- R13c: export, import, history restore, pictures and the bulk actions ----
@@ -1891,7 +1907,11 @@ SynthUi.page('npcs', ctx => {
     (async () => {
         try {
             const data = await api.json(url.edit('/profile') + '?limit=500&order=label', {signal});
-            profiles = (data.items || []).map(item => ({id: item.id, label: item.label}));
+            profiles = (data.items || []).map(item => ({
+                id: item.id, label: item.label,
+                autoDiary: item.metadata === undefined ? null : [true, 1, '1'].includes(item.metadata?.AUTO_DIARY_ENABLED),
+                autoDiaryWait: item.metadata === undefined ? null : [true, 1, '1'].includes(item.metadata?.AUTO_DIARY_WAIT_ENABLED),
+            }));
         } catch (error) {
             if (error?.name === 'AbortError') return;
             profiles = [];

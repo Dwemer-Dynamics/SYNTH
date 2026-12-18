@@ -33,8 +33,8 @@ SynthUi.page('profiles', ctx => {
             ['MIDDLE_TERM_MEMORY_ENABLED', 'Recollections', 'Summarizes recent conversations for each NPC. The first update needs at least 5 eligible conversation summaries. Later updates need at least 10 new ones. An NPC’s own setting overrides this profile default.'],
         ]],
         ['Diary', [
-            ['AUTO_DIARY_ENABLED', 'Auto Diary', 'Nearby NPCs write diary entries when the player sleeps or waits.'],
-            ['AUTO_DIARY_WAIT_ENABLED', 'Auto Diary on wait', 'With Auto Diary on, also write entries on wait, not only sleep.'],
+            ['AUTO_DIARY_ENABLED', 'Auto Diary', 'Allows automatic diaries for nearby NPCs when the player sleeps. NPC settings can override these defaults. Approve each destination separately in NPC Info.'],
+            ['AUTO_DIARY_WAIT_ENABLED', 'Auto Diary on wait', 'Also allows diaries when the player waits, for party members only. Both Auto Diary and this setting must be on for the NPC.'],
             ['LATEST_DIARY_CONTEXT_ENABLED', 'Include latest diary entry', 'Add the NPC’s newest diary entry to every reply prompt.'],
         ]],
         ['LLM', [
