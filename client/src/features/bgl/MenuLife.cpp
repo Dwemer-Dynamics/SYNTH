@@ -26,8 +26,9 @@ void MenuLife::back() {
 bool MenuLife::prepare(const Action& argAction, const core::CancellationToken& argSession, std::uint64_t argOpening) {
     BglRead next{argOpening, argAction.request, 0, {}, {}};
     if (argAction.slot) {
+        if (argOpening != currentRead.opening || argAction.roster.empty() ||
+            argAction.roster != currentAction.roster) return false;
         next.actor = actors[argAction.slot - 1];
-        if (argOpening != currentRead.opening) return false;
         if (argAction.direction != "latest") {
             if (pending || revision.empty() || next.actor != currentRead.actor) return false;
             if (argAction.direction == "older" && more) next.page = currentRead.page + 1;

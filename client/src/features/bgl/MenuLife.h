@@ -74,6 +74,9 @@ public:
         cancel();
         if (!expired && result->page) {
             auto& page = *result->page;
+            // The bridge never reuses a ticket within an opening. History keeps this roster binding.
+            if (!currentAction.slot)
+                currentAction.roster = std::to_string(currentRead.opening) + "/" + std::to_string(currentAction.request);
             argReply = argCodec.life_page(currentAction, true, std::move(page.rows), currentRead.page, page.more);
             if (!argReply.empty()) {
                 if (!currentAction.slot) actors = std::move(page.actors);
