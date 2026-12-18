@@ -657,11 +657,12 @@ std::string encode_narrator_command(const json::Value& f, const pn::EventContext
     const auto kind = action == "state" ? pn::NarratorAction::state : action == "select" ? pn::NarratorAction::select
         : action == "transcript" ? pn::NarratorAction::transcript : action == "bind_object" ? pn::NarratorAction::bind_object
         : action == "retire" ? pn::NarratorAction::retire : action == "accept_offer" ? pn::NarratorAction::accept_offer
-        : action == "decline_offer" ? pn::NarratorAction::decline_offer : pn::NarratorAction::cancel;
+        : action == "decline_offer" ? pn::NarratorAction::decline_offer : action == "read" ? pn::NarratorAction::read
+        : pn::NarratorAction::cancel;
     std::optional<pn::NarratorObjectRef> object;
     if (const auto* o = opt(p, "object")) object = narrator_object(*o);
     return pn::encode_narrator_command(c, kind, str_or(p, "definition_id"), str_or(p, "cursor"), object,
-                                       opt(p, "offer_id") ? u64(p, "offer_id") : 0);
+                                       opt(p, "offer_id") ? u64(p, "offer_id") : 0, str_or(p, "op"));
 }
 std::string encode_narrator_turn(const json::Value& f, const pn::EventContext& c) {
     const auto& p = req(f, "payload");

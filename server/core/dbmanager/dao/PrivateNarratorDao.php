@@ -509,6 +509,88 @@ class PrivateNarratorDao
         });
     }
 
+    /**
+     * `/narrator read`, read only: this load's reading position, whether a companion is reading aloud on this load, and for
+     * a start the readable the player opened last in this session and generation. That is the newest reading capture (a
+     * terminal entry, magazine, holotape or mod book) or the newest note the player shared, whichever came later; a
+     * private note read is never a candidate. Its text comes from core_readable only, never from the request. Otherwise the
+     * readable is the one the position names.
+     * @return array{cursor: ?array, busy: bool, readable: ?array{id: int, kind: string, title: string, content: string}}
+     */
+    public function readingPlan(string $playthrough, bool $start): array
+    {
+        $event = $this->owner->event;
+        $load = [$playthrough, $event['session_id'], $event['generation']];
+        $cursor = $this->one('SELECT * FROM public.core_narrator_reading WHERE playthrough_id=$1 AND session_id=$2 AND generation=$3', $load);
+        $busy = $this->one('SELECT 1 FROM public.core_companion_reading WHERE playthrough_id=$1 AND session_id=$2 AND generation=$3', $load) !== null;
+        if ($cursor !== null) $cursor = ['readable_id' => intval($cursor['readable_id']), 'text_sha256' => $cursor['text_sha256'],
+            'cursor' => intval($cursor['cursor']), 'status' => $cursor['status'], 'definition_id' => $cursor['definition_id']];
+        $text = static fn(?array $row): ?array => $row === null ? null : ['id' => intval($row['id']), 'kind' => $row['kind'],
+            'title' => strval($row['title']), 'content' => strval($row['content'])];
+        if (!$start) return ['cursor' => $cursor, 'busy' => $busy, 'readable' => $cursor === null ? null
+            : $text($this->one('SELECT id,kind,title,content FROM public.core_readable WHERE id=$1', [$cursor['readable_id']]))];
+        $read = $this->one("SELECT h.id,(h.event_payload->>'party')::jsonb->'input_event'->>'kind' AS kind,
+                (h.event_payload->>'party')::jsonb->>'readable_id' AS readable_id
+            FROM public.core_history_event h WHERE h.session_id=$2 AND h.generation=$3 AND h.playthrough_id=$1
+                AND h.event_payload->>'type'='reading_event' ORDER BY h.id DESC LIMIT 1", $load);
+        $shared = $this->one("SELECT x.history_event_id AS id,'note' AS kind,x.readable_id FROM public.core_note_share x
+            JOIN public.core_request_execution e ON e.session_id=x.session_id AND e.request_id=x.request_id AND e.state='complete'
+            WHERE x.session_id=$2 AND x.generation=$3 AND x.playthrough_id=$1 ORDER BY x.history_event_id DESC LIMIT 1", $load);
+        $newest = $shared !== null && ($read === null || intval($shared['id']) > intval($read['id'])) ? $shared : $read;
+        if ($newest === null) throw new NarratorRejected('reading_unavailable');
+        // A magazine has next to no text and a holotape already speaks, as for companion reading aloud.
+        if (in_array($newest['kind'], ['magazine', 'holotape'], true)) throw new NarratorRejected('reading_kind_unsupported');
+        $readable = $newest['readable_id'] === null ? null
+            : $this->one('SELECT id,kind,title,content FROM public.core_readable WHERE id=$1', [intval($newest['readable_id'])]);
+        if ($readable === null) throw new NarratorRejected('reading_unavailable');
+        if (!in_array($readable['kind'], ['terminal', 'note', 'book'], true))
+            throw new NarratorRejected('reading_kind_unsupported');
+        return ['cursor' => $cursor, 'busy' => $busy, 'readable' => $text($readable)];
+    }
+
+    /**
+     * Commits one `/narrator read` step under the lane lock, if this load's reading position is still $expected (null: none):
+     * the position becomes $next and, for a passage read, one narrator transcript line ($line) and a new state record it.
+     * Unfinished narrator replies are retired, as for new input. Returns the lane's state ID.
+     * @param array{definition_id: string, readable_id: int, text_sha256: string, cursor: int, status: string} $next
+     */
+    public function recordReading(string $playthrough, ?array $expected, array $next, ?string $line): ?int
+    {
+        return $this->locked(function ($connection, array $event, array $head) use ($playthrough, $expected, $next, $line): ?int {
+            if ($head['playthrough_id'] !== $playthrough) throw new NarratorRejected('narrator_state_changed');
+            $row = $this->lockedOne($connection, 'SELECT readable_id,text_sha256,cursor,status,definition_id FROM public.core_narrator_reading
+                WHERE playthrough_id=$1 AND session_id=$2 AND generation=$3 FOR UPDATE', [$playthrough, $event['session_id'], $event['generation']]);
+            if ($row !== null) $row = ['readable_id' => intval($row['readable_id']), 'text_sha256' => $row['text_sha256'],
+                'cursor' => intval($row['cursor']), 'status' => $row['status'], 'definition_id' => $row['definition_id']];
+            if ($row != $expected) throw new NarratorRejected('narrator_state_changed');
+            $stateId = $head['state_id'];
+            if ($line !== null) {
+                $state = $this->state($head['state_id']);
+                $revisionId = $state['applied'][$next['definition_id']] ?? null;
+                if ($state['selected'] !== $next['definition_id'] || $revisionId === null) throw new NarratorRejected('narrator_selection_changed');
+                self::retireLane($connection, $event, $head);
+                $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
+                    (parent_entry_id,playthrough_id,role,kind,definition_id,revision_id,speaker_name,text,session_id,generation,request_id,parent_persona_entry_id)
+                    VALUES($1,$2,'narrator','reply',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING entry_id",
+                    [$state['transcript_head'], $playthrough, $next['definition_id'], $revisionId,
+                        mb_substr(trim(strval($this->revision($revisionId)['name'] ?? '')), 0, 64) ?: 'Narrator', $line,
+                        $event['session_id'], $event['generation'], $event['request_id'], $state['persona_heads'][$next['definition_id']] ?? null]);
+                if ($entry === null) throw new \RuntimeException('Unable to record private narrator reading');
+                $stateId = $this->insertState($connection, $event, $head, $state['applied'], $state['selected'],
+                    intval($entry['entry_id']), 'reply', $next['definition_id']);
+            }
+            if (!@pg_query_params($connection, 'INSERT INTO public.core_narrator_reading
+                    (playthrough_id,session_id,generation,definition_id,readable_id,text_sha256,cursor,status)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (playthrough_id,session_id) DO UPDATE SET generation=EXCLUDED.generation,
+                    definition_id=EXCLUDED.definition_id,readable_id=EXCLUDED.readable_id,text_sha256=EXCLUDED.text_sha256,
+                    cursor=EXCLUDED.cursor,status=EXCLUDED.status,updated_at=NOW()',
+                [$playthrough, $event['session_id'], $event['generation'], $next['definition_id'], $next['readable_id'],
+                    $next['text_sha256'], $next['cursor'], $next['status']]))
+                throw new \RuntimeException('Unable to record private narrator reading position');
+            return $stateId;
+        });
+    }
+
     // Stop in-flight turns and revoke replay of unheard replies, except the caller's own.
     private static function retireLane($connection, array $event, array $head): void
     {

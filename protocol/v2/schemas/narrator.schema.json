@@ -33,7 +33,16 @@
             "bind_object",
             "retire",
             "accept_offer",
-            "decline_offer"
+            "decline_offer",
+            "read"
+          ]
+        },
+        "op": {
+          "$comment": "read only (narrator.reading.v1): start the readable opened last, read the next passage or stop.",
+          "enum": [
+            "start",
+            "next",
+            "stop"
           ]
         },
         "definition_id": {
@@ -149,6 +158,27 @@
             "not": {
               "required": [
                 "offer_id"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "read"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "op"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "op"
               ]
             }
           }
@@ -519,6 +549,40 @@
         "guest_id": {"$ref": "#/$defs/definition_id"},
         "offer": {
           "$ref": "#/$defs/offer"
+        },
+        "reading": {
+          "$ref": "#/$defs/reading"
+        }
+      }
+    },
+    "reading": {
+      "$comment": "The answer to a read command (narrator.reading.v1): the readable's title and the passage just read (reading, finished) or reached (stopped), of all its passages.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "status",
+        "passage",
+        "passages"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "enum": [
+            "reading",
+            "finished",
+            "stopped"
+          ]
+        },
+        "passage": {
+          "$ref": "#/$defs/record_id"
+        },
+        "passages": {
+          "$ref": "#/$defs/record_id"
         }
       }
     },

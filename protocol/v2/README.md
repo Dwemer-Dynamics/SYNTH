@@ -1303,6 +1303,15 @@ Wait (off by default); it has no chance or cooldown, and the request ID claim ke
 description reaches only that narrator turn's quoted facts and the private transcript label, never NPC history.
 `narrator.roster.v1` adds `narrator_command` action `retire` with a `definition_id` the state applies: a new state
 without it, unselected when it was selected (`narrator_not_applied` otherwise).
+`narrator.reading.v1` (flat and VR; text and speech only) adds `narrator_command` action `read` with `op` `start`,
+`next` or `stop`. `start` reads the readable the player opened last in this session and generation: the newest
+reading capture or note share whose text the server stored (a terminal entry, a shared note or a mod book). The text
+never comes from the request; a magazine or holotape is refused with `reading_kind_unsupported`, nothing stored with
+`reading_unavailable`. Passages use the companion reading split (600 characters, 8 lines). A `start` or `next`
+answer carries a `narrator_state` with `reading` (`title` up to 120 characters, `status` `reading` or `finished`,
+`passage`, `passages`) and a `narrator_reply` with the passage word for word in the selected narrator's voice; no
+receipt follows. `stop` answers `reading` with `status` `stopped`. `next` and `stop` with nothing being read answer
+`reading_none`; a companion reading aloud on this load answers `reading_busy`.
 
 `narrator.actions.v1` (flat only, with `action.player_confirm`) lets a `narrator_turn` response to a typed or voice
 turn carry one player-confirmed `action` line after its `narrator_reply`: `spawn_caps`, `spawn_item` or

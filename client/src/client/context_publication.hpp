@@ -278,6 +278,9 @@ public:
         // so a full manifest drops it instead of an existing capability.
         if (variant == core::RuntimeVariant::flat && observed_dialogue_available && result.size() < 128)
             result.push_back("dialogue.overheard_reactions");
+        // `/narrator read`: stored text read in the narrator's voice; no engine work, so flat and VR alike. Listed after the
+        // others so a full manifest drops it instead of an existing capability.
+        if (result.size() < 128) result.push_back("narrator.reading.v1");
         return result;
     }
 

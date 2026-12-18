@@ -4,7 +4,7 @@ Private narrator domain (`Synth\Managers\Narrator\*`).
 
 | Class | Role |
 | --- | --- |
-| `PrivateNarratorManager` | One private narrator request: command, typed, push-to-talk or scene turn, or the receipt of a reply. Storage goes through `PrivateNarratorDao`; provider and speech calls run outside every transaction. |
+| `PrivateNarratorManager` | One private narrator request: command, typed, push-to-talk or scene turn, or the receipt of a reply. Storage goes through `PrivateNarratorDao`; provider and speech calls run outside every transaction. Also `/narrator read` (see below). |
 | `PrivateNarratorProtocol` | The capability gate, the trust-boundary shape of the three narrator events and the lane-state capture on a context claim. `lib/synth_private_narrator.php` keeps the legacy function names as thin hooks over it. |
 | `NarratorSettings` | The Narrator page's settings (scope `narrator` of `core_config_setting`): the classic page's defaults, ranges and checks, all checked before any write, with the narration switches mirrored into the general scope (`GET`/`PATCH /api/v1/narrator/settings`). |
 | `PrivateNarratorLibrary` | The Narrator page's private narrator library (R13c): list, save (a new immutable revision, or a new narrator up to 16) and retire, each retiring the replies still waiting on the older revision (`GET`/`POST /api/v1/narrator/private`, `POST .../{id}/retire`). |
@@ -23,6 +23,25 @@ answer changes that state. Guest preferences use a separate revision per playthr
 invitation belongs to the live session and turn, becomes usable after completed audio, and is consumed under
 the lane lock. A guest reply links to the previous speaker in the transcript and its own previous entry in its
 persona history. See [Private narrator](../../docs/PRIVATE-NARRATOR.md) for the controls.
+
+## Reading aloud (`/narrator read`)
+
+`narrator_command` action `read` (`narrator.reading.v1`, flat and VR) with `op` `start`, `next` or `stop`. The selected
+narrator reads, word for word in its own voice and with no model call, the readable the player opened last on this load
+(session and generation): the newest reading capture or note share. Only a terminal entry, a mod book or a note the
+player already shared has stored text in `core_readable`; a magazine or holotape is refused (`reading_kind_unsupported`),
+and private note reads never qualify. The text never comes from the request.
+
+- Passages are `CompanionReading::lines()` and `passage()` (600 characters, 8 lines); the first opens with the title.
+- `core_narrator_reading` (migration `Version20261230110000`) keeps one position per playthrough and session: the load,
+  narrator, readable, text SHA-256, next line and `reading`, `finished` or `stopped`. A changed text restarts it.
+- Each passage read adds one narrator transcript line, "(reads Title, part n of m)", and a new state. The passage is
+  voiced before the position moves, so a failed voice reads the same passage again. No receipt follows.
+- The answer's `narrator_state` carries `reading` (title, status, passage, passages) and a `narrator_reply` with the
+  passage. `reading_busy` while a companion reads aloud on this load (`core_companion_reading`); `reading_none` for
+  `next` or `stop` with nothing being read.
+- `NARRATOR_READING_COMMENTS` (default off: one model call per passage) adds one short remark through the narrator's
+  connector, outside every transaction, when it fits the 1000-character reply.
 
 ## TurnNarratorInit
 

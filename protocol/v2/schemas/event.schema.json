@@ -2498,6 +2498,11 @@
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.offers.v1"}}}}
     },
     {
+      "$comment": "narrator-reading-capability",
+      "if": {"properties": {"type": {"const": "narrator_command"}, "payload": {"properties": {"action": {"const": "read"}}, "required": ["action"]}}, "required": ["type", "payload"]},
+      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.reading.v1"}}}}
+    },
+    {
       "$comment": "narrator-roster-capability",
       "if": {"properties": {"type": {"const": "narrator_command"}, "payload": {"properties": {"action": {"const": "retire"}}, "required": ["action"]}}, "required": ["type", "payload"]},
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.roster.v1"}}}}
