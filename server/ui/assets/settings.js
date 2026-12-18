@@ -2,7 +2,7 @@
  * Global Settings (templates/settings.twig): the declared general settings grouped by category. Reads
  * GET /api/v1/edit/config/_schema (types, options, global-only) and GET /api/v1/edit/config (values), plus the LLM
  * connectors for the connector choices. Common stars save separately. Every setting value is a draft until Save All, which sends one
- * PATCH /api/v1/edit/config/{key} {value} per changed setting ({purpose: SynthUi.api.EDIT}); the server validates each
+ * PATCH /api/v1/edit/config/{key} {value, expected_revision} per changed setting ({purpose: SynthUi.api.EDIT}); the server validates each
  * (ConfigManager::setEditable). A refused setting keeps its draft and says why. Categories switch in place, so drafts
  * survive; leaving the page with drafts asks first (SynthUi.guard).
  *
@@ -204,6 +204,11 @@ SynthUi.page('settings', ctx => {
     const statusLine = $('[data-status]');
     let tabs = [];
     const rows = [];
+    // Only the opening read and confirmed PATCHes advance the displayed settings baseline.
+    const revisions = new Map();
+    const validRevision = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+    const reloadHint = 'Copy any drafts, then reload Global Settings to get current versions.';
+    let configVersioned = false;
     let busy = false;
     let favoritePending = false;
 
@@ -218,7 +223,10 @@ SynthUi.page('settings', ctx => {
     const disclosures = [];
     const refresh = () => {
         const dirty = dirtyRows();
-        saveAll.disabled = busy || dirty.length === 0;
+        const missingRevision = dirty.some(row => !revisions.has(row.key));
+        saveAll.disabled = busy || missingRevision || dirty.length === 0;
+        if (!busy && missingRevision) status(statusLine, reloadHint, 'error');
+        else if (statusLine.textContent === reloadHint) status(statusLine, '');
         discard.disabled = busy || dirty.length === 0;
         saveAll.textContent = dirty.length ? `Save All (${dirty.length})` : 'Save All';
         for (const tab of tabs) {
@@ -585,7 +593,11 @@ SynthUi.page('settings', ctx => {
                         made.control,
                         definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
                         h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
-                    made.write(valueOf[key]?.value ?? definition.default);
+                    const item = valueOf[key];
+                    made.write(item?.value ?? definition.default);
+                    if (configVersioned && validRevision(item?.revision) && Object.hasOwn(item, 'value')) {
+                        revisions.set(key, item.revision);
+                    }
                     const row = {key, category, node, read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
                     rows.push(row);
                     if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
@@ -680,7 +692,7 @@ SynthUi.page('settings', ctx => {
 
     saveAll.addEventListener('click', async () => {
         const dirty = dirtyRows();
-        if (busy || !dirty.length) return;
+        if (busy || !dirty.length || dirty.some(row => !revisions.has(row.key))) return;
         const invalid = dirty.filter(row => {
             const problem = row.check();
             const error = row.node.querySelector('.st-row-error');
@@ -706,10 +718,15 @@ SynthUi.page('settings', ctx => {
             const error = row.node.querySelector('.st-row-error');
             const value = submitted.get(row);
             try {
-                const answer = await api.json(url.edit('/config/' + encodeURIComponent(row.key)), {method: 'PATCH', body: {value}, purpose: api.EDIT, signal});
-                if (answer.ok !== true || answer.item?.key !== row.key || !Object.hasOwn(answer.item, 'value')) {
+                const answer = await api.json(url.edit('/config/' + encodeURIComponent(row.key)), {
+                    method: 'PATCH', body: {value, expected_revision: revisions.get(row.key)}, purpose: api.EDIT, signal,
+                });
+                if (answer.ok !== true || answer.revision_version !== 1 || answer.item?.key !== row.key
+                    || !validRevision(answer.item.revision) || !Object.hasOwn(answer.item, 'value')) {
                     throw new Error();
                 }
+                if (signal.aborted) return;
+                revisions.set(row.key, answer.item.revision);
                 row.saved = answer.item.value;
                 if (same(row.read(), value)) {
                     row.write(row.saved);
@@ -767,6 +784,7 @@ SynthUi.page('settings', ctx => {
             return;
         }
         status(statusLine, '');
+        configVersioned = values.revision_version === 1;
         render(Array.isArray(schema.entity?.settings) ? schema.entity.settings : [], Array.isArray(values.items) ? values.items : [],
             Array.isArray(connectors.items) ? connectors.items : [], favorites);
         loadPresets();
@@ -784,16 +802,22 @@ SynthUi.page('settings', ctx => {
     const presetNote = presetBar.querySelector('[data-preset-note]');
     const presetButtons = {apply: presetBar.querySelector('[data-preset-apply]'), save: presetBar.querySelector('[data-preset-save]'),
         overwrite: presetBar.querySelector('[data-preset-overwrite]')};
-    const presetState = {presets: [], token: '', ids: []};
+    const presetState = {presets: [], token: '', ids: [], versioned: false};
     const presetEndpoint = presetBar.dataset.endpoint;
     const chosenPreset = () => presetState.presets.find(preset => preset.id === presetSelect.value) || null;
     const syncPresetButtons = () => {
         const preset = chosenPreset();
+        const paired = configVersioned && presetState.versioned && validRevision(preset?.revision);
+        const covered = paired && Array.isArray(preset.targets) && preset.targets.length > 0
+            && new Set(preset.targets).size === preset.targets.length && preset.targets.every(key => revisions.has(key));
         presetSelect.disabled = busy || !presetState.token;
-        presetButtons.apply.disabled = presetSelect.disabled || favoritePending || !preset;
+        presetButtons.apply.disabled = presetSelect.disabled || favoritePending || !covered;
         presetButtons.save.disabled = presetSelect.disabled;
-        presetButtons.overwrite.disabled = presetSelect.disabled || !preset || preset.built_in;
-        if (presetState.token) presetNote.textContent = preset?.description || 'Presets hold the global switches, limits and context selections. Prompts, connectors and profiles stay as they are.';
+        presetButtons.overwrite.disabled = presetSelect.disabled || !paired || preset.built_in;
+        if (presetState.token) {
+            presetNote.textContent = preset && !covered ? reloadHint : preset?.description
+                || 'Presets hold the global switches, limits and context selections. Prompts, connectors and profiles stay as they are.';
+        }
     };
     const showPresets = (presets, keep) => {
         presetState.presets = Array.isArray(presets) ? presets : [];
@@ -805,6 +829,7 @@ SynthUi.page('settings', ctx => {
     const loadPresets = async () => {
         try {
             const answer = await api.json(presetEndpoint, {signal});
+            presetState.versioned = answer.ok === true && answer.revision_version === 1;
             presetState.token = String(answer.csrf_token || '');
             presetState.ids = Array.isArray(answer.setting_ids) ? answer.setting_ids : [];
             showPresets(answer.presets, '');
@@ -832,7 +857,7 @@ SynthUi.page('settings', ctx => {
     };
     // Only Apply reloads. Freeze editors after consent so later input cannot be lost.
     const presetPost = async body => {
-        const applying = body.action === 'apply';
+        const applying = body.action === 'apply_v2';
         busy = true;
         panelsBox.inert = applying;
         syncPresetButtons();
@@ -863,15 +888,16 @@ SynthUi.page('settings', ctx => {
         }
         busy = false;
         syncPresetButtons();
-        refresh();
         status(statusLine, '');
+        refresh();
     };
     presetButtons.apply.addEventListener('click', () => {
         if (presetButtons.apply.disabled) return;
         const preset = chosenPreset();
         const drafts = dirtyRows().length ? ' Your unsaved changes are discarded.' : '';
         if (window.confirm(`Apply "${preset.name}" to your global settings and reload the page?${drafts}`)) {
-            presetPost({action: 'apply', preset_id: preset.id});
+            presetPost({action: 'apply_v2', preset_id: preset.id, expected_revision: preset.revision,
+                expected_settings: Object.fromEntries(preset.targets.map(key => [key, revisions.get(key)]))});
         }
     });
     presetButtons.save.addEventListener('click', () => {
@@ -883,7 +909,8 @@ SynthUi.page('settings', ctx => {
         if (presetButtons.overwrite.disabled) return;
         const preset = chosenPreset();
         if (window.confirm(`Replace "${preset.name}" with the values shown here? Active settings are unchanged.`)) {
-            presetPost({action: 'overwrite', preset_id: preset.id, name: preset.name, ...snapshot()});
+            presetPost({action: 'overwrite_v2', preset_id: preset.id, expected_revision: preset.revision,
+                name: preset.name, ...snapshot()});
         }
     });
 

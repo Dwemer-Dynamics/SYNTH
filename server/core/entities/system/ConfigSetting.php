@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\FavoriteSettingsDao;
+use Synth\Core\DbManager\Dao\WebSettingsDao;
 use Synth\Core\Entities\Base\AbstractConfigSetting;
 
 
@@ -15,6 +16,22 @@ use Synth\Core\Entities\Base\AbstractConfigSetting;
 final class ConfigSetting extends AbstractConfigSetting
 {
     use CopiesMappedEntity;
+
+    /** Read a dashboard value and its version together. */
+    public static function image(string $key, bool $lock = false): ?array {
+        return WebSettingsDao::current()->image($key, $lock);
+    }
+
+    /** Keep comparisons and writes in one bounded transaction. */
+    public static function writeSettings(\Closure $work): array {
+        return WebSettingsDao::current()->write($work);
+    }
+
+    /** Claim only missing targets of an accepted edit. */
+    public static function reserve(array $missing): void {
+        WebSettingsDao::current()->reserve($missing);
+    }
+
 
     /** Read the preference and its database version together. */
     public static function favorites(): ?array {
