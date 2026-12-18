@@ -166,7 +166,21 @@ function aiProfileParseResponseFields(string $buffer): array
     $parsed = [];
     $parsedFieldCount = 0;
     foreach (array_keys(aiProfileTargetFields()) as $field) {
-        $fieldContent = trim((string)strip_tags((string)current(manual_get_all_tag_contents($buffer, $field))));
+        // The lenient reader accepts truncated tags and drops blanks. Only complete text
+        // elements can supply a field, including an explicit empty element to clear it.
+        $attributes = '(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|\'[^\'<]*\'))*';
+        $pattern = "~<{$field}{$attributes}\s*(?:/>|>([^<]*)</{$field}>)~i";
+        if (!preg_match_all($pattern, $buffer, $matches)) {
+            continue;
+        }
+        $elements = "<$field>" . implode("</$field><$field>", $matches[1]) . "</$field>";
+        $values = manual_get_all_tag_contents($elements, $field);
+        $fieldContent = trim(strip_tags($values[0] ?? ''));
+        if ($fieldContent === '' && $values !== []) {
+            // Markup stripped to nothing is not an explicit blank.
+            continue;
+        }
+
         $parsed[$field] = $fieldContent;
         if ($fieldContent !== '') {
             $parsedFieldCount++;
@@ -178,20 +192,12 @@ function aiProfileParseResponseFields(string $buffer): array
 
 function aiProfileStampGenerationFailure(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster, string $error): void
 {
-    $extended = $npcMaster->getExtendedData($currentNpcData);
-    $extended['auto_profile_last_error'] = $error;
-    $extended['auto_profile_last_attempt_ts'] = time();
-    $currentNpcData = $npcMaster->setExtendedData($currentNpcData, $extended);
-    $npcMaster->updateByArray($currentNpcData);
+    $npcMaster->stampAutofillAttempt($currentNpcData, $error);
 }
 
 function aiProfileStampAutofillQueued(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
 {
-    $extended = $npcMaster->getExtendedData($currentNpcData);
-    $extended['auto_profile_last_error'] = 'queued_async';
-    $extended['auto_profile_last_attempt_ts'] = time();
-    $currentNpcData = $npcMaster->setExtendedData($currentNpcData, $extended);
-    $npcMaster->updateByArray($currentNpcData);
+    $npcMaster->stampAutofillAttempt($currentNpcData, 'queued_async');
 }
 
 function aiProfileGenerate(array $options): array

@@ -129,6 +129,19 @@ final class NpcMasterRowsDao
         return $result && pg_affected_rows($result) === 1;
     }
 
+    /** Merge only the attempt fields into the locked row without re-encoding other JSON values. */
+    public function stampAutofillAttempt(string $table, int $id, string $error, int $at): bool {
+        $result = $this->db->execQuery("
+            UPDATE {$table}
+            SET extended_data = COALESCE(extended_data, '{}'::jsonb) || jsonb_build_object(
+                'auto_profile_last_error', $2::text, 'auto_profile_last_attempt_ts', $3::bigint
+            )
+            WHERE id = $1 AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')",
+            [$id, $error, $at]
+        );
+        return $result && pg_affected_rows($result) === 1;
+    }
+
     /** Records a missing-voice refresh request on a voiceless NPC row and confirms it changed. */
     public function markVoiceRefreshRequested(string $table, int $id, int $requestedAt, int $attempts): bool {
         return (bool) $this->db->fetchOne("

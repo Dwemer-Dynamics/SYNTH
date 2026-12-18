@@ -370,6 +370,35 @@ class NpcMaster
         }, true);
     }
 
+    /** A delayed queue or failure must not supersede a newer attempt, cancellation or completed generation. */
+    private static function sameAutofillAttempt(array $snapshot, array $row): bool {
+        if ($snapshot['npc_name'] !== $row['npc_name'] || $snapshot['actor_identity_id'] !== $row['actor_identity_id']) {
+            return false;
+        }
+        $before = json_decode($snapshot['extended_data'] ?? '{}');
+        $current = json_decode($row['extended_data'] ?? '{}');
+        if (!is_object($before) || !is_object($current)) {
+            return false;
+        }
+        foreach (['auto_profile_pending', 'auto_profile_generated', 'auto_profile_generated_by',
+            'auto_profile_generated_at_gamets', 'auto_profile_last_attempt_ts', 'auto_profile_last_error'] as $key) {
+            if (($before->$key ?? null) !== ($current->$key ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Keep native ownership checks and lock even inside a caller transaction.
+    public function stampAutofillAttempt(array $snapshot, string $error): bool {
+        $id = (int) $snapshot['id'];
+        return $this->withProfileRowWrite($id, function ($row) use ($snapshot, $id, $error) {
+            return self::sameAutofillAttempt($snapshot, $row)
+                && $this->rows->stampAutofillAttempt($this->table, $id, $error, time());
+        }, true);
+    }
+
     // Record a missing-voice refresh without rewriting the NPC row captured by the request.
     public function updateVoiceRefreshRequest(int $id, int $requestedAt, ?int $attempts = null, ?int $expectedActorId = null): bool {
         $id = max(0, $id);
