@@ -350,29 +350,35 @@ SynthUi.page('tts-studio', ctx => {
         npcText.value = DEFAULT_LINE;
         let searchTimer = 0;
         let searchRun = 0;
-        const npcReady = () => { npcButton.disabled = !npcSelect.value || !npcText.value.trim(); };
+        let previewPending = false;
+        const npcReady = () => { npcButton.disabled = previewPending || !npcSelect.value || !npcText.value.trim(); };
         search.addEventListener('input', () => {
+            // Retire the old lookup as soon as the query changes, including the debounce interval.
+            const run = ++searchRun;
             clearTimeout(searchTimer);
             searchTimer = setTimeout(async () => {
                 const q = search.value.trim();
-                const run = ++searchRun;
                 if (q.length < 2) { npcSelect.replaceChildren(h('option', {value: '', text: 'Type two letters or more'})); npcReady(); return; }
                 try {
                     const found = await api.json(url.edit('/npc') + '?' + new URLSearchParams({q: q.slice(0, 128), limit: '20', order: 'npc_name'}).toString(), {signal});
-                    if (run !== searchRun) return;
+                    if (signal.aborted || run !== searchRun) return;
                     const items = found.items || [];
                     npcSelect.replaceChildren(...(items.length ? items.map(npc => h('option', {value: String(npc.id),
                         text: npc.npc_name + ' · ' + (npc.voiceid || 'no saved voice')})) : [h('option', {value: '', text: 'No NPC matches'})]));
                 } catch (error) {
+                    if (signal.aborted || run !== searchRun) return;
                     if (!quiet(error)) report('NPCs could not be searched: ' + error.message, 'error');
                 }
                 npcReady();
             }, 250);
         });
         [npcSelect, npcText].forEach(input => input.addEventListener('input', npcReady));
-        npcButton.addEventListener('click', () => {
+        npcButton.addEventListener('click', async () => {
             const option = npcSelect.selectedOptions[0];
-            playFrom('/voice/preview.php', {npc_id: Number(npcSelect.value), text: npcText.value.trim()}, 'Preview: ' + (option?.textContent || 'NPC'), npcButton);
+            previewPending = true;
+            await playFrom('/voice/preview.php', {npc_id: Number(npcSelect.value), text: npcText.value.trim()}, 'Preview: ' + (option?.textContent || 'NPC'), npcButton);
+            previewPending = false;
+            if (!signal.aborted) npcReady();
         });
 
         await refresh();
