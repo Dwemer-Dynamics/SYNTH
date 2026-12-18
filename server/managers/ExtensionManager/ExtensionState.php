@@ -70,15 +70,17 @@ final class ExtensionState
     }
 
     // Counts one failure and returns the new count. At $limit the extension is removed from the enabled list and
-    // recorded as auto-disabled in the same write.
+    // recorded as auto-disabled in the same write. Zero means it was already off.
     public function recordFailure(string $id, string $reason, int $limit): int
     {
-        [$count] = $this->editSettings(static function (\stdClass $state) use ($id, $reason, $limit): array {
+        return $this->locked(function () use ($id, $reason, $limit): int {
+            $state = $this->settingsSnapshot();
+            $enabled = is_array($state->enabled ?? null) ? $state->enabled : [];
+            if (!in_array($id, $enabled, true)) return 0;
             $failures = self::historyMap($state, 'failures');
             $previous = $failures->$id ?? 0;
             $count = (is_int($previous) && $previous > 0 ? $previous : 0) + 1;
-            $enabled = is_array($state->enabled ?? null) ? $state->enabled : [];
-            if ($count >= $limit && in_array($id, $enabled, true)) {
+            if ($count >= $limit) {
                 $state->enabled = array_values(array_filter($enabled, static fn ($entry) => $entry !== $id));
                 $disabled = self::historyMap($state, 'auto_disabled');
                 $disabled->$id = ['at' => time(), 'reason' => mb_substr($reason, 0, 200)];
@@ -86,9 +88,9 @@ final class ExtensionState
             } else {
                 $failures->$id = $count;
             }
-            return [$count];
+            $this->writeSnapshot($state);
+            return $count;
         });
-        return $count;
     }
 
     // Accept legacy empty lists, but never discard unrelated entries in a malformed map.
@@ -103,9 +105,13 @@ final class ExtensionState
 
     public function clearFailures(string $id): void
     {
-        // Check the current count under the same lock as publication. A no-op needs no rewrite.
+        // Atomic replacement lets clean callbacks skip the lock. Another manager may have
+        // recorded failures since boot, so inspect the published file and recheck before editing.
+        $count = json_decode($this->snapshotJson(), false, 64, JSON_THROW_ON_ERROR)->failures->$id ?? 0;
+        if (!is_int($count) || $count <= 0) return;
         $this->locked(function () use ($id): void {
             $state = $this->settingsSnapshot();
+            if (!is_array($state->enabled ?? null) || !in_array($id, $state->enabled, true)) return;
             $count = $state->failures->$id ?? 0;
             if (!is_int($count) || $count <= 0) return;
             unset($state->failures->$id);
@@ -124,12 +130,17 @@ final class ExtensionState
     // The editor must retain unknown keys and JSON objects that read() normalizes away.
     public function settingsSnapshot(): \stdClass
     {
+        return self::readObject($this->snapshotJson(), true);
+    }
+
+    // Apply the same file and size checks to the initial count lookup and the locked settings read.
+    private function snapshotJson(): string {
         clearstatcache(true, $this->file);
         if (is_link($this->file)) throw new \RuntimeException('extension_state_invalid');
-        if (!file_exists($this->file)) return new \stdClass();
+        if (!file_exists($this->file)) return '{}';
         $json = is_file($this->file) ? @file_get_contents($this->file, false, null, 0, 1048577) : false;
         if ($json === false || strlen($json) > 1048576) throw new \RuntimeException('extension_state_invalid');
-        return self::readObject($json, true);
+        return $json;
     }
 
     // Reject duplicate properties and lossy number conversions. Strip strings before comparing
