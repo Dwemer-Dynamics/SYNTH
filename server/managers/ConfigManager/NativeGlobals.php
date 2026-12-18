@@ -50,6 +50,64 @@ final class NativeGlobals {
         return $input;
     }
 
+    /** The CLI harness must attest worker readiness on every request. Withdrawal does not revoke receipts. */
+    public static function favoriteFixtureReady(): bool {
+        return PHP_SAPI === 'cli' && defined('SYNTH_CLI_INDEPENDENT_STARS_READY')
+            && SYNTH_CLI_INDEPENDENT_STARS_READY === true;
+    }
+
+    /** Private experiment only. A separate request must prove the current switch edit before obtaining a star receipt. */
+    public static function favorite(string $body, array $server): array {
+        if (!self::favoriteFixtureReady() || !\Synth\Lib\LocalAccess::allowsNativePanel($server)
+            || ($server['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api'
+            || !\Synth\Lib\LocalAccess::allows($server) || \Synth\Lib\SameOriginRequest::refusal($server, true) !== null
+            || ($server['QUERY_STRING'] ?? '') !== '') {
+            throw new \DomainException();
+        }
+        if (strlen($body) > 1024 || !str_starts_with(ltrim($body), '{')) {
+            throw new \InvalidArgumentException();
+        }
+        $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);
+        $save = ($input['type'] ?? null) === 'settings.star.save.v1';
+        if ((!$save && ($input['type'] ?? null) !== 'settings.star.v1')
+            || substr_count($body, ',') !== ($save ? 10 : 8)
+            || !is_string($input['expected'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $input['expected'])
+            || ($save && (!is_int($input['position'] ?? null) || $input['position'] < 1 || $input['position'] > 8
+                || !is_bool($input['favorite'] ?? null)))) {
+            throw new \InvalidArgumentException();
+        }
+        $owner = $input;
+        unset($owner['expected'], $owner['position'], $owner['favorite']);
+        self::parse(json_encode(['type' => 'settings.globals.v1'] + $owner, JSON_THROW_ON_ERROR));
+
+        return RuntimeContext::withFavoriteLock($owner['session_id'], ConfigManager::EDITABLE_SCOPE, self::KEYS,
+            static function (\Closure $favoriteOwner) use ($owner, $input, $save): array {
+                // A successful star must leave the switch draft usable. Globals negotiation or switch save retires both.
+                $globals = self::snapshot($owner, true, true);
+                if (!isset($globals['edit']) || (!$save && !hash_equals($globals['edit'], $input['expected']))) {
+                    throw new \DomainException();
+                }
+                $manager = new FavoriteSettings();
+                $flat = $manager->flat();
+                $nonce = $favoriteOwner(!$save);
+                $receipt = hash_hmac('sha256', 'star.v1:' . $globals['edit'] . $flat['revision'], $nonce);
+                if (!$save) {
+                    return $owner + ['ok' => true, 'positions' => $flat['favorites'], 'star' => $receipt];
+                }
+                if (!hash_equals($receipt, $input['expected'])) {
+                    throw new \DomainException();
+                }
+                $digit = (string) $input['position'];
+                if (str_contains($flat['favorites'], $digit) === $input['favorite']) {
+                    throw new \InvalidArgumentException();
+                }
+                // setFlat compares the full revision again under the web writer's row lock.
+                $result = $manager->setFlat($flat['revision'], str_replace($digit, '', $flat['favorites']),
+                    $input['favorite'] ? $digit : '');
+                return $owner + ['ok' => true, 'positions' => $result['favorites']];
+            });
+    }
+
     /** The native management gate is checked by the handler on every request, including retries. */
     public static function save(array $input): array {
         return RuntimeContext::withGlobalsLock($input['session_id'], ConfigManager::EDITABLE_SCOPE, self::KEYS, static function () use ($input): array {

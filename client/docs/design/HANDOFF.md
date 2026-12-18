@@ -16,6 +16,11 @@ Profiles inspects the published target's assignment or default and the available
 It cannot change the NPC. Both pages require a current direct connection and a flat v2 menu grant.
 Closing retires pending results. If a save reply is lost, choose Discard to reload the stored values.
 
+The [private Common fixture](CONTROL-MENU-PARITY.md#settings-and-response-ownership) has no
+production host or view binding. After an unconfirmed star change, even a successful Globals
+read from an unsupported peer cannot restore editing. Renegotiate and read Common successfully
+before continuing. Never retry the change automatically.
+
 [Assigned profile memory](CONTROL-MENU-PARITY.md#settings-and-response-ownership) is fixture-only.
 Keep the direct Profiles WinHTTP edit marker and the server's Profiles negotiation and save
 handler out of active routing. The local menu and Globals keep their existing behavior.

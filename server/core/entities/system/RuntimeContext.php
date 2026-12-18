@@ -32,6 +32,20 @@ final class RuntimeContext extends AbstractRuntimeContext
         return RuntimeContextDao::current()->globalsOwner($session, $rotate);
     }
 
+    /** A failed capability probe must leave the committed switch reply usable. */
+    public static function favoriteStorageReady(): bool {
+        try {
+            return RuntimeContextDao::current()->probeFavoriteStorage();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** Supply a session-bound receipt operation only within the pinned favorite transaction. */
+    public static function withFavoriteLock(string $session, string $scope, array $keys, \Closure $work): array {
+        return RuntimeContextDao::current()->withGlobalsLock($session, $scope, $keys, $work, favorites: true);
+    }
+
     /** Keep the active load and the compared settings stable through commit. */
     public static function withGlobalsLock(string $session, string $scope, array $keys, \Closure $work): array
     {

@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Synth\Core\Doctrine\SchemaMigrations;
 use Synth\Core\Entities\Base\AbstractRuntimeContext;
 
 /** Finds rows of core_runtime_context. */
@@ -54,12 +55,92 @@ class RuntimeContextDao
         return $owner;
     }
 
+    /** Never join a caller's transaction or hold the migration pin across requests. */
+    public function probeFavoriteStorage(): bool {
+        $db = $this->connection();
+        $driver = $db->getDriver();
+        if ($db->isTransactionActive()
+            || ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver && !$driver->session()->isTransactionIdle())) {
+            return false;
+        }
+
+        // Bound waits on the ledger. Issuance and save must still acquire their own pins.
+        return $this->inTransaction(function () use ($db): bool {
+            $db->executeStatement("SET LOCAL lock_timeout = '250ms'");
+            $db->executeStatement("SET LOCAL statement_timeout = '500ms'");
+            return $this->favoriteStorageReady();
+        });
+    }
+
+    // Pin the migration owner before any session or setting lock. A retained column cannot authorize a receipt.
+    // Compare the full version list so a ledger hole or a newer, incompatible owner also closes this path.
+    private function favoriteStorageReady(): bool {
+        require_once __DIR__ . '/../SchemaMigrations.php';
+        $db = $this->connection();
+        if (!SchemaMigrations::pinRecordedVersion($db, \Synth\Migrations\Version20261229190000::class)) {
+            return false;
+        }
+        $versions = array_map(static fn (string $path): string => 'Synth\\Migrations\\' . basename($path, '.php'),
+            glob(__DIR__ . '/../migrations/Version*.php', GLOB_NOSORT) ?: []);
+        $recorded = $db->fetchFirstColumn('SELECT version FROM ' . SchemaMigrations::METADATA_TABLE);
+        sort($versions, SORT_STRING);
+        sort($recorded, SORT_STRING);
+        if ($versions !== $recorded) {
+            return false;
+        }
+
+        // Only an ordinary, independently writable UUID on the original session grant is safe.
+        return (bool) $db->fetchOne(<<<'SQL'
+            SELECT 1 FROM pg_catalog.pg_class t
+             WHERE t.oid=to_regclass('public.core_native_globals_edit') AND t.relkind='r' AND t.relpersistence='p'
+               AND NOT t.relrowsecurity AND NOT t.relhasrules AND NOT t.relhassubclass AND NOT t.relispartition
+               AND current_setting('transaction_read_only')='off'
+               AND EXISTS (SELECT FROM pg_catalog.pg_class l JOIN pg_catalog.pg_index k ON k.indrelid=l.oid
+                             JOIN pg_catalog.pg_attribute v ON v.attrelid=l.oid AND v.attnum=k.indkey[0]
+                            WHERE l.oid=to_regclass('synth_meta.doctrine_migration_versions')
+                              AND l.relkind='r' AND l.relpersistence='p' AND NOT l.relrowsecurity
+                              AND k.indisprimary AND k.indisvalid AND k.indnkeyatts=1 AND v.attname='version'
+                              AND v.atttypid='varchar'::regtype)
+               AND has_table_privilege(t.oid,'SELECT')
+               AND NOT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid=t.oid AND NOT tgisinternal)
+               AND (SELECT count(*)=1 AND bool_and(i.indisprimary AND i.indisvalid AND i.indisready)
+                      FROM pg_catalog.pg_index i WHERE i.indrelid=t.oid)
+               AND (SELECT array_agg(a.attname::text || ':' || a.atttypid::regtype::text ORDER BY a.attname)
+                      FROM pg_catalog.pg_attribute a WHERE a.attrelid=t.oid AND a.attnum>0 AND NOT a.attisdropped
+                     HAVING bool_and(a.attnotnull=(a.attname<>'favorite_nonce') AND NOT a.atthasdef
+                         AND NOT a.atthasmissing AND a.attgenerated='' AND a.attidentity=''
+                         AND (a.attname<>'favorite_nonce' OR has_column_privilege(t.oid,a.attnum,'UPDATE'))))
+                   = ARRAY['favorite_nonce:uuid','nonce:uuid','session_id:text']
+               AND (SELECT array_agg(pg_get_constraintdef(c.oid) ORDER BY c.contype)
+                      FROM pg_catalog.pg_constraint c WHERE c.conrelid=t.oid
+                     HAVING bool_and(c.convalidated AND NOT c.condeferrable
+                         AND (c.contype<>'f' OR c.confrelid=to_regclass('public.core_runtime_session'))))
+                   = ARRAY['FOREIGN KEY (session_id) REFERENCES core_runtime_session(session_id) ON DELETE CASCADE',
+                           'PRIMARY KEY (session_id)']
+            SQL);
+    }
+
+    /** The switch snapshot already locked this grant. Only a star read issues a new receipt. */
+    private function favoriteOwner(string $session, bool $issue): string {
+        $sql = $issue
+            ? 'UPDATE public.core_native_globals_edit SET favorite_nonce=gen_random_uuid() WHERE session_id=? RETURNING favorite_nonce'
+            : 'SELECT favorite_nonce FROM public.core_native_globals_edit WHERE session_id=?';
+        $nonce = $this->connection()->fetchOne($sql, [$session]);
+        if (!$nonce) {
+            throw new \DomainException();
+        }
+        return $nonce;
+    }
+
     /** Serialize the short comparison and write, including absent keys and newly arriving publications. */
-    public function withGlobalsLock(string $session, string $scope, array $keys, \Closure $work): array
+    public function withGlobalsLock(string $session, string $scope, array $keys, \Closure $work, bool $favorites = false): array
     {
-        return $this->inTransaction(function () use ($session, $scope, $keys, $work): array {
+        return $this->inTransaction(function () use ($session, $scope, $keys, $work, $favorites): array {
             $db = $this->connection();
             $db->executeStatement("SET LOCAL lock_timeout = '250ms'");
+            if ($favorites && !$this->favoriteStorageReady()) {
+                throw new \DomainException();
+            }
             // Follow claim order (RequestExecutionDao then FactionDao). Only init needs the exclusive load lock.
             if (!$db->fetchOne('SELECT pg_try_advisory_xact_lock(hashtext(?))::int', [$session])
                 || !$db->fetchOne('SELECT pg_try_advisory_xact_lock_shared(1178682196, 1)::int')) {
@@ -89,6 +170,10 @@ class RuntimeContextDao
                     'DELETE FROM public.core_config_setting WHERE scope=? AND config_key=ANY(CAST(? AS text[]))',
                     [$scope, $names]
                 );
+            }
+            // Defer issuance until the caller has validated this session and locked its switch grant.
+            if ($favorites) {
+                return $work(fn (bool $issue): string => $this->favoriteOwner($session, $issue));
             }
             return $work();
         });

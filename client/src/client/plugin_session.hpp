@@ -8,6 +8,9 @@
 #include "audio/dialogue_audio.hpp"
 #include "audio/native_playback.hpp"
 #include "client/synth_client.hpp"
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+#include "../../private/settings/StarBridge.h"
+#endif
 #include "features/settings/NativeGlobals.h"
 #include "features/settings/NativeProfiles.h"
 #include "net/http.hpp"
@@ -412,6 +415,50 @@ public:
         return diary_receipt(argToken).value_or(SynthClient::ContextReceipt{});
     }
 
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+    // Install once before opening the synthetic page. Workers sample only copied state.
+    struct FlatFixture {
+        std::shared_ptr<std::atomic_uint64_t> opening = std::make_shared<std::atomic_uint64_t>(0);
+        StarBridge bridge;
+
+        FlatFixture(tasks::TaskLanes& argLane, std::atomic_size_t& argWrites, std::atomic_size_t& argProfiles,
+            StarSession::Token argToken, StarSession::Current argSample, StarSession::Exchange argExchange)
+            : bridge(argLane, argWrites, argProfiles, argToken, [visible = opening, sample = std::move(argSample)] {
+                auto live = sample();
+                if (live.opening != visible->load()) return StarSession::Owner{};
+                return live;
+            }, std::move(argExchange)) {}
+
+        // Borrow the session until its network lane drains. Only the opening crosses from the menu.
+        FlatFixture(PluginSession& argOwner, StarSession::Token argToken)
+            : bridge(argOwner.network_, argOwner.globalsWrites_, argOwner.profileWrites_, argToken,
+                [&argOwner, argToken, visible = opening]() -> StarSession::Owner {
+                    const auto page = visible->load();
+                    if (!page) return {};
+                    const auto receipt = argOwner.globalsReceipt(argToken);
+                    if (!receipt || visible->load() != page) return {};
+                    return {receipt, receipt->session_id, receipt->playthrough_id, receipt->context_request_id,
+                        {}, receipt->generation.value(), receipt->sequence, page, true};
+                }, argOwner.client_.flatStarExchange()) {}
+
+        void close() {
+            opening->store(0);
+            bridge.close();
+        }
+    };
+
+    // Explicit synthetic host opt-in before the first opening. Never replace an active bridge.
+    void installFlatFixture() {
+        if (!flatFixture_) flatFixture_ = std::make_shared<FlatFixture>(*this, cancellation_.token());
+    }
+
+    void installFlatFixture(StarSession::Current argSample, StarSession::Exchange argExchange) {
+        if (!flatFixture_ && argSample && argExchange)
+            flatFixture_ = std::make_shared<FlatFixture>(network_, globalsWrites_, profileWrites_,
+                cancellation_.token(), std::move(argSample), std::move(argExchange));
+    }
+    std::weak_ptr<FlatFixture> flatFixture() const { return flatFixture_; }
+#endif
     // The worker owns only this request. A retired view drops its reference without waiting for HTTP.
     [[nodiscard]] bool submitGlobals(std::shared_ptr<NativeGlobals> argWork, SynthClient::ContextReceipt argReceipt) {
         const auto token = cancellation_.token();
@@ -2206,6 +2253,9 @@ private:
     std::optional<NpcEditorTarget> last_addressed_;
     std::atomic_size_t profileWrites_{};
     std::atomic_size_t globalsWrites_{}; // Must outlive network_ and its task captures.
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+    std::shared_ptr<FlatFixture> flatFixture_;
+#endif
     tasks::TaskLanes network_;
     protocol_native::PlayerMood player_mood_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};

@@ -230,7 +230,20 @@ public:
                                               const Cancelled& cancelled) override {
         const bool profile = request.target == "/api/v1/dialogue/profile";
         const bool inspection = request.target == "/api/v1/settings/profiles";
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+        const bool star = request.target == "/api/v1/settings/star";
+        // The native codecs always serialize type first. Reject mismatched preferences at the wire boundary.
+        if (star != (request.common == HttpRequest::Common::star) ||
+            (star && !request.body.starts_with(R"({"type":"settings.star.v1",)") &&
+                !request.body.starts_with(R"({"type":"settings.star.save.v1",)")) ||
+            (request.common == HttpRequest::Common::negotiate &&
+                (request.target != "/api/v1/settings/globals" ||
+                    !request.body.starts_with(R"({"type":"settings.globals.v1",)"))))
+            return {TransportFailure::protocol_error, {}};
+        const bool globals = inspection || star || request.target == "/api/v1/settings/globals";
+#else
         const bool globals = inspection || request.target == "/api/v1/settings/globals";
+#endif
         const bool reader = globals || request.target == "/api/v1/diary/page" || request.target == "/api/v1/bgl/page";
         const bool recent = request.target == "/api/v1/context/history-recent-delete";
         if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent && request.target != "/api/v1/dialogue/scene-note") ||
@@ -245,6 +258,10 @@ public:
 private:
     // Share the async lifetime, absolute deadline and cancellation epoch across both paths.
     [[nodiscard]] HttpResult send_impl(const HttpRequest& request, const Cancelled& cancelled, bool direct) {
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+        if (!direct && (request.common != HttpRequest::Common::none || request.target == "/api/v1/settings/star"))
+            return {TransportFailure::protocol_error, {}};
+#endif
         validate_request(request);
         const auto deadline = std::chrono::steady_clock::now() +
                               std::chrono::milliseconds{request.timeout_ms};
@@ -267,6 +284,13 @@ private:
         // Older servers ignore this preference. Only Globals reads may return positions.
         if (direct && request.target == "/api/v1/settings/globals")
             headers += L"X-SYNTH-Globals-Favorites: positions-v1\r\n";
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+        // Preserve the existing Globals preferences on ordinary saves. Star traffic gets only edit-api.
+        if (direct && request.target == "/api/v1/settings/star")
+            headers += L"X-Synth-Request: edit-api\r\n";
+        if (direct && request.target == "/api/v1/settings/globals" && request.common == HttpRequest::Common::negotiate)
+            headers += L"X-Synth-Globals-Stars: independent-v1\r\n";
+#endif
         // Keep enrollment on servers that ignore the separate snapshot preference.
         if (direct && request.target == "/api/v1/bgl/page") {
             headers += L"X-SYNTH-BGL-Roster: enrollment-v1\r\n";

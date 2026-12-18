@@ -3,6 +3,7 @@
 // POST /api/v1/settings/globals is a native menu operation. No browser, proxy or remote dashboard session.
 declare(strict_types=1);
 
+use Synth\Core\Entities\System\RuntimeContext;
 use Synth\Lib\LocalAccess;
 use Synth\Lib\RequestBody;
 use Synth\Managers\ConfigManager\NativeGlobals;
@@ -33,9 +34,20 @@ try {
     require_once $root . '/lib/runtime_bootstrap.php';
     synthRuntimeBootstrap($root, ['run_db_updates' => false, 'rotate_logs' => false, 'load_stt_connector' => false,
         'throw_db_connection_errors' => true]);
-    synthApiSend(200, $save ? NativeGlobals::save($input) : NativeGlobals::read(
+    $result = $save ? NativeGlobals::save($input) : NativeGlobals::read(
         $input, $edit, ($_SERVER['HTTP_X_SYNTH_GLOBALS_FAVORITES'] ?? '') === 'positions-v1'
-    ));
+    );
+    // After the read commits, check storage only for a CLI harness attesting a drained,
+    // compatible worker set. Never infer readiness from the edit or positions.
+    if (NativeGlobals::favoriteFixtureReady() && !$save && $edit && isset($result['edit'], $result['favorites'])
+        && ($_SERVER['QUERY_STRING'] ?? '') === ''
+        && ($_SERVER['HTTP_X_SYNTH_GLOBALS_STARS'] ?? '') === 'independent-v1'
+        && ($synthApiRoutes['settings/star'] ?? null) === [['POST'], 'settings/star.php']
+        && is_file(__DIR__ . '/star.php')
+        && RuntimeContext::favoriteStorageReady()) {
+        $result['stars'] = 'independent-v1';
+    }
+    synthApiSend(200, $result);
 } catch (\InvalidArgumentException | \JsonException) {
     synthApiRefuse(400, 'Invalid settings request');
 } catch (\DomainException) {

@@ -13,6 +13,11 @@ Direct flat Globals reads with `X-SYNTH-Globals-Favorites: positions-v1` may ret
 switch positions. Omit them for older clients, invalid preferences and save replies. The web
 revision stays on the server during native reads. Switch grants and revisions remain separate.
 
+Native star changes remain disabled. The private CLI fixture requires a compatible worker set
+and the exact migration 58 ledger. Withdrawing readiness or removing the route leaves issued
+receipts valid. Follow [receipt revocation](../managers/ConfigManager/README.md#receipt-revocation)
+on rollback, after restore and before any fixture restart. Keep production admission closed.
+
 ## Home dialogue words
 
 The independent `home/dialogue-words` read uses the loaded player's saved history and frozen visibility.

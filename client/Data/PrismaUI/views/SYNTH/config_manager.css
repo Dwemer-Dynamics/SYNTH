@@ -60,6 +60,17 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #global-rows .toggle-field strong { width: 32px; color: var(--muted); font-size: .8rem; }
 .synth-mcm #global-rows [aria-checked="true"] strong { color: var(--accent); }
 .synth-mcm #global-rows .edited span::after { content: " (edited)"; color: var(--accent); }
+.synth-mcm .common-intro + section.starred-card h2 { margin-bottom: 10px; }
+.synth-mcm #global-rows .starred-line { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 9px; }
+.synth-mcm #global-rows .starred-line .toggle-field { flex: 1; min-width: 0; margin-bottom: 0; }
+.synth-mcm #global-rows .star-button {
+    flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 5px;
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1;
+}
+.synth-mcm #global-rows .star-button:enabled:hover { border-color: var(--accent); color: var(--accent); }
+.synth-mcm #global-rows .star-button.active { color: var(--accent); }
+.synth-mcm #global-rows .star-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.synth-mcm #global-rows .star-button:disabled { opacity: .5; cursor: default; }
 .synth-mcm .global-actions { display: flex; flex-wrap: wrap; gap: 9px; justify-content: flex-end; margin-top: 10px; }
 .synth-mcm #globals-save:enabled { border-color: var(--accent); background: #294636; }
 .synth-mcm #globals-page { overflow-wrap: anywhere; }

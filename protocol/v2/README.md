@@ -46,6 +46,50 @@ No new init grants, VR access, profile data, client-selected keys or credentials
 Portrait reads also require the flat client to list `menu.portrait.v1` and receive `menu_portraits: true`.
 Both handlers verify the stored session listing under the current context lock.
 
+### Flat Common stars (private CLI fixture only)
+
+Direct POST `/api/v1/settings/star` uses the Globals owner, paired flat session, publication,
+direct native and management checks, same-origin checks and `X-Synth-Request: edit-api`.
+Require JSON with Content-Length, no query, at most 1024 request bytes and 2048 response bytes.
+Keep HTTP and native dispatch disabled. No new capability, init field, VR access or proxy fallback.
+
+On the direct editable Globals read only, alongside the positions preference, opt in with
+`X-Synth-Globals-Stars: independent-v1`. Only the CLI fixture with a registered independent
+handler, verified migration and compatible drained worker set may add `"stars":"independent-v1"`
+to the correlated editable response with favorites. Default readiness is false. Never echo the
+preference blindly. Absent acknowledgement preserves ordinary switch edits and positions.
+Reject unexpected values, extra fields and acknowledgements on saves. Forget support on refresh,
+owner loss, save or failed star read. Retain acknowledged switch drafts independently. A declined
+star read can leave switches editable only without an uncertain write. After an uncertain star save,
+require both fresh negotiation and a successful star read, even across a downgrade.
+
+Send exactly type, opening, request_id, generation, context_sequence, session_id, playthrough_id,
+context_request_id and expected. Use fresh increasing request IDs. The four numeric fields are
+integers 1 through 9007199254740991. Each name matches `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`.
+Read with `settings.star.v1` and expected equal to the current Globals edit. Save once with
+`settings.star.save.v1`, expected equal to the last star receipt and two additional fields,
+position (integer 1 through 8 in switch order) and favorite (boolean). Reject unchanged membership.
+Append on add and remove in place on delete. Preserve hidden keys and their relative order.
+
+Accept only timely HTTP 200 for the pending request and current owner. Require exactly the eight
+echoed owner fields including type, ok=true and positions (same grammar as favorites, including
+empty). Read alone also requires star, 64 lowercase hex characters distinct from edit. Reject
+duplicate keys, extra fields, coercion and mismatched echoes. Save must return exactly the predicted
+order. Consume the receipt on submission. Read again before another change. After an uncertain
+save, fence writes and reconcile with a fresh editable Globals read and star read before proceeding.
+
+Each committed star read rotates only the session favorite nonce under the Globals lock. Bind star
+to that nonce, the current switch edit and the full preference revision, including hidden changes.
+Switch edit replacement or a changed revision invalidates outstanding saves. Star operations preserve
+the switch draft and edit. Removing the route alone cannot revoke receipts. Close admission, drain
+reads and writes, retire old handlers and clear favorite nonces before reactivation or after restore.
+
+Neither favorites nor edit proves star support. Use only a known compatible fixture pair. Older or
+unknown peers keep ordinary Globals and any read-only favorites. A missing route grants nothing.
+Never infer receipt rotation from the reply shape. Keep edit, star, backend identifiers and revisions
+out of the view. Local Common tickets and display IDs correlate one read and change. A sequenced
+draft acknowledgement confirms host retention only. No local message grants server write access.
+
 ## Spectator policy sync (2026-12-16)
 
 `dialogue.spectator.v1` is listed by every v2 client, flat and VR. It lets the game take back replies it already holds

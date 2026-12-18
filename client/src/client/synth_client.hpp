@@ -4,6 +4,9 @@
 
 #include "client/conversation_continuity.hpp"
 #include "net/http.hpp"
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+#include "../../private/settings/StarSession.h"
+#endif
 #include "features/speech/FillerTurn.h"
 #include "features/chat/ChatPanel.h"
 #include "core/cancellation.hpp"
@@ -1224,9 +1227,48 @@ public:
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+        return postPanel(route, std::move(body), expected, token, HttpRequest::Common::none, {});
+    }
+
+    // Private worker adapter. Resolve the typed receipt without casting the opaque pointer
+    // or substituting a newer publication with identical wire fields.
+    [[nodiscard]] StarSession::Exchange flatStarExchange() {
+        return [this](const StarSession::Request& request) -> StarSession::Reply {
+            const auto& [body, token, bound, kind, end] = request;
+            using Kind = StarSession::Kind;
+            using Common = HttpRequest::Common;
+            if (!bound.paired || !bound.opening || token.is_cancelled() || body.size() > 1024 ||
+                end <= NativeStars::Clock::now()) return {409, {}};
+            const auto receipt = poll_context(token.generation()).value_or(ContextReceipt{});
+            if (!receipt || receipt != bound.publication || receipt->sequence != bound.sequence ||
+                receipt->generation.value() != bound.generation || receipt->session_id != bound.session ||
+                receipt->playthrough_id != bound.playthrough || receipt->context_request_id != bound.context)
+                return {409, {}};
+            // The session codecs own the payload. Never infer a route or a preference from page input.
+            const bool star = kind == Kind::stars || kind == Kind::change;
+            try {
+                return postPanel(star ? "settings/star" : "settings/globals", body, receipt, token,
+                    star ? Common::star : kind == Kind::read ? Common::negotiate : Common::none, end);
+            } catch (const std::exception&) {
+                return {0, {}};
+            }
+        };
+    }
+
+private:
+    // Both senders share the direct allowlist, cancellation predicate and completion fence.
+    [[nodiscard]] std::pair<int, std::string> postPanel(std::string_view route, std::string body,
+        ContextReceipt expected, core::CancellationToken token, HttpRequest::Common common, StarSession::Deadline end) {
+#endif
         const bool profile = route == "dialogue/profile";
         const bool inspection = route == "settings/profiles";
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+        const bool globals = inspection || route == "settings/globals" ||
+            (common == HttpRequest::Common::star && route == "settings/star");
+#else
         const bool globals = inspection || route == "settings/globals";
+#endif
         const auto grant = globals ? paired_menu_grant_.load() : nullptr;
         if (globals && (!grant || !globalsAllowed())) return {409, {}};
         const bool reader = globals || route == "diary/page" || route == "bgl/page";
@@ -1254,6 +1296,15 @@ public:
                 .accept = "application/json",
                 .maximum_response_bytes = inspection ? 524288U : globals ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+            request.common = common;
+            if (end != StarSession::Deadline{}) {
+                if (!grant || !token.child_of(grant->token)) return {409, {}};
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - NativeStars::Clock::now());
+                if (left.count() <= 0) return {409, {}};
+                if (left.count() < request.timeout_ms) request.timeout_ms = static_cast<std::uint32_t>(left.count());
+            }
+#endif
             const Cancelled stopped = [this, expected, token] {
                 return halted_.load(std::memory_order_acquire) || (expected && token.is_cancelled());
             };
@@ -1272,6 +1323,9 @@ public:
         }
     }
 
+#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+public:
+#endif
     // Worker-only private narrator request bound to an acknowledged context of this generation. Narrator lines are
     // accepted only on a negotiated session; a transport failure leaves the outcome unknown. Never retried here.
     [[nodiscard]] RequestOutcome send_narrator(std::string_view type, ContextBinding binding,
