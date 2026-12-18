@@ -66,8 +66,12 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   hour: one witnessed (`crime`) fact, "<victim> was killed by {{player}} at <place>.", for the witnesses and the
   audience present. Each fact pairs once. The witnessed murder names no victim, so two kills at one place within the
   hour may pair the wrong way round.
-- **Loading an earlier save.** A v2 context whose game time is before held facts removes the facts learned after it,
-  whatever the setting, so a kill a reload undid is never told. Acquaintances are only hidden after the loaded game time.
+- **Loading an earlier save.** The first v2 context of a new session generation (a load or reconnect) removes the
+  facts learned after its game time, whatever the setting, so a kill a reload undid is never told. Later contexts of
+  the same generation never rewind, since world, actor, reading and dialogue events and their retries arrive out of
+  game-time order. Acquaintances are only hidden after the loaded game time.
+- **Retries.** A world event or actor event batch already recorded adds no fact again, so a retry after a fold never
+  repeats the crime.
 
 The admission producers run inside context admission's transaction; every value is checked against the table
 constraints first.

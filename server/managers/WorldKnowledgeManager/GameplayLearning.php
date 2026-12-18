@@ -20,8 +20,9 @@
  * - A player kill and the witnessed murder of it arrive in separate contexts, in either order. Whichever comes second
  *   folds into the first (same place, within MURDER_PAIR_GAMETS): one witnessed fact, "<victim> was killed by
  *   {{player}} at <place>.", for the witnesses and the audience present. Each fact pairs once.
- * - Loading an earlier save (a context whose game time is before held facts) removes the facts learned after it, so a
- *   kill undone by a reload is never told once game time passes it again (rewind()).
+ * - Loading an earlier save removes the facts learned after the game time of the first context of the new session
+ *   generation, so a kill undone by a reload is never told once game time passes it again (rewind()). Later contexts of
+ *   one generation never rewind: they arrive out of game-time order. A retried world event adds no second fact.
  *
  * The context-admission producers run inside admission's transaction, so every value is checked against the table
  * constraints before it is written. Nothing is recorded while WORLDKNOWLEDGE_GAMEPLAY is off.
@@ -131,11 +132,13 @@ final class GameplayLearning
 
     /**
      * Facts from an admitted context's world events: witnessed crimes and registered NPCs downed. Runs inside context
-     * admission, after WorldEventHistory stored them.
+     * admission, after WorldEventHistory stored them, only for the events it recorded for the first time ($new), so a
+     * retried event never adds a second fact after its first folded into a death.
      *
      * @param array<string, mixed> $event The admitted v2 context event.
+     * @param array<string, true> $new The event IDs WorldEventHistory recorded from this context.
      */
-    public static function worldEvents(object $db, array $event): void
+    public static function worldEvents(object $db, array $event, array $new): void
     {
         $payload = $event['payload'] ?? [];
         $playthrough = $payload['playthrough_id'] ?? null;
@@ -148,7 +151,7 @@ final class GameplayLearning
         $registered = null;
         foreach (\Synth\Managers\ContextManager\WorldEvent::validate($payload['world_events']) as $world) {
             $key = 'world:' . strval($event['session_id'] ?? '') . ':' . $world['event_id'];
-            if (strlen($key) > 200) {
+            if (!isset($new[$world['event_id']]) || strlen($key) > 200) {
                 continue;
             }
             if ($world['kind'] === 'crime_witnessed') {
@@ -258,9 +261,10 @@ final class GameplayLearning
     }
 
     /**
-     * Forgets the facts an earlier save never reached: a v2 context whose game time is before held facts was captured
-     * after a load, so those facts are removed for the playthrough. Runs inside context admission, before the producers,
-     * whether or not WORLDKNOWLEDGE_GAMEPLAY is on. Game time does not go back within one timeline.
+     * Forgets the facts an earlier save never reached: the facts of the playthrough learned after the game time of the
+     * first context of a session generation (a load or reconnect) are removed. Runs inside context admission, before the
+     * producers, whether or not WORLDKNOWLEDGE_GAMEPLAY is on, and only for that first context: later contexts of one
+     * generation arrive out of game-time order, so their game time is never a reload signal.
      *
      * @param array<string, mixed> $event The admitted v2 context event.
      */
