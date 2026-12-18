@@ -29,7 +29,7 @@ another NPC.
 | ResolveTask | `Resolve_Task` | server | `target` (the number in `<npc_tasks>`, or the exact text), `outcome` (`done`, `failed`, `dropped`) | Closes that open task. |
 | RememberPlace | `Remember_Place` | server | `target` (1 to 60 characters) | Remembers the scene's game location (`world.location_ref`) under that name; the same name again moves it. At most 8 per NPC. |
 | GoToPlace | `Go_To_Place` | game (flat) | `target` (a remembered place) | The flat game walks the NPC to that location's marker. |
-| SetSchedule | `Set_Schedule` | server | `activity` (`sleep`, `work`, `meet`, `clear`), `target` (a remembered place; work and meet need one), `from_hour`, `to_hour` (0 to 23, different), `day` (meet only: `today`, `tomorrow`) | Sets the NPC's sleep, work or meet entry (one each), or clears all. They may not overlap; a decided meeting no longer counts. Meet is offered only while `NPC_MEETINGS_ENABLED` is on. |
+| SetSchedule | `Set_Schedule` | server | `activity` (`sleep`, `work`, `meet`, `clear`), `target` (a remembered place; work and meet need one), `from_hour`, `to_hour` (0 to 23, different), `day` (meet only: `today`, `tomorrow`) | Sets the NPC's sleep, work or meet entry (one each), or clears all. Sleep and work may not overlap; a meeting may overlap either and takes precedence on its day. Meet is offered only while `NPC_MEETINGS_ENABLED` is on. |
 
 A server action leaves one receipt in `core_action_receipt`: `applied`, or `refused` / `command_refused` with the reason
 in the log only. They are shown in the NPC's next `<action_outcomes>` like any other receipt. Nothing is written into

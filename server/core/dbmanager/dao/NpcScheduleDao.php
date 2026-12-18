@@ -10,7 +10,8 @@ use Doctrine\DBAL\ParameterType;
 
 /**
  * At most one sleep, one work and one meet entry per NPC and playthrough; a change raises the revision. A meet entry is
- * one meeting with the player on game day once_day; its outcome is written once after the window (closeMeetings).
+ * one meeting with the player on game day once_day; its outcome is written once after the window (closeMeetings). Sleep
+ * and work may not overlap; a meeting may overlap either.
  */
 final class NpcScheduleDao
 {
@@ -77,8 +78,9 @@ final class NpcScheduleDao
                 throw new \LogicException('Schedule edits require a fresh statement snapshot.');
             }
             foreach ($this->forNpc($playthroughId, $npcFormId, $npcPlugin) as $other) {
-                // A decided meeting is over and no longer holds its hours.
-                if ($other['activity'] === $activity || $other['meeting_outcome'] !== null) {
+                // Only sleep and work exclude each other. A one-time meeting takes precedence on its own day (the game
+                // skips the NPC's sleep and work while it runs), so it neither blocks nor is blocked by them.
+                if ($other['activity'] === $activity || $activity === 'meet' || $other['activity'] === 'meet') {
                     continue;
                 }
                 // Half-open daily windows intersect if either contains the other's start, including across midnight.

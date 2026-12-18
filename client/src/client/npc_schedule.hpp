@@ -8,8 +8,9 @@
 // is reported back: the server keeps the routine and the prompt, the game only follows it.
 //
 // A meet entry (a one-time meeting with the player, server setting NPC_MEETINGS_ENABLED) runs like work but only on its
-// once_day. While its NPC is unloaded and the place is too, FlatNpcAction moves it there once instead of walking. The
-// first time the game sees it at the place, the next context carries that arrival once (schedule_arrival).
+// once_day, and while it runs it takes precedence over that NPC's sleep and work. While its NPC is unloaded and the
+// place is too, FlatNpcAction moves it there once instead of walking. The first time the game sees it at the place, the
+// next context carries that arrival once (schedule_arrival).
 
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
@@ -91,6 +92,13 @@ public:
             const auto day = routine_day(entry.start_minute, entry.end_minute, clock);
             // A meeting runs only on its own game day.
             if (!day || (entry.once_day && *day != *entry.once_day)) continue;
+            // A meeting running now takes precedence over the same NPC's sleep and work.
+            if (!entry.meet && std::ranges::any_of(entries_, [&](const Entry& other) {
+                    const auto meet_day = other.meet ? routine_day(other.start_minute, other.end_minute, clock) : std::nullopt;
+                    return meet_day && other.once_day && *meet_day == *other.once_day && other.actor.form_id == entry.actor.form_id
+                        && other.actor.origin_plugin == entry.actor.origin_plugin;
+                }))
+                continue;
             auto& progress = progress_[entry.key + ":" + std::to_string(*day)];
             if (progress.done || now < progress.next_try) continue;
             // Sleep is tried first; when the NPC is not at its place yet it is sent there, at most every 90 seconds. Work

@@ -102,7 +102,7 @@ final class AutomationDao {
 
     private const OWNER = " JOIN public.core_actor_identity a ON a.game = 'fo4' AND a.playthrough_id = s.playthrough_id
         AND upper(a.full_form_id) = upper(s.npc_form_id) AND lower(a.origin_plugin) = lower(s.npc_plugin)
-        WHERE s.playthrough_id = ?";
+        WHERE s.playthrough_id = ? AND s.activity <> 'meet'";
 
     /** Only v2 snapshots freeze a history frontier. Keep the token stable across ordinary context publications. */
     private static function routine(array $load, array $row, array $context): array {
@@ -191,7 +191,7 @@ final class AutomationDao {
             // Same slot ordering for either activity. Cancellation locks its row before the load too.
             $scheduleSql = 'SELECT id, playthrough_id, npc_form_id, npc_plugin, npc_name, activity, start_minute, end_minute,
                         place_name, location_form_id, location_plugin, revision, xmin::text AS version
-                   FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ? ORDER BY id';
+                   FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ? AND activity <> \'meet\' ORDER BY id';
             $rows = $db->fetchAllAssociative($scheduleSql . ' FOR UPDATE', [$play, $form]);
             // Context claims lock the session and player before the audience, including this owner.
             if ($sessions->loadedSession(true) !== $load

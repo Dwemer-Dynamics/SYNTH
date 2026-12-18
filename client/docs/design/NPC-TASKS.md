@@ -50,8 +50,8 @@ reported to the server. At the end of a window the NPC's own AI takes over again
 ## Meetings with the player
 
 With the server setting `NPC_MEETINGS_ENABLED` on (off by default), "meet me at the Dugout Inn tomorrow at noon" becomes a
-`meet` entry with a place and `once_day`. The book runs it like work, but only on that game day (action ids start
-`schedule:meet:`):
+`meet` entry with a place and `once_day`. The book runs it like work, but only on that game day, and while it runs the
+NPC's sleep and work entries are skipped (action ids start `schedule:meet:`):
 
 - **NPC loaded:** Go To Place walks it there. A loaded NPC is never moved by `MoveTo`.
 - **NPC not loaded and the place not loaded either:** `SYNTHWait.MeetArriveByFormIds` moves it to the place's marker
