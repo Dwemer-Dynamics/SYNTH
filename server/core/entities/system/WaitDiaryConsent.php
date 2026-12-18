@@ -22,6 +22,7 @@ final class WaitDiaryConsent extends AbstractWaitDiaryConsent
         return self::copyOf($mapped);
     }
 
+    // Keep the assigned profile stable while a diary job checks its settings.
     public static function lockProfile(int $profileId): void
     {
         WaitDiaryConsentDao::current()->lockProfile($profileId);

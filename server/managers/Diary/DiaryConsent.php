@@ -48,6 +48,7 @@ final class DiaryConsent
         return self::enabled(WaitDiaryConsent::author((int) $npc['id']), $reason);
     }
 
+    // Resolve current NPC overrides and inherited settings without admitting another job.
     private static function enabled(?array $author, string $reason): bool
     {
         require_once dirname(__DIR__) . '/MemoryManager/Native/synth_diary_config.php';
