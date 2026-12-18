@@ -277,6 +277,7 @@
                 <div>
                     <h2 id="profile-panel-title">Profile &amp; LLM: <span id="profile-panel-target"></span></h2>
                     <output id="profile-problem"></output>
+                    <small id="profile-access"></small>
                 </div>
                 <button id="profile-close">Back</button>
             </header>
@@ -285,7 +286,7 @@
                 <select id="profile-select"></select>
                 <small>Changing this reassigns only this NPC.</small>
                 <div class="row profile-switch-row">
-                    <span id="profile-random-label">Random LLM<small>Picks a model at random for each reply.</small><small>For every NPC using this profile.</small></span>
+                    <span id="profile-random-label">Random LLM<small>Picks a model at random for each reply.</small><small id="profile-random-hint" hidden>Read-only in this menu.</small></span>
                     <button id="profile-random" role="switch" aria-checked="false" aria-labelledby="profile-random-label"></button>
                 </div>
                 <div class="row profile-switch-row">
