@@ -33,8 +33,8 @@ SynthUi.page('roleplay-adventure', ctx => {
     let days = [];
     let current = null;
     let reading = 0;
-    // A YYYY-MM-DD date as "23 October 2287", read as UTC so the day never shifts.
-    const parts = date => /^(\d{1,4})-(\d{2})-(\d{2})$/.exec(String(date ?? ''));
+    // A journal date as "23 October 2287", read as UTC so the day never shifts.
+    const parts = date => /^(\d{1,7})-(\d{2})-(\d{2})$/.exec(String(date ?? ''));
     const longDate = date => { const m = parts(date); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${Number(m[1])}` : String(date ?? ''); };
 
     const retry = h('button', {type: 'button', text: 'Retry this day', hidden: true});
@@ -70,8 +70,10 @@ SynthUi.page('roleplay-adventure', ctx => {
         };
         const heading = h('h3', {tabindex: '-1'}, monthName(month),
             h('small', {text: month.events + (month.events === 1 ? ' entry' : ' entries')}));
-        const lead = (new Date(Date.UTC(month.year, month.month - 1, 1)).getUTCDay() + 6) % 7;
-        const length = new Date(Date.UTC(month.year, month.month, 0)).getUTCDate();
+        // Gregorian weekdays repeat every 400 years. Keep extended journal years within the Date range.
+        const calendarYear = 2000 + month.year % 400;
+        const lead = (new Date(Date.UTC(calendarYear, month.month - 1, 1)).getUTCDay() + 6) % 7;
+        const length = new Date(Date.UTC(calendarYear, month.month, 0)).getUTCDate();
         const cells = [...Array(lead)].map(() => h('span', {class: 'adventure-blank', 'aria-hidden': 'true'}));
         for (let day = 1; day <= length; day++) {
             const item = month.days.get(day);
