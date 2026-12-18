@@ -65,6 +65,8 @@ SynthUi.page('profiles', ctx => {
         'RPG_COMMENTS', 'RPG_COMMENTS_CHANCE', 'DYNAMIC_PROFILE_FIELDS', 'TTSFUNCTION', 'ENFORCE_ACTIONS_PROMPT', 'RECHAT_H', 'RECHAT_P', 'RECHAT_ALLOW_ACTIONS']);
 
     let profiles = [];
+    // Keep the unloaded count separate so local additions and deletions still update the total.
+    let unloaded = null;
     let llm = [];
     let tts = [];
     let definitions = {};
@@ -108,11 +110,24 @@ SynthUi.page('profiles', ctx => {
     };
 
     const drawList = () => {
+        if (unloaded === null && !profiles.length) return;
         listBox.removeAttribute('aria-busy');
         const term = $('#pf-search').value.trim().toLowerCase();
         const matches = profiles.filter(profile => (profile.label || 'Profile #' + profile.id).toLowerCase().includes(term));
-        $('[data-pf-count]').textContent = matches.length + ' of ' + profiles.length + ' profiles';
-        $('[data-pf-summary]').textContent = current ? 'Profile: ' + (current.profile.label || '#' + current.profile.id) : 'Choose a profile';
+        const count = $('[data-pf-count]');
+        if (!profiles.length) {
+            count.textContent = 'No profiles yet. Choose New to create one or Import to load a file.';
+        } else if (unloaded !== 0) {
+            const loaded = unloaded === null ? 'Only locally added profiles are shown.'
+                : profiles.length + ' of ' + (profiles.length + unloaded) + ' profiles loaded.';
+            count.textContent = !term ? loaded : loaded + (matches.length
+                ? ' Matches in loaded profiles: ' + matches.length + '.' : ' No matches in loaded profiles.');
+        } else {
+            count.textContent = matches.length ? matches.length + ' of ' + profiles.length + ' profiles'
+                : 'No matching profiles. Clear the search to see all profiles.';
+        }
+        $('[data-pf-summary]').textContent = current ? 'Profile: ' + (current.profile.label || '#' + current.profile.id)
+            : profiles.length ? 'Choose a profile' : 'Profiles';
         $('[data-pf-clone]').disabled = !current;
         $('[data-pf-slots]').replaceChildren(...[1, 2, 3, 4].map(slot => {
             const assigned = profiles.find(profile => Number(profile.slot) === slot);
@@ -211,7 +226,7 @@ SynthUi.page('profiles', ctx => {
     const open = id => {
         const profile = profiles.find(item => item.id === id);
         $('#pf-search').value = '';
-        if (!profile) { current = null; editorBox.replaceChildren(h('p', {class: 'synth-muted', text: 'Choose a profile.'})); drawList(); return; }
+        if (!profile) { current = null; editorBox.replaceChildren(); drawList(); return; }
         const metadata = metadataOf(profile);
         const fields = {}; // column => () => value
         const metaFields = {}; // metadata key => () => value or undefined (removed)
@@ -867,15 +882,41 @@ SynthUi.page('profiles', ctx => {
         const importButton = $('[data-pf-import]');
         create.disabled = importButton.disabled = true;
         setBusy(true);
-        let lists;
         try {
-            lists = await Promise.all([
-                api.json(url.edit('/profile') + '?limit=500&order=id', {signal}),
+            const lists = await Promise.all([
+                api.send(url.edit('/profile') + '?limit=500&order=id', {signal}),
                 api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}),
                 api.json(url.edit('/tts-connector') + '?limit=500&order=id', {signal}),
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
             ]);
+            const {status: code, response, data} = lists[0];
+            if (code >= 400) {
+                const message = typeof data?.error === 'string' ? data.error : '';
+                throw new Error(message || 'The server answered HTTP ' + code + '.');
+            }
+            const rows = data?.items;
+            if (code !== 200 || response?.redirected !== false || data?.ok !== true || 'error' in data
+                || data.entity !== 'profile' || data.offset !== 0 || data.limit !== 500
+                || !Array.isArray(rows) || !Number.isSafeInteger(data.total) || data.total < 0
+                || rows.length !== Math.min(data.limit, data.total)
+                || rows.some(row => !validId(row?.id) || (row.label !== null && typeof row.label !== 'string'))
+                || new Set(rows.map(row => row.id)).size !== rows.length) {
+                throw new Error('The profile list could not be verified. Reload the page.');
+            }
+            if (lists.slice(1).some(list => list.ok !== true || 'error' in list)
+                || ![lists[1], lists[2]].every(list => Array.isArray(list.items) && list.items.every(item => validId(item?.id)))
+                || !Array.isArray(lists[3].entity?.settings) || !Array.isArray(lists[4].items)
+                || !lists[3].entity.settings.every(item => typeof item?.key === 'string')
+                || !lists[4].items.every(item => typeof item?.key === 'string')) {
+                throw new Error('The profile connectors or settings could not be read.');
+            }
+            llm = lists[1].items;
+            tts = lists[2].items;
+            definitions = Object.fromEntries(lists[3].entity.settings.map(definition => [definition.key, definition]));
+            globals = Object.fromEntries(lists[4].items.map(item => [item.key, item.value]));
+            profiles = rows;
+            unloaded = data.total - rows.length;
         } catch (error) {
             if (error?.name === 'AbortError') return;
             listBox.removeAttribute('aria-busy');
@@ -885,9 +926,6 @@ SynthUi.page('profiles', ctx => {
             setBusy(false);
             create.disabled = importButton.disabled = false;
         }
-        [profiles, llm, tts] = lists.slice(0, 3).map(list => (Array.isArray(list.items) ? list.items : []));
-        definitions = Object.fromEntries((lists[3].entity?.settings || []).map(definition => [definition.key, definition]));
-        globals = Object.fromEntries((lists[4].items || []).map(item => [item.key, item.value]));
         // Only a visit without a profile selector may fall back to the default editor.
         const query = new URLSearchParams(window.location.search);
         const ids = query.getAll('profile');
