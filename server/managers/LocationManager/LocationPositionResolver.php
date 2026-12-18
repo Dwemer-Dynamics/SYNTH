@@ -33,7 +33,7 @@ final class LocationPositionResolver
     ];
 
     /**
-     * The map worldspace of every worldspace, following direct sharing links to a worldspace that maps to itself.
+     * Only resolved maps. A cycle or a chain beyond the depth limit supplies no coordinates.
      *
      * @param list<array{worldspace_id: int, parent_worldspace_id: ?int, map_worldspace_id: ?int}> $worldspaces
      * @return array<int, int> worldspace id => map worldspace id
@@ -43,26 +43,19 @@ final class LocationPositionResolver
         $next = [];
         foreach ($worldspaces as $worldspace) {
             $id = $worldspace['worldspace_id'];
-            // The store persists resolved roots. Only a non-self map signals sharing, even when a parent exists.
+            // A non-self link signals sharing, whether it holds a resolved root or a pending direct parent.
             $map = $worldspace['map_worldspace_id'] ?? $id;
             $next[$id] = $map !== $id ? ($worldspace['parent_worldspace_id'] ?? $id) : $id;
         }
         $maps = [];
         foreach (array_keys($next) as $id) {
             $current = $id;
-            $seen = [];
             for ($depth = 0; $depth < self::MAX_DEPTH; $depth++) {
-                $step = $next[$current] ?? $current;
+                $step = $next[$current];
                 if ($step === $current || !isset($next[$step])) break;
-                $seen[$current] = true;
-                if (isset($seen[$step])) {
-                    $current = $id;
-                    break;
-                }
                 $current = $step;
             }
-            // A walk that exhausted the bound without reaching a root has no verified map.
-            $maps[$id] = $depth === self::MAX_DEPTH && $next[$current] !== $current ? $id : $current;
+            if ($next[$current] === $current) $maps[$id] = $current;
         }
 
         return $maps;

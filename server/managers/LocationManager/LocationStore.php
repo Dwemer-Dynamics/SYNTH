@@ -260,8 +260,10 @@ final class LocationStore
         $links = $worldspaces->linkRows();
         $maps = LocationPositionResolver::mapWorldspaces($links);
         foreach ($links as $link) {
-            if (($maps[$link['worldspace_id']] ?? null) !== null && $maps[$link['worldspace_id']] !== $link['map_worldspace_id'])
-                $worldspaces->setMap($link['worldspace_id'], $maps[$link['worldspace_id']]);
+            $id = $link['worldspace_id'];
+            // Keep a pending edge until the chain resolves. Self would erase the sharing flag on unchanged replay.
+            $map = $maps[$id] ?? $link['parent_worldspace_id'];
+            if ($map !== null && $map !== $link['map_worldspace_id']) $worldspaces->setMap($id, $map);
         }
         $locations = LocationDao::current($this->db);
         $changes = LocationPositionResolver::compute($locations->computeRows(), $locations->markersByLocation(), $maps);
