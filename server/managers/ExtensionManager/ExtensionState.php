@@ -73,26 +73,43 @@ final class ExtensionState
     // recorded as auto-disabled in the same write.
     public function recordFailure(string $id, string $reason, int $limit): int
     {
-        $count = 0;
-        $this->mutate(function (array $state) use ($id, $reason, $limit, &$count): array {
-            $count = ($state['failures'][$id] ?? 0) + 1;
-            $state['failures'][$id] = $count;
-            if ($count >= $limit && in_array($id, $state['enabled'], true)) {
-                $state['enabled'] = array_values(array_diff($state['enabled'], [$id]));
-                $state['auto_disabled'][$id] = ['at' => time(), 'reason' => mb_substr($reason, 0, 200)];
-                unset($state['failures'][$id]);
+        [$count] = $this->editSettings(static function (\stdClass $state) use ($id, $reason, $limit): array {
+            $failures = self::historyMap($state, 'failures');
+            $previous = $failures->$id ?? 0;
+            $count = (is_int($previous) && $previous > 0 ? $previous : 0) + 1;
+            $enabled = is_array($state->enabled ?? null) ? $state->enabled : [];
+            if ($count >= $limit && in_array($id, $enabled, true)) {
+                $state->enabled = array_values(array_filter($enabled, static fn ($entry) => $entry !== $id));
+                $disabled = self::historyMap($state, 'auto_disabled');
+                $disabled->$id = ['at' => time(), 'reason' => mb_substr($reason, 0, 200)];
+                unset($failures->$id);
+            } else {
+                $failures->$id = $count;
             }
-            return $state;
+            return [$count];
         });
         return $count;
     }
 
+    // Accept legacy empty lists, but never discard unrelated entries in a malformed map.
+    private static function historyMap(\stdClass $state, string $field): \stdClass
+    {
+        if (!property_exists($state, $field) || $state->$field === []) {
+            $state->$field = new \stdClass();
+        }
+        if (!$state->$field instanceof \stdClass) throw new \RuntimeException('extension_state_invalid');
+        return $state->$field;
+    }
+
     public function clearFailures(string $id): void
     {
-        if (($this->read()['failures'][$id] ?? 0) === 0) return;
-        $this->mutate(static function (array $state) use ($id): array {
-            unset($state['failures'][$id]);
-            return $state;
+        // Check the current count under the same lock as publication. A no-op needs no rewrite.
+        $this->locked(function () use ($id): void {
+            $state = $this->settingsSnapshot();
+            $count = $state->failures->$id ?? 0;
+            if (!is_int($count) || $count <= 0) return;
+            unset($state->failures->$id);
+            $this->writeSnapshot($state);
         });
     }
 
@@ -137,11 +154,17 @@ final class ExtensionState
         return $this->locked(function () use ($edit): array {
             $state = $this->settingsSnapshot();
             $result = $edit($state);
-            $json = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)."\n";
-            if (strlen($json) > 1048576) throw new \RuntimeException('extension_state_too_large');
-            $this->replace($json);
+            $this->writeSnapshot($state);
             return $result;
         });
+    }
+
+    // Publish the typed snapshot while the caller holds the state lock.
+    private function writeSnapshot(\stdClass $state): void
+    {
+        $json = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)."\n";
+        if (strlen($json) > 1048576) throw new \RuntimeException('extension_state_too_large');
+        $this->replace($json);
     }
 
     // Keep the per-ID lock separate so settings can still be edited during migrations.

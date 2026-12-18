@@ -54,11 +54,15 @@ An extension lists every hook it uses in `hooks`; registering an unlisted hook s
   they cost one `is_file()` check and return the input.
 - A handler that throws, or a filter returning an invalid value, is logged and skipped; the value continues
   unchanged and other extensions still run. A load failure disables only that extension (`failures()`).
+- Each filter or inline event handler that takes more than 500 ms counts as one failure.
+  The check runs after the callback returns. A valid result still applies, even on the fifth failure.
+  A slow handler that throws or returns invalid data counts only once. Queued delivery is exempt.
+  Move blocking work to a worker or use a deferrable event with queueing enabled.
 - **Auto-disable**: every failure (throwing handler, invalid filter result, load failure) is counted per extension
-  in `conf/extensions.json` (`failures`). A success resets the count. At `FAILURE_LIMIT` (5) consecutive
+  in `conf/extensions.json` (`failures`). A timely success resets the count. At `FAILURE_LIMIT` (5) consecutive
   failures the extension is removed from `enabled` and recorded in `auto_disabled`; an explicit `enable` clears
   both. The state file is only written when a count changes.
-- Not built (chevo has them): handler time limits, uninstall with data removal, extension distribution.
+- Uninstall with data removal and extension distribution remain unavailable.
 
 ## Management
 

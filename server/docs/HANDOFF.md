@@ -11,6 +11,12 @@ Refresh open dashboard tabs after an upgrade. If General settings flag a saved p
 number from 0 to 100 or Inherit and save it explicitly. Older readers can interpret malformed text differently.
 An unrelated save leaves that value alone.
 
+## Slow extension handlers
+
+Synchronous handlers that exceed 500 ms count toward the existing five consecutive failures.
+A timely success resets the count. The manager checks elapsed time after return and keeps valid
+output. It cannot interrupt a stalled callback. See the [extension guide](../managers/ExtensionManager/README.md).
+
 ## Name catalog
 
 [Name search](../managers/ConfigManager/README.md#name-catalog) uses the editor read

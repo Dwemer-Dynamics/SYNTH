@@ -20,9 +20,11 @@ final class ExtensionManager
     public const MAX_SECTION_LINES = 20;
     public const MAX_SECTION_CHARS = 500;
     public const MAX_SECTIONS = 16;
-    // Consecutive failures after which an enabled extension is switched off; a success resets the count.
+    // Consecutive failures after which an enabled extension is switched off; a timely success resets the count.
     public const FAILURE_LIMIT = 5;
     public const ID_PATTERN = '/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/D';
+
+    private const SYNC_BUDGET_NS = 500_000_000;
 
     private static ?self $shared = null;
 
@@ -130,14 +132,17 @@ final class ExtensionManager
     {
         foreach ($this->handlersFor($hook) as $id => $handlers) {
             foreach ($handlers as $handler) {
+                if (!isset($this->handlers[$id])) break;
                 try {
+                    $started = hrtime(true);
                     $result = $handler($payload);
+                    $elapsed = hrtime(true) - $started;
                     if (!is_array($result) || ($accept !== null && !$accept($result, $payload))) {
                         $this->fail($id, $hook, 'invalid_filter_result');
                         continue;
                     }
                     $payload = $result;
-                    $this->succeeded($id);
+                    $this->finishHandler($id, $hook, $elapsed);
                 } catch (\Throwable $error) { $this->fail($id, $hook, $error->getMessage()); }
             }
         }
@@ -149,23 +154,50 @@ final class ExtensionManager
     {
         if (!in_array($hook, Hooks::EVENTS, true)) return;
         foreach ($this->handlersFor($hook) as $id => $_) {
-            if ($this->sink === null || !in_array($hook, Hooks::DEFERRABLE, true)) { $this->deliver($id, $hook, $payload); continue; }
+            if (!isset($this->handlers[$id])) continue;
+            if ($this->sink === null || !in_array($hook, Hooks::DEFERRABLE, true)) {
+                $this->runEvent($id, $hook, $payload, true);
+                continue;
+            }
             try { $this->sink->defer($id, $hook, $payload); }
             catch (\Throwable $error) { $this->fail($id, $hook, 'defer_failed: '.$error->getMessage()); }
         }
     }
 
-    // Runs one extension's handlers for an event; also the entry point the ExtensionEvents worker calls. Returns
+    // Queued delivery by the ExtensionEvents worker has no synchronous time budget. Returns
     // false when the extension has no enabled handler for the hook (disabled or removed since the event was queued).
     public function deliver(string $extensionId, string $hook, array $payload): bool
+    {
+        return $this->runEvent($extensionId, $hook, $payload, false);
+    }
+
+    // The same event can run inline or from the queue. Nested calls choose their own delivery mode.
+    private function runEvent(string $extensionId, string $hook, array $payload, bool $inline): bool
     {
         $handlers = $this->handlersFor($hook)[$extensionId] ?? [];
         foreach ($handlers as $handler) {
             if (!isset($this->handlers[$extensionId])) break; // switched off by an earlier failure of this event
-            try { $handler($payload); $this->succeeded($extensionId); }
-            catch (\Throwable $error) { $this->fail($extensionId, $hook, $error->getMessage()); }
+            try {
+                $started = $inline ? hrtime(true) : 0;
+                $handler($payload);
+                $this->finishHandler($extensionId, $hook, $inline ? hrtime(true) - $started : 0);
+            } catch (\Throwable $error) { $this->fail($extensionId, $hook, $error->getMessage()); }
         }
         return $handlers !== [];
+    }
+
+    // A valid result stands even if the handler took too long. Only a timely return resets failures.
+    private function finishHandler(string $id, string $hook, int|float $elapsed): void
+    {
+        if (!isset($this->handlers[$id])) return; // A nested hook may have disabled this extension.
+        if ($elapsed > self::SYNC_BUDGET_NS) {
+            $this->fail($id, $hook, sprintf(
+                'took %.6f ms (500 ms limit). Move blocking work to a deferred event or worker.',
+                $elapsed / 1e6
+            ));
+            return;
+        }
+        $this->succeeded($id);
     }
 
     // ---- Discovery and state (used by bin/extensions.php) ----
