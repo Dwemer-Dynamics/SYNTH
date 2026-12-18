@@ -38,6 +38,7 @@
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
+#include "client/hypnosis_command.hpp"
 #include "features/chat/ChatPanel.h"
 #include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
@@ -1825,6 +1826,7 @@ public:
         // Checked before narrator routing and text admission: the command is never player speech or history.
         if (const auto command = ReadableNotes::parse(text); command != ReadableNotes::Command::none)
             return share_note(*snapshot, retained, command);
+        if (auto command = HypnosisCommand::parse(text)) return start_hypnosis(std::move(snapshot), retained, std::move(*command));
         if (const auto command = PrivateNarrator::parse(text); command || narrator_.talking()) {
             // Only private speech and a scene request are new player turns. Viewing and routing controls leave live
             // playback alone; select and cancel retire just the private lane themselves. A scene without a loaded
@@ -1914,6 +1916,8 @@ public:
             !PlayerDialogue::text_within_bounds(text)) return false;
         if (const auto command = ReadableNotes::parse(text); command != ReadableNotes::Command::none)
             return snapshot && client_.ready() && share_note(*snapshot, &target, command);
+        if (auto command = HypnosisCommand::parse(text))
+            return snapshot && client_.ready() && start_hypnosis(std::move(snapshot), &target, std::move(*command));
         const auto current=prepare_external_prompt(snapshot,target.form_id);
         if (!current || current->origin_plugin!=target.origin_plugin || current->base_form_id!=target.base_form_id ||
             current->base_origin_plugin!=target.base_origin_plugin || current->playthrough_id!=target.playthrough_id) return false;
@@ -1957,6 +1961,16 @@ private:
         }
         (void)notes_.share(std::move(recipient), retained ? std::string_view{retained->conversation_mode} : std::string_view{},
                            controls.pending, narrator_.talking());
+        return true;
+    }
+
+    // `/hypnosis` addresses the NPC an ordinary typed turn would: the chat's retained target, else the crosshair. It is
+    // never player speech or history, and nothing is sent without the player's Yes.
+    [[nodiscard]] bool start_hypnosis(Snapshot snapshot, const integration::PromptTarget* retained, HypnosisCommand::Command command) {
+        std::optional<protocol_native::Identity> actor;
+        if (snapshot && command.kind == HypnosisCommand::Kind::apply)
+            if (const auto selected = dialogue_.selected_target(*snapshot, false, retained)) actor = identity(*selected);
+        hypnosis_.start(std::move(snapshot), std::move(command), std::move(actor));
         return true;
     }
 
@@ -2513,6 +2527,11 @@ private:
         [this](const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) {
             return dialogue_.selected_target(snapshot, false, &target).has_value();
         },
+        [this](std::string message) { push_notification(std::move(message)); }}};
+    // Borrows client, network lane, context publication and the terminal flag. Its network task captures it and its
+    // callbacks capture this session; ~PluginSession joins the network lane first.
+    HypnosisCommand hypnosis_{{client_, network_, terminal_, cancellation_.token(),
+        [this](const Snapshot& snapshot, core::CancellationToken token) { return publish_snapshot(snapshot, std::nullopt, std::move(token)); },
         [this](std::string message) { push_notification(std::move(message)); }}};
     // Borrows configuration, client, network lane, response accounting, context publication and the
     // terminal flag. Its network tasks and progress bindings capture it and its callbacks capture this

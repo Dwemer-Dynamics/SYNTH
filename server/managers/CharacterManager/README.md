@@ -142,7 +142,17 @@ records one `server` change in `core_npc_profile_revision` in the same transacti
 and a second Undo is refused as `stale_revision`. The answer's `shadowed` lists the rewritten fields not visible in game: a
 save's dynamic profile revision (`core_character_generation_revision`, role `npc`, for the NPC's actor identity) replaces
 all five dynamic fields on every turn, whatever `dynamic_profile` says now. When any save holds one, all three fields are
-listed and the dialog says so. There is no in-game chat mode yet.
+listed and the dialog says so.
+
+**In game** (`NpcHypnosisWire`, capability `npc.hypnosis.v1`, flat only): the chat's `/hypnosis <instruction>` and
+`/hypnosis undo` send one v2 `npc_hypnosis` event for the NPC an ordinary typed turn would address, after the player's
+Yes in the confirmation box. The init grants the capability only while `NPC_HYPNOSIS_ENABLED` is on; an event while it
+is off is refused `disabled` before any lookup or model call. The actor is resolved to the NPC the game registered for
+the session's playthrough (`not_found` otherwise, and for runtime `0xFF` actors). Apply is `NpcHypnosis::apply`; undo is
+the same `NpcProfileRevision::revert` as the editor's Revert with the apply's token, refused `stale_revision` once
+anything changed. The api/v2 Dispatcher runs it after the committed request claim with no transaction open, so a retry
+of the same request is answered `request_pending` or replayed, never a second model call. The game keeps the last undo
+token in memory for the session only; after a load the editor's profile history still reverts the change.
 
 ## NPC editor observations
 

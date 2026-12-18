@@ -69,6 +69,14 @@ final class Dispatcher
                 $output->ack($event['type'].'_accepted', ['detail' => $state]);
                 return;
             }
+            // In-game Hypnosis: the model call runs after the committed claim with no transaction open, so a retry of this
+            // request_id is answered request_pending above or replayed, never called again (CharacterManager\NpcHypnosisWire).
+            if ($route === 'npc_hypnosis') {
+                try { [$code, $result] = $legacy(fn() => \Synth\Managers\CharacterManager\NpcHypnosisWire::handle($app->db, $app->config, $owner->event)); }
+                catch (\DomainException $error) { $output->terminal($error->getMessage()); return; }
+                $output->ack($code, ['detail' => json_encode($result, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]);
+                return;
+            }
             if ($route === 'conversation') { require_once dirname(__DIR__, 2).'/managers/ContextManager/Native/synth_control.php'; synth_control_note_talk_slot($app->db, $event); $app->dialogue($output, $owner, $legacy)->converse($event, $owner); return; }
             try { $state = $app->receipts($owner)->receipt($event); }
             catch (\DomainException $error) {

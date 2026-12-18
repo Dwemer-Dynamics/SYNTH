@@ -54,7 +54,8 @@
         "runtime_actor_retire",
         "runtime_actor_sync",
         "note_read",
-        "note_share"
+        "note_share",
+        "npc_hypnosis"
       ]
     },
     "session_id": {
@@ -1144,7 +1145,8 @@
               "narrator_turn",
               "narrator_receipt",
               "note_read",
-              "note_share"
+              "note_share",
+              "npc_hypnosis"
             ]
           }
         }
@@ -2637,6 +2639,57 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "npc_hypnosis"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "capabilities": {
+            "contains": {
+              "const": "npc.hypnosis.v1"
+            }
+          },
+          "payload": {
+            "$ref": "npc-hypnosis.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "npc.hypnosis.v1"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_variant": {
+            "const": "flat"
           }
         }
       }

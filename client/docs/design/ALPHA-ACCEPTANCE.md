@@ -841,3 +841,13 @@ the frozen origin capture.
 - [ ] Say a line: a loaded nearby NPC speaks the exact line with its voice and subtitles; the line appears once in the NPC's
   history; a far NPC answers not_sent; a second line within three seconds answers rate_limited.
 - [ ] VR: session.info never lists npc.travel or npc.say, and the In game buttons answer unavailable.
+
+## In-game Hypnosis (flat)
+
+- [ ] With NPC Hypnosis off, `/hypnosis Be cheerful` answers that Hypnosis is off and makes no model call; the init carries no
+  `npc_hypnosis` grant.
+- [ ] With it on and a Dynamic Profile connector set, look at a registered NPC: `/hypnosis <instruction>` opens the Yes/Cancel
+  box; Cancel changes nothing; Yes rewrites personality, speech style and goals (NPC editor history shows one change) and the
+  NPC's next lines follow it. `/hypnosis undo` puts the old profile back; a second undo answers that nothing is left to undo.
+- [ ] Looking at nothing answers "look at the NPC first"; a locked profile answers locked; the text never appears in history.
+- [ ] VR: session capabilities never list `npc.hypnosis.v1`.

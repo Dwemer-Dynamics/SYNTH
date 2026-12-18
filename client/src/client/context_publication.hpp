@@ -271,6 +271,9 @@ public:
         // Smart Wait tells a wait only the exact flat rest observation can see.
         if (variant == core::RuntimeVariant::flat && rest_events_available && result.size() < 128)
             result.push_back("narrator.smart_wait.v1");
+        // In-game Hypnosis asks the player in the confirmation box first, so it needs that presenter; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < 128)
+            result.push_back("npc.hypnosis.v1");
         // A follower's remark on two overheard lines; the server grants it only while its chance is above 0. Listed last
         // so a full manifest drops it instead of an existing capability.
         if (variant == core::RuntimeVariant::flat && observed_dialogue_available && result.size() < 128)

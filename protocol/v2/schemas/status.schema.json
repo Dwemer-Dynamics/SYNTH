@@ -255,6 +255,9 @@
     "readable_notes": {
       "type": "boolean"
     },
+    "npc_hypnosis": {
+      "type": "boolean"
+    },
     "plugin_actions": {
       "type": "boolean"
     },
