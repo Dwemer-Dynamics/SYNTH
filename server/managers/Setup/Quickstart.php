@@ -9,7 +9,9 @@ use InvalidArgumentException;
 use Synth\Core\DbManager\Connectors\STTConnector;
 use Synth\Core\DbManager\Connectors\ApiBadge as BadgeStore;
 use Synth\Core\Entities\System\ApiBadge;
+use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\Profile;
+use Synth\Managers\ConfigManager\WebSettings;
 
 final class Quickstart
 {
@@ -26,6 +28,32 @@ final class Quickstart
         'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier', 'CORE_CONNECTOR_PROFILES' => 'Dynamic Profile',
         'CORE_CONNECTOR_DIRECTOR' => 'Director Mode', 'RELLLM_CONNECTOR' => 'Relationship Management',
         'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Custom WorldKnowledge LLM'];
+    public const PROMPT_SIZES = ['recommended', 'reduced', 'simple'];
+    public const PROMPT_SIZE_SETTING = 'QUICKSTART_PROMPT_SIZE';
+    // Global value per prompt size. Recommended is each key's default.
+    private const PROMPT_PRESETS = [
+        'CONTEXT_HISTORY' => ['recommended' => 50, 'reduced' => 20, 'simple' => 10],
+        'COMPACT_NPC_CONTEXT_HISTORY' => ['recommended' => true, 'reduced' => true, 'simple' => true],
+        'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => ['recommended' => true, 'reduced' => true, 'simple' => false],
+        'WORLDKNOWLEDGE_AMOUNT' => ['recommended' => '1', 'reduced' => '1', 'simple' => '1'],
+        'WORLDKNOWLEDGE_RESULT_LIMIT' => ['recommended' => 3, 'reduced' => 2, 'simple' => 1],
+    ];
+    // PROMPT_CONTEXT_OPTIONS toggles each size switches off. Recommended switches them all on; other toggles never change.
+    private const PROMPT_SECTIONS_OFF = [
+        'recommended' => [],
+        'reduced' => ['enabled_sections' => ['group_descriptions', 'points_of_interest'],
+            'enabled_character_subsections' => ['skills', 'rpg_skills', 'quest_topics'],
+            'enabled_appearance_subsections' => ['target_equipment', 'inventory'],
+            'enabled_nearby_actor_subsections' => ['equipment_descriptions', 'custom_state']],
+        'simple' => ['enabled_sections' => ['knowledge', 'group_descriptions', 'points_of_interest', 'nearby_items'],
+            'enabled_character_subsections' => ['skills', 'rpg_skills', 'quest_topics', 'storyline_starring'],
+            'enabled_appearance_subsections' => ['target_equipment', 'inventory', 'equipment'],
+            'enabled_general_subsections' => ['active_quests'],
+            'enabled_nearby_actor_subsections' => ['equipment_descriptions', 'custom_state', 'appearance', 'equipment', 'basic_summary']],
+    ];
+    private const PROMPT_LABELS = ['CONTEXT_HISTORY' => 'Context history', 'COMPACT_NPC_CONTEXT_HISTORY' => 'Compact NPC history',
+        'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => 'Memory summary in compact history', 'WORLDKNOWLEDGE_AMOUNT' => 'World Knowledge topics',
+        'WORLDKNOWLEDGE_RESULT_LIMIT' => 'World Knowledge articles', 'PROMPT_CONTEXT_OPTIONS' => 'Prompt sections'];
 
     public function __construct(private readonly string $root)
     {
@@ -156,6 +184,178 @@ final class Quickstart
                 throw new \RuntimeException('Could not select the STT connector.');
             }
         }
+    }
+
+    /**
+     * What applying a prompt size would do. Writes nothing. `current` is the size the managed Global values match, or
+     * custom; `conflicts` are keys holding a value of the user's own (not the default and not any size's value);
+     * `changes` are the keys apply would write; `overrides` counts profiles and NPCs overriding a managed key, which
+     * Quickstart never changes; `revision` covers every managed Global row and is required by apply.
+     * @return array<string, mixed>
+     */
+    public function plan(mixed $size): array
+    {
+        return self::promptPlan(self::promptSize($size))[0];
+    }
+
+    /**
+     * Applies a prompt size as Global values through WebSettings::patchMany, all in one transaction. A default value
+     * removes the Global row, except for the seeded (managed) settings, which keep a row at the default. A conflicting
+     * key listed in $keep is left as it is and records the size as custom. A changed revision is refused (409) before
+     * any write, and every write names the row it replaces.
+     * @return array{size: string, prompt_size: string, kept: list<string>, changed: list<string>}
+     */
+    public function applyPromptSize(mixed $size, mixed $revision, mixed $keep): array
+    {
+        $size = self::promptSize($size);
+        $managed = [...array_keys(self::PROMPT_PRESETS), 'PROMPT_CONTEXT_OPTIONS'];
+        if (!is_array($keep) || !array_is_list($keep) || array_filter($keep, 'is_string') !== $keep || array_diff($keep, $managed) !== []) {
+            throw new InvalidArgumentException('Choose Keep my value or Use preset for each conflict.');
+        }
+        [$plan, $items, $raw] = self::promptPlan($size);
+        if (!is_string($revision) || !hash_equals($plan['revision'], $revision)) {
+            throw new \DomainException('Settings changed since Quickstart opened. Check the choices and apply again.', 409);
+        }
+        $own = array_column($plan['conflicts'], 'key');
+        $values = $expected = $kept = [];
+        foreach ($plan['changes'] as $key) {
+            if (in_array($key, $own, true) && in_array($key, $keep, true)) {
+                $kept[] = $key;
+                continue;
+            }
+            if ($key === 'PROMPT_CONTEXT_OPTIONS') {
+                $value = self::promptOptionsFor($raw, $size);
+            } else {
+                // A managed (seeded) setting keeps its row at the default: a missing one reads as pending updates.
+                $target = self::PROMPT_PRESETS[$key][$size];
+                $value = $target === self::PROMPT_PRESETS[$key]['recommended'] && !in_array($key, \synthGetManagedGeneralSettingIds(), true)
+                    ? ['clear' => true] : $target;
+            }
+            $values[$key] = $value;
+            $expected[$key] = $items[$key]['revision'];
+        }
+        $record = $kept !== [] ? 'custom' : $size;
+        if ($items[self::PROMPT_SIZE_SETTING]['source'] !== 'global' || $items[self::PROMPT_SIZE_SETTING]['value'] !== $record) {
+            $values[self::PROMPT_SIZE_SETTING] = $record;
+            $expected[self::PROMPT_SIZE_SETTING] = $items[self::PROMPT_SIZE_SETTING]['revision'];
+        }
+        WebSettings::patchMany($values, $expected, true);
+
+        return ['size' => $size, 'prompt_size' => $record, 'kept' => $kept,
+            'changed' => array_values(array_diff(array_keys($values), [self::PROMPT_SIZE_SETTING]))];
+    }
+
+    private static function promptSize(mixed $size): string
+    {
+        if (!is_string($size) || !in_array($size, self::PROMPT_SIZES, true)) {
+            throw new InvalidArgumentException('Choose Recommended, Reduced or Simple.');
+        }
+        return $size;
+    }
+
+    /**
+     * Reads every managed Global row once. Returns the plan, the rows (WebSettings::item) and the stored
+     * PROMPT_CONTEXT_OPTIONS text ('' without a Global row). Each key is compared as text; PROMPT_CONTEXT_OPTIONS as the
+     * managed toggles that are off.
+     * @return array{0: array<string, mixed>, 1: array<string, array>, 2: string}
+     */
+    private static function promptPlan(string $size): array
+    {
+        $items = $state = [];
+        foreach ([...array_keys(self::PROMPT_PRESETS), 'PROMPT_CONTEXT_OPTIONS', self::PROMPT_SIZE_SETTING] as $key) {
+            $items[$key] = WebSettings::item($key);
+        }
+        foreach (self::PROMPT_PRESETS as $key => $values) {
+            $state[$key] = \synthSettingsStringifyValue($items[$key]['source'] === 'global' ? $items[$key]['value'] : $values['recommended']);
+        }
+        $raw = $items['PROMPT_CONTEXT_OPTIONS']['source'] === 'global' ? (string) $items['PROMPT_CONTEXT_OPTIONS']['value'] : '';
+        $state['PROMPT_CONTEXT_OPTIONS'] = self::sectionsOff(\synthNormalizePromptContextOptions($raw));
+
+        $target = static fn (string $key, string $name): string => $key === 'PROMPT_CONTEXT_OPTIONS'
+            ? self::sectionsOff(self::PROMPT_SECTIONS_OFF[$name], true) : \synthSettingsStringifyValue(self::PROMPT_PRESETS[$key][$name]);
+        $show = static fn (string $key, string $value): string => $key !== 'PROMPT_CONTEXT_OPTIONS' ? $value
+            : ($value === '' ? 'all on' : count(explode(',', $value)) . ' off: ' . str_replace(['enabled_sections.', 'enabled_general_subsections.',
+                'enabled_character_subsections.', 'enabled_appearance_subsections.', 'enabled_nearby_actor_subsections.', '_', ','],
+                ['', '', 'character ', 'appearance ', 'nearby actor ', ' ', ', '], $value));
+        $conflicts = $changes = [];
+        $matches = array_fill_keys(self::PROMPT_SIZES, true);
+        foreach ($state as $key => $value) {
+            $own = true;
+            foreach (self::PROMPT_SIZES as $name) {
+                $same = $value === $target($key, $name);
+                $own = $own && !$same;
+                $matches[$name] = $matches[$name] && $same;
+            }
+            if ($own) {
+                $conflicts[] = ['key' => $key, 'label' => self::PROMPT_LABELS[$key], 'yours' => $show($key, $value),
+                    'preset' => $show($key, $target($key, $size))];
+            }
+            if ($value !== $target($key, $size)) {
+                $changes[] = $key;
+            }
+        }
+        $keys = array_keys($state);
+        $plan = [
+            'size' => $size,
+            'current' => array_search(true, $matches, true) ?: 'custom',
+            'recorded' => $items[self::PROMPT_SIZE_SETTING]['source'] === 'global' ? $items[self::PROMPT_SIZE_SETTING]['value'] : null,
+            'conflicts' => $conflicts,
+            'changes' => $changes,
+            'overrides' => ['profiles' => Profile::countSettingOverrides($keys), 'npcs' => Npc::countSettingOverrides($keys)],
+            'revision' => hash('sha256', serialize(array_map(static fn (array $item): string => $item['revision'], $items))),
+        ];
+
+        return [$plan, $items, $raw];
+    }
+
+    /** The managed toggles that are off, as sorted "bucket.id" text. With $listed, the toggles $options lists are the off ones. */
+    private static function sectionsOff(array $options, bool $listed = false): string
+    {
+        $names = [];
+        foreach (self::PROMPT_SECTIONS_OFF['simple'] as $bucket => $ids) {
+            foreach ($ids as $id) {
+                if (in_array($id, $options[$bucket] ?? [], true) === $listed) {
+                    $names[] = $bucket . '.' . $id;
+                }
+            }
+        }
+        sort($names, SORT_STRING);
+
+        return implode(',', $names);
+    }
+
+    /**
+     * The stored PROMPT_CONTEXT_OPTIONS text with only the managed toggles changed for $size. Other buckets, ids and their
+     * order are kept; a bucket that is not stored starts from the effective (normalized) list.
+     */
+    private static function promptOptionsFor(string $raw, string $size): string
+    {
+        $stored = $raw !== '' ? json_decode($raw, true) : null;
+        $stored = is_array($stored) ? $stored : [];
+        $effective = \synthNormalizePromptContextOptions($raw);
+        foreach (self::PROMPT_SECTIONS_OFF['simple'] as $bucket => $ids) {
+            $list = array_key_exists($bucket, $stored) && is_array($stored[$bucket]) ? $stored[$bucket] : ($effective[$bucket] ?? []);
+            $off = self::PROMPT_SECTIONS_OFF[$size][$bucket] ?? [];
+            $list = array_values(array_filter($list, static fn (mixed $id): bool => !in_array($id, $off, true)));
+            // A switched-on toggle goes back to its catalog position, so Recommended restores the default text.
+            $order = array_flip(\synthGetDefaultPromptContextOptions()[$bucket] ?? []);
+            foreach (array_diff($ids, $off) as $id) {
+                if (in_array($id, $list, true)) {
+                    continue;
+                }
+                $at = count($list);
+                foreach ($list as $index => $other) {
+                    if (is_string($other) && isset($order[$other]) && $order[$other] > $order[$id]) {
+                        $at = $index;
+                        break;
+                    }
+                }
+                array_splice($list, $at, 0, [$id]);
+            }
+            $stored[$bucket] = $list;
+        }
+
+        return \synthSettingsStringifyValue($stored);
     }
 
     /**

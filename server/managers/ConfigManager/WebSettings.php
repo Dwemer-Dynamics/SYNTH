@@ -87,22 +87,35 @@ final class WebSettings {
 
     /** Use the same validation and storage path as other editable settings. */
     public static function patch(string $key, mixed $value, mixed $expected): array {
-        return ConfigSetting::writeSettings(static function () use ($key, $value, $expected): array {
-            self::checkTargets([$key], [$key => $expected]);
-            // Reserve missing keys just like a normal write, then verify physical absence before commit.
-            if (isset(CommentChance::LABELS[$key]) && $value === ['clear' => true]) {
-                if (!ConfigManager::shared()->delete('general', $key) || ConfigSetting::image($key) !== null) {
-                    throw new RuntimeException('The setting could not be cleared.');
+        return self::patchMany([$key => $value], [$key => $expected])[$key];
+    }
+
+    /**
+     * Writes several settings in one transaction: every key is locked and compared with its expected revision before the
+     * first write. ['clear' => true] removes the Global row of a comment-chance key, or of any key when $clear is true.
+     */
+    public static function patchMany(array $values, array $expected, bool $clear = false): array {
+        return ConfigSetting::writeSettings(static function () use ($values, $expected, $clear): array {
+            self::checkTargets(array_keys($values), $expected);
+            $items = [];
+            foreach ($values as $key => $value) {
+                // Reserve missing keys just like a normal write, then verify physical absence before commit.
+                if (($clear || isset(CommentChance::LABELS[$key])) && $value === ['clear' => true]) {
+                    if (!ConfigManager::shared()->delete('general', $key) || ConfigSetting::image($key) !== null) {
+                        throw new RuntimeException('The setting could not be cleared.');
+                    }
+                    $items[$key] = self::item($key);
+                    continue;
                 }
-                return self::item($key);
+                try {
+                    $normalized = ConfigManager::shared()->setEditable($key, $value);
+                } catch (InvalidArgumentException $error) {
+                    throw new DomainException($error->getMessage(), 422, $error);
+                }
+                self::confirmStored([$key => $normalized]);
+                $items[$key] = self::item($key);
             }
-            try {
-                $normalized = ConfigManager::shared()->setEditable($key, $value);
-            } catch (InvalidArgumentException $error) {
-                throw new DomainException($error->getMessage(), 422, $error);
-            }
-            self::confirmStored([$key => $normalized]);
-            return self::item($key);
+            return $items;
         });
     }
 
