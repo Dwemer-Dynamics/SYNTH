@@ -18,7 +18,7 @@ final class Automation {
             $sequence = (int) $context['snapshot_sequence'];
             if ($load['session_id'] !== $input['session_id'] || $load['playthrough_id'] !== $input['playthrough_id']
                 || $generation !== $input['generation'] || $sequence !== $input['context_sequence']
-                || !RuntimeContext::canReadGlobals($input)) {
+                || !RuntimeContext::canReadGlobals($input, false, array_key_exists('profile', $input))) {
                 throw new \DomainException();
             }
             $player = RuntimeContext::savedPlayerIdentityId($load['session_id'], $generation, $sequence);

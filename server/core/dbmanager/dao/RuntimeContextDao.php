@@ -202,7 +202,7 @@ class RuntimeContextDao
     }
 
     /** Require the exact completed publication and the menu capabilities from this flat session. */
-    public function canReadGlobals(array $request, bool $lock = false): bool
+    public function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false): bool
     {
         return (bool) $this->connection()->fetchOne(
             "SELECT 1 FROM public.core_runtime_session r
@@ -223,6 +223,7 @@ class RuntimeContextDao
              WHERE r.session_id=? AND r.active_generation=? AND r.playthrough_id=? AND r.state='active'
                 AND r.game='fo4' AND r.runtime_variant='flat' AND r.active_turn_id IS NULL
                 AND r.capabilities @> '[\"control.menu\",\"menu.profile_scene.v1\"]'::jsonb
+                ".($knownProfiles ? "AND jsonb_exists(r.capabilities, 'menu.known_profiles.v2')" : "")."
                 AND r.playthrough_id <> 'unknown' AND r.playthrough_id NOT LIKE 'unbound:%'
                 AND c.snapshot_sequence=? AND c.context_payload->>'snapshot_sequence'=c.snapshot_sequence::text
                 AND c.context_payload->>'playthrough_id'=r.playthrough_id

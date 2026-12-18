@@ -15,9 +15,9 @@ final class RuntimeContext extends AbstractRuntimeContext
     use CopiesMappedEntity;
 
     /** Only a completed publication of the current player can open global settings. */
-    public static function canReadGlobals(array $request, bool $lock = false): bool
+    public static function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false): bool
     {
-        return RuntimeContextDao::current()->canReadGlobals($request, $lock);
+        return RuntimeContextDao::current()->canReadGlobals($request, $lock, $knownProfiles);
     }
 
     /** Hold the session guard through both ownership checks and the complete snapshot. */

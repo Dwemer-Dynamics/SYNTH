@@ -248,7 +248,9 @@ public:
         const bool known = request.target == "/api/v1/settings/known";
         if (known && (!request.binding.empty() ||
             (!request.body.starts_with(R"({"type":"settings.known.page.v1",)") &&
-             !request.body.starts_with(R"({"type":"settings.known.detail.v1",)"))))
+             !request.body.starts_with(R"({"type":"settings.known.detail.v1",)") &&
+             !request.body.starts_with(R"({"type":"settings.known.page.v2",)") &&
+             !request.body.starts_with(R"({"type":"settings.known.detail.v2",)"))))
             return {TransportFailure::protocol_error, {}};
         const bool reader = known || globals || request.target == "/api/v1/diary/page" || request.target == "/api/v1/bgl/page";
         const bool recent = request.target == "/api/v1/context/history-recent-delete";
