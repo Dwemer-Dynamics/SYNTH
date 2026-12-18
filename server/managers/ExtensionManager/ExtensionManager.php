@@ -37,8 +37,6 @@ final class ExtensionManager
     private array $workers = [];
     /** @var array<string, string> extension id => reason, for extensions enabled but not loaded */
     private array $failed = [];
-    /** @var array<string, int> consecutive failures known in this process, so a clean run does not rewrite the state file */
-    private array $failureCounts = [];
     private ExtensionState $state;
     /** @var callable */
     private $logger;
@@ -266,7 +264,6 @@ final class ExtensionManager
                 throw new \RuntimeException('migration_failed: '.$error->getMessage());
             }
             $this->state->setEnabled($id, true);
-            unset($this->failureCounts[$id]);
             $this->booted = false;
         }, $bootDatabase);
     }
@@ -414,7 +411,6 @@ final class ExtensionManager
         $this->failed = [];
         if (!$this->state->exists()) return;
         $state = $this->state->read();
-        $this->failureCounts = $state['failures'];
         $ids = $state['enabled'];
         sort($ids);
         foreach ($ids as $id) {
@@ -471,23 +467,24 @@ final class ExtensionManager
 
     private function fail(string $id, string $hook, string $reason): void
     {
+        // A nested dispatch can retire the registration before its caller throws. Load runs before registration.
+        if ($hook !== 'load' && !isset($this->handlers[$id])) return;
         try { ($this->logger)("[extensions] {$id} failed at {$hook}: ".mb_substr($reason, 0, 300)); }
         catch (\Throwable) {}
         try {
             $count = $this->state->recordFailure($id, "{$hook}: {$reason}", self::FAILURE_LIMIT);
-            $this->failureCounts[$id] = $count;
-            if ($count >= self::FAILURE_LIMIT) {
-                unset($this->handlers[$id], $this->routes[$id], $this->workers[$id], $this->failureCounts[$id]);
+            if ($count === 0 || $count >= self::FAILURE_LIMIT) {
+                unset($this->handlers[$id], $this->routes[$id], $this->workers[$id]);
+                if ($count === 0) return; // Another manager already disabled it.
                 ($this->logger)("[extensions] {$id} disabled after ".self::FAILURE_LIMIT.' failures');
             }
         } catch (\Throwable) {}
     }
 
-    // A clean run resets the extension's failure count; the file is only touched when a count was recorded.
+    // A clean run resets the extension's failure count; the file is only rewritten when a count was recorded.
     private function succeeded(string $id): void
     {
-        if (!isset($this->failureCounts[$id])) return;
-        try { $this->state->clearFailures($id); unset($this->failureCounts[$id]); }
+        try { $this->state->clearFailures($id); }
         catch (\Throwable) {}
     }
 
