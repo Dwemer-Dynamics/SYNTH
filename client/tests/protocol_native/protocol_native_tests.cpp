@@ -158,7 +158,7 @@ void location_catalog_tests(const std::string& root) {
     try{(void)protocol_native::encode_location_catalog(bound,upsert);}catch(const std::invalid_argument&){thrown=true;}
     if(!thrown) throw std::runtime_error{"location catalog bound to a context"};
 
-    // Export: 120 readable, 3 unreadable and one record that breaks a bound -> batches of 50, final on the last.
+    // Export: 120 readable, 3 unreadable and one record that breaks a bound -> keep sending after a failed batch without marking the export complete.
     client::LocationExport run{"playthrough-001"};
     std::vector<PluginForm> ids;for(std::uint32_t id=1;id<=124;++id) ids.push_back(form(id));
     const client::LocationExport::Reader reader=[&](const PluginForm& f)->std::optional<core::CatalogLocation>{
@@ -176,7 +176,7 @@ void location_catalog_tests(const std::string& root) {
         run.answered(client::LocationCatalogAnswer{!bad_answer,batch->locations.size(),batch->locations.size()-server_refused,server_refused,!bad_answer});
     }
     const auto& progress=run.progress();
-    if(progress.running || !final_seen || batches!=3 || carried!=120 || progress.total!=124 || progress.sent!=124)
+    if(progress.running || final_seen || progress.message!="Incomplete" || batches!=3 || carried!=120 || progress.total!=124 || progress.sent!=124)
         throw std::runtime_error{"export batching"};
     if(progress.accepted!=69 || progress.refused!=55) throw std::runtime_error{"export counts"};
     // Stop ends the run after the batch on its way.

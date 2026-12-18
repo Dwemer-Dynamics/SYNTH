@@ -86,6 +86,7 @@ public:
         export_id_ = std::move(export_id);
         queue_.assign(std::make_move_iterator(locations.begin()), std::make_move_iterator(locations.end()));
         sequence_ = 0;
+        batch_failed_ = false;
         stop_requested_ = false;
         awaiting_answer_ = false;
         progress_ = {};
@@ -117,7 +118,8 @@ public:
         }
         if (request.locations.empty()) { finish(); return std::nullopt; }
         request.sequence = sequence_++;
-        request.final = queue_.empty();
+        // The server records a full export on final. Keep sending useful rows after a failed batch without certifying the run.
+        request.final = queue_.empty() && !batch_failed_;
         in_flight_ = request.locations.size();
         awaiting_answer_ = true;
         progress_.message = "Sending locations";
@@ -136,11 +138,13 @@ public:
             finish("Server not storing locations yet");
             return;
         }
-        if (answer.accepted) {
+        if (answer.accepted && answer.received == in_flight_ && answer.valid <= in_flight_ &&
+            answer.refused <= 16 && answer.refused <= in_flight_ - answer.valid) {
             const auto stored = std::min(answer.valid, in_flight_);
             progress_.accepted += stored;
             progress_.refused += in_flight_ - stored;
         } else {
+            batch_failed_ = true;
             progress_.refused += in_flight_;
         }
         in_flight_ = 0;
@@ -168,7 +172,8 @@ private:
         return std::ranges::any_of(request.locations, [&](const core::CatalogLocation& held) { return held.ref.same_form(location.ref); });
     }
 
-    void finish(std::string message = "Finished") {
+    void finish(std::string message = {}) {
+        if (message.empty()) message = batch_failed_ ? "Incomplete" : "Finished";
         progress_.running = false;
         progress_.message = std::move(message);
         queue_.clear();
@@ -181,6 +186,7 @@ private:
     Progress progress_;
     std::uint64_t sequence_{};
     std::size_t in_flight_{};
+    bool batch_failed_{};
     bool stop_requested_{};
     bool awaiting_answer_{};
 };
