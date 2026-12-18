@@ -55,14 +55,6 @@ function aiProfileMarkPendingAutofill(array $currentNpcData, \Synth\Core\DbManag
     return $npcMaster->setExtendedData($currentNpcData, $extended);
 }
 
-function aiProfileClearPendingAutofill(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): array
-{
-    $extended = $npcMaster->getExtendedData($currentNpcData);
-    $extended['auto_profile_pending'] = false;
-    unset($extended['auto_profile_job_id'], $extended['auto_profile_last_error'], $extended['auto_profile_last_attempt_ts']);
-    return $npcMaster->setExtendedData($currentNpcData, $extended);
-}
-
 function aiProfileShouldAttemptAutofill(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): bool
 {
     if (($currentNpcData['npc_name'] ?? '') === 'The Narrator') {
@@ -79,8 +71,7 @@ function aiProfileShouldAttemptAutofill(array $currentNpcData, \Synth\Core\DbMan
     }
 
     if (aiProfileHasMeaningfulAutofillData($currentNpcData)) {
-        $currentNpcData = aiProfileClearPendingAutofill($currentNpcData, $npcMaster);
-        $npcMaster->updateByArray($currentNpcData);
+        $npcMaster->clearPendingAutofill($currentNpcData, 'aiProfileHasMeaningfulAutofillData');
         return false;
     }
 

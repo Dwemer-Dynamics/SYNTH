@@ -129,6 +129,18 @@ final class NpcMasterRowsDao
         return $result && pg_affected_rows($result) === 1;
     }
 
+    /** Retire only the verified attempt, preserving all unrelated JSON values on the locked row. */
+    public function clearPendingAutofill(string $table, int $id): bool {
+        $result = $this->db->execQuery("
+            UPDATE {$table}
+            SET extended_data = (extended_data - 'auto_profile_job_id' - 'auto_profile_last_error' - 'auto_profile_last_attempt_ts')
+                || jsonb_build_object('auto_profile_pending', false)
+            WHERE id = $1 AND jsonb_typeof(extended_data) = 'object'",
+            [$id]
+        );
+        return $result && pg_affected_rows($result) === 1;
+    }
+
     /** Merge only the attempt fields into the locked row without re-encoding other JSON values. */
     public function stampAutofillAttempt(string $table, int $id, string $error, int $at, ?string $jobId = null): bool {
         $result = $this->db->execQuery("
