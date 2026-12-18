@@ -179,16 +179,16 @@
     }
 
     // Keep the confirmed pair until the host reconciles both positions.
-    function requestHud(action = 'hudCorners', fields = {}, recovery = false) {
+    function requestHud(action = 'hudCorners', fields = {}, recovery = false, focus = document.activeElement) {
         const ticket = ++request;
-        hudPending = {ticket, action, recovery, focus: corners.includes(document.activeElement) && document.activeElement};
+        hudPending = {ticket, action, recovery, focus: corners.includes(focus) && focus};
         for (const select of corners) select.disabled = true;
         hudTimer = setTimeout(() => {
             if (hudPending?.ticket !== ticket) return;
             hudPending = hudPair = null;
             hudError.textContent = 'HUD positions unconfirmed. Reopen the menu to check.';
             hudError.hidden = false;
-            if (!recovery) requestHud('hudCorners', {}, true);
+            if (!recovery) requestHud('hudCorners', {}, true, focus);
         }, panelTimeout);
         command(action, fields, ticket);
     }
