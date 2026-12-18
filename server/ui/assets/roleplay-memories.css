@@ -25,7 +25,7 @@
     display: block; flex: 1 1 auto; min-width: 0; width: 100%; min-height: 0 !important; scroll-margin-top: 42px;
     margin: 0 !important; padding: 8px 10px !important; text-align: left !important; white-space: normal !important; text-transform: none !important;
     background: transparent !important; color: var(--synth-text) !important; border: 0 !important; border-left: 4px solid transparent !important; border-radius: 0 !important;
-    font-size: .92em !important; line-height: 1.15 !important; font-weight: normal !important; box-shadow: none !important; transform: none !important;
+    font-size: .8625rem !important; line-height: 1.15 !important; font-weight: normal !important; box-shadow: none !important; transform: none !important;
 }
 [data-page="roleplay-memories"] button.memory-row:hover { background: var(--synth-surface-2) !important; }
 [data-page="roleplay-memories"] button.memory-row[aria-pressed="true"] { background: var(--synth-accent-soft) !important; border-left-color: var(--synth-accent) !important; }
