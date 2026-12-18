@@ -593,8 +593,8 @@ private:
     std::uint64_t reading_serial_{};
     // The server comments on these world event kinds, most important first, within 60 s of the event; the client asks
     // within 45 s so a slow publication still lands inside that window.
-    static constexpr std::array world_reaction_kinds{core::WorldEventKind::downed, core::WorldEventKind::container_exchange,
-        core::WorldEventKind::item_picked_up, core::WorldEventKind::furniture_used};
+    static constexpr std::array world_reaction_kinds{core::WorldEventKind::downed, core::WorldEventKind::fast_travel,
+        core::WorldEventKind::container_exchange, core::WorldEventKind::item_picked_up, core::WorldEventKind::furniture_used};
     static constexpr auto world_reaction_window = std::chrono::seconds{45};
     // Network worker: after an exact ACK, the most important commentable event of the batch replaces any older one.
     void note_world_reaction(const std::vector<core::WorldEvent>& events) {

@@ -21,18 +21,20 @@ final class WorldEventHistory
     private const RETRY_WINDOW = 256;
 
     /**
-     * Stores every world event carried by a context event; a retry of the same event is a no-op.
+     * Stores every world event carried by a context event; a retry of the same event is a no-op. Returns the IDs of the
+     * events this context recorded for the first time.
      *
      * @param object $db The request's database connection.
      * @param array<string, mixed> $event The validated context event.
+     * @return array<string, true>
      * @throws DomainException When world events are not negotiated or an event conflicts with an earlier one.
      * @throws RuntimeException When the history cannot be read or written.
      */
-    public static function persist($db, array $event): void
+    public static function persist($db, array $event): array
     {
         $payload = $event['payload'];
         if (!isset($payload['world_events'])) {
-            return;
+            return [];
         }
         if (!WorldEvent::isAllowedOn($event)) {
             throw new DomainException('world_events_capability_required');
@@ -50,6 +52,7 @@ final class WorldEventHistory
         }
         $people = '|' . implode('|', array_values(array_unique(array_filter($present, static fn (string $name): bool => $name !== '')))) . '|';
         $gamets = (int) ($payload['world']['game_time_ticks'] ?? 0);
+        $recorded = [];
         foreach ($events as $world) {
             $input = $world;
             unset($input['age_ms']);
@@ -60,7 +63,9 @@ final class WorldEventHistory
                 'input_event' => $input, 'capture_age_ms' => $world['age_ms'], 'snapshot_sequence' => $payload['snapshot_sequence']];
             \synth_protocol_persist_observation_history($db, $event, 'world_event', WorldEvent::describe($world, $playerName), $people,
                 (string) ($payload['world']['location'] ?? ''), $metadata, $gamets > 0 ? $gamets : (int) $payload['snapshot_sequence']);
+            $recorded[$world['event_id']] = true;
         }
+        return $recorded;
     }
 
     // A name as a people token entry: trimmed, without the separator.

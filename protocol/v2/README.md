@@ -334,7 +334,7 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   connection. One RPC connection is bound per session; a newer one replaces the older.
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
-  `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`. A client
+  `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`, `npc.travel`, `npc.say`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
@@ -342,7 +342,9 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   `actor.perception` takes the same keys as `actor.inventory`; `actors.positions` takes `actors` (1 to 20 objects of `form_id`
   and `origin_plugin`), `playthrough_id` and optional `request_id`; `bgl.letter.deliver` takes `playthrough_id`, `letter_id`
   (a positive integer) and `mode`: `deliver` also takes `from_name` (1 to 128 characters), `title` (1 to 120) and `body` (1 to
-  4000), `status` none of them. The snapshot parameters are defined below. The others take none.
+  4000), `status` none of them. `npc.travel` and `npc.say` take exactly `playthrough_id`, `session_id`, `request_id`,
+  `form_id` and `origin_plugin`, then `action` (`visit`, `teleport` or `return`) or `text` (1 to 500 characters). The
+  snapshot parameters are defined below. The others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 
@@ -391,6 +393,18 @@ Results (`$defs/result`, each a closed object):
   `delivered` after it, `read` once the player opened it. `status` answers `unknown` for a letter the game does not hold. A
   load, new game or main menu forgets every letter. No save loaded or another playthrough is `failed`; 16 unread letters
   held is `busy`.
+- `npc.travel` (flat only; VR never lists it; NPC editor, 2026-12-18): the five ids and `action` echoed, `outcome` and
+  `can_return` (a marker is kept for the NPC now). `visit` moves the player to the NPC; `teleport` (Bring here) places a
+  persistent marker where the NPC stands, unless one is kept already, and moves the NPC to the player; `return` (Send back)
+  moves the NPC to its marker and deletes it. The moves run through the game's own Papyrus `MoveTo` in one SYNTHWait call.
+  `outcome` is `done`, `blocked` (a menu is open, the player or NPC is fighting, the NPC is hostile, in a scene, held by a
+  quest alias, a companion or waiting for the player; Visit checks only the player and that the NPC is placed), `no_return`
+  (no marker is kept, or it is gone) or `full` (16 NPCs already have one). A load or new game forgets every marker. Another
+  session, the player, an `0xFF` form, an unknown NPC or another playthrough is `invalid_params` or `failed`; a move whose
+  script did not answer before the deadline is `failed` and may still happen, so a server never retries it.
+- `npc.say` (flat only; VR never lists it; NPC editor, 2026-12-18): the five ids echoed and `state`: `sent` when the
+  exact-speech queue (the one `SYNTHNative.SpeakExact` fills) took the line for the named NPC, loaded and alive in this
+  playthrough; `not_sent` otherwise. Voice, subtitles and lip movement then follow the `external_tts` trigger route.
 - `actors.positions.snapshot` is reserved for flat. Require explicit support in the bound session's `session.info`.
   Never substitute `actors.positions`. Send exactly `actors`, `request_id`, `session_id`, `generation`, `playthrough_id`,
   `context_request_id` and `context_sequence`. IDs use the recent history ID syntax. Both counters are positive safe

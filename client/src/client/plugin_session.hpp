@@ -291,20 +291,25 @@ public:
         // Background Life positions (actors.positions) need the flat reader, and its courier (bgl.letter.deliver) the flat message
         // box; VR offers neither.
         transport::PositionsReader positions;
+        // The NPC editor's moves and lines (npc.travel, npc.say) are flat only as well.
+        transport::NpcTravelStarter travel;
+        transport::NpcSayer say;
         if (variant == core::RuntimeVariant::flat) {
-            positions = transport::dispatched_positions_reader(
-                dispatcher_, [this] { return cancellation_.token().generation(); },
-                [this] {
-                    return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
-                           cancellation_.token().is_cancelled();
-                });
+            const auto stopping = [this] {
+                return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
+                       cancellation_.token().is_cancelled();
+            };
+            const auto generation = [this] { return cancellation_.token().generation(); };
+            positions = transport::dispatched_positions_reader(dispatcher_, generation, stopping);
+            travel = transport::dispatched_npc_travel(dispatcher_, generation, stopping);
+            say = transport::dispatched_npc_say(dispatcher_, generation, stopping);
         }
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
             transport::game_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()},
                                         {client_.runtime_session_id(), std::move(reader), &game_state_,
                                          [this] { return client_.quest_tracking_ready(); },
                                          variant == core::RuntimeVariant::flat, std::move(positions),
-                                         variant == core::RuntimeVariant::flat,
+                                         variant == core::RuntimeVariant::flat, std::move(travel), std::move(say),
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
                                          [this, binding](const json::Value& params, std::chrono::milliseconds deadline) {
                                              return position_snapshot(params, deadline, binding);
