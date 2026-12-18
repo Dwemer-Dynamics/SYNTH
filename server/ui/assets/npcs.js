@@ -48,6 +48,18 @@ SynthUi.page('npcs', ctx => {
     const saveButton = $('[data-editor-save]');
 
     const params = new URLSearchParams(window.location.search);
+    // Inspect the original link before the list rewrites it. Profile is a list filter.
+    const validId = value => (typeof value === 'string' || typeof value === 'number')
+        && /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= 2147483647;
+    const wanted = params.get('npc');
+    // Search can request General once without changing the tab used by ordinary links and cards.
+    const general = params.get('npcTab') === 'general';
+    const bracketed = /^(?:npc|actor|tab|npcTab)\[/;
+    const invalidLink = [...params.keys()].some(key => bracketed.test(key))
+        || params.has('actor') || params.getAll('npc').length > 1
+        || (wanted !== null && wanted !== 'new' && !validId(wanted))
+        || (wanted !== null && (params.getAll('tab').length !== 1 || params.get('tab') !== 'npc'))
+        || (params.has('npcTab') && (!general || params.getAll('npcTab').length !== 1 || !validId(wanted)));
     const view = {
         q: (params.get('q') ?? '').slice(0, 128),
         profile: /^[1-9][0-9]{0,9}$/.test(params.get('profile') ?? '') ? params.get('profile') : '',
@@ -59,13 +71,19 @@ SynthUi.page('npcs', ctx => {
     let profiles = [];
     let listRequest = 0;
     let editor = null;
+    let pending = null;
 
     const remember = () => {
         const next = new URLSearchParams(window.location.search);
         Object.entries(view).forEach(([key, value]) => {
             if (value === '' || (key === 'page' && value === 1)) next.delete(key); else next.set(key, String(value));
         });
-        if (editor) next.set('npc', editor.id === null ? 'new' : String(editor.id)); else next.delete('npc');
+        next.delete('npcTab');
+        for (const key of [...next.keys()]) {
+            if (bracketed.test(key) || key === 'actor') next.delete(key);
+        }
+        const selection = editor || pending;
+        if (selection) next.set('npc', selection.id === null ? 'new' : String(selection.id)); else next.delete('npc');
         const query = next.toString();
         window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
     };
@@ -184,7 +202,7 @@ SynthUi.page('npcs', ctx => {
         const total = Number.isSafeInteger(data.total) ? data.total : 0;
         const pages = Math.max(1, Math.ceil(total / PAGE));
         // A bookmarked page past the end opens the last page, once.
-        if (view.page > pages && total > 0) { view.page = pages; loadList(); return; }
+        if (view.page > pages && total > 0) { view.page = pages; return loadList(); }
         root.removeAttribute('aria-busy');
         const items = Array.isArray(data.items) ? data.items : [];
         cards.replaceChildren(...items.map(card));
@@ -423,7 +441,7 @@ SynthUi.page('npcs', ctx => {
         refreshSave();
     };
 
-    const selectTab = (key, focus) => {
+    const selectTab = (key, focus, persist = true) => {
         editor.tab = key;
         tabsBox.querySelectorAll('[role="tab"]').forEach(tab => {
             const on = tab.dataset.tab === key;
@@ -432,8 +450,13 @@ SynthUi.page('npcs', ctx => {
             if (on && focus) tab.focus();
         });
         panelsBox.querySelectorAll('[role="tabpanel"]').forEach(panel => { panel.hidden = panel.dataset.panel !== key; });
-        try { window.localStorage.setItem('synth.npcs.tab', key); } catch { /* storage blocked: General next time */ }
-        if (key === 'info') loadObservations();
+        if (persist) {
+            try { window.localStorage.setItem('synth.npcs.tab', key); } catch { /* storage blocked: General next time */ }
+        }
+        if (key === 'info') {
+            if (editor.id !== null && !editor.panels.info.querySelector('[data-info]').hasChildNodes()) fillInfo();
+            loadObservations();
+        }
         if (key === 'history') loadHistory();
         if (key === 'relationships') loadRelationships();
     };
@@ -1464,15 +1487,26 @@ SynthUi.page('npcs', ctx => {
         render();
     };
 
-    const openEditor = async (target, direct = false) => {
+    // A manual selection during startup supersedes the link even if the user closes it.
+    let opened = false;
+    const openEditor = async (target, direct = false, startGeneral = false) => {
+        if (target !== 'new' && !validId(target)) {
+            status(line, 'Invalid NPC selection.', 'error');
+            return;
+        }
+        opened = true;
         closeKnowledge();
-        if (editor && !(await closeEditor())) return;
+        if ((editor || pending) && !closeEditor()) return;
         const id = target === 'new' ? null : Number(target);
         draft.textContent = '';
         knowledge.disabled = true;
         editorTitle.textContent = id === null ? 'New NPC' : 'NPC ' + id;
-        const built = buildEditor();
-        editor = {id, record: {}, settings: null, busy: false, tab: 'general', historyLoaded: false, relationshipsLoaded: false, ...built};
+        tabsBox.replaceChildren();
+        panelsBox.replaceChildren();
+        more.inert = true;
+        // Keep the editor and its actions unavailable until the requested row is verified.
+        const current = {id, settings: null, busy: false, tab: 'general', historyLoaded: false, relationshipsLoaded: false};
+        pending = current;
         remember();
         status(editorLine, id === null ? '' : 'Loading…');
         saveButton.disabled = true;
@@ -1484,9 +1518,10 @@ SynthUi.page('npcs', ctx => {
             else dialog.showModal();
         }
         dialog.scrollTop = 0;
-        let tab = 'general';
-        try { tab = window.localStorage.getItem('synth.npcs.tab') || 'general'; } catch { tab = 'general'; }
         if (id === null) {
+            pending = null;
+            editor = {...current, ...buildEditor()};
+            more.inert = false;
             editor.record = {npc_name: '', lock_profile: 1, npc_favorite: 0, dynamic_profile: null, metadata: null, extended_data: null};
             fillForm();
             explainOverrides();
@@ -1494,37 +1529,49 @@ SynthUi.page('npcs', ctx => {
             editor.controls.npc_name.focus();
             return;
         }
-        const current = editor;
         try {
             const [record, settings] = await Promise.all([
                 api.json(url.edit('/npc/' + id), {signal}),
                 api.json(url.edit('/npc/' + id + '/settings'), {signal}).catch(error => { if (error?.name === 'AbortError') throw error; return null; }),
             ]);
-            if (editor !== current) return;
-            editor.record = record.item ?? record;
-            editor.settings = settings?.settings ? {...settings.settings, relationships: settings.relationships} : null;
+            if (pending !== current) return;
+            const item = record?.item;
+            if (record?.ok !== true || !validId(item?.id) || Number(item.id) !== id
+                || (settings && (settings.ok !== true || settings.npc_id !== id))) {
+                status(editorLine, 'The server did not return the requested NPC.', 'error');
+                return;
+            }
+            current.record = item;
+            current.settings = settings?.settings ? {...settings.settings, relationships: settings.relationships} : null;
         } catch (error) {
-            if (error?.name === 'AbortError' || editor !== current) return;
+            if (error?.name === 'AbortError' || pending !== current) return;
             status(editorLine, error.status === 404 ? 'This NPC no longer exists.' : 'The NPC could not be read: ' + failure(error, 'unknown error.'), 'error');
             return;
         }
+        pending = null;
+        editor = {...current, ...buildEditor()};
+        more.inert = false;
         status(editorLine, editor.settings ? '' : 'Inherited values could not be read; saving still works.', editor.settings ? undefined : 'error');
         fillForm();
         explainOverrides();
-        fillInfo();
+        if (!startGeneral) fillInfo();
         knowledge.disabled = Number(editor.record.id) !== id;
         const remove = h('button', {type: 'button', class: 'danger', 'data-editor-delete': '', text: 'Delete'});
         remove.addEventListener('click', deleteNpc);
         $('.npcs-tools').append(remove);
-        selectTab(TABS.some(entry => entry.key === tab) ? tab : 'general', false);
+        let tab = 'general';
+        if (!startGeneral) {
+            try { tab = window.localStorage.getItem('synth.npcs.tab') || 'general'; } catch { /* storage blocked */ }
+        }
+        selectTab(TABS.some(entry => entry.key === tab) ? tab : 'general', false, !startGeneral);
         editorTitle.focus();
     };
 
-    // Resolves true once the dialog is closed; unsaved edits ask first.
-    const closeEditor = async () => {
-        if (!editor) return true;
-        if (editor.busy) return false;
+    // Returns true once the dialog is closed; unsaved edits ask first.
+    const closeEditor = () => {
+        if (editor?.busy) return false;
         if (dirty() && !window.confirm('Discard the unsaved changes to this NPC?')) return false;
+        pending = null;
         editor = null;
         if (dialog.open) dialog.close();
         remember();
@@ -1576,11 +1623,14 @@ SynthUi.page('npcs', ctx => {
             const answer = editor.id === null
                 ? await api.json(url.edit('/npc'), {method: 'POST', body, purpose: api.EDIT, signal})
                 : await api.json(url.edit('/npc/' + editor.id), {method: 'PATCH', body, purpose: api.EDIT, signal});
-            const saved = answer.item ?? answer;
+            if (editor !== current) return;
+            const saved = answer.item;
+            if (answer.ok !== true || !validId(saved?.id) || (current.id !== null && Number(saved.id) !== current.id)) {
+                throw new Error('The server did not confirm the saved NPC. Reload to check.');
+            }
             current.busy = false;
             toast((saved.npc_name || 'NPC') + ' saved.');
             loadList();
-            if (editor !== current) return;
             if (current.id === null) { editor = null; openEditor(saved.id); return; }
             editor.record = saved;
             editor.relationshipSeed = null;
@@ -1591,7 +1641,7 @@ SynthUi.page('npcs', ctx => {
             if (!editor.panels.info.hidden) loadObservations();
             const settings = await api.json(url.edit('/npc/' + editor.id + '/settings'), {signal}).catch(() => null);
             if (editor !== current) return;
-            if (settings?.settings) editor.settings = {...settings.settings, relationships: settings.relationships};
+            if (settings?.ok === true && settings.npc_id === current.id && settings.settings) editor.settings = {...settings.settings, relationships: settings.relationships};
             explainOverrides();
             status(editorLine, 'Saved.');
         } catch (error) {
@@ -1632,9 +1682,10 @@ SynthUi.page('npcs', ctx => {
             bulkSelect.append(h('option', {value: '', text: 'Choose a profile'}), ...profiles.map(profile => h('option', {value: String(profile.id), text: profile.label || 'Profile ' + profile.id})));
         }
         await loadList();
-        const wanted = params.get('npc');
-        if (wanted === 'new' || /^[1-9][0-9]{0,9}$/.test(wanted ?? '')) openEditor(wanted, true);
+        if (signal.aborted || opened) return;
+        if (invalidLink) status(line, 'Invalid NPC link. Select an NPC from the list.', 'error');
+        else if (wanted !== null) openEditor(wanted, true, general);
     })();
 
-    return () => { closeKnowledge(); release(); listRequest++; editor = null; };
+    return () => { closeKnowledge(); release(); listRequest++; pending = null; editor = null; };
 });
