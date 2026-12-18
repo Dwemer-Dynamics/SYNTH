@@ -240,6 +240,7 @@ the Event Log's two views (`components/roleplay-views.twig`) under the header:
   The optional `memory` query value selects a unique row on this page. Retry repeats the list read.
 - `?section=roleplay&tab=diaries[&npc=Name]` (`roleplay-diaries.twig`, `assets/roleplay-diaries.js`): a shelf of every NPC
   with diary entries and one book per NPC, read entry by entry (`/api/v1/roleplay/diaries`); it marks the Diaries menu.
+  List bookmarks include `view=list` and a one-based entry number. Retry reads the authors or the selected book without repeating a write.
   R13d moved the older diary log's tools here and deleted `ui/diarylog.php`: Edit and Delete of the open entry
   (`PATCH`/`DELETE /api/v1/roleplay/diaries/{rowid}`), Delete all (typed words DELETE ALL DIARIES) and Export
   (`GET /api/v1/roleplay/diaries.csv[?npc=]`).

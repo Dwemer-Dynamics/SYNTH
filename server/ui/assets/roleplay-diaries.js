@@ -1,7 +1,7 @@
 /**
  * SYNTH Diaries (templates/roleplay-diaries.twig): a selector of every NPC with diary entries (GET /api/v1/roleplay/diaries)
  * and the open NPC's book (GET …/diaries?npc=Name), book or list, oldest first. The open NPC and page live in the
- * address (?npc=, &entry=); the old diary_book.php link's ?person= opens the same book.
+ * address (?npc=, &entry=, &view=list); the old diary_book.php link's ?person= opens the same book.
  * R13d (formerly ui/diarylog.php): Edit and Delete of the open entry (PATCH/DELETE /api/v1/roleplay/diaries/{rowid}), Delete
  * all (POST …/diaries/delete-all, typed words) and Export (GET /api/v1/roleplay/diaries.csv[?npc=]); writes send the session
  * token and X-Synth-Request: edit-api.
@@ -343,10 +343,10 @@ SynthUi.page('roleplay-diaries', ctx => {
     const printButton = root.querySelector('[data-print]');
     const views = root.querySelectorAll('[data-rd-view]');
     let journal = null;
-    let view = 'book';
     const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     const params = new URLSearchParams(window.location.search);
 
+    let view = params.get('view') === 'list' ? 'list' : 'book';
     let authors = [];
     let book = null;
     let at = 0;
@@ -357,7 +357,8 @@ SynthUi.page('roleplay-diaries', ctx => {
         if (m) return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${Number(m[1])}, ${m[4]}`;
         return Number(entry.localts) > 0 ? new Date(Number(entry.localts) * 1000).toISOString().slice(0, 10) + ' (real time)' : '';
     };
-    const remember = () => history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'diaries', npc: book?.npc ?? '', entry: book ? at + 1 : ''}));
+    const remember = () => history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'diaries', npc: book?.npc ?? '',
+        entry: book && at != null ? at + 1 : '', view: view === 'list' ? view : ''}));
 
 
     // Keep the management target explicit, also when a spread contains several entries.
@@ -396,6 +397,7 @@ SynthUi.page('roleplay-diaries', ctx => {
             }
             const pick = h('button', {type: 'button', class: 'rd-src', text: 'Entry ' + (entry.id + 1)});
             pick.addEventListener('click', () => {
+                if (!page.contains(pick)) return;
                 selectEntry(entry.id);
                 root.querySelector('[data-edit]').focus();
             });
@@ -404,39 +406,74 @@ SynthUi.page('roleplay-diaries', ctx => {
                 h('div', {class: 'rd-text'}, ...entry.paragraphs.map(text => h('p', {text})))));
         }
         page.append(list);
+        list.querySelector(`[data-entry="${at}"] .rd-src`)?.scrollIntoView({block: 'nearest'});
     };
     for (const button of views) button.addEventListener('click', () => {
         view = button.dataset.rdView;
+        remember();
         render();
     });
     index.addEventListener('change', () => {
+        if (!book?.entries.length) return;
         selectEntry(Number(index.value));
         if (view === 'book') render();
-        else page.querySelector(`[data-entry="${at}"]`)?.scrollIntoView({block: 'center'});
+        else page.querySelector(`[data-entry="${at}"] .rd-src`)?.scrollIntoView({block: 'center'});
     });
     printButton.addEventListener('click', () => {
         if (book?.entries.length) print({...options(), fileName: title.textContent});
     });
     shelf.addEventListener('change', () => open(shelf.value, null));
-    root.querySelector('[data-refresh]').addEventListener('click', () => open(book.npc, at));
+    const refresh = root.querySelector('[data-refresh]');
+    refresh.addEventListener('click', () => open(book.npc, at));
 
-    const open = async (npc, entry) => {
-        // The selected row can move when another entry is deleted during a refresh.
+    const mounted = () => root.isConnected && !signal.aborted;
+    const current = sequence => mounted() && sequence === reading && !editor.open;
+    // Replacing the status also retires its retry. A detached button cannot replay a later request.
+    const failed = (node, sequence, message, retry) => {
+        if (!current(sequence)) return;
+        status(node, message, 'error');
+        const button = el('button', {type: 'button', onclick: () => {
+            if (current(sequence) && button.isConnected) retry();
+        }}, 'Retry');
+        node.append(' ', button);
+    };
+
+    // Keep only a same-author selection hint while either read is outstanding.
+    const retire = (npc, entry) => {
         const selected = book?.npc === npc ? (book.entries[at]?.rowid ?? book.pendingRow) : null;
-        const sequence = ++reading;
         book = {npc, entries: [], pendingRow: selected};
-        shelf.replaceChildren(...authors.map(author => h('option', {value: author.name, text: author.name + ' (' + author.entries + ')'})));
-        shelf.value = npc;
+        at = entry;
         tools.hidden = index.disabled = printButton.disabled = true;
         root.querySelector('[data-count]').textContent = '';
-        render();
-        title.textContent = 'The diary of ' + npc;
+        root.querySelector('[data-target]').textContent = '';
+        root.querySelector('[data-export]').removeAttribute('href');
         index.replaceChildren();
+        render();
+    };
+
+    const open = async (npc, entry) => {
+        const sequence = ++reading;
+        retire(npc, entry);
+        book.loading = true;
+        status(line, '');
+        line.hidden = true;
+        refresh.disabled = false;
+        shelf.replaceChildren(...authors.map(author => h('option', {value: author.name, text: author.name + ' (' + author.entries + ')'})));
+        shelf.value = npc;
+        title.textContent = 'The diary of ' + npc;
+        remember();
         status(bookStatus, 'Opening the diary…');
         try {
             const data = await api.json(url.root('/roleplay/diaries?' + new URLSearchParams({npc})), {signal});
-            if (sequence !== reading) return;
-            book = {npc: data.npc ?? npc, entries: Array.isArray(data.entries) ? data.entries : []};
+            if (!current(sequence)) return;
+            if (data.npc !== npc || !Array.isArray(data.entries) || !data.entries.every(item => Number.isInteger(item?.rowid))) {
+                throw new Error('The diary could not be read.');
+            }
+            if (book.changedRow != null && data.entries.some(item => item.rowid === book.changedRow)) {
+                return open(npc, entry);
+            }
+            const selected = book.pendingRow;
+            book = {npc, entries: data.entries};
             index.replaceChildren(...book.entries.map((item, n) => h('option', {value: String(n), text: `${n + 1}. ${dateOf(item)}${item.topic ? ' · ' + item.topic : ''}`})));
             status(bookStatus, !book.entries.length ? npc + ' has not written anything yet.'
                 : data.truncated ? 'Only the newest ' + book.entries.length + ' entries are shown.' : '');
@@ -451,7 +488,9 @@ SynthUi.page('roleplay-diaries', ctx => {
             tools.hidden = index.disabled = printButton.disabled = false;
             render();
         } catch (error) {
-            if (error?.name !== 'AbortError' && sequence === reading) status(bookStatus, error.message || 'The diary could not be read.', 'error');
+            if (!current(sequence)) return;
+            retire(npc, entry);
+            failed(bookStatus, sequence, error.message || 'The diary could not be read.', () => open(npc, entry));
         }
     };
 
@@ -459,17 +498,27 @@ SynthUi.page('roleplay-diaries', ctx => {
     const editor = root.querySelector('[data-editor]');
     let editing = null;
     const editorForm = root.querySelector('[data-editor-form]');
-    const write = (path, method, body) => api.json(url.root('/roleplay/diaries/' + path), {method, purpose: api.EDIT, signal, body: {...body, csrf_token: csrf}});
-    // A completed write must not take a newer diary or editor back to the old entry.
-    const reopen = async sequence => {
-        if (sequence !== reading || editor.open) return;
-        const next = await api.json(url.root('/roleplay/diaries'), {signal});
-        if (sequence !== reading || editor.open || signal.aborted) return;
-        authors = (next.authors ?? []).filter(item => typeof item?.name === 'string' && item.name);
-        const known = authors.find(author => author.name === book.npc);
-        if (known) await open(known.name, Math.min(at, known.entries - 1));
-        else if (authors.length) await open(authors[0].name, null);
-        else window.location.reload();
+    // Block competing mutations, including a second editor after cancelling a pending save.
+    const actions = root.querySelectorAll('[data-edit], [data-delete], [data-delete-all]');
+    const write = async (path, method, body) => {
+        for (const button of actions) button.disabled = true;
+        try {
+            return await api.json(url.root('/roleplay/diaries/' + path), {method, purpose: api.EDIT, signal, body: {...body, csrf_token: csrf}});
+        } finally {
+            for (const button of actions) button.disabled = false;
+        }
+    };
+    // A row can name several NPCs. Never take a newer reading back to the original author.
+    const afterWrite = (sequence, entry, message) => {
+        if (!mounted() || editor.open) return;
+        if (sequence === reading) {
+            toast(message);
+            loadAuthors();
+        } else if (book?.loading) {
+            book.changedRow = entry.rowid;
+        } else if (book?.entries.some(item => item.rowid === entry.rowid)) {
+            open(book.npc, at);
+        }
     };
     root.querySelector('[data-edit]').addEventListener('click', () => {
         const entry = book?.entries[at];
@@ -494,7 +543,7 @@ SynthUi.page('roleplay-diaries', ctx => {
         try {
             await write(String(draft.entry.rowid), 'PATCH', {topic: editorForm.elements.topic.value, text: editorForm.elements.text.value});
         } catch (error) {
-            if (error?.name !== 'AbortError' && editing === draft && editor.open) {
+            if (mounted() && editing === draft && editor.open) {
                 status(root.querySelector('[data-editor-status]'), error.message || 'The entry could not be saved.', 'error');
             }
             return;
@@ -505,14 +554,9 @@ SynthUi.page('roleplay-diaries', ctx => {
                 event.submitter.disabled = false;
             }
         }
-        if (editing !== draft || sequence !== reading) return;
+        if (editing !== draft || !mounted()) return;
         editor.close();
-        toast('Entry saved.');
-        try {
-            await reopen(sequence);
-        } catch (error) {
-            if (error?.name !== 'AbortError' && sequence === reading) status(bookStatus, 'Saved. Refresh to see the updated diary.', 'error');
-        }
+        afterWrite(sequence, draft.entry, 'Entry saved.');
     });
     root.querySelector('[data-delete]').addEventListener('click', async () => {
         const entry = book?.entries[at];
@@ -520,11 +564,11 @@ SynthUi.page('roleplay-diaries', ctx => {
         const sequence = reading;
         try {
             await write(String(entry.rowid), 'DELETE', {});
-            toast('Entry deleted.');
-            await reopen(sequence);
         } catch (error) {
-            if (error?.name !== 'AbortError' && sequence === reading) status(bookStatus, error.message || 'The entry could not be deleted.', 'error');
+            if (current(sequence)) status(bookStatus, error.message || 'The entry could not be deleted.', 'error');
+            return;
         }
+        afterWrite(sequence, entry, 'Entry deleted.');
     });
     root.querySelector('[data-delete-all]').addEventListener('click', async () => {
         const words = 'DELETE ALL DIARIES';
@@ -535,31 +579,46 @@ Type ${words} to continue.`);
         if (typed.trim() !== words) { toast('Nothing was deleted: the words did not match.', {kind: 'error'}); return; }
         try {
             const result = await write('delete-all', 'POST', {confirm: words});
+            if (!mounted()) return;
             toast(`Deleted ${result.deleted} entries.`);
-            window.location.reload();
+            loadAuthors();
         } catch (error) {
-            if (error?.name !== 'AbortError') toast(error.message || 'The diaries could not be deleted.', {kind: 'error'});
+            if (mounted()) toast(error.message || 'The diaries could not be deleted.', {kind: 'error'});
         }
     });
 
-    (async () => {
+    const loadAuthors = async () => {
+        const sequence = ++reading;
+        if (book) {
+            retire(book.npc, at);
+            refresh.disabled = true;
+            status(bookStatus, '');
+        }
+        line.hidden = false;
+        status(line, 'Loading diaries…');
         try {
-            authors = ((await api.json(url.root('/roleplay/diaries'), {signal})).authors ?? []).filter(item => typeof item?.name === 'string' && item.name);
+            const data = await api.json(url.root('/roleplay/diaries'), {signal});
+            if (!current(sequence)) return;
+            if (!Array.isArray(data.authors)) throw new Error('Diaries could not be read.');
+            authors = data.authors.filter(item => typeof item?.name === 'string' && item.name);
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Diaries could not be read.', 'error');
+            failed(line, sequence, book ? 'Could not refresh the diary list. ' + error.message : error.message || 'Diaries could not be read.', loadAuthors);
             return;
         }
         if (!authors.length) {
+            layout.hidden = true;
+            book = null;
+            shelf.replaceChildren();
+            remember();
             status(line, 'No diaries yet. NPCs write them as you travel the Commonwealth together, when diaries are on for them.');
             return;
         }
-        status(line, '');
-        line.hidden = true;
         layout.hidden = false;
         const asked = (params.get('npc') ?? params.get('person') ?? '').trim();
-        const known = authors.find(author => author.name.toLowerCase() === asked.toLowerCase());
+        const known = authors.find(author => book ? author.name === book.npc : author.name.toLowerCase() === asked.toLowerCase());
         const entry = /^[1-9][0-9]{0,5}$/.test(params.get('entry') ?? '') ? Number(params.get('entry')) - 1 : null;
-        open(known ? known.name : authors[0].name, known ? entry : null);
-    })();
+        open(known ? known.name : authors[0].name, known ? (book ? at : entry) : null);
+    };
+    loadAuthors();
     return () => { reading++; journal?.destroy(); };
 });
