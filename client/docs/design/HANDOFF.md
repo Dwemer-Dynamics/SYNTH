@@ -49,7 +49,8 @@ Common shows the dashboard's starred switches in order and shares the Background
 Manage stars on the dashboard. A missing list hides Common. An empty list shows guidance.
 Profiles shows the target assignment or display default above a read-only summary of
 profile slots 1–4. Use all returned rows for the summary, including those on other pages.
-Browsing a card leaves the assignment unchanged.
+Browsing a card leaves the assignment unchanged. Refresh follows the selected ID across
+pages. If the ID disappears, check the notice and the newly displayed current card.
 It cannot change the NPC. Both pages require a current direct connection and a flat v2 menu grant.
 Closing retires pending results. If a save reply is lost, choose Discard to reload the stored values.
 

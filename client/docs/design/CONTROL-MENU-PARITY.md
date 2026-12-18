@@ -94,6 +94,11 @@ the profile ID and name. **Duplicate** gives the number of matches. **Unreported
 the snapshot provided no match. Profiles above slot 4 remain in the list. These placement
 numbers are independent of the model slots shown in the selected profile.
 
+Refresh keeps a uniquely matched profile ID within the same opening. Profile Core,
+Recollections and Model slots use the new snapshot. A missing or ambiguous ID falls back
+to the target assignment or display default. Failed reads, panel changes and unconfirmed
+save recovery clear the selection.
+
 In the flat Profiles fixture, only the current, explicitly assigned slotted profile can
 offer **Middle Term Memory**. This is the shared value before NPC overrides. Saving changes
 it for every NPC using that profile unless an override applies. Browsing another card cannot

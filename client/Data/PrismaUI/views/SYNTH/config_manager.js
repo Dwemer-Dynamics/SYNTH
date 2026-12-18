@@ -1376,6 +1376,7 @@
     const panelTabs = [globalsTab, profilesTab, npcTab, localTab];
     let profileRequest = 0, awaitingProfile = 0, profileTimer, inspection;
 
+    let inspectedProfileId = null;
     let profileDirty = false, profileSaving = false, profileUncertain = false, profileEditable = false;
 
     // Keep navigation and close from dropping an unconfirmed draft.
@@ -1391,6 +1392,7 @@
         const { profiles, assigned, slot, mode } = inspection;
         const start = index - index % 4;
         const row = profiles[index];
+        inspectedProfileId = row.id;
         const current = profiles.find(item => item.current);
         // Names can repeat even when the assigned card is on another page.
         const profileName = item => item.label.trim() ? item.label + ' (#' + item.id + ')' : '#' + item.id;
@@ -1431,8 +1433,10 @@
         forward.onclick = () => showProfile(start + 4, true);
         detail.replaceChildren(element('h2', '', profileName(row)));
         const line = text => detail.append(element('p', '', text));
+        detail.append(element('h3', '', 'Profile Core'));
         line((row.slot ? 'Profile slot ' + row.slot : 'Unslotted') + ' · NPC default ' + (row.default ? 'Yes' : 'No'));
-        line('Recollections · Profile default ' + (row.memory ? 'on' : 'off') + ' unless overridden for an NPC.');
+        detail.append(element('h3', '', 'Recollections'));
+        line('Profile default ' + (row.memory ? 'on' : 'off') + ' unless overridden for an NPC.');
         line('Summarizes recent conversations for each NPC. The first update needs at least 5 eligible conversation summaries. Later updates need at least 10 new ones.');
         if (profileEditable && row.current && assigned && row.slot > 0) {
             const toggle = element('button', 'button secondary', 'Recollections');
@@ -1475,7 +1479,8 @@
             detail.append(toggle, save, discard);
             update();
         }
-        line('Model slots · 1 is primary · ' + row.models.map((on, i) => (i + 1) + (on ? ' linked' : ' empty')).join(' · '));
+        detail.append(element('h3', '', 'Model slots'));
+        line('1 is primary · ' + row.models.map((on, i) => (i + 1) + (on ? ' linked' : ' empty')).join(' · '));
         line('Rotation ' + (row.rotation ? 'enabled' : 'disabled') + ' · Configured backups to primary: ' + row.backups);
         line('Stored control · ' + (mode === 'slots' ? 'Model slot ' + slot :
             mode === 'rotate' ? 'Rotate' : 'Named mode') + '. A turn can carry its own choice.');
@@ -1485,7 +1490,8 @@
         if (focus) list.children[index - start].focus();
     }
 
-    function clearProfiles() {
+    function clearProfiles(keepSelection = false) {
+        if (!keepSelection) inspectedProfileId = null;
         clearTimeout(profileTimer);
         back.onclick = forward.onclick = null;
         awaitingProfile = 0;
@@ -1519,11 +1525,19 @@
         }
         if (wasSaving && (data.editable !== true || !data.values.assigned || current.id !== old.id ||
             current.slot !== old.slot || current.memory !== !old.memory)) return unconfirmedProfile();
+        // Only carry a unique ID across a clean refresh. Rebuild the page from fresh rows.
+        const previous = wasSaving ? null : inspectedProfileId;
+        const matches = previous == null ? [] : rows.filter(row => row.id === previous);
         clearProfiles();
         restoreReadFocus();
         profileEditable = data.editable === true;
         inspection = data.values;
-        showProfile(rows.findIndex(row => row.current === true));
+        showProfile(matches.length === 1 ? rows.indexOf(matches[0]) : rows.findIndex(row => row.current === true));
+        if (previous != null && matches.length !== 1) {
+            message('Previous profile unavailable. Showing the ' +
+                (inspection.assigned ? 'target assignment.' : 'display default.'));
+            return;
+        }
         if (wasSaving) byId('profile-memory')?.focus();
         message((wasSaving ? 'Profile saved' : profileEditable ? 'Assigned profile editable' : 'Read only') +
             ' · Revision ' + data.revision.slice(0, 12));
@@ -1542,7 +1556,7 @@
     function readProfiles(save = false) {
         if (awaitingProfile || !confirmed || pending || expired || (profileDirty && !save)) return;
         restoreRefresh = document.activeElement === refresh;
-        if (!save) clearProfiles();
+        if (!save) clearProfiles(!profileUncertain);
         message(save ? 'Saving profile…' : 'Reading profiles…');
         refresh.disabled = true;
         const command = { type: 'settings.profiles.v1', opening: confirmed.opening,
