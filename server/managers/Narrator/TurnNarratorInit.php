@@ -20,12 +20,9 @@ final class TurnNarratorInit
             if ($profileId === null) {
                 $profileMgr = new \Synth\Core\DbManager\Characters\CoreProfile();
                 $defProfile = $profileMgr->getDefaultNarrator();
-                if ($defProfile) {
-                    $narrator->set('profile_id', (string)$defProfile['id']);
-                } else {
-                    // Fallback to profile 1
-                    $narrator->set('profile_id', '1');
-                }
+                // A concurrent explicit selection wins over this initial default.
+                \Synth\Managers\ConfigManager\ConfigManager::forSession(\Synth\Bootstrap::db())
+                    ->setDefault('narrator', 'profile_id', (string) ($defProfile['id'] ?? 1));
             }
 
             // Ensure voiceid is set

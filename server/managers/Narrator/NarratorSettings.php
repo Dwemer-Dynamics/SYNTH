@@ -123,7 +123,32 @@ final class NarratorSettings
             }
         }
 
-        $config = ConfigManager::shared();
+        if (isset($checked['profile_id'])) {
+            // Reject an unavailable selection before writing sibling fields or their general mirrors.
+            $db = \Synth\Bootstrap::db();
+            $write = static function () use ($db, $checked): void {
+                $config = ConfigManager::forSession($db);
+                if (!$config->set(self::SCOPE, 'profile_id', $checked['profile_id'])) {
+                    throw new \InvalidArgumentException('Choose an existing narrator profile.');
+                }
+                unset($checked['profile_id']);
+                self::store($config, $checked);
+            };
+            if ($db->isTransactionIdle()) {
+                $db->withManagementTransaction($write);
+            } else {
+                $write();
+            }
+        } else {
+            self::store(ConfigManager::shared(), $checked);
+        }
+
+        return self::read();
+    }
+
+    // Store validated settings and their dialogue mirrors on the writer's session.
+    private static function store(ConfigManager $config, array $checked): void
+    {
         foreach ($checked as $field => $value) {
             $text = match (self::FIELDS[$field][0]) {
                 'bool' => $value ? '1' : '0',
@@ -137,8 +162,6 @@ final class NarratorSettings
                 throw new \RuntimeException('A narration setting could not be stored.');
             }
         }
-
-        return self::read();
     }
 
     /** A stored text in the field's type. */

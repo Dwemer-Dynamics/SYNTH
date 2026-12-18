@@ -3,7 +3,7 @@
 // The one read point for core_config_setting. Reads are array or scalar hydrated, never the identity map, so each call sees
 // the row as the shared session sees it now: a direct legacy write, even one still uncommitted in the caller's transaction,
 // is visible to the next read. No read locks. The entity is mapped read-only, so the writes (upsert, delete) are
-// parameterized DBAL statements on the same session; only ConfigManager calls them.
+// parameterized DBAL statements on the same session. Legacy narrator assignments share these guarded writes.
 
 declare(strict_types=1);
 
@@ -159,6 +159,23 @@ final class ConfigSettingDao
         ], $rows);
     }
 
+    // Filter the whole INSERT on the same connection, even in autocommit or a caller-owned transaction.
+    // An explicit narrator profile must survive until the setting (including a batch) commits.
+    private static function assignmentRows(string $scope, array $values, string $rows, array &$parameters): string
+    {
+        if ($scope !== 'narrator' || !array_key_exists('profile_id', $values)) {
+            return 'VALUES '.$rows;
+        }
+
+        // Rechat joins the canonical decimal text. Reject alternate PostgreSQL integer syntaxes
+        // and out-of-range input without aborting a caller-owned transaction.
+        $id = (string) $values['profile_id'];
+        $parameters[] = (string) (int) $id === $id && (int) $id > 0 && (int) $id <= 2147483647 ? $id : null;
+
+        return 'SELECT * FROM (VALUES '.$rows.') AS settings WHERE EXISTS '
+            .'(SELECT 1 FROM public.core_profiles WHERE id = ? FOR KEY SHARE)';
+    }
+
     /**
      * Stores one setting, replacing any previous value. A null description keeps the stored one (or '' for a new row).
      * Returns false when the statement fails, as the legacy writer did.
@@ -169,12 +186,15 @@ final class ConfigSettingDao
             return false;
         }
 
+        $parameters = [$scope, $key, $value, $description ?? ''];
+        $rows = self::assignmentRows($scope, [$key => $value], '(?, ?, ?, ?, CURRENT_TIMESTAMP)', $parameters);
+        $parameters[] = $description !== null ? 'true' : 'false';
         try {
             return $this->entityManager->getConnection()->executeStatement(
-                'INSERT INTO public.core_config_setting (scope, config_key, config_value, description, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) '
+                'INSERT INTO public.core_config_setting (scope, config_key, config_value, description, updated_at) '.$rows.' '
                 .'ON CONFLICT (scope, config_key) DO UPDATE SET config_value = EXCLUDED.config_value, '
                 .'description = CASE WHEN CAST(? AS boolean) THEN EXCLUDED.description ELSE public.core_config_setting.description END, updated_at = CURRENT_TIMESTAMP',
-                [$scope, $key, $value, $description ?? '', $description !== null ? 'true' : 'false']
+                $parameters
             ) === 1;
         } catch (DbalException|DriverException $error) {
             return false;
@@ -191,12 +211,19 @@ final class ConfigSettingDao
             return false;
         }
 
+        $parameters = [$scope, $key, $value];
+        $rows = self::assignmentRows($scope, [$key => $value], '(?, ?, ?)', $parameters);
         try {
-            $this->entityManager->getConnection()->executeStatement(
-                'INSERT INTO public.core_config_setting (scope, config_key, config_value) VALUES (?, ?, ?) '
+            $connection = $this->entityManager->getConnection();
+            $inserted = $connection->executeStatement(
+                'INSERT INTO public.core_config_setting (scope, config_key, config_value) '.$rows.' '
                 .'ON CONFLICT (scope, config_key) DO NOTHING',
-                [$scope, $key, $value]
+                $parameters
             );
+            if (!$inserted && $scope === 'narrator' && $key === 'profile_id') {
+                // A concurrent seed is success; a missing target with no saved setting is not.
+                return $connection->fetchOne('SELECT 1 FROM public.core_config_setting WHERE scope=? AND config_key=?', [$scope, $key]) !== false;
+            }
         } catch (DbalException|DriverException $error) {
             return false;
         }
@@ -225,17 +252,16 @@ final class ConfigSettingDao
             $rows[] = '(?, ?, ?)';
             array_push($parameters, $scope, (string) $key, (string) $value);
         }
+        $source = self::assignmentRows($scope, $values, implode(',', $rows), $parameters);
         try {
-            $this->entityManager->getConnection()->executeStatement(
-                'INSERT INTO public.core_config_setting (scope, config_key, config_value) VALUES '.implode(',', $rows)
+            return $this->entityManager->getConnection()->executeStatement(
+                'INSERT INTO public.core_config_setting (scope, config_key, config_value) '.$source
                 .' ON CONFLICT (scope, config_key) DO UPDATE SET config_value = EXCLUDED.config_value',
                 $parameters
-            );
+            ) === count($values);
         } catch (DbalException|DriverException $error) {
             return false;
         }
-
-        return true;
     }
 
     /** Removes one setting (back to its default); true when the statement ran, whether or not a row existed. */
@@ -282,7 +308,8 @@ final class ConfigSettingDao
     /** Renames one setting's key within its scope; true when the statement ran, whether or not a row matched. */
     public function rename(string $scope, string $key, string $newKey): bool
     {
-        if (self::reserved($scope, [$key, $newKey])) {
+        // Renaming arbitrary text cannot establish a profile assignment.
+        if (($scope === 'narrator' && $newKey === 'profile_id') || self::reserved($scope, [$key, $newKey])) {
             return false;
         }
 
@@ -363,7 +390,7 @@ final class ConfigSettingDao
      */
     public function claimCooldown(string $scope, string $key, int $windowSeconds): bool
     {
-        if (self::reserved($scope, [$key])) {
+        if (($scope === 'narrator' && $key === 'profile_id') || self::reserved($scope, [$key])) {
             return false;
         }
 

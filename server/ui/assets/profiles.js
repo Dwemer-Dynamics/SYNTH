@@ -421,19 +421,53 @@ SynthUi.page('profiles', ctx => {
             }
         });
         remove.addEventListener('click', async () => {
-            if (busy || protectedProfile || !leaveCurrent() || !window.confirm(`Delete the profile “${profile.label || '#' + id}”? Reassign its NPCs to another profile first.`)) return;
+            if (busy || signal.aborted || current?.profile !== profile || !remove.isConnected
+                || protectedProfile || profiles.length <= 1 || remove.disabled || metaDialog.open) return;
+            if (current.dirty()) return status(line, 'Save All or undo your changes before deleting this profile.', 'error');
+            if (!reload.hidden || !validId(id) || profiles.filter(item => item.id === id).length !== 1
+                || typeof profile.revision !== 'string' || !/^[a-f0-9]{64}$/.test(profile.revision)) {
+                return status(line, 'Reload the page to check this profile before deleting it.', 'error');
+            }
+            if (!window.confirm(`Delete profile #${id} “${profile.label || 'Unnamed'}”? This cannot be undone.`)) return;
+
             setBusy(true);
-            try {
-                await api.json(url.edit('/profile/' + id), {method: 'DELETE', purpose: api.EDIT, signal});
+            remove.disabled = true;
+            status(line, 'Deleting…');
+            // Older servers reject this query. Never fall back to an unconditional delete.
+            const reply = await api.send(patchPath(profile), {method: 'DELETE', purpose: api.EDIT, signal}).catch(() => null);
+            if (signal.aborted || current?.profile !== profile || !remove.isConnected) return;
+            setBusy(false);
+            const {status: code, data, response} = reply || {};
+            const restoreFocus = document.activeElement === document.body || document.activeElement === remove;
+            if (!response?.redirected && code === 200 && data?.ok === true && data.deleted === true
+                && Object.keys(data).length === 2 && !current.dirty()) {
                 profiles = profiles.filter(item => item.id !== id);
-                setBusy(false);
                 current = null;
                 open((profiles.find(isNpcDefaults) || profiles[0])?.id);
+                if (restoreFocus) (narrow.matches ? $('[data-pf-summary]') : listBox.querySelector('.is-current'))?.focus();
                 toast('Profile deleted.');
-            } catch (error) {
-                if (error?.name === 'AbortError') return;
-                setBusy(false);
-                status(line, error.unknown ? 'The server did not confirm the delete. Reload to see whether it happened.' : error.message, 'error');
+                return;
+            }
+
+            let message = 'Deletion was not confirmed. Reload the page to check whether the profile still exists.';
+            if (!response?.redirected && data?.ok === false) {
+                if (code === 409 && data.code === 'reference') {
+                    message = 'This profile is in use. Check NPC assignments, profile rules and Narrator settings. Reassign it before deleting.';
+                    remove.disabled = false;
+                } else if (code === 409 && data.code === 'default_profile') {
+                    message = 'This profile is now a default. Reload the page and move its default roles first.';
+                } else if (code === 409 && data.code === 'stale_revision') {
+                    message = 'This profile changed or was removed. Reload the page to review the current profiles.';
+                } else if (code === 400 && data.code === 'invalid_revision') {
+                    message = 'The server rejected this profile revision. Reload the page before deleting.';
+                } else if (code === 400 && data.code === 'unknown_parameter') {
+                    message = 'Update the server and reload the page before deleting profiles.';
+                }
+            }
+            status(line, message, 'error');
+            if (restoreFocus) {
+                line.tabIndex = -1;
+                (remove.disabled ? line : remove).focus();
             }
         });
     };

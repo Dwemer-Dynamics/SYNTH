@@ -2,6 +2,9 @@
 
 namespace Synth\Core\DbManager\Settings;
 
+use Synth\Core\DbManager\Dao\ConfigSettingDao;
+use Synth\Core\Doctrine\EntityManagerFactory;
+
 require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol_state.php';
 
 class Narrator
@@ -38,6 +41,14 @@ class Narrator
         return null;
     }
 
+    // Share the profile lock with the caller, including any uncommitted assignment.
+    private function assignmentStore(): ConfigSettingDao
+    {
+        require_once dirname(__DIR__).'/dao/ConfigSettingDao.php';
+        require_once dirname(__DIR__).'/EntityManagerFactory.php';
+        return ConfigSettingDao::using(EntityManagerFactory::forSharedSession($this->db));
+    }
+
     /**
      * Set/update a single narrator setting value
      * @param string $key The setting key
@@ -46,6 +57,10 @@ class Narrator
      */
     public function set(string $key, string $value): bool
     {
+        if ($key === 'profile_id') {
+            return $this->assignmentStore()->upsert('narrator', $key, $value);
+        }
+
         $escaped_key = $this->escape($key);
         $escaped_value = $this->escape($value);
         
@@ -90,6 +105,20 @@ class Narrator
      */
     public function setMultiple(array $data): bool
     {
+        // A refused assignment must not leave a partial batch.
+        if (array_key_exists('profile_id', $data)) {
+            require_once dirname(__DIR__, 3).'/lib/settings.php';
+            $stored = [];
+            foreach ($data as $key => $value) {
+                $key = trim((string) $key);
+                if ($key === '') {
+                    return false;
+                }
+                $stored[$key] = synthSettingsStringifyValue($value);
+            }
+            return $this->assignmentStore()->upsertMany('narrator', $stored);
+        }
+
         $success = true;
         foreach ($data as $key => $value) {
             if (!$this->set($key, $value)) {

@@ -656,6 +656,46 @@ final class EntityEditor
             return;
         }
 
+        if ($name === 'profile') {
+            if (!preg_match('/^[a-f0-9]{64}$/D', $expectedRevision ?? '')) {
+                throw EditError::invalid('Supply the current expected_revision.', 'invalid_revision');
+            }
+            [, $params] = $this->keyCondition($name, $key);
+            $this->inReferenceTransaction(function () use ($name, $key, $params, $expectedRevision): void {
+                $db = $this->db();
+                // Take DELETE's table lock before the row lock to avoid a lock upgrade against ProfileDefaults.
+                $db->executeStatement('LOCK TABLE core_profiles IN ROW EXCLUSIVE MODE');
+                $profile = $db->fetchAssociative(
+                    'SELECT default_npc, default_narrator, ' . self::PROFILE_REVISION . ' AS revision
+                     FROM core_profiles WHERE id = ? FOR UPDATE',
+                    $params
+                );
+                if (!$profile || $profile['revision'] !== $expectedRevision) {
+                    throw EditError::conflict('The profile changed. Reload before deleting.', 'stale_revision');
+                }
+                $guard = EntityCatalog::get($name)['undeletable_when'];
+                foreach ($guard['columns'] as $column => $value) {
+                    if ($profile[$column] === $value) {
+                        throw EditError::conflict($guard['message'], $guard['code']);
+                    }
+                }
+
+                // Foreign key writers take KEY SHARE. A fresh statement sees assignments committed while we waited.
+                // Never let ON DELETE SET NULL clear an NPC assignment, even for a locked NPC.
+                if ($db->fetchOne('SELECT 1 FROM core_npc WHERE profile_id = ? LIMIT 1', $params) !== false) {
+                    throw EditError::conflict('Reassign NPCs using this profile before deleting it.', 'reference');
+                }
+                if ($db->fetchOne('SELECT 1 FROM core_npc_profile_rule WHERE profile = ? LIMIT 1', $params) !== false) {
+                    throw EditError::conflict('Change or remove rules using this profile before deleting it.', 'reference');
+                }
+                if ($this->narratorUsesProfile((int) $params[0])) {
+                    throw EditError::conflict('This profile is in use. Reassign it before deleting.', 'reference');
+                }
+                $this->deleteRecord($name, $key);
+            });
+            return;
+        }
+
         if ($name === 'llm-connector') {
             [, $params] = $this->keyCondition($name, $key);
             $this->inReferenceTransaction(function () use ($name, $key, $params): void {
@@ -735,6 +775,50 @@ final class EntityEditor
         }
 
         return $db->isTransactionActive() ? $work() : $db->transactional($work);
+    }
+
+    // Check usable assignments on the deleting session after the profile lock. History alone does not block deletion.
+    private function narratorUsesProfile(int $profileId): bool
+    {
+        $db = $this->db();
+        // Match Narrator::getProfileId even for legacy text without casting arbitrary settings in SQL.
+        $saved = $db->fetchOne(
+            "SELECT config_value FROM core_config_setting WHERE scope = 'narrator' AND config_key = 'profile_id'"
+        );
+        if ($saved !== false && $saved !== null && intval($saved) === $profileId) {
+            return true;
+        }
+
+        // A selected revision survives retirement. Live peers can switch at their applied revision.
+        // An update may still be accepted after a newer library edit, but only on its target head.
+        return $db->fetchOne(
+            "SELECT 1 FROM core_narrator_definition_revision r
+             JOIN core_narrator_definition d USING (definition_id)
+             WHERE r.profile_id = ? AND d.retired_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM core_narrator_definition_revision newer
+                               WHERE newer.definition_id = r.definition_id AND newer.revision_id > r.revision_id)
+             UNION ALL
+             SELECT 1 FROM core_narrator_definition_revision r
+             JOIN core_narrator_definition d USING (definition_id)
+             JOIN core_narrator_state s ON s.applied_revisions ->> r.definition_id = r.revision_id::text
+             JOIN core_narrator_lane_head h USING (state_id, playthrough_id)
+             WHERE r.profile_id = ? AND NOT h.superseded
+               AND (d.retired_at IS NULL OR s.selected_definition_id = r.definition_id)
+             UNION ALL
+             SELECT 1 FROM core_narrator_offer o
+             JOIN core_narrator_definition_revision r USING (definition_id, revision_id)
+             JOIN core_narrator_definition d USING (definition_id)
+             JOIN core_narrator_lane_head h ON h.playthrough_id = o.playthrough_id AND h.state_id = o.target_state_id
+             JOIN core_narrator_state s ON s.state_id = h.state_id AND s.playthrough_id = h.playthrough_id
+             JOIN core_narrator_definition_revision applied
+               ON applied.definition_id = o.definition_id
+              AND applied.revision_id::text = s.applied_revisions ->> o.definition_id
+             WHERE r.profile_id = ? AND NOT h.superseded AND d.retired_at IS NULL
+               AND NOT o.switch_selection AND o.state = 'pending' AND o.revision_id > applied.revision_id
+               AND o.created_at > statement_timestamp() - ? * INTERVAL '1 minute'
+             LIMIT 1",
+            [$profileId, $profileId, $profileId, \Synth\Core\DbManager\Dao\NarratorOfferDao::LIFETIME_MINUTES]
+        ) !== false;
     }
 
     // Delete by exact key after the caller checks the Library revision.

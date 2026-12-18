@@ -21,6 +21,26 @@ final class NarratorOfferDao
         $connection = $this->connection();
         return $this->inTransaction(static function () use ($connection, $playthroughId, $definitionId, $revisionId, $target, $switch): int {
             self::lockTarget($connection, $playthroughId, $target);
+            // Serialize with retirement and edits. Read the latest revision in a fresh snapshot after waiting.
+            $live = $connection->fetchOne(
+                'SELECT 1 FROM public.core_narrator_definition WHERE definition_id=? AND retired_at IS NULL FOR SHARE',
+                [$definitionId]
+            );
+            $revision = $connection->fetchAssociative(
+                'SELECT r.profile_id, s.applied_revisions ->> r.definition_id AS applied, s.selected_definition_id,
+                    (SELECT MAX(revision_id) FROM public.core_narrator_definition_revision WHERE definition_id=r.definition_id) AS latest
+                 FROM public.core_narrator_definition_revision r JOIN public.core_narrator_state s ON s.state_id=?
+                 WHERE r.definition_id=? AND r.revision_id=? AND s.playthrough_id=?',
+                [$target, $definitionId, $revisionId, $playthroughId]
+            );
+            if (!$live || !$revision || $revision['applied'] === null
+                || ($switch ? ((int) $revision['applied'] !== $revisionId || $revision['selected_definition_id'] === $definitionId)
+                    : ((int) $revision['latest'] !== $revisionId || (int) $revision['applied'] >= $revisionId))
+                || ($revision['profile_id'] !== null && $connection->fetchOne(
+                    'SELECT 1 FROM public.core_profiles WHERE id=? FOR KEY SHARE', [$revision['profile_id']]
+                ) === false)) {
+                throw new \DomainException('That selection or revision is unavailable. Reload the roster.');
+            }
             $connection->executeStatement(
                 "UPDATE public.core_narrator_offer SET state = 'expired', decided_at = now() WHERE playthrough_id = ? AND target_state_id = ? AND state = 'pending'",
                 [$playthroughId, $target]
