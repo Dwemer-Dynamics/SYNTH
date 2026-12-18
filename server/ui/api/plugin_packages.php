@@ -6,21 +6,25 @@ $enginePath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR;
 // Cross-origin package probes, uploads and activation are refused before any input or package state is read.
 require_once $enginePath . 'lib' . DIRECTORY_SEPARATOR . 'management_request_guard.php';
 
-// Catalog reads need neither runtime configuration nor the directory-creating package manager.
-if (($_GET['action'] ?? $_POST['action'] ?? '') === 'catalog') {
+// Both read projections need neither runtime configuration nor the directory-creating package manager.
+$readAction = $_GET['action'] ?? $_POST['action'] ?? '';
+if ($readAction === 'catalog' || $readAction === 'inventory') {
     header('Cache-Control: no-store');
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         header('Allow: GET');
         pluginPackageJson(['ok' => false, 'error' => 'Method not allowed.'], 405);
     }
     if (count($_GET) !== 1) {
-        pluginPackageJson(['ok' => false, 'error' => 'Invalid catalog query.'], 400);
+        pluginPackageJson(['ok' => false, 'error' => "Invalid $readAction query."], 400);
     }
     try {
         require_once $enginePath . 'managers/ExtensionManager/Native/plugin_package_manager.php';
-        pluginPackageJson(['ok' => true] + \Synth\Managers\ExtensionManager\InstalledPackageInventory::catalog());
+        $result = $readAction === 'inventory'
+            ? \Synth\Managers\ExtensionManager\InstalledPackageInventory::inventory()
+            : \Synth\Managers\ExtensionManager\InstalledPackageInventory::catalog();
+        pluginPackageJson(['ok' => true] + $result);
     } catch (Throwable) {
-        pluginPackageJson(['ok' => false, 'error' => 'Package catalog unavailable.'], 503);
+        pluginPackageJson(['ok' => false, 'error' => "Package $readAction unavailable."], 503);
     }
 }
 

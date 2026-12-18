@@ -39,6 +39,36 @@ final class InstalledPackageInventory {
 
     /** @return array{items: list<array{name: string}>, truncated: bool} */
     public static function catalog(): array {
+        [$items, $truncated] = self::scan(false);
+        return ['items' => $items, 'truncated' => $truncated];
+    }
+
+    /** Report recorded metadata only. An installation record cannot establish runtime state. */
+    public static function inventory(): array {
+        [$packages, $truncated, $skipped] = self::scan(true);
+        return ['packages' => $packages, 'incomplete' => $truncated || $skipped];
+    }
+
+    // Validate optional display fields independently of extension discovery.
+    private static function inventoryCard(array $record): ?array {
+        $version = $record['version'] ?? null;
+        $date = $record['installed_at'] ?? null;
+        if (($record['manifest']['schema_version'] ?? null) !== Packages::SCHEMA_VERSION
+            || ($version !== null && (self::validatedName($record) === null || trim($version) !== $version))) {
+            return null;
+        }
+        // Only expose the timestamp format written by the package manager.
+        if ($date !== null && (!is_string($date) || strlen($date) !== 25
+            || !preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$/D', $date)
+            || !($parsed = \DateTimeImmutable::createFromFormat(DATE_ATOM, $date))
+            || $parsed->format(DATE_ATOM) !== $date)) {
+            return null;
+        }
+        return ['name' => $record['name'], 'version' => $version, 'installed_at' => $date];
+    }
+
+    /** Share scan limits without changing which records qualify for names-only search. */
+    private static function scan(bool $inventory): array {
         $root = dirname(__DIR__, 2);
         $state = self::stateRoot($root);
         $directory = self::directory($state);
@@ -48,7 +78,7 @@ final class InstalledPackageInventory {
                 throw new RuntimeException();
             }
             if (!file_exists($path)) {
-                return ['items' => [], 'truncated' => false];
+                return [[], false, false];
             }
             if (!is_dir($path) || !is_readable($path) || (DIRECTORY_SEPARATOR === '/' && !is_executable($path))) {
                 throw new RuntimeException();
@@ -63,7 +93,8 @@ final class InstalledPackageInventory {
         $remaining = self::MAX_TOTAL_BYTES;
         $entries = 0;
         // An unseen record could invalidate any name already collected.
-        $incomplete = ['items' => [], 'truncated' => true];
+        $incomplete = [[], true, false];
+        $skipped = false;
         try {
             while (($entry = readdir($handle)) !== false) {
                 if ($entry === '.' || $entry === '..') {
@@ -72,7 +103,11 @@ final class InstalledPackageInventory {
                 if (++$entries > self::MAX_ENTRIES) {
                     return $incomplete;
                 }
-                if ($entry[0] === '.' || !str_ends_with($entry, '.json')) {
+                if (!str_ends_with($entry, '.json')) {
+                    continue;
+                }
+                if ($entry[0] === '.') {
+                    $skipped = true;
                     continue;
                 }
                 $path = $directory . DIRECTORY_SEPARATOR . $entry;
@@ -89,11 +124,34 @@ final class InstalledPackageInventory {
                 }
                 $remaining -= strlen($bytes);
                 $record = json_decode($bytes, true, 64);
-                $name = is_array($record) ? self::validatedName($record) : null;
+                if (!$inventory) {
+                    $name = is_array($record) ? self::validatedName($record) : null;
+                    unset($record);
+                    if ($name !== null) {
+                        $key = Packages::canonicalName($name);
+                        $names[$key] = array_key_exists($key, $names) ? null : ['name' => $name];
+                    }
+                    continue;
+                }
+
+                $name = $record['name'] ?? null;
+                if (!is_string($name)) {
+                    $skipped = true;
+                    continue;
+                }
+                try {
+                    Packages::validatePluginName($name);
+                } catch (DwemerPluginPackageException) {
+                    $skipped = true;
+                    continue;
+                }
+                // Reserve corrupt records too. No member of a duplicate group should win.
+                $key = Packages::canonicalName($name);
+                $item = array_key_exists($key, $names) ? null : self::inventoryCard($record);
                 unset($record);
-                if ($name !== null) {
-                    $key = Packages::canonicalName($name);
-                    $names[$key] = array_key_exists($key, $names) ? null : ['name' => $name];
+                $names[$key] = $item;
+                if (!isset($item['version'], $item['installed_at'])) {
+                    $skipped = true;
                 }
             }
         } finally {
@@ -102,6 +160,6 @@ final class InstalledPackageInventory {
 
         $names = array_filter($names);
         ksort($names, SORT_STRING);
-        return ['items' => array_values(array_slice($names, 0, self::MAX_ITEMS)), 'truncated' => count($names) > self::MAX_ITEMS];
+        return [array_values(array_slice($names, 0, self::MAX_ITEMS)), count($names) > self::MAX_ITEMS, $skipped];
     }
 }
