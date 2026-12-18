@@ -243,10 +243,10 @@ function synth_parse_actor_pair_list(string $value): array
     return $items;
 }
 
-function synth_default_npc_profile_id(object $db): ?int
+function synth_default_npc_profile_id(object $db, bool $allowLegacyFallback = true): ?int
 {
     $profiles = \Synth\Core\DbManager\Dao\ProfileDao::current($db);
-    $id = $profiles->defaultNpcId() ?? $profiles->firstId();
+    $id = $profiles->defaultNpcId() ?? ($allowLegacyFallback ? $profiles->firstId() : null);
 
     return $id !== null && $id > 0 ? $id : null;
 }
@@ -455,7 +455,7 @@ function synth_upsert_npc_profile(object $db, string $npcName, string $refid, ar
         $voiceFormId = '';
         $voiceName = '';
     }
-    $initialProfileId = synth_default_npc_profile_id($db);
+    $initialProfileId = synth_default_npc_profile_id($db, $actorId === null);
     $baseid = trim(strval($profileFields['baseid'] ?? ''));
     $referencePlugin = trim(strval($profileFields['reference_origin_plugin'] ?? ''));
     $basePlugin = trim(strval($profileFields['base_origin_plugin'] ?? ''));
