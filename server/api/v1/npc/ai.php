@@ -7,6 +7,11 @@
  * - POST npcs/{id}/ai-profile          {csrf_token, event_limit, selected_events, user_prompt?, connector_id?}: rewrites the
  *                                      profile with the legacy generator (one model call) and answers its JSON.
  * - POST npcs/{id}/evolution-report    {csrf_token}: a Markdown report from the Memory summary connector; nothing is stored.
+ * - POST npcs/{id}/hypnosis            {csrf_token, instruction}: rewrites personality, speech style and goals from one
+ *                                      instruction (NpcHypnosis, one model call) and answers {changed, fields, shadowed, undo}. Undo is
+ *                                      POST /edit/npc/{id}/profile-revisions with undo. 409 disabled while
+ *                                      NPC_HYPNOSIS_ENABLED is off (no model call), no_connector, profile_locked or
+ *                                      changed_meanwhile; 404 not_found; 502 when the answer is unusable. Nothing is stored then.
  *
  * They run only when pressed: the edit API's write gate (LocalAccess, the management guard with origin evidence,
  * "X-Synth-Request: edit-api") and the dashboard session token come first. Answers are never cached; a failure logs only
@@ -21,6 +26,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
 use Synth\Core\Entities\System\Npc;
 use Synth\Managers\CharacterManager\NpcAdmin;
+use Synth\Managers\CharacterManager\NpcHypnosis;
 
 if (!isset($route, $method)) {
     http_response_code(404);
@@ -40,7 +46,7 @@ if (!isset($route, $method)) {
         synthApiRefuse(403, 'Request not allowed', 'forbidden');
         return;
     }
-    if (preg_match('#^npcs/([1-9][0-9]{0,9})/(ai-profile/preview|ai-profile|evolution-report)$#D', $route, $match) !== 1 || $_GET !== []) {
+    if (preg_match('#^npcs/([1-9][0-9]{0,9})/(ai-profile/preview|ai-profile|evolution-report|hypnosis)$#D', $route, $match) !== 1 || $_GET !== []) {
         synthApiRefuse(404, 'No such route.', 'not_found');
         return;
     }
@@ -52,6 +58,7 @@ if (!isset($route, $method)) {
     $allowed = match ($action) {
         'ai-profile' => ['csrf_token', 'event_limit', 'selected_events', 'user_prompt', 'connector_id'],
         'ai-profile/preview' => ['csrf_token', 'event_limit'],
+        'hypnosis' => ['csrf_token', 'instruction'],
         default => ['csrf_token'],
     };
     $prompt = is_array($body) ? ($body['user_prompt'] ?? '') : null;
@@ -75,6 +82,28 @@ if (!isset($route, $method)) {
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
         if ($action === 'evolution-report') {
             synthApiSend(200, ['ok' => true, 'report' => NpcAdmin::evolutionReport((int) $id)]);
+            return;
+        }
+        if ($action === 'hypnosis') {
+            try {
+                $result = (new NpcHypnosis())->apply((int) $id, $body['instruction'] ?? null);
+            } catch (\DomainException $refused) {
+                $reason = $refused->getMessage();
+                synthApiRefuse($reason === NpcHypnosis::NOT_FOUND ? 404 : 409, match ($reason) {
+                    NpcHypnosis::DISABLED => 'Hypnosis is off. Turn on NPC Hypnosis in Settings first.',
+                    NpcHypnosis::NO_CONNECTOR => 'Choose a Dynamic Profile connector in Settings first.',
+                    NpcHypnosis::NOT_FOUND => 'No such NPC.',
+                    NpcHypnosis::LOCKED => 'Unlock the NPC profile before hypnotising it.',
+                    default => 'The profile changed while the model answered. Nothing was stored.',
+                }, $reason);
+                return;
+            } catch (\RuntimeException $unusable) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'npc', 'hypnosis failed: ' . get_class($unusable));
+                synthApiRefuse(502, 'Hypnosis could not be written. Nothing was stored.', 'not_generated');
+                return;
+            }
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'npc', 'npc_hypnosis_applied npc_id=' . $id . ' changed=' . ($result['changed'] ? 'true' : 'false'));
+            synthApiSend(200, ['ok' => true] + $result);
             return;
         }
         $npc = Npc::row((int) $id);

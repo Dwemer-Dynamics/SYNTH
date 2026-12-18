@@ -2512,6 +2512,16 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     $kind = strval($wireEvent['payload']['kind'] ?? '');
     $internalType = $kind === 'combat_bark' ? 'combatbark' : $kind;
     if ($selectedNarrator) $internalType='narration';
+    // Automatic read-aloud continuation: only the reader of this load's reading may read on; the next passage needs no
+    // model. It runs as that NPC's external comment so its profile and audience bind as for one, and a due remark (only
+    // with READING_COMMENTS on) uses that turn's model call (ReadingManager\TurnCompanionReading).
+    if ($kind==='reading_continue') {
+        if (!\Synth\Managers\ReadingManager\CompanionReading::canContinue($db,$wireEvent,$context['payload'] ?? [],$actorName)) {
+            $stopReason='ineligible';
+            return false;
+        }
+        $internalType='external_comment';
+    }
     $questReaction=null;
     $playerReaction=null;
     if ($kind==='player_reaction' || $kind==='companion_combat_comment') {

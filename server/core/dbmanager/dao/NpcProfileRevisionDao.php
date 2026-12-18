@@ -479,6 +479,38 @@ final class NpcProfileRevisionDao
         });
     }
 
+    /**
+     * Writes a Hypnosis answer while the NPC is unlocked and its profile is still exactly $expected (the one the model
+     * was shown), and records it as a 'server' change. One transaction holds the NPC row for both.
+     *
+     * @param array<string, ?string> $expected the profile read before the model call
+     * @param array<string, string> $values new texts for personality, speechstyle and goals
+     * @return array{outcome: 'changed'|'unchanged'|'not_found'|'locked'|'stale', revision: int}
+     */
+    public function hypnotize(int $npcId, int $expectedRevision, array $expected, array $values): array
+    {
+        return $this->inTransaction(function () use ($npcId, $expectedRevision, $expected, $values): array {
+            $current = $this->currentProfile($npcId, true);
+            if ($current === null) {
+                return ['outcome' => 'not_found', 'revision' => 0];
+            }
+            $witness = $this->witness($npcId);
+            if ($current['locked']) {
+                return ['outcome' => 'locked', 'revision' => $witness];
+            }
+            if ($witness !== $expectedRevision || $current['profile'] !== $expected) {
+                return ['outcome' => 'stale', 'revision' => $witness];
+            }
+            $this->connection()->executeStatement(
+                'UPDATE public.core_npc SET personality = ?, speechstyle = ?, goals = ? WHERE id = ?',
+                [$values['personality'], $values['speechstyle'], $values['goals'], $npcId]
+            );
+            $revisionId = $this->recordChange($npcId, 'server', $current['profile'], $this->currentProfile($npcId)['profile']);
+
+            return ['outcome' => $revisionId === null ? 'unchanged' : 'changed', 'revision' => $revisionId ?? $witness];
+        });
+    }
+
     /** A stored jsonb value as an array. @return array<mixed> */
     private static function decode(mixed $value): array
     {

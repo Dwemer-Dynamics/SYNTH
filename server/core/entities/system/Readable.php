@@ -77,9 +77,17 @@ final class Readable extends AbstractReadable
 
     /** Starts or moves the reading of a playthrough. */
     public static function saveReading(string $playthroughId, string $sessionId, int $generation, string $reader, int $readableId,
-        string $contentSha256, int $nextOffset, ?object $db = null): void
+        string $contentSha256, int $nextOffset, ?object $db = null, int $sinceComment = 0, int $autoPassages = 0): void
     {
-        ReadableDao::current($db)->saveReading($playthroughId, $sessionId, $generation, $reader, $readableId, $contentSha256, $nextOffset);
+        ReadableDao::current($db)->saveReading($playthroughId, $sessionId, $generation, $reader, $readableId, $contentSha256, $nextOffset,
+            $sinceComment, $autoPassages);
+    }
+
+    /** Records the reader's remark on the exact reading position it was made at. */
+    public static function resetReadingComments(string $playthroughId, string $sessionId, int $generation, string $reader,
+        int $readableId, int $nextOffset, ?object $db = null): void
+    {
+        ReadableDao::current($db)->resetCommentCount($playthroughId, $sessionId, $generation, $reader, $readableId, $nextOffset);
     }
 
     /** Ends the reading of a playthrough. */

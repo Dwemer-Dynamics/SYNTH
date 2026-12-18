@@ -552,6 +552,9 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
 - [ ] Profile Update now (P13b): with the wake-up channel running and a dynamic-profile NPC near the player, **Update now**
       in the NPC editor makes the game send one `requested` profile refresh at once and only that NPC is updated; an NPC
       that is not near keeps its request until its next refresh or ten minutes. Flat and VR independently. Untested live.
+- [ ] NPC Hypnosis: with `NPC_HYPNOSIS_ENABLED` on and a live Dynamic Profile connector, Hypnosis in the NPC editor rewrites
+      only personality, speech style and goals and adds one change to History; Undo restores the profile from before and a
+      second Undo is refused; while the setting is off the route answers 409 with no model call. Untested live.
 - [ ] Profile Revert (P13b): an NPC editor save, AI Generate and a game write each add one change to History > Profile
       changes; Revert puts back the text from before a change, is refused while the NPC is locked or after another
       change, and is itself listed. Untested against a live database.

@@ -887,13 +887,17 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         $payload['actor'] = synth_protocol_validate_identity($payload['actor'] ?? null, 'payload.actor');
         if (!in_array($payload['kind'] ?? null, [
             'auto_greeting', 'bored', 'combat_bark', 'rechat',
-            'external_comment', 'external_reaction', 'external_tts', ...($version === 2 ? ['quest_updated','player_reaction','companion_combat_comment','world_reaction'] : []),
+            'external_comment', 'external_reaction', 'external_tts', ...($version === 2 ? ['quest_updated','player_reaction','companion_combat_comment','world_reaction','reading_continue'] : []),
         ], true)) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.kind', 'issue' => 'invalid']]);
         }
         if (array_key_exists('game_time_ticks', $payload) &&
             (!is_int($payload['game_time_ticks']) || $payload['game_time_ticks'] < 1 ||
              $payload['game_time_ticks'] > 9007199254740991)) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.game_time_ticks', 'issue' => 'invalid']]);
+        }
+        // Companion read-aloud continuation (ReadingManager\CompanionReading): the reader and nothing else.
+        if (($payload['kind'] ?? null) === 'reading_continue' && array_key_exists('game_time_ticks', $payload)) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.game_time_ticks', 'issue' => 'invalid']]);
         }
         if (($payload['kind'] ?? null) === 'auto_greeting' && !array_key_exists('game_time_ticks', $payload)) {
@@ -1259,6 +1263,10 @@ function synth_protocol_validate_event(array $event): array
             || count(array_diff(['context.player_events','dialogue.player_reactions','dialogue.companion_combat_comments'],
                 $event['capabilities']))!==0))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'owned_flat_companion_comment_required']]);
+    // Automatic read-aloud continuation is flat only: VR does not wire reading receipts.
+    if ($event['type']==='trigger' && $event['payload']['kind']==='reading_continue'
+        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'runtime_variant','issue'=>'flat_reading_continue_required']]);
     if ($event['type']==='trigger' && ($event['payload']['kind']==='world_reaction' || array_key_exists('candidates',$event['payload']))
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
             || !in_array('dialogue.event_comments',$event['capabilities'],true)

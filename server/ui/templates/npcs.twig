@@ -106,6 +106,7 @@
                         <button type="button" data-editor-picture>Picture</button>
                         <button type="button" data-editor-template title="Fill the form from the biography template with this NPC's name">From template</button>
                         <button type="button" data-editor-ai title="Rewrites the profile with a model call">AI Generate</button>
+                        <button type="button" data-editor-hypnosis title="Rewrites personality, speech style and goals from one instruction with a model call">Hypnosis</button>
                     </div>
                 </details>
             </div>
@@ -133,6 +134,15 @@
     <p class="synth-status" data-ai-status role="status"></p>
     <ul class="npcs-ai-events" data-ai-events></ul>
     <div class="npcs-editor-actions"><button type="button" data-ai-reset>Use all events again</button><button type="button" class="btn-primary" data-ai-run disabled>Generate profile</button></div>
+</dialog>
+<dialog class="npcs-ai" data-hypnosis aria-labelledby="npc-hypnosis-title">
+    <div class="npcs-editor-head"><h2 id="npc-hypnosis-title" data-hypnosis-title>Hypnosis</h2><button type="button" data-hypnosis-close>Close</button></div>
+    <p class="synth-muted">One instruction permanently rewrites this NPC's personality, speech style and goals with one model call on the Dynamic Profile connector. Everything else stays. The profile from before is kept in History, and Undo puts it back while nothing else changed. Off unless NPC Hypnosis is on in Settings.</p>
+    <div class="npcs-ai-grid">
+        <label class="is-wide">Instruction<textarea rows="3" maxlength="500" data-hypnosis-instruction placeholder="For example: you now trust the Minutemen and want to help settlers."></textarea></label>
+    </div>
+    <p class="synth-status" data-hypnosis-status role="status"></p>
+    <div class="npcs-editor-actions"><button type="button" data-hypnosis-undo hidden>Undo</button><button type="button" class="btn-primary" data-hypnosis-run>Hypnotise</button></div>
 </dialog>
 <dialog class="npcs-report" data-report aria-labelledby="npc-report-title">
     <div class="npcs-editor-head"><h2 id="npc-report-title" data-report-title>Evolution report</h2><button type="button" data-report-close>Close</button></div>

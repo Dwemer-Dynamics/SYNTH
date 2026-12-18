@@ -21,6 +21,8 @@
  * P13b: Update now (General, beside the dynamic profile) asks the game to refresh this NPC's dynamic profile at once
  * (POST /edit/npc/{id}/profile-refresh); History lists each recorded change of the profile text with Revert
  * (GET and POST /edit/npc/{id}/profile-revisions).
+ * Hypnosis (More): one instruction rewrites personality, speech style and goals (POST /npcs/{id}/hypnosis, one model call,
+ * off unless NPC_HYPNOSIS_ENABLED); Undo is a Revert of exactly that change.
  * In game (Info; CHIM 4 #567): Visit, Bring here and Send back move in the loaded flat game (POST /edit/npc/{id}/travel),
  * and Say a line has the NPC speak one fixed line (POST /edit/npc/{id}/say). One request per press, never retried.
  */
@@ -1560,6 +1562,89 @@ SynthUi.page('npcs', ctx => {
         }
     });
 
+    // Hypnosis: confirm, one model call rewrites the saved personality, speech style and goals; Undo reverts that one change
+    // while it is still the newest. Closing the dialog reloads the editor when the profile changed.
+    const hypnosis = $('[data-hypnosis]');
+    const hypnosisLine = $('[data-hypnosis-status]');
+    const hypnosisText = $('[data-hypnosis-instruction]');
+    const hypnosisRun = $('[data-hypnosis-run]');
+    const hypnosisUndo = $('[data-hypnosis-undo]');
+    const hypnosisClose = $('[data-hypnosis-close]');
+    let hypnosisState = null;
+    $('[data-editor-hypnosis]').addEventListener('click', () => {
+        if (!editor || editor.id === null) { status(editorLine, 'Save the NPC before hypnotising it.', 'error'); return; }
+        if (dirty()) { status(editorLine, 'Save or discard your changes first: Hypnosis rewrites the saved profile.', 'error'); return; }
+        hypnosisState = {id: editor.id, undo: null, changed: false};
+        $('[data-hypnosis-title]').textContent = 'Hypnosis: ' + (editor.record.npc_name || 'NPC ' + editor.id);
+        hypnosisText.value = '';
+        hypnosisRun.disabled = false;
+        hypnosisUndo.hidden = true;
+        status(hypnosisLine, '');
+        more.querySelector('summary').focus({preventScroll: true});
+        hypnosis.showModal();
+    });
+    hypnosisRun.addEventListener('click', async () => {
+        const state = hypnosisState;
+        const instruction = hypnosisText.value.trim();
+        if (!state) return;
+        if (!instruction) { status(hypnosisLine, 'Write one instruction first.', 'error'); return; }
+        if (!window.confirm('Permanently rewrite this NPC\'s personality, speech style and goals? This makes one model call.')) return;
+        hypnosisRun.disabled = true;
+        hypnosisClose.disabled = true;
+        state.busy = true;
+        status(hypnosisLine, 'Writing the new personality. This can take a minute…');
+        try {
+            const answer = await post('/' + state.id + '/hypnosis', {instruction: instruction.slice(0, 500)});
+            if (hypnosisState !== state) return;
+            state.undo = answer.undo || null;
+            state.changed = state.changed || Boolean(answer.changed);
+            hypnosisUndo.hidden = !state.undo;
+            const shadowed = Array.isArray(answer.shadowed) ? answer.shadowed : [];
+            status(hypnosisLine, (answer.changed ? 'Saved. Undo puts back the profile from before.' : 'The answer matched the current profile; nothing changed.')
+                + (shadowed.length ? ' Not visible in game while a save holds a dynamic profile revision for this NPC: '
+                    + shadowed.join(', ') + '.' : '')
+                + (answer.changed && answer.shadowed === null ? ' Could not check whether a dynamic profile revision hides it in game.' : ''));
+        } catch (error) {
+            if (error?.name === 'AbortError' || hypnosisState !== state) return;
+            hypnosisRun.disabled = false;
+            status(hypnosisLine, failure(error, 'Hypnosis could not be written.'), 'error');
+        } finally {
+            state.busy = false;
+            hypnosisClose.disabled = false;
+        }
+    });
+    hypnosisUndo.addEventListener('click', async () => {
+        const state = hypnosisState;
+        if (!state || !state.undo) return;
+        hypnosisUndo.disabled = true;
+        try {
+            await api.json(revisionsPath(state.id), {method: 'POST', body: state.undo, purpose: api.EDIT, signal});
+            if (hypnosisState !== state) return;
+            state.undo = null;
+            hypnosisUndo.hidden = true;
+            hypnosisRun.disabled = false;
+            status(hypnosisLine, 'Undone. The profile from before is back.');
+        } catch (error) {
+            if (error?.name === 'AbortError' || hypnosisState !== state) return;
+            if (error?.status === 409) { state.undo = null; hypnosisUndo.hidden = true; }
+            status(hypnosisLine, error?.status === 409 ? 'The profile changed since, so Undo is no longer possible. Use History to revert.'
+                : failure(error, 'Undo failed.'), 'error');
+        } finally {
+            hypnosisUndo.disabled = false;
+        }
+    });
+    hypnosisClose.addEventListener('click', () => hypnosis.close());
+    // The answer carries the only Undo, so the dialog stays open while the model writes.
+    hypnosis.addEventListener('cancel', event => { if (hypnosisState?.busy) event.preventDefault(); });
+    hypnosis.addEventListener('close', async () => {
+        const state = hypnosisState;
+        hypnosisState = null;
+        if (!state?.changed) return;
+        if (editor && editor.id === state.id) { editor = null; dialog.close(); }
+        await loadList();
+        openEditor(state.id);
+    });
+
     // Evolution report: Markdown from the model, shown as text (bold and bullets only).
     const report = $('[data-report]');
     $('[data-report-close]').addEventListener('click', () => report.close());
@@ -1624,7 +1709,7 @@ SynthUi.page('npcs', ctx => {
 
     // GET /edit/npc/{id}/profile-revisions: each recorded change of the profile text, newest first. Revert puts back the
     // profile from before one change (POST, with the list's witness); a refused one (locked, changed since) says why.
-    const SOURCE_LABELS = {web: 'NPC editor', revert: 'Revert', game: 'Game', server: 'Server (AI Generate, template, import)'};
+    const SOURCE_LABELS = {web: 'NPC editor', revert: 'Revert', game: 'Game', server: 'Server (AI Generate, Hypnosis, template, import)'};
     const revisionsPath = id => url.edit('/npc/' + id + '/profile-revisions');
 
     const loadRevisions = async () => {

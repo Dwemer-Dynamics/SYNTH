@@ -84,30 +84,51 @@ final class ReadableDao
     /**
      * The reading of a playthrough, or null.
      *
-     * @return array{session_id: string, generation: int, reader: string, readable_id: int, content_sha256: string, next_offset: int}|null
+     * @return array{session_id: string, generation: int, reader: string, readable_id: int, content_sha256: string, next_offset: int,
+     *     passages_since_comment: int, auto_passages: int}|null
      */
     public function reading(string $playthroughId): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            'SELECT session_id, generation, reader, readable_id, content_sha256, next_offset FROM public.core_companion_reading
-              WHERE playthrough_id = ?', [$playthroughId]);
+            'SELECT session_id, generation, reader, readable_id, content_sha256, next_offset, passages_since_comment, auto_passages
+               FROM public.core_companion_reading WHERE playthrough_id = ?', [$playthroughId]);
 
         return $row === false ? null : ['session_id' => (string) $row['session_id'], 'generation' => (int) $row['generation'],
             'reader' => (string) $row['reader'], 'readable_id' => (int) $row['readable_id'],
-            'content_sha256' => (string) $row['content_sha256'], 'next_offset' => (int) $row['next_offset']];
+            'content_sha256' => (string) $row['content_sha256'], 'next_offset' => (int) $row['next_offset'],
+            'passages_since_comment' => (int) $row['passages_since_comment'], 'auto_passages' => (int) $row['auto_passages']];
     }
 
-    /** Starts or moves the reading of a playthrough; one reading per playthrough, so a new one replaces the old. */
+    /**
+     * Starts or moves the reading of a playthrough; one reading per playthrough, so a new one replaces the old.
+     * $sinceComment counts the passages read since the reader's last remark, $autoPassages those read in a row by
+     * automatic continuation.
+     */
     public function saveReading(string $playthroughId, string $sessionId, int $generation, string $reader, int $readableId,
-        string $contentSha256, int $nextOffset): void
+        string $contentSha256, int $nextOffset, int $sinceComment = 0, int $autoPassages = 0): void
     {
         $this->connection()->executeStatement(
-            'INSERT INTO public.core_companion_reading (playthrough_id, session_id, generation, reader, readable_id, content_sha256, next_offset)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+            'INSERT INTO public.core_companion_reading (playthrough_id, session_id, generation, reader, readable_id, content_sha256,
+                 next_offset, passages_since_comment, auto_passages)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (playthrough_id) DO UPDATE SET session_id = EXCLUDED.session_id, generation = EXCLUDED.generation,
                  reader = EXCLUDED.reader, readable_id = EXCLUDED.readable_id, content_sha256 = EXCLUDED.content_sha256,
-                 next_offset = EXCLUDED.next_offset, updated_at = now()',
-            [$playthroughId, $sessionId, $generation, $reader, $readableId, $contentSha256, $nextOffset]);
+                 next_offset = EXCLUDED.next_offset, passages_since_comment = EXCLUDED.passages_since_comment,
+                 auto_passages = EXCLUDED.auto_passages, updated_at = now()',
+            [$playthroughId, $sessionId, $generation, $reader, $readableId, $contentSha256, $nextOffset, $sinceComment, $autoPassages]);
+    }
+
+    /**
+     * Records the reader's remark: the passage count since the last remark starts again, only for the exact reading
+     * (same load, reader, text and position) that was read, so a reading moved meanwhile is left alone.
+     */
+    public function resetCommentCount(string $playthroughId, string $sessionId, int $generation, string $reader,
+        int $readableId, int $nextOffset): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE public.core_companion_reading SET passages_since_comment = 0, auto_passages = 0, updated_at = now()
+              WHERE playthrough_id = ? AND session_id = ? AND generation = ? AND reader = ? AND readable_id = ? AND next_offset = ?',
+            [$playthroughId, $sessionId, $generation, $reader, $readableId, $nextOffset]);
     }
 
     /** Ends the reading of a playthrough. */

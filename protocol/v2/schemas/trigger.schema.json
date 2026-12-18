@@ -24,7 +24,8 @@
         "quest_updated",
         "player_reaction",
         "companion_combat_comment",
-        "world_reaction"
+        "world_reaction",
+        "reading_continue"
       ]
     },
     "actor": {
@@ -91,6 +92,10 @@
       "else": {"not": {"required": ["previous_context_sequence"]}}
     },
     {
+      "if": {"properties": {"kind": {"const": "reading_continue"}}},
+      "then": {"not": {"required": ["game_time_ticks"]}}
+    },
+    {
       "if": {
         "properties": {
           "kind": {
@@ -155,7 +160,8 @@
               "quest_updated",
               "player_reaction",
               "companion_combat_comment",
-              "world_reaction"
+              "world_reaction",
+              "reading_continue"
             ]
           }
         }

@@ -1768,22 +1768,25 @@ void pump_runtime_impl() {
             }
             const auto companion_comment = periodic && session->maybe_trigger_companion_comment(snapshot, now,
                 regular_dialogue_blocked || manual || player_history || combat_bark);
+            // A companion reading aloud goes on before any unprompted line (server ReadingManager).
+            const auto reading = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark &&
+                                 !companion_comment && session->maybe_continue_reading(snapshot, now);
             const auto player_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark &&
-                                         !companion_comment && session->maybe_trigger_player_reaction(snapshot, now);
+                                         !companion_comment && !reading && session->maybe_trigger_player_reaction(snapshot, now);
             const auto quest_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
-                                        !player_reaction && session->maybe_trigger_quest_reaction(snapshot, now);
+                                        !reading && !player_reaction && session->maybe_trigger_quest_reaction(snapshot, now);
             const auto world_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
-                                        !player_reaction && !quest_reaction && session->maybe_trigger_world_reaction(snapshot, now);
+                                        !reading && !player_reaction && !quest_reaction && session->maybe_trigger_world_reaction(snapshot, now);
             const auto bored = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
-                               !player_reaction && !quest_reaction && !world_reaction && session->maybe_trigger_bored(snapshot, now);
+                               !reading && !player_reaction && !quest_reaction && !world_reaction && session->maybe_trigger_bored(snapshot, now);
             const auto narrator = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
-                                  !player_reaction && !quest_reaction && !world_reaction && !bored &&
+                                  !reading && !player_reaction && !quest_reaction && !world_reaction && !bored &&
                                   session->maybe_trigger_narrator(snapshot, now);
             if (trace_background) {
                 REX::INFO("SYNTH runtime: first background boredom gate complete");
             }
-            if (manual || (automatic && !player_history && !combat_bark && !companion_comment && !bored && !quest_reaction && !player_reaction &&
-                           !world_reaction && !narrator)) {
+            if (manual || (automatic && !player_history && !combat_bark && !companion_comment && !reading && !bored && !quest_reaction &&
+                           !player_reaction && !world_reaction && !narrator)) {
                 (void)session->activate_target(snapshot, manual, wheel_activate ? &menu_action->target : nullptr);
             }
             if (periodic && !manual && !player_history)

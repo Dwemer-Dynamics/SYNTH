@@ -379,7 +379,7 @@ public:
                     if (event_deadline && (core::SnapshotClock::now() > *event_deadline || cancellation.is_cancelled() ||
                         paused_.load(std::memory_order_acquire))) return;
                     if (kind == "bored" && (composing_.load(std::memory_order_acquire) || !ambient_ready_())) return;
-                    const auto one_shot=kind=="external_tts" || kind=="external_comment" || kind=="external_reaction" || kind=="quest_updated" || kind=="player_reaction" || kind=="combat_bark" || kind=="companion_combat_comment" || kind=="world_reaction";
+                    const auto one_shot=kind=="external_tts" || kind=="external_comment" || kind=="external_reaction" || kind=="quest_updated" || kind=="player_reaction" || kind=="combat_bark" || kind=="companion_combat_comment" || kind=="world_reaction" || kind=="reading_continue";
                     const auto start_by = kind == "companion_combat_comment" ? event_deadline : std::nullopt;
                     const auto outcome = client_.trigger(
                         kind, actor, [this, snapshot, cancellation, actor, one_shot, combat_bark = kind == "combat_bark", start_by, candidates](const protocol_native::Line& line) {
