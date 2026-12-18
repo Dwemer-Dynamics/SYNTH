@@ -7,7 +7,7 @@ declare(strict_types=1);
  * chevo's /edit/npc/{id}/settings read. Writes stay on the generic PATCH /edit/npc/{id} (dynamic_profile, metadata and
  * extended_data); this route only explains the values those overrides replace.
  *
- * Answer: {ok, npc_id, settings: {private_thoughts, dynamic_profile, dynamic_profile_fields}, relationships}.
+ * Answer: {ok, npc_id, settings: {private_thoughts, dynamic_profile, dynamic_profile_fields, diary_overrides}, relationships}.
  * - private_thoughts: ConfigManager::explain(PRIVATE_THOUGHTS_ENABLED) for the NPC's extended_data and its profile's
  *   metadata (PrivateThoughts::enabledFor reads the same), plus `inherited`: the value without the NPC override.
  * - dynamic_profile and dynamic_profile_fields: the dynamic profile worker's own order (workers/Profiles/Native/
@@ -26,9 +26,8 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 require_once dirname(__DIR__, 3) . '/managers/ConfigManager/ConfigManager.php';
 
 use Synth\Core\DbManager\Dao\ActorIdentityDao;
-use Synth\Core\DbManager\Dao\NpcDao;
-use Synth\Core\DbManager\Dao\ProfileDao;
 use Synth\Managers\ConfigManager\ConfigManager;
+use Synth\Managers\Diary\NpcDiarySettings;
 use Synth\Managers\PrivateThoughts\PrivateThoughts;
 
 if (!isset($route, $method)) {
@@ -59,15 +58,14 @@ if (!isset($route, $method)) {
     try {
         synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
-        $npc = NpcDao::current()->find((int) $match[1])?->toArray();
+        $npc = NpcDiarySettings::saved((int) $match[1]);
         if ($npc === null) {
             synthApiRefuse(404, 'NPC not found', 'not_found');
             return;
         }
         $object = static fn (mixed $value): array => is_array($value) ? $value
             : (is_string($value) && is_array($decoded = json_decode($value, true)) ? $decoded : []);
-        $profile = $npc['profile_id'] !== null ? ProfileDao::current()->find((int) $npc['profile_id'])?->toArray() : null;
-        $profileMetadata = $object($profile['metadata'] ?? null);
+        $profileMetadata = $npc['profile_metadata'];
         $npcMetadata = $object($npc['metadata'] ?? null);
         $config = ConfigManager::shared();
         // PrivateThoughts::truthy(): what the dialogue pipeline counts as on.
@@ -107,6 +105,7 @@ if (!isset($route, $method)) {
         'ok' => true,
         'npc_id' => (int) $npc['id'],
         'settings' => [
+            'diary_overrides' => $npc['diary_overrides'],
             'private_thoughts' => ['value' => $on($thoughts['value']), 'source' => $thoughts['source'],
                 'inherited' => ['value' => $on($inherited['value']), 'source' => $inherited['source']]],
             'dynamic_profile' => $dynamic,

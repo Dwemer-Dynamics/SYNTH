@@ -57,8 +57,9 @@ final class EntityEditor
     private const ITEM_REVISION = "encode(sha256(convert_to(json_build_array(plugin, baseid, name, description, origin, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
 
     // Bind a web draft to one PostgreSQL row version without hashing any stored secrets.
-    private const PROFILE_REVISION = "encode(sha256(convert_to(json_build_array(id, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
+    public const PROFILE_REVISION = "encode(sha256(convert_to(json_build_array(id, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
 
+    public const DIARY_KEYS = ['auto_diary_enabled', 'auto_diary_wait_enabled'];
     private const COMMENT_KEYS = ['RPG_COMMENTS_COMPANION_CHANCE', 'RPG_COMMENTS_QUEST_CHANCE'];
 
     /** Query parameters a list accepts; anything else is refused. */
@@ -573,6 +574,7 @@ final class EntityEditor
         return $this->read($name, array_map(static fn (mixed $part): string => (string) $part, array_values($stored)));
     }
 
+
     /**
      * Changes the given columns of one record and returns it as stored. Key columns cannot change.
      *
@@ -677,14 +679,19 @@ final class EntityEditor
         return count($fields) === count((array) $visible);
     }
 
-    // Whole-document editors can echo or omit a chance. Retain its exact stored JSON, even for malformed legacy values.
-    private static function preserveCommentChances(string $name, string $column, array|\stdClass|null $document, ?string $raw): string {
+    // Keep protected values from the locked row in PostgreSQL, including nulls and legacy JSON.
+    private static function preserveProtectedFields(string $name, string $column, array|\stdClass|null $document, ?string $raw): string {
         // Inspect a field map without changing the JSON object bound to the update.
         $incoming = (array) $document;
         // Profile PATCH preserves JSON objects. NPC PATCH decodes them as associative arrays.
         $stored = $raw === null ? [] : (array) json_decode($raw, $name === 'npc', 512, JSON_THROW_ON_ERROR);
         $expression = '?';
-        foreach (self::COMMENT_KEYS as $field) {
+        $fields = self::COMMENT_KEYS;
+        if ($name === 'npc' && $column === 'extended_data') {
+            // Diary copies were discarded before binding. Restore only keys present on the current NPC.
+            $fields = array_merge($fields, self::DIARY_KEYS);
+        }
+        foreach ($fields as $field) {
             $exists = array_key_exists($field, $stored);
             if (array_key_exists($field, $incoming)) {
                 // Accept the editor's off projection and older browser echoes. SQL restores the original JSON.
@@ -698,7 +705,7 @@ final class EntityEditor
                 continue;
             }
             if (is_array($document) && $incoming && array_is_list($incoming)) {
-                throw EditError::invalid('Cannot preserve comment chances in a list.', 'invalid_value');
+                throw EditError::invalid('Cannot preserve protected settings in a list.', 'invalid_value');
             }
             if ($expression === '?') {
                 $expression = $incoming ? '?::jsonb' : "COALESCE(NULLIF(?::jsonb, '[]'::jsonb), '{}'::jsonb)";
@@ -744,7 +751,7 @@ final class EntityEditor
                     if (!$stored && $name === 'profile') {
                         throw EditError::conflict('The profile changed. Reload before saving.', 'stale_revision');
                     }
-                    $expressions[$columnName] = self::preserveCommentChances($name, $columnName, $set[$columnName][0], $stored[$columnName] ?? null);
+                    $expressions[$columnName] = self::preserveProtectedFields($name, $columnName, $set[$columnName][0], $stored[$columnName] ?? null);
                 }
                 $set[$columnName][0] = self::restoreSecrets($this->db(), $set[$columnName][0], $stored[$columnName] ?? null);
             }
@@ -1106,6 +1113,13 @@ final class EntityEditor
                     if (!is_int($value[$field]) || $value[$field] < 0 || $value[$field] > 100) {
                         throw EditError::invalid('Use a whole percentage from 0 to 100.', 'invalid_value');
                     }
+                }
+            }
+            if ($name === 'npc' && $columnName === 'extended_data' && (is_array($value) || $value instanceof \stdClass)) {
+                // Old imports and snapshots carry stale overrides. A new NPC always inherits both.
+                $data = (array) $value;
+                if (array_intersect(self::DIARY_KEYS, array_keys($data))) {
+                    $value = (object) array_diff_key($data, array_flip(self::DIARY_KEYS));
                 }
             }
             $converted[$column['column']] = [$this->convertInput($column, $value), $column['type']];

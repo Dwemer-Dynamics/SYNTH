@@ -21,11 +21,9 @@ function synth_diary_resolve_automation(string $role,string $reason,array $chara
         $metadata=json_decode(($profile['metadata'] ?? '')==='' ? '{}' : $profile['metadata'],true,flags:JSON_THROW_ON_ERROR);
         $extended=json_decode(($character['extended_data'] ?? '')==='' ? '{}' : $character['extended_data'],true,flags:JSON_THROW_ON_ERROR);
         if (!is_array($metadata) || !is_array($extended)) throw new LogicException('Invalid diary automation settings.');
-        $automatic=in_array($metadata['AUTO_DIARY_ENABLED'] ?? false,['1',1,true],true);
-        $wait=in_array($metadata['AUTO_DIARY_WAIT_ENABLED'] ?? false,['1',1,true],true);
-        // Null/blank inherits; explicit false/zero disables. Preserve the reference's stored override truthiness.
-        if (isset($extended['auto_diary_enabled']) && $extended['auto_diary_enabled']!=='') $automatic=!empty($extended['auto_diary_enabled']);
-        if (isset($extended['auto_diary_wait_enabled']) && $extended['auto_diary_wait_enabled']!=='') $wait=!empty($extended['auto_diary_wait_enabled']);
+        $switches = \Synth\Managers\Diary\NpcDiarySettings::switches($extended, $metadata);
+        $automatic = $switches['auto_diary_enabled']['effective'];
+        $wait = $switches['auto_diary_wait_enabled']['effective'];
         if (array_key_exists('DIARY_COOLDOWN',$metadata)) $cooldown=max(0,intval($metadata['DIARY_COOLDOWN']));
     }
     return ['enabled'=>$master && $automatic && ($reason==='sleep' || $wait),'cooldown_seconds'=>$cooldown];

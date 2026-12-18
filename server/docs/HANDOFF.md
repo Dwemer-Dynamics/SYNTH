@@ -558,6 +558,11 @@ found, and remains deferred separately from basic nearby rechat.
 
 ## Diary button and written-entry viewer
 
+Use NPCs → Info → Automatic diaries for the two saved NPC choices. Resolve other edits
+first. Inherit removes the override. Save diary settings verifies the result with a fresh
+read. If the result is uncertain, reload and compare the remaining draft before retrying.
+Destination approval is separate and applies immediately.
+
 Legacy NPC updates and profile refreshes preserve existing automatic diary overrides, including
 missing keys. This leaves profile inheritance and destination approval unchanged.
 
