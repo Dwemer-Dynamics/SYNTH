@@ -224,6 +224,14 @@ SynthUi.page('settings', ctx => {
     const refresh = () => {
         const dirty = dirtyRows();
         const missingRevision = dirty.some(row => !revisions.has(row.key));
+        if (importButton && exportButton && review) {
+            importButton.disabled = busy || choosing || !portable.size;
+            exportButton.disabled = busy || !portable.size;
+        }
+        if (transferStatus && (busy || !dirty.length && transferStatus.dataset.staged)) {
+            status(transferStatus, '');
+            delete transferStatus.dataset.staged;
+        }
         saveAll.disabled = busy || missingRevision || dirty.length === 0;
         if (!busy && missingRevision) status(statusLine, reloadHint, 'error');
         else if (statusLine.textContent === reloadHint) status(statusLine, '');
@@ -557,6 +565,116 @@ SynthUi.page('settings', ctx => {
         place();
     };
 
+    // Only fixed choices, switches and bounded integers. Never infer portability from presets or schema alone.
+    const portable = new Map();
+    const switches = new Set([
+        'COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_HEAD_MARKDOWN_ENABLED',
+        'ENFORCE_STRICT_RECHAT_RESPONSE', 'GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY',
+        'HIDE_AMBIENT_COMBAT', 'PROMPT_TIMESTAMP', 'SHORTER_NEARBY_ITEM_LIST',
+    ]);
+    const accepts = (key, type, options, extra) => {
+        if (switches.has(key) && type === 'boolean') return value => typeof value === 'boolean';
+        if (['RECHAT_MODE', 'WORLDKNOWLEDGE_AMOUNT'].includes(key) && type === 'select' && Array.isArray(options)) {
+            return value => extra.values.includes(value) && options.includes(value);
+        }
+        if (key === 'WORLDKNOWLEDGE_RESULT_LIMIT' && type === 'integer') {
+            return value => Number.isInteger(value) && extra.values.includes(String(value));
+        }
+        if (key === 'BGL_LETTER_TRAVEL_HOURS' && type === 'integer') {
+            return value => Number.isInteger(value) && value >= extra.min && value <= extra.max;
+        }
+    };
+
+    const exportButton = $('[data-export-globals]');
+    const importButton = $('[data-import-globals]');
+    const transferStatus = $('[data-transfer-status]');
+    const review = $('[data-review-globals]');
+    const envelope = {format: 'SYNTH-settings', version: 1, scope: 'globals'};
+    let choosing = false;
+    let pending = null;
+
+    exportButton?.addEventListener('click', () => {
+        if (busy || signal.aborted) return;
+        const data = {};
+        for (const [key, {row, valid}] of portable) {
+            if (valid(row.saved)) data[key] = row.saved;
+        }
+        if (!Object.keys(data).length) return status(transferStatus, 'No portable saved values available.', 'error');
+        const link = h('a', {download: 'SYNTH_Global_Settings.json'});
+        link.href = URL.createObjectURL(new Blob([JSON.stringify({...envelope, data}, null, 2)], {type: 'application/json'}));
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        status(transferStatus, 'Exported portable saved settings. Drafts, prompts and connections were excluded.');
+    });
+
+    // Check again after file selection, asynchronous reading and explicit review.
+    const mayImport = () => {
+        if (signal.aborted || busy) return false;
+        if (!dirtyRows().length) return true;
+        status(transferStatus, 'Save or discard your changes before importing.', 'error');
+        return false;
+    };
+    importButton?.addEventListener('click', () => {
+        if (!mayImport() || choosing || review.open) return;
+        const picker = h('input', {type: 'file', accept: '.json,application/json'});
+        const baseline = new Map(revisions);
+        picker.addEventListener('change', async () => {
+            const file = picker.files[0];
+            if (!file || !mayImport()) return;
+            choosing = true;
+            refresh();
+            try {
+                if (file.size > 512 * 1024) throw new Error();
+                const bytes = await file.arrayBuffer();
+                if (!mayImport()) return;
+                if (rows.some(row => baseline.get(row.key) !== revisions.get(row.key))) {
+                    return status(transferStatus, 'Settings changed. Choose the file again.', 'error');
+                }
+                const parsed = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
+                const data = parsed?.data;
+                if (!data || typeof data !== 'object' || Array.isArray(data) ||
+                    Object.entries(envelope).some(([key, value]) => parsed[key] !== value)) throw new Error();
+                const changes = [];
+                const skipped = [];
+                for (const [key, value] of Object.entries(data)) {
+                    const entry = portable.get(key);
+                    if (!entry) { skipped.push(key.slice(0, 64)); continue; }
+                    const {row, valid} = entry;
+                    if (!valid(value) || !valid(row.saved)) {
+                        return status(transferStatus, 'Invalid setting: ' + row.label + '. Nothing imported.', 'error');
+                    }
+                    if (!same(row.saved, value)) changes.push({row, value});
+                }
+                const note = skipped.length ? ' Skipped ' + skipped.length + ': ' + skipped.slice(0, 5).join(', ') +
+                    (skipped.length > 5 ? '…' : '') : '';
+                if (!changes.length) return status(transferStatus, 'No portable changes.' + note);
+                status(transferStatus, '');
+                $('[data-transfer-summary]').textContent = file.name + ' · ' + changes.length +
+                    (changes.length === 1 ? ' change.' : ' changes.') + note;
+                $('[data-transfer-list]').replaceChildren(...changes.map(({row, value}) =>
+                    h('li', {text: row.label + ': ' + row.saved + ' → ' + value})));
+                pending = changes;
+                review.showModal();
+            } catch {
+                status(transferStatus, 'Choose a valid SYNTH Global Settings v1 JSON file up to 512 KiB.', 'error');
+            } finally {
+                choosing = false;
+                refresh();
+            }
+        }, {once: true});
+        picker.click();
+    });
+    review?.addEventListener('close', () => { pending = null; });
+    $('[data-stage-globals]')?.addEventListener('click', () => {
+        review.close();
+        if (!pending || !mayImport()) return;
+        for (const {row, value} of pending) row.write(value);
+        pending = null;
+        refresh();
+        transferStatus.dataset.staged = 'true';
+        status(transferStatus, 'Changes staged. Use Save All to save them or Discard to undo.');
+    });
+
     const render = (definitions, values, connectors, favorites) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
@@ -601,6 +719,12 @@ SynthUi.page('settings', ctx => {
                     const row = {key, category, node, foreign: definition.type?.startsWith('foreign:'), read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
                     rows.push(row);
                     if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
+                        const valid = accepts(key, definition.type, definition.options, extra);
+                        // Unset switches have a null server default and display as off.
+                        if (valid && revisions.has(key) && definition.global_only === true &&
+                            (same(item.value, row.saved) || (item.value === null && definition.type === 'boolean'))) {
+                            portable.set(key, {row, valid});
+                        }
                         const where = tab.querySelector('.tab-label').textContent + ' › ' + title;
                         const text = [label, key, where, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
                         catalog.push(Object.assign(row, {id, label, where, text}));

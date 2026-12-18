@@ -13,7 +13,7 @@
 {% set page = {key: 'settings', class: 'settings-page', title: 'Settings'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=common-1">{% endblock %}
 {% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-preset-toggle aria-expanded="false" aria-controls="st-presets">Presets</button><button type="button" data-global-test>Test Global Connectors</button><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Global defaults for every NPC. Profiles and NPCs can change some of them', {actions_html: actions}) }}{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-preset-toggle aria-expanded="false" aria-controls="st-presets">Presets</button><button type="button" data-global-test>Test Global Connectors</button><button type="button" data-export-globals disabled>Export</button><button type="button" data-import-globals disabled>Import</button><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Global defaults for every NPC. Profiles and NPCs can change some of them', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <div class="st-find" data-find>
@@ -35,6 +35,17 @@
 </div>
 </div>
 <p class="synth-status" data-status role="status">Loading settings…</p>
+<p class="synth-status" data-transfer-status role="status" style="overflow-wrap:anywhere"></p>
+<dialog class="st-dialog" data-review-globals aria-labelledby="st-review-title" style="box-sizing:border-box;overflow-wrap:anywhere">
+    <h2 id="st-review-title">Review Global Settings</h2>
+    <p data-transfer-summary></p>
+    <ul data-transfer-list></ul>
+    <p>Stage these changes as a draft. Nothing is saved until you use Save All.</p>
+    <form method="dialog">
+        <button type="submit" autofocus>Cancel</button>
+        <button type="button" class="btn-primary" data-stage-globals>Stage changes</button>
+    </form>
+</dialog>
 <div data-panels></div>
 <dialog class="st-dialog" data-global-dialog aria-labelledby="st-global-title">
     <div class="st-dialog-head"><h2 id="st-global-title">Global connector test</h2><button type="button" data-close>Close</button></div>
@@ -59,4 +70,4 @@
     {% include 'components/menu-help.twig' %}
 </template>
 <script src="{{ ui_base_path }}/assets/menu-help.js" defer></script>
-<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=writes-4" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=transfer-1" defer></script>{% endblock %}
