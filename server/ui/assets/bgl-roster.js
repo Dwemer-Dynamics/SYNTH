@@ -147,7 +147,8 @@ SynthUi.page('bgl', ctx => {
                 }
             });
             return h('tr', {class: removed ? 'synth-muted' : ''},
-                h('th', {scope: 'row', text: npc.name + (removed ? ' (removed)' : '')}),
+                h('th', {scope: 'row', text: npc.name + (removed ? ' (removed)' : '')},
+                    h('br'), h('small', {class: 'synth-muted', text: npc.form_id})),
                 h('td', {text: REASONS[npc.reason] || npc.reason}),
                 h('td', {text: whereText(npc) + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
                 h('td', {text: npc.seen ? new Date(npc.seen.at).toLocaleString() : '—'}),
@@ -155,7 +156,10 @@ SynthUi.page('bgl', ctx => {
                 daysCell(npc, body.settings),
                 h('td', {}, button, !removed && letterForm(npc, body.settings),
                     !removed && h('a', {target: '_blank', rel: 'noopener', text: 'History',
-                        href: url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough: pt, npc: npc.form_id})})));
+                        href: url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough: pt, npc: npc.form_id})}),
+                    !removed && ' · ',
+                    !removed && h('a', {target: '_blank', rel: 'noopener', text: 'Map',
+                        href: url.ui('/', {section: 'roleplay', tab: 'bglmap', playthrough: pt, npc: npc.form_id})})));
         }));
         $('[data-caption]').textContent = 'Roster: ' + roster.enrolled + ' of ' + roster.max + ' NPCs';
         $('[data-region]').hidden = roster.npcs.length === 0;
@@ -181,6 +185,13 @@ SynthUi.page('bgl', ctx => {
             status(line, 'No playthrough has NPCs yet. The roster can be filled once the game has sent the NPCs of a playthrough.');
             return;
         }
+        // Only focus on arrival. A refresh after editing must not jump back to the original NPC.
+        const requested = !pt && params.get('npc');
+        const save = params.get('playthrough');
+        if (requested && save && save !== 'current' && save !== body.playthrough_id) {
+            status(line, 'The requested playthrough is unavailable. Open the roster again to choose another.', 'error');
+            return;
+        }
         pt = body.playthrough_id;
         $('[data-history]').href = url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough: pt});
         $('[data-history]').hidden = false;
@@ -194,6 +205,16 @@ SynthUi.page('bgl', ctx => {
             text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · loaded' : '')})));
         ptSelect.value = pt;
         render(body);
+        if (!requested) return;
+        const matches = body.roster.npcs.filter(npc => npc.form_id === requested && npc.state === 'enrolled');
+        if (matches.length !== 1) {
+            status(line, 'Could not identify one enrolled NPC for this link in this playthrough.');
+            return;
+        }
+        const heading = rows.rows[body.roster.npcs.indexOf(matches[0])].cells[0];
+        heading.tabIndex = -1;
+        heading.focus();
+        heading.scrollIntoView({block: 'center', inline: 'nearest'});
     };
 
     ptSelect.addEventListener('change', () => {

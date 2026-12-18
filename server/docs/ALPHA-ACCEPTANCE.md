@@ -175,6 +175,10 @@ See `managers/ContextManager/README.md` ("NpcPerception").
 
 ## Background Life history
 
+- [ ] Follow a same-name NPC from History to Roster and Map. Check the save and form ID at each step.
+- [ ] Leave a letter draft open. Open Map in a new tab and locate the NPC on another map. Verify the draft survives.
+- [ ] Try an unavailable save and an unplaced actor. Check for a refusal or details without a false map point.
+
 - [ ] On flat, select two enrolled NPCs with the same name by form ID. Append older entries for each and refresh to see the latest.
 - [ ] Request observations with and without enrollment. Only both exact headers should return snapshots.
       Check that duplicate actors and mismatched plugins yield a null snapshot without changing history.

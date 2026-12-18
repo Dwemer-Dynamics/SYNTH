@@ -32,6 +32,10 @@ not grant dashboard access or change enrollment, rules or activity.
 
 ## History
 
+The dashboard keeps the applied NPC filter when opening Roster or Map from History. Roster focuses
+the matching enrolled NPC and shows form IDs beside names. Map follows the selected NPC unless the
+link specifies a valid map. Use Locate to switch to the recorded map when a position is available.
+
 Open History from the map or roster. Roster links open a separate tab so an unsent letter stays in place.
 The management read at `GET /api/v1/edit/bgl/{pt}/history` accepts an optional `npc` form ID.
 Only enrolled NPCs in the chosen playthrough and records visible from its load are eligible.

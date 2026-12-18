@@ -156,6 +156,9 @@ Settings → Tools → Automations shows the loaded playthrough and can drop one
 
 ## Background Life history
 
+Dashboard links carry the selected playthrough and NPC form ID. Map and Roster refuse a targeted link
+if the requested save is unavailable. History already rejects that request on the server.
+
 See [BglManager](../managers/BglManager/README.md#history) for the history page, route and visibility rules.
 
 ## NPC perception candidate (P21)
