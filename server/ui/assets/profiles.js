@@ -13,8 +13,7 @@
  *
  * Header tools (R13b, from the classic page): Export downloads the open profile with the connectors it names as the
  * classic JSON file (export_version 1.0; keys are never exported, api_badges stays empty). Import reads such a file:
- * it creates the connectors, then the profile pointing at them, all through the edit API, and deletes the connectors it
- * made when a later step is refused. Key bindings are not imported; choose them on the connector pages. Rules edits the
+ * the edit API creates the profile and connectors together. Choose key bindings on the connector pages. Rules edits the
  * npc-profile-rule entity; Metadata JSON replaces the open profile's metadata whole.
  */
 SynthUi.page('profiles', ctx => {
@@ -445,6 +444,12 @@ SynthUi.page('profiles', ctx => {
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     };
+    const validId = id => Number.isSafeInteger(id) && id > 0 && id <= 2147483647;
+    // PostgreSQL can reorder JSON object keys. Keep array order and scalar types significant.
+    const same = (a, b) => a === b || (a !== null && b !== null && typeof a === 'object' && typeof b === 'object'
+        && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length
+        && Object.keys(a).every(key => Object.hasOwn(b, key) && same(a[key], b[key])));
+
     const LLM_REFS = ['llm_primary_id', 'llm_secondary_id', 'llm_tertiary_id', 'llm_quaternary_id', 'llm_formatter_id', 'llm_fallback_id', 'diary_connector_id'];
     const LLM_META_REFS = ['LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID'];
     $('[data-pf-export]').addEventListener('click', () => {
@@ -486,47 +491,79 @@ SynthUi.page('profiles', ctx => {
         setBusy(true);
         status(sideStatus, 'Importing ' + file.name + '…');
         let created;
-        const made = [];
-        const edit = (path, options) => api.json(url.edit(path), {...options, purpose: api.EDIT, signal});
+        let submitted = false;
         try {
             if (file.size > 1048576) throw new Error('the file is larger than 1 MB');
             let data;
             try { data = JSON.parse(await file.text()); } catch { throw new Error('the file is not JSON'); }
-            if (data?.export_version !== '1.0' || !data.profile || typeof data.profile !== 'object') throw new Error('this is not a profile export (export_version 1.0)');
+            if (data?.export_version !== '1.0' || !data.profile || typeof data.profile !== 'object' || Array.isArray(data.profile)) throw new Error('this is not a profile export (export_version 1.0)');
             const [llmSchema, ttsSchema, profileSchema] = await Promise.all(['llm-connector', 'tts-connector', 'profile']
                 .map(entity => api.json(url.edit('/' + entity + '/_schema'), {signal}).then(answer => answer.entity.fields)));
-            const llmMap = new Map();
-            for (const row of Array.isArray(data.llm_connectors) ? data.llm_connectors : []) {
-                const item = (await edit('/llm-connector', {method: 'POST', body: creatable(llmSchema, row, ['api_key_id', 'local_api_key_id'])})).item;
-                made.push('/llm-connector/' + item.id);
-                llmMap.set(String(row.id), item.id);
-            }
-            let ttsId = null;
-            if (data.tts_connector && typeof data.tts_connector === 'object') {
-                const item = (await edit('/tts-connector', {method: 'POST', body: creatable(ttsSchema, data.tts_connector, ['api_key_id', 'local_api_key_id'])})).item;
-                made.push('/tts-connector/' + item.id);
-                ttsId = item.id;
-            }
+            const connector = (fields, row) => {
+                const id = Number(row?.id);
+                if (!validId(id) || (row.id !== id && row.id !== String(id))) throw new Error('invalid connector ID');
+                return {source_id: id, values: creatable(fields, row, ['api_key_id', 'local_api_key_id'])};
+            };
+            if (!Array.isArray(data.llm_connectors ?? [])) throw new Error('invalid connector list');
+            const llms = (data.llm_connectors ?? []).map(row => connector(llmSchema, row));
+            const voice = data.tts_connector == null ? null : connector(ttsSchema, data.tts_connector);
             const values = creatable(profileSchema, data.profile, ['slot', 'default_npc', 'default_narrator']);
-            for (const column of LLM_REFS) if (column in values) values[column] = llmMap.get(String(data.profile[column])) ?? null;
-            if ('tts_connector_id' in values) values.tts_connector_id = ttsId;
-            if (values.metadata && typeof values.metadata === 'object') {
-                for (const key of LLM_META_REFS) {
-                    if (values.metadata[key] === undefined) continue;
-                    const mapped = llmMap.get(String(values.metadata[key]));
-                    if (mapped) values.metadata[key] = String(mapped); else delete values.metadata[key];
-                }
+            const sources = new Set([...LLM_REFS.map(key => values[key]), ...LLM_META_REFS.map(key => values.metadata?.[key])]
+                .filter(id => ![undefined, null, '', 0, '0'].includes(id)).map(String));
+            if (sources.size !== llms.length || llms.some(row => !sources.delete(String(row.source_id)))
+                || (values.tts_connector_id || null) !== (voice?.source_id ?? null)) {
+                throw new Error('the connectors do not match the profile references.');
             }
             const taken = new Set(profiles.map(item => String(item.label ?? '').toLowerCase()));
             let label = String(values.label || file.name.replace(/(_export)?\.json$/i, '') || 'Imported profile').trim().slice(0, 200);
             for (let n = 2; taken.has(label.toLowerCase()); n++) label = String(values.label || 'Imported profile').slice(0, 180) + ' (' + n + ')';
             values.label = label;
-            created = (await edit('/profile', {method: 'POST', body: values})).item;
+
+            submitted = true;
+            const {status: code, data: result, response} = await api.send(url.edit('/profile/import'), {
+                method: 'POST', purpose: api.EDIT, signal, body: {profile: values, llm_connectors: llms, tts_connector: voice},
+            });
+            if (response.redirected) throw new Error();
+            if ([400, 404, 405, 409, 422].includes(code) && result?.schema === 'synth.error.response.v1'
+                && result.ok === false && typeof result.error === 'string' && result.error && !('item' in result)) {
+                submitted = false;
+                throw new Error(code === 404 || code === 405 ? 'update the server and reload before importing.' : result.error);
+            }
+            created = result?.item;
+            if (code !== 201 || result?.ok !== true || 'error' in result || !validId(created?.id)
+                || profiles.some(row => row.id === created.id)
+                || typeof created.revision !== 'string' || !/^[a-f0-9]{64}$/.test(created.revision)
+                || profileSchema.some(field => !field.write_only && !Object.hasOwn(created, field.name))
+                || created.slot != null || isNpcDefaults(created) || isNarratorDefault(created)
+                || !Array.isArray(result.llm_ids) || result.llm_ids.length !== llms.length) throw new Error();
+
+            // Reconstruct the expected profile from the ordered source mappings.
+            const mapped = new Map();
+            const used = new Set(llm.map(row => row.id));
+            for (const [index, pair] of result.llm_ids.entries()) {
+                if (pair?.source_id !== llms[index].source_id || !validId(pair.id) || used.has(pair.id)) throw new Error();
+                mapped.set(String(pair.source_id), pair.id);
+                used.add(pair.id);
+            }
+            if (voice ? !validId(result.tts_id) || tts.some(row => row.id === result.tts_id) : result.tts_id !== null) throw new Error();
+            for (const column of LLM_REFS) if (column in values) values[column] = mapped.get(String(values[column])) ?? null;
+            if ('tts_connector_id' in values) values.tts_connector_id = result.tts_id;
+            for (const key of LLM_META_REFS) {
+                if (!Object.hasOwn(values.metadata ?? {}, key)) continue;
+                const id = mapped.get(String(values.metadata[key]));
+                if (id) values.metadata[key] = String(id);
+            }
+            if (!Object.keys(values).every(key => same(created[key], values[key]))) throw new Error();
+            const saved = await api.send(url.edit('/profile/' + created.id), {signal});
+            if (saved.response.redirected || saved.status !== 200 || saved.data?.ok !== true
+                || 'error' in saved.data || !same(created, saved.data.item)) throw new Error();
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            for (const path of made.reverse()) await edit(path, {method: 'DELETE'}).catch(() => {});
+            if (signal.aborted) return;
             setBusy(false);
-            status(sideStatus, 'Not imported: ' + (error.message || 'the server refused it') + (made.length ? ' The connectors it had made were removed.' : ''), 'error');
+            side.open = true;
+            status(sideStatus, submitted
+                ? 'The import may have succeeded. Check Profiles and Connectors in a new tab before trying again.'
+                : 'Not imported: ' + error.message, 'error');
             return;
         }
         // Navigation may be cancelled. Keep the current draft usable and the imported connectors intact.
@@ -538,22 +575,53 @@ SynthUi.page('profiles', ctx => {
     // Clone: a new profile with the same columns and metadata (not the slot or the default flags), named "(copy)".
     const cloneProfile = async profile => {
         if (busy) return;
+        const focused = document.activeElement;
+        let submitted = false;
+        let created;
         setBusy(true);
         try {
             const fields = (await api.json(url.edit('/profile/_schema'), {signal})).entity.fields;
             const values = creatable(fields, profile, ['slot', 'default_npc', 'default_narrator']);
             values.label = String(profile.label || 'Profile').slice(0, 190) + ' (copy)';
-            const created = (await api.json(url.edit('/profile'), {method: 'POST', body: values, purpose: api.EDIT, signal})).item;
-            profiles = [...profiles, created];
+
+            // An older identical copy can be outside the loaded list or have appeared since page load.
+            const prior = await api.send(url.edit('/profile') + '?limit=500&filter[label]=' + encodeURIComponent(values.label), {signal});
+            const rows = prior.data?.items;
+            if (prior.response.redirected || prior.status !== 200 || prior.data?.ok !== true || 'error' in prior.data
+                || !Array.isArray(rows) || rows.length !== prior.data.total || rows.some(row => !validId(row?.id))
+                || rows.some(row => row.label !== values.label) || new Set(rows.map(row => row.id)).size !== rows.length
+                || Object.keys(profile).some(key => key !== 'revision' && !fields.some(field => field.name === key))
+                || fields.some(field => !field.write_only && !Object.hasOwn(profile, field.name))) throw new Error();
+
+            submitted = true;
+            const reply = await api.send(url.edit('/profile'), {method: 'POST', body: values, purpose: api.EDIT, signal});
+            created = reply.data?.item;
+            if (reply.response.redirected || reply.status !== 201 || reply.data?.ok !== true || 'error' in reply.data
+                || !validId(created?.id) || profiles.some(row => row.id === created.id) || rows.some(row => row.id === created.id)
+                || created.revision === profile.revision
+                || typeof created.revision !== 'string' || !/^[a-f0-9]{64}$/.test(created.revision)
+                || fields.some(field => !field.write_only && !Object.hasOwn(created, field.name))
+                || created.slot !== null || created.default_npc !== null || created.default_narrator !== null
+                || !Object.keys(values).every(key => same(created[key], values[key]))) throw new Error();
+
+            // Keep the original editor until the saved row independently confirms the entire response.
+            const saved = await api.send(url.edit('/profile/' + created.id), {signal});
+            if (saved.response.redirected || saved.status !== 200 || saved.data?.ok !== true || 'error' in saved.data
+                || !same(created, saved.data.item) || current?.profile !== profile || signal.aborted) throw new Error();
+        } catch {
+            if (signal.aborted) return;
             setBusy(false);
-            current = null;
-            open(created.id);
-            toast('Profile cloned.');
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            setBusy(false);
-            toast(error.message || 'The profile could not be cloned.', {kind: 'error'});
+            if (document.activeElement === document.body && focused?.isConnected) focused.focus();
+            toast(submitted
+                ? 'The copy may have been saved. Check Profiles in a new tab before trying again.'
+                : 'Could not check the profile. No copy was submitted.', {kind: 'error'});
+            return;
         }
+        profiles = [...profiles, created];
+        setBusy(false);
+        current = null;
+        open(created.id);
+        toast('Profile cloned.');
     };
 
     // Test: this profile's connectors (SynthUi.connectorTests, lib/connector-tests.js), only when pressed.
