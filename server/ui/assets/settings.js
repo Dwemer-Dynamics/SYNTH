@@ -235,7 +235,8 @@ SynthUi.page('settings', ctx => {
         saveAll.disabled = busy || missingRevision || dirty.length === 0;
         if (!busy && missingRevision) status(statusLine, reloadHint, 'error');
         else if (statusLine.textContent === reloadHint) status(statusLine, '');
-        discard.disabled = busy || dirty.length === 0;
+        // A cleared, previously absent number still needs an explicit reset before preset capture.
+        discard.disabled = busy || (dirty.length === 0 && !rows.some(row => row.unsetNumber === false && row.saved === ''));
         saveAll.textContent = dirty.length ? `Save All (${dirty.length})` : 'Save All';
         for (const tab of tabs) {
             const count = dirty.filter(row => row.category === tab.dataset.tab).length;
@@ -722,6 +723,11 @@ SynthUi.page('settings', ctx => {
                         revisions.set(key, item.revision);
                     }
                     const row = {key, category, node, foreign: definition.type?.startsWith('foreign:'), read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
+                    // A null default has no preset value. After input, even an empty or incomplete number must face validation.
+                    if (made.control.type === 'number' && revisions.has(key) && item.source === 'default' && item.value === null) {
+                        row.unsetNumber = true;
+                        made.control.addEventListener('input', () => { row.unsetNumber = false; });
+                    }
                     rows.push(row);
                     if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
                         const valid = accepts(key, definition.type, definition.options, extra);
@@ -894,6 +900,13 @@ SynthUi.page('settings', ctx => {
     discard.addEventListener('click', () => {
         if (busy) return;
         for (const row of dirtyRows()) { row.write(row.saved); row.node.querySelector('.st-row-error').hidden = true; }
+        // Discard also resets a typed-then-cleared number whose displayed value already matches the blank baseline.
+        for (const row of rows) {
+            if (row.unsetNumber === false && row.saved === '') {
+                row.write('');
+                row.unsetNumber = true;
+            }
+        }
         status(statusLine, '');
         refresh();
     });
@@ -981,6 +994,7 @@ SynthUi.page('settings', ctx => {
             const row = byKey.get(id);
             if (!row) continue;
             const value = row.read();
+            if (row.unsetNumber && row.saved === '' && value === '' && !row.check()) continue;
             settings[id] = typeof value === 'boolean' ? value : String(value ?? '');
         }
         let context = {};
@@ -1040,9 +1054,15 @@ SynthUi.page('settings', ctx => {
     presetButtons.overwrite.addEventListener('click', () => {
         if (presetButtons.overwrite.disabled) return;
         const preset = chosenPreset();
+        const draft = snapshot();
+        // Overwrite replaces the whole snapshot. Never remove an existing target just because this page lacks its value.
+        if (!Array.isArray(preset.targets) || preset.targets.some(key => key !== CONTEXT && !Object.hasOwn(draft.settings, key))) {
+            toast('Some preset values are missing here. Fill them in or save a new preset.', {kind: 'error'});
+            return;
+        }
         if (window.confirm(`Replace "${preset.name}" with the values shown here? Active settings are unchanged.`)) {
             presetPost({action: 'overwrite_v2', preset_id: preset.id, expected_revision: preset.revision,
-                name: preset.name, ...snapshot()});
+                name: preset.name, ...draft});
         }
     });
 
