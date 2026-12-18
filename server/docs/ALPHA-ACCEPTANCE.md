@@ -1200,6 +1200,7 @@ See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
       Test returned HTTP 200 from the mock provider.
 - [ ] Simulate a failed API Keys read after an unconfirmed change. Retry with the keyboard.
       Verify the warning stays visible, unchanged drafts survive and only list reads are sent.
+      Return an incomplete second page and verify Retry stays available. A complete empty list should clear the rows.
 - [ ] A 5 px horizontal overflow remains on the API Keys page at 390 px.
 - [ ] Browser keyboard, Save, Clear and confirm/cancel workflows. The evidence above is HTTP plus page inspection.
 - [x] Custom-key Delete id: on disposable PostgreSQL 17.11 in the same namespace setup, a valid custom id deletes
