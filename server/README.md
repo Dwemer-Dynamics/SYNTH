@@ -171,6 +171,8 @@ the WSL database above, and `composer install --no-dev` in `server/`. If you kee
   holds the database connection and defaults.
 - Enter provider API keys in the UI (Quickstart or Configuration Hub). Never commit them or
   put them in the client INI.
+- If the API Keys list fails to load, choose **Retry loading keys**. This reloads the list
+  without resending changes or running a provider test.
 
 Quickstart steps:
 

@@ -1192,6 +1192,8 @@ See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
 - [x] Release-tree audit: 549 PHP files linted, 374 JSON files validated.
 - [x] Disposable browser inspection at desktop width and 390 px: saved-key inputs empty; a saved case-variant
       Test returned HTTP 200 from the mock provider.
+- [ ] Simulate a failed API Keys read after an unconfirmed change. Retry with the keyboard.
+      Verify the warning stays visible, unchanged drafts survive and only list reads are sent.
 - [ ] A 5 px horizontal overflow remains on the API Keys page at 390 px.
 - [ ] Browser keyboard, Save, Clear and confirm/cancel workflows. The evidence above is HTTP plus page inspection.
 - [x] Custom-key Delete id: on disposable PostgreSQL 17.11 in the same namespace setup, a valid custom id deletes

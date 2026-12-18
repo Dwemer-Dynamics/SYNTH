@@ -17,6 +17,9 @@ SynthUi.page('keys', ctx => {
         statusLine.classList.remove('visually-hidden');
         ctx.status(statusLine, text, kind);
     };
+    const retry = h('button', {type: 'button', text: 'Retry loading keys', 'data-keys-retry': 'true', hidden: true});
+    const writeError = h('p', {class: 'synth-status is-error', role: 'alert', 'data-keys-write-error': 'true', hidden: true});
+    statusLine.after(retry, writeError);
     const storeNote = root.querySelector('[data-keys-store]');
     const presetRows = [...root.querySelectorAll('[data-keys-global] [data-provider]')];
     const otherBox = root.querySelector('[data-keys-other]');
@@ -65,7 +68,8 @@ SynthUi.page('keys', ctx => {
         if (busy) return;
         busy = true;
         root.setAttribute('aria-busy', 'true');
-        let failure = '';
+        retry.disabled = true;
+        writeError.hidden = true;
         let refusal = null;
         try {
             await api.json(target, {...options, purpose: api.EDIT, signal});
@@ -73,15 +77,17 @@ SynthUi.page('keys', ctx => {
         } catch (error) {
             if (error?.name === 'AbortError') return;
             refusal = error;
-            failure = error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message;
+            const failure = error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message;
+            // A later overview read cannot confirm an uncertain change.
+            writeError.textContent = failure;
+            writeError.hidden = false;
             toast(failure, {kind: 'error'});
         } finally {
             if (!signal.aborted) await load();
+            retry.disabled = false;
             busy = false;
             root.removeAttribute('aria-busy');
         }
-        // The fresh list rewrites the status line, so a refusal is written after it.
-        if (failure) showStatus(failure, 'error');
         return refusal;
     };
 
@@ -260,7 +266,7 @@ SynthUi.page('keys', ctx => {
         const local = items.filter(item => item.store === 'local');
         localBox.replaceChildren(...local.map(listed));
         const saved = items.filter(item => item.configured).length;
-        statusLine.classList.add('visually-hidden');
+        statusLine.classList.toggle('visually-hidden', document.activeElement !== statusLine);
         ctx.status(statusLine, saved + ' key(s) saved: ' + shared.length + ' global, ' + local.length + ' SYNTH-only.');
     };
 
@@ -276,8 +282,11 @@ SynthUi.page('keys', ctx => {
                 if (items.length >= page.total || !(page.items || []).length) break;
             }
             render(items, store);
+            retry.hidden = true;
         } catch (error) {
-            if (error?.name !== 'AbortError') showStatus('The keys could not be loaded: ' + error.message, 'error');
+            if (error?.name === 'AbortError') return;
+            retry.hidden = false;
+            showStatus('The keys could not be loaded: ' + error.message, 'error');
         }
     };
 
@@ -308,6 +317,25 @@ SynthUi.page('keys', ctx => {
         write(endpoint, {method: 'POST', body: {store: 'local', label, api_key: key}}, label + ' added.');
     });
 
-    load();
-    return () => unguard();
+    // Serialize standalone reads with edits. A write owns its own refresh.
+    const readOverview = async () => {
+        if (busy || signal.aborted) return;
+        busy = true;
+        showStatus('Loading keys…');
+        if (document.activeElement === retry) statusLine.focus();
+        retry.disabled = true;
+        try {
+            await load();
+        } finally {
+            retry.disabled = false;
+            busy = false;
+        }
+    };
+    retry.addEventListener('click', readOverview);
+    readOverview();
+    return () => {
+        retry.remove();
+        writeError.remove();
+        unguard();
+    };
 });
