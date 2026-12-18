@@ -95,6 +95,7 @@ $synthApiRoutes = [
     // The Player page's AI Generate of the speech style (R13c): one LLM call, only when pressed.
     'player/speech-style' => [['POST'], 'player/speech-style.php'],
     'connectors/catalog' => [['GET', 'HEAD'], 'editing/connector-catalog.php'],
+    'names/catalog' => [['GET', 'HEAD'], 'editing/name-catalog.php'],
     // The Prompts Manager (P35): the prompt texts, and one prompt's custom wording (below).
     'prompt-catalog' => [['GET', 'HEAD'], 'prompts/catalog.php'],
     'prompts' => [['GET', 'HEAD'], 'prompts/texts.php'],

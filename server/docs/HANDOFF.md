@@ -1,5 +1,10 @@
 # SYNTH server developer handoff
 
+## Name catalog
+
+[Name search](../managers/ConfigManager/README.md#name-catalog) uses the editor read
+guard. Keep deployment access controls in place. Host and origin checks do not authenticate users.
+
 ## Connector catalog
 
 [Connector search](../managers/ConfigManager/README.md#connector-catalog) shares the editor's

@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Name catalog
+
+- [ ] Check profile rows 500 and 501, exact NPC IDs, equal labels, literal wildcards,
+  denied origins and independent failure of each name search.
+
 ## Connector catalog
 
 - [ ] Compare all four catalogs with the first 500 editor rows by ID. Check blank labels,
