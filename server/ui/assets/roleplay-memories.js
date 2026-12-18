@@ -145,10 +145,11 @@ SynthUi.page('roleplay-memories', ctx => {
             if (editing === session && editDialog.open) editDialog.close();
             done('Memory saved. Its embedding is refreshed by the memory workers.', result);
         } catch (error) {
+            // A late conflict still invalidates the list, even after the original dialog closed.
+            if (error.status === 409) load();
             if (editing !== session || !editDialog.open) return;
             lockEdit(false);
             if (error?.name === 'AbortError') return;
-            if (error.status === 409) load();
             status(editStatus, error.status === 409 ? 'Someone changed this memory in the meantime. Close and edit the latest version again.' : error.message || 'The memory could not be saved.', 'error');
         }
     });
