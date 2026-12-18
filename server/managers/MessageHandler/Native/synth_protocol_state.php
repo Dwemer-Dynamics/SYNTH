@@ -406,7 +406,7 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/player_event.php';
         synthPersistPlayerEvent($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/actor_event.php';
-        synthPersistActorEvents($db, $event);
+        $newActorEvents = synthPersistActorEvents($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/observed_dialogue.php';
         synthPersistObservedDialogue($db, $event);
         \Synth\Managers\WorldKnowledgeManager\GameplayLearning::observedDialogue($db, $event);
@@ -415,6 +415,9 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEventHistory.php';
         \Synth\Managers\ContextManager\WorldEventHistory::persist($db, $event);
         \Synth\Managers\WorldKnowledgeManager\GameplayLearning::worldEvents($db, $event);
+        if ($newActorEvents) {
+            \Synth\Managers\WorldKnowledgeManager\GameplayLearning::actorDeaths($db, $event);
+        }
         // Finish the new checkpoint inside admission's transaction/lock. These facts belong to
         // this capture; subsequent dialogue/worker writes must never move an acknowledged frontier.
         if (!$contexts->finalizeHistoryFrontier($sessionId, $generation, $sequence, $playthroughId, strval($event['request_id']))) {

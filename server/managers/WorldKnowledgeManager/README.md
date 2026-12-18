@@ -57,6 +57,11 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
 - **World events.** `crime_witnessed`: "{{player}} was seen stealing at <place>." for the witnesses, the place after a
   game day, and the worldspace region after three for murder. `downed` of a registered NPC: "<name> was badly hurt at
   <place>." for the audience present, the place after a game day.
+- **Deaths.** A `death` record in a new `context.actor_events` batch whose victim is a registered NPC: "<victim> was
+  killed by <killer> at <place>." (or "<victim> died at <place>." with no known killer) for the victim, a registered
+  killer and the audience present, the place after a game day and the worldspace region after three. Names come from
+  the context's `actor_states`; a batch retry adds nothing; a player kill the same context reports as a witnessed
+  murder stays one crime fact. Deaths outside the captured actors are not seen.
 
 The admission producers run inside context admission's transaction; every value is checked against the table
 constraints first.
@@ -77,7 +82,7 @@ The quest gate applies to quest topics only, so hidden identities and quest outc
 An installed database picks the catalogue up through the Library page's catalogue sync or
 `tools/install-fallout-content.php`.
 
-**Not built.** Deaths (the client sends no death event), Background Life, books, followers joining or leaving, places found, suppression,
+**Not built.** Background Life, books, followers joining or leaving, places found, suppression,
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).
 
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors

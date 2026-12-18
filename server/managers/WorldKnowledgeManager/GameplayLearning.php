@@ -15,6 +15,8 @@
  * - World events (crime, downed): a witnessed crime (context.world_events crime_witnessed) is a fact about the player
  *   for its witnesses, heard in the place after a game day, and a murder across the region after three. A registered
  *   NPC downed is a fact for the audience present, heard in the place after a game day.
+ * - Deaths (death): a registered NPC's death in context.actor_events is a fact for itself, its registered killer and
+ *   the audience present, heard in the place after a game day and across the region after three.
  *
  * The context-admission producers run inside admission's transaction, so every value is checked against the table
  * constraints before it is written. Nothing is recorded while WORLDKNOWLEDGE_GAMEPLAY is off.
@@ -135,19 +137,7 @@ final class GameplayLearning
         }
         $gamets = self::gamets($payload);
         $day = GameplayKnowledge::GAMETS_PER_DAY;
-        $location = self::name(strval($payload['world']['location'] ?? ''));
-        $place = GameplayKnowledge::tag($location);
-        $regions = array_values(array_filter(\synthWorldKnowledgeNormalizeRegionTags(strval($payload['world']['worldspace'] ?? '')),
-            static fn (string $tag): bool => GameplayKnowledge::tag($tag) === $tag));
-        $at = $location === '' ? '' : ' at ' . $location;
-        $playerTag = GameplayKnowledge::tag(strval($payload['player']['display_name'] ?? ''));
-        $present = [];
-        foreach (array_slice((array) ($payload['audience'] ?? []), 0, self::MAX_AUDIENCE) as $member) {
-            $tag = is_array($member) ? GameplayKnowledge::tag(strval($member['display_name'] ?? '')) : '';
-            if ($tag !== '' && $tag !== $playerTag) {
-                $present[] = $tag;
-            }
-        }
+        [$at, $place, $regions, $playerTag, $present] = self::scene($payload);
         $registered = null;
         foreach (\Synth\Managers\ContextManager\WorldEvent::validate($payload['world_events']) as $world) {
             $key = 'world:' . strval($event['session_id'] ?? '') . ':' . $world['event_id'];
@@ -181,6 +171,76 @@ final class GameplayLearning
                 self::fact($db, $playthrough, $tag, $name, 'downed', $name . ' was badly hurt' . $at . '.',
                     array_values(array_unique(array_merge([$tag], $present))),
                     $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]], $key, $gamets);
+            }
+        }
+    }
+
+    /**
+     * Facts from the deaths in a newly admitted actor_events batch (death records, killer in other_actor): a registered
+     * NPC killed or dead is a fact for itself, its registered killer and the audience present, heard in the place after
+     * a game day and across the region after three. Runs inside context admission, after worldEvents, only for a new
+     * batch. A death the player caused that this context also reports as a witnessed murder is already a crime fact.
+     *
+     * @param array<string, mixed> $event The admitted v2 context event.
+     */
+    public static function actorDeaths(object $db, array $event): void
+    {
+        $payload = $event['payload'] ?? [];
+        $playthrough = $payload['playthrough_id'] ?? null;
+        $batch = $payload['actor_events'] ?? null;
+        if (!is_array($batch) || !is_string($playthrough) || $playthrough === '' || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        $gamets = self::gamets($payload);
+        $day = GameplayKnowledge::GAMETS_PER_DAY;
+        [$at, $place, $regions, $playerTag, $present] = self::scene($payload);
+        $spread = $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]];
+        if ($regions !== []) {
+            $spread[] = ['after' => $gamets + 3 * $day, 'tags' => $regions];
+        }
+        $witnessedMurder = false;
+        foreach ((array) ($payload['world_events'] ?? []) as $world) {
+            $witnessedMurder = $witnessedMurder
+                || (is_array($world) && ($world['kind'] ?? '') === 'crime_witnessed' && ($world['crime'] ?? '') === 'murder');
+        }
+        // Names come from this context's actor_states, where admission already bound each actor exactly once.
+        $names = [];
+        foreach ((array) ($payload['actor_states'] ?? []) as $state) {
+            $actor = is_array($state) ? ($state['actor'] ?? null) : null;
+            if (is_array($actor) && is_string($actor['form_id'] ?? null) && is_string($actor['origin_plugin'] ?? null)) {
+                $names[strtoupper($actor['form_id']) . '|' . strtolower($actor['origin_plugin'])] = self::name(strval($actor['display_name'] ?? ''));
+            }
+        }
+        $nameOf = static fn (mixed $actor): string => is_array($actor)
+            ? ($names[strtoupper(strval($actor['form_id'] ?? '')) . '|' . strtolower(strval($actor['origin_plugin'] ?? ''))] ?? '') : '';
+        $registered = null;
+        foreach ((array) ($batch['events'] ?? []) as $index => $record) {
+            if (!is_array($record) || ($record['kind'] ?? '') !== 'death') {
+                continue;
+            }
+            $victim = $nameOf($record['actor'] ?? null);
+            $victimTag = GameplayKnowledge::tag($victim);
+            $registered ??= array_map(static fn (string $npc): string => GameplayKnowledge::tag($npc),
+                Npc::namesForPlaythrough($db, $playthrough, 2000));
+            if ($victimTag === '' || $victimTag === $playerTag || !in_array($victimTag, $registered, true)) {
+                continue;
+            }
+            $byPlayer = strtoupper(strval($record['other_actor']['form_id'] ?? '')) === '0X00000014';
+            if ($byPlayer && $witnessedMurder) {
+                continue;
+            }
+            $killer = $byPlayer ? GameplayKnowledge::PLAYER : $nameOf($record['other_actor'] ?? null);
+            $killerTag = $byPlayer ? '' : GameplayKnowledge::tag($killer);
+            $audience = [$victimTag];
+            if ($killerTag !== '' && $killerTag !== $victimTag && in_array($killerTag, $registered, true)) {
+                $audience[] = $killerTag;
+            }
+            $text = $killer === '' || $killerTag === $victimTag
+                ? $victim . ' died' . $at . '.' : $victim . ' was killed by ' . $killer . $at . '.';
+            $key = 'death:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
+                . strval($batch['batch_id'] ?? '') . ':' . $index;
+            if (strlen($key) <= 200) {
+                self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $spread, $key, $gamets);
             }
         }
     }
@@ -306,6 +366,29 @@ final class GameplayLearning
         }
         WorldKnowledgeGameplay::addFact($db, $playthrough, $subject, mb_substr($subjectName, 0, 120, 'UTF-8'), $rule,
             mb_substr($text, 0, 300, 'UTF-8'), $audience, $spread, $sourceKey, $gamets);
+    }
+
+    /**
+     * Where a context happened, for facts: the " at <place>" suffix, the place tag, the region tags, the player's tag and
+     * the tags of the audience present (never the player).
+     *
+     * @return array{0: string, 1: string, 2: list<string>, 3: string, 4: list<string>}
+     */
+    private static function scene(array $payload): array
+    {
+        $location = self::name(strval($payload['world']['location'] ?? ''));
+        $regions = array_values(array_filter(\synthWorldKnowledgeNormalizeRegionTags(strval($payload['world']['worldspace'] ?? '')),
+            static fn (string $tag): bool => GameplayKnowledge::tag($tag) === $tag));
+        $playerTag = GameplayKnowledge::tag(strval($payload['player']['display_name'] ?? ''));
+        $present = [];
+        foreach (array_slice((array) ($payload['audience'] ?? []), 0, self::MAX_AUDIENCE) as $member) {
+            $tag = is_array($member) ? GameplayKnowledge::tag(strval($member['display_name'] ?? '')) : '';
+            if ($tag !== '' && $tag !== $playerTag) {
+                $present[] = $tag;
+            }
+        }
+
+        return [$location === '' ? '' : ' at ' . $location, GameplayKnowledge::tag($location), $regions, $playerTag, $present];
     }
 
     // An NPC or place name as plain text: no markup or control characters, at most 60 characters.
