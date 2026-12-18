@@ -1,8 +1,8 @@
 // Search rendered pages and settings. Only the editor supplies live controls.
 (() => {
     'use strict';
-    const dialog = document.querySelector('.synth-settings-nav [data-search]');
-    if (!dialog) return;
+    const dialog = document.querySelector('dialog.st-nav-search[data-search]');
+    if (!dialog || window !== window.top) return;
     const trigger = document.querySelector('.synth-settings-nav [data-search-open]');
     const field = dialog.querySelector('input');
     const list = dialog.querySelector('[role=listbox]');
@@ -47,6 +47,29 @@
         source.link.lastElementChild?.textContent === source.label &&
         tabs.get(configurationTab(source.link, document.querySelector('.synth-page-root[data-api-root]'))) === source.kind;
 
+    // Studio tabs inherit access from the single compact Studio entry, including after a menu change.
+    const studio = dialog.querySelector('template[data-studio]');
+    const studioPages = items => {
+        const root = document.querySelector('.synth-page-root[data-ui-base]');
+        if (!studio || !root?.dataset.uiBase) return;
+        const base = new URL(SynthUi.url.for(root).ui('/tts-studio'), location.href);
+        const parents = items.filter(item => item.link.href === base.href);
+        if (base.origin !== location.origin || parents.length !== 1 || parents[0].label !== studio.dataset.studio) return;
+        const {link, label} = parents[0];
+        const seen = new Set(items.map(item => item.link.href));
+        for (const tab of studio.content.querySelectorAll('a[href]')) {
+            const href = tab.getAttribute('href');
+            let destination;
+            try { destination = new URL(href, location.href).href; } catch { continue; }
+            if (seen.has(destination) || !tab.textContent.trim() || !destination.startsWith(base.href)) continue;
+            const suffix = destination.slice(base.href.length);
+            if (!/^(?:\?tab=[a-z0-9_-]+|\/(?:fillers|pronunciations))$/.test(suffix)) continue;
+            seen.add(destination);
+            items.push({link, destination, label: tab.textContent, icon: tab.dataset.icon,
+                where: link.closest('.synth-top-section').dataset.menuLabel + ' › ' + label});
+        }
+    };
+
     // The compact menu contains one copy of each destination even on desktop.
     const pages = () => {
         const items = [];
@@ -68,6 +91,7 @@
             const where = section.dataset.menuLabel + ' › ' + section.querySelector('.synth-top-section-head').textContent;
             items.push({label: link.lastElementChild.textContent, icon: link.firstElementChild.textContent, where, link});
         }
+        studioPages(items);
         return items;
     };
 
@@ -137,7 +161,7 @@
                 h('div', {class: 'st-nav-search-group', 'aria-hidden': 'true', text: kind}));
             for (const item of matches) {
                 const source = item.link?.href;
-                const address = new URL(source ?? location.href);
+                const address = new URL(item.destination ?? source ?? location.href);
                 if (item.plugin) address.searchParams.set('package', item.label);
                 else if (item.connector) address.searchParams.set('record', item.record);
                 else if (kind === 'Prompts') address.searchParams.set('prompt', item.label);
@@ -152,8 +176,10 @@
                 const activate = event => {
                     if (!dialog.open || !list.contains(option)) return event.preventDefault();
                     const offPage = kind === 'Settings' && !editor;
-                    const stale = offPage && !settings(pages()).some(row => row.link === item.link &&
-                        row.id === item.id && row.label === item.label && row.where === item.where);
+                    const liveRows = offPage ? settings(pages()) : kind === 'Pages' ? pages() : null;
+                    const stale = liveRows && !liveRows.some(row =>
+                        row.link === item.link && row.destination === item.destination && row.id === item.id &&
+                        row.label === item.label && row.where === item.where);
                     if (stale || (item.plugin && (!currentPlugin(item.plugin) || !item.plugin.items.includes(item))) ||
                         (item.connector && (!currentConnector(item.connector) || !item.connector.items.includes(item))) ||
                         option.href !== address.href || (item.link && (!available(item.link) || item.link.href !== source))) {
@@ -163,7 +189,7 @@
                     }
                     if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
                     dialog.close();
-                    if (item.plugin || item.connector || offPage || kind === 'Prompts') return;
+                    if (item.destination || item.plugin || item.connector || offPage || kind === 'Prompts') return;
                     event.preventDefault();
                     // Reuse the original category handler and the browser's leave-page guard.
                     if (item.link) item.link.click();
@@ -317,8 +343,10 @@
     };
     catalogLink.addEventListener('click', followCatalog);
     catalogLink.addEventListener('auxclick', followCatalog);
-    trigger.disabled = false;
-    trigger.addEventListener('click', open);
+    if (trigger) {
+        trigger.disabled = false;
+        trigger.addEventListener('click', open);
+    }
     document.addEventListener('keydown', event => {
         if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || event.altKey || event.shiftKey ||
             event.isComposing || document.querySelector('dialog[open]')) return;
