@@ -101,6 +101,7 @@ final class NativeKnownCodec {
         return $body;
     }
 
+    /** Accept only positive integer assignment IDs in the shared wire range. */
     private static function validProfile(mixed $id): bool {
         return is_int($id) && $id > 0 && $id <= 2147483647;
     }

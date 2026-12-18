@@ -1242,6 +1242,7 @@
     function clearKnown() {
         clearTimeout(knownTimer);
         if (knownWork) requestKnown('discard');
+        if (knownProfiles && detailIndex !== null) profileFilter.disabled = profileFilter.length === 1;
         detailIndex = null;
         if (knownDialog?.open) knownDialog.close();
         if (identity) identity.textContent = '';
@@ -1334,7 +1335,8 @@
                     identity.textContent = 'Checking known NPC…';
                     knownDialog.showModal();
                 } else {
-                    // Older view assets still support the inline return path.
+                    // Inline detail leaves the filter reachable while the selection is fixed.
+                    if (knownProfiles) profileFilter.disabled = true;
                     const back = element('button', 'button secondary compact', 'Back to results');
                     back.type = 'button';
                     back.onclick = () => { if (back.parentNode === npcGrid) returnToResults(); };
