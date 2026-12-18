@@ -164,6 +164,10 @@ The Switch prompt shows both profiles and whether the move includes locked NPCs.
 
 ## Background Life history
 
+Dashboard links carry the selected playthrough and NPC form ID. Map and Roster refuse a targeted link
+if the requested save is unavailable. History already rejects that request on the server.
+Roster refreshes keep the first resolved save even when opened without an NPC filter.
+
 See [BglManager](../managers/BglManager/README.md#history) for the history page, route and visibility rules.
 
 ## NPC perception candidate (P21)

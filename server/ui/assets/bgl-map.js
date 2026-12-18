@@ -88,7 +88,7 @@ SynthUi.page('bglmap', ctx => {
             if (!place.links.length) panel.append(h('p', {text: 'No roster NPC linked to this place.'}));
             return;
         }
-        const npc = state.body.roster.npcs.find(row => row.form_id === state.npc);
+        const npc = state.body.roster.npcs.find(row => row.form_id === state.npc && row.state === 'enrolled');
         const marker = state.body.markers.find(row => row.form_id === state.npc);
         if (!npc || !marker) {
             detail.replaceChildren(h('p', {class: 'synth-muted', text: 'Choose an NPC on the map or in the list.'}));
@@ -99,10 +99,19 @@ SynthUi.page('bglmap', ctx => {
         const purse = npc.purse ? npc.purse.caps + ' caps' + Object.entries(npc.purse.goods).map(([goods, count]) => ', ' + count + ' ' + goods).join('') : '';
         const trip = marker.trip ? 'Went to ' + marker.trip.place + (marker.trip.with ? ' (to see ' + marker.trip.with + ')' : '') + (marker.trip.date ? ', ' + marker.trip.date : '')
             + (!marker.trip.position ? ' · not on a map' : '') : '';
+        const locate = marker.position && marker.position.map !== state.map
+            ? h('button', {type: 'button', text: 'Locate on ' + mapName(marker.position.map)}) : null;
+        locate?.addEventListener('click', () => {
+            choose(npc.form_id, true);
+            detail.querySelector('h2').focus();
+        });
         detail.replaceChildren(
             h('h2', {text: npc.name, tabindex: -1}),
+            h('a', {text: 'Roster', href: url.ui('/', {section: 'roleplay', tab: 'bgl',
+                playthrough: state.pt, npc: npc.form_id})}), ' · ',
             h('a', {text: 'History', href: url.ui('/', {section: 'roleplay', tab: 'bglhistory',
                 playthrough: state.pt, npc: npc.form_id})}),
+            locate ? h('p', {}, locate) : '',
             h('p', {text: (REASONS[npc.reason] || npc.reason) + ' · ' + whereText(npc, marker)}),
             h('p', {class: 'synth-muted', text: 'Marker: ' + onMapText(marker) + (npc.seen ? ' · read ' + new Date(npc.seen.at).toLocaleString() : '')
                 + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
@@ -402,6 +411,12 @@ SynthUi.page('bglmap', ctx => {
             status(line, 'Update the server to load the visited map.', 'error');
             return;
         }
+        // The server can fall back to the loaded save. A form ID belongs to the requested save only.
+        const requested = params.get('playthrough');
+        if (state.npc && requested && requested !== 'current' && requested !== body.playthrough_id) {
+            status(line, 'The requested playthrough is unavailable. Open the map again to choose another.', 'error');
+            return;
+        }
         state.pt = body.playthrough_id;
         $('[data-history]').href = url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough: state.pt});
         $('[data-history]').hidden = false;
@@ -409,12 +424,22 @@ SynthUi.page('bglmap', ctx => {
         for (const link of document.querySelectorAll('a[href$="tab=bglhistory"]')) {
             link.href = $('[data-history]').href;
         }
+        // An unknown map or incomplete coordinates leave the actor unplaced, even if a trip has a point.
+        for (const marker of body.markers) {
+            const point = marker.position;
+            if (point && (!Number.isFinite(point.x) || !Number.isFinite(point.y) ||
+                !body.maps.some(map => map.id === point.map))) marker.position = null;
+        }
         state.body = body;
         body.entries = indexPlaces(body);
         ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,
             text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · loaded' : '')})));
         ptSelect.value = state.pt;
-        if (!body.maps.some(map => map.id === state.map)) {
+        const explicitMap = body.maps.some(map => map.id === state.map);
+        const missing = state.npc && (!body.markers.some(marker => marker.form_id === state.npc) ||
+            !body.roster.npcs.some(npc => npc.form_id === state.npc && npc.state === 'enrolled'));
+        if (missing) state.npc = '';
+        if (!explicitMap) {
             // The map with the most roster NPCs, else the first.
             const counts = {};
             body.markers.forEach(marker => { if (marker.position) counts[marker.position.map] = (counts[marker.position.map] || 0) + 1; });
@@ -435,16 +460,14 @@ SynthUi.page('bglmap', ctx => {
             });
             return button;
         }));
-        if (!body.markers.some(marker => marker.form_id === state.npc)) state.npc = '';
         $('[data-body]').hidden = false;
         renderPlaces();
-        status(line, (body.reveal_all ? '' : 'Showing recorded visits for the active flat save and places inside them. ')
+        status(line, (missing ? 'The selected NPC is no longer on this roster. ' : '')
+            + (body.reveal_all ? '' : 'Showing recorded visits for the active flat save and places inside them. ')
             + (body.enabled ? '' : 'Background Life is off: the map shows the last positions read. ')
             + (body.markers.length ? '' : 'No NPC is on the roster yet (Playthrough › Background Life).'));
-        draw();
-        renderList();
-        renderDetail();
-        remember();
+        // The SVG is visible now. Centre once on arrival and leave later pans and player refreshes alone.
+        choose(state.npc, !explicitMap);
         await loadPlayer();
     };
 

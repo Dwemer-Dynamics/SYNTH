@@ -33,7 +33,7 @@ SynthUi.page('bglhistory', ctx => {
         $('[data-clear]').href = page(chosen);
         $('[data-clear]').hidden = !(npc || kind || query);
         $('[data-map]').href = url.ui('/', {section: 'roleplay', tab: 'bglmap', playthrough: chosen, npc});
-        $('[data-roster]').href = url.ui('/', {section: 'roleplay', tab: 'bgl', playthrough: chosen});
+        $('[data-roster]').href = url.ui('/', {section: 'roleplay', tab: 'bgl', playthrough: chosen, npc});
         fields.playthrough.addEventListener('change', () => location.assign(page(fields.playthrough.value)));
         form.addEventListener('submit', event => {
             event.preventDefault();
