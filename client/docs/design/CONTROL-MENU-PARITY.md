@@ -14,7 +14,8 @@ Mode/model selectors wait for a validated server acknowledgement. Profile refres
 
 ## Wheel profile picker
 
-Current profile shows the profile ID before the name so identical or truncated labels remain distinct.
+Current profile keeps names first for keyboard search. Each choice includes its ID, and the hint
+repeats the current ID when the name is too long to fit.
 The server can display a default when the NPC has no explicit assignment. An unavailable current
 choice stays visible. Changing the selection affects only the selected NPC.
 

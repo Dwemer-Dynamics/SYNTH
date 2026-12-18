@@ -9,7 +9,7 @@
 
 ## Wheel profile picker
 
-- [ ] Check matching and truncated names at enlarged scale. Confirm the ID stays visible for
+- [ ] Type a name to select a profile. Check matching and truncated names at enlarged scale. Confirm the ID stays visible for
       a disabled current choice. Check locked, empty and read-only states.
 - [ ] Try switching with unsaved Roleplay edits. Confirm the draft survives and no assignment
       is sent. Test a failed change, reread and retry with the new revision.
