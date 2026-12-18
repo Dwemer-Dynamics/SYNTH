@@ -175,7 +175,11 @@ Open saved shared profile follows the last confirmed assignment. View assigned N
 exact ID. Both links open a separate tab so drafts stay in the original editor.
 
 The NPC filter, editor, history and bulk move use profile IDs to distinguish identical names.
-The Switch prompt shows both profiles and whether the move includes locked NPCs.
+Bulk actions review all matching NPCs across saves, including unscoped rows, regardless of list filters.
+Switch shows both profiles and any locked skips. Changing profiles invalidates wait-diary consent.
+Delete warns about dependent records and refuses the whole operation if a runtime actor refers to a match.
+After an unknown outcome, check the affected saves before starting another review. The filtered page
+alone cannot confirm what changed. Update the dashboard assets and API together.
 
 ## Background Life history
 

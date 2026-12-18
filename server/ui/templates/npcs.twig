@@ -6,13 +6,13 @@
   /api/v1/edit (npc, profile, npc-history) plus GET /edit/npc/{id}/settings and the authored relationships routes.
 
   R13c added Import NPC (a classic export file, through the edit API), the bulk actions (POST /api/v1/npcs/bulk/{action},
-  typed words), and in the editor Export, Import into this NPC, Picture (POST /api/v1/npcs/{id}/picture from the image
+  preview suffix, digest and typed word), and in the editor Export, Import into this NPC, Picture (POST /api/v1/npcs/{id}/picture from the image
   gallery) and Restore on a History snapshot. R13d added From template, AI Generate (preview and generate) and the evolution
   report (History) and deleted the classic page (ui/core/npc_master.php). Background Life is a placeholder until P28.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'npcs', class: 'npcs-page', title: 'SYNTH NPCs', note: 'The characters SYNTH voices in the Commonwealth: biography, voice, profile and per-NPC overrides.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css?v=field-help-1">
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css?v=bulk-review-1">
 <style>
 .npcs-page .npcs-percent { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; font-size: 12px; align-items: center; gap: 5px; }
 .npcs-page .npcs-percent input { min-width: 0; width: 100%; margin: 0; }
@@ -41,20 +41,7 @@
             </div>
         </div>
         <div class="npcs-filter-actions">
-            <details class="npcs-bulk" data-bulk>
-                <summary class="button">Bulk actions</summary>
-                <div class="npcs-bulk-row">
-                    <button type="button" data-bulk-unlock>Unlock all</button>
-                    <button type="button" class="danger" data-bulk-delete>Delete every unlocked NPC</button>
-                </div>
-                <div class="npcs-bulk-row">
-                    <label>Move NPCs on<select data-bulk-source></select></label>
-                    <label>to<select data-bulk-target></select></label>
-                    <label class="npcs-check"><input type="checkbox" data-bulk-locked> Locked ones too</label>
-                    <button type="button" data-bulk-switch>Switch profile</button>
-                </div>
-                <p class="synth-status" data-bulk-status role="status"></p>
-            </details>
+            <button type="button" data-bulk-open disabled>Bulk actions</button>
             <button type="button" class="btn-primary" data-npc-new>New NPC</button>
             <label class="button npcs-file">Import NPC<input type="file" accept=".json,application/json" data-npc-import hidden></label>
             <div class="npcs-search">
@@ -70,6 +57,38 @@
 </div>
 <div class="npcs-grid" data-cards></div>
 
+<dialog class="npcs-bulk" data-bulk aria-labelledby="bulk-title">
+    <div class="npcs-editor-head"><h2 id="bulk-title">Bulk actions</h2><button type="button" data-bulk-close>Close</button></div>
+    <div class="npcs-bulk-body">
+        <strong>All saves, including unscoped NPCs. List filters do not apply. “The Narrator” is excluded.</strong>
+        <fieldset data-bulk-options>
+            <legend>Choose an action</legend>
+            <div class="npcs-bulk-row">
+                <label class="npcs-check"><input type="radio" name="operation" value="switch-profile" checked> Switch profile</label>
+                <label class="npcs-check"><input type="radio" name="operation" value="unlock"> Unlock all</label>
+                <label class="npcs-check"><input type="radio" name="operation" value="delete"> Delete unlocked</label>
+            </div>
+            <div class="npcs-bulk-row" data-bulk-switch>
+                <label>From<select data-bulk-source></select></label>
+                <label>To<select data-bulk-target></select></label>
+                <label class="npcs-check"><input type="checkbox" data-bulk-locked> Include locked</label>
+            </div>
+        </fieldset>
+        <p data-bulk-help></p>
+        <button type="button" data-bulk-preview>Preview changes</button>
+        <p class="synth-status" data-bulk-status role="status" tabindex="-1"></p>
+        <button type="button" data-bulk-retry hidden>Reload NPC list</button>
+        <section data-bulk-review hidden>
+            <h3 tabindex="-1" id="bulk-counts"></h3>
+            <p data-bulk-note></p>
+            <ol aria-labelledby="bulk-counts" tabindex="0" data-bulk-list></ol>
+            <div class="npcs-bulk-row" data-bulk-confirm>
+                <label><span data-bulk-label></span><input data-bulk-word autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                <button type="button" data-bulk-apply disabled></button>
+            </div>
+        </section>
+    </div>
+</dialog>
 <dialog class="npcs-editor" data-editor closedby="closerequest" aria-labelledby="npc-editor-title">
     <form method="dialog" novalidate data-editor-form>
         <div class="npcs-editor-head">
@@ -121,4 +140,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/npcs.js?v=diary-settings-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/npcs.js?v=bulk-review-1" defer></script>{% endblock %}

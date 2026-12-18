@@ -163,7 +163,8 @@ overrides, stored in `extended_data.PRIVATE_THOUGHTS_ENABLED`, the `dynamic_prof
 until the Background Life work), History (the newest save snapshots, read only) and Info.
 `GET /api/v1/edit/npc/{id}/settings` (`api/v1/editing/npc-settings.php`, read only, the edit API's read guard) says what
 Inherit means for each override and which playthrough the NPC's relationships belong to. The hub tab answers 302 there. R13c added Import NPC (a classic export file), Bulk actions (Unlock all, Delete every unlocked NPC, Switch profile;
-`POST /api/v1/npcs/bulk/{action}` with the typed word), and in the editor Export, Import into this NPC, Picture (a gallery
+`POST /api/v1/npcs/bulk/{action}/preview` to review all matches across saves, then
+`POST /api/v1/npcs/bulk/{action}` with the review digest and typed word), and in the editor Export, Import into this NPC, Picture (a gallery
 picture, `GET /api/v1/npcs/pictures`, `POST /api/v1/npcs/{id}/picture`) and Restore on a History snapshot
 (`managers/CharacterManager/NpcAdmin`; import, export and restore go through the edit API). Context Selections are not ported: SYNTH has no
 per-NPC prompt section store yet.

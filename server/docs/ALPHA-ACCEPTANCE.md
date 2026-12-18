@@ -196,7 +196,11 @@ See `managers/ContextManager/README.md` ("NpcPerception").
 - [ ] Try a missing profile and repeated profile filters. Verify no other profile opens and Clear restores browsing.
 
 - [ ] Use two profiles with the same name. Check IDs in the filter, editor and history.
-- [ ] Check the source, target and locked NPC choice before typing Switch. Cancel without a write.
+- [ ] Preview Switch across saves with a filtered list. Check names, IDs, locked skips and both profiles.
+      Change Include locked and confirm a new preview is required. Cancel without a write.
+- [ ] Use disposable data for Unlock and Delete. Check that a runtime reference blocks the entire
+      deletion. Change a matched row after preview and verify Apply refuses the stale review.
+- [ ] Lose the Apply response and fail the list refresh. Verify Reload NPC list only repeats the read.
 - [ ] Open an NPC whose profile is missing from the choices. Verify the ID stays visible without a pending change.
 
 ## Background Life history

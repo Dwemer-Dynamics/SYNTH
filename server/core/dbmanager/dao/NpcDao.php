@@ -299,35 +299,6 @@ class NpcDao
         return $this->connection()->fetchAllAssociative('SELECT id, npc_name, core, npc_static_bio, personality, goals, speechstyle, extended_data FROM core_npc WHERE npc_name IS NOT NULL ORDER BY npc_name ASC');
     }
 
-    /** The SYNTH NPCs page's Unlock all (R13c): unlocks every locked NPC but a stray "the narrator" row; the number unlocked. */
-    public function unlockAll(): int
-    {
-        return (int) $this->connection()->executeStatement("UPDATE public.core_npc SET lock_profile = 0
-            WHERE COALESCE(lock_profile, 0) = 1 AND trim(lower(npc_name)) <> 'the narrator'");
-    }
-
-    /** The SYNTH NPCs page's Delete unlocked (R13c): deletes every unlocked NPC but a stray "the narrator" row; the number deleted. */
-    public function deleteUnlocked(): int
-    {
-        return (int) $this->connection()->executeStatement("DELETE FROM public.core_npc
-            WHERE COALESCE(lock_profile, 0) = 0 AND trim(lower(npc_name)) <> 'the narrator'");
-    }
-
-    /**
-     * The SYNTH NPCs page's Switch profile (R13c): moves the NPCs on $source to $target, locked ones only with
-     * $includeLocked, never id 1 or a "the narrator" row. @return array{updated: int, matched: int, skipped_locked: int}
-     */
-    public function switchProfile(int $source, int $target, bool $includeLocked): array
-    {
-        $where = "profile_id = ? AND id <> 1 AND trim(lower(npc_name)) <> 'the narrator'";
-        $connection = $this->connection();
-        $matched = (int) $connection->fetchOne('SELECT COUNT(*) FROM public.core_npc WHERE ' . $where, [$source]);
-        $updated = (int) $connection->executeStatement('UPDATE public.core_npc SET profile_id = ? WHERE ' . $where
-            . ($includeLocked ? '' : ' AND COALESCE(lock_profile, 0) = 0'), [$target, $source]);
-
-        return ['updated' => $updated, 'matched' => $matched, 'skipped_locked' => $includeLocked ? 0 : $matched - $updated];
-    }
-
     /** A gallery selection replaces only the PipVision reference, leaving the published media intact. */
     public function setPortrait(int $id, string $portrait): bool
     {

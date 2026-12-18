@@ -24,8 +24,18 @@
  */
 SynthUi.page('npcs', ctx => {
     'use strict';
-    const {root, h, api, status, toast, signal, url, guard} = ctx;
+    const {root, h, status, toast, signal, url, guard} = ctx;
     const $ = selector => root.querySelector(selector);
+    // A write can outlive its editor. Keep bulk review exclusive until those requests settle.
+    let editing = 0;
+    const trackEdit = send => async (path, options) => {
+        if (!options?.method || options.method === 'GET') return send(path, options);
+        if (bulk.open) throw new Error('Close bulk actions before editing.');
+        editing++;
+        try { return await send(path, options); }
+        finally { editing--; }
+    };
+    const api = {...ctx.api, json: trackEdit(ctx.api.json), send: trackEdit(ctx.api.send)};
     const PAGE = 48;
     const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
     const THOUGHTS = 'PRIVATE_THOUGHTS_ENABLED';
@@ -191,7 +201,7 @@ SynthUi.page('npcs', ctx => {
         return button;
     };
 
-    const loadList = async () => {
+    const loadList = async (readSignal = signal) => {
         const request = ++listRequest;
         syncFilters();
         remember();
@@ -204,7 +214,7 @@ SynthUi.page('npcs', ctx => {
         if (view.letter) query.set('prefix[npc_name]', view.letter);
         let data;
         try {
-            data = await api.json(url.edit('/npc') + '?' + query.toString(), {signal});
+            data = await api.json(url.edit('/npc') + '?' + query.toString(), {signal: readSignal});
         } catch (error) {
             if (error?.name === 'AbortError' || request !== listRequest) return;
             root.removeAttribute('aria-busy');
@@ -212,10 +222,15 @@ SynthUi.page('npcs', ctx => {
             return;
         }
         if (request !== listRequest) return;
-        const total = Number.isSafeInteger(data.total) ? data.total : 0;
+        if (!Number.isSafeInteger(data.total) || data.total < 0 || !Array.isArray(data.items)) {
+            root.removeAttribute('aria-busy');
+            status(line, 'The NPC list could not be verified.', 'error');
+            return;
+        }
+        const total = data.total;
         const pages = Math.max(1, Math.ceil(total / PAGE));
         // A bookmarked page past the end opens the last page, once.
-        if (view.page > pages && total > 0) { view.page = pages; return loadList(); }
+        if (view.page > pages && total > 0) { view.page = pages; return loadList(readSignal); }
         root.removeAttribute('aria-busy');
         const items = Array.isArray(data.items) ? data.items : [];
         cards.replaceChildren(...items.map(card));
@@ -229,6 +244,7 @@ SynthUi.page('npcs', ctx => {
         pager.replaceChildren(pageButton('« First', 1, pages, false, 'First page'), pageButton('‹ Previous', view.page - 1, pages, false, 'Previous page'),
             ...numbers, pageButton('Next ›', view.page + 1, pages, false, 'Next page'), pageButton('Last »', pages, pages, false, 'Last page'),
             h('span', {class: 'synth-muted npcs-pager-count', text: 'Page ' + view.page + ' of ' + pages}));
+        return true;
     };
 
     filters.addEventListener('submit', event => {
@@ -1052,6 +1068,8 @@ SynthUi.page('npcs', ctx => {
         return parsed;
     };
     root.querySelector('[data-npc-import]')?.addEventListener('change', async event => {
+        if (bulk.open) return;
+        editing++;
         try {
             const file = await readFile(event.target);
             if (!file) return;
@@ -1063,7 +1081,7 @@ SynthUi.page('npcs', ctx => {
             openEditor((answer.item ?? answer).id);
         } catch (error) {
             if (error?.name !== 'AbortError') toast(failure(error, 'The NPC could not be imported.'), {kind: 'error'});
-        }
+        } finally { editing--; }
     });
     $('[data-editor-import]').addEventListener('change', async event => {
         if (!editor || editor.id === null) { event.target.value = ''; status(editorLine, 'Save the NPC before importing into it.', 'error'); return; }
@@ -1168,32 +1186,211 @@ SynthUi.page('npcs', ctx => {
         }
     });
 
-    // Bulk actions: each asks for its typed word, which the server checks again.
+    // Bulk actions use a separate modal. Only a complete review for these exact choices can authorize Apply.
+    const bulk = $('[data-bulk]');
     const bulkLine = $('[data-bulk-status]');
-    const bulk = async (action, word, question, body = {}) => {
-        const typed = window.prompt(question + '\n\nType ' + word + ' to continue.');
-        if (typed === null) return;
-        if (typed.trim() !== word) { status(bulkLine, 'Nothing changed: the word did not match.', 'error'); return; }
-        try {
-            const answer = await post('/bulk/' + action, {...body, confirm: word});
-            status(bulkLine, action === 'unlock' ? `Unlocked ${answer.unlocked} NPCs.` : action === 'delete' ? `Deleted ${answer.deleted} NPCs.`
-                : `Moved ${answer.updated} of ${answer.matched} NPCs` + (answer.skipped_locked ? ` (${answer.skipped_locked} locked ones skipped).` : '.'));
-            loadList();
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(bulkLine, failure(error, 'The bulk action failed.'), 'error');
-        }
+    const choices = $('[data-bulk-options]');
+    const from = $('[data-bulk-source]');
+    const to = $('[data-bulk-target]');
+    const locked = $('[data-bulk-locked]');
+    const preview = $('[data-bulk-preview]');
+    const review = $('[data-bulk-review]');
+    const names = $('[data-bulk-list]');
+    const word = $('[data-bulk-word]');
+    const apply = $('[data-bulk-apply]');
+    const retry = $('[data-bulk-retry]');
+    const closeBulk = $('[data-bulk-close]');
+    const operation = () => choices.querySelector('input[name=operation]:checked').value;
+    const words = {'switch-profile': 'Switch', unlock: 'Unlock', delete: 'Delete'};
+    const optionsFor = action => action === 'switch-profile'
+        ? {source_profile_id: Number(from.value), target_profile_id: Number(to.value), include_locked: locked.checked} : {};
+    const competing = () => editing || editor || pending || pendingApprovals.size || root.querySelector('dialog[open]:not([data-bulk])');
+    let generation = 0;
+    let reviewed = null;
+    let reading = false;
+    let applying = false;
+    let recovery = '';
+    const sameChoices = sent => sent.action === operation() && JSON.stringify(sent.options) === JSON.stringify(optionsFor(operation()));
+    const canApply = () => reviewed && reviewed.preview_digest && sameChoices(reviewed)
+        && word.value.trim() === words[operation()] && !applying && !competing();
+    const showBulk = () => {
+        const action = operation();
+        const switching = action === 'switch-profile';
+        const help = $('[data-bulk-help]');
+        $('[data-bulk-switch]').hidden = !switching;
+        help.classList.toggle('bulk-warning', action === 'delete');
+        help.textContent = switching ? (profiles.length < 2 ? 'Two profiles are required. Reload if profiles are missing.'
+            : 'Choose two different profiles. Locks stay in place. Switching invalidates wait-diary consent. NPC #1 is excluded.')
+            : action === 'unlock' ? 'Unlock locked NPCs. Loading saves may bring their history back.'
+            : 'Permanently delete unlocked NPCs, including biographies, settings, actor links, consent, private thoughts and biography and profile records. Some history may remain. This cannot be undone.';
+        choices.disabled = applying || Boolean(recovery);
+        closeBulk.disabled = applying;
+        retry.hidden = !recovery || applying;
+        preview.disabled = applying || reading || Boolean(recovery) || (switching && (!validId(from.value) || !validId(to.value) || from.value === to.value));
+        apply.disabled = !canApply();
     };
-    $('[data-bulk-unlock]').addEventListener('click', () => bulk('unlock', 'Unlock', 'Unlock every locked NPC? Save loads may then pull their history back.'));
-    $('[data-bulk-delete]').addEventListener('click', () => bulk('delete', 'Delete', 'Delete every unlocked NPC? This cannot be undone; locked NPCs stay.'));
-    $('[data-bulk-switch]').addEventListener('click', () => {
-        const source = Number($('[data-bulk-source]').value);
-        const target = Number($('[data-bulk-target]').value);
-        if (!source || !target || source === target) { status(bulkLine, 'Choose two different profiles.', 'error'); return; }
-        const includeLocked = $('[data-bulk-locked]').checked;
-        const question = `Move NPCs from ${profileName(source)} to ${profileName(target)}?\nLocked NPCs will be ${includeLocked ? 'included' : 'excluded'}.`;
-        bulk('switch-profile', 'Switch', question,
-            {source_profile_id: source, target_profile_id: target, include_locked: includeLocked});
+    const forget = () => {
+        generation++;
+        reading = false;
+        reviewed = null;
+        names.replaceChildren();
+        review.hidden = true;
+        word.value = '';
+        status(bulkLine, '');
+        showBulk();
+    };
+    $('[data-bulk-open]').addEventListener('click', () => {
+        if (competing()) { toast('Finish the current NPC edit before opening bulk actions.', {kind: 'error'}); return; }
+        forget();
+        if (recovery) status(bulkLine, recovery + ' Reload the NPC list before another review.', 'error');
+        bulk.showModal();
     });
+    closeBulk.addEventListener('click', () => { if (!applying) bulk.close(); });
+    bulk.addEventListener('cancel', event => { if (applying) event.preventDefault(); });
+    bulk.addEventListener('close', () => { if (!bulk.open) forget(); });
+    choices.addEventListener('change', forget);
+    word.addEventListener('input', () => { apply.disabled = !canApply(); });
+
+    // Reject partial or inconsistent results, including a digest on a blocked or empty review.
+    const completeReview = (data, sent) => {
+        const {action, options} = sent;
+        const switching = action === 'switch-profile';
+        const label = value => value === null || typeof value === 'string';
+        const profile = (value, id) => switching ? value?.id === id && label(value.label) : value === null;
+        if (data.ok !== true || data.action !== action || !data.options || Array.isArray(data.options)
+            || typeof data.options !== 'object' || Object.keys(data.options).length !== Object.keys(options).length
+            || !Object.keys(options).every(key => data.options[key] === options[key])
+            || !profile(data.source_profile, options.source_profile_id) || !profile(data.target_profile, options.target_profile_id)
+            || !Array.isArray(data.items) || data.items.length !== data.matched || data.matched > 2000) return false;
+        const ids = new Set();
+        let skipped = 0, blocked = 0;
+        for (const row of data.items) {
+            if (!Number.isSafeInteger(row?.id) || ids.has(row.id) || typeof row.npc_name !== 'string'
+                || !label(row.scope_playthrough_id) || !label(row.profile_label)
+                || !(row.profile_id === null || Number.isSafeInteger(row.profile_id))
+                || !(row.lock_profile === null || Number.isSafeInteger(row.lock_profile))) return false;
+            ids.add(row.id);
+            const lock = row.lock_profile ?? 0;
+            if (switching && (row.id === 1 || row.profile_id !== options.source_profile_id)) return false;
+            if (action === 'unlock' && lock !== 1 || action === 'delete' && lock !== 0) return false;
+            if (switching && lock !== 0 && !options.include_locked) {
+                if (row.disposition !== 'skipped_locked') return false;
+                skipped++;
+            } else if (action === 'delete' && row.disposition === 'blocked') blocked++;
+            else if (row.disposition !== 'affected') return false;
+        }
+        return data.skipped_locked === skipped && data.blocked === blocked && data.affected === data.matched - skipped
+            && (blocked || !data.affected ? data.preview_digest === null : typeof data.preview_digest === 'string' && data.preview_digest.trim().length > 0);
+    };
+    const profileText = (id, label) => id === null ? 'Unassigned' : (label || 'Profile') + ' (#' + id + ')';
+    const drawReview = data => {
+        const title = $('#bulk-counts');
+        title.textContent = data.matched + ' matched · ' + data.affected + ' affected · ' + data.skipped_locked + ' locked skipped · ' + data.blocked + ' blocked';
+        const note = $('[data-bulk-note]');
+        note.classList.toggle('bulk-warning', Boolean(data.blocked));
+        const {source_profile: source, target_profile: target} = data;
+        note.textContent = (source ? profileText(source.id, source.label) + ' → ' + profileText(target.id, target.label) + '. ' : '')
+            + (data.blocked ? 'Runtime actors reference blocked NPCs. Nothing can be deleted.' : !data.affected ? 'Nothing to apply.' : '');
+        names.replaceChildren(...data.items.map(row => h('li', {},
+            h('strong', {text: (row.npc_name.trim() ? row.npc_name : 'Unnamed') + ' (#' + row.id + ')'}),
+            h('span', {class: row.disposition === 'blocked' ? 'bulk-warning' : '', text: {affected: 'Affected', skipped_locked: 'Skipped · locked', blocked: 'Blocked'}[row.disposition]}),
+            h('small', {text: (row.scope_playthrough_id === null ? 'Unscoped' : 'Save ' + (row.scope_playthrough_id || '(empty)'))
+                + ' · ' + profileText(row.profile_id, row.profile_label) + ' · Lock ' + (row.lock_profile ?? 'NULL')}))));
+        names.hidden = !data.matched;
+        $('[data-bulk-confirm]').hidden = !data.preview_digest;
+        $('[data-bulk-label]').textContent = 'Type ' + words[data.action] + ' to confirm';
+        apply.textContent = words[data.action];
+        apply.classList.toggle('danger', data.action === 'delete');
+        review.hidden = false;
+        names.scrollTop = 0;
+        title.focus();
+        review.scrollIntoView({block: 'nearest'});
+    };
+    const sendBulk = (path, body) => ctx.api.json(url.root('/npcs/bulk/' + path), {
+        method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: csrf}, signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    });
+    preview.addEventListener('click', async () => {
+        if (!bulk.open || preview.disabled || competing()) return;
+        forget();
+        const request = generation;
+        const sent = {action: operation(), options: optionsFor(operation())};
+        reading = true;
+        showBulk();
+        status(bulkLine, 'Reading NPCs…');
+        let data;
+        try {
+            data = await sendBulk(sent.action + '/preview', sent.options);
+        } catch (error) {
+            if (request !== generation || signal.aborted || !bulk.open) return;
+            reading = false;
+            status(bulkLine, error.status === 403 ? 'Access refused. Reload the page before reviewing.'
+                : error.status === 400 ? 'Preview refused. Check your choices. Reviews are limited to 2,000 NPCs.'
+                : 'Preview unavailable. Nothing was applied. Try again.', 'error');
+            showBulk();
+            bulkLine.focus();
+            return;
+        }
+        if (request !== generation || signal.aborted || !bulk.open) return;
+        reading = false;
+        if (!sameChoices(sent) || !data || !completeReview(data, sent)) {
+            status(bulkLine, 'Incomplete or inconsistent preview. Check your choices and try again.', 'error');
+            bulkLine.focus();
+        } else {
+            reviewed = {...data, options: sent.options};
+            status(bulkLine, '');
+            drawReview(data);
+        }
+        showBulk();
+    });
+
+    // Once submitted, discard the capability. Recovery can only read the list, even after a lost reply.
+    const refreshBulk = async () => {
+        applying = true;
+        showBulk();
+        status(bulkLine, recovery + ' Reloading NPCs…');
+        const refreshed = await loadList(AbortSignal.any([signal, AbortSignal.timeout(30000)])).catch(() => false);
+        if (signal.aborted) return;
+        applying = false;
+        if (refreshed) {
+            status(bulkLine, recovery + ' NPC list reloaded.');
+            recovery = '';
+        } else {
+            status(bulkLine, recovery + ' List refresh failed. Reload the list before another review.', 'error');
+        }
+        showBulk();
+        bulkLine.focus();
+    };
+    retry.addEventListener('click', () => { if (recovery && !applying) refreshBulk(); });
+    apply.addEventListener('click', async () => {
+        if (!bulk.open || !canApply()) return;
+        const {action, options, preview_digest, affected, matched, skipped_locked} = reviewed;
+        const confirm = word.value.trim();
+        applying = true;
+        forget();
+        status(bulkLine, 'Applying changes…');
+        try {
+            const answer = await sendBulk(action, {...options, confirm, preview_digest});
+            if (answer.ok !== true || answer[{'switch-profile': 'updated', unlock: 'unlocked', delete: 'deleted'}[action]] !== affected
+                || (action === 'switch-profile' && (answer.matched !== matched || answer.skipped_locked !== skipped_locked))) throw new Error();
+            recovery = action === 'unlock' ? 'Unlocked ' + affected + ' NPCs.' : action === 'delete' ? 'Deleted ' + affected + ' NPCs.'
+                : 'Moved ' + affected + ' of ' + matched + ' NPCs (' + skipped_locked + ' locked skipped).';
+        } catch (error) {
+            if (signal.aborted) return;
+            if ([400, 403, 409].includes(error?.status)) {
+                applying = false;
+                status(bulkLine, error.status === 409 ? 'Review expired, changed or busy. Preview again.'
+                    : 'Request refused. Check your choices or reload the page.', 'error');
+                showBulk();
+                bulkLine.focus();
+                return;
+            }
+            recovery = 'Outcome unknown. Check NPCs across saves before making another change.';
+        }
+        if (signal.aborted) return;
+        cards.replaceChildren();
+        await refreshBulk();
+    });
+
 
     // ---- R13d: template reset, AI Generate Profile and the evolution report ----
 
@@ -1897,6 +2094,7 @@ SynthUi.page('npcs', ctx => {
     // A manual selection during startup supersedes the link even if the user closes it.
     let opened = false;
     const openEditor = async (target, direct = false, startGeneral = false) => {
+        if (bulk.open) return;
         if (target !== 'new' && !validId(target)) {
             status(line, 'Invalid NPC selection.', 'error');
             return;
@@ -2106,7 +2304,7 @@ SynthUi.page('npcs', ctx => {
         selectTab(TABS[(next + TABS.length) % TABS.length].key, true);
     });
     root.querySelector('[data-npc-new]')?.addEventListener('click', () => openEditor('new'));
-    const release = guard(() => Boolean(editor) && (editor.busy || dirty()));
+    const release = guard(() => applying || Boolean(editor) && (editor.busy || dirty()));
 
     // ---- Start ----
 
@@ -2138,7 +2336,7 @@ SynthUi.page('npcs', ctx => {
         if (signal.aborted || opened) return;
         if (invalidLink) status(line, 'Invalid NPC link. Select an NPC from the list.', 'error');
         else if (wanted !== null) openEditor(wanted, true, general);
-    })();
+    })().finally(() => { if (!signal.aborted) $('[data-bulk-open]').disabled = false; });
 
     return () => { closeKnowledge(); release(); listRequest++; pending = null; editor = null; };
 });

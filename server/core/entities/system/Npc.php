@@ -99,22 +99,10 @@ final class Npc extends AbstractNpc
         return NpcDao::current()->row($id);
     }
 
-    /** Unlocks every locked NPC (the SYNTH NPCs page's bulk action); the number unlocked. */
-    public static function unlockAll(): int
+    /** Preview or revalidate and apply a management action on one session. */
+    public static function bulk(string $action, array $options, ?string $digest, #[\SensitiveParameter] string $key): array
     {
-        return NpcDao::current()->unlockAll();
-    }
-
-    /** Deletes every unlocked NPC (the SYNTH NPCs page's bulk action); the number deleted. */
-    public static function deleteUnlocked(): int
-    {
-        return NpcDao::current()->deleteUnlocked();
-    }
-
-    /** Moves the NPCs on one profile to another. @return array{updated: int, matched: int, skipped_locked: int} */
-    public static function switchProfile(int $source, int $target, bool $includeLocked): array
-    {
-        return NpcDao::current()->switchProfile($source, $target, $includeLocked);
+        return (new \Synth\Core\DbManager\Dao\NpcBulkDao(\Synth\Bootstrap::db()))->run($action, $options, $digest, $key);
     }
 
     /** Gender and race of the NPC with this reference id (the gallery's Reimagine hint), or null. @return array<string, mixed>|null */
