@@ -2,10 +2,14 @@
  * Playthrough Manager (templates/control-playthroughs.twig): the saved playthrough profiles from the read-only edit API
  * (GET /api/v1/edit/playthrough-profile), newest game time first, with the active one marked, and the live event count
  * from GET /api/v1/home/summary. Runtime counts use a separate inactive ID from GET /api/v1/control/playthrough-impact.
+ * After a count read, "Delete this playthrough's data…" opens a dialog that needs DELETE and the ID's first 8 characters,
+ * then POSTs /api/v1/control/playthrough-delete with the counts' digest (the server refuses changed counts), and shows the
+ * rows deleted and the safety backup's name.
  */
 SynthUi.page('playthroughs', ctx => {
     'use strict';
     const {root, h, api, status, signal, url} = ctx;
+    const csrf = root.dataset.csrf || '';
     const stats = root.querySelector('[data-stats]');
 
     const details = root.querySelector('[data-impact] details');
@@ -37,12 +41,17 @@ SynthUi.page('playthroughs', ctx => {
         "plugin_manifest_revision": "Plugin manifests"
     };
     let revision = 0;
+    const deleteButton = details.querySelector('[data-delete]');
+    // The last count read: the only playthrough the delete dialog may act on.
+    let checked = null;
 
     // Discard late replies after another selection, a refresh or a collapse.
     async function inspect(mode) {
         const current = ++revision;
         const paging = mode === 'more' && document.activeElement === more;
         counts.replaceChildren();
+        checked = null;
+        deleteButton.hidden = true;
         if (mode === 'refresh') {
             picker.replaceChildren();
             more.hidden = true;
@@ -69,6 +78,10 @@ SynthUi.page('playthroughs', ctx => {
                     h('dt', {text: title}), h('dd', {text: data.counts[key].toLocaleString()})
                 ]));
                 status(message, 'Rows tagged with ' + id + ' at the last check.');
+                if (typeof data.digest === 'string') {
+                    checked = {id, digest: data.digest, counts: data.counts};
+                    deleteButton.hidden = false;
+                }
             } else {
                 if (mode === 'refresh' && data.ids.length) picker.append(h('option', {value: '', text: 'Choose a playthrough'}));
                 picker.append(...data.ids.map(value => h('option', {value, text: value})));
@@ -102,6 +115,85 @@ SynthUi.page('playthroughs', ctx => {
     picker.addEventListener('change', () => inspect('read'));
     more.addEventListener('click', () => inspect('more'));
     details.querySelector('[data-impact-refresh]').addEventListener('click', () => inspect('refresh'));
+
+    const dialog = root.querySelector('[data-delete-dialog]');
+    const confirmInput = dialog.querySelector('[data-delete-confirm]');
+    const okButton = dialog.querySelector('[data-delete-ok]');
+    const cancelButton = dialog.querySelector('[data-delete-cancel]');
+    const dialogStatus = dialog.querySelector('[data-delete-status]');
+    const dialogBody = dialog.querySelector('[data-delete-body]');
+    const resultList = dialog.querySelector('[data-delete-result]');
+    let target = null;
+    let deleting = false;
+    let finished = false;
+    deleteButton.addEventListener('click', () => {
+        if (!checked) return;
+        target = checked;
+        finished = false;
+        const word = 'DELETE ' + target.id.slice(0, 8);
+        dialog.querySelector('[data-delete-id]').textContent = target.id;
+        dialog.querySelector('[data-delete-word]').textContent = word;
+        dialog.querySelector('[data-delete-counts]').replaceChildren(...Object.entries(labels).flatMap(([key, title]) => [
+            h('dt', {text: title}), h('dd', {text: target.counts[key].toLocaleString()})
+        ]));
+        dialogBody.hidden = false;
+        resultList.hidden = true;
+        resultList.replaceChildren();
+        confirmInput.value = '';
+        confirmInput.dataset.word = word;
+        okButton.hidden = false;
+        okButton.disabled = true;
+        cancelButton.textContent = 'Cancel';
+        status(dialogStatus, '');
+        dialog.showModal();
+        confirmInput.focus();
+    });
+    confirmInput.addEventListener('input', () => { okButton.disabled = deleting || confirmInput.value !== confirmInput.dataset.word; });
+    // Escape cannot close the dialog while the backup and delete run, so their answer is always shown.
+    dialog.addEventListener('cancel', event => { if (deleting) event.preventDefault(); });
+    dialog.addEventListener('close', () => {
+        if (finished) {
+            finished = false;
+            if (details.open) inspect('refresh');
+        }
+    });
+    cancelButton.addEventListener('click', () => { if (!deleting) dialog.close(); });
+    dialog.querySelector('[data-delete-form]').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!target || deleting || confirmInput.value !== confirmInput.dataset.word) return;
+        deleting = true;
+        okButton.disabled = true;
+        cancelButton.disabled = true;
+        confirmInput.disabled = true;
+        status(dialogStatus, 'Making a safety backup, then deleting… This can take a few minutes.');
+        try {
+            const answer = await api.json(url.root('/control/playthrough-delete'), {method: 'POST', purpose: api.EDIT, signal, body: {
+                csrf_token: csrf, id: target.id, confirm: confirmInput.value, expected_counts_digest: target.digest,
+            }});
+            const rows = Object.entries(answer.deleted_rows_by_table || {});
+            resultList.replaceChildren(...rows.flatMap(([table, total]) => [
+                h('dt', {text: table.replace(/^core_/, '').replaceAll('_', ' ')}), h('dd', {text: Number(total).toLocaleString()})
+            ]));
+            dialogBody.hidden = true;
+            resultList.hidden = !rows.length;
+            okButton.hidden = true;
+            cancelButton.textContent = 'Close';
+            finished = true;
+            status(dialogStatus, 'Deleted ' + Number(answer.total || 0).toLocaleString() + ' rows. Safety backup: ' + answer.backup_label + '.', 'ok');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            status(dialogStatus, error.message || 'The playthrough could not be deleted.', 'error');
+            if (error.code === 'stale' || error.code === 'active' || error.code === 'not_found') {
+                okButton.hidden = true;
+                finished = true;
+            }
+        } finally {
+            deleting = false;
+            cancelButton.disabled = false;
+            confirmInput.disabled = false;
+            okButton.disabled = confirmInput.value !== confirmInput.dataset.word;
+        }
+    });
 
     const gameDay = gamets => Number(gamets) > 0 ? 'Day ' + (Math.floor(Number(gamets) / 10000000) + 1) : '—';
     const size = bytes => {
