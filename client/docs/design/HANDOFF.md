@@ -20,6 +20,7 @@ Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).
 
 ## Flat Settings Status
 
+The session row explains local readiness without requiring hover.
 The game thread copies optional readiness along with each Settings command.
 Only an accepted read replaces the opening sample. Older hosts keep reporting
 the opening state. A Ready sample cannot confirm server reachability or completion
