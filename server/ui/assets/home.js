@@ -694,15 +694,39 @@ SynthUi.page('home', ctx => {
             tile('llm', 'error', 'Test failed', message);
             alert('llm-test', 'error', 'The AI model did not answer.', help || message, '/?section=control&tab=requests', 'Request Logs');
         };
+        const skip = (message, help) => {
+            testResult.textContent = 'Test skipped. ' + message;
+            tile('llm', 'error', 'Test skipped', message);
+            alert('llm-test', 'error', message, help, '/configuration?tab=profiles', 'Profiles');
+        };
+        let submitted = false;
         try {
             const plan = await api.json(endpoint + '?action=plan', {signal});
-            const profiles = Array.isArray(plan.plan?.profiles) ? plan.plan.profiles : [];
-            const profile = profiles.find(p => p.default_npc) ?? profiles[0];
-            const slot = profile?.slots?.find(s => s.field === 'llm_primary_id' && s.connector_id);
-            if (!slot) {
-                fail('No Standard LLM is chosen for the default NPC profile.', 'Choose one on the Profiles page.');
+            const profiles = plan?.plan?.profiles;
+            // The plan emits boolean roles and integer IDs. Never guess a paid test target from row order.
+            const validId = id => Number.isInteger(id) && id > 0 && id <= 2147483647;
+            if (plan?.ok !== true || !Array.isArray(profiles)
+                || profiles.some(p => !validId(p?.id) || typeof p.default_npc !== 'boolean')
+                || new Set(profiles.map(p => p.id)).size !== profiles.length) {
+                skip('Could not verify NPC defaults.', 'Refresh Home and try again. If this continues, check Profiles.');
                 return;
             }
+            const defaults = profiles.filter(p => p.default_npc);
+            if (defaults.length !== 1) {
+                skip(defaults.length ? 'Multiple NPC defaults.' : 'No NPC default.',
+                    defaults.length ? 'Check Profiles. If the intended profile is already marked, ask the server admin to repair duplicate NPC defaults.'
+                        : 'Open or create a profile and choose Make NPC default.');
+                return;
+            }
+            const slots = defaults[0].slots;
+            const standard = Array.isArray(slots) ? slots.filter(s => s?.field === 'llm_primary_id') : [];
+            const slot = standard[0];
+            if (standard.length !== 1 || slot.type !== 'llm' || !validId(slot.connector_id)
+                || slot.status !== 'pending' || slot.job_key !== 'llm:' + slot.connector_id) {
+                skip('No valid Standard LLM.', 'Choose a Standard LLM on the NPC defaults profile and select Save All.');
+                return;
+            }
+            submitted = true;
             const response = await fetch(endpoint, {
                 method: 'POST', cache: 'no-store', credentials: 'same-origin', signal,
                 headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'},
@@ -717,7 +741,9 @@ SynthUi.page('home', ctx => {
                 fail(result?.message || 'The connector test did not answer.');
             }
         } catch (error) {
-            if (error?.name !== 'AbortError') fail(error.message || 'The connector test could not run.');
+            if (error?.name === 'AbortError') return;
+            if (submitted) fail(error.message || 'The connector test could not run.');
+            else skip('Could not read the test plan.', 'Refresh Home and try again.');
         } finally {
             testButton.disabled = false;
         }
