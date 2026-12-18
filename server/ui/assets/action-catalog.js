@@ -171,7 +171,8 @@ SynthUi.page('action-catalog', ctx => {
                 checkOnly = false;
                 const matches = Object.entries(changes).every(([key, value]) =>
                     current[key === 'action_name' ? 'prompt_name' : key] === stored(key, value));
-                if (confirmed || (!reason && matches && Object.keys(changes).length)) {
+                if (confirmed && !matches) reason = 'The saved action differs from your draft.';
+                if (!reason && matches && Object.keys(changes).length) {
                     dialog.close();
                     toast(action.code + (confirmed ? ' saved. NPCs use it from their next turn.' : ' matches your changes.'));
                     return;
