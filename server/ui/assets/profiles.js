@@ -508,17 +508,27 @@ SynthUi.page('profiles', ctx => {
                 }
                 return values;
             };
-            const connector = (fields, row) => {
-                const id = Number(row?.id);
-                if (!validId(id) || (row.id !== id && row.id !== String(id))) throw new Error('invalid connector ID');
-                return {source_id: id, values: transfer(fields, row, ['api_key_id', 'local_api_key_id'])};
+            // Check the file's references before generic form conversion can turn true or [1] into ID 1.
+            const sourceId = value => {
+                const id = typeof value === 'string' ? Number(value) : value;
+                if (!validId(id) || (value !== id && value !== String(id))) throw new Error('invalid connector ID');
+                return id;
             };
+            const connector = (fields, row) => ({
+                source_id: sourceId(row?.id),
+                values: transfer(fields, row, ['api_key_id', 'local_api_key_id']),
+            });
+            for (const key of [...LLM_REFS, 'tts_connector_id']) {
+                if (!Object.hasOwn(data.profile, key)) continue;
+                const value = data.profile[key];
+                data.profile[key] = [null, '', 0, '0'].includes(value) ? null : sourceId(value);
+            }
             if (!Array.isArray(data.llm_connectors ?? [])) throw new Error('invalid connector list');
             const llms = (data.llm_connectors ?? []).map(row => connector(llmSchema, row));
             const voice = data.tts_connector == null ? null : connector(ttsSchema, data.tts_connector);
             const values = transfer(profileSchema, data.profile, ['slot', 'default_npc', 'default_narrator']);
             const sources = new Set([...LLM_REFS.map(key => values[key]), ...LLM_META_REFS.map(key => values.metadata?.[key])]
-                .filter(id => ![undefined, null, '', 0, '0'].includes(id)).map(String));
+                .filter(id => ![undefined, null, '', 0, '0'].includes(id)).map(id => String(sourceId(id))));
             if (sources.size !== llms.length || llms.some(row => !sources.delete(String(row.source_id)))
                 || (values.tts_connector_id || null) !== (voice?.source_id ?? null)) {
                 throw new Error('the connectors do not match the profile references.');
