@@ -664,7 +664,12 @@ SynthUi.page('settings', ctx => {
         }, {once: true});
         picker.click();
     });
-    review?.addEventListener('close', () => { pending = null; });
+    review?.addEventListener('close', () => {
+        if (review.open || signal.aborted) return;
+        const target = pending || saveAll.disabled ? importButton : saveAll;
+        pending = null;
+        target.focus();
+    });
     $('[data-stage-globals]')?.addEventListener('click', () => {
         review.close();
         if (!pending || !mayImport()) return;
