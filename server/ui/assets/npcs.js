@@ -87,14 +87,24 @@ SynthUi.page('npcs', ctx => {
         const query = next.toString();
         window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
     };
-    const profileName = id => profiles.find(profile => String(profile.id) === String(id))?.label || (id ? 'Profile ' + id : 'No profile');
+    const profileName = id => profiles.find(profile => String(profile.id) === String(id))?.name ?? (id ? String(id) : 'No profile');
+    const profileOption = profile => h('option', {value: String(profile.id), text: profile.name});
+
+    // Keep an unlisted assignment visible without offering it as a new choice.
+    const selectProfile = (control, id) => {
+        control.querySelector('option[disabled]')?.remove();
+        control.value = String(id ?? '');
+        if (control.selectedIndex < 0 && id) {
+            control.append(h('option', {value: String(id), text: String(id), disabled: true, selected: true}));
+        }
+    };
     const failure = (error, fallback) => (error?.unknown && error.status >= 500 ? fallback + ' The server did not confirm it; reload to check.' : error?.message || fallback);
 
     // ---- List ----
 
     const syncFilters = () => {
         filters.elements.q.value = view.q;
-        filters.elements.profile.value = view.profile;
+        selectProfile(filters.elements.profile, view.profile);
         filters.elements.favorite.checked = view.favorite === '1';
         filters.elements.locked.checked = view.locked === '1';
         clear.hidden = !(view.q || view.profile || view.favorite || view.locked || view.letter);
@@ -294,7 +304,7 @@ SynthUi.page('npcs', ctx => {
             control = h('input', {type: 'checkbox', id, name: field.name});
         } else if (field.kind === 'profile') {
             control = h('select', {id, name: field.name}, h('option', {value: '', text: 'No profile'}),
-                ...profiles.map(profile => h('option', {value: String(profile.id), text: profile.label || 'Profile ' + profile.id})));
+                ...profiles.map(profileOption));
         } else if (field.kind === 'textarea') {
             control = h('textarea', {id, name: field.name, rows: field.rows || 3, spellcheck: 'true'});
         } else {
@@ -608,6 +618,7 @@ SynthUi.page('npcs', ctx => {
             const control = controls[field.name];
             if (changed(control)) continue;
             if (field.kind === 'flag') control.checked = Number(record[field.name]) === 1;
+            else if (field.kind === 'profile') selectProfile(control, record[field.name]);
             else control.value = record[field.name] === null || record[field.name] === undefined ? '' : String(record[field.name]);
         }
         if (!changed(overrides.thoughts)) overrides.thoughts.value = thoughtsValue(record);
@@ -990,8 +1001,10 @@ SynthUi.page('npcs', ctx => {
         const source = Number($('[data-bulk-source]').value);
         const target = Number($('[data-bulk-target]').value);
         if (!source || !target || source === target) { status(bulkLine, 'Choose two different profiles.', 'error'); return; }
-        bulk('switch-profile', 'Switch', `Move the NPCs on ${profileName(source)} to ${profileName(target)}?`,
-            {source_profile_id: source, target_profile_id: target, include_locked: $('[data-bulk-locked]').checked});
+        const includeLocked = $('[data-bulk-locked]').checked;
+        const question = `Move NPCs from ${profileName(source)} to ${profileName(target)}?\nLocked NPCs will be ${includeLocked ? 'included' : 'excluded'}.`;
+        bulk('switch-profile', 'Switch', question,
+            {source_profile_id: source, target_profile_id: target, include_locked: includeLocked});
     });
 
     // ---- R13d: template reset, AI Generate Profile and the evolution report ----
@@ -1908,7 +1921,8 @@ SynthUi.page('npcs', ctx => {
         try {
             const data = await api.json(url.edit('/profile') + '?limit=500&order=label', {signal});
             profiles = (data.items || []).map(item => ({
-                id: item.id, label: item.label,
+                id: item.id,
+                name: typeof item.label === 'string' && item.label.trim() ? item.label.trim().replace(/\s+/g, ' ') + ' · #' + item.id : String(item.id),
                 autoDiary: item.metadata === undefined ? null : [true, 1, '1'].includes(item.metadata?.AUTO_DIARY_ENABLED),
                 autoDiaryWait: item.metadata === undefined ? null : [true, 1, '1'].includes(item.metadata?.AUTO_DIARY_WAIT_ENABLED),
             }));
@@ -1918,9 +1932,9 @@ SynthUi.page('npcs', ctx => {
             toast('Profiles could not be read; the list shows profile numbers.', {kind: 'error'});
         }
         const select = filters.elements.profile;
-        select.append(...profiles.map(profile => h('option', {value: String(profile.id), text: profile.label || 'Profile ' + profile.id})));
+        select.append(...profiles.map(profileOption));
         for (const bulkSelect of [$('[data-bulk-source]'), $('[data-bulk-target]')]) {
-            bulkSelect.append(h('option', {value: '', text: 'Choose a profile'}), ...profiles.map(profile => h('option', {value: String(profile.id), text: profile.label || 'Profile ' + profile.id})));
+            bulkSelect.append(h('option', {value: '', text: 'Choose a profile'}), ...profiles.map(profileOption));
         }
         await loadList();
         if (signal.aborted || opened) return;

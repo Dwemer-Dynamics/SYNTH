@@ -140,7 +140,9 @@ World > Places & Lore > Action Catalog (P42) is `/ui/configuration?tab=actioncat
 World > Characters > SYNTH NPCs (P39) is `/ui/configuration?tab=npc` (`npcs.twig`, `assets/npcs.js`, `assets/npcs.css`):
 chevo's NPC list and editor. The list pages the edit API's `npc` entity 48 at a time by name, with search, the Profile,
 Favorites and Locked filters and the name letters (`prefix[npc_name]`, a list parameter added to the edit API for it),
-and First, Previous, a ten-number window, Next and Last. The view and the open NPC (`&npc=<id>` or `&npc=new`) live in
+and First, Previous, a ten-number window, Next and Last.
+Profile choices show the name followed by its ID for keyboard search. Blank and unavailable labels show the ID alone.
+An unlisted current profile stays visible as a disabled option. The view and the open NPC (`&npc=<id>` or `&npc=new`) live in
 the address. The editor dialog has chevo's tabs: General (record fields plus the Private thoughts and Dynamic profile
 overrides, stored in `extended_data.PRIVATE_THOUGHTS_ENABLED`, the `dynamic_profile` column and
 `metadata.DYNAMIC_PROFILE_FIELDS`), Roleplay, Relationships (the legacy text, and the authored relationships of
