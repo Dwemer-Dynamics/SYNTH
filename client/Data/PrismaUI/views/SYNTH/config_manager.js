@@ -1199,9 +1199,13 @@
         list.replaceChildren();
         profiles.slice(start, start + 4).forEach((item, i) => {
             const card = element('button', 'button secondary');
-            card.append(element('strong', '', item.label || '#' + item.id),
-                element('small', '', (item.slot ? 'Slot ' + item.slot : 'Unslotted') +
-                    (item.current ? (assigned ? ' · Assigned' : ' · Display default') : '')));
+            const title = element('span', 'profile-card-title');
+            const name = element('strong', '', item.label || '#' + item.id);
+            name.title = name.textContent;
+            title.append(name, element('span', 'profile-badge', item.slot ? 'Slot ' + item.slot : 'Unslotted'));
+            const identity = item.label ? 'Profile ' + item.id : 'Unnamed profile';
+            card.append(title, element('small', '', identity +
+                (item.current ? (assigned ? ' · Assigned' : ' · Display default') : '')));
             card.type = 'button';
             card.setAttribute('aria-pressed', String(start + i === index));
             card.onclick = () => showProfile(start + i, true);
