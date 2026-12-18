@@ -195,7 +195,10 @@ SynthUi.page('connectors', ctx => {
     const draw = draft => {
         current = draft;
         dirty = !draft.saved && draft.dirty === true;
-        const record = draft.record;
+        let record = draft.record;
+        let recovery = null;
+        let edits = 0;
+        let submitted = null;
         const metadata = metadataOf(record);
         const columns = columnNames();
         const driverSelect = h('select', {id: 'cw-driver'}, h('option', {value: '', text: 'Choose a service'}),
@@ -280,8 +283,56 @@ SynthUi.page('connectors', ctx => {
         const remove = draft.saved ? h('button', {type: 'button', class: 'danger', text: 'Delete'}) : null;
         const formStatus = h('p', {class: 'synth-status', role: 'status'});
 
+        // A failed refresh leaves the button in read-only mode. Never infer a created id from a label.
+        const checkSave = async () => {
+            const {id, message, revision, key, uncertainRecord} = recovery;
+            save.textContent = 'Check status';
+            dirty = true;
+            state.textContent = 'Check the saved connector.';
+            try {
+                readiness = new Map();
+                await loadRecords();
+            } catch {
+                status(formStatus, message + ' Could not refresh the list. Check status again.', 'error');
+                return;
+            }
+            const matches = records.filter(item => item.id === id);
+            if (!id || matches.length !== 1 || !Object.hasOwn(matches[0], 'api_key_id') || !Object.hasOwn(matches[0], 'local_api_key_id')) {
+                status(formStatus, message + ' Review the connector list before starting another draft. Nothing was retried.', 'error');
+                return;
+            }
+            const fresh = matches[0];
+            if (edits !== revision || uncertainRecord || key !== keyOf(fresh)) {
+                // Keep the live controls, but compare the next explicit Save against the stored record.
+                submitted = uncertainRecord ? null : recovery.values;
+                record = draft.record = fresh;
+                draft.saved = true;
+                preset.remove();
+                heading.textContent = picker.querySelector('strong').textContent = fresh.label;
+                save.textContent = 'Save';
+                recovery = null;
+                state.textContent = 'Unsaved changes.';
+                status(formStatus, message + (key !== keyOf(fresh) ? ' The stored key differs from the submitted selection.' : '')
+                    + ' Draft retained. Review before saving again.', 'error');
+                renderList();
+                return;
+            }
+            draw({record: fresh, saved: true});
+            toast((fresh.label || 'Connector') + ' saved.');
+        };
+
         save.addEventListener('click', async () => {
-            if (busy) return;
+            if (busy || current !== draft) return;
+            const layout = root.querySelector('.cw-layout');
+            busy = layout.inert = save.disabled = true;
+            try {
+                if (recovery) await checkSave(); else await submit();
+            } finally {
+                busy = layout.inert = save.disabled = false;
+            }
+        });
+
+        const submit = async () => {
             const values = {label: label.read(), driver: driverSelect.value || null, url: urlField.read()};
             if (model) values.model = model.read();
             advanced.forEach(entry => { values[entry.field.name] = entry.read(); });
@@ -293,7 +344,7 @@ SynthUi.page('connectors', ctx => {
             if (!values.label) { status(formStatus, 'Give the connector a name.', 'error'); return; }
             if (!values.driver) { status(formStatus, 'Choose a service.', 'error'); return; }
             const changed = draft.saved ? Object.fromEntries(Object.entries(values).filter(([name, value]) =>
-                JSON.stringify(value) !== JSON.stringify(name === 'metadata' ? metadataOf(record) : record[name] ?? null)
+                JSON.stringify(value) !== JSON.stringify(submitted ? submitted[name] : name === 'metadata' ? metadataOf(record) : record[name] ?? null)
                 && !(value === null && record[name] === undefined))) : values;
             const keyToSave = selectedKey;
             if (!draft.saved && keyToSave && !keyListed(keyToSave)) {
@@ -301,28 +352,43 @@ SynthUi.page('connectors', ctx => {
                 return;
             }
             const keyChanged = keyToSave !== (draft.saved ? keyOf(record) : '');
-            busy = true;
-            save.disabled = true;
             status(formStatus, 'Saving…');
-            let saved = record;
+            const revision = edits;
+            let id = draft.saved ? record.id : null;
+            const writeRecord = !draft.saved || Object.keys(changed).length > 0;
+            let writingKey = false;
+            let uncertainRecord = false;
+            let message = '';
             try {
-                if (!draft.saved) saved = (await api.json(base, {method: 'POST', body: changed, purpose: api.EDIT, signal})).item;
-                else if (Object.keys(changed).length) saved = (await api.json(base + '/' + record.id, {method: 'PATCH', body: changed, purpose: api.EDIT, signal})).item;
-                if (keyChanged) {
-                    await api.json(base + '/' + saved.id + '/key', {method: 'PUT', body: {key: keyToSave || null}, purpose: api.EDIT, signal});
+                if (writeRecord) {
+                    const reply = await api.json(id ? base + '/' + id : base,
+                        {method: id ? 'PATCH' : 'POST', body: changed, purpose: api.EDIT, signal});
+                    const savedId = reply.item?.id;
+                    if (reply.ok !== true || !Number.isSafeInteger(savedId) || savedId < 1
+                        || (id ? savedId !== id : records.some(item => item.id === savedId))) throw new Error('Invalid connector response.');
+                    id = savedId;
+                    setRecordParam(id);
+                    message = 'Connector saved. ';
                 }
-                dirty = false;
-                toast((saved.label || 'Connector') + ' saved.');
-                await reload(saved.id);
+                if (keyChanged) {
+                    writingKey = true;
+                    const reply = await api.json(base + '/' + id + '/key',
+                        {method: 'PUT', body: {key: keyToSave || null}, purpose: api.EDIT, signal});
+                    if (reply.ok !== true || reply.id !== id || reply.key !== (keyToSave || null)) throw new Error('Invalid key response.');
+                    message += 'Key selection saved.';
+                }
             } catch (error) {
-                if (error?.name === 'AbortError') return;
-                status(formStatus, failText(error), 'error');
-                if (saved.id && !draft.saved) { dirty = false; await reload(saved.id); status(sideStatus, 'Created, but the key was not set: ' + failText(error), 'error'); }
-            } finally {
-                busy = false;
-                save.disabled = false;
+                if (signal.aborted) return;
+                if (writingKey) message += error.unknown === false ? 'Key change refused.' : 'Key change unconfirmed.';
+                else if (error.unknown === false) { status(formStatus, error.message, 'error'); return; }
+                else {
+                    uncertainRecord = true;
+                    message = id ? 'Connector change unconfirmed.' : 'Creation unconfirmed. Do not create a duplicate.';
+                }
             }
-        });
+            recovery = {id, message, revision, key: keyToSave, uncertainRecord, values};
+            await checkSave();
+        };
         exportButton?.addEventListener('click', () => {
             const names = ['id', ...schema.fields.filter(field => field.writable_on_create && !field.generated && !field.write_only && !field.server_set).map(field => field.name)];
             const cell = value => '"' + String(typeof value === 'object' && value !== null ? JSON.stringify(value) : (value ?? '')).replaceAll('"', '""') + '"';
@@ -443,7 +509,7 @@ SynthUi.page('connectors', ctx => {
         const preset = presetSelect.closest('label');
         const restoreFocus = root.contains(document.activeElement);
         const state = h('span', {class: 'synth-muted', text: dirty ? 'Unsaved changes.' : 'No unsaved changes.'});
-        const markChanged = () => { if (dirty) state.textContent = 'Unsaved changes.'; };
+        const markChanged = () => { edits++; if (dirty) state.textContent = 'Unsaved changes.'; };
         setupPanel.addEventListener('input', markChanged);
         setupPanel.addEventListener('change', markChanged);
         if (!draft.saved) setupPanel.prepend(preset);
@@ -455,12 +521,12 @@ SynthUi.page('connectors', ctx => {
     };
 
     const select = record => {
-        if ((dirty || busy) && !window.confirm('Discard the unsaved changes?')) return;
+        if (busy || (dirty && !window.confirm('Discard the unsaved changes?'))) return;
         setRecordParam(record.id);
         draw({record, saved: true});
     };
     const startDraft = (record, marked = false) => {
-        if ((dirty || busy) && !window.confirm('Discard the unsaved changes?')) return;
+        if (busy || (dirty && !window.confirm('Discard the unsaved changes?'))) return;
         setRecordParam(null);
         draw({record, saved: false, dirty: marked});
     };
@@ -542,7 +608,7 @@ SynthUi.page('connectors', ctx => {
     importFile.addEventListener('change', async () => {
         const files = [...importFile.files];
         importFile.value = '';
-        if (!files.length || busy) return;
+        if (!files.length || busy || (dirty && !window.confirm('Discard the unsaved changes?'))) return;
         busy = true;
         const created = [];
         const failed = [];
