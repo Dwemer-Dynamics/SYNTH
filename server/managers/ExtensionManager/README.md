@@ -17,6 +17,22 @@ extension files.
   enabled. Installing a folder changes nothing until it is enabled.
 - **Trust**: an enabled extension runs inside the server's PHP process.
 
+## Integer settings
+
+An integer setting in `extension.json` can declare either or both inclusive bounds.
+
+```json
+{"settings": {"offset": {"type": "integer", "default": 0, "min": -5, "max": 5}}}
+```
+
+Use JSON integers for the default and bounds. Strings, decimals, booleans and null are invalid.
+Only `integer` accepts `min` and `max`. The minimum cannot exceed the maximum. The default must
+lie within the range. If a stored override falls outside it, `ExtensionContext::setting()` returns
+the default and leaves the stored value untouched.
+
+Older hosts reject these fields even with the same API version. Omit both to support those hosts.
+Declaring bounds does not add a settings editor or grant write access.
+
 ## Hooks (API 1.2)
 
 API 1.1 adds the hooks marked 1.1 and API 1.2 the one marked 1.2; the four of 1.0 are unchanged, so an extension written for
