@@ -489,19 +489,16 @@ struct FactionCapture {
     std::string completeness{"unavailable"};
 };
 
-// Copy ranks without waiting on actor extra data or repeatedly querying live membership.
-[[nodiscard]] inline FactionCapture
-faction_memberships(const RE::Actor& actor, const RE::TESNPC* npc) {
-    if (npc == nullptr) return {{}, "unavailable"};
-    if (npc->factions.size() > maximum_faction_source_entries) return {{}, "unavailable"};
-
-    std::vector<std::pair<RE::TESFaction*, std::int16_t>> changes_copy;
 #if !defined(SYNTH_WITH_F4SEVR)
+// Flat only: copy the actor's runtime faction rank changes under one nonblocking read lease. False when the
+// list is contended, missing or capped, so the caller cannot attest membership.
+[[nodiscard]] inline bool
+copy_faction_changes(const RE::Actor& actor, std::vector<std::pair<RE::TESFaction*, std::int16_t>>& changes_copy) {
     if (actor.extraList != nullptr) {
         // GetByType takes a blocking lock and releases it before callers read its result.
         // Hold one nonblocking read lease while copying; resolve names only after release.
         const TryReadLock lock{actor.extraList->extraRWLock};
-        if (!lock.owns_lock()) return {{}, "unavailable"};
+        if (!lock.owns_lock()) return false;
         if (actor.extraList->extraData.HasType(RE::ExtraFactionChanges::TYPE)) {
             // The pinned flat BaseExtraList is standard-layout: head, tail, flags.
             // Copy its private first pointer without aliasing or importing a VR layout.
@@ -519,14 +516,43 @@ faction_memberships(const RE::Actor& actor, const RE::TESNPC* npc) {
                 }
             }
             // A flagged-but-missing record or a capped/cyclic chain cannot attest membership.
-            if (changes == nullptr) return {{}, "unavailable"};
-            if (changes->factionChanges.size() > maximum_faction_source_entries) return {{}, "unavailable"};
+            if (changes == nullptr) return false;
+            if (changes->factionChanges.size() > maximum_faction_source_entries) return false;
             changes_copy.reserve(changes->factionChanges.size());
             for (const auto& membership : changes->factionChanges) {
                 changes_copy.emplace_back(membership.faction, static_cast<std::int16_t>(membership.rank));
             }
         }
     }
+    return true;
+}
+
+// Flat only, shallow: Fallout4.esm CurrentCompanionFaction (00023C01) at rank >= 0, with no name reads.
+// nullopt when membership cannot be read, so a party member is not taken as having left.
+[[nodiscard]] inline std::optional<bool> current_companion_faction(const RE::Actor& actor, const RE::TESNPC* npc) {
+    constexpr std::uint32_t current_companion_faction_id = 0x00023C01U;
+    if (npc == nullptr || npc->factions.size() > maximum_faction_source_entries) return std::nullopt;
+    std::vector<std::pair<RE::TESFaction*, std::int16_t>> changes;
+    if (!copy_faction_changes(actor, changes)) return std::nullopt;
+    std::optional<std::int16_t> rank;
+    for (const auto& membership : npc->factions)
+        if (membership.faction != nullptr && membership.faction->GetFormID() == current_companion_faction_id)
+            rank = static_cast<std::int16_t>(membership.rank);
+    for (const auto& [faction, changed] : changes)
+        if (faction != nullptr && faction->GetFormID() == current_companion_faction_id) rank = changed;
+    return rank.has_value() && *rank >= 0;
+}
+#endif
+
+// Copy ranks without waiting on actor extra data or repeatedly querying live membership.
+[[nodiscard]] inline FactionCapture
+faction_memberships(const RE::Actor& actor, const RE::TESNPC* npc) {
+    if (npc == nullptr) return {{}, "unavailable"};
+    if (npc->factions.size() > maximum_faction_source_entries) return {{}, "unavailable"};
+
+    std::vector<std::pair<RE::TESFaction*, std::int16_t>> changes_copy;
+#if !defined(SYNTH_WITH_F4SEVR)
+    if (!copy_faction_changes(actor, changes_copy)) return {{}, "unavailable"};
 #else
     (void)actor;
 #endif
@@ -1520,6 +1546,9 @@ struct NearbyReferenceSnapshots final {
         }
     }
     auto with_stats = std::move(captured).with_actor_stats(std::move(stats));
+#if !defined(SYNTH_WITH_F4SEVR)
+    with_stats = std::move(with_stats).with_companion_faction(current_companion_faction(actor, npc));
+#endif
     // Deep capture only; one bounded read set per selected actor, never in the shallow discovery scan.
     if (!include_details) return with_stats;
     auto condition = actor_condition_snapshot(mutable_actor, actor_values);

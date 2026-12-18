@@ -7,14 +7,26 @@
   "required": ["event_id", "kind", "before", "after", "interval_ms", "age_ms"],
   "properties": {
     "event_id": {"type": "string", "pattern": "^player:[1-9][0-9]{0,15}$"},
-    "kind": {"enum": ["level_up", "combat_end"]},
+    "kind": {"enum": ["level_up", "combat_end", "party_changed"]},
     "before": {"$ref": "#/$defs/state"},
     "after": {"$ref": "#/$defs/state"},
     "interval_ms": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
     "age_ms": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
-    "participants": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/participant"}}
+    "participants": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/participant"}},
+    "joined": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/member"}},
+    "left": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/member"}}
   },
   "$defs": {
+    "member": {
+      "type": "object", "additionalProperties": false,
+      "required": ["form_id", "origin_plugin", "playthrough_id", "display_name"],
+      "properties": {
+        "form_id": {"type": "string", "pattern": "^0x[0-9A-F]{8}$"},
+        "origin_plugin": {"type": "string", "minLength": 1, "maxLength": 260},
+        "playthrough_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "display_name": {"type": "string", "minLength": 1, "maxLength": 255}
+      }
+    },
     "participant": {
       "type": "object", "additionalProperties": false,
       "required": ["form_id", "origin_plugin", "playthrough_id", "observed_game_time_ticks", "in_combat", "teammate"],
@@ -38,6 +50,12 @@
     }
   },
   "allOf": [{
+    "if": {"anyOf": [{"required": ["joined"]}, {"required": ["left"]}]},
+    "then": {"properties": {"kind": {"const": "party_changed"}}}
+  }, {
+    "if": {"properties": {"kind": {"const": "party_changed"}}},
+    "then": {"anyOf": [{"required": ["joined"]}, {"required": ["left"]}]}
+  }, {
     "if": {"required": ["participants"]},
     "then": {"properties": {"kind": {"const": "combat_end"}}}
   }, {

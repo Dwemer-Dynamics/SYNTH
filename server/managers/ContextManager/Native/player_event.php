@@ -4,11 +4,11 @@
 function synthValidatePlayerEvent($event): array
 {
     if (!is_array($event) || array_is_list($event)
-        || count($event)!==(array_key_exists('participants',$event)?7:6)
-        || array_diff(array_keys($event),['event_id','kind','before','after','interval_ms','age_ms','participants'])
+        || count($event)!==6+count(array_intersect(array_keys($event),['participants','joined','left']))
+        || array_diff(array_keys($event),['event_id','kind','before','after','interval_ms','age_ms','participants','joined','left'])
         || !is_string($event['event_id'] ?? null) || !preg_match('/^player:[1-9][0-9]{0,15}$/D',$event['event_id'])
         || intval(substr($event['event_id'],7))>9007199254740991
-        || !in_array($event['kind'] ?? '',['level_up','combat_end'],true)) {
+        || !in_array($event['kind'] ?? '',['level_up','combat_end','party_changed'],true)) {
         throw new DomainException('invalid_player_event');
     }
     foreach (['interval_ms'=>1,'age_ms'=>0] as $field=>$minimum) {
@@ -25,10 +25,35 @@ function synthValidatePlayerEvent($event): array
     }
     $before=$event['before'];$after=$event['after'];
     if ($after['game_time_ticks']<$before['game_time_ticks'] || $after['level']<$before['level']
-        || ($event['kind']==='level_up' ? $after['level']<=$before['level'] : (!$before['in_combat'] || $after['in_combat'])))
+        || match($event['kind']) {'level_up'=>$after['level']<=$before['level'],'combat_end'=>!$before['in_combat'] || $after['in_combat'],
+            default=>false})
         throw new DomainException('unproven_player_transition');
     if (array_key_exists('participants',$event)) synthValidateCombatParticipants($event);
+    if (($event['kind']==='party_changed')!==(isset($event['joined']) || isset($event['left']))) throw new DomainException('invalid_party_change');
+    if ($event['kind']==='party_changed') synthValidatePartyMembers($event);
     return $event;
+}
+
+// Copied scene observations of companions who joined or left: identity and the shown name, never a claimed reason.
+function synthValidatePartyMembers(array $event): void
+{
+    $seen=[];
+    foreach (['joined','left'] as $field) {
+        if (!array_key_exists($field,$event)) continue;
+        $members=$event[$field];
+        if (!is_array($members) || !array_is_list($members) || count($members)<1 || count($members)>16)
+            throw new DomainException('invalid_party_change');
+        foreach ($members as $member) {
+            if (!is_array($member) || array_is_list($member) || count($member)!==4
+                || array_diff(array_keys($member),['form_id','origin_plugin','playthrough_id','display_name'])
+                || !is_string($member['form_id'] ?? null) || !preg_match('/^0x[0-9A-F]{8}$/D',$member['form_id'])
+                || !is_string($member['origin_plugin'] ?? null) || $member['origin_plugin']==='' || strlen($member['origin_plugin'])>260
+                || !is_string($member['playthrough_id'] ?? null) || $member['playthrough_id']==='' || strlen($member['playthrough_id'])>128
+                || !is_string($member['display_name'] ?? null) || trim($member['display_name'])==='' || strlen($member['display_name'])>255
+                || isset($seen[$member['form_id']])) throw new DomainException('invalid_party_change');
+            $seen[$member['form_id']]=true;
+        }
+    }
 }
 
 // Copied encounter observations only: a teammate seen in combat before this end, never a claimed role or outcome.
@@ -66,6 +91,10 @@ function synthPersistPlayerEvent($db, array $event): void
             || $participant['playthrough_id']!==$payload['playthrough_id']
             || strcasecmp($participant['form_id'],$player['form_id'])===0) throw new DomainException('combat_participants_unbound');
     }
+    foreach (array_merge($transition['joined'] ?? [],$transition['left'] ?? []) as $member) {
+        if ($member['playthrough_id']!==$payload['playthrough_id'] || strcasecmp($member['form_id'],$player['form_id'])===0)
+            throw new DomainException('party_members_unbound');
+    }
     $input=$transition;unset($input['age_ms']);
     $owner=[$event['session_id'],$event['generation'],$payload['playthrough_id']];
     $partyJson=\Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->playerEventParty(strval($owner[0]),intval($owner[1]),strval($owner[2]),strval($transition['event_id']));
@@ -85,10 +114,21 @@ function synthPersistPlayerEvent($db, array $event): void
         || intval($payload['world']['game_time_ticks'] ?? 0)<$transition['after']['game_time_ticks']
         || intval($observed['level'] ?? 0)<$transition['after']['level']) throw new DomainException('player_event_context_unproven');
     $name=str_replace('|',' ',trim($payload['player']['display_name']));
-    $data=$transition['kind']==='level_up'
-        ? $name.' reached level '.$transition['after']['level'].' (previous observed level '.$transition['before']['level'].').'
-        : 'Combat ended near '.$name.'. This observation does not establish victory, kills, enemies or weapons.';
+    $people='|'.$name.'|';
+    if ($transition['kind']==='party_changed') {
+        $names=static fn(array $members): string => implode(', ',array_map(static fn(array $member): string
+            => str_replace('|',' ',trim(preg_replace('/[\p{C}<>{}]+/u',' ',$member['display_name']) ?? '')),$members));
+        $data=trim((isset($transition['joined']) ? $names($transition['joined']).' joined '.$name.'\'s party. ' : '')
+            .(isset($transition['left']) ? $names($transition['left']).' left '.$name.'\'s party.' : ''));
+        foreach (array_merge($transition['joined'] ?? [],$transition['left'] ?? []) as $member)
+            $people.=str_replace('|',' ',trim($member['display_name'])).'|';
+    } else {
+        $data=$transition['kind']==='level_up'
+            ? $name.' reached level '.$transition['after']['level'].' (previous observed level '.$transition['before']['level'].').'
+            : 'Combat ended near '.$name.'. This observation does not establish victory, kills, enemies or weapons.';
+    }
     $metadata=['schema'=>'synth.player.event.v1','event_id'=>$transition['event_id'],'player'=>$player,
         'input_event'=>$input,'capture_age_ms'=>$transition['age_ms'],'snapshot_sequence'=>$payload['snapshot_sequence']];
-    synth_protocol_persist_observation_history($db,$event,'player_event',$data,'|'.$name.'|','',$metadata,$transition['after']['game_time_ticks']);
+    synth_protocol_persist_observation_history($db,$event,'player_event',$data,$people,'',$metadata,$transition['after']['game_time_ticks']);
+    if ($transition['kind']==='party_changed') \Synth\Managers\WorldKnowledgeManager\GameplayLearning::partyChanged($db,$event,$transition);
 }
