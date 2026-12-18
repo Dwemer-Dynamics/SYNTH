@@ -28,7 +28,15 @@ final class NarratorDefinitionRevisionDao
     /** Appends a revision to a definition and returns its revision id. Runs inside the caller's transaction. */
     public function insertRevision(string $definitionId, ?int $priorRevisionId, string $name, string $personality, string $background, string $style, string $voice, ?int $profileId): int
     {
-        return (int) $this->connection()->fetchOne(
+        // Keep the explicit profile through publication of this immutable revision.
+        $connection = $this->connection();
+        if ($profileId !== null && $connection->fetchOne(
+            'SELECT 1 FROM public.core_profiles WHERE id = ? FOR KEY SHARE', [$profileId]
+        ) === false) {
+            throw new \InvalidArgumentException('Choose an existing profile or leave it on the default narrator profile.');
+        }
+
+        return (int) $connection->fetchOne(
             'INSERT INTO public.core_narrator_definition_revision
                 (definition_id,prior_revision_id,name,personality,background,style,voice,profile_id)
                 VALUES(?,?,?,?,?,?,?,?) RETURNING revision_id',

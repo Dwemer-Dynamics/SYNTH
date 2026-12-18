@@ -46,6 +46,10 @@ class Narrator
      */
     public function set(string $key, string $value): bool
     {
+        if ($key === 'profile_id') {
+            return \Synth\Managers\ConfigManager\ConfigManager::forSession($this->db)->set('narrator', $key, $value);
+        }
+
         $escaped_key = $this->escape($key);
         $escaped_value = $this->escape($value);
         
@@ -90,6 +94,11 @@ class Narrator
      */
     public function setMultiple(array $data): bool
     {
+        // A refused assignment must not leave a partial batch.
+        if (array_key_exists('profile_id', $data)) {
+            return \Synth\Managers\ConfigManager\ConfigManager::forSession($this->db)->setMany('narrator', $data);
+        }
+
         $success = true;
         foreach ($data as $key => $value) {
             if (!$this->set($key, $value)) {

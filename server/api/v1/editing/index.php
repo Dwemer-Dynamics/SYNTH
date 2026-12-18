@@ -434,9 +434,8 @@ function synthEditServeEntity(array $parts, string $method): void
             return;
         }
         $revision = null;
-        // Profile PATCH needs the revision returned with the list or single record.
-        if ((($entityName === 'profile' && $method === 'PATCH')
-                || ($library && in_array($method, ['PATCH', 'DELETE'], true)))
+        // Profile and Library writes use the revision displayed by the editor.
+        if (($entityName === 'profile' || $library) && in_array($method, ['PATCH', 'DELETE'], true)
             && is_string($query['expected_revision'] ?? null)) {
             $revision = $query['expected_revision'];
             unset($query['expected_revision']);

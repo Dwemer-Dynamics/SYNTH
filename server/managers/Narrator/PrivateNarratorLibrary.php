@@ -108,10 +108,6 @@ final class PrivateNarratorLibrary
             throw new \DomainException('Private narrator tables are not installed. Run the database update first.');
         }
         $db = \Synth\Bootstrap::db();
-        if ($profileId !== null && !ProfileDao::current($db)->exists($profileId)) {
-            throw new \InvalidArgumentException('Choose an existing profile or leave it on the default narrator profile.');
-        }
-
         return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId, $expected): array {
             $definitions = NarratorDefinitionDao::current($db);
             $id = $definitionId;

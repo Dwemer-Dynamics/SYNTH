@@ -118,9 +118,11 @@ class PrivateNarratorDao
     public function select(string $definitionId): int
     {
         return $this->locked(function ($connection, array $event, array $head) use ($definitionId): int {
-            $latest = $this->lockedOne($connection, 'SELECT r.revision_id FROM public.core_narrator_definition d
-                JOIN public.core_narrator_definition_revision r USING(definition_id)
-                WHERE d.definition_id=$1 AND d.retired_at IS NULL ORDER BY r.revision_id DESC LIMIT 1', [$definitionId]);
+            // Exclude retirement and read the newest revision after any concurrent edit has committed.
+            $live = $this->lockedOne($connection, 'SELECT 1 FROM public.core_narrator_definition
+                WHERE definition_id=$1 AND retired_at IS NULL FOR SHARE', [$definitionId]);
+            $latest = $live ? $this->lockedOne($connection, 'SELECT revision_id,profile_id FROM public.core_narrator_definition_revision
+                WHERE definition_id=$1 ORDER BY revision_id DESC LIMIT 1', [$definitionId]) : null;
             if ($latest === null) throw new NarratorRejected('narrator_definition_unknown');
             $state = $this->state($head['state_id']);
             $revision = intval($latest['revision_id']);
@@ -130,6 +132,7 @@ class PrivateNarratorDao
             $applied = $state['applied'];
             if (!isset($applied[$definitionId]) && count($applied) >= self::LIBRARY_LIMIT)
                 throw new NarratorRejected('narrator_save_definition_limit');
+            $this->lockAssignment($connection, $latest['profile_id']);
             $applied[$definitionId] = $revision;
             $stateId = $this->insertState($connection, $event, $head, $applied, $definitionId, $state['transcript_head'], 'select');
             self::retireLane($connection, $event, $head);
@@ -186,10 +189,15 @@ class PrivateNarratorDao
                 $id = $offer['definition_id'];
                 $selected = $state['selected'];
                 $revision = intval($offer['revision_id']);
-                $live = $this->lockedOne($connection, 'SELECT 1 FROM public.core_narrator_definition d
+                $live = $this->lockedOne($connection, 'SELECT r.profile_id FROM public.core_narrator_definition d
                     JOIN public.core_narrator_definition_revision r USING (definition_id)
                     WHERE d.definition_id=$1 AND d.retired_at IS NULL AND r.revision_id=$2 FOR SHARE OF d', [$id, $revision]);
                 if (!$live) throw new NarratorRejected('narrator_offer_unavailable');
+                $this->lockAssignment($connection, $live['profile_id']);
+                // A wait on either row can outlast the offer. NOW() is frozen at transaction start.
+                if (!$this->lockedOne($connection, "SELECT 1 FROM public.core_narrator_offer
+                    WHERE offer_id=$1 AND created_at > clock_timestamp() - $2 * INTERVAL '1 minute'",
+                    [$offerId, NarratorOfferDao::LIFETIME_MINUTES])) throw new NarratorRejected('narrator_offer_unavailable');
                 if ($offer['switch_selection'] === 't') {
                     if ($applied[$id] !== $revision) throw new NarratorRejected('narrator_offer_unavailable');
                     $selected = $id;
@@ -548,6 +556,15 @@ class PrivateNarratorDao
             $head['state_id'] = $head['state_id'] === null ? null : intval($head['state_id']);
             return $operation($connection, $event, $head);
         }, 2000);
+    }
+
+    // Only the newly applied revision needs protection. Never validate historical peers during cleanup.
+    private function lockAssignment($connection, ?string $profileId): void
+    {
+        if ($profileId !== null && !$this->lockedOne($connection,
+            'SELECT 1 FROM public.core_profiles WHERE id=$1 FOR KEY SHARE', [$profileId])) {
+            throw new NarratorRejected('narrator_provider_unsupported');
+        }
     }
 
     private function lockedOne($connection, string $sql, array $params): ?array
