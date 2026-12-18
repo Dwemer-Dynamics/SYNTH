@@ -1194,10 +1194,10 @@
         forward.onclick = () => showProfile(start + 4, true);
         detail.replaceChildren(element('h2', '', (row.label || '#' + row.id) + (row.default ? ' · NPC default' : '')));
         const line = text => detail.append(element('p', '', text));
-        line('Profile memory · Middle term ' + (row.memory ? 'on' : 'off') + ' before NPC overrides');
+        line('Recollections · Profile default ' + (row.memory ? 'on' : 'off') + ' unless overridden for an NPC.');
+        line('Summarizes recent conversations for each NPC. The first update needs at least 5 eligible conversation summaries. Later updates need at least 10 new ones.');
         if (profileEditable && row.current && assigned && row.slot > 0) {
-            line('Changes affect every NPC using this profile unless the NPC has an override.');
-            const toggle = element('button', 'button secondary', 'Middle Term Memory');
+            const toggle = element('button', 'button secondary', 'Recollections');
             const save = element('button', 'button', 'Save Profile');
             const discard = element('button', 'button secondary', 'Discard');
             toggle.id = 'profile-memory';
@@ -1205,7 +1205,7 @@
             discard.id = 'profile-discard';
             const update = () => {
                 toggle.setAttribute('aria-pressed', String(profileDirty ? !row.memory : row.memory));
-                toggle.textContent = 'Middle Term Memory · ' + ((profileDirty ? !row.memory : row.memory) ? 'On' : 'Off');
+                toggle.textContent = 'Recollections · ' + ((profileDirty ? !row.memory : row.memory) ? 'On' : 'Off');
                 toggle.disabled = profileSaving || profileUncertain;
                 save.disabled = !profileDirty || toggle.disabled;
                 discard.disabled = !profileDirty || profileSaving;

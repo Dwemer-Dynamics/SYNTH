@@ -831,7 +831,7 @@ SynthUi.page('npcs', ctx => {
             remove.addEventListener('click', () => { aiState.events = aiState.events.filter(item => item !== event); renderAiEvents(); });
             return h('li', {}, h('div', {}, h('strong', {text: event.label || 'Event'}), h('p', {text: event.content || ''})), remove);
         }) : [h('li', {class: 'synth-muted', text: 'No events chosen. The profile is then written from the character sheet, memory and your instructions.'})]));
-        status(aiLine, aiState.events.length + ' of ' + aiState.total + ' events chosen.' + (aiState.memory ? ' Middle-term memory is added too.' : ''));
+        status(aiLine, aiState.events.length + ' of ' + aiState.total + ' events chosen.' + (aiState.memory ? ' This NPC’s saved Recollections are also included.' : ''));
     };
     const loadAiPreview = async () => {
         const id = aiState.id;

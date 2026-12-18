@@ -275,7 +275,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CORE_CONNECTOR_PLAYER' => 'Player Respeech',
             'CORE_CONNECTOR_DIARY' => 'Diary model',
             'CORE_CONNECTOR_SUMMARY' => 'Summaries',
-            'CORE_CONNECTOR_MEDIUMTERM' => 'Middle Term Memory',
+            'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections model',
             'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier',
             'JEV_ACTIONS_ENABLED' => 'Decision Actions',
             'CORE_CONNECTOR_DECISION' => 'Decision Connector',
