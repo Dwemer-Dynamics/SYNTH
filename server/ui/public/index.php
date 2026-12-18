@@ -324,7 +324,7 @@ $renderPage = static function (ServerRequestInterface $request, ResponseInterfac
         $response = $response->withHeader('Cache-Control', 'no-store');
     }
 
-    if (($page['menu'] ?? null) === 'settings' && $page['template'] !== 'settings.twig') {
+    if ($page['template'] !== 'settings.twig') {
         $vars['setting_search_labels'] = FavoriteSettings::searchLabels();
     }
 
