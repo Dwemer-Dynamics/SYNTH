@@ -217,18 +217,20 @@ class NpcMaster
     public function update($id, $data, $existingNpcData = null)
     {
         $id=(int)$id;
-        return $this->withProfileRowWrite($id,fn($existing)=>$this->persistProfileUpdate($id,$data,$existing));
+        // A concurrent assignment must be visible before deciding whether to skip normalization.
+        return $this->withProfileRowWrite($id, fn ($existing) =>
+            $this->persistProfileUpdate($id, $data, $existing), !array_key_exists('profile_id', $data));
     }
 
     // Normalization uses the row read inside the write boundary, for both explicit and generic updates.
-    private function persistProfileUpdate(int $id, $data, array $existing)
-    {
+    private function persistProfileUpdate(int $id, $data, array $existing, bool $overwrite = false) {
         $data = $this->normalizeNpcDataForPersistence($data, $existing ?: null);
         if ($this->turnMetadataOnly) {
             // Autofill passes a full snapshot. Only the randomizer owns metadata.
             $field = array_key_exists('extended_data', $data) ? 'extended_data' : 'metadata';
             $data = array_intersect_key($data, [$field => true]);
-        } else {
+        } elseif ($overwrite || empty($existing['lock_profile']) || array_key_exists('profile_id', $data)) {
+            // A partial edit must leave a locked assignment out of SQL, including a locked NULL.
             if (!empty($existing['actor_identity_id']) && !array_key_exists('profile_id', $data)) {
                 $data['profile_id'] = $existing['profile_id'] ?? null;
             }
@@ -316,7 +318,7 @@ class NpcMaster
         return $this->withProfileRowWrite($id,function($existing)use($id,$data) {
             $data=$this->preserveResolvedVoiceOnGenericUpdate($data,$existing);
             return $this->persistProfileUpdate($id,$data,$existing);
-        });
+        }, !array_key_exists('profile_id', $data));
     }
 
     // Prevent stale runtime row snapshots from erasing a voice resolved by a newer game-data event.
@@ -739,7 +741,9 @@ class NpcMaster
 
         // Insert or update into DB
         if ($existing) {
-            $this->update($existing['id'], $rowData);
+            $id = (int) $existing['id'];
+            $this->withProfileRowWrite($id, fn ($current) =>
+                $this->persistProfileUpdate($id, $rowData, $current, true));
         } else {
             $this->create($rowData);
         }
