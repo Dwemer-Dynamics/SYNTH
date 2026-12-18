@@ -74,15 +74,23 @@ body .settings-page .st-jumps button[aria-current] { border-color: var(--synth-a
 body .settings-page button[data-favorite] { min-width: 28px; min-height: 28px; padding: 2px 6px !important; font-size: 16px !important; line-height: 1; align-self: center; }
 body .settings-page button[data-favorite][aria-pressed="true"] { color: var(--synth-warning) !important; }
 .settings-page [data-category="common"] .st-rows { grid-auto-flow: row; }
-.settings-page .st-row:has([data-favorite]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-.settings-page .st-row:has([data-favorite]) > :is(.st-row-head, .st-help, .st-row-error) { grid-column: 1 / -1; }
+.settings-page .st-row-head:has(> [data-favorite]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    row-gap: 0;
+}
+.settings-page .st-row-head:has(> [data-favorite]) > .st-tag { grid-column: 2; white-space: normal; }
+/* Cached scripts still place the star beside the control. */
+.settings-page .st-row:has(> [data-favorite]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.settings-page .st-row:has(> [data-favorite]) > :is(.st-row-head, .st-help, .st-row-error) { grid-column: 1 / -1; }
 @media (min-width: 1200px) {
-    .settings-page .st-panel[data-category] .st-row:not(.is-wide):has([data-favorite]) {
+    .settings-page .st-panel[data-category] .st-row:not(.is-wide):has(> [data-favorite]) {
         grid-template-columns: minmax(130px, 2fr) minmax(0, 3fr) auto;
         column-gap: 8px;
     }
     .settings-page .st-row:has([data-favorite]) > .st-switch { justify-self: end; }
-    .settings-page .st-row:not(.is-wide):has([data-favorite]) > .st-row-head { grid-column: auto; }
+    .settings-page .st-row:not(.is-wide):has(> [data-favorite]) > .st-row-head { grid-column: auto; }
 }
 .st-row.is-wide { grid-column: 1 / -1; }
 .st-row.is-dirty { border-color: var(--synth-accent); }
