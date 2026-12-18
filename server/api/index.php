@@ -61,6 +61,12 @@ if ($route === 'mcp') {
     return;
 }
 
+// Settings reads and edits must never reach app.boot or extension request/response filters.
+if (preg_match('#^extensions/[^/]*/settings(?:/|$)#D', $route)) {
+    require __DIR__ . '/v1/extension-settings.php';
+    return;
+}
+
 $synthApiBodyLimits = [
     'speech/transcribe' => 16777216 + 65536, // a 16 MiB recording plus multipart framing
     'narrator/transcribe' => 16777216 + 65536, // the private narrator's recording, bounded like speech/transcribe

@@ -93,11 +93,58 @@ final class ExtensionState
     /** @param callable(array): array $change */
     private function mutate(callable $change): void
     {
+        $this->locked(function () use ($change): void {
+            $this->write($change($this->read()));
+        });
+    }
+
+    // The editor must retain unknown keys and JSON objects that read() normalizes away.
+    public function settingsSnapshot(): \stdClass
+    {
+        clearstatcache(true, $this->file);
+        if (is_link($this->file)) throw new \RuntimeException('extension_state_invalid');
+        if (!file_exists($this->file)) return new \stdClass();
+        $json = is_file($this->file) ? @file_get_contents($this->file, false, null, 0, 1048577) : false;
+        if ($json === false || strlen($json) > 1048576) throw new \RuntimeException('extension_state_invalid');
+        return self::decodeObject($json);
+    }
+
+    // Reject duplicate properties and lossy number conversions. Strip strings before comparing
+    // JSON structure so escaped characters and whitespace inside a value remain immaterial.
+    public static function decodeObject(string $json): \stdClass
+    {
+        $data = json_decode($json, false, 64, JSON_THROW_ON_ERROR);
+        $structure = static function (string $text): string {
+            $bare = preg_replace('~"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"~s', '""', $text);
+            if ($bare === null) throw new \JsonException();
+            return str_replace([" ", "\n", "\t", "\r"], '', $bare);
+        };
+        if (!$data instanceof \stdClass || $structure($json) !== $structure(json_encode($data, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION))) {
+            throw new \JsonException();
+        }
+        return $data;
+    }
+
+    /** @param callable(\stdClass): array $edit Validates and edits the snapshot in place, returning its public projection. */
+    public function editSettings(callable $edit): array
+    {
+        return $this->locked(function () use ($edit): array {
+            $state = $this->settingsSnapshot();
+            $result = $edit($state);
+            $json = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)."\n";
+            if (strlen($json) > 1048576) throw new \RuntimeException('extension_state_too_large');
+            $this->replace($json);
+            return $result;
+        });
+    }
+
+    private function locked(callable $operation): mixed
+    {
         $dir = dirname($this->file);
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) throw new \RuntimeException('extension_state_unwritable');
         $lock = @fopen($this->file.'.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX)) throw new \RuntimeException('extension_state_unwritable');
-        try { $this->write($change($this->read())); }
+        try { return $operation(); }
         finally { flock($lock, LOCK_UN); fclose($lock); }
     }
 
@@ -108,8 +155,13 @@ final class ExtensionState
         $state['settings'] = (object) ($state['settings'] ?? []);
         if (($state['deferred_events'] ?? false) !== true) unset($state['deferred_events']);
         $json = json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
+        $this->replace($json);
+    }
+
+    private function replace(string $json): void
+    {
         $temp = $this->file.'.'.bin2hex(random_bytes(4)).'.tmp';
-        if (file_put_contents($temp, $json, LOCK_EX) === false || !rename($temp, $this->file)) {
+        if (@file_put_contents($temp, $json, LOCK_EX) !== strlen($json) || !@rename($temp, $this->file)) {
             @unlink($temp);
             throw new \RuntimeException('extension_state_unwritable');
         }
