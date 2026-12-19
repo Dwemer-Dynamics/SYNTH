@@ -8,6 +8,8 @@
  *   of the newest context of this session and generation received by then; an activation before this load has none);
  * - updated: a step other than the last one reached in that window, with the new current objective;
  * - completed: the last step reached in that window.
+ * A step completed from the dashboard is recorded without a game time; like an activation, it takes the game time of the
+ * newest context of this session and generation received by then.
  *
  * Steps come from reachedSteps, so a step recorded after the loaded game time never shows and loading an older or a much
  * later save replays nothing. The game shows each id once and treats the first status after a load as a baseline
@@ -56,8 +58,10 @@ final class AuthoredQuestNotices
             // Steps reached by the window start (rows without a game time included) are old news.
             $before = AiQuest::reachedSteps($db, array_map(static fn (array $quest): array => [
                 'quest_id' => $quest['quest_id'], 'revision' => $quest['revision']], $quests), max(1, $now - self::WINDOW_TICKS));
-            $activations = is_string($event['session_id'] ?? null) && is_int($event['generation'] ?? null)
-                ? AiQuest::activationGamets($db, $playthrough, $event['session_id'], $event['generation']) : [];
+            $session = is_string($event['session_id'] ?? null) && is_int($event['generation'] ?? null);
+            $activations = $session ? AiQuest::activationGamets($db, $playthrough, $event['session_id'], $event['generation']) : [];
+            // A dashboard-completed step has no game time of its own; it is new when reached in the window by the same clock.
+            $authorSteps = $session ? AiQuest::authorStepGamets($db, $playthrough, $event['session_id'], $event['generation']) : [];
             $events = [];
             foreach ($quests as $quest) {
                 $definition = $quest['definition'];
@@ -70,7 +74,9 @@ final class AuthoredQuestNotices
                     $events[] = [$activated->format('U.u'), $prefix . 'start', 'AI quest started: ' . $title];
                 }
                 foreach ($quest['reached'] as $index => $reachedAt) {
-                    if (isset($before[$quest['quest_id']][$index])) {
+                    $authorAt = $authorSteps[$quest['quest_id']][$index] ?? null;
+                    $authorNew = $authorAt !== null && $authorAt <= $now && $authorAt > $now - self::WINDOW_TICKS;
+                    if (isset($before[$quest['quest_id']][$index]) && !$authorNew) {
                         continue;
                     }
                     $at = (new DateTimeImmutable($reachedAt))->format('U.u');

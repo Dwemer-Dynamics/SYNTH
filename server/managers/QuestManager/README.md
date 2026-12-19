@@ -99,8 +99,8 @@ active quests.
   `context.quest_events` carries up to 4 recent events as `authored_quest_notices` (`AuthoredQuestNotices`): "AI quest
   started: title" for an activation, "AI quest updated: title: objective" (the new current objective) for a step and
   "AI quest completed: title" for the last step, each only within the last two game hours before the loaded game time.
-  An activation takes the game time of the session's newest context received by then; one from before the current
-  load never shows. The game shows each new one once in the HUD ([Quests] AiQuestNotices); the first accepted
+  An activation, and a step completed from the dashboard (stored without a game time), takes the game time of the
+  session's newest context received by then; one from before the current load never shows. The game shows each new one once in the HUD ([Quests] AiQuestNotices); the first accepted
   context after a load or a new session shows nothing, so an older save never replays old notices. No model call, no
   game command, no Pip-Boy entry or marker. VR gets none.
 
