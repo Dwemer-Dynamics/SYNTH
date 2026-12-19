@@ -653,7 +653,7 @@ private:
         core::WorldEventKind::items_crafted, core::WorldEventKind::settlement_built, core::WorldEventKind::items_harvested,
         core::WorldEventKind::player_addicted,
         core::WorldEventKind::object_activated, core::WorldEventKind::player_perk_gained, core::WorldEventKind::player_illness,
-        core::WorldEventKind::player_magazine_read};
+        core::WorldEventKind::player_magazine_read, core::WorldEventKind::player_speech_challenge};
     static constexpr auto world_reaction_window = std::chrono::seconds{45};
     // Network worker: after an exact ACK, the most important commentable event of the batch replaces any older one.
     void note_world_reaction(const std::vector<core::WorldEvent>& events) {

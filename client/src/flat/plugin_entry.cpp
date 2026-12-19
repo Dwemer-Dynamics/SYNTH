@@ -26,6 +26,7 @@
 #include "fallout/flat/flat_activation_events.hpp"
 #include "fallout/flat/flat_perk_events.hpp"
 #include "fallout/flat/flat_magazine_events.hpp"
+#include "fallout/flat/flat_speech_challenge_events.hpp"
 #include "fallout/flat/flat_location_catalog.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
@@ -1172,9 +1173,12 @@ void pump_runtime_impl() {
             using Status=synth::adapters::FlatVanillaDialogue::Status;
             if (sample.status==Status::absent) vanilla_dialogue_tracker.absent(owner);
             else if (sample.status==Status::excluded) vanilla_dialogue_tracker.excluded(owner);
-            else if (sample.status==Status::present && vanilla_dialogue_tracker.present(owner,sample.line) &&
-                     sample.eligible &&
-                     synth::adapters::commonlib::save_context_store.vanilla_dialogue(session_save_epoch).value_or(false)) {
+            const bool fresh_line=sample.status==Status::present && vanilla_dialogue_tracker.present(owner,sample.line) &&
+                sample.eligible;
+            // A speech challenge result rides on the NPC's reply line; [RpgEvents] DetailEvents and the speech_events grant.
+            if (fresh_line && session->speech_events_ready() && session->configuration().behavior.detail_events)
+                synth::adapters::FlatSpeechChallengeEvents::note(sample.line,now);
+            if (fresh_line && synth::adapters::commonlib::save_context_store.vanilla_dialogue(session_save_epoch).value_or(false)) {
                 const auto serial=session->next_observed_dialogue_serial();
                 bool accepted=false;
                 if (session->observed_dialogue_capture_ready()) {
@@ -1240,6 +1244,7 @@ void pump_runtime_impl() {
             synth::adapters::FlatActivationEvents::reset();
             synth::adapters::FlatPerkEvents::reset();
             synth::adapters::FlatMagazineEvents::reset();
+            synth::adapters::FlatSpeechChallengeEvents::reset();
             synth::ModEvents::get().open(0);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
@@ -1267,6 +1272,10 @@ void pump_runtime_impl() {
             if (session->magazine_events_ready() && session->configuration().behavior.detail_events)
                 synth::adapters::FlatMagazineEvents::poll(now,polled.events);
             else synth::adapters::FlatMagazineEvents::reset();
+            // Speech challenge results only after the server's speech_events grant; [RpgEvents] DetailEvents covers them.
+            if (session->speech_events_ready() && session->configuration().behavior.detail_events)
+                synth::adapters::FlatSpeechChallengeEvents::poll(now,polled.events);
+            else synth::adapters::FlatSpeechChallengeEvents::reset();
             // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
             auto& mod_events=synth::ModEvents::get();
             mod_events.open(runtime->generation().value());
@@ -2112,6 +2121,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::adapters::FlatActivationEvents::reset();
         synth::adapters::FlatPerkEvents::reset();
         synth::adapters::FlatMagazineEvents::reset();
+        synth::adapters::FlatSpeechChallengeEvents::reset();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
     case F4SE::MessagingInterface::kPostLoadGame: {
@@ -2141,6 +2151,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::adapters::FlatActivationEvents::reset();
         synth::adapters::FlatPerkEvents::reset();
         synth::adapters::FlatMagazineEvents::reset();
+        synth::adapters::FlatSpeechChallengeEvents::reset();
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};

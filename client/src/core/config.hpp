@@ -95,7 +95,7 @@ struct BehaviorConfig {
     bool crime_events{};
     // Flat world events: record lock picked, terminal hacked, items crafted, location cleared, settlement building,
     // harvesting, the player getting addicted, activator use (switches, buttons, levers), perks taken, survival illnesses
-    // and perk magazines read in history. No model call.
+    // perk magazines read and speech challenges passed or failed in history. No model call.
     bool detail_events{true};
     // Flat world events: a pickup is reported only when the stack's base value x count reaches this; 0 reports every pickup.
     std::uint32_t pickup_min_value{};
