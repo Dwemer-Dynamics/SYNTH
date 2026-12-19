@@ -138,6 +138,7 @@ public:
         {
             std::scoped_lock lock{action_mutex_};
             dropped.swap(pending_actions_);
+            early_actions_.clear();
         }
         confirm::prompt().interrupt(ended);
         if (terminal_.load(std::memory_order_acquire)) return;
@@ -151,18 +152,20 @@ public:
     template <class Check>
     [[nodiscard]] bool while_idle(Check&& check) {
         std::scoped_lock lock{action_mutex_};
-        return pending_actions_.empty() && std::forward<Check>(check)();
+        return pending_actions_.empty() && early_actions_.empty() && std::forward<Check>(check)();
     }
 
     // Nonblocking variant for frame-rate admission checks; a contended queue reads as busy.
     template <class Check>
     [[nodiscard]] bool try_while_idle(Check&& check) {
         std::unique_lock lock{action_mutex_, std::try_to_lock};
-        return lock.owns_lock() && pending_actions_.empty() && std::forward<Check>(check)();
+        return lock.owns_lock() && pending_actions_.empty() && early_actions_.empty() && std::forward<Check>(check)();
     }
 
-    // Freeze the start window on receipt. The caller suspends holds and filters social-owned lines.
-    void enqueue(const protocol_native::Action& action, Snapshot snapshot, ContextBinding binding) {
+    // Freeze the start window on receipt. The caller suspends holds and filters social-owned lines. A non-empty
+    // `early_request` (action.before_reply.v1) puts the action in the early lane, which pump(runtime, true) starts while
+    // that request's reply still streams or plays; its result is posted only once that response closed.
+    void enqueue(const protocol_native::Action& action, Snapshot snapshot, ContextBinding binding, std::string early_request = {}) {
         // Human menu selection has its own bounded window, independent of the HTTP timeout.
         const auto action_budget=action.name=="open_inventory" && action.capability=="action.open_inventory" && client_.gift_menu_ready()
             ? std::uint64_t{120000} : request_timeout_ms();
@@ -171,7 +174,8 @@ public:
             ? tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{std::min<std::uint64_t>(action.deadline_ms, 60000)}
             : runtime::action_start_deadline(action.deadline_ms, action_budget);
         std::scoped_lock lock{action_mutex_};
-        if (pending_actions_.size() >= 32) {
+        auto& queue = early_request.empty() ? pending_actions_ : early_actions_;
+        if (queue.size() >= (early_request.empty() ? 32U : 4U)) {
             notify_("SYNTH action queue is full");
             return;
         }
@@ -180,8 +184,8 @@ public:
             notify_("SYNTH action was repeated or its session limit was reached");
             return;
         }
-        pending_actions_.push_back(PendingAction{action, std::move(snapshot), std::move(binding),
-            action_deadline, ++next_serial_});
+        queue.push_back(PendingAction{action, std::move(snapshot), std::move(binding),
+            action_deadline, ++next_serial_, {}, {}, std::move(early_request)});
     }
 
     enum class Pump : unsigned char { idle, blocked, dispatched };
@@ -189,25 +193,28 @@ public:
     // Game thread, after the session's speech/response/activity idle gate. The front actor is copied
     // and the lock released before the social release runs native work; dispatch then requires the
     // same front entry, so a replaced or newly arrived front waits for its own release next frame.
-    [[nodiscard]] Pump pump(runtime::IFalloutRuntime& runtime) {
+    // `early` pumps only the early lane, before that idle gate (pause and player voice still stop it).
+    [[nodiscard]] Pump pump(runtime::IFalloutRuntime& runtime, bool early = false) {
+        auto& queue = early ? early_actions_ : pending_actions_;
         std::optional<std::uint64_t> front;
         std::optional<protocol_native::Identity> actor;
         {
             std::scoped_lock lock{action_mutex_};
-            if (!pending_actions_.empty()) {
-                front = pending_actions_.front().serial;
-                actor = pending_actions_.front().action.actor;
+            if (!queue.empty()) {
+                front = queue.front().serial;
+                actor = queue.front().action.actor;
             }
         }
+        if (early && !front) return Pump::idle;
         if (actor && !release_social_(*actor, runtime)) return Pump::blocked;
         if (!runtime.conversation_actions_ready()) return Pump::blocked;
         std::optional<PendingAction> pending;
         {
             std::scoped_lock lock{action_mutex_};
-            if (!pending_actions_.empty()) {
-                if (!front || pending_actions_.front().serial != *front) return Pump::blocked;
-                pending.emplace(std::move(pending_actions_.front()));
-                pending_actions_.pop_front();
+            if (!queue.empty()) {
+                if (!front || queue.front().serial != *front) return Pump::blocked;
+                pending.emplace(std::move(queue.front()));
+                queue.pop_front();
             }
         }
         if (!pending) return Pump::idle;
@@ -231,6 +238,8 @@ private:
         // Use PipVision only: the frame frozen in pump() (it holds the one-capture admission) or why none was taken.
         std::shared_ptr<void> pipvision;
         std::string pipvision_refusal;
+        // action.before_reply.v1: the request whose reply was still open when this action arrived; empty otherwise.
+        std::string early_request;
     };
 
     using RuntimeActionCompletion = runtime::ActionCompletion;
@@ -717,6 +726,13 @@ private:
                     detail = std::move(result.second);
                 }
                 if (detail.size() > 1024) detail.resize(1024);
+                // Posts the result; for an early action this may run later, as its own network task.
+                auto deliver = [this, pending, status = std::move(status), detail = std::move(detail),
+                    after_result = std::move(after_result), inventory_observation = std::move(inventory_observation),
+                    transfer_observation = std::move(transfer_observation), trade_observation = std::move(trade_observation),
+                    trade_snapshot = std::move(trade_snapshot)](const core::CancellationToken& cancellation) mutable {
+                const auto& action = pending.action;
+                const auto& snapshot = pending.snapshot;
                 // The v2 results (with inventories) also carry the action's receipt; send_action_result drops it on v1.
                 const auto receipt_status = status;
                 const auto receipt_detail = detail;
@@ -777,6 +793,28 @@ private:
                         }
                     }
                 }
+                };
+                if (pending.early_request.empty()) {
+                    deliver(cancellation);
+                    return;
+                }
+                // An early action's result waits until its own response closed, so it never opens a continuation while
+                // that reply still owns the turn. It is parked, not slept on: this worker is free for the rest of the
+                // reply, and the result is resubmitted as a fresh network task when the response closes (the activity
+                // count stays held meanwhile). A cancel or retirement meanwhile drops it (the action stays done).
+                auto parked = std::make_shared<decltype(deliver)>(std::move(deliver));
+                auto resubmit = [this, turn = pending.binding.cancellation,
+                    task = tasks::TaskLanes::track_activity(active_actions_, [this, parked](const core::CancellationToken& next) {
+                        if (next.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                        (*parked)(next);
+                    })] {
+                    if (turn.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                    if (network_.try_submit("network", tasks::TaskClass::current_turn,
+                            tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms()}, turn, task)
+                        != tasks::SubmitResult::accepted)
+                        notify_("SYNTH action result delivery queue is full");
+                };
+                if (!client_.defer_until_early_response_closed(pending.early_request, resubmit)) (*parked)(cancellation);
             }));
         if (accepted != tasks::SubmitResult::accepted) {
             notify_("SYNTH action dispatch queue is full");
@@ -1087,6 +1125,8 @@ private:
     std::atomic<confirm::Interrupt> turn_end_reason_{confirm::Interrupt::interrupted};
     std::mutex action_mutex_;
     std::deque<PendingAction> pending_actions_;
+    // action.before_reply.v1 actions, started by pump(runtime, true) ahead of the speech idle gate.
+    std::deque<PendingAction> early_actions_;
     std::uint64_t next_serial_{};
 };
 
