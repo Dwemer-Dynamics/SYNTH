@@ -11,6 +11,7 @@ use Synth\Core\DbManager\Connectors\ApiBadge as BadgeStore;
 use Synth\Core\Entities\System\ApiBadge;
 use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\Profile;
+use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Synth\Managers\ConfigManager\WebSettings;
 
 final class Quickstart
@@ -28,6 +29,20 @@ final class Quickstart
         'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier', 'CORE_CONNECTOR_PROFILES' => 'Dynamic Profile',
         'CORE_CONNECTOR_DIRECTOR' => 'Director Mode', 'RELLLM_CONNECTOR' => 'Relationship Management',
         'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Custom WorldKnowledge LLM'];
+    // "Use OpenRouter" fills these Global slots when they are empty (A82-6). flag: the feature switch turned on with the slot.
+    private const OPENROUTER_SLOTS = [
+        'decision' => ['setting' => 'CORE_CONNECTOR_DECISION', 'name' => 'NPC action decisions', 'flag' => 'JEV_ACTIONS_ENABLED',
+            'label' => 'Quickstart OpenRouter Decisions'],
+        'two_step' => ['setting' => 'CORE_CONNECTOR_TWO_STEP', 'name' => 'Two-step actions', 'flag' => 'TWO_STEP_ACTIONS_ENABLED',
+            'label' => 'Quickstart OpenRouter Two-Step'],
+        'vision' => ['setting' => 'GLOBAL_ITT_CONNECTOR_ID', 'name' => 'PipVision', 'flag' => null,
+            'label' => 'Quickstart OpenRouter Vision'],
+    ];
+    // OpenRouter model ids drift; update them here (managers/Setup/README.md lists them).
+    public const OPENROUTER_DECISION_MODEL = 'typesafe/jev-1.13';
+    public const OPENROUTER_TWO_STEP_MODEL = 'google/gemini-2.5-flash-lite';
+    public const OPENROUTER_VISION_MODEL = 'google/gemini-2.5-flash';
+    private const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
     public const PROMPT_SIZES = ['recommended', 'reduced', 'simple'];
     public const PROMPT_SIZE_SETTING = 'QUICKSTART_PROMPT_SIZE';
     // Global value per prompt size. Recommended is each key's default.
@@ -110,16 +125,19 @@ final class Quickstart
             'stt' => ['value' => in_array($sttDriver, $sttValues, true) ? $sttDriver : '', 'choices' => self::choices($sttValues, self::STT_CHOICES)],
             'player2_force_all_llm' => (bool) \LLMRandomizer::isPlayer2ForceEnabled(),
             'general_connectors' => $general,
+            'openrouter_slots' => $this->openRouterPlan(),
             'local_llm' => ['setup' => $local, 'catalog' => synthLocalLlmServerCatalog()],
         ];
     }
 
     /**
-     * Save and Continue. $body: provider keys (blank keeps), routing and speech settings.
+     * Save and Continue. $body: provider keys (blank keeps), routing and speech settings, and use_openrouter (fill the
+     * empty decision, two-step and vision slots with connectors on the shared OpenRouter key).
+     * @return array{openrouter?: array<string, string>} with use_openrouter, each slot's outcome: filled, kept or off
      * @throws InvalidArgumentException when a key or service is not acceptable; nothing after that step is saved
      * @throws \RuntimeException when a connector could not be saved
      */
-    public function save(array $body): void
+    public function save(array $body): array
     {
         $store = new BadgeStore();
         $keys = [];
@@ -155,6 +173,21 @@ final class Quickstart
                 }
             }
         }
+        $useRouter = $body['use_openrouter'] ?? false;
+        if (!is_bool($useRouter)) {
+            throw new InvalidArgumentException('Use OpenRouter must be on or off.');
+        }
+        $routerRef = $routerPlan = null;
+        if ($useRouter) {
+            // The key saved in this request, or the usable shared key state() reports. Rows store its reference, never the secret.
+            $saved = isset($keys['openrouter']) ? [] : $store->getByLabel('openrouter');
+            $routerRef = $saved && trim(BadgeStore::keyForConnector([], self::KEYS['openrouter'])) !== ''
+                ? BadgeStore::normalizeId($saved['id'] ?? null) : null;
+            if (!isset($keys['openrouter']) && $routerRef === null) {
+                throw new InvalidArgumentException('Add an OpenRouter key before using OpenRouter for empty slots.');
+            }
+            $routerPlan = $this->openRouterPlan();
+        }
         if (array_key_exists('tts', $body)) {
             $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
             $ttsDriver = is_string($body['tts']) ? $tts->normalizeDriverValue($body['tts']) : '';
@@ -164,9 +197,13 @@ final class Quickstart
         }
 
         foreach ($keys as $slug => $key) {
-            if ($store->create(['store' => 'shared', 'label' => self::KEYS[$slug], 'api_key' => $key]) === '') {
+            $created = $store->create(['store' => 'shared', 'label' => self::KEYS[$slug], 'api_key' => $key]);
+            if ($created === '') {
                 $message = ApiBadge::storeUnavailableMessage();
                 throw new \RuntimeException($message !== '' ? $message : 'Could not save the ' . self::KEYS[$slug] . ' API key.');
+            }
+            if ($slug === 'openrouter') {
+                $routerRef = BadgeStore::normalizeId($created);
             }
         }
         if (is_bool($body['player2_force_all_llm'] ?? null)) {
@@ -184,6 +221,92 @@ final class Quickstart
                 throw new \RuntimeException('Could not select the STT connector.');
             }
         }
+        if ($routerPlan === null) {
+            return [];
+        }
+        if ($routerRef === null) {
+            throw new \RuntimeException('Could not read the saved OpenRouter key.');
+        }
+        $outcome = [];
+        foreach ($routerPlan as $item) {
+            $outcome[$item['slot']] = $item['state'] === 'empty' ? 'filled' : $item['state'];
+            if ($item['state'] !== 'empty') {
+                continue;
+            }
+            $spec = self::OPENROUTER_SLOTS[$item['slot']];
+            $id = $this->openRouterConnector($item['slot'], $routerRef);
+            if ($id <= 0) {
+                throw new \RuntimeException('Could not save the OpenRouter ' . $spec['name'] . ' connector.');
+            }
+            if (!synthSetGeneralSetting($spec['setting'], $id, synthGetSchemaDescription($spec['setting']))
+                || ($spec['flag'] !== null && !synthSetGeneralSetting($spec['flag'], true, synthGetSchemaDescription($spec['flag'])))) {
+                throw new \RuntimeException('Could not select the OpenRouter ' . $spec['name'] . ' connector.');
+            }
+        }
+
+        return ['openrouter' => $outcome];
+    }
+
+    /**
+     * Each "Use OpenRouter" slot: empty (OpenRouter would fill it), kept (a connector is already chosen; never replaced)
+     * or off (vision, when no PipVision driver serves OpenRouter). Reads only.
+     * @return list<array{slot: string, name: string, state: string, label: string}>
+     */
+    private function openRouterPlan(): array
+    {
+        $itt = new \Synth\Core\DbManager\Connectors\ITTConnector();
+        $plan = [];
+        foreach (self::OPENROUTER_SLOTS as $slot => $spec) {
+            $id = synthGetGeneralSettingInt($spec['setting'], 0);
+            $label = '';
+            if ($id > 0) {
+                $row = $slot === 'vision' ? $itt->getById($id) : (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById($id);
+                $label = trim((string) (is_array($row) ? ($row['label'] ?? '') : '')) ?: '#' . $id;
+            }
+            $state = match (true) {
+                $id > 0 => 'kept',
+                $slot === 'vision' && !in_array('openrouter', $itt->getDriverOptions(), true) => 'off',
+                default => 'empty',
+            };
+            $plan[] = ['slot' => $slot, 'name' => $spec['name'], 'state' => $state, 'label' => $label];
+        }
+
+        return $plan;
+    }
+
+    /**
+     * The connector a "Use OpenRouter" slot points to: the oldest with its Quickstart label, driver, model and the same
+     * shared key reference, or a new one. Returns its id, or 0 when it could not be saved.
+     */
+    private function openRouterConnector(string $slot, string $ref): int
+    {
+        $label = self::OPENROUTER_SLOTS[$slot]['label'];
+        if ($slot === 'vision') {
+            $itt = new \Synth\Core\DbManager\Connectors\ITTConnector();
+            $ids = [];
+            foreach ($itt->readAll() as $row) {
+                if (($row['label'] ?? '') === $label && ($row['driver'] ?? '') === 'openrouter' && ($row['api_key_id'] ?? null) === $ref
+                    && ($itt->decodeMetadata($row['metadata'] ?? [])['model'] ?? '') === self::OPENROUTER_VISION_MODEL) {
+                    $ids[] = (int) $row['id'];
+                }
+            }
+
+            return $ids !== [] ? min($ids) : $itt->create(['driver' => 'openrouter', 'label' => $label, 'url' => self::OPENROUTER_CHAT_URL,
+                'api_key_id' => $ref, 'metadata' => ['model' => self::OPENROUTER_VISION_MODEL]]);
+        }
+        [$model, $url] = $slot === 'decision'
+            ? [self::OPENROUTER_DECISION_MODEL, JevDecisionsDriver::ENDPOINT] : [self::OPENROUTER_TWO_STEP_MODEL, self::OPENROUTER_CHAT_URL];
+        $llm = new \Synth\Core\DbManager\Connectors\LLMConnector();
+        $ids = [];
+        foreach ($llm->readAll() as $row) {
+            if (is_array($row) && ($row['label'] ?? '') === $label && ($row['driver'] ?? '') === 'openrouterjson'
+                && ($row['model'] ?? '') === $model && ($row['api_key_id'] ?? null) === $ref) {
+                $ids[] = (int) $row['id'];
+            }
+        }
+
+        return $ids !== [] ? min($ids) : (int) $llm->create(['driver' => 'openrouterjson', 'label' => $label, 'metadata' => '{}',
+            'url' => $url, 'model' => $model, 'provider' => 'openrouter', 'service' => 'openrouter', 'max_tokens' => 750, 'api_key_id' => $ref]);
     }
 
     /**
