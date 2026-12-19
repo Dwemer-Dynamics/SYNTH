@@ -290,7 +290,9 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     // context.nearby_equipment.v1 (flat): the init grant for equipped-only samples of nearby NPCs.
     bool nearby_equipment{};
     // vision.place_background.v1 (flat): the init grant for place_describe captures of a new location.
-    bool place_vision{}; };
+    bool place_vision{};
+    // Beside place_vision: the lowercase worldspace|location keys of places that already have a look; none when unsaid.
+    std::optional<std::vector<std::string>> place_vision_known; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -951,7 +953,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1077,6 +1079,19 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).nearby_equipment = boolean(payload, "nearby_equipment");
         if (payload.find("place_vision"))
             std::get<Status>(line.payload).place_vision = boolean(payload, "place_vision");
+        if (const auto* known = payload.find("place_vision_known")) {
+            // status.schema.json place_vision_known: only beside place_vision, at most 512 keys of 2-300 bytes with a '|'.
+            if (!std::get<Status>(line.payload).place_vision || !known->is_array() || known->as_array().size() > 512)
+                throw std::invalid_argument{"invalid place_vision_known"};
+            std::vector<std::string> keys;
+            for (const auto& item : known->as_array()) {
+                if (!item.is_string() || item.as_string().size() < 2 || item.as_string().size() > 300 ||
+                    item.as_string().find('|') == std::string::npos)
+                    throw std::invalid_argument{"invalid place_vision_known entry"};
+                keys.push_back(item.as_string());
+            }
+            std::get<Status>(line.payload).place_vision_known = std::move(keys);
+        }
         if (const auto* retarget = payload.find("retarget"); retarget || std::get<Status>(line.payload).code == "speech_retarget") {
             if (!retarget || std::get<Status>(line.payload).code != "speech_retarget" || line.runtime_variant != "flat")
                 throw std::invalid_argument{"invalid speech retarget"};

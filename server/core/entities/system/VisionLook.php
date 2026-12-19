@@ -40,6 +40,12 @@ final class VisionLook extends AbstractVisionLook
         return VisionLookDao::current()->placeKnown($placeKey);
     }
 
+    /** The keys of places that already have a look, most recently changed first. @return list<string> */
+    public static function knownPlaceKeys(int $limit, int $maxBytes): array
+    {
+        return VisionLookDao::current()->knownPlaceKeys($limit, $maxBytes);
+    }
+
     /** Stores a capture's description of a subject unless its look is locked; false when locked. */
     public static function describe(string $kind, string $key, string $playthroughId, string $name, string $description, string $worn, ?int $captureId): bool
     {

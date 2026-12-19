@@ -12,6 +12,7 @@
     "chat_modes": {"properties": {"code": {"const": "control_state"}}},
     "authored_quest_notices": {"properties": {"code": {"const": "context_accepted"}}},
     "retarget": {"properties": {"code": {"const": "speech_retarget"}}},
+    "place_vision_known": {"required": ["place_vision"]},
     "capabilities_max": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}}
   },
   "if": {"properties": {"code": {"const": "speech_retarget"}}, "required": ["code"]},
@@ -317,6 +318,13 @@
     "place_vision": {
       "$comment": "vision.place_background.v1 (flat): the game may send place_describe captures of a new location",
       "const": true
+    },
+    "place_vision_known": {
+      "$comment": "vision.place_background.v1 (flat), only beside place_vision: the lowercase worldspace|location keys of places that already have a look (described, authored or locked), newest first; the game captures none of them",
+      "type": "array",
+      "maxItems": 512,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 2, "maxLength": 300, "pattern": "^[^|]*\\|.+$"}
     },
     "capabilities_max": {
       "$comment": "protocol.capabilities_max.v1: this server accepts up to 256 capabilities in later v2 events",

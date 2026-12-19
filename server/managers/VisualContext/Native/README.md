@@ -17,3 +17,6 @@ claims the named action once before the provider call (`ActionsManager\UsePipVis
 location (then dropping the frame the game just uploaded while nothing refers to it), and otherwise describes
 the place alone (no people, no reaction) and keeps the text with `VisionLooks::recordPlace`.
 It is stored as `describe` in `core_visual_context`; its request keeps the real mode.
+The init status that grants `place_vision` also lists `place_vision_known` (`VisionLooks::knownPlaceKeys`): the
+lowercase `worldspace|location` keys of places that already have a look, newest first, at most 512 of at most 300
+bytes each. The game skips those places, so it captures only new ones; a failed read sends no list.

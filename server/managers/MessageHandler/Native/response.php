@@ -851,7 +851,12 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && in_array(\Synth\Managers\VisualContext\VisionLooks::PLACE_CAPABILITY, $event['capabilities'] ?? [], true)
-        && \Synth\Managers\VisualContext\VisionLooks::backgroundPlacesEnabled()) $statusPayload['place_vision'] = true;
+        && \Synth\Managers\VisualContext\VisionLooks::backgroundPlacesEnabled()) {
+        $statusPayload['place_vision'] = true;
+        // The places that already have a look, so the game captures only new ones; none when the read failed.
+        $knownPlaces = \Synth\Managers\VisualContext\VisionLooks::knownPlaceKeys();
+        if ($knownPlaces !== null) $statusPayload['place_vision_known'] = $knownPlaces;
+    }
     // The terminal answer to a voice turn whose transcript opened with another offered candidate's name.
     if ($status === 'speech_retarget' && is_array($detail['retarget'] ?? null)) $statusPayload['retarget'] = $detail['retarget'];
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.

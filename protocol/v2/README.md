@@ -243,6 +243,11 @@ provider call; otherwise it describes the place once and keeps the text as the p
 capture without the negotiated capability is refused with `capability_not_negotiated`, and one after the setting was
 turned off with `place_vision_disabled`. VR never advertises the capability.
 
+Beside `place_vision` the status may carry `place_vision_known`: the lowercase `worldspace|location` keys of places
+that already have a look (described, authored or locked), newest first, at most 512 keys of at most 300 bytes. The game
+compares its trimmed, lowercased location key with the list and captures none of them; a status without the list
+leaves every place due as before. A place described after the init still captures once and is answered `place_known`.
+
 ## Take Held Item (2026-12-19)
 
 `action.take_held_item` is an optional flat-only capability. The client lists it in the guarded tail after

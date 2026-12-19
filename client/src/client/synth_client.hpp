@@ -335,6 +335,12 @@ public:
     [[nodiscard]] bool place_vision_ready() const noexcept {
         return place_vision_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Game thread: the latest init's place_vision_known keys once, or nothing when no list arrived since the last call.
+    [[nodiscard]] std::optional<std::vector<std::string>> take_place_vision_known() {
+        if (!place_vision_known_pending_.exchange(false, std::memory_order_acq_rel)) return std::nullopt;
+        std::scoped_lock state_lock{state_mutex_};
+        return std::exchange(place_vision_known_, std::nullopt);
+    }
     [[nodiscard]] bool social_tasks_ready() const noexcept {
         return social_tasks_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -753,6 +759,10 @@ public:
                 status->code.ends_with("_accepted") && status->place_vision &&
                 std::ranges::find(options_.capabilities, "vision.place_background.v1") != options_.capabilities.end(),
                 std::memory_order_release);
+            // The places that already have a look; the session seeds its place timers with them.
+            place_vision_known_ = place_vision_negotiated_.load(std::memory_order_acquire)
+                ? status->place_vision_known : std::nullopt;
+            place_vision_known_pending_.store(place_vision_known_.has_value(), std::memory_order_release);
             social_tasks_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->social_tasks &&
                 std::ranges::find(options_.capabilities,"social.tasks.v1")!=options_.capabilities.end() &&
@@ -3127,6 +3137,8 @@ private:
     std::atomic_bool name_targeting_negotiated_{};
     std::atomic_bool nearby_equipment_negotiated_{};
     std::atomic_bool place_vision_negotiated_{};
+    std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_
+    std::atomic_bool place_vision_known_pending_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;
     std::atomic_bool halted_{};
