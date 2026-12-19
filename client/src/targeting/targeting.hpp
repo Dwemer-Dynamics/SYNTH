@@ -309,6 +309,31 @@ private:
                                     ControllerRay{hand, *pose, true}, now, bounds, eligible);
 }
 
+// Exact opening address ("Nick, wait"): the line starts with the full name, or its first word of at least three
+// letters, ASCII case-insensitive, followed by , : ! ? or the end. A non-ASCII name never matches.
+[[nodiscard]] inline bool opens_with_address(std::string_view line, std::string_view name) noexcept {
+    const auto trim = [](std::string_view value) {
+        const auto begin = value.find_first_not_of(" \t\r\n");
+        if (begin == std::string_view::npos) return std::string_view{};
+        return value.substr(begin, value.find_last_not_of(" \t\r\n") - begin + 1);
+    };
+    line = trim(line);
+    name = trim(name);
+    if (name.empty() || std::ranges::any_of(name, [](unsigned char ch) { return ch >= 0x80; })) return false;
+    const auto addressed = [&](std::string_view token) {
+        if (token.size() > line.size()) return false;
+        for (std::size_t index = 0; index < token.size(); ++index) {
+            if (std::tolower(static_cast<unsigned char>(line[index])) != std::tolower(static_cast<unsigned char>(token[index])))
+                return false;
+        }
+        return token.size() == line.size() || std::string_view{",:!?"}.find(line[token.size()]) != std::string_view::npos;
+    };
+    if (addressed(name)) return true;
+    const auto first = name.substr(0, name.find(' '));
+    const auto letters = std::ranges::count_if(first, [](unsigned char ch) { return std::isalpha(ch) != 0; });
+    return first.size() < name.size() && letters >= 3 && addressed(first);
+}
+
 // Direct intent wins; only conversation input may fall back to a nearby listener.
 [[nodiscard]] inline TargetingResult select_conversation(
     const core::RuntimeSnapshot& snapshot, const context::PlaythroughIdentity& playthrough,
