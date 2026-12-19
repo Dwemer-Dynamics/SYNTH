@@ -317,6 +317,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'SHORTER_NEARBY_ITEM_LIST' => 'Shorter Nearby Item List',
             'WORLD_EVENTS_IGNORED' => 'Small events NPCs do not remember',
             'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY' => 'Focus Chat Context',
+            'CONTEXT_HISTORY_MAX_TOKENS' => 'History Token Budget',
             'GLOBAL_STT_CONNECTOR_ID' => 'Speech To Text Connector',
             'GLOBAL_ITT_CONNECTOR_ID' => 'PipVision Connector',
             'VISUAL_CONTEXT_SCENE_TTL_MINUTES' => 'PipVision Scene Lifetime',

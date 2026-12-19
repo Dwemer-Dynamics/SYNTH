@@ -616,6 +616,24 @@ function buildHistoricContext($actor, $lastNelements = -10,$sqlfilter="") {
             if ($foldCount > count($orderedData)) {
                 error_log("[buildHistoricContext] Folded native history: {$foldCount} -> ".count($orderedData)." rows");
             }
+            // Token cap (CHIM 4 #627): keep the newest rows whose shown text fits CONTEXT_HISTORY_MAX_TOKENS
+            // (about 4 characters a token, plus 8 for names). A folded line is one row; the newest 2 always stay.
+            $maxTokens = \Synth\Bootstrap::has('CONTEXT_HISTORY_MAX_TOKENS') ? intval(\Synth\Bootstrap::config('CONTEXT_HISTORY_MAX_TOKENS')) : 10000;
+            if ($maxTokens > 0) {
+                $capCount = count($orderedData);
+                $keptRows = [];
+                $usedTokens = 0;
+                foreach (array_reverse($orderedData) as $row) {
+                    $rowTokens = (int)ceil(strlen((string)($row['data'] ?? '')) / 4) + 8;
+                    if (count($keptRows) >= 2 && $usedTokens + $rowTokens > $maxTokens) break;
+                    $usedTokens += $rowTokens;
+                    $keptRows[] = $row;
+                }
+                if (count($keptRows) < $capCount) {
+                    $orderedData = array_reverse($keptRows);
+                    error_log("[buildHistoricContext] Capped native history at {$maxTokens} tokens: {$capCount} -> ".count($orderedData)." rows");
+                }
+            }
         }
         // The speaker's own history rows (every row a folded line stands for): its prompt may show its private
         // thoughts on these lines only (managers/PrivateThoughts).
