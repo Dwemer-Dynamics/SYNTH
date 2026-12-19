@@ -2,9 +2,10 @@
 
 require_once __DIR__.'/player_event.php';
 require_once __DIR__.'/observation_reaction.php';
+require_once dirname(__DIR__,2).'/WorldKnowledgeManager/RumorSeverity.php';
 
 // Levels a victim must stand above the Sole Survivor for a party kill to be named in the combat_end fact.
-const SYNTH_HARD_KILL_LEVELS=10;
+const SYNTH_HARD_KILL_LEVELS=\Synth\Managers\WorldKnowledgeManager\RumorSeverity::HARD_KILL_LEVELS;
 // Default NOTABLE_KILL_RACES: big creatures named after a party kill at any level (matched by race name or editor ID).
 const SYNTH_NOTABLE_KILL_RACES='Deathclaw, Super Mutant Behemoth, Mirelurk Queen, Sentry Bot, Fog Crawler, Mirelurk King, Yao Guai';
 
@@ -66,7 +67,7 @@ function synthCombatHardKill($db, array $event, array $context, array $transitio
             if (($record['kind'] ?? '')!=='death' || $victim===null || $killer===null || $killerKey===$victimKey
                 || ($killerKey!==$player && ($killer['teammate'] ?? false)!==true)) continue;
             $level=is_int($victim['level'] ?? null) ? $victim['level'] : null;
-            $notable=stripos(strval($victim['actor']['display_name'] ?? ''),'Legendary ')===0
+            $notable=\Synth\Managers\WorldKnowledgeManager\RumorSeverity::legendary(strval($victim['actor']['display_name'] ?? ''))
                 || isset($races[$race($victim['race'] ?? '')]);
             if ((!$notable && ($level===null || $level<$transition['after']['level']+SYNTH_HARD_KILL_LEVELS))
                 || ($best!==null && [$notable,$level ?? 0]<=[$best['notable'],$best['level']])) continue;
@@ -171,9 +172,11 @@ function synthPlayerReactionFirstClaim($db, array $event, string $eventId, strin
 function synthApplyPlayerReactionPrompt(array &$prompts, array $reaction, string $template): void
 {
     $type=match ($reaction['kind']) {'level_up'=>'rpg_lvlup','party_changed'=>'party_changed',default=>'combatend'};
+    // The Prompts Manager wording of $key with the bound event text at its {comment} marker.
+    $wording=static fn (string $key): string => \Synth\Managers\PromptManager\PromptDefaults::withComment(
+        \Synth\Managers\PromptManager\PromptDefaults::effective($key),strval($reaction['text']));
     if ($reaction['kind']==='party_changed') {
-        $prompts[$type]['cue']=['Make one brief in-character remark on this change to the party: '.$reaction['text']
-            .' If you just joined, greet the group; if someone left, you may remark on their departure. Do not invent why they joined or left.'
+        $prompts[$type]['cue']=[$wording('npc_party_change_comment').' Do not invent why they joined or left.'
             .' Do not ask a follow-up question, continue the conversation, or request an action. Output spoken dialogue only. '.$template];
         $prompts[$type]['player_request']=[$reaction['text']];
         return;
@@ -184,13 +187,12 @@ function synthApplyPlayerReactionPrompt(array &$prompts, array $reaction, string
             ? 'Do not assume victory, other defeated enemies or kills, weapons, or why combat stopped.'
             : 'Do not assume victory, defeated enemies, kills, weapons, or why combat stopped.');
     if (!empty($reaction['companion'])) {
-        $prompts[$type]['cue']=['As their companion, make one brief in-character remark now that this recorded combat is over: '
-            .$reaction['text'].' '.$constraint.' Do not describe specific moments of the fight.'
+        $prompts[$type]['cue']=[$wording('npc_combat_over_comment').' '.$constraint.' Do not describe specific moments of the fight.'
             .' Do not ask a follow-up question, continue the conversation, or request an action. Output spoken dialogue only. '.$template];
         $prompts[$type]['player_request']=[$reaction['text']];
         return;
     }
-    $prompts[$type]['cue']=['Make one brief in-character comment on this recorded player observation: '.$reaction['text']
+    $prompts[$type]['cue']=[$wording('npc_observation_comment')
         .' '.$constraint.' Being present now does not establish witnessing the earlier event. Do not claim you witnessed it.'
         .' Do not ask a follow-up question, continue the conversation, or request an action. Output spoken dialogue only. '.$template];
     $prompts[$type]['player_request']=[$reaction['text']];

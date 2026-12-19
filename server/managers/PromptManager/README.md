@@ -41,13 +41,21 @@ answer formats stay in the calling code:
 | `npc_ambient_exchange` | Leading instruction of an ambient NPC-to-NPC exchange | Speaker/listener identities, quoted as data, never instructions; dialogue format |
 | `npc_overheard_comment` | Overheard-conversation remark (`OverheardComment`) | `Output spoken dialogue only.` and `TEMPLATE_DIALOG` |
 | `npc_world_event_comment` | World-event remark (`WorldEventComment`) | `Output spoken dialogue only.` and `TEMPLATE_DIALOG` |
+| `npc_arrival_comment` | `location_changed` arrival remark (`TurnPrompts`) | `(<companion name> ` before it, `TEMPLATE_DIALOG` |
+| `npc_quest_comment` | `quest_updated` quest remark (`TurnPrompts`) | `(<companion name> ` before it, "Do not invent objectives ...", `TEMPLATE_DIALOG` |
+| `npc_party_change_comment` | Party joined/left remark (`Native/player_reaction.php`) | "Do not invent why they joined or left.", no-follow-up rule, `Output spoken dialogue only.`, `TEMPLATE_DIALOG` |
+| `npc_combat_over_comment` | Companion post-combat remark (`Native/player_reaction.php`) | "Do not assume victory ...", "Do not describe specific moments of the fight.", no-follow-up rule, `Output spoken dialogue only.`, `TEMPLATE_DIALOG` |
+| `npc_observation_comment` | Level-up or non-companion combat-end remark (`Native/player_reaction.php`) | "Do not invent a perk ..." or "Do not assume victory ...", witnessing rules, no-follow-up rule, `Output spoken dialogue only.`, `TEMPLATE_DIALOG` |
+| `companion_reading_remark` | Companion reading remark (`ReadingManager/CompanionReading`) | `<name> pauses the reading of "<title>" ` before it, "Do not read any more ...", the quoted part just read |
 | `bgl_thought_style` | Background Life thought of a run (`BglInnerLife`) | Data framing, JSON object and field names, length limit |
 | `bgl_diary_style` | Background Life diary entry of the day | Data framing, JSON object and field names, length limit, "Do not write a diary entry" |
 | `bgl_letter_style` | When a companion writes an optional letter | `{title, body}` shape, length limits, "Leave it out otherwise.", "Do not write a letter." |
 | `bgl_letter_reply_style` | Answer to the player's letters | `{title, body}` shape, length limits, "Leave it out only when ... would not answer." |
 
-In the two comment entries `{comment}` marks where the quoted line goes; when an edit removes it, the line is added
-after the text. In the `bgl_*` entries `{NAME}` is the NPC and `{PLAYER}` the player (see `BglManager/README.md`). The private narrator keys are separate from the legacy narrator keys (`narrator_welcome_prompt`,
+In the `npc_overheard_comment`, `npc_world_event_comment`, `npc_party_change_comment`, `npc_combat_over_comment` and
+`npc_observation_comment` entries `{comment}` marks where the quoted line goes; when an edit removes it, the line is added
+after the text. In the `bgl_*` entries `{NAME}` is the NPC and `{PLAYER}` the player (see `BglManager/README.md`); in
+`companion_reading_remark` `{PLAYER}` is the player's name, or "the player". The private narrator keys are separate from the legacy narrator keys (`narrator_welcome_prompt`,
 `narrator_bored_prompt`, `random_narration_prompt`), which still serve only the legacy narrator path.
 
 ## Prompt catalog

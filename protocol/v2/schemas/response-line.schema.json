@@ -145,6 +145,10 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991
+    },
+    "delivery": {
+      "$comment": "action.before_reply.v1: the client may start this action as soon as the line arrives, while the reply still streams; only on an action line, and only for a session whose init status granted action_before_reply",
+      "const": "before_reply"
     }
   },
   "$defs": {
@@ -596,6 +600,16 @@
               }
             }
           }
+        }
+      }
+    },
+    {
+      "$comment": "action-before-reply: only a v2 action line carries delivery",
+      "if": {"required": ["delivery"]},
+      "then": {
+        "properties": {
+          "type": {"const": "action"},
+          "context_sequence": {"minimum": 1}
         }
       }
     },

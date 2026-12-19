@@ -242,6 +242,21 @@ to let go (it never forces a release), then requires the item to be unowned and 
 runs the existing flat pickup. One action result follows: `succeeded` with detail `item_transferred: ...`, or
 `rejected` with detail `not_released: ...`, `too_far: ...` or `rejected: ...`.
 
+## Combat orders started before the reply (2026-12-19)
+
+`action.before_reply.v1` is an optional capability for flat and VR. The client lists it in the guarded tail (after
+`context.world_events.perk.v1`), so only a server that advertised `capabilities_max` 256 sees it. An accepted v2 init
+that listed it gets `action_before_reply: true` in its status. After that grant the server may put
+`"delivery": "before_reply"` on an action line, at the top level next to `line_id`. Today it does so only for the
+action that `COMBAT_DECIDE_FIRST` (off by default) chose, on a turn that listed the capability. The field is refused on
+every other line type and with any other value. A client that sees it without the grant refuses the response.
+
+The client starts such an action as soon as the line arrives, while the reply is still being generated or spoken. It
+keeps every other check (turn, generation, social ownership, replay guard). Its action result is posted only after its
+own response completed, so it never contends with the reply for the turn. A cancel, a stale line or a new turn before
+the action starts drops it. Once started, a later reply failure does not undo it. Lines without the field keep the
+old behaviour: actions wait for the complete terminal line and for speech to go idle.
+
 ## In-game Hypnosis (2026-12-18)
 
 `npc.hypnosis.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. The client lists it only when it
@@ -416,7 +431,7 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
     255, the ranks now held in that chain); no `actor`. `rank` is refused on every other kind. The flat client checks
     when the level-up menu closes, so one perk taken is one event.
 - Survival illnesses (2026-12-19), only with capability `context.world_events.illness.v1` (listed in the guarded tail after
-  `context.world_events.perk.v1`, so only a server that advertised 256 capabilities sees it) and an init status carrying
+  `action.before_reply.v1`, so only a server that advertised 256 capabilities sees it) and an init status carrying
   `illness_events: true`.
   - `player_illness`: `object` (the illness item survival mode equips on the player, for example `Infection`); no `actor`,
     `items`, `count` or `rank`. The flat client sends one per illness at most once per game hour; a load that re-applies

@@ -38,7 +38,7 @@ capability is listed after `context.nearby_equipment.v1`, so only a server that 
 `action.take_held_item` in the same guarded tail.
 `object_activated` needs `context.world_events.activation.v1` (listed after detail.v3) and `status.activation_events: true`.
 `player_perk_gained` needs `context.world_events.perk.v1` (listed after activation.v1) and `status.perk_events: true`.
-`player_illness` needs `context.world_events.illness.v1` (listed after perk.v1) and `status.illness_events: true`.
+`player_illness` needs `context.world_events.illness.v1` (listed after action.before_reply.v1) and `status.illness_events: true`.
 
 `current_package.procedure` is not added: see "Package procedure" below.
 

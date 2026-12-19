@@ -278,7 +278,7 @@ struct AuthoredQuestNotice { std::string id, text; };
 // speech.name_targeting.v1: the spoken line opened with another offered candidate's name; nothing else ran.
 struct SpeechRetarget { Identity target; std::string transcript; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool detail_events_v2{}; bool detail_events_v3{}; bool activation_events{}; bool perk_events{}; bool illness_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool detail_events_v2{}; bool detail_events_v3{}; bool activation_events{}; bool perk_events{}; bool action_before_reply{}; bool illness_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
@@ -338,6 +338,8 @@ struct Line {
     std::uint64_t context_sequence{};
     // Local delivery only. Copies buffered for rechat retain the same response lifetime.
     core::CancellationToken reply_token{};
+    // action.before_reply.v1: an action line marked "delivery": "before_reply", which may start while its reply streams.
+    bool before_reply{};
 };
 
 inline const json::Value& required(const json::Value& object, std::string_view key) {
@@ -788,7 +790,7 @@ inline Line decode_line(std::string_view wire) {
     const auto version = integer(root, "protocol_version");
     if (version == 2) {
         closed_object(root, {"schema", "protocol_version", "type", "line_id", "request_id", "turn_id",
-                             "generation", "game", "runtime_variant", "payload", "context_sequence"});
+                             "generation", "game", "runtime_variant", "payload", "context_sequence", "delivery"});
     } else {
         closed_object(root, {"schema", "protocol_version", "type", "line_id", "request_id", "turn_id",
                              "generation", "game", "runtime_variant", "payload"});
@@ -803,6 +805,11 @@ inline Line decode_line(std::string_view wire) {
     if (line.runtime_variant != "flat" && line.runtime_variant != "vr")
         throw std::invalid_argument{"invalid response runtime lane"};
     const auto type=text(root,"type"); const auto& payload=required(root,"payload");
+    if (root.find("delivery")) {
+        if (type != "action" || text(root, "delivery") != "before_reply" || line.context_sequence == 0)
+            throw std::invalid_argument{"invalid response line delivery"};
+        line.before_reply = true;
+    }
     if(type=="response_start") {
         if (version == 2) closed_object(payload, {"server_version", "conversation_id"});
         else closed_object(payload, {"server_version"});
@@ -942,7 +949,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "illness_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1081,6 +1088,8 @@ inline Line decode_line(std::string_view wire) {
         }
         if (payload.find("plugin_actions"))
             std::get<Status>(line.payload).plugin_actions = boolean(payload, "plugin_actions");
+        if (payload.find("action_before_reply"))
+            std::get<Status>(line.payload).action_before_reply = boolean(payload, "action_before_reply");
         if (payload.find("menu_portraits"))
             std::get<Status>(line.payload).menu_portraits = boolean(payload, "menu_portraits");
         if (payload.find("menu_known_profiles"))

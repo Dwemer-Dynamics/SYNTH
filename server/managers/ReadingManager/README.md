@@ -112,7 +112,8 @@ Whisper, Close or Shout, with a Normal audience, outside Auto Chat.
   default 3, CHIM 4's cadence). When that many passages were read since the last remark, the next continuation
   ("keep reading" or the automatic trigger) is one short model remark about the part just read instead of a passage
   (`TurnCompanionReading::remark()`, before the model request is built; the cue quotes up to 600 characters of the
-  last lines read). The reading then waits for the player's "keep reading". With remarks off nothing is looked up
+  last lines read; its instruction is the Prompts Manager entry `companion_reading_remark`, the name, title, rules
+  and quote stay in code). The reading then waits for the player's "keep reading". With remarks off nothing is looked up
   and no model call is made.
 
 Not done (chevo has them): an inventory check through the game and `/talk` native turns. Unlike chevo, the reading

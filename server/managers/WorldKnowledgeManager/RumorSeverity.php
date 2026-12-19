@@ -2,10 +2,12 @@
 
 /**
  * Rumor severity for gameplay World Knowledge facts (CHIM 4's RumorSeverity, for Fallout 4): how far a death, a witnessed
- * crime or a rumor of the day spreads and how long it is told, from a score of the stored fact alone. No model call.
+ * crime, a cleared location, a notable kill or a rumor of the day spreads and how long it is told, from a score of the
+ * stored fact alone. No model call.
  *
- * - Score: the rule's base (death 2, murder 3, assault 2, other crime 1, downed 1, party 1, rumor 1), +2 when the subject
- *   is a registered NPC (core_npc; a rumor of the day about the player counts too), +1 for a follower, +1 when the
+ * - Score: the rule's base (death 2, murder 3, assault 2, other crime 1, downed 1, party 1, rumor 1, cleared 2, feat 2),
+ *   +2 when the subject is a registered NPC (core_npc; a rumor of the day, a cleared location or a notable kill about the
+ *   player counts too), +1 for a follower, +1 when the
  *   place is a settlement or a city (location catalog tags; an unknown place adds nothing), +1 for 3 or more witnesses.
  *   A death and a witnessed murder score at least 6 (major), the place and region reach they always had.
  * - Severity: below 3 minor, 3 to 5 notable, 6 to 8 major, 9 and up legendary.
@@ -25,7 +27,10 @@ final class RumorSeverity
     public const LEVELS = ['minor', 'notable', 'major', 'legendary'];
     // The region tags synthWorldKnowledgeNormalizeRegionTags() can give, for a legendary rumor's last step.
     public const ALL_REGIONS = ['commonwealth', 'far_harbor', 'nuka_world'];
-    private const BASE = ['death' => 2, 'murder' => 3, 'assault' => 2, 'crime' => 1, 'downed' => 1, 'party' => 1, 'rumor' => 1];
+    private const BASE = ['death' => 2, 'murder' => 3, 'assault' => 2, 'crime' => 1, 'downed' => 1, 'party' => 1, 'rumor' => 1,
+        'cleared' => 2, 'feat' => 2];
+    /** Levels a victim must stand above the player for a kill to count as a far stronger foe (the combat-over remark too). */
+    public const HARD_KILL_LEVELS = 10;
     private const LIFETIME_DAYS = ['minor' => 2, 'notable' => 7, 'major' => 30, 'legendary' => 90];
     private const CROWD = 3;
     // The lowest score of a rule: a death and a witnessed murder keep the place and region reach they had before severity.
@@ -36,6 +41,12 @@ final class RumorSeverity
     {
         return max(self::FLOOR[$base] ?? 0, (self::BASE[$base] ?? 1) + ($profiled ? 2 : 0) + ($follower ? 1 : 0)
             + ($settlement ? 1 : 0) + ($witnesses >= self::CROWD ? 1 : 0));
+    }
+
+    /** Whether a victim's display name marks a legendary enemy ("Legendary Deathclaw"); English names only. */
+    public static function legendary(string $name): bool
+    {
+        return stripos($name, 'Legendary ') === 0;
     }
 
     public static function severity(int $score): string
