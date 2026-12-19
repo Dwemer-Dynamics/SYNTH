@@ -171,7 +171,7 @@ final class PipVisionGallery
         }
 
         require_once $this->root . '/drivers/itt/Native/itt_service.php';
-        $result = synthIttDescribe($path, [
+        $result = VisionLooks::describe($path, [
             'worldspace' => (string) ($capture['worldspace_name'] ?? ''),
             'location' => (string) ($capture['location_name'] ?? ''),
             'subject' => ['name' => $name],

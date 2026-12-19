@@ -157,7 +157,9 @@ if (! \Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA')) {
     if (!empty(\Synth\Bootstrap::config('PROMPT_HEAD'))) {
         $promptHead = strtr(\Synth\Bootstrap::config("PROMPT_HEAD"), ["#SYNTH_NAME#" => \Synth\Bootstrap::config("PLAYER_NAME")]);
     }
-    $systemContent = ("You are roleplaying as " . \Synth\Bootstrap::config('PLAYER_NAME') . ".{$npcLine}");
+    $systemContent = \Synth\Managers\PromptManager\PromptControls::fixed('player_respeech', '', [
+        '{player}' => (string) \Synth\Bootstrap::config('PLAYER_NAME'),
+    ]) . $npcLine;
     if (!empty($promptHead)) {
         $systemContent .= "\n\n" . $promptHead;
     }
@@ -206,9 +208,9 @@ if (! \Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA')) {
     $prompt[] = ['role' => 'user',   'content' => "# Contextual data\n$historyData"];
     $prompt[] = ['role' => 'user',   'content' => $instruction];
     $prompt[] = ['role' => 'user',   'content' => $outputInstruction];
-    $customParm["MAX_TOKENS"] = 4000;
+    $tokens = \Synth\Managers\PromptManager\PromptControls::tokens('player_respeech', 4000);
 
-    $buffer = $connectionHandler->fast_request($prompt, ["MAX_TOKENS" => 4000]);
+    $buffer = $connectionHandler->fast_request($prompt, ["MAX_TOKENS" => $tokens]);
     $buffer = str_replace((\Synth\Bootstrap::config('PLAYER_NAME') . ":}"), "", $buffer);
     echo trim($buffer) . PHP_EOL;
 

@@ -179,7 +179,7 @@ final class CaptureProcessor
         }
         if ($placeDescribe) {
             // The place alone: no subject, no people and no reaction afterwards.
-            $result = synthIttDescribe($media['path'], [
+            $result = VisionLooks::describe($media['path'], [
                 'worldspace' => $world['worldspace'],
                 'location' => $world['location'],
                 'instruction' => \Synth\Managers\PromptManager\PromptDefaults::effective('vision_place_background') . VisionLooks::PLACE_RULES,
@@ -222,7 +222,7 @@ final class CaptureProcessor
             } catch (\InvalidArgumentException $error) {
                 throw new \SynthVisualRequestException(409, 'no_vision_connector', $error->getMessage());
             }
-            $result = synthIttDescribe($media['path'], $connectorMetadata, $vision);
+            $result = VisionLooks::describe($media['path'], $connectorMetadata, $vision);
             synth_visual_validate_runtime($db, $request);
             $description = $result['description'];
             $provider = $result['provider'];

@@ -22,8 +22,8 @@ final class ConversationWindow
         $metadata = json_decode($settings['metadata'] ?? '{}', true);
         $driver = $settings['driver'] ?? '';
 
-        return (int) ($metadata['MAX_TOKENS_MEMORY'] ?? \Synth\Bootstrap::config('CONNECTOR')[$driver]['MAX_TOKENS_MEMORY']
-            ?? $settings['max_tokens'] ?? 1024);
+        return \Synth\Managers\PromptManager\PromptControls::tokens('memory_summary', (int) ($metadata['MAX_TOKENS_MEMORY'] ?? \Synth\Bootstrap::config('CONNECTOR')[$driver]['MAX_TOKENS_MEMORY']
+            ?? $settings['max_tokens'] ?? 1024));
     }
 
     public static function capacity(int $tokens): int

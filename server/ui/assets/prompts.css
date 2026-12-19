@@ -77,6 +77,13 @@
     .prompts-page .pm-back { display: inline-block; }
     .prompts-page .pm-item { min-height: 44px !important; }
 }
+.prompts-page .pm-link-button[hidden] { display: none; }
+.prompts-page .pm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block: 12px; }
+.prompts-page .pm-controls strong { flex-basis: 100%; }
+.prompts-page .pm-controls button { overflow-wrap: anywhere; white-space: normal; }
+.prompts-page input#pm-draft { width: min(100%, 20rem); min-height: 40px; padding-inline: 10px; }
+.prompts-page #pm-draft[aria-invalid=true] { outline: 2px solid currentColor; }
+
 @media (max-width: 480px) {
     .prompts-page .pm-detail-pane { padding: 12px 12px 0; }
     .prompts-page .pm-actionbar { margin: 12px -12px 0; padding: 8px 12px; }

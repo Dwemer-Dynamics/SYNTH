@@ -8,7 +8,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'prompts', class: 'prompts-page', title: 'Prompts Manager'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/prompts.css?v=preview-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/prompts.css?v=controls-1">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-pm-import>Import CSV</button><input type="file" accept=".csv,text/csv" hidden data-pm-import-file><button type="button" data-pm-export>Export CSV</button>{% endset %}{{ ui.page_head(page.title, 'The prompt texts SYNTH sends to the AI, with your wording beside the defaults.', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -35,4 +35,4 @@
 </div>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/prompts.js?v=bookmark-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/prompts.js?v=controls-2" defer></script>{% endblock %}

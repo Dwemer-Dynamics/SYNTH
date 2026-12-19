@@ -293,6 +293,8 @@ function syncIndividualMemorySummaries($db, $connectionHandler = null, $maxBatch
     $individualPromptTemplate = \Synth\Managers\PromptManager\PromptDefaults::effective('memory_subsystem_summary_individual');
     $individualRequest = \Synth\Managers\PromptManager\PromptDefaults::effective('memory_individual_request');
 
+    $individualPromptTemplate = \Synth\Managers\PromptManager\PromptControls::fixed('individual_memory', $individualPromptTemplate);
+    $tokens = \Synth\Managers\PromptManager\PromptControls::tokens('individual_memory');
     $createdCount = 0;
     foreach ($enabledNpcs as $npcRow) {
         $npcName = trim((string)($npcRow["npc_name"] ?? ''));
@@ -364,7 +366,9 @@ function syncIndividualMemorySummaries($db, $connectionHandler = null, $maxBatch
             $prompt[] = ['role' => 'user', 'content' => "#NPC EVENT HISTORY#\n{$history}\n#END OF NPC EVENT HISTORY#"];
             $prompt[] = ['role' => 'user', 'content' => str_replace('{NPC_NAME}', $npcName, $individualRequest)." using this format:\n#Summary: {summary from {$npcName}'s viewpoint}\n\n#Tags: {hashtags for people, places, and events}"];
 
-            $buffer = $connectionHandler->fast_request($prompt, [], "summary");
+            $buffer = \Synth\Managers\PromptManager\PromptControls::withTokenLimit(
+                $tokens, static fn() => $connectionHandler->fast_request($prompt, $tokens === null ? [] : ["MAX_TOKENS" => $tokens], "summary")
+            );
             $summaryText = trim(strtr((string)$buffer, ["**" => ""]));
             if ($summaryText === '') {
                 break;
@@ -729,7 +733,9 @@ Note: Memories are stored in memory_summary table, which holds info from events/
 
                     $prompt   = [];
                     $prompt[] = ['role' => 'system',
-                        'content' => "This is a playthrough in Fallout.\n" . $memoryPromptProcessed
+                        'content' => \Synth\Managers\PromptManager\PromptControls::fixed(
+                            'memory_summary', $memoryPromptProcessed, [], "This is a playthrough in Fallout.\n{{wording}}"
+                        )
                     ];
                     if (! empty($prevMemory["summary"])) {
                         $prompt[] = ['role' => 'user', 'content' => "#PREVIOUS MEMORY (for reference only)#\n{$prevMemory["summary"]}\n#END OF PREVIOUS MEMORY#"];
@@ -738,9 +744,11 @@ Note: Memories are stored in memory_summary table, which holds info from events/
                     $prompt[] = ['role' => 'user',
                         'content'           => "Read #CHAT HISTORY# and write a extensive memory record about events and conversations. Use this format:\n$CLFORMAT"];
 
-                    \Synth\Bootstrap::set('FORCE_MAX_TOKENS', \Synth\Bootstrap::config("CONNECTOR")[\Synth\Bootstrap::config("CURRENT_CONNECTOR")]["MAX_TOKENS_MEMORY"]);
-
-                    $buffer = $connectionHandler->fast_request($prompt, [], "summary");
+                    $summaryTokens = \Synth\Managers\PromptManager\PromptControls::tokens('memory_summary')
+                        ?? \Synth\Bootstrap::config("CONNECTOR")[\Synth\Bootstrap::config("CURRENT_CONNECTOR")]["MAX_TOKENS_MEMORY"] ?? null;
+                    $buffer = \Synth\Managers\PromptManager\PromptControls::withTokenLimit(
+                        $summaryTokens, static fn() => $connectionHandler->fast_request($prompt, [], "summary")
+                    );
 
                     $TEST_TEXT = strtr($buffer, ["**" => ""]); // Use the final buffer
 

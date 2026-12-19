@@ -231,6 +231,14 @@ function synth_diary_capture_character($db, ?array $identity, string $prompt, ?i
             || !is_int($automation['cooldown_seconds'] ?? null) || $automation['cooldown_seconds']<0)) {
             throw new LogicException('Automatic diary policy unavailable.');
         }
+        // Automatic NPC diaries are bound to the reviewed dispatch and its exact grant.
+        if ($role !== 'npc' || $event['payload']['reason'] === 'manual') {
+            $request = $role . '_diary';
+            $maxTokens = \Synth\Managers\PromptManager\PromptControls::tokens($request, $maxTokens);
+            // Wording varies by actor. Keep the validated original if the frame would exceed the capture limit.
+            $expanded = \Synth\Managers\PromptManager\PromptControls::fixed($request, $prompt);
+            if (strlen($expanded) <= 16384) $prompt = $expanded;
+        }
         $playerOwned=$role!=='npc';$narrator=$role==='narrator';
         $binding=$playerOwned ? synth_diary_player_owned_binding($db,$event,$role) : synth_diary_npc_binding($db,$event,$identity);
         $actor=$binding['actor_identity_id'];

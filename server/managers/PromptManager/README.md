@@ -18,6 +18,22 @@ wording, and `setCustom()` stores or clears the custom wording of an existing pr
 characters). Defaults and descriptions are seeded by the server and never written here. `api/v1/prompts/texts.php` is its
 HTTP face; the reads go through the `Prompt` system class.
 
+## Fixed instructions and output tokens
+
+Each request in `PromptControls` links its wording to one `__fixed` row and one `__tokens` row where supported.
+The usual save, clear and two-column CSV flow applies. Keep each listed placeholder exactly once.
+`{{wording}}` inserts the current wording without interpreting its contents again. Source evidence, reply
+formats, consent checks and action decisions stay outside the editable frames.
+
+Budgets use decimal integers from 1 to 32000, narrowed to 16–2048 for Auto Chat and private narrator
+replies and 64–4096 for vision. Clearing a budget restores the original request or connector limit.
+Legacy and native workers share the summary and middle-term controls. Clearing the frame restores each
+worker's original wording. Global compaction and individual summaries use separate request budgets.
+Invalid stored overrides are ignored. Frozen jobs keep their captured inputs. Automatic NPC diaries
+retain their approved dispatch limits and instructions. Only manual NPC diaries use the NPC diary controls.
+Diary frames must leave room for wording within 16,384 UTF-8 bytes. If the expanded instructions exceed
+that limit, capture uses the original wording without the frame.
+
 ## Code-owned editable entries
 
 `PromptDefaults` holds the Prompts Manager entries whose built-in wording lives in code. `effective(key)` returns the

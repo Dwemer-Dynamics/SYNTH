@@ -24,11 +24,11 @@ final class PromptTexts
         return Prompt::catalog();
     }
 
-    /** @return list<array{prompt_key: string, default_prompt: ?string, custom_prompt: ?string, description: ?string, updated_at: ?string}> */
+    /** @return list<array{prompt_key: string, default_prompt: ?string, custom_prompt: ?string, description: ?string, updated_at: ?string, control?: array}> */
     public function list(): array
     {
         self::seedDefaults();
-        return Prompt::listTexts();
+        return PromptControls::describe(Prompt::listTexts());
     }
 
     // Adds the code-owned entries (PromptDefaults) before first use; a failure only leaves them out of this list.
@@ -62,6 +62,7 @@ final class PromptTexts
                 $customPrompt = null;
             }
         }
+        PromptControls::validate($promptKey, $customPrompt);
         if (!Prompt::storeCustom($promptKey, $customPrompt)) {
             throw new \RuntimeException('The custom prompt was not stored.');
         }

@@ -2,6 +2,7 @@
 
 require_once(dirname(__DIR__, 3).'/managers/VisualContext/Native/visual_context.php');
 require_once(dirname(__DIR__, 3) . '/drivers/itt/IttWrapper.php');
+require_once dirname(__DIR__) . '/IttRequestScope.php';
 
 if (!function_exists('synthIttBuildHints')) {
     function synthIttBuildHints(array $captureMetadata): string
@@ -75,6 +76,7 @@ if (!function_exists('synthIttLlamaCpp')) {
     {
         $config = is_array(\Synth\Bootstrap::config('ITT')['llamacpp'] ?? null) ? \Synth\Bootstrap::config('ITT')['llamacpp'] : [];
         return \Synth\Drivers\Itt\IttWrapper::describe('llamacpp', [
+            'max_tokens' => $config['request_tokens'] ?? 1024,
             'url' => strval($config['URL'] ?? ($config['url'] ?? '')),
             'prompt' => strval($config['AI_VISION_PROMPT'] ?? ''),
             'timeout' => synthIttTimeout(),
@@ -83,7 +85,8 @@ if (!function_exists('synthIttLlamaCpp')) {
 }
 
 if (!function_exists('synthIttDescribe')) {
-    function synthIttDescribe(string $imagePath, array $captureMetadata, ?array $connectorRow = null): array
+    function synthIttDescribe(string $imagePath, array $captureMetadata, ?array $connectorRow = null,
+        ?callable $formatPrompt = null, ?int $maxTokens = null): array
     {
         $connector = new \Synth\Core\DbManager\Connectors\ITTConnector();
         if (!$connectorRow) {
@@ -108,7 +111,10 @@ if (!function_exists('synthIttDescribe')) {
             throw new RuntimeException('PipVision ITT provider did not register');
         }
 
-        $description = trim(strval(itt($imagePath, synthIttBuildHints($captureMetadata))));
+        $description = \Synth\Drivers\Itt\IttRequestScope::run(
+            $driver, $formatPrompt, $maxTokens,
+            static fn() => trim(strval(itt($imagePath, synthIttBuildHints($captureMetadata))))
+        );
         if ($description === '') {
             throw new RuntimeException('PipVision ITT connector returned an empty description');
         }
