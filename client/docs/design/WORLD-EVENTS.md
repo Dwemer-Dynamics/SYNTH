@@ -32,9 +32,9 @@ the server's `status.detail_events: true`, because an older server refuses the w
 only add history rows; a remark needs its key ticked in the server's `RPG_COMMENTS`, which no default list does.
 `settlement_built` and `items_harvested` need `context.world_events.detail.v2` and `status.detail_events_v2: true`; the
 capability is listed after `context.nearby_equipment.v1`, so only a server that took 256 capabilities sees it.
-`player_addicted` needs `context.world_events.detail.v3` and `status.detail_events_v3: true`, listed right after
-`context.world_events.detail.v2` in the same guarded tail.
-`object_activated` needs `context.world_events.activation.v1` (listed after detail.v2) and `status.activation_events: true`.
+`player_addicted` needs `context.world_events.detail.v3` and `status.detail_events_v3: true`, listed after
+`action.take_held_item` in the same guarded tail.
+`object_activated` needs `context.world_events.activation.v1` (listed after detail.v3) and `status.activation_events: true`.
 
 `current_package.procedure` is not added: see "Package procedure" below.
 

@@ -335,7 +335,7 @@ public:
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.detail.v3");
         // A switch, button or lever the player used (object_activated): sent only after the server's activation_events grant.
-        // Listed after detail.v2, so only a server that took 256 capabilities sees it; VR never lists it.
+        // Listed after detail.v3, so only a server that took 256 capabilities sees it; VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.activation.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
