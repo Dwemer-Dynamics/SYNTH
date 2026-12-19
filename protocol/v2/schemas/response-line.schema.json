@@ -168,6 +168,61 @@
                 ],
                 "properties": {
                   "name": {
+                    "const": "use_pipvision"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "properties": {
+              "action": {
+                "not": {
+                  "required": [
+                    "target"
+                  ]
+                },
+                "properties": {
+                  "capability": {
+                    "const": "action.use_pipvision"
+                  },
+                  "arguments": {
+                    "maxProperties": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
                     "enum": [
                       "wait_here",
                       "release_wait"

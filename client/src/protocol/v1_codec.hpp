@@ -2276,9 +2276,13 @@ inline std::string encode_visual_capture(
     const Media& media,
     const std::optional<WorldState>& world,
     const std::optional<Identity>& subject,
-    const std::vector<Identity>& nearby_actors) {
+    const std::vector<Identity>& nearby_actors,
+    std::string action_id = {}) {
     if (context.protocol_version == 2 && context.context_sequence == 0)
         throw std::invalid_argument{"visual capture requires an acknowledged snapshot"};
+    // Use PipVision (action_describe) alone names the action it answers; v2 only.
+    if ((interaction_mode == "action_describe") != !action_id.empty() || (!action_id.empty() && context.protocol_version != 2))
+        throw std::invalid_argument{"action_id belongs to a v2 action_describe capture only"};
     json::Value::Array nearby;
     nearby.reserve(nearby_actors.size());
     for (const auto& actor : nearby_actors) nearby.emplace_back(identity_value(actor));
@@ -2311,6 +2315,7 @@ inline std::string encode_visual_capture(
     });
     if (subject) root.emplace_back("subject", identity_value(*subject));
     if (context.protocol_version == 2) root.emplace_back("context_sequence", context.context_sequence);
+    if (!action_id.empty()) root.emplace_back("action_id", std::move(action_id));
     return json::write(json::Value{std::move(root)}) + "\n";
 }
 // Bounded, exact native scalars; journal visibility is checked against the owned server context.

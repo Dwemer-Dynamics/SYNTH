@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The 45 built-in SYNTH actions, one declaration each, grouped by family.
+ * The 47 built-in SYNTH actions, one declaration each, grouped by family.
  *
  * This file is the single source for every built-in action: synthCanonicalActionCodes(), the prompt rows, the
  * Action Editor's base rows, the resolver and the receipts all read it through ActionRegistry. Prompt names, scopes,
@@ -659,6 +659,32 @@ final class ActionDefinitions
                     'arg_name' => 'target',
                     'prompt' => 'Reply with one short in-character observation about the surroundings using the tool result below. Do not ask follow-up questions.',
                 ],
+            ),
+            // Offered only while ACTION_USE_PIPVISION is on and a vision connector is set (UsePipVision). The game takes
+            // one PipVision picture and the NPC answers about it in a bound reaction, so there is no follow-up here.
+            new ActionDeclaration(
+                code: 'UsePipVision',
+                family: 'observation',
+                capability: 'action.use_pipvision',
+                promptName: 'Use_PipVision',
+                description: 'Look at what #PLAYER_NAME# is looking at right now, when #PLAYER_NAME# asks what you see or think of it.',
+                returnMessage: '#SYNTH_NAME# takes a look.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'required' => [],
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'Keep blank.',
+                        ],
+                    ],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 300,
+                dispatch: 'plugin_command',
             ),
             new ActionDeclaration(
                 code: 'CheckInventory',

@@ -70,8 +70,10 @@ if (!function_exists('synthVisualContextStore')) {
             'turn_id' => synthVisualContextText($record['turn_id'] ?? '', 128),
             'generation' => $nullableInt($record['generation'] ?? null),
             'runtime_variant' => in_array($record['runtime_variant'] ?? '', ['flat', 'vr'], true) ? $record['runtime_variant'] : 'flat',
-            'interaction_mode' => in_array($record['interaction_mode'] ?? '', ['store_only', 'describe', 'npc_portrait'], true)
-                ? $record['interaction_mode'] : 'store_only',
+            // A Use PipVision capture (action_describe) is stored as the describe it is; its request keeps the action id.
+            'interaction_mode' => ($record['interaction_mode'] ?? '') === 'action_describe' ? 'describe'
+                : (in_array($record['interaction_mode'] ?? '', ['store_only', 'describe', 'npc_portrait'], true)
+                ? $record['interaction_mode'] : 'store_only'),
             'actor_identity_id' => $nullableInt($record['actor_identity_id'] ?? null),
             'media_id' => $nullableText($record['media_id'] ?? '', 128),
             'request_sha256' => $nullableText($record['request_sha256'] ?? '', 64),
@@ -158,7 +160,7 @@ function synthVisualContextCompleteOwned(array $request, int $recordId, array $f
         if (!synthVisualContextComplete($recordId, $fields)) {
             throw new RuntimeException('Visual context completion could not be persisted.');
         }
-        if (($request['protocol_version'] ?? 1) === 2 && $request['interaction_mode'] === 'describe'
+        if (($request['protocol_version'] ?? 1) === 2 && in_array($request['interaction_mode'], ['describe', 'action_describe'], true)
             && ($fields['response_payload']['ok'] ?? false) === true) {
             synthVisualContextRecordResult($db, $request, $fields);
         }
@@ -237,7 +239,7 @@ function synthVisualContextVisibleCte($db, array $event): string
             AND p.canonical_event->>'generation'=v.generation::text AND p.canonical_event->>'turn_id'=e.turn_id
             AND p.canonical_event->>'context_sequence'=v.context_sequence::text
             AND p.canonical_event->>'capture_id'=v.capture_id
-            AND p.canonical_event->>'interaction_mode'='describe'
+            AND p.canonical_event->>'interaction_mode' IN ('describe','action_describe')
             AND p.canonical_event->'world'=v.result_payload->'world'
             AND p.canonical_event->'media'=v.result_payload->'media'
             AND p.canonical_event->>'perspective'=v.result_payload->>'perspective'

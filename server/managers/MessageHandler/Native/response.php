@@ -318,6 +318,8 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         if (!\Synth\Managers\ActionsManager\TradeOffer::requestAllowed($event)) return null;
     }
     if ($capability==='action.open_inventory' && ($event['protocol_version'] ?? 1)===2 && !synth_gift_menu_request_allowed($event,$db)) return null;
+    // Use PipVision publishes with no target only on an owned flat player line while it is switched on (UsePipVision).
+    if ($capability==='action.use_pipvision' && !\Synth\Managers\ActionsManager\UsePipVision::offered($event)) return null;
     $actor = synth_protocol_response_speaker(strval($line['speaker'] ?? ''));
     // A group wait order (WAIT_GROUP_COMMANDS) names each planned member in turn; Wait validation re-checks the order.
     if (($serverCode==='WaitHere' || $serverCode==='ReleaseWait') && ($event['protocol_version'] ?? 1)===2)
@@ -356,7 +358,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     }
     // These NPC actions take no target and no argument; the model's blank target placeholder is ignored. Pickup names
     // only its exact world item.
-    $bare = in_array($capability, ['action.come_closer', 'action.surrender', 'action.return_home', 'action.sleep', 'action.make_follower'], true);
+    $bare = in_array($capability, ['action.come_closer', 'action.surrender', 'action.return_home', 'action.sleep', 'action.make_follower', 'action.use_pipvision'], true);
     // Go_To_Place names one of the NPC's remembered places; the game gets that place's location, never a free name.
     $place = $capability === 'action.go_to_place'
         ? \Synth\Managers\NpcTaskManager\NpcTaskActions::wireArguments($db, $actor, $targetName) : null;

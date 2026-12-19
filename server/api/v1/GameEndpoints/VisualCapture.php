@@ -27,7 +27,7 @@ final class VisualCapture
         $recordId = 0;
         try {
             $request = synth_visual_validate_request(synth_decode_json_body());
-            $isDescribe = $request['interaction_mode'] === 'describe';
+            $isDescribe = in_array($request['interaction_mode'], ['describe', 'action_describe'], true);
 
             require_once $enginePath . 'lib' . DIRECTORY_SEPARATOR . 'runtime_bootstrap.php';
             synthRuntimeBootstrap($enginePath, [

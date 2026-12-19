@@ -142,7 +142,8 @@ public:
                                                              bool plugin_actions = false,
                                                              bool paired_menu_routes = false,
                                                              bool filler_ready = false,
-                                                             bool speech_gestures = false) {
+                                                             bool speech_gestures = false,
+                                                             bool use_pipvision = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -284,6 +285,10 @@ public:
         // on. VR never lists them.
         if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < 128)
             result.push_back("speech.gesture.v1");
+        // Use PipVision ([Actions] UsePipVision): an NPC may choose one PipVision look on a direct player line. VR never
+        // lists it (no proven headset capture for this path). Listed last so a full manifest drops it.
+        if (variant == core::RuntimeVariant::flat && use_pipvision && result.size() < 128)
+            result.push_back("action.use_pipvision");
         return result;
     }
 

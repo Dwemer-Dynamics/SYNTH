@@ -305,6 +305,9 @@ inline constexpr Setting behavior_page[] = {
      "RpgEvents", "CompanionCombatComments", SettingKind::toggle},
     {"Companion Orders", "Flat only. Let an NPC follow you, stop following or take a seat when it agrees in conversation. Not checked in game yet.",
      "Actions", "CompanionOrders", SettingKind::toggle},
+    {"NPC Uses PipVision", "Flat only. Let an NPC you ask what it sees take one PipVision picture and answer about it. "
+     "Each look is one extra vision model call. Not checked in game yet.",
+     "Actions", "UsePipVision", SettingKind::toggle},
     {"HUD", "", "", "", SettingKind::section},
     {"Show AI Subtitles", "Display passive Fallout-style subtitles while AI audio plays.",
      "Behavior", "ShowAISubtitles", SettingKind::toggle},
@@ -426,6 +429,7 @@ inline constexpr std::array<Page, 6> pages{{
         if (key == "CompanionCombatComments") return boolean(configuration.behavior.companion_combat_comments);
     } else if (section == "Actions") {
         if (key == "CompanionOrders") return boolean(configuration.behavior.companion_orders);
+        if (key == "UsePipVision") return boolean(configuration.behavior.use_pipvision);
     } else if (section == "DynamicProfile") {
         if (key == "TimerMinutes") return configuration.behavior.dynamic_profile_minutes;
         if (key == "IncludeNarrator")

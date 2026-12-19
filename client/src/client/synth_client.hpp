@@ -1764,7 +1764,7 @@ public:
         const std::optional<protocol_native::WorldState>& world,
         const std::optional<protocol_native::Identity>& subject,
         const std::vector<protocol_native::Identity>& nearby_actors,
-        const Cancelled& cancelled = {}, ContextBinding binding = {}) {
+        const Cancelled& cancelled = {}, ContextBinding binding = {}, std::string action_id = {}) {
         std::scoped_lock request_lock{request_mutex_};
         VisualOutcome outcome;
         const auto capture_cancelled = [&] {
@@ -1778,8 +1778,13 @@ public:
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
             if (interaction_mode != "store_only" && interaction_mode != "describe" &&
-                interaction_mode != "npc_portrait") {
+                interaction_mode != "npc_portrait" && interaction_mode != "action_describe") {
                 throw std::invalid_argument{"invalid visual interaction mode"};
+            }
+            // Use PipVision names its action, on a v2 flat session only; no other mode names one.
+            if ((interaction_mode == "action_describe") != !action_id.empty() ||
+                (!action_id.empty() && (!subject || options_.protocol_version != 2 || options_.runtime_variant != "flat"))) {
+                throw std::invalid_argument{"action_describe requires a flat v2 subject and its action id"};
             }
             if ((options_.runtime_variant == "vr" && perspective != "hmd") ||
                 (options_.runtime_variant == "flat" && perspective != "first_person" &&
@@ -1796,7 +1801,7 @@ public:
             body = protocol_native::encode_visual_capture(
                 context(outcome.request_id, outcome.turn_id, binding), outcome.capture_id,
                 std::move(interaction_mode), std::move(perspective), media, world, subject,
-                nearby_actors);
+                nearby_actors, std::move(action_id));
             if (!binding.context_request_id.empty() && binding.cancellation.generation().valid()
                 && options_.protocol_version == 2 && !capture_cancelled()
                 && std::ranges::find(options_.capabilities, "dialogue.turn_cancel") != options_.capabilities.end()) {
