@@ -650,7 +650,7 @@ Function MeetArriveByFormIds(String ticket, Int actorId, Int markerId) Global
     Actor subject = NpcActionSubject(ticket, actorId)
     ObjectReference spot = Game.GetForm(markerId) as ObjectReference
     If subject && spot && !subject.Is3DLoaded() && !spot.Is3DLoaded() && !subject.IsInCombat()
-        subject.MoveTo(spot)
+        subject.MoveTo(spot, 0.0, 0.0, 0.0, True)
         FinishedNpcAction(ticket, True)
         Return
     EndIf
@@ -668,7 +668,7 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
     If !subject || subject == player || subject.IsDead() || subject.IsDisabled() || player.IsInCombat() || !CurrentTravel(ticket)
         FinishedTravel(ticket, 1, 0)
     ElseIf mode == 0
-        player.MoveTo(subject)
+        player.MoveTo(subject, 0.0, 0.0, 0.0, True)
         FinishedTravel(ticket, 0, 0)
     ElseIf subject.IsInCombat()
         FinishedTravel(ticket, 1, 0)
@@ -681,13 +681,13 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
                 spot = subject.PlaceAtMe(Game.GetFormFromFile(0x0000003B, "Fallout4.esm"), 1, True, False, False)
             EndIf
             If spot
-                subject.MoveTo(player)
+                subject.MoveTo(player, 0.0, 0.0, 0.0, True)
                 FinishedTravel(ticket, 0, spot.GetFormID())
             Else
                 FinishedTravel(ticket, 1, 0)
             EndIf
         ElseIf spot
-            subject.MoveTo(spot)
+            subject.MoveTo(spot, 0.0, 0.0, 0.0, True)
             spot.Delete()
             FinishedTravel(ticket, 0, 0)
         Else
