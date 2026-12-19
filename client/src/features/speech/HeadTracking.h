@@ -62,6 +62,10 @@ namespace synth {
         // Game thread, once per frame. argExchange is the pair of the line playing now, if any.
         [[nodiscard]] std::vector<Command> update(Clock::time_point argNow, const std::optional<Exchange>& argExchange);
 
+        // Game thread. A87-1 end_conversation: argActor's head turn is released on the next update() instead of
+        // after the linger; an actor that is not turned is left alone.
+        void releaseNow(const Actor& argActor, Clock::time_point argNow);
+
         // Game thread, immediately after dispatch. ACCEPTED means queued, or currently loaded for a probe.
         void dispatched(const Command& argCommand, Result argResult, Clock::time_point argNow);
 

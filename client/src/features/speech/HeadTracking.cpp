@@ -150,6 +150,12 @@ namespace synth {
         }
     }
 
+    void HeadTracking::releaseNow(const Actor& argActor, Clock::time_point argNow) {
+        std::scoped_lock lock{mutex};
+        auto found = std::ranges::find(tracked, argActor, &Tracked::actor);
+        if (found != tracked.end() && found->target.formId) found->releaseAt = argNow;
+    }
+
     bool HeadTracking::claimLook(std::uint32_t argFormId, std::int32_t argToken) {
         std::scoped_lock lock{mutex};
         auto found = std::ranges::find(tracked, argToken, &Tracked::token);

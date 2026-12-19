@@ -2487,6 +2487,12 @@ private:
             return;
         }
         if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload)) {
+            // A87-1: once an NPC's end_conversation arrived in this turn, its remaining lines are not spoken.
+            if (const auto* speaker = std::get_if<protocol_native::Identity>(&dialogue->speaker); speaker && allow_followup) {
+                std::scoped_lock lock{ended_speakers_mutex_};
+                if (ended_turn_.same_owner(owner) && std::ranges::find(ended_speakers_, actor_key(*speaker)) != ended_speakers_.end())
+                    return;
+            }
             // An enrolled line has no emission-time server history; only its accepted heard receipt raises the frontier.
             if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), owner);
             mark_activity();
@@ -2515,6 +2521,12 @@ private:
         // A sale offer likewise applies only for the exact reply line it rode on, once: no box for a line never accepted.
         if (action->name == "barter" && !order_replies_.claim(line, *action, cancellation)) return;
         conversation_holds_.suspend(cancellation); // Release participants before any requested action is dispatched.
+        if (action->name == "end_conversation" && action->capability == "action.end_conversation") {
+            // A87-1: the lines before this action, its closing line among them, still play; later ones of this NPC do not.
+            std::scoped_lock lock{ended_speakers_mutex_};
+            if (!ended_turn_.same_owner(owner)) { ended_turn_ = owner; ended_speakers_.clear(); }
+            if (ended_speakers_.size() < 16) ended_speakers_.push_back(actor_key(action->actor));
+        }
         actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner));
     }
 
@@ -2631,6 +2643,10 @@ private:
     ConversationHolds conversation_holds_;
     // A86-4: the NPC a player line was sent to, looking at the player until its reply starts. Any thread.
     PlayerAttention attention_;
+    // A87-1: NPCs whose end_conversation arrived in the turn `ended_turn_` owns; their later lines there are dropped.
+    std::mutex ended_speakers_mutex_;
+    core::CancellationToken ended_turn_;
+    std::vector<std::string> ended_speakers_;
     // Borrows configuration, client, network lane and the terminal flag; owns the confirmed control
     // selection and its pending revision. Its settings RPC captures it; ~PluginSession joins the
     // network lane first. Dialogue, request and activation callbacks read it per call.

@@ -303,7 +303,12 @@ void bind_runtime_to_game_thread() {
     runtime->set_facing_pump(synth::adapters::commonlib::face_speech_listener);
     runtime->set_conversation_hold_pump(synth::adapters::commonlib::FlatConversationApproach::update,
         synth::adapters::commonlib::FlatConversationApproach::actions_ready);
-    runtime->set_conversation_end_pump(synth::adapters::commonlib::FlatConversationApproach::resume_after_conversation);
+    // A87-1: the ended NPC's head turn is released now, not after the HeadTrackingReleaseSeconds linger.
+    runtime->set_conversation_end_pump([](const synth::runtime::RuntimeActorIdentity& who) {
+        synth::HeadTracking::get().releaseNow({who.form_id, who.origin_plugin, who.playthrough_id},
+                                              synth::HeadTracking::Clock::now());
+        return synth::adapters::commonlib::FlatConversationApproach::resume_after_conversation(who);
+    });
     runtime->set_social_visit_pump(synth::adapters::commonlib::FlatSocialVisit::apply);
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::ready);
     synth::adapters::commonlib::conversation_hold_observer=synth::adapters::commonlib::FlatWaitPackage::conversation_held;
