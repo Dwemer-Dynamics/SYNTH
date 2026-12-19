@@ -7,8 +7,8 @@
  * and the event log still see every row. fold() works on native history rows in game-time order and does five things,
  * in this order:
  *
- * - Small idle lines leave the prompt once old: furniture use and equipment swaps after IDLE_HOURS, item pickups and
- *   ambient barks after PICKUP_HOURS and BARK_HOURS game hours, player chem/food/aid use after CONSUME_HOURS.
+ * - Small idle lines leave the prompt once old: furniture use, activator use and equipment swaps after IDLE_HOURS, item
+ *   pickups and ambient barks after PICKUP_HOURS and BARK_HOURS game hours, player chem/food/aid use after CONSUME_HOURS.
  * - Back-to-back pickups (or crafts at one station) of one player become one list line of at most MAX_ITEMS stacks
  *   ("Sole Survivor picks up Purified Water x2, Jet, Stimpak.").
  * - Back-to-back identical observations become one line with a count ("... hacks the terminal X (3 times).").
@@ -132,7 +132,8 @@ final class NativeHistoryFold
                 $hours = self::CONSUME_HOURS;
             } elseif ($row['type'] === 'world_event') {
                 $kind = self::world($row, $world)['input']['kind'] ?? null;
-                $hours = $kind === 'furniture_used' ? self::IDLE_HOURS : ($kind === 'item_picked_up' ? self::PICKUP_HOURS : null);
+                $hours = in_array($kind, ['furniture_used', 'object_activated'], true)
+                    ? self::IDLE_HOURS : ($kind === 'item_picked_up' ? self::PICKUP_HOURS : null);
             } elseif (self::isBark($row)) {
                 $hours = self::BARK_HOURS;
             }

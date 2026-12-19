@@ -23,6 +23,7 @@
 #include "fallout/flat/flat_reading_events.hpp"
 #include "fallout/flat/flat_world_events.hpp"
 #include "fallout/flat/flat_detail_events.hpp"
+#include "fallout/flat/flat_activation_events.hpp"
 #include "fallout/flat/flat_location_catalog.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
@@ -1221,6 +1222,7 @@ void pump_runtime_impl() {
         if (!session->world_events_ready()) {
             synth::adapters::FlatWorldEvents::reset();
             synth::adapters::FlatDetailEvents::reset();
+            synth::adapters::FlatActivationEvents::reset();
             synth::ModEvents::get().open(0);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
@@ -1234,6 +1236,10 @@ void pump_runtime_impl() {
             if ((detail || detail_v2 || detail_v3) && session->configuration().behavior.detail_events)
                 synth::adapters::FlatDetailEvents::poll(now,polled.events,detail,detail_v2,detail_v3);
             else synth::adapters::FlatDetailEvents::reset();
+            // Switches, buttons and levers only after the server's activation_events grant; [RpgEvents] DetailEvents covers them.
+            if (session->activation_events_ready() && session->configuration().behavior.detail_events)
+                synth::adapters::FlatActivationEvents::poll(now,polled.events);
+            else synth::adapters::FlatActivationEvents::reset();
             // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
             auto& mod_events=synth::ModEvents::get();
             mod_events.open(runtime->generation().value());
@@ -2051,6 +2057,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         (void)synth::adapters::FlatReadingEvents::install();
         (void)synth::adapters::FlatWorldEvents::install();
         synth::adapters::FlatDetailEvents::install();
+        synth::adapters::FlatActivationEvents::install();
         // F4SE maps every plugin before dispatching this, so the optional
         // F4SE Menu Framework module resolves regardless of plugins.txt order.
         // Registration is a no-op when the framework is not installed.
@@ -2065,6 +2072,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         // A load moves time and the player; the fast-travel sample must not compare across it.
         synth::adapters::FlatWorldEvents::reset();
         synth::adapters::FlatDetailEvents::reset();
+        synth::adapters::FlatActivationEvents::reset();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
     case F4SE::MessagingInterface::kPostLoadGame: {
@@ -2091,6 +2099,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         drop_pip_vision_capture();
         synth::adapters::FlatWorldEvents::reset();
         synth::adapters::FlatDetailEvents::reset();
+        synth::adapters::FlatActivationEvents::reset();
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};

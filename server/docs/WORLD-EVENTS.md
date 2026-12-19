@@ -43,10 +43,13 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
     <Settlement>.`, `<Player> gathers <Item> x2 and <Item>.`
   - The player getting addicted, only from a client that listed `context.world_events.detail.v3` (granted as
     `status.detail_events_v3: true`; otherwise refused with HTTP 422): `<Player> is now addicted to <Addiction>.`
+  - Activator use, only from a client that listed `context.world_events.activation.v1` (granted as
+    `status.activation_events: true`; otherwise refused with HTTP 422): `<Player> uses the <Activator>.` It leaves the
+    prompt after 1 game hour, like furniture use.
 
 A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
-`location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built`, `items_harvested` and
-`player_addicted` (the last seven only when ticked in `RPG_COMMENTS`; no default list has them) through a
+`location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built`, `items_harvested`,
+`player_addicted` and `object_activated` (the last eight only when ticked in `RPG_COMMENTS`; no default list has them) through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
 
 The flat client infers `fast_travel` from a game-time jump and a move to a far exterior cell (the client
