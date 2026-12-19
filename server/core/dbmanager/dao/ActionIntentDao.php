@@ -311,6 +311,36 @@ class ActionIntentDao
     }
 
     /**
+     * The reader's Consume actions that succeeded over the saved history scopes of $historyCte (the drunk state, A93-1):
+     * each issuance's history row id, its game time and the item named in its arguments, with game time in
+     * [$fromGamets, $toGamets], newest first, at most $limit. A rollback leaves the later issuances outside the scopes.
+     * $historyCte is the reader's history CTE chain ending in `native_history_scopes`. Throws when the statement fails.
+     *
+     * @return list<array{id: int, gamets: int, item: string}>
+     */
+    public function succeededConsumes(string $historyCte, int $fromGamets, int $toGamets, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(JsonbOperatorSql::plain($historyCte)."
+            SELECT h.id, (h.event_payload->>'gamets')::bigint AS gamets,
+                COALESCE(NULLIF(btrim(i.arguments->>'item'), ''), i.arguments->>'target', '') AS item
+            FROM native_history_scopes s
+            JOIN public.core_history_event h ON h.session_id=s.session_id AND h.generation=s.generation
+                AND h.playthrough_id=s.playthrough_id AND h.event_payload->>'type'='funccall' AND h.id<=s.cutoff
+            JOIN public.core_action_intent i ON i.action_id=h.event_payload->>'data'
+                AND i.session_id=h.session_id AND i.generation=h.generation AND i.request_id=h.request_id
+                AND i.actor_identity_id=s.reader_identity_id
+            JOIN public.core_action_result r ON r.action_id=i.action_id AND r.status='succeeded'
+            WHERE i.action_name='Consume' AND i.capability='action.consume'
+                AND (h.event_payload->>'gamets')::bigint BETWEEN ? AND ?
+            ORDER BY (h.event_payload->>'gamets')::bigint DESC, h.id DESC LIMIT ".max(1, $limit),
+            [$fromGamets, $toGamets]
+        );
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'gamets' => (int) $row['gamets'],
+            'item' => (string) $row['item']], $rows);
+    }
+
+    /**
      * The live intent of an action with its actor and target identities. Parameters, in order: action id, idempotency key,
      * session id, request id, generation, turn id, deadline in milliseconds. [] when none is live, null when the read fails.
      *
