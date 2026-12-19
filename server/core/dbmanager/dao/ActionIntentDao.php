@@ -234,6 +234,26 @@ class ActionIntentDao
         return $row === false ? null : $row;
     }
 
+    /**
+     * Claims an issued Use PipVision intent for its one capture: moves it from pending to dispatched in one statement,
+     * only for this session, generation and actor and at most five minutes past its deadline. True only for the one
+     * call that moved it; a second capture of the same action, another NPC's or another load's action gets false.
+     */
+    public function claimPipVision(string $actionId, string $sessionId, int $generation, int $actorIdentityId): bool
+    {
+        try {
+            return $this->connection()->executeStatement(
+                "UPDATE public.core_action_intent SET state='dispatched'
+                  WHERE action_id = ? AND session_id = ? AND generation = ? AND actor_identity_id = ?
+                    AND action_name = 'UsePipVision' AND capability = 'action.use_pipvision' AND state = 'pending'
+                    AND deadline_at + INTERVAL '5 minutes' > NOW()",
+                [$actionId, $sessionId, $generation, $actorIdentityId]
+            ) === 1;
+        } catch (\Doctrine\DBAL\Exception $error) {
+            return false;
+        }
+    }
+
     /** Marks the action's intent complete. False when the statement fails. */
     public function markComplete(string $actionId): bool
     {

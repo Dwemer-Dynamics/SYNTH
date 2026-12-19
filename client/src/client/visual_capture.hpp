@@ -21,10 +21,12 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace synth::client {
@@ -33,7 +35,9 @@ namespace synth::client {
 // resolved by the session per call; the nearest describing NPC here), the copied nearby audience and
 // world, the frozen pixel buffer, and the network task that encodes, hashes and uploads the image,
 // publishes context, sends the visual capture and, for "describe", requests the subject's reaction
-// and advances the save frontier. visual_tasks_ admits one capture at a time.
+// and advances the save frontier. visual_tasks_ admits one capture at a time. Use PipVision
+// (action.use_pipvision) shares the same freeze, upload and bound reaction: begin_action() freezes the
+// action actor's frame from the action pump and describe_action() runs on that action's worker.
 //
 // The session keeps the flat/VR hotkey entry, selected-actor targeting, player turn replacement
 // (passed per call and invoked at most once, only for "describe") and response line routing. The
@@ -124,7 +128,123 @@ public:
             return false;
         }
 
-        if (subject && !observations_.enrich_selected_actor(snapshot, *subject)) return false;
+        auto frozen = freeze(std::move(snapshot), std::move(interaction_mode), std::move(subject));
+        if (!frozen) return false;
+        const auto deadline = tasks::TaskLanes::Clock::now() +
+                              std::chrono::milliseconds{request_timeout_ms() * 2ULL};
+        const auto turn = frozen->interaction_mode == "describe"
+            ? std::forward<BeginTurn>(begin_turn)(frozen->subject ? actor_key(*frozen->subject) : std::string{}) : dialogue_.current_turn();
+        const auto claimed = frozen->subject;
+        const auto accepted = network_.try_submit(
+            "network", tasks::TaskClass::current_turn, deadline, turn,
+            tasks::TaskLanes::track_activity(visual_tasks_,
+            requests_.track_response(
+            [this, frozen = std::move(*frozen), deadline](const core::CancellationToken& cancellation) mutable {
+                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+
+                try {
+                    // Held from the context publish through the reaction, as one context turn.
+                    std::unique_lock<std::recursive_mutex> context_turn;
+                    const auto described = describe(frozen, cancellation, deadline, context_turn);
+                    if (!described) return;
+                    if (frozen.interaction_mode == "describe" && frozen.subject && !react(frozen, *described, cancellation)) return;
+                    notify_(frozen.interaction_mode == "npc_portrait"
+                                ? "SYNTH PipVision NPC portrait updated"
+                                : frozen.interaction_mode == "describe"
+                                      ? "SYNTH PipVision scene described"
+                                      : "SYNTH PipVision scene captured");
+                } catch (const std::exception& error) {
+                    notify_(std::string{"SYNTH PipVision: "} + error.what());
+                }
+            })));
+        if (accepted != tasks::SubmitResult::accepted) {
+            notify_("SYNTH PipVision queue is full");
+            return false;
+        }
+        dialogue_.claim_external(claimed ? std::optional{actor_key(*claimed)} : std::nullopt);
+        return true;
+    }
+
+private:
+    // Everything one capture's worker needs, copied and frozen on the game thread.
+    struct Frozen final {
+        Snapshot snapshot;
+        std::string interaction_mode;
+        std::shared_ptr<const media_capture::CapturedPixels> pixels;
+        std::optional<protocol_native::WorldState> world;
+        std::optional<protocol_native::Identity> subject;
+        std::vector<protocol_native::Identity> nearby;
+        std::string perspective;
+    };
+
+    // A capture the server accepted: the context it is bound to and its id.
+    struct Described final {
+        ContextBinding binding;
+        std::string capture_id;
+    };
+
+public:
+    // Use PipVision (action.use_pipvision): one frozen frame of the action's actor, holding the one-capture admission
+    // until it is destroyed. The action worker owns it; the session joins that worker before this object is destroyed.
+    struct ActionCapture final {
+        Frozen frozen;
+        std::shared_ptr<void> admission;
+    };
+
+    // Game thread, from the action pump. Refused (with the reason) while another capture runs, the session is paused,
+    // halting or a menu is open, or when the actor is absent, dead or disabled in this frame or the load changed since
+    // the action arrived. Otherwise freezes one frame with that actor as the subject (not the nearest NPC).
+    [[nodiscard]] std::variant<ActionCapture, std::string> begin_action(Snapshot snapshot, core::RuntimeGeneration issued,
+                                                                        const protocol_native::Identity& actor, bool menu_open) {
+        if (!snapshot || snapshot->generation() != session_.generation() || snapshot->generation() != issued)
+            return std::string{"refused: the game load changed"};
+        if (!client_.ready() || terminal_.load(std::memory_order_acquire) || paused_.load(std::memory_order_acquire) ||
+            halting_.load(std::memory_order_acquire) || menu_open)
+            return std::string{"refused: a menu is open or dialogue is paused"};
+        if (visual_tasks_.load(std::memory_order_acquire) != 0) return std::string{"refused: another PipVision capture is running"};
+        std::optional<protocol_native::Identity> subject;
+        for (const auto& candidate : snapshot->actors()) {
+            if (actor_key(identity(candidate)) != actor_key(actor)) continue;
+            if (subject || !candidate.alive() || candidate.disabled()) return std::string{"refused: the NPC is gone"};
+            subject = identity(candidate);
+        }
+        if (!subject) return std::string{"refused: the NPC is gone"};
+        auto frozen = freeze(std::move(snapshot), "action_describe", std::move(subject));
+        if (!frozen) return std::string{"refused: the NPC is gone"};
+        visual_tasks_.fetch_add(1, std::memory_order_acq_rel);
+        return ActionCapture{std::move(*frozen), std::shared_ptr<void>{nullptr, [this](void*) {
+            visual_tasks_.fetch_sub(1, std::memory_order_acq_rel);
+        }}};
+    }
+
+    // Action worker. Describes the action's capture under its action id. Empty when the capture failed or was cancelled
+    // (a notice says why). On success the returned reaction asks the actor to answer about it; the caller runs it only
+    // after the action result is delivered, because the reaction starts a newer turn.
+    [[nodiscard]] std::optional<std::function<void()>> describe_action(ActionCapture& capture, const std::string& action_id,
+                                                                       const core::CancellationToken& cancellation) {
+        const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms() * 2ULL};
+        try {
+            std::unique_lock<std::recursive_mutex> context_turn;
+            const auto described = describe(capture.frozen, cancellation, deadline, context_turn, action_id);
+            if (!described) return std::nullopt;
+            return std::function<void()>{[this, frozen = capture.frozen, described = *described, cancellation] {
+                try {
+                    if (react(frozen, described, cancellation)) notify_("SYNTH PipVision scene described");
+                } catch (const std::exception& error) {
+                    notify_(std::string{"SYNTH PipVision: "} + error.what());
+                }
+            }};
+        } catch (const std::exception& error) {
+            notify_(std::string{"SYNTH PipVision: "} + error.what());
+            return std::nullopt;
+        }
+    }
+
+private:
+    // Game thread: copy the nearby audience and world and freeze the pixels. Empty when the subject cannot be enriched.
+    [[nodiscard]] std::optional<Frozen> freeze(Snapshot snapshot, std::string interaction_mode,
+                                               std::optional<protocol_native::Identity> subject) {
+        if (subject && !observations_.enrich_selected_actor(snapshot, *subject)) return std::nullopt;
         std::vector<protocol_native::Identity> nearby;
         const auto hearing_distance = snapshot->world() && snapshot->world()->interior
             ? configuration_.activation.interior_hearing_distance
@@ -146,95 +266,79 @@ public:
                 snapshot->world()->game_time_ticks};
         }
         // Share one immutable buffer through std::function copies, not many 128 MB pixel copies.
-        const auto pixels = std::make_shared<const media_capture::CapturedPixels>(
+        auto pixels = std::make_shared<const media_capture::CapturedPixels>(
             media_capture::capture_game_window_pixels());
         const auto perspective = snapshot->variant() == core::RuntimeVariant::vr ? "hmd" : "first_person";
-        const auto deadline = tasks::TaskLanes::Clock::now() +
-                              std::chrono::milliseconds{request_timeout_ms() * 2ULL};
-        const auto turn = interaction_mode == "describe"
-            ? std::forward<BeginTurn>(begin_turn)(subject ? actor_key(*subject) : std::string{}) : dialogue_.current_turn();
-        const auto accepted = network_.try_submit(
-            "network", tasks::TaskClass::current_turn, deadline, turn,
-            tasks::TaskLanes::track_activity(visual_tasks_,
-            requests_.track_response(
-            [this, snapshot = std::move(snapshot), interaction_mode = std::move(interaction_mode),
-             pixels = pixels, world = std::move(world), deadline,
-             subject, nearby = std::move(nearby),
-             perspective = std::string{perspective}](const core::CancellationToken& cancellation) mutable {
-                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+        return Frozen{std::move(snapshot), std::move(interaction_mode), std::move(pixels), std::move(world),
+                      std::move(subject), std::move(nearby), perspective};
+    }
 
-                try {
-                    const auto image = media_capture::encode_jpeg(*pixels);
-                    pixels.reset();
-                    if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
-                        tasks::TaskLanes::Clock::now() >= deadline) return;
-                    const auto sha256 = media_fetch::sha256_hex(image.bytes);
-                    protocol_native::Media media{"media/" + sha256, image.content_type, sha256,
-                                                 static_cast<std::uint64_t>(image.bytes.size())};
-                    std::string body(reinterpret_cast<const char*>(image.bytes.data()), image.bytes.size());
-                    if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
-                        tasks::TaskLanes::Clock::now() >= deadline) return;
-                    const auto upload = client_.upload_media(media, std::move(body), [this, &cancellation] {
-                        return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire);
-                    });
-                    if (!upload.delivered() || upload.response.status < 200 || upload.response.status >= 300) {
-                        notify_("SYNTH PipVision image upload failed");
-                        return;
-                    }
-                    const auto context_turn = client_.begin_context_turn();
-                    if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
-                    const auto context_outcome = context_.publish(snapshot, subject, cancellation);
-                    if (context_outcome.status != RequestStatus::complete) {
-                        notify_("SYNTH PipVision capture context failed: " + context_outcome.detail);
-                        return;
-                    }
-                    const auto outcome = client_.send_visual_capture(
-                        interaction_mode, perspective, media, world, subject, nearby,
-                        [this, &cancellation] {
-                            return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire);
-                        }, context_outcome.context_binding);
-                    if (outcome.status != RequestStatus::complete) {
-                        notify_("SYNTH PipVision failed: " + outcome.detail);
-                        return;
-                    }
-                    if (interaction_mode == "describe" && subject) {
-                        const auto reaction = client_.trigger(
-                            "external_reaction", *subject,
-                            [this, snapshot, cancellation](const protocol_native::Line& line) {
-                                line_(line, snapshot, cancellation);
-                            }, std::nullopt,
-                            "Describe the bound PipVision capture naturally from your own point of view.",
-                            context_outcome.context_binding, outcome.capture_id);
-                        if (reaction.status != RequestStatus::complete) {
-                            notify_("SYNTH PipVision description dialogue failed");
-                            return;
-                        }
-                        // The original snapshot predates the accepted visual result. Advance the
-                        // co-save frontier after completion without inventing a new game observation.
-                        const auto checkpoint = context_.publish(snapshot, subject, cancellation);
-                        if (checkpoint.status != RequestStatus::complete) {
-                            notify_("SYNTH PipVision described; save checkpoint is not acknowledged");
-                            return;
-                        }
-                    }
-                    notify_(interaction_mode == "npc_portrait"
-                                ? "SYNTH PipVision NPC portrait updated"
-                                : interaction_mode == "describe"
-                                      ? "SYNTH PipVision scene described"
-                                      : "SYNTH PipVision scene captured");
-                } catch (const std::exception& error) {
-                    notify_(std::string{"SYNTH PipVision: "} + error.what());
-                }
-            })));
-        if (accepted != tasks::SubmitResult::accepted) {
-            notify_("SYNTH PipVision queue is full");
+    // Worker: encode, hash and upload the image, publish its context and send the capture (naming the action id for
+    // Use PipVision). Empty after a notice when it failed, or silently when it was cancelled or ran out of time.
+    // `context_turn` takes the client's context turn before the publish; the caller decides how long to hold it.
+    [[nodiscard]] std::optional<Described> describe(Frozen& frozen, const core::CancellationToken& cancellation,
+                                                    tasks::TaskLanes::Deadline deadline,
+                                                    std::unique_lock<std::recursive_mutex>& context_turn,
+                                                    const std::string& action_id = {}) {
+        const auto image = media_capture::encode_jpeg(*frozen.pixels);
+        frozen.pixels.reset();
+        if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+            tasks::TaskLanes::Clock::now() >= deadline) return std::nullopt;
+        const auto sha256 = media_fetch::sha256_hex(image.bytes);
+        protocol_native::Media media{"media/" + sha256, image.content_type, sha256,
+                                     static_cast<std::uint64_t>(image.bytes.size())};
+        std::string body(reinterpret_cast<const char*>(image.bytes.data()), image.bytes.size());
+        if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+            tasks::TaskLanes::Clock::now() >= deadline) return std::nullopt;
+        const auto upload = client_.upload_media(media, std::move(body), [this, &cancellation] {
+            return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire);
+        });
+        if (!upload.delivered() || upload.response.status < 200 || upload.response.status >= 300) {
+            notify_("SYNTH PipVision image upload failed");
+            return std::nullopt;
+        }
+        context_turn = client_.begin_context_turn();
+        if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return std::nullopt;
+        const auto context_outcome = context_.publish(frozen.snapshot, frozen.subject, cancellation);
+        if (context_outcome.status != RequestStatus::complete) {
+            notify_("SYNTH PipVision capture context failed: " + context_outcome.detail);
+            return std::nullopt;
+        }
+        const auto outcome = client_.send_visual_capture(
+            frozen.interaction_mode, frozen.perspective, media, frozen.world, frozen.subject, frozen.nearby,
+            [this, &cancellation] {
+                return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire);
+            }, context_outcome.context_binding, action_id);
+        if (outcome.status != RequestStatus::complete) {
+            notify_("SYNTH PipVision failed: " + outcome.detail);
+            return std::nullopt;
+        }
+        return Described{context_outcome.context_binding, outcome.capture_id};
+    }
+
+    // Worker: the subject's reaction bound to the described capture, then the save checkpoint. False after a notice.
+    [[nodiscard]] bool react(const Frozen& frozen, const Described& described, const core::CancellationToken& cancellation) {
+        const auto reaction = client_.trigger(
+            "external_reaction", *frozen.subject,
+            [this, snapshot = frozen.snapshot, cancellation](const protocol_native::Line& line) {
+                line_(line, snapshot, cancellation);
+            }, std::nullopt,
+            "Describe the bound PipVision capture naturally from your own point of view.",
+            described.binding, described.capture_id);
+        if (reaction.status != RequestStatus::complete) {
+            notify_("SYNTH PipVision description dialogue failed");
             return false;
         }
-        dialogue_.claim_external(subject ? std::optional{actor_key(*subject)} : std::nullopt);
+        // The original snapshot predates the accepted visual result. Advance the
+        // co-save frontier after completion without inventing a new game observation.
+        const auto checkpoint = context_.publish(frozen.snapshot, frozen.subject, cancellation);
+        if (checkpoint.status != RequestStatus::complete) {
+            notify_("SYNTH PipVision described; save checkpoint is not acknowledged");
+            return false;
+        }
         return true;
     }
 
-private:
     [[nodiscard]] std::optional<context::TargetContext> nearest_subject(const core::RuntimeSnapshot& snapshot) const {
         const context::PlaythroughIdentity playthrough{snapshot.player().playthrough_id()};
         const auto eligible = [](const core::ActorSnapshot& actor) {

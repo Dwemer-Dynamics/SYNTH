@@ -143,6 +143,7 @@ public:
                                                              bool paired_menu_routes = false,
                                                              bool filler_ready = false,
                                                              bool speech_gestures = false,
+                                                             bool use_pipvision = false,
                                                              bool name_targeting = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -277,6 +278,9 @@ public:
         // In-game Hypnosis asks the player in the confirmation box first, so it needs that presenter; VR never lists it.
         if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < 128)
             result.push_back("npc.hypnosis.v1");
+        // Object NPCs (`/npc make`) are a flat chat command; VR never lists them.
+        if (variant == core::RuntimeVariant::flat && result.size() < 128)
+            result.push_back("npc.object.v1");
         // A follower's remark on two overheard lines; the server grants it only while its chance is above 0. Listed last
         // so a full manifest drops it instead of an existing capability.
         if (variant == core::RuntimeVariant::flat && observed_dialogue_available && result.size() < 128)
@@ -293,6 +297,10 @@ public:
         // last so a full manifest drops it instead of an existing capability; VR never lists it.
         if (variant == core::RuntimeVariant::flat && orders_available && result.size() < 128)
             result.push_back("action.follow");
+        // Use PipVision ([Actions] UsePipVision): an NPC may choose one PipVision look on a direct player line. VR never
+        // lists it (no proven headset capture for this path). Listed last so a full manifest drops it.
+        if (variant == core::RuntimeVariant::flat && use_pipvision && result.size() < 128)
+            result.push_back("action.use_pipvision");
         return result;
     }
 

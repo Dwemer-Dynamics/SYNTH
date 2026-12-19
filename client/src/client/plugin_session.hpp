@@ -39,6 +39,7 @@
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
 #include "client/hypnosis_command.hpp"
+#include "client/object_npcs.hpp"
 #include "features/chat/ChatPanel.h"
 #include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
@@ -186,6 +187,7 @@ public:
                           configuration_.server.message_queue, true, actions::confirm::prompt().installed(), world_events_available,
                           readable_notes_available, !PluginActions::get().declarations().empty(), transport_.supports_direct_menu(),
                           FillerAdmission::available(variant), configuration_.audio.speech_gestures,
+                          configuration_.behavior.use_pipvision,
                           configuration_.behavior.name_addressing),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
@@ -281,7 +283,24 @@ public:
                     [this](const protocol_native::Identity& actor, runtime::IFalloutRuntime& runtime) {
                         return social_.release_for_action(actor, runtime);
                     },
-                    [this](std::string message) { push_notification(std::move(message)); }}},
+                    [this](std::string message) { push_notification(std::move(message)); },
+                    // Use PipVision: freeze on the game thread from the action pump, describe on the action worker.
+                    [this](const protocol_native::Action& action, const Snapshot& issued, runtime::IFalloutRuntime& runtime,
+                           std::string& refusal) -> std::shared_ptr<void> {
+                        auto fresh = runtime.capture_snapshot(core::SnapshotClock::now(), runtime::RuntimeCapturePurpose::dialogue);
+                        auto capture = vision_.begin_action(std::move(fresh), issued ? issued->generation() : core::RuntimeGeneration{},
+                                                            action.actor, menu_open_.load(std::memory_order_acquire));
+                        if (auto* reason = std::get_if<std::string>(&capture)) {
+                            refusal = std::move(*reason);
+                            return nullptr;
+                        }
+                        return std::make_shared<VisualCapture::ActionCapture>(std::move(std::get<VisualCapture::ActionCapture>(capture)));
+                    },
+                    [this](const std::shared_ptr<void>& capture, const protocol_native::Action& action,
+                           const core::CancellationToken& cancellation) {
+                        return vision_.describe_action(*std::static_pointer_cast<VisualCapture::ActionCapture>(capture),
+                                                       action.action_id, cancellation);
+                    }}},
           rechat_{{configuration_, client_, network_, requests_, speech_, context_, social_, actions_, dialogue_,
                    conversation_holds_, *trace_, terminal_, runtime_paused_,
                    [this](const protocol_native::Line& line, const Snapshot& snapshot, const core::CancellationToken& cancellation,
@@ -314,7 +333,12 @@ public:
                    terminal_, runtime_paused_, halting_, cancellation_.token(),
                    [this](const protocol_native::Line& line, const Snapshot& snapshot,
                           const core::CancellationToken& cancellation) { handle_line(line, snapshot, cancellation); },
-                   [this](std::string message) { push_notification(std::move(message)); }}} {}
+                   [this](std::string message) { push_notification(std::move(message)); }}} {
+        dialogue_.route_object_npcs({[this](const core::RuntimeSnapshot& snapshot) { return object_npcs_.aimed(snapshot); },
+            [this](const core::RuntimeSnapshot& snapshot, const context::ActorIdentity& identity) {
+                return object_npcs_.locate(snapshot, identity);
+            }});
+    }
 
     PluginSession(const PluginSession&) = delete;
     PluginSession& operator=(const PluginSession&) = delete;
@@ -385,6 +409,7 @@ public:
 
     // Game thread, once per plugin frame: what game.state reports to the server (menu mode and this session's own pause).
     void observe_game_frame(bool menu_open) noexcept {
+        menu_open_.store(menu_open, std::memory_order_release);
         game_state_.observe_frame(transport::GameStateProbe::Clock::now(), menu_open, runtime_paused());
     }
 
@@ -1225,6 +1250,11 @@ public:
         return status;
     }
 
+    // Object NPCs (npc.object.v1), game thread: list the playthrough's object NPCs once per session.
+    void pump_object_npcs(const std::string& playthrough_id) noexcept {
+        try { object_npcs_.pump(playthrough_id); } catch (...) {}
+    }
+
     // identity.runtime_actors, game thread: when names, retirements or a post-load sync are queued, one network task sends
     // them (at most one submission a second). A failed send puts registrations and the sync back; nothing blocks the frame.
     void pump_runtime_actors(std::string playthrough_id) noexcept {
@@ -1782,7 +1812,8 @@ public:
         }
         const auto controls = voice->controls;
         const auto target = voice->target ? identity(*voice->target) : identity(snapshot->player());
-        if (voice->target && !enrich_selected_actor(snapshot, target)) return false;
+        // An object NPC is an item: there is no actor to capture (npc.object.v1).
+        if (voice->target && !voice->object_npc && !enrich_selected_actor(snapshot, target)) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
@@ -1873,6 +1904,12 @@ public:
         if (const auto command = ReadableNotes::parse(text); command != ReadableNotes::Command::none)
             return share_note(*snapshot, retained, command);
         if (auto command = HypnosisCommand::parse(text)) return start_hypnosis(std::move(snapshot), retained, std::move(*command));
+        if (auto command = ObjectNpcs::parse(text)) {
+            std::vector<protocol_native::NarratorObjectRef> talking;
+            for (const auto& bound : narrator_.view().state.objects) talking.push_back(bound.object);
+            object_npcs_.make(std::move(snapshot), std::move(*command), talking);
+            return true;
+        }
         if (const auto command = PrivateNarrator::parse(text); command || narrator_.talking()) {
             // Only private speech and a scene request are new player turns. Viewing and routing controls leave live
             // playback alone; select and cancel retire just the private lane themselves. A scene without a loaded
@@ -1899,7 +1936,8 @@ public:
         // Use the final retained mode at Send. External Ask bypasses this admission.
         if (client_.player_mood_ready() && protocol_native::player_mood_mode(turn->controls.mode))
             turn->controls.mood = player_mood_;
-        if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent, chat_composing))
+        if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent, chat_composing,
+                                  turn->object_npc))
             return false;
         if (turn->target && turn->controls.audience == protocol_native::AudienceIntent::normal)
             last_addressed_ = editor_identity(*turn->target);
@@ -2024,14 +2062,16 @@ private:
     [[nodiscard]] bool queue_text_for_actor(Snapshot snapshot, std::string text, protocol_native::Identity target,
                                           std::optional<protocol_native::ControlSelection> retained_controls = {},
                                           protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
-                                          bool (*chat_composing)() noexcept = nullptr) {
+                                          bool (*chat_composing)() noexcept = nullptr, bool object_npc = false) {
         const auto controls = retained_controls.value_or(server_control_.state().selection);
         // Auto Chat watches only typed and voice turns; external Ask and prompts are refused, never rerouted.
         if (!retained_controls && controls.mode == "AUTOCHAT") {
             push_notification("SYNTH Auto Chat accepts only typed or voice input; the external request was not sent");
             return false;
         }
-        if (controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG" && !enrich_selected_actor(snapshot, target)) return false;
+        // An object NPC is an item: there is no actor to capture (npc.object.v1).
+        if (controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG" && !object_npc && !enrich_selected_actor(snapshot, target))
+            return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
@@ -2613,6 +2653,10 @@ private:
     HypnosisCommand hypnosis_{{client_, network_, terminal_, cancellation_.token(),
         [this](const Snapshot& snapshot, core::CancellationToken token) { return publish_snapshot(snapshot, std::nullopt, std::move(token)); },
         [this](std::string message) { push_notification(std::move(message)); }}};
+    // Borrows client, network lane and the terminal flag. Its network tasks capture it; ~PluginSession joins the network lane
+    // first. PlayerDialogue asks it for the aimed object NPC (route set in the constructor body, once every member exists).
+    ObjectNpcs object_npcs_{{client_, network_, terminal_, cancellation_.token(),
+        [this](std::string message) { push_notification(std::move(message)); }}};
     // Borrows configuration, client, network lane, response accounting, context publication and the
     // terminal flag. Its network tasks and progress bindings capture it and its callbacks capture this
     // session; ~PluginSession joins the network lane first. Native visits run only in its game-thread
@@ -2648,6 +2692,8 @@ private:
     // Its line callback captures this session. Its network task captures it, and ~PluginSession
     // joins the network lane first, so no task or counter guard outlives it.
     VisualCapture vision_;
+    // Game thread: whether a game menu (the Pip-Boy included) was open last frame; Use PipVision never captures then.
+    std::atomic_bool menu_open_{};
     // Game-thread-only postcombat remark: a child of the turn token, so input and load cancel it too.
     struct CompanionRemark final {
         CompanionRemark(const core::CancellationToken& turn, std::string key, std::uint32_t form)

@@ -285,6 +285,89 @@ class NpcDao
         throw new \RuntimeException('The scoped character could not be created.');
     }
 
+    /**
+     * Object NPCs (managers/NpcRegistration/ObjectNpcWire): stores one aimed item as a public NPC of its playthrough in one
+     * transaction. The item's game identity becomes an ordinary actor identity, the NPC row carries the talking-object binding,
+     * and core_npc_actor links its plugin and local reference id when no other character holds that link. Refused (nothing
+     * stored, the reason returned) when the item is a talking object of this playthrough, is already an NPC, or the
+     * playthrough already has $limit object NPCs.
+     *
+     * @param array{ref_plugin: string, ref_id: string, base_plugin: string, base_id: string} $binding normalized
+     * @return array{id: int}|array{reason: string}
+     */
+    public function registerObjectNpc(string $playthroughId, string $fullFormId, string $plugin, string $localId, array $binding,
+        string $name, string $bio, string $voice, ?int $profileId, int $limit): array
+    {
+        $json = json_encode($binding, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+
+        return $this->inTransaction(function () use ($playthroughId, $fullFormId, $plugin, $localId, $json, $name, $bio, $voice, $profileId, $limit): array {
+            $db = $this->connection();
+            // One registration at a time per playthrough, so the limit and the uniqueness checks see every committed row.
+            $db->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-object-npc:' || ?, 0))", [$playthroughId]);
+            if ($this->talkingObjectBound($playthroughId, $json)) return ['reason' => 'talking_object'];
+            if ($this->objectNpcBound($playthroughId, $json)) return ['reason' => 'exists'];
+            if ((int) $db->fetchOne('SELECT count(*) FROM public.core_npc WHERE scope_playthrough_id = ? AND object_binding IS NOT NULL',
+                [$playthroughId]) >= $limit) return ['reason' => 'registry_full'];
+            $identities = ActorIdentityDao::current();
+            $identity = $identities->lockFo4Identity($fullFormId, $plugin, $playthroughId)
+                ?? $identities->insertFo4($fullFormId, $plugin, $playthroughId, $name);
+            if ($identity === null) throw new \RuntimeException('Unable to persist the object NPC identity.');
+            // The reference already speaks as an NPC (or did); it never becomes a second one.
+            if ($db->fetchOne('SELECT 1 FROM public.core_npc WHERE actor_identity_id = ?', [$identity]) !== false) return ['reason' => 'exists'];
+            $id = $db->fetchOne(
+                "INSERT INTO public.core_npc (actor_identity_id, npc_name, npc_favorite, lock_profile, npc_static_bio, personality, voiceid,
+                    refid, profile_id, metadata, extended_data, gamets_last_updated, md5, scope_playthrough_id, object_binding)
+                 VALUES (?, ?, 0, 0, ?, ?, ?, ?, ?, CAST(? AS jsonb), '{}'::jsonb, 0, ?, ?, CAST(? AS jsonb)) RETURNING id",
+                [$identity, $name, $bio === '' ? null : $bio, 'An object that has come alive as a character. It can hear and talk, nothing more.',
+                    $voice === '' ? null : $voice, $fullFormId, $profileId,
+                    json_encode(['source' => 'synth', 'game' => 'fo4', 'object_npc' => true], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                    md5('synth:npc:actor:'.$identity), $playthroughId, $json]
+            );
+            if ($id === false || $id === null) throw new \RuntimeException('Unable to persist the object NPC.');
+            // The global plugin link is only taken while free: another playthrough's character keeps an earlier one.
+            if ($db->fetchOne('SELECT 1 FROM public.core_npc_actor WHERE refid = ? AND plugin = ?', [$localId, $plugin]) === false) {
+                NpcActorDao::current()->save(['refid' => $localId, 'plugin' => $plugin, 'character_id' => (int) $id, 'name' => $name]);
+            }
+
+            return ['id' => (int) $id];
+        });
+    }
+
+    /** True when an object NPC of this playthrough is bound to this exact item (the binding as JSON). */
+    public function objectNpcBound(string $playthroughId, string $bindingJson): bool
+    {
+        return $this->connection()->fetchOne(
+            'SELECT 1 FROM public.core_npc WHERE scope_playthrough_id = ? AND object_binding = CAST(? AS jsonb)', [$playthroughId, $bindingJson]
+        ) !== false;
+    }
+
+    /** True when any narrator state of this playthrough binds this exact item as a talking object (docs/TALKING-OBJECTS.md). */
+    public function talkingObjectBound(string $playthroughId, string $bindingJson): bool
+    {
+        return $this->connection()->fetchOne(
+            'SELECT 1 FROM public.core_narrator_state s, jsonb_each(s.objects) bound
+              WHERE s.playthrough_id = ? AND bound.value = CAST(? AS jsonb) LIMIT 1', [$playthroughId, $bindingJson]
+        ) !== false;
+    }
+
+    /** The object NPCs of one playthrough, oldest first. @return list<array{binding: array<string, mixed>, name: string}> */
+    public function objectNpcs(string $playthroughId, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT npc_name, object_binding::text AS binding FROM public.core_npc
+              WHERE scope_playthrough_id = ? AND object_binding IS NOT NULL ORDER BY id LIMIT ?', [$playthroughId, max(1, $limit)]
+        );
+
+        return array_map(static function (array $row): array {
+            $stored = json_decode((string) $row['binding'], true, 4, JSON_THROW_ON_ERROR);
+            // jsonb reorders keys; the wire keeps the binding's own field order.
+            $binding = [];
+            foreach (['ref_plugin', 'ref_id', 'base_plugin', 'base_id'] as $key) $binding[$key] = $stored[$key] ?? null;
+
+            return ['binding' => $binding, 'name' => (string) $row['npc_name']];
+        }, $rows);
+    }
+
     /** One NPC row locked FOR UPDATE until the caller's open transaction ends; null when it does not exist. @return array<string, mixed>|null */
     public function lockRowById(int $id): ?array
     {

@@ -30,6 +30,7 @@ final class WireRouter
         if (in_array($event['type'] ?? '', ['narrator_command', 'narrator_turn', 'narrator_receipt'], true)) return 'narrator';
         if (in_array($event['type'] ?? '', ['note_read', 'note_share'], true)) return 'note';
         if (($event['type'] ?? '') === 'npc_hypnosis') return 'npc_hypnosis';
+        if (($event['type'] ?? '') === 'npc_add') return 'npc_add';
         if (($event['type'] ?? '') === 'input_text' && is_array($event['payload'] ?? null)
             && ($event['payload']['intent'] ?? null) === 'conversation') return 'conversation';
         return null;

@@ -28,6 +28,13 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         capabilities.push_back(std::string{"action."} + name);
 }
 
+// Use PipVision: the exact capability, empty arguments and no target. The session freezes the frame for the action's
+// actor (VisualCapture::begin_action) and checks that actor live there; VR never advertises it, so never receives it.
+[[nodiscard]] inline bool is_use_pipvision(const protocol_native::Action& action) {
+    return action.name == "use_pipvision" && action.capability == "action.use_pipvision" && !action.target &&
+        action.arguments.is_object() && action.arguments.as_object().empty() && !action.action_id.empty();
+}
+
 // Go_To_Place's arguments: exactly the place's name, its BGSLocation form id and the plugin that defines it, as the server
 // resolved them from the NPC's remembered places. The adapter checks the plugin against the loaded form.
 [[nodiscard]] inline std::optional<std::pair<std::uint32_t, std::string>> go_to_place_arguments(const json::Value& arguments) {

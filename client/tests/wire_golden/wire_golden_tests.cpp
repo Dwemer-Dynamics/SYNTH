@@ -799,7 +799,8 @@ std::string encode_visual(const json::Value& f) {
     std::optional<pn::Identity> subject;
     if (const auto* s = opt(f, "subject")) subject = identity(*s);
     return pn::encode_visual_capture(c, str(f, "capture_id"), str(f, "interaction_mode"), str(f, "perspective"), media(req(f, "media")),
-                                     world, subject, identities(req(f, "nearby_actors")));
+                                     world, subject, identities(req(f, "nearby_actors")),
+                                     opt(f, "action_id") ? str(f, "action_id") : std::string{});
 }
 
 // Runtime actors (P04): plugin-local references, ids and registrations rebuilt from the fixture's own values.
@@ -916,6 +917,12 @@ const std::map<std::string, Encoder>& encoders() {
              std::optional<pn::NpcHypnosisUndo> undo;
              if (const auto* u = opt(p, "undo")) undo = pn::NpcHypnosisUndo{u64(*u, "revision_id"), u64(*u, "expected_revision")};
              return pn::encode_npc_hypnosis(c, identity(req(p, "actor")), str_or(p, "instruction"), undo);
+         }},
+        {"npc_add", [](const json::Value& f, const pn::EventContext& c) {
+             const auto& p = req(f, "payload");
+             if (str(p, "action") == "list") return pn::encode_npc_add_list(c, str(p, "playthrough_id"));
+             return pn::encode_npc_add_register(c, str(p, "playthrough_id"), identity(req(p, "actor")),
+                                                pn::narrator_object(req(p, "binding")), str_or(p, "bio"));
          }},
     };
     return table;

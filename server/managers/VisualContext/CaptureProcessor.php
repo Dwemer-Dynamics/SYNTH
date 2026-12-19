@@ -158,7 +158,11 @@ final class CaptureProcessor
         $description = '';
         $provider = '';
         $model = '';
-        if ($request['interaction_mode'] === 'describe') {
+        if ($request['interaction_mode'] === \Synth\Managers\ActionsManager\UsePipVision::MODE) {
+            // Use PipVision: the capture must name the NPC's issued, unclaimed action; it is claimed once, before the provider.
+            \Synth\Managers\ActionsManager\UsePipVision::claimCapture($db, $request, (int) $actorIdentityId);
+        }
+        if (in_array($request['interaction_mode'], ['describe', \Synth\Managers\ActionsManager\UsePipVision::MODE], true)) {
             $connectorMetadata = [
                 'worldspace' => $world['worldspace'],
                 'location' => $world['location'],

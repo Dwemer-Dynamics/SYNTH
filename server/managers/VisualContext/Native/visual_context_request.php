@@ -109,7 +109,7 @@ function synth_visual_validate_request(array $request): array
             'schema', 'protocol_version', 'session_id', 'request_id', 'turn_id', 'generation',
             'game', 'runtime_variant', 'capture_id', 'interaction_mode', 'perspective', 'media', 'world',
         ],
-        $native ? ['subject', 'nearby_actors', 'visual_type', 'visual_key', 'context_sequence']
+        $native ? ['subject', 'nearby_actors', 'visual_type', 'visual_key', 'context_sequence', 'action_id']
             : ['subject', 'nearby_actors', 'visual_type', 'visual_key'],
         'request'
     );
@@ -117,7 +117,8 @@ function synth_visual_validate_request(array $request): array
         || !in_array($request['protocol_version'] ?? null, [1, 2], true)
         || ($request['game'] ?? '') !== 'fo4'
         || !in_array($request['runtime_variant'] ?? '', ['flat', 'vr'], true)
-        || !in_array($request['interaction_mode'] ?? '', ['store_only', 'describe', 'npc_portrait'], true)
+        || !in_array($request['interaction_mode'] ?? '', $native ? ['store_only', 'describe', 'npc_portrait', 'action_describe']
+            : ['store_only', 'describe', 'npc_portrait'], true)
         || !in_array($request['perspective'] ?? '', ['first_person', 'third_person', 'hmd'], true)
         || ($request['runtime_variant'] === 'vr' && $request['perspective'] !== 'hmd')
         || ($request['runtime_variant'] === 'flat' && $request['perspective'] === 'hmd')) {
@@ -140,9 +141,14 @@ function synth_visual_validate_request(array $request): array
     if (isset($request['subject'])) {
         $request['subject'] = synth_visual_validate_identity($request['subject'], 'subject', $native);
     }
-    if (($request['interaction_mode'] === 'npc_portrait' || ($native && $request['interaction_mode'] === 'describe'))
+    if (($request['interaction_mode'] === 'npc_portrait' || ($native && in_array($request['interaction_mode'], ['describe', 'action_describe'], true)))
         && !isset($request['subject'])) {
         throw new SynthVisualRequestException(422, 'invalid_actor_identity', 'This visual mode requires subject.');
+    }
+    // Use PipVision (action_describe) names the issued action it answers, on flat only; no other mode names one.
+    if (($request['interaction_mode'] === 'action_describe') !== array_key_exists('action_id', $request)
+        || (isset($request['action_id']) && (!synth_visual_valid_id($request['action_id']) || $request['runtime_variant'] !== 'flat'))) {
+        throw new SynthVisualRequestException(422, 'invalid_visual_request', 'action_id is required for action_describe on flat and refused otherwise.');
     }
     $nearby = $request['nearby_actors'] ?? [];
     if (!is_array($nearby) || !array_is_list($nearby) || count($nearby) > 20) {
@@ -214,9 +220,12 @@ function synth_visual_validate_runtime($db, array $request): array
     }
     $modeCapability = $request['interaction_mode'] === 'npc_portrait'
         ? 'visual_context.portrait'
-        : ($request['interaction_mode'] === 'describe' ? 'visual_context.describe' : 'visual_context.capture');
+        : (in_array($request['interaction_mode'], ['describe', 'action_describe'], true) ? 'visual_context.describe' : 'visual_context.capture');
     if (!in_array($modeCapability, $capabilities, true)) {
         throw new SynthVisualRequestException(409, 'capability_not_negotiated', "Runtime did not negotiate {$modeCapability}.");
+    }
+    if ($request['interaction_mode'] === 'action_describe' && !in_array('action.use_pipvision', $capabilities, true)) {
+        throw new SynthVisualRequestException(409, 'capability_not_negotiated', 'Runtime did not negotiate action.use_pipvision.');
     }
     if (($request['protocol_version'] ?? 1) === 2) {
         require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol_state.php';
@@ -271,7 +280,7 @@ function synth_visual_bound_capture($db, array $event): array
     $metadata = is_array($row['metadata'] ?? null) ? $row['metadata'] : json_decode(strval($row['metadata'] ?? ''), true);
     $response = is_array($row['response_payload'] ?? null) ? $row['response_payload'] : json_decode(strval($row['response_payload'] ?? ''), true);
     if (!$row || ($metadata['protocol_version'] ?? null) !== 2 || ($response['ok'] ?? null) !== true
-        || ($metadata['interaction_mode'] ?? '') !== 'describe' || trim(strval($row['description'] ?? '')) === '') {
+        || !in_array($metadata['interaction_mode'] ?? '', ['describe', 'action_describe'], true) || trim(strval($row['description'] ?? '')) === '') {
         throw new DomainException('visual_capture_unavailable');
     }
     foreach (['session_id', 'turn_id', 'generation', 'runtime_variant', 'context_sequence'] as $key) {

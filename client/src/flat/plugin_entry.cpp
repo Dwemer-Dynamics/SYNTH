@@ -856,8 +856,10 @@ void pump_runtime_impl() {
         // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
         synth::adapters::commonlib::pump_runtime_actors();
         try {
-            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty())
+            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
+                session->pump_object_npcs(playthrough);
                 session->pump_runtime_actors(std::move(playthrough));
+            }
         } catch (...) {}
         // The location catalog export: starts on the Control menu, the init verdict or the server's hint; one batch per answer.
         if (runtime->location_catalog_available()) {

@@ -321,6 +321,8 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         if (!\Synth\Managers\ActionsManager\TradeOffer::requestAllowed($event)) return null;
     }
     if ($capability==='action.open_inventory' && ($event['protocol_version'] ?? 1)===2 && !synth_gift_menu_request_allowed($event,$db)) return null;
+    // Use PipVision publishes with no target only on an owned flat player line while it is switched on (UsePipVision).
+    if ($capability==='action.use_pipvision' && !\Synth\Managers\ActionsManager\UsePipVision::offered($event)) return null;
     $actor = synth_protocol_response_speaker(strval($line['speaker'] ?? ''));
     // A group wait order (WAIT_GROUP_COMMANDS) names each planned member in turn; Wait validation re-checks the order.
     if (($serverCode==='WaitHere' || $serverCode==='ReleaseWait') && ($event['protocol_version'] ?? 1)===2)
@@ -359,7 +361,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     }
     // These NPC actions take no target and no argument; the model's blank target placeholder is ignored. Pickup names
     // only its exact world item.
-    $bare = in_array($capability, ['action.come_closer', 'action.surrender', 'action.return_home', 'action.sleep', 'action.make_follower'], true);
+    $bare = in_array($capability, ['action.come_closer', 'action.surrender', 'action.return_home', 'action.sleep', 'action.make_follower', 'action.use_pipvision'], true);
     // Go_To_Place names one of the NPC's remembered places; the game gets that place's location, never a free name.
     $place = $capability === 'action.go_to_place'
         ? \Synth\Managers\NpcTaskManager\NpcTaskActions::wireArguments($db, $actor, $targetName) : null;
@@ -701,6 +703,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $readableNotes=$status==='init_accepted' && \Synth\Bootstrap::has('db')
         && \Synth\Managers\ReadingManager\ReadableNotes::isOffered(\Synth\Bootstrap::db(),$event);
     // In-game Hypnosis: a flat init that listed it, only while NPC_HYPNOSIS_ENABLED is on.
+    // Object NPCs: a flat init that listed npc.object.v1, on a schema with the object NPC binding.
+    $objectNpcs=$status==='init_accepted'
+        && \Synth\Managers\NpcRegistration\ObjectNpcWire::isOffered(\Synth\Bootstrap::has('db') ? \Synth\Bootstrap::db() : null,$event);
     $npcHypnosis=$status==='init_accepted'
         && \Synth\Managers\CharacterManager\NpcHypnosisWire::isOffered(\Synth\Bootstrap::has('db') ? \Synth\Bootstrap::db() : null,$event);
     // Gesture idles (speech.gesture.v1): a flat init that listed it, only while DIALOGUE_GESTURES is on.
@@ -787,6 +792,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($overheardReactions) $statusPayload['overheard_reactions'] = true;
     if ($readableNotes) $statusPayload['readable_notes'] = true;
     if ($npcHypnosis) $statusPayload['npc_hypnosis'] = true;
+    if ($objectNpcs) $statusPayload['object_npcs'] = true;
     if ($speechGesture) $statusPayload['speech_gesture'] = true;
     if ($nameTargeting) $statusPayload['name_targeting'] = true;
     // The terminal answer to a voice turn whose transcript opened with another offered candidate's name.

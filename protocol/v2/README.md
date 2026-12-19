@@ -197,6 +197,18 @@ a model. A shared note reaches only that recipient's later prompts, as quoted
 document text, from a save that contains the share.
 On the server a shared revision is also kept as a `note` readable, so its recipient
 can read it aloud on request like a terminal entry; that adds nothing to the wire.
+## Use PipVision (2026-12-18)
+
+`action.use_pipvision` is an optional flat-only capability, listed only while the player sets `[Actions] UsePipVision`
+(beside the always-listed `visual_context.describe`). The server offers it only on owned player text or audio, while `ACTION_USE_PIPVISION` is on and
+a PipVision connector is set; the action is `use_pipvision` with empty arguments and no target. The game then freezes
+one frame and posts a v2 visual capture with `interaction_mode` `action_describe`, the action's actor as `subject` and
+`action_id` naming the action. The server claims that issued action once, before the provider call; a second capture,
+another actor or another load is refused. After the capture is described the game sends the action result
+(`succeeded`, detail `applied`), then one `external_reaction` bound to the capture, so the NPC answers about the
+picture without replacing the player's turn. Busy, missing or changed actors are `rejected` with detail
+`refused: ...`. VR never advertises the capability.
+
 ## In-game Hypnosis (2026-12-18)
 
 `npc.hypnosis.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. The client lists it only when it
@@ -243,6 +255,32 @@ line of a direct reply to `input_text` or `input_audio` may carry `payload.gestu
 no model call. It rides the first NPC line sent once the reply's mood and action are known: the first line when the
 model names them before its message, otherwise a later line (the last sentence waits for the end of the stream). A reply with an action, Rechat, narrator and trigger lines never carry one. The client refuses a malformed
 gesture on its own and still delivers the line.
+
+## Object NPCs (2027-01-02)
+
+`npc.object.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. Only an init whose status carries
+`object_npcs: true` grants it, and the server grants it on a schema with the object NPC binding. Nothing is sent until the
+player runs `/npc make <name> | <bio>`, apart from one listing per session.
+
+`npc_add` (`npc-add.schema.json`) is not bound to a turn (`context_sequence` 0), like the runtime actor messages: the
+session must be active in `playthrough_id` at the event's generation. `kind` is always `"object"`.
+
+- `action: "register"` makes one exact item a public NPC. `actor` is the item's game identity (its full form ID and
+  plugin) with the chosen name as `display_name` (1 to 64 characters). `binding` is the talking-object binding
+  (`narrator.schema.json#/$defs/object_identity`) of the same reference; a runtime-created (`0xFF`) reference is refused.
+  `bio` is optional, up to 1000 characters. The answer is one status `object_npc_registered` with a JSON `detail`
+  (`$defs/registered`). The name is locked: the client always sends the stored name as the NPC's `display_name`.
+- `action: "list"` answers one status `object_npc_listed` per object NPC of the playthrough (`$defs/listed`, at most 32
+  lines; none when there are none), so the game can route lines after a load.
+
+Refusals are terminal statuses (`$defs/refusal`): `object_npc_unavailable` (session not active there, or no grant),
+`object_npc_invalid`, `object_npc_exists` (the item is already an NPC; a repeated registration also gets it),
+`object_npc_talking_object` (the item is a talking object of this playthrough), `object_npc_runtime_reference` and
+`object_npc_limit` (32 per playthrough). Nothing is stored on a refusal. The talking-object side refuses `bind_object` on
+an object NPC with `narrator_object_bound`.
+
+A line to an object NPC is an ordinary typed or push-to-talk turn whose context `target` is the object's identity. The
+server never offers it actions, and its prompt says it is an object that cannot move.
 
 ## Event comments (2026-12-09)
 
