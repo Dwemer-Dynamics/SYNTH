@@ -29,7 +29,8 @@ Source and disposable-test checks only; nothing here was run in the game.
 ## Group orders
 
 `GROUP_ORDER_COMMANDS` (boolean, default false) adds one player line for 2 to 5 NPCs. The game side also stays off
-until `[Actions] CompanionOrders=true`. No model call is added beyond the normal reply.
+until `[Actions] CompanionOrders=true`. No model call is added beyond the normal reply unless `GROUP_ORDER_WILLINGNESS`
+is on (see Willingness below).
 
 - **Phrase.** The group words of the group wait order ("Both of you", "You two", "All of you", "Everyone",
   "Everybody"), then `follow me` (`FollowPlayer`), `stop following` or `stop following me` (`StopFollowing`), or
@@ -51,6 +52,23 @@ until `[Actions] CompanionOrders=true`. No model call is added beyond the normal
 - **Validation.** A group order is refused unless its actor is a member of this request's plan for the same code.
 - **Answers.** The addressed NPC answers in the reply. Every member keeps its own receipt and result message; a
   member that is not the addressed NPC gets no follow-up line.
+- **Willingness.** `GROUP_ORDER_WILLINGNESS` (boolean, default false: it is one extra model call) with a usable Jev
+  decision connector (`CORE_CONNECTOR_DECISION`). After the plan is built, `CompanionOrders::groupWillingness()` sends
+  one Jev Decisions request with one question per member (`q1`..`q5`, options `accept`, `refuse`, `clarify`), each
+  built as a `ChoiceQuestion`. The state holds the player line, the order and, per member, its name, personality,
+  background, occupation, goals and attitude to the player (`RelationshipPlayerAttitude::forPrompt`); no runtime IDs.
+  Each member is judged on its own; routine requests normally merit cooperation and missing history is no reason to
+  refuse (CHIM 4 `GroupWillingness`). The call runs before the reply, outside every transaction, within 5 s (the
+  driver itself caps one POST at 750 ms). Only a strict `accept` keeps a member's order: with per-option
+  probabilities a unique top of at least 0.5, else a confidence of at least 0.5. `clarify`, `refuse`, a missing,
+  low, tied or late answer, a failure or an unreadable reply authorizes nothing for that member. Nobody left emits
+  no group order and does not fall back to the single path; a single model order in that request is refused too.
+  The wait-held members' group release is unchanged. Only the count of accepted members is logged, never the lines,
+  profiles or answers, and nothing is written: a refusal never changes relationships or memories.
+- **Reply note.** The addressed NPC's prompt gets a request-local `<group_order_answers>` section
+  (`CompanionOrders::groupAnswerSection()`, from `TurnPromptBuilder`): one public phrase per member ("Nick Valentine
+  will not do it.", "Codsworth needs it explained.", "You will do it."), no reasons. With no decision at all it only
+  says nobody agreed.
 - **Limits.** The flat game holds 4 SYNTH orders at once, so a fifth member is answered `every order slot is in use`.
   A late or refused member is reported as unconfirmed, never as success. Not run in the game.
 
