@@ -38,8 +38,10 @@ final class ReadingHistory
         if (!ReadingEvent::isAllowedOn($event)) {
             throw new DomainException('reading_events_capability_required');
         }
-        if (!is_array($payload['target'] ?? null)) {
-            // A reading is recorded for the addressed actor only; with none there is nobody who may recall it.
+        // A reading is recorded for the addressed actor only. With nobody addressed it is kept only for the private
+        // narrator's `/narrator read`, so a session without that grant has nobody who may use it.
+        $targeted = is_array($payload['target'] ?? null);
+        if (!$targeted && !\Synth\Managers\Narrator\PrivateNarratorProtocol::supported($event)) {
             throw new DomainException('reading_event_target_required');
         }
         $reading = ReadingEvent::validate($payload['reading_event']);
@@ -59,9 +61,12 @@ final class ReadingHistory
         }
         $gamets = (int) ($payload['world']['game_time_ticks'] ?? 0);
         \synth_protocol_persist_observation_history($db, $event, 'reading_event', ReadingEvent::describe($reading, $name),
-            self::people($payload), (string) ($payload['world']['location'] ?? ''), $metadata,
+            $targeted ? self::people($payload) : '', (string) ($payload['world']['location'] ?? ''), $metadata,
             $gamets > 0 ? $gamets : (int) $payload['snapshot_sequence']);
-        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::readTogether($db, $event, $reading['title'], (string) ($reading['text'] ?? ''));
+        if ($targeted) {
+            // Nobody else read a player-only reading, so there is nothing to learn together.
+            \Synth\Managers\WorldKnowledgeManager\GameplayLearning::readTogether($db, $event, $reading['title'], (string) ($reading['text'] ?? ''));
+        }
     }
 
     // Keeps the text once in core_readable, keyed by plugin and plugin-local form id, and returns its id. A title-only reading,
@@ -83,7 +88,8 @@ final class ReadingHistory
     }
 
     // Only the addressed actor, as |Name|: history visibility matches this token, so no player-side reader and
-    // no other NPC in the audience can recall the reading, in prompts or in diary inputs.
+    // no other NPC in the audience can recall the reading, in prompts or in diary inputs. A player-only reading
+    // stores an empty token instead: an empty field matches no actor name (NativeHistorySql), so nobody recalls it.
     private static function people(array $payload): string
     {
         $name = str_replace('|', ' ', trim((string) ($payload['target']['display_name'] ?? '')));

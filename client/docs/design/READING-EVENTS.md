@@ -31,7 +31,10 @@ Source: `src/fallout/flat/flat_reading_events.hpp`, `src/core/reading_event.hpp`
   terminal or holotape), `text` (optional, at most 4000 code points), `text_truncated`, `age_ms`.
   Audio holotapes and anything whose text could not be read carry the title only.
 - The context carries the addressed actor as its `target` (the same default target an ordinary context
-  would address). With nobody addressed the reading is dropped on the client and never sent.
+  would address). With nobody addressed, the reading is sent without a `target` only while the private
+  narrator is granted (`status.private_narrator`), so `/narrator read` can read it aloud; the server stores
+  it with an empty people token that no NPC or player-side reader recalls. Without that grant it is dropped
+  on the client and never sent.
 - The client strips Scaleform markup and alias placeholders, turns `[pagebreak]` into a blank line,
   drops control characters and malformed UTF-8, and cuts at a code-point boundary. The server
   re-checks every bound and neutralizes quotes and line/bidi controls before the prompt. Text beyond
@@ -41,7 +44,7 @@ Source: `src/fallout/flat/flat_reading_events.hpp`, `src/core/reading_event.hpp`
   per session; overflow drops and is logged as a loss count, never waits on the game thread. A retry
   reuses the original capture, `event_id` and scene, so a lost response never duplicates a row.
 - The server stores one `reading_event` row in the existing observation timeline (no table of its
-  own), visible to the target only. See the server's `docs/READING-EVENTS.md`.
+  own), visible to the target only (a player-only reading: to nobody). See the server's `docs/READING-EVENTS.md`.
 
 ## Capture limits (not checked in game)
 

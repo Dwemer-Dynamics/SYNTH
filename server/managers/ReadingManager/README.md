@@ -28,6 +28,13 @@ event ID with different content (conflict).
 The row's people token is the capture's target alone, so only the addressed NPC can recall the reading.
 No other NPC in the audience, and no player-side reader, sees it.
 
+A reading with no target (the player read alone, nobody addressed) is stored only while the session holds the
+private narrator grant (`narrator.private.v1` with its prerequisites, `PrivateNarratorProtocol::supported()`), so the
+selected narrator can read it aloud with `/narrator read`. Its people token is empty: an empty field matches no actor
+name in history visibility, so no NPC and no player-side reader recalls it, in prompts or in diary inputs, and no
+companion reads it aloud. It teaches no World Knowledge (`readTogether` is skipped: nobody else read it). Without
+the grant, a reading with no target is still refused (`reading_event_target_required`).
+
 The companions present (`actor_states` teammates) do learn, through World Knowledge, the registered NPCs the title
 or text names (`GameplayLearning::readTogether`, `heard_of`, at most 3 names, only while `WORLDKNOWLEDGE_GAMEPLAY` is
 on). They learn who is named, not the text itself. Paper notes never arrive as readings, so they teach nothing.
