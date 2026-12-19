@@ -35,12 +35,18 @@ final class ContextManager
                 ? strval($actor['display_name'] ?? '') : '', $payload['audience'] ?? [])))];
         if (is_array($payload['world'] ?? null)) $situation['world'] = array_intersect_key($payload['world'], array_flip(['location', 'time', 'weather']));
         // The location catalog adds the kind of place, the discovered and named places nearby and the named place the player
-        // is at, on the current map only; the `location.vicinity` setting (LOCATION_VICINITY) turns them all off.
-        $vicinity = ['place' => '', 'near' => '', 'named' => ''];
+        // is at, on the current map only; the `location.vicinity` setting (LOCATION_VICINITY) turns them all off. The player's
+        // game location overrides (Locations page) rename or hide the current location and add its description (location_about).
+        $vicinity = ['place' => '', 'near' => '', 'named' => '', 'about' => '', 'names' => [], 'world_location' => null];
         if ($this->db !== null && is_array($payload) && \Synth\Managers\LocationManager\LocationVicinity::enabled($this->db))
             $vicinity = \Synth\Managers\LocationManager\LocationVicinity::lines($payload, $this->db);
-        $location = synth_location_prompt_line($payload['world'] ?? null, $vicinity['place']);
+        if ($vicinity['world_location'] !== null && isset($situation['world'])) {
+            if ($vicinity['world_location'] === '') unset($situation['world']['location']);
+            else $situation['world']['location'] = $vicinity['world_location'];
+        }
+        $location = synth_location_prompt_line($payload['world'] ?? null, $vicinity['place'], $vicinity['names']);
         if ($location !== '') $situation['location'] = $location;
+        if ($vicinity['about'] !== '') $situation['location_about'] = $vicinity['about'];
         if ($vicinity['near'] !== '') $situation['nearby'] = $vicinity['near'];
         if ($vicinity['named'] !== '') $situation['named_place'] = $vicinity['named'];
         // Only this snapshot's rows for the exact player and responder; never a name match or an older value.

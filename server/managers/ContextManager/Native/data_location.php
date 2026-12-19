@@ -199,7 +199,7 @@ function synthLatestWorldContextPayload(): ?array
 {
     $db = \Synth\Bootstrap::db();
     $snapshot = synth_protocol_prompt_snapshot($db);
-    if ($snapshot !== null) return is_array($snapshot['world'] ?? null) ? $snapshot['world'] : null;
+    if ($snapshot !== null) return is_array($snapshot['world'] ?? null) ? synthWorldContextWithLocationOverride($snapshot['world']) : null;
 
     $latestWorld = \Synth\Core\DbManager\Dao\ContextEventDao::current($db)->latestWorldContextRow();
     $rows = $latestWorld === null ? [] : [$latestWorld];
@@ -225,12 +225,23 @@ function synthLatestWorldContextPayload(): ?array
         }
     }
 
+    return synthWorldContextWithLocationOverride($payload);
+}
+
+// The world payload with the player's override of the current catalog location applied to its location string (shown name,
+// or none when hidden, so WorldManager falls back to the worldspace); unchanged unless location_ref names an overridden row.
+function synthWorldContextWithLocationOverride(?array $payload): ?array
+{
+    if (!is_array($payload) || !is_string($payload['location'] ?? null) || !is_array($payload['location_ref'] ?? null)) return $payload;
+    $db = \Synth\Bootstrap::db();
+    $payload['location'] = \Synth\Managers\LocationManager\LocationVicinity::worldLocation($payload, $payload['location'],
+        is_object($db) ? $db : null);
     return $payload;
 }
 
 function synthWorldContextLocationFromPayload(?array $payload): string
 {
-    return \Synth\Managers\WorldManager\WorldManager::fromPayload($payload)->location();
+    return \Synth\Managers\WorldManager\WorldManager::fromPayload(synthWorldContextWithLocationOverride($payload))->location();
 }
 
 function synthWorldContextWorldspaceFromPayload(?array $payload): string

@@ -75,10 +75,18 @@ function synth_location_ancestry_facts($world): ?array
 
 // One bounded prompt sentence for the scene's current location, or '' when no valid named ancestry exists. A catalog note
 // (LocationVicinity's place line) is appended to a valid line only; without the ancestry it is never said on its own.
-function synth_location_prompt_line($world, string $catalogNote = ''): string
+// $shownNames ("<lowercase plugin>|<local id>" => shown name, or null when hidden) are the player's game location overrides:
+// a hidden entry is left out, and a hidden current location also drops the interior cell name.
+function synth_location_prompt_line($world, string $catalogNote = '', array $shownNames = []): string
 {
     $facts = synth_location_ancestry_facts($world);
     if ($facts === null) return '';
+    foreach ($facts['entries'] as $index => $entry) {
+        $key = strtolower($entry['origin_plugin']).'|'.intval(hexdec(substr($entry['local_form_id'], 2)));
+        if (!array_key_exists($key, $shownNames)) continue;
+        $facts['entries'][$index]['display_name'] = trim(strval($shownNames[$key] ?? ''));
+        if ($index === 0 && $shownNames[$key] === null) $facts['cell'] = '';
+    }
     $keysByName = [];
     foreach ($facts['entries'] as $entry) {
         if ($entry['display_name'] !== '') $keysByName[mb_strtolower($entry['display_name'])][$entry['key']] = true;

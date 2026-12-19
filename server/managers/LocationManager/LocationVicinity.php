@@ -5,6 +5,7 @@ namespace Synth\Managers\LocationManager;
 
 use Synth\Core\DbManager\Dao\LocationDao;
 use Synth\Core\DbManager\Dao\WorldspaceDao;
+use Synth\Core\Entities\System\LocationOverride;
 use Synth\Core\Entities\System\LocationPlace;
 
 // LocationVicinity: the catalog lines a native turn's situation may carry (docs/LOCATION-CATALOG.md, section 5).
@@ -15,6 +16,11 @@ use Synth\Core\Entities\System\LocationPlace;
 //          (about 300 m).").
 //   named  outdoors, the place the player named that the anchor lies in ("Red Rocket Camp is a place the player named."),
 //          with its description (LocationPlaces).
+//   about  the description the player gave the current game location ("Diamond City: ...", Locations page override).
+//
+// The player's game location overrides (core_location_override) apply to all of them: a shown name replaces the game's name,
+// and a hidden location is never named, in these lines, in the current-location line ("names") or in the world location
+// string ("world_location", worldLocation()).
 //
 // Both stay inside the current map worldspace: the Commonwealth, Far Harbor and Nuka-World never share a distance, and a
 // region on another map is not named. The near line names discovered locations only, so an NPC is never told of a place the
@@ -31,15 +37,18 @@ final class LocationVicinity
     public const NEAR_LIMIT = 3;
     private const NAME_BYTES = 80;
     private const NAMED_BYTES = 200;
+    private const ABOUT_BYTES = 200;
 
     /**
-     * The place note, near line and named-place line for a context payload, each '' when there is nothing to say.
+     * The place note, near line, named-place line and location_about line for a context payload, each '' when there is
+     * nothing to say, with the overrides of the current location and its ancestry ("names": key "<plugin>|<local id>" => the
+     * shown name, or null when hidden) and the world location string to use ("world_location": null keeps the payload's).
      *
-     * @return array{place: string, near: string, named: string}
+     * @return array{place: string, near: string, named: string, about: string, names: array<string, ?string>, world_location: ?string}
      */
     public static function lines(array $payload, object $db): array
     {
-        $none = ['place' => '', 'near' => '', 'named' => ''];
+        $none = ['place' => '', 'near' => '', 'named' => '', 'about' => '', 'names' => [], 'world_location' => null];
         $world = is_array($payload['world'] ?? null) ? $payload['world'] : null;
         $playthrough = $payload['playthrough_id'] ?? null;
         if ($world === null || !is_string($playthrough) || $playthrough === '') return $none;
@@ -57,12 +66,72 @@ final class LocationVicinity
                 if ($candidate['distance'] <= $candidate['radius']) { $inside = $candidate; break; }
             }
 
+            $overrides = self::overrides($world, $db);
+            $names = [];
+            foreach ($overrides as $key => $override) {
+                if ($override['hidden'] || $override['shown_name'] !== null) $names[$key] = $override['hidden'] ? null : self::name($override['shown_name']);
+            }
+            $refKey = $ref === null ? null : $ref[0].'|'.$ref[1];
+
             return ['place' => self::placeNote($place, $currentMap),
                 'near' => self::nearLine($place, $currentMap, $anchor, $named, $inside, $playthrough, $locations),
-                'named' => $inside === null ? '' : self::namedLine($inside)];
+                'named' => $inside === null ? '' : self::namedLine($inside),
+                'about' => self::aboutLine($place),
+                'names' => $names,
+                'world_location' => self::shownLocation(is_string($world['location'] ?? null) ? $world['location'] : '',
+                    $refKey === null ? null : ($overrides[$refKey] ?? null))];
         } catch (\Throwable) {
             return $none;
         }
+    }
+
+    /**
+     * The world location string with the player's override of the current catalog location applied (data_location.php,
+     * WorldManager): its shown name, or '' when it is hidden, but only when the string is that location's game name. Unchanged
+     * without a catalog location, an override, the `location.vicinity` setting or a database.
+     */
+    public static function worldLocation(?array $world, string $location, ?object $db): string
+    {
+        $ref = self::localRef($world['location_ref'] ?? null);
+        if ($world === null || $db === null || $ref === null || trim($location) === '' || !self::enabled($db)) return $location;
+        $key = $ref[0].'|'.$ref[1];
+        try {
+            $override = LocationOverride::forKeys($db, [$key])[$key] ?? null;
+        } catch (\Throwable) {
+            return $location;
+        }
+
+        return self::shownLocation($location, $override) ?? $location;
+    }
+
+    /** The overrides of the current location and its ancestry, keyed "<lowercase plugin>|<local id>"; [] on any failure. */
+    private static function overrides(array $world, object $db): array
+    {
+        $keys = [];
+        $ref = self::localRef($world['location_ref'] ?? null);
+        if ($ref !== null) $keys[] = $ref[0].'|'.$ref[1];
+        $chain = $world['location_ancestry']['chain'] ?? null;
+        foreach (is_array($chain) ? array_slice($chain, 0, 8) : [] as $entry) {
+            if (is_array($entry) && is_string($entry['origin_plugin'] ?? null) && is_string($entry['local_form_id'] ?? null)
+                && preg_match('/^0x[0-9A-F]{6}$/D', $entry['local_form_id']) === 1) {
+                $keys[] = strtolower($entry['origin_plugin']).'|'.hexdec(substr($entry['local_form_id'], 2));
+            }
+        }
+        if ($keys === []) return [];
+        try {
+            return LocationOverride::forKeys($db, $keys);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /** $location with $override applied when it is the overridden location's game name: shown name, '' when hidden; else null. */
+    private static function shownLocation(string $location, ?array $override): ?string
+    {
+        if ($override === null || trim($location) === '' || mb_strtolower(trim($location)) !== mb_strtolower(trim($override['name']))) return null;
+        if ($override['hidden']) return '';
+
+        return $override['shown_name'] === null ? null : self::name($override['shown_name']);
     }
 
     /** Whether the setting `location.vicinity` (LOCATION_VICINITY) allows the lines; on unless stored or configured off. */
@@ -112,14 +181,17 @@ final class LocationVicinity
     /** The kind of the current place or of its region on the same map, as one sentence. */
     private static function placeNote(?array $place, ?int $currentMap): string
     {
-        if ($place === null) return '';
+        // A location the player hid is never named, so nothing is said of it or of the region it lies in.
+        if ($place === null || ($place['hidden'] ?? false)) return '';
         $sentences = [];
+        $shown = $place['shown_name'] ?? $place['name'];
         $own = LocationTags::noun($place['tags']);
-        if ($own !== null) $sentences[] = self::name($place['name']).' is '.$own.'.';
+        if ($own !== null) $sentences[] = self::name($shown).' is '.$own.'.';
         $regionOnMap = $place['region_map_worldspace_id'] !== null && $place['region_map_worldspace_id'] === ($currentMap ?? $place['map_worldspace_id']);
-        if ($place['region_id'] !== null && $place['region_id'] !== $place['location_id'] && $place['region_name'] !== null && $regionOnMap) {
+        if ($place['region_id'] !== null && $place['region_id'] !== $place['location_id'] && $place['region_name'] !== null && $regionOnMap
+            && !($place['region_hidden'] ?? false)) {
             $noun = LocationTags::noun($place['region_tags']);
-            $sentences[] = self::name($place['name']).' lies within '.self::name($place['region_name']).($noun === null ? '.' : ', '.$noun.'.');
+            $sentences[] = self::name($shown).' lies within '.self::name($place['region_shown_name'] ?? $place['region_name']).($noun === null ? '.' : ', '.$noun.'.');
         }
 
         return implode(' ', $sentences);
@@ -182,6 +254,16 @@ final class LocationVicinity
         } catch (\Throwable) {
             return [];
         }
+    }
+
+    /** "<shown name>: <description>" for the current game location the player described and did not hide, at most 200 bytes. */
+    private static function aboutLine(?array $place): string
+    {
+        if ($place === null || ($place['hidden'] ?? false)) return '';
+        $description = trim((string) preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', (string) ($place['description'] ?? '')));
+        if ($description === '') return '';
+
+        return rtrim(mb_strcut(self::name($place['shown_name'] ?? $place['name']).': '.$description, 0, self::ABOUT_BYTES, 'UTF-8'));
     }
 
     /** "<name> is a place the player named." and its description, on one line of at most 200 bytes. */

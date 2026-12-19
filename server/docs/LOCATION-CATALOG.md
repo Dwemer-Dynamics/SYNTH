@@ -254,7 +254,8 @@ the ancestry line and never said without it; the nearby line is the situation's 
 within about 1.2 km. Without a player position in the context, the anchor is the current location's catalog position, or
 outdoors the nearest observed actor (within 2000 units). Item 3 (destinations named in dialogue) is not implemented. Places
 the player named (section 9) join the nearby line, and outdoors the situation's `named_place` value says which one the anchor
-stands in.
+stands in. The player's game location overrides (section 10) rename or hide locations in all of these lines and add
+`location_about`.
 
 All additions are **turn-scoped, bounded and read-only**, like the ancestry line.
 `ContextManager::situation()` today adds `location` from `synth_location_prompt_line()`. The catalog extends that, never
@@ -313,9 +314,9 @@ Reads go through `managers/LocationManager/LocationBrowser` and `GET /api/v1/loc
 choices and sync state) and `GET /api/v1/locations/catalog/{location_id}` (one location). Both sit behind the dashboard's
 management guard, answer `no-store` and refuse unknown query names.
 
-The catalog list is **read-only**. chevo also edits a game location's overrides (shown name, description, type, hidden from
-prompts) there. SYNTH does not store overrides: the edit API's `location*` entities are read-only, and a new export is the only
-change to a game location. The page's **Custom places** view (`?view=places`) is the one writer, for named places (section 9).
+The catalog rows are **read-only**: the edit API's `location*` entities are read-only, and a new export is the only change to a
+game location's own row. The record dialog's **Edit** button sets the game location's overrides (section 10); the page's
+**Custom places** view (`?view=places`) writes named places (section 9). chevo's per-location type override is not ported.
 
 ## 9. Named places (A85-1)
 
@@ -342,3 +343,34 @@ prompts then say the player is at, or near, that place. chevo's player-kind cust
 - **Limit of the in-place test.** The context carries no exact player position, so outdoors the anchor is the nearest observed
   actor within 2000 units. With no actor that close, only a place anchored by the current catalog location is found, and the
   test can be off by up to that distance.
+
+## 10. Game location overrides (A86-3)
+
+On the Locations page the player opens a game location (for example Diamond City) and, with **Edit**, sets a shown name, a
+description and Hidden, or clears all three with **Use game values**. chevo's game location overrides (CHIM 4
+`LocationManager/README.md`, "Game location overrides"), without the type override and without a per-playthrough row.
+
+- **Storage.** `public.core_location_override` (migration `Version20270104110000`): `location_id` (primary key, removed with
+  its `core_location` row), `shown_name` (at most 80 characters, no control characters), `description` (at most 1000),
+  `hidden`, `revision` and `updated_at`. One global row per location, like the catalog (chevo's playthrough-null case). No
+  export touches it, and a re-sync keeps `location_id` (the catalog upserts on plugin and local id), so an override survives
+  every re-export. A shown name equal to the game's is stored as none. The page never deletes the row ("Use game values" writes
+  it empty), so its revision only grows.
+- **Routes.** `GET /api/v1/edit/locations/overrides/{location_id}` returns the game name and the override (revision 0 when
+  none); `PATCH` takes exactly `expected_revision`, `shown_name` (null for the game's), `description` (null for none) and
+  `hidden`, and answers 409 `stale` when the revision moved, 404 `not_found` for an unknown location and 400 `bad_body`. Edit
+  API gates as for named places (management guard, `LocalAccess`, `X-Synth-Request: edit-api`, JSON of at most 4 KiB,
+  `no-store`). `LocationOverrideDao` writes through `UsesEntityManager::inTransaction()`, locking the catalog row.
+- **Where they are read** (all behind `location.vicinity`, like the other catalog lines; no rows means no change):
+  - the current-location line (`synth_location_prompt_line()`) uses shown names for the ancestry entries and leaves out a
+    hidden one (a hidden current location also drops the interior cell name);
+  - the place note uses the shown names of the place and its region, says nothing when the place is hidden, and leaves out a
+    hidden region;
+  - the `nearby` line uses shown names and never lists a hidden location (filtered in `LocationDao::nearestDiscovered()`);
+  - the situation's `location_about` value carries "<shown name>: <description>" for the current game location (at most 200
+    bytes, a JSON value only; never for a hidden one);
+  - the world location string (the situation's `world.location`, and `data_location.php`/`WorldManager` for the older
+    prompt builders) becomes the shown name, or is dropped when hidden (WorldManager then falls back to the worldspace), but
+    only when the payload's `location_ref` resolves to an overridden catalog row and the string is that row's game name.
+- **Not yet.** Background Life (`BglManager`), Go_To_Place destinations and the Locations list still show the game's names.
+  No model is called.

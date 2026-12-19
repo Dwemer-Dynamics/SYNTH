@@ -3,7 +3,9 @@
  * filtered by text, map worldspace, region, type and the chosen playthrough's discovered or cleared state, with the
  * catalog's sync state above it. The filters, page and open record live in the address (?location=), so a reload or a
  * shared link shows the same view. A row's Details dialog reads GET /api/v1/locations/catalog/{id}: parent, region,
- * keywords, tags, map position, markers and the places inside. Read-only; the game's export is the only writer.
+ * keywords, tags, map position, markers and the places inside. The game's export is the only writer of the catalog rows.
+ * The dialog's Edit button reads GET /api/v1/edit/locations/overrides/{id} and PATCHes it with the revision it read: the shown
+ * name, description and Hidden NPC prompts use instead of the game's values; "Use game values" clears all three.
  *
  * The Custom places view (?view=places) lists the places the player named in one playthrough from
  * GET /api/v1/edit/locations/places/{pt}. "Name the spot where I stand" POSTs .../{pt}/here (the server asks the running game
@@ -105,7 +107,7 @@ SynthUi.page('locations', ctx => {
     // ---- Details dialog ----
     // Latest is resolved once per list. A null result cannot be pinned by the API.
     let listedSave = null;
-    let opener = null, reading = 0;
+    let opener = null, reading = 0, shownId = null;
     const remember = id => history.replaceState(null, '', pageUrl({location: id || ''}));
     // Unnamed records still need a visible link and a matching dialog title.
     const locationName = item => item.name?.trim() || 'Location ' + item.location_id;
@@ -134,6 +136,8 @@ SynthUi.page('locations', ctx => {
         const sequence = ++reading;
         const body = dialog.querySelector('[data-dialog-body]');
         dialog.querySelector('[data-dialog-title]').textContent = 'Location';
+        dialog.querySelector('[data-override-open]').hidden = true;
+        shownId = null;
         body.hidden = true;
         status(dialog.querySelector('[data-dialog-status]'), 'Loading the location…');
         remember(id);
@@ -155,6 +159,8 @@ SynthUi.page('locations', ctx => {
                 ? item.children.map(child => h('a', {class: 'control-chip', href: pageUrl({location: child.location_id}), 'data-open': child.location_id, text: locationName(child)}))
                 : [h('span', {class: 'synth-muted', text: 'None.'})]));
             body.hidden = false;
+            shownId = String(item.location_id);
+            dialog.querySelector('[data-override-open]').hidden = false;
             status(dialog.querySelector('[data-dialog-status]'), data.playthrough_id === listedSave ? ''
                 : 'Details returned ' + (data.playthrough_id || 'no playthrough') + '. State is hidden. Close Details and refresh the list.');
             dialog.querySelector('[data-dialog-title]').focus();
@@ -177,6 +183,77 @@ SynthUi.page('locations', ctx => {
         const target = event.target.closest?.('[data-open]');
         if (target) { event.preventDefault(); open(target.dataset.open, opener); }
     });
+
+    // ---- Game location overrides (Edit in the record dialog) ----
+    const overrideDialog = root.querySelector('[data-override-dialog]');
+    const overrideForm = overrideDialog.querySelector('[data-override-form]');
+    const overrideLine = overrideDialog.querySelector('[data-override-status]');
+    const overrideOpen = dialog.querySelector('[data-override-open]');
+    let override = null, overrideBusy = false;
+    const overrideUrl = id => url.edit('/locations/overrides/' + encodeURIComponent(id));
+    const overrideFields = enabled => { for (const element of overrideForm.elements) element.disabled = !enabled; };
+    overrideOpen.addEventListener('click', async () => {
+        if (!shownId || overrideBusy) return;
+        override = null;
+        overrideFields(false);
+        overrideForm.elements.shown_name.value = '';
+        overrideForm.elements.description.value = '';
+        overrideForm.elements.hidden.checked = false;
+        overrideDialog.querySelector('[data-override-title]').textContent = 'Edit location';
+        status(overrideLine, 'Loading…');
+        overrideDialog.showModal();
+        overrideDialog.querySelector('[data-override-cancel]').disabled = false;
+        try {
+            const data = await api.json(overrideUrl(shownId), {signal});
+            if (signal.aborted) return;
+            override = data.override;
+            overrideDialog.querySelector('[data-override-title]').textContent = 'Edit ' + (override.game_name?.trim() || 'location ' + override.location_id);
+            overrideForm.elements.shown_name.placeholder = override.game_name || '';
+            overrideForm.elements.shown_name.value = override.shown_name ?? '';
+            overrideForm.elements.description.value = override.description ?? '';
+            overrideForm.elements.hidden.checked = override.hidden === true;
+            overrideFields(true);
+            status(overrideLine, '');
+            overrideForm.elements.shown_name.focus();
+        } catch (error) {
+            if (signal.aborted || error?.name === 'AbortError') return;
+            status(overrideLine, error.message || 'The location could not be read.', 'error');
+        }
+    });
+    const closeOverride = () => { overrideDialog.close(); override = null; overrideOpen.focus(); };
+    overrideDialog.querySelector('[data-override-cancel]').addEventListener('click', closeOverride);
+    overrideDialog.addEventListener('cancel', event => { event.preventDefault(); closeOverride(); });
+    // Saves the given values with the revision read; "Use game values" sends all three empty.
+    const saveOverride = async values => {
+        if (!override || overrideBusy) return;
+        overrideBusy = true;
+        status(overrideLine, 'Saving…');
+        try {
+            const reply = await api.send(overrideUrl(override.location_id), {method: 'PATCH', purpose: api.EDIT, signal,
+                body: {expected_revision: Number(override.revision), ...values}});
+            if (signal.aborted) return;
+            if (!reply.ok) {
+                status(overrideLine, typeof reply?.data?.error === 'string' ? reply.data.error : 'The location could not be saved.', 'error');
+                return;
+            }
+            const saved = reply.data?.override;
+            closeOverride();
+            status(dialog.querySelector('[data-dialog-status]'), saved?.hidden ? 'Saved. NPCs are not told of this location.'
+                : saved?.shown_name || saved?.description ? 'Saved. NPCs use the shown name and description.' : 'Saved. NPCs use the game values.', 'ok');
+        } catch (error) {
+            if (signal.aborted || error?.name === 'AbortError') return;
+            status(overrideLine, error.message || 'The location could not be saved.', 'error');
+        } finally {
+            overrideBusy = false;
+        }
+    };
+    overrideForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const name = overrideForm.elements.shown_name.value.trim();
+        const description = overrideForm.elements.description.value.trim();
+        saveOverride({shown_name: name || null, description: description || null, hidden: overrideForm.elements.hidden.checked});
+    });
+    overrideDialog.querySelector('[data-override-reset]').addEventListener('click', () => saveOverride({shown_name: null, description: null, hidden: false}));
 
     let loading = false;
     let asked = params.get('location');
