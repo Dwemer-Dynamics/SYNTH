@@ -47,8 +47,9 @@ function synthCombatHardKill($db, array $event, array $context, array $transitio
     if ($rows===false) throw new RuntimeException('combat_death_read_failed');
     $key=static fn($identity)=>is_array($identity) ? \Synth\Managers\ContextManager\EventCommentSpeaker::key($identity) : null;
     $player=$key($context['player']);
-    // "Super Mutant Behemoth", "SuperMutantBehemothRace" and "supermutantbehemoth" all compare equal.
-    $race=static fn($name)=>preg_replace('/race$/','',preg_replace('/[^a-z0-9]+/','',strtolower(strval($name))));
+    // "Super Mutant Behemoth", "SuperMutantBehemothRace" and "supermutantbehemoth" all compare equal;
+    // a DLC editor-ID prefix is dropped too ("DLC03_FogCrawlerRace" matches "Fog Crawler").
+    $race=static fn($name)=>preg_replace('/^dlc\d+|race$/','',preg_replace('/[^a-z0-9]+/','',strtolower(strval($name))));
     $races=array_flip(array_filter(array_map($race,explode(',',strval(\Synth\Bootstrap::config('NOTABLE_KILL_RACES',SYNTH_NOTABLE_KILL_RACES) ?? '')))));
     $best=null;
     foreach ($rows as $row) {
