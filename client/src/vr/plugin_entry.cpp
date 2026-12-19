@@ -326,14 +326,14 @@ void pump_runtime_impl() {
         return;
     }
     apply_lifecycle(deferred_lifecycle.take());
-    if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->duck_music(false);
+    if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->restore_music_safely();
     if (lifecycle.state() != synth::adapters::LifecycleState::ready) {
         synth::integration::external_requests.set_available(false);
         return;
     }
     const auto now = synth::core::SnapshotClock::now();
     if (now < runtime_ready_after || !synth::adapters::commonlib::world_ready_for_capture()) {
-        runtime->duck_music(false);
+        runtime->restore_music_safely();
         synth::integration::external_requests.set_available(false);
         return;
     }
@@ -622,11 +622,11 @@ void pump_runtime() noexcept {
     try {
         pump_runtime_impl();
     } catch (const std::exception& error) {
-        if (runtime) runtime->restore_music_after_fault();
+        if (runtime) runtime->restore_music_safely();
         spdlog::warn("SYNTHVR runtime pump failed: {}", error.what());
         synth::integration::external_requests.set_available(false);
     } catch (...) {
-        if (runtime) runtime->restore_music_after_fault();
+        if (runtime) runtime->restore_music_safely();
         spdlog::warn("SYNTHVR runtime pump failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }

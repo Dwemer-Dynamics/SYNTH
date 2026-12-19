@@ -479,7 +479,7 @@ public:
 
     [[nodiscard]] core::RuntimeGeneration invalidate() {
         assert_game_thread();
-        duck_music(false);
+        restore_music_safely();
         if (conversation_hold_pump_) conversation_hold_pump_({},true);
         if (speech_owner_pump_) (void)speech_owner_pump_(std::nullopt, true);
         if (speech_pump_) speech_pump_(std::nullopt, true);

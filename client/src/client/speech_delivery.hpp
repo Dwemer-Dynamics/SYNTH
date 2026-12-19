@@ -297,7 +297,7 @@ public:
     [[nodiscard]] bool stop_on_game_thread(runtime::IFalloutRuntime& runtime, bool discard) noexcept {
         try {
             runtime.assert_game_thread();
-            runtime.duck_music(false);
+            runtime.restore_music_safely();
             return playback_.stop_on_game_thread([&runtime](const auto& owner, bool forget) {
                 return runtime.set_speech_owner(owner, forget);
             }, discard);
