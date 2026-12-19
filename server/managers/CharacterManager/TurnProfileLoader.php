@@ -442,7 +442,19 @@ final class TurnProfileLoader
 
     // A missing explicit choice must never switch speakers to a different profile.
     // An unset assignment inherits the NPC role for this turn only, including when locked.
+    // While the NPC travels in the party, the global follower profile (FOLLOWER_PROFILE_ID) replaces its own profile
+    // for this turn only; nothing is written to the NPC and its own overrides are applied afterwards.
     private static function ordinaryProfile(\Synth\Core\DbManager\Characters\CoreProfile $profile, ?array $npc): array {
+        $name = trim((string)($npc['npc_name'] ?? ''));
+        $followerId = $name === '' || strcasecmp($name, 'The Narrator') === 0 ? 0
+            : \Synth\Managers\ConfigManager\ConfigManager::shared()->getInt('general', 'FOLLOWER_PROFILE_ID', 0);
+        if ($followerId > 0 && synthIsActorInCurrentTravelingParty($name)) {
+            $follower = $profile->getById($followerId);
+            if ($follower) {
+                error_log("[follower_profile] applied {$name} profile {$followerId}");
+                return $follower;
+            }
+        }
         $id = $npc['profile_id'] ?? null;
         $row = $id === null ? $profile->getDefaultNpc() : $profile->getById($id);
         if (!$row) {

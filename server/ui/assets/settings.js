@@ -32,6 +32,7 @@ const synthSettingsLayout = (() => {
                 'COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_HEAD_MARKDOWN_ENABLED']],
             ['Rechat', 'How NPCs answer one another.', [
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'ENFORCE_STRICT_RECHAT_RESPONSE']],
+            ['Followers', 'The profile NPCs use while they travel with you.', ['FOLLOWER_PROFILE_ID']],
             ['Unprompted speech', '0% turns a chance off. A specific chance can override a shared zero. Only enabled events qualify.', [...chances.keys(), 'RPG_COMMENTS_PARTY_CHANCE']],
         ],
         'global-connectors': [
@@ -466,7 +467,7 @@ SynthUi.page('settings', ctx => {
     };
 
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
-    const controlFor = (definition, extra, id, connectors) => {
+    const controlFor = (definition, extra, id, connectors, profiles) => {
         const type = String(definition.type || 'string');
         const disabled = definition.readonly === true;
         if (type === 'boolean') {
@@ -476,7 +477,9 @@ SynthUi.page('settings', ctx => {
         }
         const values = extra.values || (Array.isArray(definition.options) ? definition.options.map(String) : null);
         if (type.startsWith('foreign:') || values) {
-            const choices = type.startsWith('foreign:')
+            const choices = type.startsWith('foreign:core_profiles:')
+                ? [['0', '— None —'], ...profiles.map(item => [String(item.id), item.label || 'Profile #' + item.id])]
+                : type.startsWith('foreign:')
                 ? [['0', '— None —'], ...connectors.map(item => [String(item.id), item.label || item.model || 'LLM #' + item.id])]
                 : values.map(value => [value, value]);
             const select = h('select', {id, disabled}, ...choices.map(([value, text]) => h('option', {value, text})));
@@ -744,7 +747,7 @@ SynthUi.page('settings', ctx => {
         status(transferStatus, 'Changes staged. Use Save All to save them or Discard to undo.');
     });
 
-    const render = (definitions, values, connectors, favorites) => {
+    const render = (definitions, values, connectors, favorites, profiles) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
         const shortcuts = h('div', {class: 'st-jumps'});
@@ -772,7 +775,7 @@ SynthUi.page('settings', ctx => {
                     if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
                         || definition.default !== null || definition.global_only !== false || !validChance(valueOf[key])
                         || !validRevision(valueOf[key].revision))) continue;
-                    const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors);
+                    const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles);
                     if (PICKERS.includes(key)) made.control = h('div', {class: 'st-pick-field'}, made.control, pickButton(key, made));
                     const scope = definition.global_only ? 'Global only' : 'Profiles can override';
                     const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : ''), 'data-key': key},
@@ -988,9 +991,9 @@ SynthUi.page('settings', ctx => {
     });
 
     (async () => {
-        let schema, values, connectors, favorites;
+        let schema, values, connectors, favorites, profiles;
         try {
-            [schema, values, connectors, favorites] = await Promise.all([
+            [schema, values, connectors, favorites, profiles] = await Promise.all([
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
                 api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}).catch(error => {
@@ -998,6 +1001,10 @@ SynthUi.page('settings', ctx => {
                     return {items: []};
                 }),
                 api.json(favoritesUrl, {signal: favoriteSignal()}).catch(() => null),
+                api.json(url.edit('/profile') + '?limit=500&order=id', {signal}).catch(error => {
+                    if (error?.name === 'AbortError') throw error;
+                    return {items: []};
+                }),
             ]);
         } catch (error) {
             if (error?.name !== 'AbortError') status(statusLine, error.message || 'The settings could not be read.', 'error');
@@ -1006,7 +1013,7 @@ SynthUi.page('settings', ctx => {
         status(statusLine, '');
         configVersioned = values.revision_version === 1;
         render(Array.isArray(schema.entity?.settings) ? schema.entity.settings : [], Array.isArray(values.items) ? values.items : [],
-            Array.isArray(connectors.items) ? connectors.items : [], favorites);
+            Array.isArray(connectors.items) ? connectors.items : [], favorites, Array.isArray(profiles.items) ? profiles.items : []);
         loadPresets();
     })();
 

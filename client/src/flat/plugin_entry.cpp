@@ -551,7 +551,12 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     }
     player_inventory_refresh.reset(runtime->generation().value(), now);
     session->set_actor_enricher([](const auto& snapshot, std::uint32_t form_id) {
-        return runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+        auto enriched = runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+        // Granted context.nearby_equipment.v1: the same capture also carries nearby NPCs' equipped gear.
+        if (enriched && session && session->nearby_equipment_ready())
+            enriched = std::make_shared<const synth::core::RuntimeSnapshot>(
+                synth::adapters::commonlib::with_nearby_equipment(*enriched, form_id));
+        return enriched;
     });
     next_profile_refresh = now +
         std::chrono::minutes{session->configuration().behavior.dynamic_profile_minutes};
@@ -1206,7 +1211,7 @@ void pump_runtime_impl() {
             const bool crimes=session->configuration().behavior.crime_events;
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
-            auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes);
+            auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes,session->configuration().behavior.pickup_min_value);
             // Small deeds only after the server's detail_events grant: an older server refuses the whole list over them.
             if (session->detail_events_ready() && session->configuration().behavior.detail_events)
                 synth::adapters::FlatDetailEvents::poll(now,polled.events);

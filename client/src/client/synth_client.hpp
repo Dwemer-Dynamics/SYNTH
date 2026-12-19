@@ -327,6 +327,10 @@ public:
     [[nodiscard]] bool name_targeting_ready() const noexcept {
         return name_targeting_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Nearby equipment (context.nearby_equipment.v1): flat v2 only, granted by an init that carried nearby_equipment.
+    [[nodiscard]] bool nearby_equipment_ready() const noexcept {
+        return nearby_equipment_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool social_tasks_ready() const noexcept {
         return social_tasks_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -573,6 +577,7 @@ public:
             object_npcs_negotiated_.store(false, std::memory_order_release);
             place_names_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
+            nearby_equipment_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
@@ -684,6 +689,10 @@ public:
             name_targeting_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->name_targeting &&
                 std::ranges::find(options_.capabilities, "speech.name_targeting.v1") != options_.capabilities.end(),
+                std::memory_order_release);
+            nearby_equipment_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->nearby_equipment &&
+                std::ranges::find(options_.capabilities, "context.nearby_equipment.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             social_tasks_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->social_tasks &&
@@ -2941,6 +2950,7 @@ private:
     std::mutex object_npc_mutex_;
     std::mutex place_name_mutex_;
     std::atomic_bool name_targeting_negotiated_{};
+    std::atomic_bool nearby_equipment_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;
     std::atomic_bool halted_{};

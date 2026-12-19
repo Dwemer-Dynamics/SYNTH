@@ -26,6 +26,15 @@ declare(strict_types=1);
  *                                        says whether one saved connector is configured, incomplete or disabled.
  * - PUT    /edit/profile/{id}/default    makes the profile the default NPC or Narrator profile, from
  *                                        {"role": "npc"|"narrator"} (ProfileDefaults); returns the profile.
+ * - GET    /edit/npc-profile-rule/preview[?rule={id}]
+ *                                        what each rule catches and decides among stored NPCs; with rule, the NPCs that
+ *                                        rule catches (at most 200) and the rules above it that take some.
+ * - POST   /edit/npc-profile-rule/order  {"rules": [{"id", "priority"}, ...]} top first: priorities 10 apart in one
+ *                                        transaction (409 stale_rules when the rules changed since they were read).
+ * - GET    /edit/npc-profile-rule/apply-preview[?include_assigned=1]
+ *                                        the NPCs Apply would change (at most 500), never locked ones.
+ * - POST   /edit/npc-profile-rule/apply  {"items": [{"id", "profile_id", "expected_profile_id"}]}: sets each profile
+ *                                        through the NPC save path unless locked or changed since; undo posts it back.
  * - GET    /edit/npc/{id}/profile-revisions
  *                                        the NPC's recorded profile changes, newest first (at most 30), the witness
  *                                        `revision`, the current profile, `locked` and the Update now state (`refresh`).
@@ -224,6 +233,58 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
             $connection = \Synth\Core\DbManager\Database::getEntityManager()->getConnection();
             (new ProfileDefaults($connection))->make((int) $key[0], $values['role']);
             synthApiSend(200, ['ok' => true, 'item' => (new EntityEditor($connection))->read('profile', [$key[0]])]);
+            return;
+        }
+
+        // Profile rules ladder (NpcProfileRuleLadder): GET preview and apply-preview read; POST order and apply write and
+        // take the same write gate as every other edit API write. Rule IDs are numeric, so these names never shadow a rule.
+        if ($entityName === 'npc-profile-rule' && count($key) === 1 && in_array($key[0], ['preview', 'apply-preview', 'order', 'apply'], true)) {
+            $writes = in_array($key[0], ['order', 'apply'], true);
+            if (!$answerMethods($writes ? ['POST'] : ['GET', 'HEAD'])) {
+                return;
+            }
+            $query = $_GET;
+            $values = [];
+            if ($writes) {
+                if (PHP_SAPI !== 'cli' && (
+                    !\Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+                    || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null
+                    || ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api'
+                )) {
+                    synthApiRefuse(403, 'Request not allowed', 'forbidden');
+                    return;
+                }
+                if ($query !== []) {
+                    throw EditError::invalid('This route accepts no query parameters.', 'unknown_parameter');
+                }
+                $values = synthEditReadBody();
+                if ($values === null) {
+                    return;
+                }
+            } elseif (array_diff(array_keys($query), [$key[0] === 'preview' ? 'rule' : 'include_assigned']) !== []) {
+                throw EditError::invalid('Unknown query parameter.', 'unknown_parameter');
+            }
+            $ruleId = null;
+            if (isset($query['rule'])) {
+                if (!is_string($query['rule']) || preg_match('/^[1-9][0-9]{0,9}$/D', $query['rule']) !== 1 || (int) $query['rule'] > 2147483647) {
+                    throw EditError::invalid('A rule is named by its numeric id.', 'invalid_key');
+                }
+                $ruleId = (int) $query['rule'];
+            }
+            $includeAssigned = $query['include_assigned'] ?? '0';
+            if (!in_array($includeAssigned, ['0', '1'], true)) {
+                throw EditError::invalid('include_assigned is 0 or 1.', 'invalid_value');
+            }
+            synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
+            \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+            $ladder = new \Synth\Managers\NpcRegistration\NpcProfileRuleLadder();
+            header('Cache-Control: no-store');
+            synthApiSend(200, ['ok' => true] + match ($key[0]) {
+                'preview' => $ladder->preview($ruleId),
+                'apply-preview' => $ladder->applyPreview($includeAssigned === '1'),
+                'order' => $ladder->order($values),
+                'apply' => $ladder->apply($values),
+            });
             return;
         }
 

@@ -278,6 +278,10 @@
     "name_targeting": {
       "type": "boolean"
     },
+    "nearby_equipment": {
+      "$comment": "context.nearby_equipment.v1 (flat): equipped-only gear of nearby NPCs may ride later dialogue contexts",
+      "type": "boolean"
+    },
     "capabilities_max": {
       "$comment": "protocol.capabilities_max.v1: this server accepts up to 256 capabilities in later v2 events",
       "const": 256

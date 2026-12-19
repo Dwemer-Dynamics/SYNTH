@@ -280,6 +280,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => 'Short-Term Memory (Compact)',
             'CORE_CONNECTOR_PLAYER' => 'Player Respeech',
             'CORE_CONNECTOR_DIARY' => 'Diary model',
+            'FOLLOWER_PROFILE_ID' => 'Follower profile',
             'CORE_CONNECTOR_SUMMARY' => 'Summaries',
             'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections model',
             'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier',
@@ -446,6 +447,7 @@ if (!function_exists('synthGetGlobalOnlySettingIds')) {
             'GLOBAL_STT_CONNECTOR_ID',
             'GLOBAL_ITT_CONNECTOR_ID',
             'CORE_CONNECTOR_DIARY',
+            'FOLLOWER_PROFILE_ID',
             'NEVER_CLEAR_RELATIONSHIP_DATA',
             'PROMPT_CONTEXT_OPTIONS',
             'PIPVISION_IMAGE_QUALITY',
@@ -721,6 +723,11 @@ if (!function_exists('synthGetPromptContextOptionCatalog')) {
                     'label' => '<target_equipment>',
                     'description' => 'Equipment summary for the current dialogue target when available.',
                 ],
+                'nearby_equipment' => [
+                    'label' => '<nearby_equipment>',
+                    'description' => 'What the other people present visibly wear and wield (flat only). Off by default.',
+                    'default_enabled' => false,
+                ],
                 'inventory' => [
                     'label' => '<inventory>',
                     'description' => 'Inventory listing.',
@@ -784,7 +791,8 @@ if (!function_exists('synthGetDefaultPromptContextOptions')) {
         $catalog = synthGetPromptContextOptionCatalog();
         $defaults = [];
         foreach ($catalog as $bucket => $options) {
-            $defaults[$bucket] = array_keys($options);
+            $defaults[$bucket] = array_keys(array_filter($options,
+                static fn(array $option): bool => ($option['default_enabled'] ?? true) !== false));
         }
 
         return $defaults;

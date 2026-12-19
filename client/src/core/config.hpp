@@ -95,6 +95,8 @@ struct BehaviorConfig {
     bool crime_events{};
     // Flat world events: record lock picked, terminal hacked, items crafted and location cleared in history. No model call.
     bool detail_events{true};
+    // Flat world events: a pickup is reported only when the stack's base value x count reaches this; 0 reports every pickup.
+    std::uint32_t pickup_min_value{};
     // Flat PipVision: hide the HUD while a picture is taken. Off by default; not checked in game yet.
     bool pip_vision_hide_hud{};
     // Flat PipVision: field of view in degrees for an NPC portrait capture; 0 keeps the current view. Not checked in game yet.
@@ -446,6 +448,8 @@ inline void apply(Config& config,
         config.behavior.crime_events = parse_bool(value, qualified);
     else if (section == "RpgEvents" && key == "DetailEvents")
         config.behavior.detail_events = parse_bool(value, qualified);
+    else if (section == "RpgEvents" && key == "PickupMinValue")
+        config.behavior.pickup_min_value = parse_range(value, 0, 100000, qualified);
     else if (section == "Actions" && key == "CompanionOrders")
         config.behavior.companion_orders = parse_bool(value, qualified);
     else if (section == "Actions" && key == "UsePipVision")
