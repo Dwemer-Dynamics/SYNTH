@@ -199,6 +199,16 @@ Longer texts are cut; fields that were not offered are ignored. An answer withou
 answer a `failed` one (fixed error code only). Either holds the NPC back 10 minutes, and 3 in an hour for the rest of
 that hour, and stops the worker run so the supervisor backs off.
 
+**Companions: recent history.** CHIM 4 parity (its README "Companions: recent history and standing orders"). A
+`companion` NPC's prompt also has a `Recent history` block: the lines its dialogue history shows (the player's input,
+delivered lines of others and its own, first-observed background lines; `BglLife::recentHistory`), read as that NPC
+through the dialogue reader's saved ancestry and insertion-time visibility (`NativeHistorySql::boundReaderHistory`) from
+the run's load, so a line of an abandoned save branch stays hidden and narrator or talking-object lines (no speaker
+identity) never appear. Its own thoughts and diary entries are merged in by game time and count in the window: the
+newest 20 lines and 2400 bytes, the oldest cut first, each line at most 300 characters. With a history the separate list
+of last thoughts is left out. A `met` or `manual` NPC, or a companion with no visible history line, keeps the plain
+prompt. No extra model call, table or setting: it rides `BGL_LIFE_ENABLED`.
+
 **Where it is stored.** `core_bgl_run` (one row per call: slot, game time, status, error code) and `core_bgl_entry` (one
 row per thought, diary entry or letter, with the NPC's place name and game time). Both record the load they were written
 in: the session, its active generation and its newest context sequence then (a foreign key to `core_runtime_context`).
@@ -222,8 +232,8 @@ acts on history events only; inner-life rows are not offered or deleted there, t
   are not copied.
 - The Background Life page lists each enrolled NPC's 5 newest entries ("Inner life").
 
-Not ported from chevo's bgl-life: Run now and inception, standing orders, actions, the companion's recent-history
-prompt, the `daily` schedule mode and per-NPC letter switches.
+Not ported from chevo's bgl-life: Run now and inception, standing orders read from the history (open P17 tasks stand in),
+actions, the `daily` schedule mode and per-NPC letter switches.
 
 ## Letters
 
