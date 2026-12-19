@@ -333,7 +333,10 @@ function synth_wait_try_group_handoff($db,array $event,?string $transcript=null)
     $plan=is_array($context)?synth_wait_group_plan($event,$transcript,$context):null;
     if($plan===null || !synth_wait_jev_capture_fresh($db,$event))return false;
     if(!in_array($plan['code'],\Synth\Bootstrap::config('ENABLED_FUNCTIONS')??[],true)
-        || !synthActionCodeIsNegotiated($plan['code']) || !synth_jev_action_code_allowed($plan['code']))return false;
+        || !synthActionCodeIsNegotiated($plan['code']))return false;
+    // The explicit group phrase outranks JEV's single classified code, but never follows an action already emitted.
+    $policy=synth_jev_action_policy();
+    if($policy!==null && !empty($policy['emitted']))return false;
     synth_protocol_assert_request_active();
     $owner=synth_jev_action_owner($event);
     // Wait validation then re-checks capture freshness for every member while the intent transaction holds the lock.
