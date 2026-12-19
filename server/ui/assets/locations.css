@@ -17,7 +17,7 @@
 .locations-page .locations-actions { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--synth-border-soft); }
 .locations-page .locations-search { display: flex; gap: 8px; flex: 0 1 480px; flex-wrap: wrap; margin-left: auto; }
 .locations-page .locations-search input { flex: 1; width: 0; min-width: 0; margin: 0; }
-.locations-page > [data-status] { margin: 15px 0 0; min-height: 0; overflow-wrap: anywhere; font-size: .9em; line-height: 1.45; }
+.locations-page [data-view] > :is([data-status], [data-place-status]) { margin: 15px 0 0; min-height: 0; overflow-wrap: anywhere; font-size: .9em; line-height: 1.45; }
 .locations-page [data-region] { margin: 20px 0; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md); }
 .locations-page [data-region] table { font-size: 13px; line-height: 1.5; }
 .locations-page [data-region] th, .locations-page [data-region] td { overflow-wrap: normal; }
@@ -63,3 +63,14 @@ body .locations-page .locations-toolbar .locations-search button[type="submit"] 
 .locations-page .locations-dialog-note { margin: var(--synth-space-5) 0 0; font-size: .82rem; }
 .locations-page a.control-chip { color: inherit; text-decoration: none; }
 .locations-page a.control-chip:hover, .locations-page a.control-chip:focus-visible { border-color: var(--synth-accent-line); }
+/* Custom places: the naming form and the edit dialog. */
+.locations-page .locations-places-note { margin: 0 0 15px; text-align: center; font-size: .9em; }
+.locations-page [data-place-form] input:not([type="number"]) { min-width: 0; margin: 0; }
+.locations-page [data-place-form] input[type="number"] { width: 100px; margin: 0; }
+.locations-page .locations-place-description { flex: 1 1 320px; }
+.locations-page .locations-place-description input { flex: 1; }
+.locations-page [data-place-region] { margin: 20px 0; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md); }
+.locations-page [data-place-rows] td:last-child { white-space: nowrap; }
+.locations-page [data-place-rows] button { margin: 0 6px 0 0; }
+.locations-place-fields { display: grid; gap: 12px; }
+.locations-place-fields label { display: grid; gap: 4px; font-weight: 600; }

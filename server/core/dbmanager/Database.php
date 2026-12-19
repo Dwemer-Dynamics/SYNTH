@@ -116,6 +116,7 @@ use Synth\Core\DbManager\Dao\QuestDao;
 use Synth\Core\DbManager\Dao\QuestMilestoneDao;
 use Synth\Core\DbManager\Dao\QuestShadowDecisionDao;
 use Synth\Core\DbManager\Dao\QuestWitnessDao;
+use Synth\Core\DbManager\Dao\LocationPlaceDao;
 use Synth\Core\DbManager\Dao\WorldKnowledgeGameplayDao;
 use Synth\Core\DbManager\Dao\NpcPlaceDao;
 use Synth\Core\DbManager\Dao\NpcScheduleDao;
@@ -275,6 +276,7 @@ final class Database
         QuestMilestoneDao::class,
         QuestShadowDecisionDao::class,
         QuestWitnessDao::class,
+        LocationPlaceDao::class,
         AiQuestDao::class,
         WorldKnowledgeGameplayDao::class,
         NpcPlaceDao::class,

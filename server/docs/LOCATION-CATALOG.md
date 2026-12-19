@@ -24,7 +24,7 @@ Persistence follows [SCHEMA-REDESIGN.md](SCHEMA-REDESIGN.md) (PR #63): ORM entit
 | Records keyed by plugin + local FormID, decoded from a runtime rid with a plugin manifest sent first | The **client decodes** and sends `(origin_plugin, local_form_id)` | The SYNTH client already decodes every form through the loaded-plugin manifest (`location_ref`, `location_ancestry`). The server never sees a load-order FormID in the catalog, so a manifest cannot be stale or missing. |
 | Two HTTP endpoints, `batch` and `upsert` | One v2 event, `location_catalog`, with `mode` `batch` or `upsert` | SYNTH has one entry point (`main.php`), one envelope and one capability negotiation. A new endpoint would need its own authentication of session and lane. |
 | `hold_location_id`, walled-city worldspaces sharing Tamriel's map | `region_location_id` (nearest `LocTypeCity`/settlement-class ancestor, below) and worldspace-level `uses_parent_map` | Fallout 4 has no holds. It has one large map (the Commonwealth) and separate DLC worldspaces with their own maps. |
-| Curated and player-created rows (`kind` `curated`/`player`) | **Not in this design** | Authored locations are a later, separate feature. `kind` is kept as a column so they can be added without a migration, as chevo's plan does. |
+| Curated and player-created rows (`kind` `curated`/`player`) | Player-named places in their own table, `core_location_place` (section 9); no curated kind | `core_location` keeps the game's own locations only (`kind = 'game'`, plugin and base id required and unique). A named place is a centre on a map and a radius, owned by one playthrough, which is chevo's player kind. Shared curated places are not built. |
 | Position computed on the server, never `(0, 0)` | Same | Rules can be corrected without asking the player to export again. |
 | `cleared` per playthrough in a state table | Same, plus `discovered` | The map marker's discovered/visible state is the other save-dependent fact the game exposes. |
 
@@ -252,7 +252,9 @@ Implemented: items 1, 2, 4 and 5 below (`LocationVicinity`), behind the setting 
 `LOCATION_VICINITY` until the dotted settings registry of CONFIG-SCOPES.md exists; on by default). The place note is appended to
 the ancestry line and never said without it; the nearby line is the situation's `nearby` value, up to three discovered places
 within about 1.2 km. Without a player position in the context, the anchor is the current location's catalog position, or
-outdoors the nearest observed actor (within 2000 units). Item 3 (destinations named in dialogue) is not implemented.
+outdoors the nearest observed actor (within 2000 units). Item 3 (destinations named in dialogue) is not implemented. Places
+the player named (section 9) join the nearby line, and outdoors the situation's `named_place` value says which one the anchor
+stands in.
 
 All additions are **turn-scoped, bounded and read-only**, like the ancestry line.
 `ContextManager::situation()` today adds `location` from `synth_location_prompt_line()`. The catalog extends that, never
@@ -311,6 +313,32 @@ Reads go through `managers/LocationManager/LocationBrowser` and `GET /api/v1/loc
 choices and sync state) and `GET /api/v1/locations/catalog/{location_id}` (one location). Both sit behind the dashboard's
 management guard, answer `no-store` and refuse unknown query names.
 
-The page is **read-only**. chevo also edits a game location's overrides (shown name, description, type, hidden from prompts)
-and custom locations there. SYNTH stores neither: the edit API's `location*` entities are read-only, and authored locations are
-a later feature (section 1). Adding them needs a table and a write route first; until then a new export is the only change.
+The catalog list is **read-only**. chevo also edits a game location's overrides (shown name, description, type, hidden from
+prompts) there. SYNTH does not store overrides: the edit API's `location*` entities are read-only, and a new export is the only
+change to a game location. The page's **Custom places** view (`?view=places`) is the one writer, for named places (section 9).
+
+## 9. Named places (A85-1)
+
+The player names the spot they stand on ("Red Rocket Camp", "Home") from the Locations page's Custom places view, and NPC
+prompts then say the player is at, or near, that place. chevo's player-kind custom locations, in SYNTH's shape.
+
+- **Storage.** `public.core_location_place` (migration `Version20270103100000`): `playthrough_id`, `name` (1 to 80 characters,
+  unique per playthrough ignoring case), `description` (at most 1000 characters), `tags` (a JSON array, at most 12, unused so
+  far), `map_worldspace_id` (the map worldspace, removed with it), `map_x`, `map_y` (never both 0) and `radius` (256 to 20000
+  game units, default 2048). At most 64 places per playthrough (`LocationPlaceDao`). A place belongs to the playthrough, not to
+  a save: loading an earlier save keeps it.
+- **Naming.** `POST /api/v1/edit/locations/places/{pt}/here` asks the running flat game bound to that playthrough where the
+  player is (one `actors.positions` call for the player, `BglTracker::player`, two-second timeout, never stored). It refuses with
+  409 `no_game` (no game bound), `no_position` (no answer, or a worldspace the catalog does not know), `interior`, `name_taken`
+  or `limit`. VR does not list `actors.positions`, so it answers `no_position`.
+- **Changes.** `GET .../places/{pt}` lists them; `PATCH .../places/{pt}/{id}` changes the name, radius or description with the
+  `expected_updated_at` it read (409 `stale` otherwise); `DELETE .../places/{pt}/{id}` removes one. All behind the edit API
+  gates (management guard, `LocalAccess`, `X-Synth-Request: edit-api`, JSON bodies of at most 4 KiB, `no-store`).
+- **Prompt.** `LocationVicinity` reads the playthrough's named places on the current map within 1.2 km of the same anchor as
+  the nearby line. Outdoors, when the anchor lies inside a place's radius, the situation gains `named_place`: "<name> is a place
+  the player named." plus its description, at most 200 bytes. Other named places within 1.2 km join the `nearby` line with the
+  discovered locations (three at most, nearest first). Both are JSON values of the situation, never instructions. The setting
+  `location.vicinity` (`LOCATION_VICINITY`) turns them off with the other catalog lines; there is no separate setting.
+- **Limit of the in-place test.** The context carries no exact player position, so outdoors the anchor is the nearest observed
+  actor within 2000 units. With no actor that close, only a place anchored by the current catalog location is found, and the
+  test can be off by up to that distance.
