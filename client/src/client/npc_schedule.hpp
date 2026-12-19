@@ -13,6 +13,7 @@
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
 #include "fallout/fallout_runtime.hpp"
+#include "fallout/social_task.hpp"
 #include "protocol/v1_codec.hpp"
 
 #include <algorithm>
@@ -130,7 +131,7 @@ public:
             if (result.pending) return completed;
             const auto entry = std::ranges::find(entries_, pending_->key, &Entry::key);
             if (entry != entries_.end()) settle(entry->progress, pending_->request.name, result, now);
-            pending_.reset();
+            cancel_pending();
             return completed;
         }
         for (std::size_t checked = 0; checked < entries_.size(); ++checked) {
@@ -201,9 +202,9 @@ private:
 
         // Even a reused revision cannot transfer evidence between actors, destinations or windows.
         bool same_target(const Entry& other) const {
-            return actor.form_id == other.actor.form_id && actor.origin_plugin == other.actor.origin_plugin &&
+            return actor.form_id == other.actor.form_id && runtime::social_plugin_equal(actor.origin_plugin, other.actor.origin_plugin) &&
                 actor.playthrough_id == other.actor.playthrough_id && location_form == other.location_form &&
-                location_plugin == other.location_plugin && sleep == other.sleep && meet == other.meet &&
+                runtime::social_plugin_equal(location_plugin, other.location_plugin) && sleep == other.sleep && meet == other.meet &&
                 start_minute == other.start_minute && end_minute == other.end_minute && once_day == other.once_day;
         }
     };
@@ -231,7 +232,7 @@ private:
     bool preempted(const Entry& entry, GameClock clock) const {
         return !entry.meet && std::ranges::any_of(entries_, [&](const Entry& other) {
             return other.meet && other.once_day && other.once_day == routine_day(other.start_minute, other.end_minute, clock) &&
-                other.actor.form_id == entry.actor.form_id && other.actor.origin_plugin == entry.actor.origin_plugin;
+                other.actor.form_id == entry.actor.form_id && runtime::social_plugin_equal(other.actor.origin_plugin, entry.actor.origin_plugin);
         });
     }
 
