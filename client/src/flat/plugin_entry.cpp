@@ -1227,9 +1227,11 @@ void pump_runtime_impl() {
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
             auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes,session->configuration().behavior.pickup_min_value);
-            // Small deeds only after the server's detail_events grant: an older server refuses the whole list over them.
-            if (session->detail_events_ready() && session->configuration().behavior.detail_events)
-                synth::adapters::FlatDetailEvents::poll(now,polled.events);
+            // Small deeds only after the server's detail_events grant (settlement work and gathering after detail_events_v2):
+            // an older server refuses the whole list over them.
+            const bool detail=session->detail_events_ready(), detail_v2=session->detail_events_v2_ready();
+            if ((detail || detail_v2) && session->configuration().behavior.detail_events)
+                synth::adapters::FlatDetailEvents::poll(now,polled.events,detail,detail_v2);
             else synth::adapters::FlatDetailEvents::reset();
             // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
             auto& mod_events=synth::ModEvents::get();

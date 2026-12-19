@@ -93,7 +93,8 @@ struct BehaviorConfig {
     bool companion_combat_comments{};
     // Flat world events: report witnessed crimes. Off by default; the crime hooks are not checked in game yet.
     bool crime_events{};
-    // Flat world events: record lock picked, terminal hacked, items crafted and location cleared in history. No model call.
+    // Flat world events: record lock picked, terminal hacked, items crafted, location cleared, settlement building and
+    // harvesting in history. No model call.
     bool detail_events{true};
     // Flat world events: a pickup is reported only when the stack's base value x count reaches this; 0 reports every pickup.
     std::uint32_t pickup_min_value{};

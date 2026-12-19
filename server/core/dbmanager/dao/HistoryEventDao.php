@@ -452,6 +452,33 @@ class HistoryEventDao
     }
 
     /**
+     * The party documents (as JSON text) of these world event history rows, by history event id, for folding the prompt
+     * history (NativeHistoryFold). Ids that are not world events are left out; at most 512 ids are read.
+     *
+     * @param list<int> $ids
+     * @return array<int, string>
+     */
+    public function worldEventParties(array $ids): array
+    {
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0))), 0, 512);
+        if ($ids === []) {
+            return [];
+        }
+        $rows = $this->connection()->fetchAllKeyValue(
+            "SELECT id, event_payload->>'party' FROM public.core_history_event
+             WHERE id IN (" . implode(',', $ids) . ") AND event_payload->>'type' = 'world_event'"
+        );
+        $parties = [];
+        foreach ($rows as $id => $party) {
+            if (is_string($party)) {
+                $parties[(int) $id] = $party;
+            }
+        }
+
+        return $parties;
+    }
+
+    /**
      * The party document (as JSON text) of the world event with this event id, recorded in this session and playthrough at or
      * after $minSequence; null when none.
      */

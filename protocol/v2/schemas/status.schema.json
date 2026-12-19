@@ -251,6 +251,10 @@
     "detail_events": {
       "type": "boolean"
     },
+    "detail_events_v2": {
+      "$comment": "context.world_events.detail.v2 (flat): settlement_built and items_harvested world events",
+      "type": "boolean"
+    },
     "event_comments": {
       "type": "boolean"
     },

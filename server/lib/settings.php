@@ -315,6 +315,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'ENFORCE_STRICT_RECHAT_RESPONSE' => 'Strict Rechat Targeting',
             'RECHAT_ALLOW_ACTIONS' => 'Allow Rechat Actions',
             'SHORTER_NEARBY_ITEM_LIST' => 'Shorter Nearby Item List',
+            'WORLD_EVENTS_IGNORED' => 'Small events NPCs do not remember',
             'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY' => 'Focus Chat Context',
             'GLOBAL_STT_CONNECTOR_ID' => 'Speech To Text Connector',
             'GLOBAL_ITT_CONNECTOR_ID' => 'PipVision Connector',
@@ -323,6 +324,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'PIPVISION_IMAGE_QUALITY' => 'PipVision Image Quality',
             'PIPVISION_REQUEST_TIMEOUT_SECONDS' => 'PipVision Request Timeout',
             'PLAYER_CONSUME_HISTORY' => 'Companions Notice Chems and Food',
+            'NOTABLE_KILL_RACES' => 'Notable Kill Races',
         ];
         if (isset($customLabels[$flatName])) {
             return $customLabels[$flatName];

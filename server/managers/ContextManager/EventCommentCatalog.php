@@ -113,6 +113,15 @@ final class EventCommentCatalog
             'label' => 'Sole Survivor crafts at a workbench', 'rank' => 17, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} craft {crafted} at {station}.',
         ],
+        // Settlement work and gathering (context.world_events.detail.v2): also in no default RPG_COMMENTS list.
+        'settlement_built' => [
+            'label' => 'Sole Survivor builds in a settlement', 'rank' => 18, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} build at {settlement}.',
+        ],
+        'items_harvested' => [
+            'label' => 'Sole Survivor harvests plants', 'rank' => 19, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} gather {gathered}.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
@@ -139,6 +148,8 @@ final class EventCommentCatalog
         'terminal' => 'a terminal',
         'crafted' => 'something',
         'station' => 'a workbench',
+        'settlement' => 'the settlement',
+        'gathered' => 'some plants',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */

@@ -36,6 +36,18 @@ See `protocol/v2/README.md` for the wire shape.
 init status `world_events: true`) and writes each event's prompt sentence. `WorldEventHistory` stores one history row
 per event inside context admission. See `docs/WORLD-EVENTS.md`.
 
+## NativeHistoryFold
+
+`NativeHistoryFold::fold()` keeps spam out of a v2 NPC prompt history (`buildHistoricContext`, after CHIM 4's
+`HistoryFold`). It runs on the fetched rows before the history window is cut, so a folded run frees slots: furniture use
+and equipment swaps leave after 1 game hour, item pickups and ambient barks after 6; back-to-back pickups (or crafts at
+one station) become one list of at most 8 stacks; back-to-back identical observations within 30 game minutes get
+"(N times)"; back-to-back lines of one speaker identity to the same listener within 10 game minutes are joined; and a
+bark repeated word for word keeps its newest copy. World event keys come from the stored `input_event`, never prose.
+Heard NPC replies (`utterance_id` set) join like other speech unless a delivery receipt or rechat route decides their
+speaker; they are never counted or listed. Stored rows are never changed, and diary requests read the history verbatim.
+Always on for v2; no setting, model call or schema change.
+
 ## NpcPerception
 
 What the responding NPC can see from where it stands, as `<in_sight>` in its prompt (chevo's `VisionManager/NpcPerception`,
