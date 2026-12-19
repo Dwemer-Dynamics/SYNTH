@@ -60,7 +60,7 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   severity (below). `downed` of a registered NPC: "<name> was badly hurt at
   <place>." for the audience present, the place after a game day.
 - **Deaths.** A `death` record in a new `context.actor_events` batch whose victim is a registered NPC: "<victim> was
-  killed by <killer> at <place>." ("... by <killer> with <weapon> at <place>." when the client names the killing
+  killed by <killer> at <place>." ("<victim> was killed with <weapon> by <killer> at <place>." when the client names the killing
   blow's weapon; "<victim> died at <place>." with no known killer) for the victim, a registered
   killer and the audience present, spread by its severity (below). Names come from
   the context's `actor_states`; a batch retry adds nothing. Deaths outside the captured actors are not seen.

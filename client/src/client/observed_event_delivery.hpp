@@ -221,12 +221,35 @@ public:
                     batch=actor_events_.prepare();if (!batch) return;
                     const auto context_turn=client_.begin_context_turn();
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
-                    const auto result=context_.publish(batch->capture->scene,std::nullopt,cancellation,nullptr,std::nullopt,std::nullopt,batch);
+                    // An older server refuses a death's killing weapon with a final 4xx: resend this batch once without
+                    // death items, and send none for the rest of this session, so the other events still arrive.
+                    const auto without_death_items=[&batch]() -> std::shared_ptr<const ActorEventDelivery::Prepared> {
+                        auto scene=std::make_shared<BoundActorEventScene>(*batch->capture);
+                        bool stripped=false;
+                        for (auto& bound:scene->events) if (bound.evidence.kind==core::ActorEventKind::death && bound.item) {
+                            bound.item.reset();stripped=true;
+                        }
+                        if (!stripped) return nullptr;
+                        auto copy=std::make_shared<ActorEventDelivery::Prepared>(*batch);
+                        copy->capture=std::move(scene);
+                        return copy;
+                    };
+                    const auto final_rejection=[](const auto& outcome) {
+                        return outcome.status==RequestStatus::http_failure && outcome.http_status>=400 &&
+                            outcome.http_status<500 && outcome.http_status!=408 && outcome.http_status!=429;
+                    };
+                    auto sent=batch;
+                    if (death_items_refused_.load(std::memory_order_acquire)) if (auto plain=without_death_items()) sent=std::move(plain);
+                    auto result=context_.publish(sent->capture->scene,std::nullopt,cancellation,nullptr,std::nullopt,std::nullopt,sent);
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                    if (sent==batch && final_rejection(result)) if (auto plain=without_death_items()) {
+                        death_items_refused_.store(true,std::memory_order_release);
+                        result=context_.publish(plain->capture->scene,std::nullopt,cancellation,nullptr,std::nullopt,std::nullopt,plain);
+                        if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                    }
                     if (result.status==RequestStatus::complete) {
                         (void)actor_events_.finish(batch,true);actor_event_failure_reported_.store(false,std::memory_order_release);
-                    } else if (result.status==RequestStatus::http_failure && result.http_status>=400 &&
-                        result.http_status<500 && result.http_status!=408 && result.http_status!=429) {
+                    } else if (final_rejection(result)) {
                         (void)actor_events_.finish(batch,false);
                         notify_("SYNTH actor events rejected; check logs before further capture");
                     } else if (!actor_event_failure_reported_.exchange(true,std::memory_order_acq_rel))
@@ -607,6 +630,7 @@ private:
     ActorEventDelivery actor_events_;
     std::atomic_size_t actor_event_tasks_{};
     std::atomic_bool actor_event_failure_reported_{};
+    std::atomic_bool death_items_refused_{};
     tasks::TaskLanes::Deadline next_actor_event_attempt_{};
     const bool observed_dialogue_enabled_;
     DialogueObservationDelivery dialogue_observations_;

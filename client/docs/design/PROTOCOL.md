@@ -190,7 +190,8 @@ killer's last hit (form_type 43, WEAP) when the flat client remembered that hit
 from the killer within 10 s; a hit with no weapon source, another attacker's
 last hit or an unresolved form gives null, and VR always sends null. The item rides
 `context.actor_events` (the v2 capability list is full), so client and server ship
-together: an older server refuses a death item. Equipment carries no secondary actor;
+together: an older server refuses a death item, and the flat client then resends that
+batch once without death items and sends none for the rest of the session. Equipment carries no secondary actor;
 base item labels do not establish stack counts, consumption or instance identity.
 
 Admission resolves every named identity against exactly one enabled actor state
