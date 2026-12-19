@@ -56,10 +56,15 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
     (granted as `status.magazine_events: true`; otherwise refused with HTTP 422): `<Player> reads <Magazine>.` The client
     replaces that magazine's pickup with the read, so history does not say both. Quickstart's Reduced and Simple tick it
     in `WORLD_EVENTS_IGNORED` too.
+  - A Charisma speech challenge the player passed or failed, only from a client that listed
+    `context.world_events.speech.v1` (granted as `status.speech_events: true`; otherwise refused with HTTP 422):
+    `<Player> persuaded <NPC>.` or `<Player> failed to persuade <NPC>.` (`actor` is the NPC, `outcome` is `succeeded` or
+    `failed`). Quickstart's Simple prompt size ticks it in `WORLD_EVENTS_IGNORED`.
 
 A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
 `location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built`, `items_harvested`,
-`player_addicted`, `object_activated`, `player_perk_gained`, `player_illness` and `player_magazine_read` (the last eleven only when ticked in `RPG_COMMENTS`; no default list has them) through a
+`player_addicted`, `object_activated`, `player_perk_gained`, `player_illness`, `player_magazine_read` and
+`player_speech_challenge` (the last twelve only when ticked in `RPG_COMMENTS`; no default list has them) through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
 
 The flat client infers `fast_travel` from a game-time jump and a move to a far exterior cell (the client

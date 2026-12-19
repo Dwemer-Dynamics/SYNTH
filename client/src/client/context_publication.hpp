@@ -360,6 +360,11 @@ public:
         if (variant == core::RuntimeVariant::flat && background_places && capabilities_max >= 256 &&
             result.size() < capabilities_max)
             result.push_back("vision.place_background.v1");
+        // A Charisma speech challenge the player passed or failed (player_speech_challenge): sent only after the server's
+        // speech_events grant. Only for a server that took 256 capabilities, after place_background.v1; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
+            result.size() < capabilities_max)
+            result.push_back("context.world_events.speech.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
