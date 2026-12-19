@@ -1959,11 +1959,11 @@ void pump_runtime() noexcept {
     try {
         pump_runtime_impl();
     } catch (const std::exception& error) {
-        if (runtime) runtime->duck_music(false);
+        if (runtime) runtime->restore_music_after_fault();
         REX::WARN("SYNTH runtime callback failed: {}", error.what());
         synth::integration::external_requests.set_available(false);
     } catch (...) {
-        if (runtime) runtime->duck_music(false);
+        if (runtime) runtime->restore_music_after_fault();
         REX::WARN("SYNTH runtime callback failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }

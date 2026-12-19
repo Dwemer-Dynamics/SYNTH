@@ -411,6 +411,15 @@ public:
     // Adapters without verified sound categories keep the local voice mix.
     virtual float speech_gain() { assert_game_thread(); return 1.0F; }
     virtual void duck_music(bool) { assert_game_thread(); }
+    // A callback can fail because it ran off-thread. Leave restoration to the next game pump in that case.
+    void restore_music_after_fault() noexcept {
+        if (!is_game_thread()) return;
+        try {
+            duck_music(false);
+        } catch (...) {
+            // Keep the original callback failure and retry on a later game-thread update.
+        }
+    }
     [[nodiscard]] virtual std::optional<RuntimeSpeechSpatial> capture_speech_spatial(const RuntimeSpeechOwner&) {
         assert_game_thread();
         return std::nullopt;
