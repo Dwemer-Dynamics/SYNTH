@@ -22,7 +22,8 @@ final class PrivateNarratorProtocol
     public const OFFERS_CAPABILITY = 'narrator.offers.v1';
     // The conversation grant also carries the chorus (`/narrator chorus`), which has no capability of its own (the v2 manifest
     // is full): a typed or push-to-talk turn marked group goes to the selected narrator and the conversation's included
-    // narrators, and the server picks the member who answers (docs/PRIVATE-NARRATOR.md).
+    // narrators, and the server picks the member who answers (docs/PRIVATE-NARRATOR.md). It also carries Automatic comments:
+    // a trigger turn marked speaker_choice may be spoken by another chorus member the decision model picks.
     public const CONVERSATION_CAPABILITY = 'narrator.conversation.v1';
     // `/narrator read`: the selected narrator reads the readable just opened aloud, passage by passage (action read). It has
     // no capability of its own (the v2 manifest is full); a client that can store a readable lists one of these (flat only).
@@ -53,6 +54,8 @@ final class PrivateNarratorProtocol
             $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'guest' => self::CONVERSATION_CAPABILITY,
             $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger'
                 && !in_array(self::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true) => self::TRIGGER_CAPABILITY,
+            $type === 'narrator_turn' && array_key_exists('speaker_choice', $payload)
+                && !in_array(self::CONVERSATION_CAPABILITY, $event['capabilities'] ?? [], true) => self::CONVERSATION_CAPABILITY,
             $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger' && is_array($payload['trigger'] ?? null)
                 && ($payload['trigger']['kind'] ?? null) === 'smart_wait' => self::SMART_WAIT_CAPABILITY,
             $type === 'narrator_command' && ($payload['action'] ?? null) === 'retire' => self::ROSTER_CAPABILITY,
@@ -97,7 +100,7 @@ final class PrivateNarratorProtocol
             $extra = ['typed' => ['text'], 'voice' => ['media'], 'scene' => [], 'guest' => [], 'trigger' => ['trigger']][$kind] ?? null;
             if ($extra === null) $invalid('narrator_turn_invalid');
             synth_protocol_expect_exact_keys($payload, ['kind', 'definition_id', 'state_id', ...$extra],
-                in_array($kind, ['trigger', 'guest'], true) ? [] : ['object', 'object_name', 'addressed', 'group'], 'payload');
+                match ($kind) { 'trigger' => ['speaker_choice'], 'guest' => [], default => ['object', 'object_name', 'addressed', 'group'] }, 'payload');
             if ($kind === 'guest' && !self::validRecordId($payload['state_id'])) $invalid('narrator_turn_invalid');
             if ($kind === 'trigger') $payload['trigger'] = self::validateTrigger($payload['trigger']);
             if (array_key_exists('object', $payload)) {
@@ -111,6 +114,8 @@ final class PrivateNarratorProtocol
             // A line to the whole chorus is exactly true, typed or push-to-talk, and never addressed or an object turn.
             if (array_key_exists('group', $payload) && ($payload['group'] !== true || !in_array($kind, ['typed', 'voice'], true)
                 || array_key_exists('object', $payload) || array_key_exists('addressed', $payload))) $invalid('narrator_chorus_invalid');
+            // Automatic comments: only exactly true, on a trigger turn (whose other keys are already closed).
+            if (array_key_exists('speaker_choice', $payload) && $payload['speaker_choice'] !== true) $invalid('narrator_turn_invalid');
             if (array_key_exists('object_name', $payload) && (!array_key_exists('object', $payload) || !is_string($payload['object_name'])
                 || trim($payload['object_name']) === '' || mb_strlen($payload['object_name']) > 64 || str_contains($payload['object_name'], "\0")
                 || preg_match('//u', $payload['object_name']) !== 1)) $invalid('narrator_object_invalid');

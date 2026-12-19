@@ -46,6 +46,16 @@ A line goes only to the narrator the save selected, never while a narrator reply
 to an object. A refused cue records nothing and shows nothing. An admitted cue records a short label such as
 "(The game was loaded.)" as the player's side of the transcript, like scene commentary.
 
+**Automatic comments** under the Narration page's **Conversation guests** decides who speaks a welcome, quest, note,
+bored or random line once the chorus (the selected narrator and its invited guests) has two or more members. **Lead
+voice only** (the default) keeps them with the selected narrator, as before. With **Decision model picks**, the
+selected narrator's switches, chances and cooldowns still decide whether the line happens. Then the server's decision
+model picks the member who fits the moment, and that member speaks it with its own prompt, persona, profile, voice and
+history. No choice, an unsure answer, a timeout or no decision connector leaves it with the selected narrator. Smart
+Wait and `/narrator read` stay with the selected narrator. On the wire the client adds `speaker_choice: true` to
+trigger turns when it lists `narrator.conversation.v1`; the turn still names the selected narrator, and the client
+accepts a reply from the member the turn's own state names in `routed_id` only on such a turn.
+
 ## Smart Wait (flat)
 
 Describe what happens while you wait, then wait, and the selected narrator tells only you what happened. Switch

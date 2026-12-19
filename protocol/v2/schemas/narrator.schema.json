@@ -235,9 +235,17 @@
         "group": {
           "$comment": "narrator.conversation.v1 (/narrator chorus): a line to the whole chorus. definition_id names the selected narrator (the lead voice); the server picks the member who answers and reports it in the state's routed_id and via.",
           "const": true
+        },
+        "speaker_choice": {
+          "$comment": "narrator.conversation.v1 (Automatic comments): on an automatic cue the server may let another chorus member speak it. definition_id still names the selected narrator (the lead voice); the state names the speaker in routed_id with via decided or lead.",
+          "const": true
         }
       },
       "allOf": [
+        {
+          "if": {"required": ["speaker_choice"]},
+          "then": {"properties": {"kind": {"const": "trigger"}}, "not": {"anyOf": [{"required": ["object"]}, {"required": ["addressed"]}, {"required": ["group"]}]}}
+        },
         {
           "if": {"required": ["addressed"]},
           "then": {"properties": {"kind": {"enum": ["typed", "voice", "scene"]}}, "not": {"required": ["object"]}}
@@ -572,7 +580,7 @@
         "guest_id": {"$ref": "#/$defs/definition_id"},
         "addressed_id": {"$ref": "#/$defs/definition_id"},
         "chorus": {
-          "$comment": "Only in a chorus turn's state: the selected narrator (the lead voice) first, then each included narrator.",
+          "$comment": "Only in a chorus turn's state, or an automatic cue's state that sent speaker_choice: the selected narrator (the lead voice) first, then each included narrator.",
           "type": "array",
           "minItems": 2,
           "maxItems": 16,

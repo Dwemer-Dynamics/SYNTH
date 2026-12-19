@@ -10,7 +10,8 @@
  *        narrator, or a new revision of definition_id with its required expected_revision -> {"definition_id", "revision_id"}.
  * - POST narrator/private/{definition_id}/retire  {csrf_token, expected_revision}: retires one narrator.
  * - POST narrator/private/{definition_id}/offer queues a switch or revision for in-game approval.
- * - POST narrator/private/conversation saves guest preferences against the displayed roster and revision.
+ * - POST narrator/private/conversation saves guest preferences against the displayed roster and revision; automatic
+ *        ('lead', the default, or 'decide') says who makes the chorus's automatic comments.
  * 400 for an invalid field, 409 when the library refuses the change (full, retired, tables missing); nothing is written then.
  *
  * Gates: the management guard (allowed host, same-origin) for every method; a POST also takes the edit API's write gate
@@ -61,7 +62,7 @@ if (!isset($route, $method)) {
         $allowed = match (true) {
             $retireId !== null => ['csrf_token', 'expected_revision'],
             $offerFor !== null => ['csrf_token', 'playthrough_id', 'state_id', 'revision_id', 'switch'],
-            $route === 'narrator/private/conversation' => ['csrf_token', 'playthrough_id', 'state_id', 'revision', 'included', 'chance', 'limit'],
+            $route === 'narrator/private/conversation' => ['csrf_token', 'playthrough_id', 'state_id', 'revision', 'included', 'chance', 'limit', 'automatic'],
             default => ['csrf_token', 'definition_id', 'expected_revision', 'profile_id', 'scope', 'object_hint', ...array_keys(PrivateNarratorLibrary::FIELDS)],
         };
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []) {

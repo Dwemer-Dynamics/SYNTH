@@ -2524,6 +2524,11 @@
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.conversation.v1"}}}}
     },
     {
+      "$comment": "narrator-speaker-choice-capability: Automatic comments have no capability of their own; they ride on the conversation grant.",
+      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"required": ["speaker_choice"]}}, "required": ["type", "payload"]},
+      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.conversation.v1"}}}}
+    },
+    {
       "$comment": "narrator-address-capability",
       "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"required": ["addressed"]}}, "required": ["type", "payload"]},
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.roster.v1"}}}}

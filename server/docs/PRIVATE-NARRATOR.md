@@ -81,6 +81,14 @@ whole chorus for this game session. The selection never changes.
   with its speaker.
 - `/narrator talk`, `/narrator talk <name>`, `/narrator npcs` or talking to an object leaves the chorus.
 
+**Automatic comments** under **Conversation guests** decides who makes the chorus's welcome, random, bored, quest and
+note comments. **Lead voice only** (the default) keeps them with the lead voice, as before. With **Decision model
+picks** and two or more members, the lead voice's switches, chances and cooldowns still decide whether a comment
+happens. Then the decision model picks the member who fits the moment, and that member speaks with its own prompt,
+persona, profile, voice and history. No choice, an unsure answer, a timeout, or no usable decision connector
+(**NARRATOR_CHORUS_DECISIONS** off) leaves the line with the lead voice. No chat model is asked, no game action is
+offered, and the selection never changes. Smart Wait and `/narrator read` stay with the lead voice.
+
 Name routing costs nothing. **NARRATOR_CHORUS_DECISIONS** is off by default because each pick is one extra decision
 call (about five seconds at most, run outside every database transaction, with no line or reply logged). The chorus
 rides on the conversation grant (`narrator.conversation.v1`) and needs no new client capability.

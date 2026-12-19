@@ -678,6 +678,7 @@ std::string encode_narrator_turn(const json::Value& f, const pn::EventContext& c
     t.object_name = str_or(p, "object_name");
     t.addressed = opt(p, "addressed") && boolean(p, "addressed");
     t.group = opt(p, "group") && boolean(p, "group");
+    t.speaker_choice = opt(p, "speaker_choice") && boolean(p, "speaker_choice");
     if (const auto* cue = opt(p, "trigger"))
         t.trigger = pn::NarratorTrigger{str(*cue, "kind"), str_or(*cue, "title"), str_or(*cue, "text"), opt(*cue, "hours") ? dbl(*cue, "hours") : 0.0};
     return pn::encode_narrator_turn(c, t);

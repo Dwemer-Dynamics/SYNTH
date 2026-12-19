@@ -251,8 +251,8 @@ final class PrivateNarratorLibrary
         if (!is_array($included) || !array_is_list($included) || count($included) > self::MAX_ACTIVE
             || !PrivateNarratorProtocol::validRecordId($input['revision'] ?? null, 0)
             || !is_int($input['chance'] ?? null) || $input['chance'] < 0 || $input['chance'] > 100
-            || !in_array($input['limit'] ?? null, [1, 2, 3], true)) {
-            throw new \InvalidArgumentException('Check the guests, chance and reply limit.');
+            || !in_array($input['limit'] ?? null, [1, 2, 3], true) || !in_array($input['automatic'] ?? 'lead', ['lead', 'decide'], true)) {
+            throw new \InvalidArgumentException('Check the guests, chance, reply limit and automatic comments.');
         }
         $roster = self::target($input);
         $allowed = array_intersect(array_column($roster['applied'], 'definition_id'),
@@ -264,6 +264,7 @@ final class PrivateNarratorLibrary
             }
         }
         return NarratorOfferDao::current()->saveConversation($roster['playthrough_id'], $roster['state_id'], $input['revision'],
-            ['included' => array_values(array_unique($included)), 'chance' => $input['chance'], 'limit' => $input['limit']]);
+            ['included' => array_values(array_unique($included)), 'chance' => $input['chance'], 'limit' => $input['limit'],
+                'automatic' => $input['automatic'] ?? 'lead']);
     }
 }
