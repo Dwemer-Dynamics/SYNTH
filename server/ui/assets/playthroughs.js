@@ -82,7 +82,7 @@ SynthUi.page('playthroughs', ctx => {
                 if (typeof data.digest === 'string') {
                     checked = {id, digest: data.digest, counts: data.counts};
                     deleteButton.hidden = false;
-                    snapshotButton.disabled = saving;
+                    updateTimelineButtons();
                 }
             } else {
                 if (mode === 'refresh' && data.ids.length) picker.append(h('option', {value: '', text: 'Choose a playthrough'}));
@@ -129,32 +129,51 @@ SynthUi.page('playthroughs', ctx => {
     const lines = field('lines');
     const catalogue = new Map();
     let reviewed = null;
-    let timelineRevision = 0;
+    let reviewRevision = 0;
+    let readRevision = 0;
+    let reading = false;
     let after = '';
     let saving = false;
 
+    // Keep confirmation unavailable until the selected source finishes loading.
+    function updateTimelineButtons() {
+        snapshotButton.disabled = !checked || saving || reading;
+        field('copy').disabled = catalogue.get(archive.value)?.snapshot_id !== null || saving || reading;
+    }
+
     // A changed name or source invalidates both the visible confirmation and any late preview.
     function resetTimeline() {
-        timelineRevision++;
+        reviewRevision++;
         reviewed = null;
         field('review').hidden = true;
-        snapshotButton.disabled = !checked || saving;
-        field('copy').disabled = catalogue.get(archive.value)?.snapshot_id !== null || saving;
-        status(feedback, '');
+        updateTimelineButtons();
+        if (!reading) status(feedback, '');
     }
 
     // Ignore replies for a different selection. A commit always reports its destination.
     async function requestTimeline(body, receive) {
-        const current = ++timelineRevision;
+        const read = body.action === 'list' || body.action === 'read';
+        const current = read ? ++readRevision : ++reviewRevision;
+        const ownsReply = () => !signal.aborted && (body.action === 'commit' ||
+            current === (read ? readRevision : reviewRevision));
+        if (read) {
+            reading = true;
+            updateTimelineButtons();
+        }
         status(feedback, 'Working…');
         try {
             const data = await api.json(url.root('/control/timeline'), {
                 method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: csrf, ...body}
             });
-            if (!signal.aborted && (current === timelineRevision || body.action === 'commit')) receive(data);
+            if (ownsReply()) receive(data);
         } catch (error) {
-            if (!signal.aborted && (current === timelineRevision || body.action === 'commit')) {
+            if (ownsReply()) {
                 status(feedback, error.message || 'Refresh the archive list and try again.', 'error');
+            }
+        } finally {
+            if (read && ownsReply()) {
+                reading = false;
+                updateTimelineButtons();
             }
         }
     }
@@ -186,7 +205,12 @@ SynthUi.page('playthroughs', ctx => {
     function readArchive(offset) {
         resetTimeline();
         const row = catalogue.get(archive.value);
-        if (!row) return;
+        if (!row) {
+            readRevision++;
+            reading = false;
+            resetTimeline();
+            return;
+        }
         requestTimeline({action: 'read', archive: archive.value, offset}, data => {
             for (const raw of data.entries) {
                 const entry = JSON.parse(raw);
@@ -245,8 +269,7 @@ SynthUi.page('playthroughs', ctx => {
         });
         saving = false;
         for (const control of [name, archive, field('refresh'), field('more'), field('next')]) control.disabled = false;
-        snapshotButton.disabled = !checked;
-        field('copy').disabled = catalogue.get(archive.value)?.snapshot_id !== null;
+        updateTimelineButtons();
     });
     listArchives('');
 
