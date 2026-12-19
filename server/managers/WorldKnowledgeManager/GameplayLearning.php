@@ -23,7 +23,7 @@
  * - Party changes (party): a registered companion joining or leaving (player_event party_changed) is a fact for itself
  *   and the companions present, heard in the place after a game day.
  * - Repeats (renewals): a crime other than murder, a downed NPC, a death or a party change carries a renew key (crime:
- *   <kind>:<place>, downed:<victim>, death:<victim>:<killer>, party:<companion>:<joined|left>). A repeat while a fact with
+ *   <kind>:<place>, downed:<victim>:<place>, death:<victim>:<killer>, party:<companion>:<joined|left>). A repeat while a fact with
  *   its key is still told (and not judged none) renews that fact instead of adding one: it is told for its own severity's
  *   lifetime (MAX_AGE_DAYS without one) from the repeat and the repeat's audience hears it, once per fact and game day.
  *   A witnessed murder names no victim, so murders never renew. A party fact never renews past a newer opposite change.
@@ -234,7 +234,8 @@ final class GameplayLearning
                 }
                 self::fact($db, $playthrough, $tag, $name, 'downed', $name . ' was badly hurt' . $at . '.',
                     array_values(array_unique(array_merge([$tag], $present))),
-                    $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]], $key, $gamets, null, 'downed:' . $tag);
+                    $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]], $key, $gamets, null,
+                    'downed:' . $tag . ':' . $place);
             }
         }
     }

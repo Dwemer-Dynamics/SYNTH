@@ -235,7 +235,9 @@ final class WorldKnowledgeGameplayDao
         if (!is_array($fact)) {
             return false;
         }
-        $last = max((int) $fact['gamets'], (int) ($fact['renewed_gamets'] ?? 0));
+        // A renewal after the repeat's time belongs to a timeline an earlier save left behind.
+        $renewed = (int) ($fact['renewed_gamets'] ?? 0);
+        $last = max((int) $fact['gamets'], $renewed <= $gamets ? $renewed : 0);
         if (intdiv($last, $gamesPerDay) >= intdiv($gamets, $gamesPerDay)) {
             return true;
         }
@@ -313,7 +315,8 @@ final class WorldKnowledgeGameplayDao
             if (!is_array($fact)) {
                 return 'not_live';
             }
-            if ($fact['renewed_gamets'] !== null && intdiv((int) $fact['renewed_gamets'], $gamesPerDay) >= intdiv($now, $gamesPerDay)) {
+            if ($fact['renewed_gamets'] !== null && (int) $fact['renewed_gamets'] <= $now
+                && intdiv((int) $fact['renewed_gamets'], $gamesPerDay) >= intdiv($now, $gamesPerDay)) {
                 return 'renewed_today';
             }
             $expires = max((int) $fact['expires'],
@@ -406,10 +409,15 @@ final class WorldKnowledgeGameplayDao
     /**
      * Removes the facts the game taught after game time $gamets, which the loaded earlier save never reached, and the daily
      * rumor scan markers of those days, so they are scanned again; returns how many facts. Hand-written rumors stay: the
-     * game-time filter of every read hides them until the game reaches their time again.
+     * game-time filter of every read hides them until the game reaches their time again. A renewal or Extend after $gamets
+     * is forgotten as a renewal (so a repeat on its day renews again); the lifetime and audience it gave are kept.
      */
     public function forgetFactsAfter(string $playthroughId, int $gamets): int
     {
+        $this->connection()->executeStatement(
+            'UPDATE public.core_worldknowledge_fact SET renewed_gamets = NULL WHERE playthrough_id = ? AND renewed_gamets > ?',
+            [$playthroughId, $gamets]
+        );
         $this->connection()->executeStatement(
             'DELETE FROM public.core_worldknowledge_rumor_scan WHERE playthrough_id = ? AND gamets > ?',
             [$playthroughId, $gamets]

@@ -112,14 +112,15 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   a verdict: a rumor spreads by its severity until judged `none`, which keeps it with its audience. CHIM 4's judged
   severities are not built.
 - **Repeats (renewals).** A witnessed crime other than murder, a downed NPC, a death and a party change carry a renew key
-  (`crime:<kind>:<place>`, `downed:<victim>`, `death:<victim>:<killer>`, `party:<companion>:<joined|left>`; migration
+  (`crime:<kind>:<place>`, `downed:<victim>:<place>`, `death:<victim>:<killer>`, `party:<companion>:<joined|left>`; migration
   `Version20270101110000`). A repeat while a fact with its key is still told and not judged `none` renews that fact
   instead of adding one: `renewed_gamets` is set, it is told for its own severity's lifetime from the repeat (10 game
   days for `downed` and `party`, which then get an `expires_gamets`) and the repeat's audience joins its audience (at most
   16 tags). One renewal per fact and game day; a repeat on the day the fact was learned or last renewed changes nothing.
   A witnessed murder names no victim, so murders never renew. A party fact is not renewed once a newer opposite change
   (joined after left) exists. A renewal updates the row in place, with no audit row, so loading an earlier save keeps a
-  renewal made after it (its lifetime and new audience), like acquaintances' meeting counts. No model call; it rides
+  renewal made after it (its lifetime and new audience), like acquaintances' meeting counts, but forgets its day
+  (`renewed_gamets` is cleared), so a repeat or Extend in the reloaded timeline renews again. No model call; it rides
   `WORLDKNOWLEDGE_GAMEPLAY`.
 - **Hand-written rumors.** The rumors view of the playthrough inspector has an Add rumor form (`POST
   /api/v1/edit/worldknowledge/rumor` `{where, text, lifetime_days?}`): a `rumor` fact with `source = 'manual'` about
