@@ -33,6 +33,8 @@ final class NpcPerception
     /** How old, in real seconds, a stored scan of the same session may be and still be shown. */
     public const MAX_AGE_SECONDS = 60;
     public const MAX_TAGS = 24;
+    /** At most this many object notes (ObjectNotes) per section, to keep <in_sight> short. */
+    public const MAX_NOTES = 8;
     /** Fallout 4 game units per metre, for the distances the prompt shows. */
     private const UNITS_PER_METRE = 70.0;
 
@@ -201,16 +203,19 @@ final class NpcPerception
     }
 
     /**
-     * Writes the scan as <in_sight>; '' when there is no scan.
+     * Writes the scan as <in_sight>; '' when there is no scan. $notes, when given, returns a short note on what a tag is
+     * for (ObjectNotes), shown after its line for at most MAX_NOTES tags; a failing resolver adds nothing.
      *
      * @param array{tags: list<array<string, mixed>>, partial: bool}|null $scan
+     * @param (Closure(array<string, mixed>): ?string)|null $notes
      */
-    public static function prompt(?array $scan, bool $spectating = false): string
+    public static function prompt(?array $scan, bool $spectating = false, ?Closure $notes = null): string
     {
         if ($scan === null || !is_array($scan['tags'] ?? null)) {
             return '';
         }
         $lines = [];
+        $noted = 0;
         foreach (array_slice($scan['tags'], 0, self::MAX_TAGS) as $tag) {
             if ($spectating && in_array('player', $tag['flags'], true)) {
                 $scan['partial'] = true;
@@ -221,8 +226,20 @@ final class NpcPerception
             foreach ($tag['flags'] as $flag) {
                 $details[] = self::FLAGS[$flag];
             }
-            $lines[] = '- ' . self::BEARINGS[$tag['bearing']] . ', ' . $metres . ' m' . self::HEIGHTS[$tag['height']] . ': '
+            $line = '- ' . self::BEARINGS[$tag['bearing']] . ', ' . $metres . ' m' . self::HEIGHTS[$tag['height']] . ': '
                 . htmlspecialchars($tag['display_name'], ENT_QUOTES | ENT_XML1, 'UTF-8') . ' (' . implode(', ', $details) . ')';
+            if ($notes !== null && $noted < self::MAX_NOTES) {
+                try {
+                    $note = $notes($tag);
+                } catch (Throwable) {
+                    $note = null;
+                }
+                if (is_string($note) && $note !== '') {
+                    $line .= ' — ' . htmlspecialchars($note, ENT_QUOTES | ENT_XML1, 'UTF-8');
+                    $noted++;
+                }
+            }
+            $lines[] = $line;
         }
         if ($lines === []) {
             if ($scan['partial']) {
@@ -320,7 +337,7 @@ final class NpcPerception
             }
         }
 
-        return self::prompt($scan, Spectator::npcTurn());
+        return self::prompt($scan, Spectator::npcTurn(), static fn (array $tag): ?string => ObjectNotes::noteFor($tag, $db));
     }
 
     /** Whether the general setting NPC_PERCEPTION_ENABLED allows the read; on unless stored off, and on when settings are unreadable. */

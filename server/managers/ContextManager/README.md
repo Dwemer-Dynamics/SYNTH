@@ -51,6 +51,14 @@ at most 60 seconds old, and is checked again first. Any failure shows nothing. T
 first, with Fallout 4 distances in metres (70 units per metre). Nothing goes to history or memory. The general setting `NPC_PERCEPTION_ENABLED`
 (Context group, default on) skips the game read and the section.
 
+`ObjectNotes` adds a short note after a seen object's line saying what it is for (chevo's `VisionManager/ObjectNotes`),
+for at most 8 tags per section. Furniture, terminals, activators and containers are matched on whole words of their game
+name against built-in Fallout 4 fixtures (workbenches and stations, the settlement workshop, beds and seats, terminals,
+settlement machines, vending machines, storage, mannequins and weapon racks), longest fragment first; a terminal without a
+match gets the terminal note. A loose item takes its stored description (`ItemDescriptionDao::combinedDescriptionByName`),
+cut to 100 characters. People, creatures and doors get no note, and any failure leaves the line as it was. Notes ride
+`NPC_PERCEPTION_ENABLED`; there is no separate setting and no model call.
+
 ## NpcActionOutcomes
 
 Reads the responding NPC's recent action receipts (`core_action_receipt`, see `managers/ActionsManager/README.md`) for
