@@ -644,7 +644,8 @@ void finish_pump_trace() noexcept {
 }
 
 // Flat P49 speech exchange, once per frame: the vanilla voice hold and exchange-long head tracking, both
-// driven by the copied facing pair of the line playing now. Nothing here waits or reaches a worker.
+// driven by the copied facing pair of the line playing now, or by the A86-4 player-attention slot between Send and
+// the reply. Nothing here waits or reaches a worker.
 void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFacingRequest>& facing,
                           const synth::config::Config& configuration, bool paused,
                           synth::core::SnapshotClock::time_point now) {
@@ -660,6 +661,18 @@ void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFac
             {facing->speaker.form_id, facing->speaker.origin_plugin, facing->speaker.playthrough_id},
             {facing->listener.form_id, facing->listener.origin_plugin, facing->listener.playthrough_id},
             facing->request_id, facing->turn_id, facing->utterance_id};
+    }
+    // A86-4: while no line plays, the NPC a player line was sent to looks at the player (the player is never turned).
+    // Its own first reply line ends the slot here, and its facing pair keeps the same look.
+    if (session) {
+        const auto attending = session->attention(exchange ? &facing->cancellation : nullptr,
+                                                  runtime->generation().value(), now);
+        if (attending && !exchange && !paused) {
+            exchange = synth::HeadTracking::Exchange{
+                {attending->npc.form_id, attending->npc.origin_plugin, attending->npc.playthrough_id},
+                {attending->player.form_id, attending->player.origin_plugin, attending->player.playthrough_id},
+                {}, {}, {}};
+        }
     }
     pump_head_tracking(now, exchange);
 }
