@@ -24,7 +24,9 @@ enum class WorldEventKind : std::uint8_t {
     player_addicted,
     // A switch, button or lever the player used (context.world_events.activation.v1): sent only once the server granted
     // activation_events.
-    object_activated
+    object_activated,
+    // A perk the player took, with its rank (context.world_events.perk.v1): sent only once the server granted perk_events.
+    player_perk_gained
 };
 enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 
@@ -45,6 +47,7 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
         case WorldEventKind::items_harvested: return "items_harvested";
         case WorldEventKind::player_addicted: return "player_addicted";
         case WorldEventKind::object_activated: return "object_activated";
+        case WorldEventKind::player_perk_gained: return "player_perk_gained";
     }
     return {};
 }
@@ -70,6 +73,11 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
     return kind == WorldEventKind::object_activated;
 }
 
+// The kinds listed only under context.world_events.perk.v1 and its perk_events grant.
+[[nodiscard]] constexpr bool world_event_perk_kind(WorldEventKind kind) noexcept {
+    return kind == WorldEventKind::player_perk_gained;
+}
+
 // The kinds that carry an items list: what one station visit made, one workshop visit built or one gathering picked.
 [[nodiscard]] constexpr bool world_event_items_kind(WorldEventKind kind) noexcept {
     return kind == WorldEventKind::items_crafted || kind == WorldEventKind::settlement_built ||
@@ -90,6 +98,7 @@ inline constexpr std::size_t world_event_capacity = 8;     // events per context
 inline constexpr std::size_t world_stack_capacity = 8;     // given or taken stacks per exchange
 inline constexpr std::size_t world_witness_capacity = 4;
 inline constexpr std::uint32_t world_count_limit = 65535;
+inline constexpr std::uint32_t world_rank_limit = 255;     // player_perk_gained rank
 inline constexpr std::size_t mod_event_id_limit = 32;      // bytes of a mod_event source or name
 inline constexpr std::size_t mod_event_text_limit = 400;   // bytes of a mod_event text
 
@@ -140,9 +149,11 @@ struct WorldEvent final {
     std::optional<WorldForm> actor;   // furniture_used, container_exchange (the partner), downed
     // furniture_used (the furniture), item_picked_up (the item), lock_picked (the locked thing, optional), terminal_hacked
     // (the terminal, optional), items_crafted (the station, optional), location_cleared (the location), settlement_built
-    // (the settlement, optional), player_addicted (the addiction), object_activated (the activator)
+    // (the settlement, optional), player_addicted (the addiction), object_activated (the activator), player_perk_gained
+    // (the perk)
     std::optional<WorldForm> object;
     std::uint32_t count{};            // item_picked_up
+    std::uint32_t rank{};             // player_perk_gained: ranks now held in the perk's chain
     std::vector<WorldStack> given, taken;
     std::vector<WorldStack> items;    // items_crafted, settlement_built, items_harvested
     bool truncated{};                 // container_exchange and the items kinds
@@ -170,6 +181,7 @@ struct WorldEvent final {
         const bool no_travel = game_hours == 0 && destination.empty();
         const bool no_mod = source.empty() && name.empty() && text.empty();
         if (kind != WorldEventKind::mod_event && !no_mod) return false;
+        if (kind != WorldEventKind::player_perk_gained && rank != 0) return false;
         switch (kind) {
             case WorldEventKind::crime_witnessed:
                 return crime && !witnesses.empty() && !actor && !object && count == 0 && no_items && no_travel;
@@ -201,6 +213,9 @@ struct WorldEvent final {
             case WorldEventKind::player_addicted:
             case WorldEventKind::object_activated:
                 return object && !actor && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
+            case WorldEventKind::player_perk_gained:
+                return object && rank >= 1 && rank <= world_rank_limit && !actor && count == 0 && no_items && !crime &&
+                    witnesses.empty() && no_travel;
         }
         return false;
     }

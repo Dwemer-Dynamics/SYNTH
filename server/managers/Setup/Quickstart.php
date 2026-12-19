@@ -53,9 +53,11 @@ final class Quickstart
         'WORLDKNOWLEDGE_AMOUNT' => ['recommended' => '1', 'reduced' => '1', 'simple' => '1'],
         'WORLDKNOWLEDGE_RESULT_LIMIT' => ['recommended' => 3, 'reduced' => 2, 'simple' => 1],
         // Small events NPCs do not remember, in conf_schema order. Reduced drops the noisiest kinds; Simple keeps only crimes,
-        // fast travel, downed, mod events, lock picks, terminal hacks and cleared locations.
-        'WORLD_EVENTS_IGNORED' => ['recommended' => [], 'reduced' => ['furniture_used', 'items_harvested'],
-            'simple' => ['furniture_used', 'item_picked_up', 'container_exchange', 'items_crafted', 'settlement_built', 'items_harvested']],
+        // fast travel, downed, mod events, lock picks, terminal hacks and cleared locations. Both drop perks taken, as CHIM's
+        // Reduced drops skill_increase.
+        'WORLD_EVENTS_IGNORED' => ['recommended' => [], 'reduced' => ['furniture_used', 'items_harvested', 'player_perk_gained'],
+            'simple' => ['furniture_used', 'item_picked_up', 'container_exchange', 'items_crafted', 'settlement_built', 'items_harvested',
+                'player_perk_gained']],
         'PLAYER_CONSUME_HISTORY' => ['recommended' => true, 'reduced' => false, 'simple' => false],
     ];
     // PROMPT_CONTEXT_OPTIONS toggles each size switches off. Recommended switches them all on; other toggles never change.

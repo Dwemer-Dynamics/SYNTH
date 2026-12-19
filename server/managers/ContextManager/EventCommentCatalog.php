@@ -132,6 +132,11 @@ final class EventCommentCatalog
             'label' => 'Sole Survivor uses a switch, button or lever', 'rank' => 21, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} use {used}.',
         ],
+        // A perk the player took (context.world_events.perk.v1): also in no default RPG_COMMENTS list.
+        'player_perk_gained' => [
+            'label' => 'Sole Survivor takes a perk', 'rank' => 22, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just noticed that {player} took {perk}.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
@@ -162,6 +167,7 @@ final class EventCommentCatalog
         'gathered' => 'some plants',
         'addiction' => 'a chem',
         'used' => 'a switch',
+        'perk' => 'a new perk',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */

@@ -46,10 +46,13 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
   - Activator use, only from a client that listed `context.world_events.activation.v1` (granted as
     `status.activation_events: true`; otherwise refused with HTTP 422): `<Player> uses the <Activator>.` It leaves the
     prompt after 1 game hour, like furniture use.
+  - A perk the player took, only from a client that listed `context.world_events.perk.v1` (granted as
+    `status.perk_events: true`; otherwise refused with HTTP 422): `<Player> took <Perk> (rank 2).` (no rank for rank 1).
+    Quickstart's Reduced and Simple prompt sizes tick it in `WORLD_EVENTS_IGNORED`, as CHIM's Reduced drops skill_increase.
 
 A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
 `location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built`, `items_harvested`,
-`player_addicted` and `object_activated` (the last eight only when ticked in `RPG_COMMENTS`; no default list has them) through a
+`player_addicted`, `object_activated` and `player_perk_gained` (the last nine only when ticked in `RPG_COMMENTS`; no default list has them) through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
 
 The flat client infers `fast_travel` from a game-time jump and a move to a far exterior cell (the client
