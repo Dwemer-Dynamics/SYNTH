@@ -1,12 +1,13 @@
 #pragma once
 
-// Come Closer, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place. The server only names the action; the
+// Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place. The server only names the action; the
 // flat game applies it through one owned Papyrus call and reports what it observed. Nothing here touches an actor:
 // validation is engine-free, the adapter (FlatNpcAction) owns the physical action.
 
 #include "protocol/v1_codec.hpp"
 #include "client/action_inventory.hpp"
 #include "fallout/fallout_runtime.hpp"
+#include "targeting/targeting.hpp"
 #include <charconv>
 #include <optional>
 #include <string>
@@ -16,14 +17,14 @@
 namespace synth::client {
 
 [[nodiscard]] inline bool is_npc_action(std::string_view name) noexcept {
-    return name == "come_closer" || name == "surrender" || name == "return_home" || name == "sleep" ||
+    return name == "come_closer" || name == "move_to" || name == "surrender" || name == "return_home" || name == "sleep" ||
         name == "make_follower" || name == "pickup_item" || name == "go_to_place";
 }
 
 // Flat only: VR has no audited adapter for these yet, so it never lists them and the server never sends them.
 inline void append_npc_action_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant) {
     if (variant != core::RuntimeVariant::flat) return;
-    for (const auto* name : {"come_closer", "surrender", "return_home", "sleep", "make_follower", "pickup_item", "go_to_place"})
+    for (const auto* name : {"come_closer", "move_to", "surrender", "return_home", "sleep", "make_follower", "pickup_item", "go_to_place"})
         capabilities.push_back(std::string{"action."} + name);
 }
 
@@ -47,7 +48,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
 }
 
 // The NPC must be the addressed, live, non-player actor of this playthrough. Pick Up Item names one exact observed world
-// item; every other action carries no target and no argument.
+// item; Move To names one captured NPC as its target; every other action carries no target and no argument.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_npc_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn, core::SnapshotClock::time_point deadline) {
     if (action.name == "pickup_item") {
@@ -61,7 +62,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         turn.is_cancelled() || snapshot.generation() != turn.generation() || snapshot.frame() == 0 ||
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||
         !is_npc_action(action.name) || action.capability != "action." + action.name ||
-        action.action_id.empty() || action.action_id.size() > 128 || action.target ||
+        action.action_id.empty() || action.action_id.size() > 128 || (action.name == "move_to") != action.target.has_value() ||
         (action.name == "go_to_place" ? !go_to_place_arguments(action.arguments)
             : !action.arguments.is_object() || !action.arguments.as_object().empty()))
         throw std::invalid_argument{"invalid NPC action owner, deadline or arguments"};
@@ -86,13 +87,38 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
     const bool fighting = performer->in_combat() || performer->hostile_to_player();
     if (action.name == "surrender" ? !performer->in_combat() : fighting)
         throw std::invalid_argument{action.name == "surrender" ? "Surrender requires an NPC in combat" : "the NPC is in combat or hostile"};
+    // Move To: one captured, live, calm NPC of this playthrough near the performer, never the player or the performer.
+    // The adapter checks the target again live.
+    const core::ActorSnapshot* destination{};
+    if (action.name == "move_to") {
+        (void)protocol_native::identity(protocol_native::identity_value(*action.target));
+        std::uint32_t target_id{};
+        const auto& text = action.target->form_id;
+        if (text.size() != 10 || !text.starts_with("0x")) throw std::invalid_argument{"invalid Move To target FormID"};
+        const auto read = std::from_chars(text.data() + 2, text.data() + 10, target_id, 16);
+        if (read.ec != std::errc{} || read.ptr != text.data() + 10 || target_id == 0 || target_id == 0x14 ||
+            target_id == snapshot.player().form_id() || target_id == form_id || action.target->playthrough_id != snapshot.player().playthrough_id())
+            throw std::invalid_argument{"Move To requires another NPC of this playthrough as its target"};
+        for (const auto& actor : snapshot.actors()) {
+            if (actor.form_id() != target_id) continue;
+            if (destination || actor.origin_plugin() != action.target->origin_plugin || actor.playthrough_id() != action.target->playthrough_id ||
+                !actor.alive() || actor.disabled() || actor.hostile_to_player())
+                throw std::invalid_argument{"unavailable, hostile, ambiguous or mismatched Move To target"};
+            destination = &actor;
+        }
+        if (!destination) throw std::invalid_argument{"Move To target is absent from the captured scene"};
+        if (!(targeting::distance(performer->position(), destination->position()) <= 1024.0))
+            throw std::invalid_argument{"Move To target is out of the NPC's reach"};
+    }
     const auto name = action.name == "come_closer" ? runtime::RuntimeActionName::come_closer
+        : action.name == "move_to" ? runtime::RuntimeActionName::move_to
         : action.name == "surrender" ? runtime::RuntimeActionName::surrender
         : action.name == "return_home" ? runtime::RuntimeActionName::return_home
         : action.name == "sleep" ? runtime::RuntimeActionName::sleep
         : action.name == "go_to_place" ? runtime::RuntimeActionName::go_to_place : runtime::RuntimeActionName::make_follower;
     runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn,
         deadline, action.action_id};
+    if (destination) request.form = destination->form_id();
     if (const auto place = action.name == "go_to_place" ? go_to_place_arguments(action.arguments) : std::nullopt) {
         request.form = place->first;
         request.form_plugin = place->second;

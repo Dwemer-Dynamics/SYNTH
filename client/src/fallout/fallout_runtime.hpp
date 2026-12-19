@@ -65,6 +65,8 @@ enum class RuntimeActionName : unsigned char {
     pickup_item,
     // A remembered place (form = its BGSLocation, form_plugin its plugin): Go_To_Place and the daily routine; flat only.
     go_to_place,
+    // Walk to one named nearby NPC (form = that actor's FormID); flat only.
+    move_to,
 };
 
 enum class RuntimeActionStatus : unsigned char {

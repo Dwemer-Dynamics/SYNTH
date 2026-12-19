@@ -456,6 +456,15 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         if (!$target || array_diff(array_keys($arguments),['target_name'])!==[]) return null;
         $arguments=[];
     }
+    if ($capability==='action.move_to') {
+        // Move To walks to one named captured NPC: never the player (that is ComeCloser) and never the NPC itself.
+        // A native target was resolved above from the captured scene, which also loaded the actor-key helper.
+        if (!$nativeTarget || !is_array($target) || !is_array($captured['player'] ?? null)) return null;
+        $key=synth_rechat_actor_key($target);
+        if ($key===null || $key===synth_rechat_actor_key($captured['player']) || $key===synth_rechat_actor_key($actor)
+            || strcasecmp(strval($target['form_id']),'0x00000014')===0) return null;
+        $arguments=[];
+    }
     if ($capability==='action.barter') {
         // The sale is an offer only: the captured player is its buyer and the client asks before anything moves.
         $captured=$captured ?? synth_protocol_current_context($db,$event);
