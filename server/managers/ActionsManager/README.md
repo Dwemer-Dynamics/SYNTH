@@ -57,10 +57,12 @@ cooldowns, follow-ups and dispatch equal to the shipped catalog (`data/core_acti
 
 ### NPC actions the flat game applies
 
-ComeCloser, Surrender, ReturnHome, Sleep, MakeFollower and PickupItem reach a flat v2 game that lists their capability
-(`action.come_closer`, `action.surrender`, `action.return_home`, `action.sleep`, `action.make_follower`,
-`action.pickup_item`); VR lists none of them. The first five carry no target and no argument (the model's blank target
-is dropped); PickupItem carries only its exact `RefID:ItemName`. The game reports one ordinary action result. Behaviour
+ComeCloser, MoveTo, Surrender, ReturnHome, Sleep, MakeFollower and PickupItem reach a flat v2 game that lists their
+capability (`action.come_closer`, `action.move_to`, `action.surrender`, `action.return_home`, `action.sleep`,
+`action.make_follower`, `action.pickup_item`); VR lists none of them. ComeCloser, Surrender, ReturnHome, Sleep and
+MakeFollower carry no target and no argument (the model's blank target is dropped); PickupItem carries only its exact
+`RefID:ItemName`; MoveTo carries only its target, one captured NPC named unambiguously, never the player or the NPC
+itself (the game also requires it within 1024 units). The game reports one ordinary action result. Behaviour
 and limits: the SYNTH client's `docs/design/NPC-ACTIONS.md`.
 
 ReadBook (Read_Aloud) is a `server_action`: it is offered to a v2 game that reports reads or note shares, and when the

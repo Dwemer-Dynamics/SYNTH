@@ -55,7 +55,7 @@ def canonical(data):
             'RefreshByFormIds', 'HoldActor', 'ReleaseRestraint', 'ReleaseByFormIds', 'ObserveWaitState', 'CurrentAttack', 'FinishedAttack', 'AttackByFormIds',
             'CurrentApproach', 'FinishedApproach', 'ObservedApproach', 'ApproachByFormIds', 'ResetApproachByFormId', 'ApproachSameArea', 'CurrentVisit', 'FinishedVisit', 'ObservedVisit',
             'VisitByFormIds', 'ResetVisitByFormId', 'CurrentGiftMenu', 'FinishedGiftMenu', 'GiftMenuByFormIds',
-            'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'SurrenderByFormId', 'ReturnHomeByFormIds',
+            'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'MoveToActorByFormIds', 'SurrenderByFormId', 'ReturnHomeByFormIds',
             'SleepByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds', 'MeetArriveByFormIds', 'CurrentTravel',
             'FinishedTravel', 'TravelByFormIds', 'GestureByFormIds', 'CurrentOrder', 'FinishedOrder', 'ObservedOrder',
             'OrderByFormIds', 'ResetOrdersByFormId'}.issubset(strings):

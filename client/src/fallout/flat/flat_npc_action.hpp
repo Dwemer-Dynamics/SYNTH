@@ -11,7 +11,7 @@
 #include <random>
 
 namespace synth::adapters::commonlib {
-// Come Closer, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place: one owned SYNTHWait Papyrus
+// Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place: one owned SYNTHWait Papyrus
 // call each (Go To Place reuses Return Home's walk to a marker). The daily routine (NpcScheduleBook) sends sleep and
 // Go To Place through here too, with action ids starting "schedule:". A routine meeting ("schedule:meet:") whose NPC
 // and place are both unloaded is moved to the place's marker once instead (MeetArriveByFormIds); a loaded NPC only walks.
@@ -27,6 +27,8 @@ class FlatNpcAction final {
     static constexpr float kBedRadius = 2048.0F;
     // Within this many units of a place's marker the NPC is at the place and is not sent again.
     static constexpr double kPlaceRadius = 1024.0;
+    // Move To reaches only an NPC this close to the mover, as the client checked in the captured scene.
+    static constexpr double kMoveToRadius = 1024.0;
 
     static bool current(std::monostate,std::string_view ticket) {
         std::scoped_lock lock{mutex_};
@@ -125,6 +127,11 @@ class FlatNpcAction final {
         case runtime::RuntimeActionName::come_closer:
             if (player && same_area(actor,*player) && distance(actor,*player)<=400.0) return "the NPC walked up to the player";
             return std::nullopt;
+        case runtime::RuntimeActionName::move_to: {
+            auto* target=RE::TESForm::GetFormByID<RE::Actor>(request.form);
+            if (target && same_area(actor,*target) && distance(actor,*target)<=400.0) return "arrived: the NPC walked up to the target";
+            return std::nullopt;
+        }
         case runtime::RuntimeActionName::surrender:
             if (!actor.IsInCombat()) return "the NPC stopped fighting and will no longer start a fight";
             return std::nullopt;
@@ -230,6 +237,18 @@ public:
             if (distance(actor,*player)<=200.0) return {Status::succeeded,"the NPC is already next to the player"};
             function="ComeCloserByFormId";
             break;
+        case Name::move_to: {
+            auto* target=RE::TESForm::GetFormByID<RE::Actor>(request.form);
+            if (!target || target==player || target==&actor || target->IsDead(false) || target->IsDeleted() || target->IsDisabled() ||
+                !target->Get3D())
+                return {Status::unavailable,"target_unavailable: the target is gone, dead or not loaded"};
+            if (target->GetHostileToActor(player)) return {Status::rejected,"target_unavailable: the target is hostile"};
+            if (!same_area(actor,*target) || distance(actor,*target)>kMoveToRadius)
+                return {Status::unavailable,"out_of_reach: the target is not near the NPC"};
+            if (distance(actor,*target)<=200.0) return {Status::succeeded,"arrived: the NPC is already next to the target"};
+            function="MoveToActorByFormIds";object=target->GetFormID();
+            break;
+        }
         case Name::surrender:
             function="SurrenderByFormId";
             break;

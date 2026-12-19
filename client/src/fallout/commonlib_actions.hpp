@@ -617,6 +617,7 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::make_follower:
     case runtime::RuntimeActionName::pickup_item:
     case runtime::RuntimeActionName::go_to_place:
+    case runtime::RuntimeActionName::move_to:
 #if defined(SYNTH_WITH_F4SEVR)
         return {runtime::RuntimeActionStatus::unsupported_runtime, "NPC actions require the flat Papyrus adapter"};
 #else
