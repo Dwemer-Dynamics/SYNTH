@@ -13,7 +13,8 @@
  * SYNTH's item descriptions carry no tags, so a drink is alcohol when its name holds a whole word such as beer, whiskey
  * or Gwinnett (English names only).
  *
- * Ported from CHIM 4's CharacterManager/DrunkState (codex/chim4-drunk-state); the slurred voice and the stumble are not.
+ * Ported from CHIM 4's CharacterManager/DrunkState (codex/chim4-drunk-state), with its drunk voice (NpcDelivery); the
+ * stumble is not.
  */
 declare(strict_types=1);
 
@@ -47,31 +48,42 @@ final class DrunkState
      */
     public static function forCurrentRequest(): string
     {
+        return self::currentHoursLeft() === null ? '' : "\n\n<drunk>\n" . self::describe() . "\n</drunk>";
+    }
+
+    /**
+     * The game hours the current v2 request's answering NPC stays drunk, or null for the narrator, a sober NPC, with the
+     * setting off or on any failure. Read once per request: the prompt and the speech plan share it.
+     */
+    public static function currentHoursLeft(): ?float
+    {
+        $event = \Synth\Bootstrap::requestEvent()['json'] ?? null;
+        $requestId = is_array($event) ? strval($event['request_id'] ?? '') : '';
+        $name = trim(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
+        $key = $requestId . "\n" . $name;
+        $memo = \Synth\Bootstrap::config('SYNTH_DRUNK_HOURS_LEFT');
+        if ($requestId !== '' && is_array($memo) && ($memo['key'] ?? null) === $key) {
+            return $memo['hours'];
+        }
+        $hours = null;
         try {
-            if (function_exists('synth_protocol_response_is_narrator') && synth_protocol_response_is_narrator()) {
-                return '';
-            }
-            $event = \Synth\Bootstrap::requestEvent()['json'] ?? null;
-            $name = trim(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
             $gamets = intval(\Synth\Bootstrap::gameRequest()[2] ?? 0);
             $db = \Synth\Bootstrap::db() ?? null;
-            if (!is_array($event) || ($event['protocol_version'] ?? 1) !== 2 || $name === '' || $gamets <= 0
-                || !is_object($db) || !function_exists('synth_protocol_history_cte')) {
-                return '';
-            }
-            $settings = self::settings();
-            if ($settings === null) {
-                return '';
-            }
+            $settings = (function_exists('synth_protocol_response_is_narrator') && synth_protocol_response_is_narrator())
+                || !is_array($event) || ($event['protocol_version'] ?? 1) !== 2 || $name === '' || $gamets <= 0
+                || !is_object($db) || !function_exists('synth_protocol_history_cte') ? null : self::settings();
             // The CTE's reader is this NPC only when it is the scene's answering NPC; otherwise it reads nothing.
-            $hours = self::hoursLeft($db, synth_protocol_history_cte($db, $event, $name), $gamets, $settings);
-
-            return $hours === null ? '' : "\n\n<drunk>\n" . self::describe() . "\n</drunk>";
+            if ($settings !== null) {
+                $hours = self::hoursLeft($db, synth_protocol_history_cte($db, $event, $name), $gamets, $settings);
+            }
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'DrunkState', 'Whether the NPC is drunk was not read; it counts as sober (' . $exception::class . ').');
-
-            return '';
         }
+        if ($requestId !== '') {
+            \Synth\Bootstrap::set('SYNTH_DRUNK_HOURS_LEFT', ['key' => $key, 'hours' => $hours]);
+        }
+
+        return $hours;
     }
 
     /**
