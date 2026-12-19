@@ -532,6 +532,10 @@ function buildHistoricContext($actor, $lastNelements = -10,$sqlfilter="") {
     }
 
     $nRecordsLimit = 32 + (2 * abs($lastNelements)); // reduce the default 1000 recs loaded from db to a number proportional to context_history
+    $nativeEvent = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    $nativeHistory = ($nativeEvent['protocol_version'] ?? 1) === 2;
+    // v2 history folds repeated rows (NativeHistoryFold); fetch more so a folded run frees slots for older lines.
+    if ($nativeHistory) $nRecordsLimit *= 2;
 
     if (isset(\Synth\Bootstrap::gameRequest()[2])) {
         $currentGameTs=intval(\Synth\Bootstrap::gameRequest()[2]);
@@ -549,8 +553,6 @@ function buildHistoricContext($actor, $lastNelements = -10,$sqlfilter="") {
 
     $visibleChatStateSql = synthBuildChatDeliveryStateSql('delivery_state');
 
-    $nativeEvent = \Synth\Bootstrap::requestEvent()['json'] ?? [];
-    $nativeHistory = ($nativeEvent['protocol_version'] ?? 1) === 2;
     $historySource = $nativeHistory ? 'native_history' : 'core_context_event';
     $historyPrefix = $nativeHistory ? synth_protocol_history_cte($db, $nativeEvent, $actor, responseRoles:true) : '';
     $identityColumns = $nativeHistory ? ',history_event_id,utterance_id,reader_identity_id,reader_player_id,speaker_identity_id,response_role,response_actor_identity_id' : '';
@@ -588,10 +590,6 @@ function buildHistoricContext($actor, $lastNelements = -10,$sqlfilter="") {
     $results = array_filter($results, function ($row) {
         return !synthShouldExcludeEventFromPromptContext($row);
     });
-    // The speaker's own fetched history rows: its prompt may show its private thoughts on these lines only (managers/PrivateThoughts).
-    if ($nativeHistory && $b_actor && strcasecmp(trim((string)$actor), trim((string)(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''))) === 0) {
-        \Synth\Managers\PrivateThoughts\PrivateThoughts::noteRenderedHistory(array_column($results, 'history_event_id'));
-    }
 
     //error_log($query);
     $rawData=[];
@@ -607,6 +605,24 @@ function buildHistoricContext($actor, $lastNelements = -10,$sqlfilter="") {
 
 
     $orderedData = array_reverse($rawData);
+    if ($nativeHistory) {
+        require_once dirname(__DIR__).'/NativeHistoryFold.php';
+        // Fold repeated rows and drop expired idle lines for the prompt only; stored rows are never changed.
+        // Diaries read the history verbatim.
+        if (!in_array(\Synth\Bootstrap::gameRequest()[0] ?? '', ['diary', 'diary_followers'], true)) {
+            $foldCount = count($orderedData);
+            $orderedData = \Synth\Managers\ContextManager\NativeHistoryFold::fold($orderedData, intval($currentGameTs),
+                \Synth\Managers\ContextManager\NativeHistoryFold::worldInputs($db, $orderedData), $speechRoutes);
+            if ($foldCount > count($orderedData)) {
+                error_log("[buildHistoricContext] Folded native history: {$foldCount} -> ".count($orderedData)." rows");
+            }
+        }
+        // The speaker's own history rows (every row a folded line stands for): its prompt may show its private
+        // thoughts on these lines only (managers/PrivateThoughts).
+        if ($b_actor && strcasecmp(trim((string)$actor), trim((string)(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''))) === 0) {
+            \Synth\Managers\PrivateThoughts\PrivateThoughts::noteRenderedHistory(\Synth\Managers\ContextManager\NativeHistoryFold::memberIds($orderedData));
+        }
+    }
 
     //$orderedData = array_slice($orderedData, $lastNelements);
 
