@@ -898,6 +898,7 @@ public:
     [[nodiscard]] bool perk_events_ready() const noexcept { return client_.perk_events_ready(); }
     [[nodiscard]] bool illness_events_ready() const noexcept { return client_.illness_events_ready(); }
     [[nodiscard]] bool magazine_events_ready() const noexcept { return client_.magazine_events_ready(); }
+    [[nodiscard]] bool speech_events_ready() const noexcept { return client_.speech_events_ready(); }
     [[nodiscard]] std::uint64_t dropped_world_events() const noexcept { return observations_.dropped_world_events(); }
     [[nodiscard]] std::uint64_t next_world_event_serial() noexcept { return observations_.next_world_event_serial(); }
     [[nodiscard]] bool observe_world_events(Snapshot scene, std::vector<core::WorldEvent> events) {

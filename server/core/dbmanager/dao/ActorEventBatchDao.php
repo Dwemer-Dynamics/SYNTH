@@ -83,6 +83,33 @@ final class ActorEventBatchDao
     }
 
     /**
+     * Whether the reader of $historyCte died or came back from the dead (an actor_events death or resurrected record of its
+     * form id and plugin) in a batch of its saved history scopes whose capture game time lies in ($afterGamets, $toGamets]
+     * (the drunk state, A93-1). $historyCte is the reader's history CTE chain ending in `native_history_scopes`. Throws when
+     * the statement fails.
+     */
+    public function lifeChangedBetween(string $historyCte, int $afterGamets, int $toGamets): bool
+    {
+        return $this->connection()->fetchOne(JsonbOperatorSql::plain($historyCte)."
+            SELECT 1 FROM native_history_scopes s
+            JOIN public.core_actor_identity a ON a.id=s.reader_identity_id
+            JOIN public.core_actor_event_batch b ON b.session_id=s.session_id AND b.generation=s.generation
+                AND b.playthrough_id=s.playthrough_id
+            JOIN public.core_runtime_context c ON c.session_id=b.session_id AND c.generation=b.generation
+                AND c.playthrough_id=b.playthrough_id AND c.snapshot_sequence=b.context_sequence
+            WHERE c.history_event_id<=s.cutoff
+                AND (c.context_payload->'world'->>'game_time_ticks')::bigint > ?
+                AND (c.context_payload->'world'->>'game_time_ticks')::bigint <= ?
+                AND EXISTS(SELECT 1 FROM jsonb_array_elements(b.input_payload->'events') e
+                    WHERE e->>'kind' IN ('death', 'resurrected')
+                        AND upper(e->'actor'->>'form_id')=upper(a.full_form_id)
+                        AND lower(e->'actor'->>'origin_plugin')=lower(a.origin_plugin))
+            LIMIT 1",
+            [$afterGamets, $toGamets]
+        ) !== false;
+    }
+
+    /**
      * Records the batch against the active runtime context it was captured in. True when the row was written, false when the
      * context is not the active one or the statement failed.
      */

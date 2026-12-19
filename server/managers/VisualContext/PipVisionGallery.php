@@ -175,8 +175,8 @@ final class PipVisionGallery
             'location' => (string) ($capture['location_name'] ?? ''),
             'subject' => ['name' => $name],
             'worn' => $worn === '' ? [] : [$name => $worn],
-            'instruction' => 'Describe only how ' . $name . ' looks: face, hair, build, skin, clothing, armor and anything carried, '
-                . 'in two to four plain sentences. Ignore interface text, subtitles and the HUD. If ' . $name . ' cannot be seen, answer UNSEEN.',
+            'instruction' => strtr(\Synth\Managers\PromptManager\PromptDefaults::effective('vision_npc_appearance'), ['{name}' => $name])
+                . ' Ignore interface text, subtitles and the HUD. If ' . $name . ' cannot be seen, answer UNSEEN.',
         ]);
         $description = trim((string) $result['description']);
         if ($description === '' || strcasecmp(trim($description, " .\t\n"), 'UNSEEN') === 0) {

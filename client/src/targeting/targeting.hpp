@@ -397,7 +397,9 @@ private:
 // An absent, STANDARD or SHOUT mode keeps the caller's hearing distance. WHISPER and CLOSE narrow speech
 // to the established mode radius around the player pose and require captured conversation-area proof.
 // WHISPER is the addressed actor only and is empty without one; neither mode substitutes another hearer
-// for a selected actor that is unavailable or outside the radius.
+// for a selected actor that is unavailable or outside the radius. In every mode a bystander must share the
+// player's conversation area (one interior cell, or the same exterior worldspace), and when more than fit
+// the nearest bystanders are kept.
 [[nodiscard]] inline std::vector<const core::ActorSnapshot*> context_participants(
     const core::RuntimeSnapshot& snapshot, double hearing_distance,
     const std::function<bool(const core::ActorSnapshot&)>& selected = {}, std::string_view mode = {}) {
@@ -424,11 +426,17 @@ private:
         result.push_back(&*found);
     }
     if (whisper) return result;
+    std::vector<std::pair<double, const core::ActorSnapshot*>> bystanders;
     for (const auto& actor : snapshot.actors()) {
+        const auto range = distance(snapshot.player_pose().position(), actor.position());
+        if (!eligible(actor) || !actor.conversation_area_available() || (selected && selected(actor)) ||
+            range > hearing_distance) continue;
+        bystanders.emplace_back(range, &actor);
+    }
+    std::ranges::stable_sort(bystanders, {}, &std::pair<double, const core::ActorSnapshot*>::first);
+    for (const auto& bystander : bystanders) {
         if (result.size() == 16) break;
-        if (!eligible(actor) || (selected && selected(actor)) ||
-            distance(snapshot.player_pose().position(), actor.position()) > hearing_distance) continue;
-        result.push_back(&actor);
+        result.push_back(bystander.second);
     }
     return result;
 }

@@ -459,6 +459,13 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
   - `player_magazine_read`: `object` (the magazine's BOOK form); no `actor`, `count` or `rank`. The flat client sends one
     when a perk a BOOK adds rises for the player, so a copy already read sends nothing; the read replaces that BOOK's
     `item_picked_up` from the same pickup.
+- Speech challenge results (2026-12-19), only with capability `context.world_events.speech.v1` (listed in the guarded tail
+  after `vision.place_background.v1`, only for a server that advertised 256 capabilities) and an init status carrying
+  `speech_events: true`.
+  - `player_speech_challenge`: `actor` (the NPC the player tried to persuade) and `outcome` (`succeeded` or `failed`); no
+    `object`, `count` or `rank`. The flat client reads the outcome from the NPC's reply line: an INFO conditioned on
+    `GetSpeechChallengeSuccessLevel` (1 succeeded, 0 failed). A failure reply with no such condition sends nothing. One
+    event per reply line per game hour.
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per

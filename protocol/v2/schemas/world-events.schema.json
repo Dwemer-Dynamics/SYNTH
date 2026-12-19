@@ -37,12 +37,13 @@
         "kind": {"enum": ["crime_witnessed", "fast_travel", "furniture_used", "item_picked_up", "container_exchange", "downed",
           "mod_event", "lock_picked", "terminal_hacked", "items_crafted", "location_cleared", "settlement_built",
           "items_harvested", "player_addicted", "object_activated", "player_perk_gained", "player_illness",
-          "player_magazine_read"]},
+          "player_magazine_read", "player_speech_challenge"]},
         "age_ms": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
         "actor": {"$ref": "#/$defs/named_form"},
         "object": {"$ref": "#/$defs/named_form"},
         "count": {"type": "integer", "minimum": 1, "maximum": 65535},
         "rank": {"type": "integer", "minimum": 1, "maximum": 255},
+        "outcome": {"enum": ["succeeded", "failed"]},
         "given": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/stack"}},
         "taken": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/stack"}},
         "items": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/stack"}},
@@ -148,6 +149,17 @@
           },
           "else": {
             "properties": {"rank": false}
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "player_speech_challenge"}}},
+          "then": {
+            "required": ["actor", "outcome"],
+            "properties": {"object": false, "count": false, "given": false, "taken": false, "truncated": false, "crime": false,
+              "witnesses": false, "game_hours": false, "destination": false}
+          },
+          "else": {
+            "properties": {"outcome": false}
           }
         },
         {

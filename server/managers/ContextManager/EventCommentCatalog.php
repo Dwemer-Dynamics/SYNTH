@@ -147,6 +147,11 @@ final class EventCommentCatalog
             'label' => 'Sole Survivor reads a perk magazine', 'rank' => 24, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} read {magazine}.',
         ],
+        // A speech challenge result (context.world_events.speech.v1): also in no default RPG_COMMENTS list.
+        'player_speech_challenge' => [
+            'label' => 'Sole Survivor persuades someone, or fails to', 'rank' => 25, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} {speech}.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
@@ -180,6 +185,7 @@ final class EventCommentCatalog
         'perk' => 'a new perk',
         'illness' => 'an illness',
         'magazine' => 'a magazine',
+        'speech' => 'try to talk someone round',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */

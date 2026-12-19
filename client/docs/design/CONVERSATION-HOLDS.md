@@ -13,7 +13,9 @@ inside the configured interior/exterior hearing radius without aiming or facing.
 An explicit picked NPC still wins. A retained input never silently retargets on
 submission. The same physical-area, identity, availability, hostility, combat,
 class, cooldown and save-generation checks remain. Hearing is proximity based;
-visual LOS is not an acoustic occlusion measurement. Commands retain their own
+visual LOS is not an acoustic occlusion measurement. Bystanders who hear player speech must share the
+player's conversation area (one interior cell, or the same exterior worldspace) in
+every mode, and when more than 16 qualify the nearest are kept. Commands retain their own
 pointed/explicit target selection. The ordinary automatic audience includes the
 base game's Handy, Protectron, Assaultron, Eyebot and Sentry Bot races, so a nearby
 conversational robot does not require a crosshair pick. Feral and animal races

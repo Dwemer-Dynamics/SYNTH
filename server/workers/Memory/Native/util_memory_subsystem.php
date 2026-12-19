@@ -290,24 +290,8 @@ function syncIndividualMemorySummaries($db, $connectionHandler = null, $maxBatch
         $summaryPromptValue = \Synth\Bootstrap::config("SUMMARY_PROMPT") ?? '';
     }
 
-    $individualPromptTemplate = null;
-    try {
-        $promptData = \Synth\Core\DbManager\Dao\PromptDao::current($db)->texts('memory_subsystem_summary_individual');
-        if ($promptData) {
-            $individualPromptTemplate = (!empty($promptData['custom_prompt'])) ? $promptData['custom_prompt'] : $promptData['default_prompt'];
-        }
-    } catch (Exception $e) {
-        // keep fallback
-    }
-    if (!$individualPromptTemplate) {
-        $individualPromptTemplate =
-            "You are writing an individual memory bank summary for NPC {NPC_NAME} in Fallout roleplay.\n".
-            "Write from {NPC_NAME}'s perspective and values.\n".
-            "Only include events where {NPC_NAME} is directly involved.\n".
-            "Ignore game-engine/system messages and focus on roleplay events, people, locations, and motivations.\n".
-            "Character reference:\n{NPC_BIO}\n\n".
-            "Additional instructions: {SUMMARY_PROMPT}";
-    }
+    $individualPromptTemplate = \Synth\Managers\PromptManager\PromptDefaults::effective('memory_subsystem_summary_individual');
+    $individualRequest = \Synth\Managers\PromptManager\PromptDefaults::effective('memory_individual_request');
 
     $createdCount = 0;
     foreach ($enabledNpcs as $npcRow) {
@@ -378,7 +362,7 @@ function syncIndividualMemorySummaries($db, $connectionHandler = null, $maxBatch
                 $prompt[] = ['role' => 'user', 'content' => "#PREVIOUS NPC MEMORY SUMMARY#\n{$previousMemory}\n#END OF PREVIOUS NPC MEMORY SUMMARY#"];
             }
             $prompt[] = ['role' => 'user', 'content' => "#NPC EVENT HISTORY#\n{$history}\n#END OF NPC EVENT HISTORY#"];
-            $prompt[] = ['role' => 'user', 'content' => "Write one memory summary for {$npcName} using this format:\n#Summary: {summary from {$npcName}'s viewpoint}\n\n#Tags: {hashtags for people, places, and events}"];
+            $prompt[] = ['role' => 'user', 'content' => str_replace('{NPC_NAME}', $npcName, $individualRequest)." using this format:\n#Summary: {summary from {$npcName}'s viewpoint}\n\n#Tags: {hashtags for people, places, and events}"];
 
             $buffer = $connectionHandler->fast_request($prompt, [], "summary");
             $summaryText = trim(strtr((string)$buffer, ["**" => ""]));

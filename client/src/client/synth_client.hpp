@@ -431,6 +431,10 @@ public:
     [[nodiscard]] bool magazine_events_ready() const noexcept {
         return magazine_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // Speech challenge results (player_speech_challenge): world events plus the speech_events grant.
+    [[nodiscard]] bool speech_events_ready() const noexcept {
+        return speech_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
+    }
     // Actions other plugins registered: v2, listed in init and granted by the server.
     [[nodiscard]] bool plugin_actions_ready() const noexcept {
         return plugin_actions_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -651,6 +655,7 @@ public:
             perk_events_negotiated_.store(false, std::memory_order_release);
             illness_events_negotiated_.store(false, std::memory_order_release);
             magazine_events_negotiated_.store(false, std::memory_order_release);
+            speech_events_negotiated_.store(false, std::memory_order_release);
             plugin_actions_negotiated_.store(false, std::memory_order_release);
             action_before_reply_negotiated_.store(false, std::memory_order_release);
             event_comments_negotiated_.store(false, std::memory_order_release);
@@ -823,6 +828,9 @@ public:
                 std::memory_order_release);
             magazine_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->magazine_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.magazine.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
+            speech_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->speech_events &&
+                std::ranges::find(options_.capabilities,"context.world_events.speech.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
             plugin_actions_negotiated_.store(supported_init && options_.protocol_version == 2 &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->plugin_actions &&
@@ -1046,6 +1054,9 @@ public:
             if (!magazine_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_magazine_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge magazine world event support"};
+            if (!speech_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
+                    return core::world_event_speech_kind(value.event.kind); }))
+                throw std::invalid_argument{"server did not acknowledge speech world event support"};
             if (cancellation.generation().valid() && cancellation.generation().value() != generation_)
                 throw std::invalid_argument{"context owner belongs to another runtime generation"};
             if (sequence == 0) sequence = publication_sequence_ + 1;
@@ -2987,6 +2998,7 @@ private:
     std::atomic_bool perk_events_negotiated_{};
     std::atomic_bool illness_events_negotiated_{};
     std::atomic_bool magazine_events_negotiated_{};
+    std::atomic_bool speech_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool action_before_reply_negotiated_{};
     // Request ids whose response delivered an early action and is still open (bounded; see EarlyActionScope), each with

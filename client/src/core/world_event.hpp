@@ -32,9 +32,14 @@ enum class WorldEventKind : std::uint8_t {
     player_illness,
     // A perk magazine the player read for the first time (context.world_events.magazine.v1): sent only once the server
     // granted magazine_events.
-    player_magazine_read
+    player_magazine_read,
+    // A Charisma speech challenge the player passed or failed, with the NPC (context.world_events.speech.v1): sent only
+    // once the server granted speech_events.
+    player_speech_challenge
 };
 enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
+// How a speech challenge went, as the NPC's reply line was conditioned.
+enum class WorldSpeechOutcome : std::uint8_t { succeeded, failed };
 
 [[nodiscard]] constexpr std::string_view world_event_kind_name(WorldEventKind kind) noexcept {
     switch (kind) {
@@ -56,8 +61,13 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
         case WorldEventKind::player_perk_gained: return "player_perk_gained";
         case WorldEventKind::player_illness: return "player_illness";
         case WorldEventKind::player_magazine_read: return "player_magazine_read";
+        case WorldEventKind::player_speech_challenge: return "player_speech_challenge";
     }
     return {};
+}
+
+[[nodiscard]] constexpr std::string_view world_speech_outcome_name(WorldSpeechOutcome outcome) noexcept {
+    return outcome == WorldSpeechOutcome::succeeded ? "succeeded" : "failed";
 }
 
 // The kinds an older server refuses: listed only under context.world_events.detail.v1 and its detail_events grant.
@@ -94,6 +104,11 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 // The kinds listed only under context.world_events.magazine.v1 and its magazine_events grant.
 [[nodiscard]] constexpr bool world_event_magazine_kind(WorldEventKind kind) noexcept {
     return kind == WorldEventKind::player_magazine_read;
+}
+
+// The kinds listed only under context.world_events.speech.v1 and its speech_events grant.
+[[nodiscard]] constexpr bool world_event_speech_kind(WorldEventKind kind) noexcept {
+    return kind == WorldEventKind::player_speech_challenge;
 }
 
 // The kinds that carry an items list: what one station visit made, one workshop visit built or one gathering picked.
@@ -164,7 +179,7 @@ struct WorldStack final {
 struct WorldEvent final {
     std::uint64_t serial{};
     WorldEventKind kind{};
-    std::optional<WorldForm> actor;   // furniture_used, container_exchange (the partner), downed
+    std::optional<WorldForm> actor;   // furniture_used, container_exchange (the partner), downed, player_speech_challenge
     // furniture_used (the furniture), item_picked_up (the item), lock_picked (the locked thing, optional), terminal_hacked
     // (the terminal, optional), items_crafted (the station, optional), location_cleared (the location), settlement_built
     // (the settlement, optional), player_addicted (the addiction), object_activated (the activator), player_perk_gained
@@ -176,6 +191,7 @@ struct WorldEvent final {
     std::vector<WorldStack> items;    // items_crafted, settlement_built, items_harvested
     bool truncated{};                 // container_exchange and the items kinds
     std::optional<WorldCrimeKind> crime;
+    std::optional<WorldSpeechOutcome> outcome;  // player_speech_challenge
     std::vector<WorldForm> witnesses;
     double game_hours{};              // fast_travel
     std::string destination;          // fast_travel, optional
@@ -200,6 +216,7 @@ struct WorldEvent final {
         const bool no_mod = source.empty() && name.empty() && text.empty();
         if (kind != WorldEventKind::mod_event && !no_mod) return false;
         if (kind != WorldEventKind::player_perk_gained && rank != 0) return false;
+        if ((kind == WorldEventKind::player_speech_challenge) != outcome.has_value()) return false;
         switch (kind) {
             case WorldEventKind::crime_witnessed:
                 return crime && !witnesses.empty() && !actor && !object && count == 0 && no_items && no_travel;
@@ -236,6 +253,8 @@ struct WorldEvent final {
             case WorldEventKind::player_perk_gained:
                 return object && rank >= 1 && rank <= world_rank_limit && !actor && count == 0 && no_items && !crime &&
                     witnesses.empty() && no_travel;
+            case WorldEventKind::player_speech_challenge:
+                return actor && !object && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
         }
         return false;
     }

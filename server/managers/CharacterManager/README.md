@@ -26,6 +26,21 @@ is still unlocked and every one of those fields is still empty, so authored text
 See the CharacterManager row in
 [docs/CHEVO-PARITY.md](../../docs/CHEVO-PARITY.md).
 
+## DrunkState
+
+`DrunkState::forCurrentRequest()` adds a short `<drunk>` section to the answering NPC's prompt while it is drunk. An
+NPC gets drunk when `NPC_DRUNK_DRINKS` (3) alcoholic drinks fall within `NPC_DRUNK_WINDOW_HOURS` (2) game hours and stays
+drunk `NPC_DRUNK_DURATION_HOURS` (4) game hours after its last drink; each drink while drunk extends it. On by default
+(`NPC_DRUNK_ENABLED`, as in CHIM 4); no model call, nothing stored.
+
+- A drink is one succeeded `Consume` action of that NPC, read through its `funccall` history row over the loaded save's
+  history scopes (`ActionIntentDao::succeededConsumes`), so a rollback undoes it. Drinks taken any other way do not count.
+- Alcohol is matched by whole English words in the item name (beer, whiskey, vodka, wine, bourbon, scotch, rum,
+  moonshine, brandy, gin, ale, lager, Nukashine, Gwinnett, Ballistic Bock); SYNTH item descriptions carry no tags.
+- A death or a return from the dead of that NPC (`context.actor_events`) after the last drink sobers it
+  (`ActorEventBatchDao::lifeChangedBetween`).
+- Any failure counts as sober and is logged. Not ported from CHIM 4: the slurred voice and the stumble.
+
 ## TurnProfileBinding
 
 `TurnProfileBinding::bind()` picks the active runtime profile for a legacy dialogue turn before the profile loads: a
