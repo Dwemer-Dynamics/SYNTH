@@ -14,7 +14,9 @@
  * Header tools (R13b, from the classic page): Export downloads the open profile with the connectors it names as the
  * classic JSON file (export_version 1.0; keys are never exported, api_badges stays empty). Import reads such a file:
  * the edit API creates the profile and connectors together. Choose key bindings on the connector pages. Rules edits the
- * npc-profile-rule entity; Metadata JSON replaces the open profile's metadata whole.
+ * npc-profile-rule entity as a ladder in check order (live counts, on/off, Up/Down through /npc-profile-rule/order, a
+ * preview of the NPCs a rule catches) with Apply to existing NPCs and its Undo; Metadata JSON replaces the open profile's
+ * metadata whole.
  */
 SynthUi.page('profiles', ctx => {
     'use strict';
@@ -949,34 +951,199 @@ SynthUi.page('profiles', ctx => {
         return box;
     };
 
+    // The ladder: every rule in the order a new NPC is checked, with live counts from GET /npc-profile-rule/preview.
+    const ladderPreview = rulesDialog.querySelector('[data-pf-rule-preview]');
+    const applyBox = rulesDialog.querySelector('[data-pf-apply]');
+    const applyAssigned = rulesDialog.querySelector('[data-pf-apply-assigned]');
+    let ladder = [];
+    let selectedRule = null;
+    let lastApplied = null;
+    const ruleSentence = rule => {
+        const parts = MATCHES.filter(key => rule[key]).map(key => key.slice(6) + ' matches ' + rule[key]);
+        if (Array.isArray(rule.match_mods) && rule.match_mods.length) parts.push('mods ' + rule.match_mods.join(', ') + ' are installed');
+        const who = parts.length ? 'NPCs whose ' + parts.join(' and ') : 'Every NPC';
+        return who + (rule.profile ? ' get ' + profileName(rule.profile) : ' (no profile: actions only)');
+    };
+    const ruleLabel = id => {
+        const rule = ladder.find(item => item.id === id);
+        return rule?.description || 'Rule ' + id;
+    };
+    const moveRule = async (index, step) => {
+        const order = ladder.slice();
+        [order[index], order[index + step]] = [order[index + step], order[index]];
+        try {
+            await api.json(url.edit('/npc-profile-rule/order'), {method: 'POST', purpose: api.EDIT, signal,
+                body: {rules: order.map(rule => ({id: rule.id, priority: rule.priority ?? 0}))}});
+            await loadRules();
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(rulesStatus, error.message || 'The order could not be saved.', 'error');
+        }
+    };
+    const showPreview = async ruleId => {
+        selectedRule = ruleId;
+        ruleRows.querySelectorAll('[data-rule-id]').forEach(row => row.classList.toggle('is-selected', Number(row.dataset.ruleId) === ruleId));
+        ladderPreview.hidden = false;
+        ladderPreview.replaceChildren(h('p', {class: 'synth-muted', text: 'Reading which NPCs this rule catches…'}));
+        try {
+            const answer = await api.json(url.edit('/npc-profile-rule/preview') + '?rule=' + ruleId, {signal});
+            if (selectedRule !== ruleId) return;
+            const rule = answer.rule;
+            const own = ladder.find(item => item.id === ruleId);
+            const lines = [h('h3', {text: ruleLabel(ruleId)}),
+                h('p', {text: `Catches ${rule.catches} of ${answer.known} stored NPCs` + (own?.profile ? `; would give ${rule.decides} of them ${profileName(own.profile)}.` : '.')})];
+            if (!own?.enabled) lines.push(h('p', {class: 'synth-muted', text: 'This rule is off. Counts show what it would do when on.'}));
+            if (rule.taken_by.length) {
+                lines.push(h('p', {class: 'synth-status warning', role: 'note', text: 'A rule above takes some of these NPCs: '
+                    + rule.taken_by.map(item => `${ruleLabel(item.id)} takes ${item.count}`).join('; ') + '.'}));
+            }
+            lines.push(rule.items.length
+                ? h('div', {class: 'synth-table-scroll'}, h('table', {class: 'synth-table'},
+                    h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'NPC'}), h('th', {scope: 'col', text: 'Profile now'}), h('th', {scope: 'col', text: 'Decided by'}))),
+                    h('tbody', {}, rule.items.map(item => h('tr', {}, h('td', {}, h('bdi', {text: item.name})), h('td', {text: profileName(item.profile_id)}),
+                        h('td', {text: item.winner === null ? 'Default NPC profile' : ruleLabel(item.winner)}))))))
+                : h('p', {class: 'synth-muted', text: 'No stored NPC matches this rule.'}));
+            if (rule.catches > rule.items.length) lines.push(h('p', {class: 'synth-muted', text: `Showing the first ${rule.items.length}.`}));
+            ladderPreview.replaceChildren(...lines);
+        } catch (error) {
+            if (error?.name !== 'AbortError') ladderPreview.replaceChildren(h('p', {class: 'synth-status error', text: error.message || 'The preview could not be read.'}));
+        }
+    };
+
     const loadRules = async () => {
         status(rulesStatus, 'Loading rules…');
         try {
-            const items = (await api.json(url.edit('/npc-profile-rule') + '?limit=500&order=-priority', {signal})).items ?? [];
-            status(rulesStatus, items.length ? '' : 'No rules yet.');
-            ruleRows.replaceChildren(...items.map(rule => {
+            const [list, counts] = await Promise.all([
+                api.json(url.edit('/npc-profile-rule') + '?limit=500&order=-priority', {signal}),
+                api.json(url.edit('/npc-profile-rule/preview'), {signal}).catch(error => {
+                    if (error?.name === 'AbortError') throw error;
+                    return {error: error.message || 'unknown error'};
+                }),
+            ]);
+            // Ladder order: highest priority first, then lowest ID, as registration picks a winner.
+            ladder = (list.items ?? []).slice().sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.id - b.id);
+            const countOf = Object.fromEntries((counts.rules ?? []).map(item => [item.id, item]));
+            if (counts.error) status(rulesStatus, 'Counts are unavailable: ' + counts.error, 'error');
+            else status(rulesStatus, ladder.length ? '' : 'No rules yet.');
+            const rows = ladder.map((rule, index) => {
+                const count = countOf[rule.id];
+                const toggle = h('input', {type: 'checkbox', checked: Boolean(rule.enabled), 'aria-label': 'Rule on'});
+                const select = h('button', {type: 'button', class: 'pf-ladder-rule', title: 'Show the NPCs this rule catches'},
+                    h('strong', {text: rule.description || 'Rule ' + rule.id}), h('span', {text: ruleSentence(rule)}));
+                const up = h('button', {type: 'button', class: 'btn-sm', text: 'Up', disabled: index === 0, 'aria-label': 'Move up'});
+                const down = h('button', {type: 'button', class: 'btn-sm', text: 'Down', disabled: index === ladder.length - 1, 'aria-label': 'Move down'});
                 const editButton = h('button', {type: 'button', class: 'btn-sm', text: 'Edit'});
                 const deleteButton = h('button', {type: 'button', class: 'btn-sm danger', text: 'Delete'});
+                select.addEventListener('click', () => showPreview(rule.id));
+                up.addEventListener('click', () => moveRule(index, -1));
+                down.addEventListener('click', () => moveRule(index, 1));
+                toggle.addEventListener('change', async () => {
+                    toggle.disabled = true;
+                    try {
+                        await api.json(url.edit('/npc-profile-rule/' + rule.id), {method: 'PATCH', body: {enabled: toggle.checked}, purpose: api.EDIT, signal});
+                        await loadRules();
+                    } catch (error) {
+                        toggle.checked = !toggle.checked;
+                        toggle.disabled = false;
+                        if (error?.name !== 'AbortError') status(rulesStatus, error.message || 'The rule could not be switched.', 'error');
+                    }
+                });
                 editButton.addEventListener('click', () => showRule(rule));
                 deleteButton.addEventListener('click', async () => {
                     if (!window.confirm(`Delete rule ${rule.id}${rule.description ? ' (' + rule.description + ')' : ''}?`)) return;
                     try {
                         await api.json(url.edit('/npc-profile-rule/' + rule.id), {method: 'DELETE', purpose: api.EDIT, signal});
+                        if (selectedRule === rule.id) {
+                            selectedRule = null;
+                            ladderPreview.hidden = true;
+                        }
                         await loadRules();
                     } catch (error) {
                         if (error?.name !== 'AbortError') status(rulesStatus, error.message || 'The rule could not be deleted.', 'error');
                     }
                 });
-                return h('tr', {}, h('td', {class: 'synth-mono', text: rule.id}), h('td', {text: rule.description ?? ''}),
-                    h('td', {class: 'synth-mono'}, MATCHES.filter(key => rule[key]).map(key => key.slice(6) + ' ~ ' + rule[key]).join('; '),
-                        requiredMods(rule.match_mods)),
-                    h('td', {text: profileName(rule.profile)}), h('td', {text: rule.priority ?? 0}), h('td', {text: rule.enabled ? 'Yes' : 'No'}),
-                    h('td', {}, editButton, ' ', deleteButton));
-            }));
+                return h('li', {class: 'pf-ladder-row' + (rule.enabled ? '' : ' is-off') + (selectedRule === rule.id ? ' is-selected' : ''), 'data-rule-id': rule.id},
+                    h('span', {class: 'pf-ladder-step', text: index + 1}), h('div', {class: 'pf-ladder-main'}, select, rule.match_mods === null || (Array.isArray(rule.match_mods) && !rule.match_mods.length) ? null : requiredMods(rule.match_mods)),
+                    h('span', {class: 'pf-ladder-count', text: count ? `Catches ${count.catches} · decides ${count.decides}` : ''}),
+                    h('label', {class: 'pf-check'}, toggle, ' On'), h('span', {class: 'pf-ladder-actions'}, up, down, editButton, deleteButton));
+            });
+            rows.push(h('li', {class: 'pf-ladder-row pf-ladder-otherwise'}, h('span', {class: 'pf-ladder-step', text: '→'}),
+                h('div', {class: 'pf-ladder-main'}, h('strong', {text: 'Otherwise'}), ' default NPC profile'),
+                h('span', {class: 'pf-ladder-count', text: counts.error ? '' : `${counts.fallthrough} of ${counts.known} stored NPCs`})));
+            ruleRows.replaceChildren(...rows);
+            if (selectedRule !== null && ladder.some(rule => rule.id === selectedRule)) showPreview(selectedRule);
         } catch (error) {
             if (error?.name !== 'AbortError') status(rulesStatus, error.message || 'The rules could not be read.', 'error');
         }
     };
+
+    // Apply to existing NPCs: review the exact list, apply it, then offer Undo of exactly what changed.
+    const showApplied = (answer, names, undo) => {
+        const reasons = {locked: 'locked', stale: 'changed since the review', missing: 'deleted', failed: 'could not be saved'};
+        const skipped = answer.skipped.map(item => `${names[item.id] ?? '#' + item.id} (${reasons[item.reason] ?? item.reason})`);
+        const parts = [h('p', {role: 'status', text: `${undo ? 'Undid' : 'Changed'} ${answer.changed.length} NPC profile(s).`
+            + (skipped.length ? ` Skipped ${skipped.length}: ${skipped.join(', ')}.` : '')})];
+        lastApplied = undo ? null : {changed: answer.changed, names};
+        if (lastApplied && answer.changed.length) {
+            const undoButton = h('button', {type: 'button', text: 'Undo'});
+            undoButton.addEventListener('click', async () => {
+                undoButton.disabled = true;
+                const items = lastApplied.changed.map(item => ({id: item.id, profile_id: item.from, expected_profile_id: item.to}));
+                try {
+                    const result = await api.json(url.edit('/npc-profile-rule/apply'), {method: 'POST', body: {items}, purpose: api.EDIT, signal});
+                    showApplied(result, lastApplied.names, true);
+                    toast('Undo done.');
+                    await loadRules();
+                } catch (error) {
+                    undoButton.disabled = false;
+                    if (error?.name !== 'AbortError') status(rulesStatus, error.message || 'Undo failed.', 'error');
+                }
+            });
+            parts.push(h('p', {class: 'synth-muted', text: 'Undo puts back the profile each NPC had, unless it changed again since. An NPC that had no profile goes back to the default NPC profile.'}),
+                h('div', {class: 'synth-toolbar'}, undoButton));
+        }
+        applyBox.replaceChildren(...parts);
+    };
+    rulesDialog.querySelector('[data-pf-apply-open]').addEventListener('click', async () => {
+        applyBox.hidden = false;
+        applyBox.replaceChildren(h('p', {class: 'synth-muted', text: 'Listing the NPCs the rules would change…'}));
+        try {
+            const preview = await api.json(url.edit('/npc-profile-rule/apply-preview') + '?include_assigned=' + (applyAssigned.checked ? 1 : 0), {signal});
+            const notes = [];
+            if (preview.locked) notes.push(`${preview.locked} locked NPC(s) are never changed.`);
+            if (!preview.include_assigned && preview.assigned) notes.push(`${preview.assigned} NPC(s) with another profile are left alone. Tick "Also NPCs with another profile" to include them.`);
+            if (preview.total > preview.items.length) notes.push(`Showing the first ${preview.items.length} of ${preview.total}. Apply again for the rest.`);
+            if (!preview.items.length) {
+                applyBox.replaceChildren(h('p', {text: 'No stored NPC would change.'}), ...notes.map(text => h('p', {class: 'synth-muted', text})));
+                return;
+            }
+            const applyButton = h('button', {type: 'button', class: 'btn-save', text: `Apply to ${preview.items.length} NPC(s)`});
+            const cancelButton = h('button', {type: 'button', text: 'Cancel'});
+            cancelButton.addEventListener('click', () => { applyBox.hidden = true; });
+            applyButton.addEventListener('click', async () => {
+                applyButton.disabled = cancelButton.disabled = true;
+                const names = Object.fromEntries(preview.items.map(item => [item.id, item.name]));
+                const items = preview.items.map(item => ({id: item.id, profile_id: item.new_profile_id, expected_profile_id: item.profile_id}));
+                try {
+                    const answer = await api.json(url.edit('/npc-profile-rule/apply'), {method: 'POST', body: {items}, purpose: api.EDIT, signal});
+                    showApplied(answer, names, false);
+                    await loadRules();
+                } catch (error) {
+                    applyButton.disabled = cancelButton.disabled = false;
+                    if (error?.name !== 'AbortError') status(rulesStatus, error.message || 'The profiles could not be applied.', 'error');
+                }
+            });
+            applyBox.replaceChildren(h('h3', {text: 'Apply to existing NPCs'}),
+                h('p', {text: 'These NPCs get the profile their first matching rule gives. Nothing changes until you press Apply.'}),
+                ...notes.map(text => h('p', {class: 'synth-muted', text})),
+                h('div', {class: 'synth-table-scroll pf-apply-list'}, h('table', {class: 'synth-table'},
+                    h('thead', {}, h('tr', {}, h('th', {scope: 'col', text: 'NPC'}), h('th', {scope: 'col', text: 'Profile now'}), h('th', {scope: 'col', text: 'New profile'}), h('th', {scope: 'col', text: 'Rule'}))),
+                    h('tbody', {}, preview.items.map(item => h('tr', {}, h('td', {}, h('bdi', {text: item.name})),
+                        h('td', {text: profileName(item.profile_id)}), h('td', {text: profileName(item.new_profile_id)}), h('td', {text: ruleLabel(item.rule_id)})))))),
+                h('div', {class: 'synth-toolbar'}, applyButton, cancelButton));
+        } catch (error) {
+            if (error?.name !== 'AbortError') applyBox.replaceChildren(h('p', {class: 'synth-status error', text: error.message || 'The list could not be read.'}));
+        }
+    });
     const showRule = rule => {
         editingRule = rule;
         const fields = ruleForm.elements;
@@ -1009,7 +1176,7 @@ SynthUi.page('profiles', ctx => {
         try {
             await api.json(url.edit('/npc-profile-rule' + (editingRule ? '/' + editingRule.id : '')), {method: editingRule ? 'PATCH' : 'POST', body, purpose: api.EDIT, signal});
             ruleForm.hidden = true;
-            toast('Rule saved. Existing NPCs keep their profiles.');
+            toast('Rule saved. Existing NPCs keep their profiles until you use Apply to existing NPCs.');
             await loadRules();
         } catch (error) {
             if (error?.name !== 'AbortError') status(rulesStatus, error.message || 'The rule could not be saved.', 'error');
@@ -1017,6 +1184,8 @@ SynthUi.page('profiles', ctx => {
     });
     $('[data-pf-rules]').addEventListener('click', () => {
         ruleForm.hidden = true;
+        applyBox.hidden = ladderPreview.hidden = true;
+        selectedRule = null;
         rulesDialog.showModal();
         loadRules();
     });

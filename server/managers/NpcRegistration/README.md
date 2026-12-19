@@ -26,6 +26,12 @@ Stores the actors a client names and handles the `actor_profile` game-data recor
   and `bind_object` refuses it (`Narrator/PrivateNarratorManager`).
 - `ActorProfileRegistration`: the `actor_profile` record, moved out of `gamedata.php` with unchanged behaviour. `gamedata.php`
   and `api/v1/npc/add.php` are thin adapters over it.
+- `NpcProfileRuleLadder`: the Profiles page's rules ladder (`/api/v1/edit/npc-profile-rule/preview`, `order`, `apply-preview`,
+  `apply`). It tests every stored NPC (at most 5000) with `NpcProfileRuleDao::matching()`, the query registration uses, on the
+  stored name, race, gender, base and the factions the last `actor_profile` left in metadata; mods are not stored, so a rule
+  that needs mods catches none. Reorder writes priorities 10 apart in one transaction and refuses when the rules changed.
+  Apply sets at most 500 reviewed NPCs through `NpcMaster::assignProfileIfUnchanged()`: locked NPCs and rows whose profile
+  changed since the review are skipped. Undo posts the changed rows back the same way. Nothing runs on its own.
 - `RegistrationResult`: `registered`, `existing`, `re_adopted` or `rejected` with a reason.
 
 Every input is untrusted: UUID format, `FF` prefix, plugin names, name length and control characters, the `spawn.kind`

@@ -7,7 +7,8 @@
   writes the changed columns of one profile with PATCH /api/v1/edit/profile/{id}. The backup dialogue connectors (P13) are
   llm_fallback_id and metadata LLM_FALLBACK_2_ID/LLM_FALLBACK_3_ID, used only with LLM Fallback Chain on.
   R13b ported the classic page's rest: Export and Import (the classic JSON file, export_version 1.0), the NPC profile
-  rules (edit API entity npc-profile-rule) and the profile's whole metadata as JSON.
+  rules (edit API entity npc-profile-rule) and the profile's whole metadata as JSON. The rules show as a ladder in check
+  order with live counts, Up/Down, a preview and Apply to existing NPCs with Undo (/api/v1/edit/npc-profile-rule/*).
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'profiles', class: 'profiles-page', title: 'Profiles'} %}
@@ -15,7 +16,16 @@
 <style>
 @media (max-width: 900px) { .profiles-page [data-pf-rules-dialog] { box-sizing: border-box; } }
 .profiles-page [data-pf-rules-dialog] .synth-table-scroll { position: relative; }
-.profiles-page td .pf-required-mods { min-width: 11em; max-width: 23em; }
+.profiles-page .pf-ladder { list-style: none; margin: var(--synth-space-3) 0; padding: 0; display: grid; gap: var(--synth-space-1); }
+.profiles-page .pf-ladder-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--synth-space-2); padding: var(--synth-space-1) var(--synth-space-2); border: 1px solid var(--synth-border, currentColor); border-radius: 4px; }
+.profiles-page .pf-ladder-row.is-off { opacity: .65; }
+.profiles-page .pf-ladder-row.is-selected { outline: 2px solid var(--synth-accent, currentColor); }
+.profiles-page .pf-ladder-step { font-variant-numeric: tabular-nums; text-align: center; }
+.profiles-page .pf-ladder-rule { display: grid; gap: 2px; text-align: start; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.profiles-page .pf-ladder-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.profiles-page .pf-ladder-actions { display: flex; gap: var(--synth-space-1); flex-wrap: wrap; }
+.profiles-page .pf-apply-list, .profiles-page .pf-ladder-preview .synth-table-scroll { max-height: 18em; overflow: auto; }
+@media (max-width: 700px) { .profiles-page .pf-ladder-row { grid-template-columns: 2em minmax(0, 1fr); } .profiles-page .pf-ladder-row > :nth-child(n+3) { grid-column: 2; } }
 .profiles-page .pf-required-mods { overflow-wrap: anywhere; }
 .profiles-page .pf-required-mods ul { margin: 0; padding-inline-start: 1.25em; }
 .profiles-page .pf-required-mods bdi { white-space: pre-wrap; }
@@ -84,9 +94,12 @@
 </div>
 <dialog class="st-dialog pf-dialog" data-pf-rules-dialog aria-labelledby="pf-rules-title">
     <div class="st-dialog-head"><h2 id="pf-rules-title">NPC profile rules</h2><span><button type="button" class="btn-save" data-pf-rule-new>New rule</button> <button type="button" data-close>Close</button></span></div>
-    <p class="synth-muted">When registration uses rules, every filled regular expression must match. All required mods must match by exact name and are read-only here. Among matching rules with a profile, the highest priority wins. Ties go to the lowest rule ID. NPCs already registered keep their profile.</p>
+    <p class="synth-muted">A new NPC is checked against the rules from the top. The first rule that is on, has a profile and whose filled conditions all match gives its profile; otherwise the NPC gets the default NPC profile. Every filled regular expression must match, and all required mods must be installed (exact names, read-only here). Counts and previews test the NPCs already stored by name, race, gender, base and reported factions. Mods are not stored, so a rule that needs mods catches none of them. Existing NPCs keep their profile until you use Apply to existing NPCs.</p>
     <p class="synth-status" data-pf-rules-status role="status"></p>
-    <div class="synth-table-scroll"><table class="synth-table"><thead><tr><th scope="col">ID</th><th scope="col">Description</th><th scope="col">Conditions</th><th scope="col">Profile</th><th scope="col">Priority</th><th scope="col">On</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody data-pf-rules-rows></tbody></table></div>
+    <div class="synth-toolbar"><button type="button" data-pf-apply-open>Apply to existing NPCs</button><label class="pf-check"><input type="checkbox" data-pf-apply-assigned> Also NPCs with another profile</label></div>
+    <section class="pf-apply" data-pf-apply aria-live="polite" hidden></section>
+    <ol class="pf-ladder" data-pf-rules-rows aria-label="Rules in check order"></ol>
+    <section class="pf-ladder-preview" data-pf-rule-preview aria-live="polite" hidden></section>
     <form class="pf-rule-form" data-pf-rule-form hidden>
         <h3 data-pf-rule-title>New rule</h3>
         <div class="pf-rule-grid">
@@ -119,4 +132,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=profile-links-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=profile-rules-ladder-1" defer></script>{% endblock %}
