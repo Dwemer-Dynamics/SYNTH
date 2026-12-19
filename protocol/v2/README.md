@@ -629,9 +629,10 @@ Results (`$defs/result`, each a closed object):
   `ahead_left`, `ahead_right`, `left`, `right`, relative to the NPC's heading), `distance` (game units), `height` (`level`,
   `above`, `below`), `flags` (`player`, `dead`, `hostile`, `in_combat`, `sitting`, `sleeping`, `weapon_drawn`, `teammate`,
   `locked`, `in_reach`) and, for a person or creature only, its `form_id` and `origin_plugin`. A person or creature is kept
-  only when the NPC's own detection reports a line of sight to it; an object is kept when it is inside the cone and range,
-  without a sight ray. At most 24 tags, nearest first; the scan inspects at most 64 actors and 512 references of the NPC's
-  cell. An actor that is not loaded, or whose identity or playthrough differs, is `failed`.
+  only when the NPC's own detection reports a line of sight to it. Current flat clients also check the line from the NPC's eyes
+  to an object's bound center inside the cone and range. Older clients only checked the cone and range.
+  Inconclusive object checks can make the observation partial. At most 24 tags, nearest first.
+  The scan inspects at most 64 actors and 512 references of the NPC's cell. An actor that is not loaded, or whose identity or playthrough differs, is `failed`.
 - `actors.positions` (flat only; VR never lists it; Background Life, 2026-12-11): where the asked-for NPCs are, loaded or
   not. `playthrough_id`, `request_id` when the request carried one, `positions`, `missing` (the indexes of the asked-for
   actors this game does not have: gone, not an actor, or defined by another plugin) and `truncated`. A position is

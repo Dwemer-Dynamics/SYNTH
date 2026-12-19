@@ -161,8 +161,8 @@ tested; not run in game, and the updated `SYNTHWait.pex` is not yet compiled. Se
 
 When the server builds an NPC's reply it asks the game, over the game RPC channel (`actor.perception`), what that NPC has
 in front of its eyes: people and creatures its own detection sees, and named objects of its cell inside a 110-degree
-cone. The server shows it as `<in_sight>`. Flat only; VR never registers the method. Objects get no sight ray yet. Unit
-tested and covered by the wire golden gate; not run in game. See [NPC-PERCEPTION.md](NPC-PERCEPTION.md) and
+cone. The server shows it as `<in_sight>`. Flat checks object bounds from the NPC's eyes. VR never registers the method.
+The text contract has unit and wire golden coverage. Object rays still need in-game verification. See [NPC-PERCEPTION.md](NPC-PERCEPTION.md) and
 [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#npc-perception). Paired with the server `managers/ContextManager/NpcPerception`.
 
 ## Player-confirmed actions candidate (P06b)
