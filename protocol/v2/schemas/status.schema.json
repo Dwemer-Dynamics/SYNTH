@@ -248,6 +248,9 @@
     "world_events": {
       "type": "boolean"
     },
+    "detail_events": {
+      "type": "boolean"
+    },
     "event_comments": {
       "type": "boolean"
     },

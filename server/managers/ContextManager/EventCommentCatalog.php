@@ -94,6 +94,25 @@ final class EventCommentCatalog
             'label' => 'A companion overhears two NPCs talking', 'rank' => 13, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just overheard {first} and {second} talking nearby:',
         ],
+        // Small deeds (context.world_events.detail.v1), said through a world_reaction trigger like the rows above. Their
+        // keys are in no default RPG_COMMENTS list, so they stay silent until ticked. 'lockpick' above is a separate,
+        // older key that no client reports.
+        'location_cleared' => [
+            'label' => 'Party clears a location', 'rank' => 14, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You and {player} have just cleared {location}.',
+        ],
+        'terminal_hacked' => [
+            'label' => 'Sole Survivor hacks a terminal', 'rank' => 15, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} hack {terminal}.',
+        ],
+        'lock_picked' => [
+            'label' => 'Sole Survivor picks a lock (detail event)', 'rank' => 16, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} pick the lock of {target}.',
+        ],
+        'items_crafted' => [
+            'label' => 'Sole Survivor crafts at a workbench', 'rank' => 17, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} craft {crafted} at {station}.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
@@ -116,6 +135,10 @@ final class EventCommentCatalog
         'names' => 'Someone',
         'first' => 'someone',
         'second' => 'someone else',
+        'location' => 'this place',
+        'terminal' => 'a terminal',
+        'crafted' => 'something',
+        'station' => 'a workbench',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */

@@ -313,6 +313,10 @@ public:
         // VR never lists it. Listed last so a full manifest drops it.
         if (variant == core::RuntimeVariant::flat && actor_events_available && result.size() < capabilities_max)
             result.push_back("context.actor_events.resurrected.v1");
+        // Small deeds in world events (lock picked, terminal hacked, items crafted, location cleared): sent only after the
+        // server's detail_events grant, since an older server refuses the whole list over one unknown kind. VR never lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
+            result.push_back("context.world_events.detail.v1");
         // Equipped-only gear of up to four nearby NPCs on a dialogue capture; the server grants it only while its prompt
         // subsection is on. VR never lists it. Listed last so a full manifest drops it.
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)

@@ -502,13 +502,15 @@ std::vector<pn::NativeWorldEvent> world_events(const json::Value& list) {
         const auto kind = str(v, "kind");
         for (auto k : {core::WorldEventKind::crime_witnessed, core::WorldEventKind::fast_travel, core::WorldEventKind::furniture_used,
                        core::WorldEventKind::item_picked_up, core::WorldEventKind::container_exchange, core::WorldEventKind::downed,
-                       core::WorldEventKind::mod_event})
+                       core::WorldEventKind::mod_event, core::WorldEventKind::lock_picked, core::WorldEventKind::terminal_hacked,
+                       core::WorldEventKind::items_crafted, core::WorldEventKind::location_cleared})
             if (core::world_event_kind_name(k) == kind) e.kind = k;
         if (const auto* a = opt(v, "actor")) e.actor = named(*a);
         if (const auto* o = opt(v, "object")) e.object = named(*o);
         if (opt(v, "count")) e.count = static_cast<std::uint32_t>(u64(v, "count"));
         if (const auto* g = opt(v, "given")) e.given = stacks(*g);
         if (const auto* t = opt(v, "taken")) e.taken = stacks(*t);
+        if (const auto* i = opt(v, "items")) e.items = stacks(*i);
         if (opt(v, "truncated")) e.truncated = boolean(v, "truncated");
         if (const auto* crime = opt(v, "crime"))
             for (auto k : {core::WorldCrimeKind::murder, core::WorldCrimeKind::assault, core::WorldCrimeKind::theft, core::WorldCrimeKind::pickpocket})

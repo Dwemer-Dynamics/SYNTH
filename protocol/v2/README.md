@@ -374,6 +374,13 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
   `name` (its event) are each a lowercase letter then up to 31 lowercase letters, digits or underscores; `text` is 1 to 400
   characters without control characters and not only spaces. The prompt shows `text` as reported. Only these three
   fields may carry it, and no other kind may carry them.
+- Small deeds (2026-12-18), only with capability `context.world_events.detail.v1` (listed in the guarded tail, so a full
+  128-entry manifest drops it) and an init status carrying `detail_events: true`; older servers refuse an unknown kind for
+  the whole list, so a client sends them only after that grant. The player is the one acting, so none carries `actor`.
+  - `lock_picked`: optional `object` (the locked thing; the flat client has no pinned source for it and omits it).
+  - `terminal_hacked`: optional `object` (the terminal's base form).
+  - `items_crafted`: `items` (1 to 8 stacks made in one station visit), `truncated`, optional `object` (the station).
+  - `location_cleared`: `object` (the location).
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per

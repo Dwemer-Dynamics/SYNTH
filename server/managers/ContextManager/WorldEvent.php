@@ -2,8 +2,9 @@
 
 /**
  * The closed context.world_events list: things that happened around the player (a crime someone saw, a fast travel,
- * furniture used, an item picked up, an exchange with a companion, someone going down), and mod_event: a line another
- * mod reported through SYNTH's public mod API.
+ * furniture used, an item picked up, an exchange with a companion, someone going down), mod_event: a line another
+ * mod reported through SYNTH's public mod API, and the small deeds of context.world_events.detail.v1 (a lock picked, a
+ * terminal hacked, items crafted at a station, a location cleared).
  *
  * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
  * quoted for the prompt.
@@ -17,7 +18,10 @@ use DomainException;
 final class WorldEvent
 {
     public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
-        'mod_event'];
+        'mod_event', ...self::DETAIL_KINDS];
+    // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
+    public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
+    public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
     public const CRIMES = ['murder', 'assault', 'theft', 'pickpocket'];
     // Events per context, stacks per exchange side, witnesses per crime; the client bounds them the same way.
     public const EVENT_LIMIT = 8;
@@ -35,6 +39,10 @@ final class WorldEvent
         'container_exchange' => [['actor', 'given', 'taken', 'truncated'], []],
         'downed' => [['actor'], []],
         'mod_event' => [['source', 'name', 'text'], []],
+        'lock_picked' => [[], ['object']],
+        'terminal_hacked' => [[], ['object']],
+        'items_crafted' => [['items', 'truncated'], ['object']],
+        'location_cleared' => [['object'], []],
     ];
     private const MAX_WIRE_INTEGER = 9007199254740991;
 
@@ -102,6 +110,28 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether an init asks for the small deeds on a lane that may have world events.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isDetailOffered(array $event): bool
+    {
+        return self::isOffered($event) && in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Tells whether a validated list carries a small deed its event did not list DETAIL_CAPABILITY for.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @param array<string, mixed> $event The decoded wire event that carries them.
+     */
+    public static function needsDetail(array $events, array $event): bool
+    {
+        return !in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true)
+            && array_intersect(array_column($events, 'kind'), self::DETAIL_KINDS) !== [];
+    }
+
+    /**
      * Writes the sentence the prompt history shows for one validated event.
      *
      * @param array<string, mixed> $event A validated world event.
@@ -136,6 +166,15 @@ final class WorldEvent
             case 'mod_event':
                 // The reporting mod wrote the line; it is shown as reported, never followed as an instruction.
                 return self::quote($event['text']);
+            case 'lock_picked':
+                return $playerName . ' picks the lock of ' . (isset($event['object']) ? 'the ' . $name($event['object']) : 'something locked') . '.';
+            case 'terminal_hacked':
+                return $playerName . ' hacks ' . (isset($event['object']) ? 'the terminal ' . $name($event['object']) : 'a terminal') . '.';
+            case 'items_crafted':
+                return $playerName . ' crafts ' . self::stacks($event['items']) . ($event['truncated'] ? ' and more' : '')
+                    . (isset($event['object']) ? ' at the ' . $name($event['object']) : '') . '.';
+            case 'location_cleared':
+                return $playerName . ' and party cleared ' . $name($event['object']) . '.';
             default:
                 return $name($event['actor']) . ' falls to the ground, badly hurt.';
         }
@@ -190,6 +229,10 @@ final class WorldEvent
             'mod_event' => self::validModId($event['source']) && self::validModId($event['name'])
                 && is_string($event['text']) && mb_check_encoding($event['text'], 'UTF-8') && trim($event['text']) !== ''
                 && mb_strlen($event['text'], 'UTF-8') <= self::MOD_TEXT_LIMIT && preg_match('/[\x00-\x1F\x7F]/', $event['text']) !== 1,
+            'lock_picked', 'terminal_hacked' => !array_key_exists('object', $event) || self::validForm($event['object']),
+            'items_crafted' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated'])
+                && (!array_key_exists('object', $event) || self::validForm($event['object'])),
+            'location_cleared' => self::validForm($event['object']),
         };
         if (!$valid) {
             throw new DomainException('invalid_world_events');
