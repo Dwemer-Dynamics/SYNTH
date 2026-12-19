@@ -8,7 +8,7 @@
  * in this order:
  *
  * - Small idle lines leave the prompt once old: furniture use and equipment swaps after IDLE_HOURS, item pickups and
- *   ambient barks after PICKUP_HOURS and BARK_HOURS game hours.
+ *   ambient barks after PICKUP_HOURS and BARK_HOURS game hours, player chem/food/aid use after CONSUME_HOURS.
  * - Back-to-back pickups (or crafts at one station) of one player become one list line of at most MAX_ITEMS stacks
  *   ("Sole Survivor picks up Purified Water x2, Jet, Stimpak.").
  * - Back-to-back identical observations become one line with a count ("... hacks the terminal X (3 times).").
@@ -34,6 +34,8 @@ final class NativeHistoryFold
     private const IDLE_HOURS = 1;
     private const PICKUP_HOURS = 6;
     private const BARK_HOURS = 6;
+    // Using a chem, food or aid item (player_consume) leaves the prompt after this many game hours, like CHIM 4's eat.
+    private const CONSUME_HOURS = 6;
     private const BARK_KINDS = ['hello', 'combat', 'detection', 'misc'];
     private const MAX_ITEMS = 8;
     private const ITEM_GAP_MINUTES = 5;
@@ -126,6 +128,8 @@ final class NativeHistoryFold
             $hours = null;
             if ($row['type'] === 'actor_equipment') {
                 $hours = self::IDLE_HOURS;
+            } elseif ($row['type'] === 'player_consume') {
+                $hours = self::CONSUME_HOURS;
             } elseif ($row['type'] === 'world_event') {
                 $kind = self::world($row, $world)['input']['kind'] ?? null;
                 $hours = $kind === 'furniture_used' ? self::IDLE_HOURS : ($kind === 'item_picked_up' ? self::PICKUP_HOURS : null);
