@@ -141,6 +141,7 @@
         "retarget": {
           "$ref": "status.schema.json#/$defs/retarget"
         },
+        "drunk_until_ticks": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
         "gesture": {
           "$ref": "#/$defs/gesture"
         }
@@ -620,9 +621,9 @@
       }
     },
     {
-      "$comment": "speech-gesture: only a flat dialogue line carries a gesture",
+      "$comment": "Only flat dialogue carries a gesture or drunk expiry",
       "if": {
-        "properties": {"payload": {"required": ["gesture"]}},
+        "properties": {"payload": {"anyOf": [{"required": ["gesture"]}, {"required": ["drunk_until_ticks"]}]}},
         "required": ["payload"]
       },
       "then": {

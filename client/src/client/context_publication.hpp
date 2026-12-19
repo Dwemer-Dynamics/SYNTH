@@ -146,7 +146,8 @@ public:
                                                              bool use_pipvision = false,
                                                              bool name_targeting = false,
                                                              bool background_places = false,
-                                                             std::size_t capabilities_max = 128) {
+                                                             std::size_t capabilities_max = 128,
+                                                             bool drunk_stumbles = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -365,6 +366,8 @@ public:
         if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
             result.size() < capabilities_max)
             result.push_back("context.world_events.speech.v1");
+        if (variant == core::RuntimeVariant::flat && drunk_stumbles && result.size() < capabilities_max)
+            result.push_back("npc.drunk_stumble.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

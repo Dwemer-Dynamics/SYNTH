@@ -247,6 +247,7 @@ struct Dialogue {
     std::optional<std::uint64_t> spectator_revision;
     // speech.gesture.v1 (flat): the speaker's gesture idle as this line starts; absent when none or malformed.
     std::optional<DialogueGesture> gesture;
+    std::uint64_t drunk_until_ticks{};
 };
 // dialogue.spectator.v1: the policy snapshot and this runtime's private binding, granted only by a v2 init acknowledgement.
 struct SpectatorGrant { std::string epoch; std::uint64_t revision{}; bool enabled{}; std::string binding; };
@@ -823,13 +824,22 @@ inline Line decode_line(std::string_view wire) {
     }
     else if(type=="dialogue") {
         if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required",
-                                                  "player_directed", "spectator_revision", "gesture"});
+                                                  "player_directed", "spectator_revision", "gesture", "drunk_until_ticks"});
         else closed_object(payload, {"speaker", "text", "media", "speech"});
         Dialogue d{speaker(required(payload,"speaker")), text(payload,"text"), std::nullopt,
                    std::nullopt};
         if(auto* m=payload.find("media")) d.media=media(*m);
         if(auto* s=payload.find("speech")) d.speech=speech(*s);
         if(const auto* value=payload.find("gesture")) d.gesture=dialogue_gesture(*value);
+        // An invalid optional expiry clears the idle without losing the spoken line.
+        if (line.runtime_variant == "flat" && payload.find("drunk_until_ticks")) {
+            try {
+                const auto until = integer(payload, "drunk_until_ticks");
+                if (until <= 9'007'199'254'740'991ULL) d.drunk_until_ticks = until;
+            } catch (const std::invalid_argument&) {
+                d.drunk_until_ticks = 0;
+            }
+        }
         if(const auto* marker=payload.find("native_turn")) {
             if(!marker->as_bool() || !std::holds_alternative<Identity>(d.speaker))
                 throw std::invalid_argument{"native_turn marker requires an identified speaker"};

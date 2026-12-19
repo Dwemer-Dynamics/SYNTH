@@ -288,6 +288,7 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         payload_schema["properties"]["spectator_revision"] = {"$ref": "../../v2/schemas/spectator-sync.schema.json#/$defs/revision"}
         # Gesture idles (speech.gesture.v1): the first line of a direct NPC reply may name one Fallout4.esm IDLE.
         payload_schema["properties"]["gesture"] = {"$ref": "../../v2/schemas/response-line.schema.json#/$defs/gesture"}
+        payload_schema["properties"]["drunk_until_ticks"] = {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
     if value.get("schema") == "synth.event.v2" and payload_type == "context":
         catalog_path = PROTOCOL / "v2/schemas/context.schema.json"
         payload_schema = load_json(catalog_path)

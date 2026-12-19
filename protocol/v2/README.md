@@ -320,6 +320,14 @@ addressed target keep their ordinary inventory. An NPC whose sample could not be
 actions still require `complete`, so these samples never authorize a gift, trade or equip. See
 `fixtures/valid/context-nearby-equipment.json`.
 
+## Drunk NPC idle
+
+Flat v2 clients with Stumbles enabled offer `npc.drunk_stumble.v1` when the capability list has space.
+Only requests carrying that capability can receive `payload.drunk_until_ticks` on NPC dialogue when Drunk Stumble
+is enabled. This is the answering speaker's absolute expiry in world game ticks (10,000,000 per day), at most
+one game day from the request. Absent or invalid expiry clears that speaker on presentation. There is no action,
+animation name, form override or receipt. Older clients receive ordinary dialogue.
+
 ## Gesture idles (2026-12-18)
 
 `speech.gesture.v1` is flat v2 only; a VR or v1 declaration is rejected at ingress. Only an init whose status carries

@@ -48,6 +48,7 @@
 #include "fallout/flat/flat_speech_exclusion.hpp"
 #include "fallout/commonlib_speech_facing.hpp"
 #include "fallout/flat/flat_gesture.hpp"
+#include "fallout/flat/flat_drunk_stumble.hpp"
 #include "fallout/flat/flat_menu_pause.hpp"
 #include "fallout/flat/flat_capture_presentation.hpp"
 #include "fallout/flat/flat_readable_notes.hpp"
@@ -1013,6 +1014,8 @@ void pump_runtime_impl() {
         }
         synth::adapters::commonlib::FlatGesture::pump(caption, runtime->generation().value(),
                                                       configuration.audio.speech_gestures, menu_mode || runtime_paused);
+        synth::adapters::commonlib::FlatDrunkStumble::pump(caption, runtime->generation().value(),
+            configuration.audio.drunk_stumbles, menu_mode || runtime_paused, playback_frame.has_value());
         face_animation.pump(playback_frame,
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,

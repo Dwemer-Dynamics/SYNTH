@@ -154,6 +154,7 @@ struct AudioConfig {
     std::uint32_t head_tracking_release_seconds{10};
     // Flat [Speech] Gestures: offer speech.gesture.v1 so a reply's first line may carry a gesture idle. VR never does.
     bool speech_gestures{};
+    bool drunk_stumbles{};
     std::uint32_t pre_clip_ms{100};
     std::uint32_t post_clip_ms{100};
     // Age in seconds after which a mouth busy mark skips the marked NPC's lines instead of holding playback; 0 skips at once.
@@ -541,6 +542,8 @@ inline void apply(Config& config,
         config.audio.head_tracking_release_seconds = parse_range(value, 0, 60, qualified);
     else if (section == "Speech" && key == "Gestures")
         config.audio.speech_gestures = parse_bool(value, qualified);
+    else if (section == "Speech" && key == "Stumbles")
+        config.audio.drunk_stumbles = parse_bool(value, qualified);
     else if (section == "Menu" && (key == "ContextCorner" || key == "InfoHudCorner")) {
         auto& corner = key == "ContextCorner" ? config.hud_corners.context : config.hud_corners.status;
         corner = value.size() == 1 && value.front() >= '0' && value.front() <= '3'

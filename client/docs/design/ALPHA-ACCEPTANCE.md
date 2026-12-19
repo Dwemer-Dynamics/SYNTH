@@ -6,6 +6,13 @@
       returns to the latest line. Open Advanced and check Tab and Shift+Tab reach the position
       controls. Close and reopen chat and verify the old notification is gone.
 
+## Drunk NPC idle (flat)
+
+- [ ] With both switches enabled, have a human NPC consume three beers within two game hours and reply.
+  Observe the standing idle after speech, natural exit and continued normal AI. Confirm no damage or hostility.
+- [ ] Check combat, furniture, menus, scenes, busy actors and distant speakers skip attempts. Check sober replies,
+  expiry, death, unloading, save changes and rollback retire the timer. Verify each switch off and VR leave speech intact.
+
 ## Compact chat drawer
 
 - [ ] At 640 by 480, open Advanced with a long recipient name and an ordinary caption.
