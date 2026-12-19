@@ -2,6 +2,7 @@
 
 require_once(dirname(__DIR__, 3).'/managers/VisualContext/Native/visual_context.php');
 require_once(dirname(__DIR__, 3) . '/drivers/itt/IttWrapper.php');
+require_once dirname(__DIR__) . '/IttRequestScope.php';
 
 if (!function_exists('synthIttBuildHints')) {
     function synthIttBuildHints(array $captureMetadata): string
@@ -110,22 +111,10 @@ if (!function_exists('synthIttDescribe')) {
             throw new RuntimeException('PipVision ITT provider did not register');
         }
 
-        // Legacy providers read ambient settings. Scope request overrides to this one call.
-        $original = \Synth\Bootstrap::config('ITT')[$driver];
-        $config = $original;
-        unset($config['request_tokens']);
-        if ($formatPrompt !== null) {
-            $config['AI_VISION_PROMPT'] = $formatPrompt((string) ($original['AI_VISION_PROMPT'] ?? ''));
-        }
-        if ($maxTokens !== null) {
-            $config[$driver === 'llamacpp' ? 'request_tokens' : 'max_tokens'] = $maxTokens;
-        }
-        try {
-            \Synth\Bootstrap::setAt('ITT', $driver, $config);
-            $description = trim(strval(itt($imagePath, synthIttBuildHints($captureMetadata))));
-        } finally {
-            \Synth\Bootstrap::setAt('ITT', $driver, $original);
-        }
+        $description = \Synth\Drivers\Itt\IttRequestScope::run(
+            $driver, $formatPrompt, $maxTokens,
+            static fn() => trim(strval(itt($imagePath, synthIttBuildHints($captureMetadata))))
+        );
         if ($description === '') {
             throw new RuntimeException('PipVision ITT connector returned an empty description');
         }
