@@ -55,7 +55,8 @@
         "runtime_actor_sync",
         "note_read",
         "note_share",
-        "npc_hypnosis"
+        "npc_hypnosis",
+        "npc_add"
       ]
     },
     "session_id": {
@@ -2655,6 +2656,54 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "npc_add"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "capabilities": {
+            "contains": {
+              "const": "npc.object.v1"
+            }
+          },
+          "payload": {
+            "$ref": "npc-add.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "npc.object.v1"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_variant": {
+            "const": "flat"
           }
         }
       }

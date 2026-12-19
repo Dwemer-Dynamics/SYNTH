@@ -273,7 +273,7 @@ struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Iden
 // The NPC of a meeting entry reached its place on that day (context.schema.json schedule_arrival; flat npc.schedules).
 struct ScheduleArrival { std::string schedule_id; std::uint64_t revision{}; std::uint32_t day{}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
@@ -929,7 +929,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1026,6 +1026,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).readable_notes = boolean(payload, "readable_notes");
         if (payload.find("npc_hypnosis"))
             std::get<Status>(line.payload).npc_hypnosis = boolean(payload, "npc_hypnosis");
+        if (payload.find("object_npcs"))
+            std::get<Status>(line.payload).object_npcs = boolean(payload, "object_npcs");
         if (payload.find("speech_gesture"))
             std::get<Status>(line.payload).speech_gesture = boolean(payload, "speech_gesture");
         if (payload.find("plugin_actions"))
@@ -2094,6 +2096,48 @@ struct NpcHypnosisResult { bool changed{}; std::optional<NpcHypnosisUndo> undo; 
             result.undo = token;
         }
         return result;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+// Object NPCs (protocol/v2/schemas/npc-add.schema.json): flat only and unbound (context_sequence 0), on a session that listed
+// npc.object.v1. Register names one exact placed item by its identity (display_name is the locked name) and talking-object
+// binding; list asks for the playthrough's object NPCs, one status line each.
+inline void require_object_npc_context(const EventContext& context, std::string_view playthrough_id) {
+    if (context.protocol_version != 2 || context.runtime_variant != "flat" || context.context_sequence != 0 ||
+        std::ranges::find(context.capabilities, "npc.object.v1") == context.capabilities.end() || playthrough_id.empty() ||
+        playthrough_id.size() > 128)
+        throw std::invalid_argument{"object npcs require a negotiated, unbound flat v2 context"};
+}
+inline std::string encode_npc_add_register(const EventContext& context, std::string_view playthrough_id, const Identity& actor,
+                                           const NarratorObjectRef& binding, std::string_view bio) {
+    require_object_npc_context(context, playthrough_id);
+    if (!binding.ref_plugin || !narrator_object_valid(binding) || actor.playthrough_id != playthrough_id ||
+        actor.display_name.empty() || actor.display_name.size() > 255 || bio.size() > 4000)
+        throw std::invalid_argument{"invalid object npc registration"};
+    auto payload = object({{"kind", "object"}, {"action", "register"}, {"playthrough_id", std::string{playthrough_id}},
+        {"actor", identity_value(actor)}, {"binding", narrator_object_value(binding)}});
+    if (!bio.empty()) payload.emplace_back("bio", std::string{bio});
+    return encode_event(context, "npc_add", json::Value{std::move(payload)});
+}
+inline std::string encode_npc_add_list(const EventContext& context, std::string_view playthrough_id) {
+    require_object_npc_context(context, playthrough_id);
+    return encode_event(context, "npc_add", json::Value{object({{"kind", "object"}, {"action", "list"},
+        {"playthrough_id", std::string{playthrough_id}}})});
+}
+// The JSON detail of status object_npc_registered or one object_npc_listed line: the item's binding and the NPC's locked
+// name. nullopt for any other status or a bad detail.
+struct ObjectNpcEntry { NarratorObjectRef binding; std::string name; };
+[[nodiscard]] inline std::optional<ObjectNpcEntry> object_npc_entry(const Status& status) {
+    if ((status.code != "object_npc_registered" && status.code != "object_npc_listed") || status.detail.empty()) return std::nullopt;
+    try {
+        const auto value = json::parse(status.detail);
+        const auto* binding = value.is_object() ? value.find("binding") : nullptr;
+        const auto* name = value.is_object() ? value.find("name") : nullptr;
+        if (!binding || !name || !name->is_string() || name->as_string().empty()) return std::nullopt;
+        ObjectNpcEntry entry{narrator_object(*binding), name->as_string()};
+        if (!entry.binding.ref_plugin) return std::nullopt;
+        return entry;
     } catch (const std::exception&) {
         return std::nullopt;
     }

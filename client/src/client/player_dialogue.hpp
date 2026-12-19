@@ -64,6 +64,7 @@ public:
         protocol_native::ControlSelection controls;
         protocol_native::TextIntent intent{protocol_native::TextIntent::unmarked};
         std::optional<context::TargetContext> target; // Empty only for untargeted modes.
+        bool object_npc{}; // The target is an object NPC (an item, not an actor).
     };
 
     // A finished recording bound to the turn and target retained at speech admission.
@@ -72,6 +73,7 @@ public:
         protocol_native::ControlSelection controls;
         std::optional<context::TargetContext> target; // Empty only for untargeted modes.
         core::CancellationToken turn;
+        bool object_npc{}; // The target is an object NPC (an item, not an actor).
     };
 
     struct OpenMicrophonePump final {
@@ -103,6 +105,14 @@ public:
 
     PlayerDialogue(const PlayerDialogue&) = delete;
     PlayerDialogue& operator=(const PlayerDialogue&) = delete;
+
+    // Object NPCs (npc.object.v1): `aimed` names the object NPC the player aims at or holds; `locate` finds the same reference
+    // again at the end of a push-to-talk recording. Set once by the session, game thread only.
+    struct ObjectNpcRoute final {
+        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&)> aimed;
+        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, const context::ActorIdentity&)> locate;
+    };
+    void route_object_npcs(ObjectNpcRoute route) { object_route_ = std::move(route); }
 
     [[nodiscard]] static bool text_within_bounds(std::string_view text) noexcept {
         return !text.empty() && text.size() <= maximum_text_bytes;
@@ -346,6 +356,11 @@ public:
             if (!voice_turn_.is_cancelled() && turn_cancellation_.contains(voice_turn_))
                 close_capture_ = voice_controls_.mode == "CLOSE";
         }
+        voice_object_.reset();
+        if (const auto object = object_npc_target(*snapshot, voice_controls_, protocol_native::TextIntent::unmarked, nullptr)) {
+            voice_object_ = object->identity();
+            return;
+        }
         voice_target_ = prepare_chat_target(snapshot, [selection = voice_controls_] { return selection; });
     }
 
@@ -362,6 +377,7 @@ public:
         open_mic_passive_recording_ = false;
         publish_voice_inactive();
         const auto retained = std::exchange(voice_target_, std::nullopt);
+        const auto object = std::exchange(voice_object_, std::nullopt);
         const auto turn = std::exchange(voice_turn_, {});
         if (!turn.is_cancelled()) {
             std::scoped_lock lock{conversation_mutex_};
@@ -373,6 +389,15 @@ public:
             return std::nullopt;
         }
         const auto controls = voice_controls_;
+        if (object) {
+            // The object NPC chosen at the press answers while the same item is still held or within reach.
+            auto located = object_route_.locate ? object_route_.locate(*snapshot, *object) : std::nullopt;
+            if (!located) {
+                notify_("SYNTH voice input: the object you spoke to is out of reach");
+                return std::nullopt;
+            }
+            return VoiceTurn{std::move(*wave), controls, std::move(located), turn, true};
+        }
         const auto selected = retained ? conversation_target(*snapshot, controls, &*retained, nullptr) : std::nullopt;
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
         if (!selected && !untargeted) {
@@ -508,6 +533,10 @@ public:
             ? protocol_native::ControlSelection{retained->conversation_mode, retained->conversation_model_slot, {}, 0,
                 retained->conversation_mode == "NARRATOR" ? std::string{} : current.model_mode}
             : current;
+        // Object NPCs: an aimed or held object NPC takes the line before any actor fallback. A chat opened on an actor the
+        // player pointed at keeps that actor.
+        if (auto object = object_npc_target(snapshot, controls, intent, retained))
+            return TextTurn{TextCommand::text, std::move(text), controls, intent, std::move(object), true};
         const auto selected = conversation_target(snapshot, controls, everyone ? nullptr : retained, nullptr);
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
         if (intent == protocol_native::TextIntent::conversation && controls.mode == "AUTOCHAT") {
@@ -731,6 +760,18 @@ private:
         return true;
     }
 
+    // Object NPCs: the aimed or held object NPC for an ordinary Standard or Shout line to one listener, unless a retained
+    // draft names an actor the player pointed at. Whisper, Close, Everyone, /talk and untargeted modes keep actors.
+    [[nodiscard]] std::optional<context::TargetContext> object_npc_target(const core::RuntimeSnapshot& snapshot,
+        const protocol_native::ControlSelection& controls, protocol_native::TextIntent intent,
+        const integration::PromptTarget* retained) const {
+        if (!object_route_.aimed || snapshot.generation() != session_.generation() ||
+            (controls.mode != "STANDARD" && controls.mode != "SHOUT") ||
+            controls.audience != protocol_native::AudienceIntent::normal || intent != protocol_native::TextIntent::unmarked ||
+            (retained && !retained->nearby_conversation)) return std::nullopt;
+        return object_route_.aimed(snapshot);
+    }
+
     // Player conversation only: commands retain their existing pointed/explicit selection semantics.
     [[nodiscard]] std::optional<context::TargetContext> conversation_target(
         const core::RuntimeSnapshot& snapshot, const protocol_native::ControlSelection& controls,
@@ -845,6 +886,8 @@ private:
     core::SnapshotClock::time_point open_mic_retry_at_{};
     core::CancellationToken voice_turn_;
     std::optional<integration::PromptTarget> voice_target_;
+    std::optional<context::ActorIdentity> voice_object_; // An object NPC chosen at speech admission.
+    ObjectNpcRoute object_route_;
     protocol_native::ControlSelection voice_controls_;
     core::SnapshotClock::time_point open_mic_started_at_{};
     core::SnapshotClock::time_point open_mic_last_voice_at_{};

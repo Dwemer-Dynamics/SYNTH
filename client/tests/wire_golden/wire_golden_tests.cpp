@@ -915,6 +915,12 @@ const std::map<std::string, Encoder>& encoders() {
              if (const auto* u = opt(p, "undo")) undo = pn::NpcHypnosisUndo{u64(*u, "revision_id"), u64(*u, "expected_revision")};
              return pn::encode_npc_hypnosis(c, identity(req(p, "actor")), str_or(p, "instruction"), undo);
          }},
+        {"npc_add", [](const json::Value& f, const pn::EventContext& c) {
+             const auto& p = req(f, "payload");
+             if (str(p, "action") == "list") return pn::encode_npc_add_list(c, str(p, "playthrough_id"));
+             return pn::encode_npc_add_register(c, str(p, "playthrough_id"), identity(req(p, "actor")),
+                                                pn::narrator_object(req(p, "binding")), str_or(p, "bio"));
+         }},
     };
     return table;
 }

@@ -675,6 +675,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $readableNotes=$status==='init_accepted' && \Synth\Bootstrap::has('db')
         && \Synth\Managers\ReadingManager\ReadableNotes::isOffered(\Synth\Bootstrap::db(),$event);
     // In-game Hypnosis: a flat init that listed it, only while NPC_HYPNOSIS_ENABLED is on.
+    // Object NPCs: a flat init that listed npc.object.v1, on a schema with the object NPC binding.
+    $objectNpcs=$status==='init_accepted'
+        && \Synth\Managers\NpcRegistration\ObjectNpcWire::isOffered(\Synth\Bootstrap::has('db') ? \Synth\Bootstrap::db() : null,$event);
     $npcHypnosis=$status==='init_accepted'
         && \Synth\Managers\CharacterManager\NpcHypnosisWire::isOffered(\Synth\Bootstrap::has('db') ? \Synth\Bootstrap::db() : null,$event);
     // Gesture idles (speech.gesture.v1): a flat init that listed it, only while DIALOGUE_GESTURES is on.
@@ -759,6 +762,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($overheardReactions) $statusPayload['overheard_reactions'] = true;
     if ($readableNotes) $statusPayload['readable_notes'] = true;
     if ($npcHypnosis) $statusPayload['npc_hypnosis'] = true;
+    if ($objectNpcs) $statusPayload['object_npcs'] = true;
     if ($speechGesture) $statusPayload['speech_gesture'] = true;
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.
     if (is_array($detail['spectator'] ?? null) && ($event['type'] ?? '') === 'init'

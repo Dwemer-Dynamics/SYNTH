@@ -227,6 +227,32 @@ no model call. It rides the first NPC line sent once the reply's mood and action
 model names them before its message, otherwise a later line (the last sentence waits for the end of the stream). A reply with an action, Rechat, narrator and trigger lines never carry one. The client refuses a malformed
 gesture on its own and still delivers the line.
 
+## Object NPCs (2027-01-02)
+
+`npc.object.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. Only an init whose status carries
+`object_npcs: true` grants it, and the server grants it on a schema with the object NPC binding. Nothing is sent until the
+player runs `/npc make <name> | <bio>`, apart from one listing per session.
+
+`npc_add` (`npc-add.schema.json`) is not bound to a turn (`context_sequence` 0), like the runtime actor messages: the
+session must be active in `playthrough_id` at the event's generation. `kind` is always `"object"`.
+
+- `action: "register"` makes one exact item a public NPC. `actor` is the item's game identity (its full form ID and
+  plugin) with the chosen name as `display_name` (1 to 64 characters). `binding` is the talking-object binding
+  (`narrator.schema.json#/$defs/object_identity`) of the same reference; a runtime-created (`0xFF`) reference is refused.
+  `bio` is optional, up to 1000 characters. The answer is one status `object_npc_registered` with a JSON `detail`
+  (`$defs/registered`). The name is locked: the client always sends the stored name as the NPC's `display_name`.
+- `action: "list"` answers one status `object_npc_listed` per object NPC of the playthrough (`$defs/listed`, at most 32
+  lines; none when there are none), so the game can route lines after a load.
+
+Refusals are terminal statuses (`$defs/refusal`): `object_npc_unavailable` (session not active there, or no grant),
+`object_npc_invalid`, `object_npc_exists` (the item is already an NPC; a repeated registration also gets it),
+`object_npc_talking_object` (the item is a talking object of this playthrough), `object_npc_runtime_reference` and
+`object_npc_limit` (32 per playthrough). Nothing is stored on a refusal. The talking-object side refuses `bind_object` on
+an object NPC with `narrator_object_bound`.
+
+A line to an object NPC is an ordinary typed or push-to-talk turn whose context `target` is the object's identity. The
+server never offers it actions, and its prompt says it is an object that cannot move.
+
 ## Event comments (2026-12-09)
 
 Capability `dialogue.event_comments`, flat and v2 only. Only an init whose status carries `event_comments: true` grants

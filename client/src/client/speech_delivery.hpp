@@ -216,7 +216,18 @@ public:
             if (key == wire_actor_key(wire_identity(snapshot->player()))) return;
             const auto found = std::ranges::find_if(snapshot->actors(),[&](const auto& value) {
                 return wire_actor_key(wire_identity(value)) == key; });
-            if (found == snapshot->actors().end()) { admission->rejected.store(true); return; }
+            if (found == snapshot->actors().end()) {
+                // An object NPC (npc.object.v1) speaks as an item of this scene: no actor is retained, so its line plays
+                // centred with no face, gesture or facing. Any other unknown speaker is still rejected.
+                const auto item = std::ranges::find_if(snapshot->nearby_items(), [&](const auto& value) {
+                    char form_id[11]{};
+                    std::snprintf(form_id, sizeof(form_id), "0x%08X", value.reference_id);
+                    return value.reference_origin_plugin && actor.playthrough_id == snapshot->player().playthrough_id() &&
+                        wire_actor_key(actor) == wire_actor_key({form_id, *value.reference_origin_plugin, actor.playthrough_id, {}});
+                });
+                if (item == snapshot->nearby_items().end()) admission->rejected.store(true);
+                return;
+            }
             admission->actors.push_back({cancellation,found->form_id(),found->base_form_id(),found->origin_plugin(),
                 found->base_origin_plugin(),found->playthrough_id(),found->name(),true});
         };

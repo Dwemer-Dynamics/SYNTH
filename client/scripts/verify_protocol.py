@@ -324,6 +324,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.event.v2" and payload_type == "npc_hypnosis":
         catalog_path = PROTOCOL / "v2/schemas/npc-hypnosis.schema.json"
         payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "npc_add":
+        catalog_path = PROTOCOL / "v2/schemas/npc-add.schema.json"
+        payload_schema = load_json(catalog_path)
     narrator_payloads = {"narrator_command": "command", "narrator_turn": "turn", "narrator_receipt": "receipt",
                          "narrator_reply": "reply", "narrator_state": "state"}
     if value.get("schema") in {"synth.event.v2", "synth.response.line.v2"} and payload_type in narrator_payloads:
@@ -365,6 +368,13 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.response.line.v2" and payload_type == "status"             and payload.get("code") in {"npc_hypnosis_applied", "npc_hypnosis_undone"}:
         result_path = PROTOCOL / "v2/schemas/npc-hypnosis.schema.json"
         validate(parse_json(payload.get("detail", "")), {"$ref": "#/$defs/result"}, result_path, f"{path}:payload.detail")
+    # Object NPCs: a registration or each listed object NPC is JSON in the status detail (npc.object.v1).
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "status" \
+            and payload.get("code") in {"object_npc_registered", "object_npc_listed"}:
+        result_path = PROTOCOL / "v2/schemas/npc-add.schema.json"
+        validate(parse_json(payload.get("detail", "")),
+                 {"$ref": "#/$defs/" + ("registered" if payload.get("code") == "object_npc_registered" else "listed")},
+                 result_path, f"{path}:payload.detail")
     # A save rollback offer carries its counts as JSON in the status detail (session.save_rollback).
     if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "save_rollback_offered":
         offer_path = PROTOCOL / "v2/schemas/save-rollback.schema.json"

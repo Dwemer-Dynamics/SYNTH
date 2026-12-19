@@ -43,6 +43,11 @@ final class TurnActionScope
             $gameRequest[3] = preg_replace('/^[^:]+:\s*/', '', $gameRequest[3]);
         }
 
+        // An object NPC (NpcRegistration\ObjectNpcWire) is an item that can only hear and talk: it is never offered an action.
+        if (!empty((\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA') ?? [])['object_binding'] ?? null)) {
+            \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', false);
+        }
+
         if (in_array($gameRequest[0],["suggestion"])) {
             \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', false);
             // Remove any "SpeakerName:" prefix to prevent player/NPC attribution in suggestions

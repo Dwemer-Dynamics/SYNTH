@@ -44,6 +44,17 @@ final class Dispatcher
             // Runtime actor registration, retirement and post-load sync: validated by ingress, checked against the session and
             // written in their own transactions; idempotent, so no request claim (RuntimeActorService).
             if ($route === 'runtime_actor') { self::runtimeActor($app, $output, $event); return; }
+            // Object NPCs: checked against the session like the runtime actor messages, written in one transaction, no request
+            // claim; a repeated registration is refused as object_npc_exists (NpcRegistration\ObjectNpcWire).
+            if ($route === 'npc_add') {
+                try { [$code, $details] = $legacy(fn() => \Synth\Managers\NpcRegistration\ObjectNpcWire::handle($app->db, $event)); }
+                catch (\DomainException $error) { $output->terminal($error->getMessage()); return; }
+                foreach ($details as $index => $detail) {
+                    $output->emit('status', 'status:'.($index + 1), ['code' => $code, 'detail' => json_encode($detail, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]);
+                }
+                $output->complete();
+                return;
+            }
             $legacy(synthPlayer2HealthMarkGameActivity(...));
             $claim = synth_protocol_claim_request($app->db, $event, true);
             if (($claim['status'] ?? '') === 'replay') { synth_protocol_emit_replay($claim); return; }

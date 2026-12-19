@@ -287,6 +287,11 @@ final class TurnPromptBuilder
         if ($privateThoughtsBlock !== "") {
             $privateThoughtsBlock = "\n\n" . $privateThoughtsBlock;
         }
+        // An object NPC (NpcRegistration\ObjectNpcWire) is an item, not a body: it hears and talks, and nothing more.
+        if (!empty((\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA') ?? [])['object_binding'] ?? null)) {
+            $privateThoughtsBlock .= "\n\nYou are an object, not a person or a creature. You cannot move, walk, follow, fight, pick anything up or "
+                . "use items; you can only hear what is said near you and speak.";
+        }
 
         // Put the character before the clock and PipVision so providers can reuse the unchanged profile prefix.
         $systemPromptRaw = "<roleplay_instructions>\n" . \Synth\Bootstrap::config("PROMPT_HEAD") .

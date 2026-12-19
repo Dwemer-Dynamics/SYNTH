@@ -38,6 +38,8 @@ struct TalkingObjectCandidate final {
     std::string display_name;
     double distance{};
     bool looking_at{}, held{};
+    std::uint32_t form_id{};  // The reference's full runtime form ID, as the snapshot copied it.
+    Vec3 position{};
 };
 
 // Fixed-width wire form of an ID: "0x" followed by eight upper-case hexadecimal digits.
@@ -79,7 +81,8 @@ struct TalkingObjectCandidate final {
         auto identity = talking_object_identity(item.reference_id, item.reference_origin_plugin, item.base_form_id,
                                                 item.base_origin_plugin, plugins);
         if (!identity) continue;
-        out.push_back({std::move(*identity), TalkingObjectKind::item, item.display_name, item.distance, item.looking_at, item.held});
+        out.push_back({std::move(*identity), TalkingObjectKind::item, item.display_name, item.distance, item.looking_at, item.held,
+                       item.reference_id, item.position});
     }
     for (const auto& point : snapshot.points_of_interest()) {
         const auto kind = point.kind == "terminal" ? std::optional{TalkingObjectKind::terminal}
@@ -90,7 +93,8 @@ struct TalkingObjectCandidate final {
         auto identity = talking_object_identity(point.reference_id, point.reference_origin_plugin, point.base_form_id,
                                                 point.base_origin_plugin, plugins);
         if (!identity) continue;
-        out.push_back({std::move(*identity), *kind, point.display_name, point.distance, point.looking_at, false});
+        out.push_back({std::move(*identity), *kind, point.display_name, point.distance, point.looking_at, false,
+                       point.reference_id, point.position});
     }
     return out;
 }
@@ -139,6 +143,21 @@ struct TalkingObjectScan final {
         if (candidate.identity == identity && (candidate.held || candidate.distance <= talking_object_address_range))
             return std::move(candidate);
     return std::nullopt;
+}
+
+// Object NPCs (npc.object.v1): the held or aimed single item whose exact identity `bound` accepts. A held one wins, then the
+// nearest aimed one within look range. Only items qualify (never terminals, furniture or containers), and nothing is matched
+// by name, base or position alone.
+template <class Bound>
+[[nodiscard]] inline std::optional<TalkingObjectCandidate> aimed_bound_item(const RuntimeSnapshot& snapshot, Bound&& bound) {
+    std::optional<TalkingObjectCandidate> best;
+    for (auto& candidate : talking_object_candidates(snapshot)) {
+        if (candidate.kind != TalkingObjectKind::item || (!candidate.held && !(candidate.looking_at &&
+            candidate.distance <= talking_object_look_range)) || !bound(candidate.identity)) continue;
+        if (!best || (candidate.held && !best->held) || (candidate.held == best->held && candidate.distance < best->distance))
+            best = std::move(candidate);
+    }
+    return best;
 }
 
 }  // namespace synth::core
