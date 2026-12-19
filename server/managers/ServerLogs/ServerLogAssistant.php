@@ -42,13 +42,14 @@ final class ServerLogAssistant
     }
 
     /**
-     * The connector Diagnose uses: the Summaries connector, when it is one of the JSON chat drivers. Label and model only.
+     * The connector Diagnose uses: the Summaries connector (or connector $id when given), when it is one of the JSON chat
+     * drivers. Label and model only.
      *
      * @return array{id: int, label: string, model: string}|null
      */
-    public static function connector(): ?array
+    public static function connector(?int $id = null): ?array
     {
-        $id = (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0);
+        $id ??= (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0);
         $row = $id > 0 ? (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById($id) : null;
         if (!is_array($row) || !in_array($row['driver'] ?? '', self::DRIVERS, true)) {
             return null;
@@ -59,11 +60,12 @@ final class ServerLogAssistant
 
     /**
      * One completion through a stored connector, the way the background workers call theirs. $purpose labels the request
-     * in the request log (the Roleplay page's reply Explain passes its own).
+     * in the request log (the Roleplay page's reply Explain passes its own); $maxTokens caps the answer.
      *
      * @param list<array{role: string, content: string}> $messages
      */
-    public static function connectorCompletion(int $connectorId, array $messages, string $purpose = self::PURPOSE): string
+    public static function connectorCompletion(int $connectorId, array $messages, string $purpose = self::PURPOSE,
+        int $maxTokens = self::MAX_TOKENS): string
     {
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $settings = $connector->getById($connectorId);
@@ -76,8 +78,8 @@ final class ServerLogAssistant
         \Synth\Bootstrap::set('gameRequest', [$purpose]);
         \Synth\Bootstrap::set('COMMAND_PROMPT', '');
         \Synth\Bootstrap::set('BASE_FUNCTIONS', []);
-        \Synth\Bootstrap::set('FORCE_MAX_TOKENS', self::MAX_TOKENS);
-        $text = $connector->getConnector($settings)->fast_request($messages, ['MAX_TOKENS' => self::MAX_TOKENS], $purpose);
+        \Synth\Bootstrap::set('FORCE_MAX_TOKENS', $maxTokens);
+        $text = $connector->getConnector($settings)->fast_request($messages, ['MAX_TOKENS' => $maxTokens], $purpose);
 
         return is_string($text) ? $text : '';
     }

@@ -14,6 +14,7 @@ The old `lib/` hooks were removed in R03; callers require the `Native/` files di
 | `QuestDefinition.php` | The authored quest definition (P23): validation and the NPCs a quest names. | new |
 | `AuthoredQuests.php` | The AI Quest Manager (P23): saving revisions, activation, the page's operations and the `<authored_quests>` prompt section. | new |
 | `AuthoredQuestProgression.php` | Authored quest progress (P23): whether an exchange completed the NPC's current step. | new |
+| `QuestDraftGenerator.php` | AI quest drafts (A85-3): one model call writes a definition from the author's idea and chosen NPCs. | new |
 
 The reads over `core_runtime_context`, `core_protocol_event` and `synth.actor_identities` stay as they are: those tables have no DAO yet.
 
@@ -95,12 +96,20 @@ active quests.
   a completed step with a reward is told what it owes and to hand it over with its own `GiveCapsTo` or `GiveItemTo`.
   The reminder ends once an applied receipt of either action by that NPC is stored after the step was reached. The NPC
   pays from its own inventory; nothing is spawned.
+- **Drafts.** With `QUEST_DRAFTS_ENABLED` on (default off: each click is a model call), the page's Generate draft sends
+  the author's idea (at most 2000 characters) and 1-8 chosen NPCs to `POST edit/quests/{pt}/generate`.
+  `QuestDraftGenerator` makes one JSON completion on `QUEST_DRAFTS_CONNECTOR`, or the Summaries connector
+  (`CORE_CONNECTOR_SUMMARY`) when that is 0, through Diagnose's connector call (4000 tokens, answers over 32 KiB
+  refused). Off or no JSON chat connector answers 409 before any call; one draft runs at a time (409
+  `generation_in_progress`). The answer must pass `QuestDefinition` naming only the chosen NPCs (else 422
+  `invalid_generated_definition`); any reward is dropped, so only the author adds rewards. The playthrough's NPCs and the
+  settings are read again after the call. The draft fills the editor unsaved; nothing is stored or activated.
 - Nothing is sent to the game: no protocol change, no Pip-Boy entry, no marker.
 
 ## Not built
 
 - chevo's watch and progress routes: the watch set comes from Dynamic Oghma rules (P25).
-- Authored quests: model draft generation (chevo `QuestDraftGenerator`), game-placed NPCs, items and letters (chevo
+- Authored quests: game-placed NPCs, items and letters in drafts and quests (chevo
   `QuestAssetSync`, needs client code), a Pip-Boy quest entry or HUD notice for authored quests (client), and
   progress from an NPC's own line (chevo's player-only switch off).
 - VR: quest events and reactions stay flat only.

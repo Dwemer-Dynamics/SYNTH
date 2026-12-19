@@ -11,6 +11,11 @@ declare(strict_types=1);
  *        revision, active revision, steps reached) and the two switches.
  * - POST edit/quests/{pt}/save                saves a revision. Body {definition, quest_id?, expected_revision?}: a new
  *        quest without quest_id; a stale expected_revision answers 409 stale_revision.
+ * - POST edit/quests/{pt}/generate            a model draft (QuestDraftGenerator). Body {idea, character_ids}: 1-8 NPC
+ *        ids of the playthrough. Answers {definition}; nothing is stored. 409 creation_disabled or no_connector before
+ *        any model call, 409 generation_in_progress while another draft is written, 409 stale_playthrough or
+ *        generation_settings_changed when the playthrough's NPCs or the draft settings changed during the call, 422
+ *        invalid_generated_definition when the answer is not a usable quest, 502 generation_unavailable.
  * - POST edit/quests/{pt}/prepare-stop-all    verifies the live game and {activation_fingerprint} from the view.
  *        Returns stop_all_token for that load and set of activations.
  * - POST edit/quests/{pt}/stop-all            verifies the game again and checks the same activation_fingerprint,
@@ -32,6 +37,8 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Managers\QuestManager\AuthoredQuests;
+use Synth\Managers\QuestManager\QuestDefinition;
+use Synth\Managers\QuestManager\QuestDraftGenerator;
 
 if (!isset($route, $method)) {
     // Run on its own (not through api/index.php): there is nothing here.
@@ -53,9 +60,10 @@ if (!isset($route, $method)) {
     $pt = $parts[2] ?? '';
     $read = $count === 3;
     $save = $count === 4 && $parts[3] === 'save';
+    $generate = $count === 4 && $parts[3] === 'generate';
     $stopAll = $count === 4 && in_array($parts[3], ['prepare-stop-all', 'stop-all'], true);
     $operation = $count === 5 && in_array($parts[4], ['activate', 'stop', 'restart', 'complete', 'delete'], true) ? $parts[4] : null;
-    if ((!$read && !$save && !$stopAll && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1) {
+    if ((!$read && !$save && !$generate && !$stopAll && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1) {
         synthApiRefuse(404, 'Route not found', 'not_found');
         return;
     }
@@ -107,6 +115,48 @@ if (!isset($route, $method)) {
         }
     }
 
+    // POST generate: one draft at a time (a file latch, like Diagnose and Explain). The playthrough's NPCs and the draft
+    // settings are read again after the model call, so a draft never names NPCs or uses settings that changed meanwhile.
+    $draft = static function (string $pt, array $body): void {
+        $settings = QuestDraftGenerator::settings();
+        $lock = null;
+        try {
+            if ($settings['enabled'] && $settings['connector_id'] !== null) {
+                $lock = @fopen(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'synth-quest-draft.lock', 'c');
+                if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+                    synthApiRefuse(409, 'Another quest draft is being written. Try again in a moment.', 'generation_in_progress');
+                    return;
+                }
+            }
+            $definition = QuestDraftGenerator::generate($pt, $body, $settings);
+            $ids = array_column(AiQuest::nonPlayerCharacters($pt), 'id');
+            if (!in_array($pt, array_column(AiQuest::playthroughs(), 'playthrough_id'), true)
+                || array_diff(QuestDefinition::characterIds($definition), $ids) !== []) {
+                synthApiRefuse(409, 'The playthrough or its NPCs changed while the draft was written. Reload and try again.', 'stale_playthrough');
+                return;
+            }
+            if (QuestDraftGenerator::settings() !== $settings) {
+                synthApiRefuse(409, 'The quest draft settings changed while the draft was written. Try again.', 'generation_settings_changed');
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'definition' => $definition]);
+        } catch (EditError $refused) {
+            synthApiRefuse($refused->getStatus(), $refused->getMessage(), $refused->errorCode());
+        } catch (\InvalidArgumentException $invalid) {
+            synthApiRefuse(422, 'The model did not write a usable quest (' . $invalid->getMessage() . '). Try again or reword the idea.',
+                'invalid_generated_definition');
+        } catch (\Throwable $error) {
+            // Provider messages can quote the prompt, so only the class is logged.
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'edit', 'quest draft failed: ' . get_class($error));
+            synthApiRefuse(502, 'The quest draft could not be written. Check the connector and try again. Nothing was stored.', 'generation_unavailable');
+        } finally {
+            if (is_resource($lock)) {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+        }
+    };
+
     try {
         synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
@@ -123,6 +173,10 @@ if (!isset($route, $method)) {
         if (!in_array($pt, $known, true)) {
             throw EditError::notFound('The playthrough was not found.', 'unknown_playthrough');
         }
+        if ($generate) {
+            $draft($pt, $body);
+            return;
+        }
         $answer = match (true) {
             $stopAll => AuthoredQuests::stopAll($pt, $body, $parts[3] === 'prepare-stop-all'),
             $save => AuthoredQuests::save($pt, $body),
@@ -136,3 +190,4 @@ if (!isset($route, $method)) {
         synthApiRefuse(500, 'The quest request could not complete. A change may or may not have been stored.', 'edit_failed');
     }
 })();
+
