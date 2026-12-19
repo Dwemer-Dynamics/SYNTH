@@ -337,7 +337,8 @@ final class BglInnerLife
         if ($tasks !== []) {
             $data .= "Open tasks:\n" . implode("\n", $tasks) . "\n";
         }
-        if (GameplayKnowledge::enabled()) {
+        // Match dialogue's captured prewar identity before adding people or news to the prompt.
+        if (GameplayKnowledge::enabled() && !\synthWorldKnowledgeCurrentNpcIsPrewar($profile)) {
             $known = GameplayKnowledge::section(null, $playthroughId, $load['gamets'], $name, [], $player, '', [],
                 $profile['worldknowledge_tags'] ?? '');
             $known = trim(preg_replace('/<\/?gameplay_knowledge>/', '', $known) ?? '');
