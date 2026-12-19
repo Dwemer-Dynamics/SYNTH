@@ -7,6 +7,7 @@ Model-named actions that the game applies. It holds `CompanionOrders` and the op
 `FollowPlayer`, `StopFollowing`, `TakeASeat` and `SetPace` become typed `follow_player`, `stop_following`,
 `take_a_seat` and `set_pace` actions. The server names the order (Set Pace also one closed pace, offered only while
 the NPC holds a SYNTH Follow order) and binds it to the NPC's own first reply line; the game applies it. See `docs/COMPANION-ORDERS.md` for the contract.
+With `GROUP_ORDER_COMMANDS` (off by default), "You two, take a seat" gives one order per eligible NPC (2 to 5), each riding the addressed NPC's first reply line with `"group": true`.
 
 Legacy hooks (thin call-throughs): `Native/functions.php` (the action definitions, formerly `functions/functions.php`), `managers/MessageHandler/Native/response.php`,
 `managers/ActionsManager/Native/synth_command_payload.php`, `managers/MessageHandler/Native/synth_protocol_state.php`.

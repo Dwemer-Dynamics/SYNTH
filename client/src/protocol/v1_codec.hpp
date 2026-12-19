@@ -226,6 +226,8 @@ struct Action {
     std::string reply_line_id;
     // Player-confirmed actions only (action.player_confirm): the box text the server wrote. Never run on receipt.
     std::optional<ActionConfirmation> confirmation;
+    // Group companion orders only: this order is one member's order riding the addressed speaker's reply line.
+    bool group{};
 };
 // conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
 struct Start { std::string server_version; std::string conversation_id; };
@@ -826,7 +828,7 @@ inline Line decode_line(std::string_view wire) {
         closed_object(payload, {"action"});
         const auto& a=required(payload,"action");
         closed_object(a, {"schema", "action_id", "idempotency_key", "name", "capability", "actor",
-                          "target", "arguments", "deadline_ms", "reply_line_id", "confirmation"});
+                          "target", "arguments", "deadline_ms", "reply_line_id", "confirmation", "group"});
         if (text(a, "schema") != "synth.action.v1")
             throw std::invalid_argument{"invalid action schema"};
         std::optional<Identity> target;
@@ -856,6 +858,13 @@ inline Line decode_line(std::string_view wire) {
             decoded.confirmation = std::move(box);
         } else if (confirmation) {
             throw std::invalid_argument{"confirmation on an action that is not player-confirmed"};
+        }
+        // A group marker is only ever true, on a bound v2 Follow, Stop Following or Take a Seat order.
+        if (a.find("group")) {
+            if (!boolean(a, "group") || line.protocol_version != 2 || decoded.reply_line_id.empty() ||
+                (decoded.name != "follow_player" && decoded.name != "stop_following" && decoded.name != "take_a_seat"))
+                throw std::invalid_argument{"invalid group order marker"};
+            decoded.group = true;
         }
         // Set Pace alone carries a pace; the order adapter checks the closed word.
         if (arguments.find("pace") && decoded.name != "set_pace") throw std::invalid_argument{"pace argument on another action"};

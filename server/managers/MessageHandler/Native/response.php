@@ -322,6 +322,10 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     // A group wait order (WAIT_GROUP_COMMANDS) names each planned member in turn; Wait validation re-checks the order.
     if (($serverCode==='WaitHere' || $serverCode==='ReleaseWait') && ($event['protocol_version'] ?? 1)===2)
         $actor = synth_wait_group_line_actor($event,$serverCode,strval($line['speaker'] ?? ''),$actor);
+    // A group companion order (GROUP_ORDER_COMMANDS) names one planned member; it rides the addressed speaker's reply line.
+    $speakerActor = $actor;
+    $group = $order && array_key_exists('order_group_member', $line);
+    if ($group) $actor = \Synth\Managers\ActionsManager\CompanionOrders::groupMember($event,$serverCode,$line['order_group_member']);
     // A player-confirmed action (managers/ActionsManager: the narrator's cheat actions) is carried out by the game for
     // the player once the player says Yes, so its actor is the captured player; nobody else may send one.
     $declared = \Synth\Managers\ActionsManager\ActionRegistry::find($serverCode);
@@ -494,10 +498,12 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         $action['reply_line_id'] = $replyLine;
     }
     if ($order) {
-        // Bound to the NPC's own first reply line in this response; the game applies it, never the server.
-        $replyLine = \Synth\Managers\ActionsManager\CompanionOrders::claimReplyLine($context['request_id'],$actor);
+        // Bound to the NPC's own first reply line in this response (a group member: the addressed speaker's); the game
+        // applies it, never the server.
+        $replyLine = \Synth\Managers\ActionsManager\CompanionOrders::claimReplyLine($context['request_id'],$actor,$group ? $speakerActor : null);
         if ($replyLine === null) return null;
         $action['reply_line_id'] = $replyLine;
+        if ($group) $action['group'] = true;
         try { \Synth\Managers\ActionsManager\CompanionOrders::validate($db,$event,$action); }
         catch (DomainException) { return null; }
     }
@@ -895,7 +901,9 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
     // A buffered batch shows its command lines; GestureCatalog reads the model's reply for the rest.
     $gestureStreamed = synth_json_streaming_enabled();
     $batchHasCommand = in_array('rolecommand', array_map(static fn ($line) => strtolower(trim(strval($line['action'] ?? ''))), $lines), true);
-    foreach ($lines as $line) {
+    $lines = array_values($lines);
+    for ($index = 0; $index < count($lines); $index++) {
+        $line = $lines[$index];
         if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
         $action = strtolower(trim(strval($line['action'] ?? '')));
         if ($action==='social_task') {
@@ -967,6 +975,8 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                     $line, $gestureStreamed, $batchHasCommand);
                 if ($gesture !== null) $payload['gesture'] = $gesture;
                 synth_protocol_write_response_line('dialogue', $payload, synth_protocol_next_line_suffix('dialogue'), $line);
+                // A group companion order's lines follow the addressed NPC's first reply line.
+                array_splice($lines, $index + 1, 0, \Synth\Managers\ActionsManager\CompanionOrders::groupLines($speaker));
                 \Synth\Managers\DialogueManager\TurnState::current()->timing?->published(
                     $line['speech_role'] ?? '', $payload['speech']['status'] ?? null);
             }

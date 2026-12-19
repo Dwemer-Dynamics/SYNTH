@@ -1085,6 +1085,8 @@ json::Value describe(const pn::Payload& payload) {
             // Only a player-confirmed action has a box; every older golden stays as it was.
             if (p.confirmation)
                 description.emplace_back("confirmation", json::Value{pn::object({{"mode", p.confirmation->mode}, {"summary", p.confirmation->summary}})});
+            // Only a group companion order is marked; every older golden stays as it was.
+            if (p.group) description.emplace_back("group", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::Status>) {
             json::Value audience, sync;

@@ -86,6 +86,21 @@ Paired server change: `server/docs/COMPANION-ORDERS.md`.
   packages (including the pace packages) and the natives are bound; the session adds `[Actions] CompanionOrders` (default `false`). VR keeps
   `unsupported_runtime` and never advertises the orders.
 
+## Group orders
+
+The server's `GROUP_ORDER_COMMANDS` (default off) sends one order per member (2 to 5) on the addressed NPC's
+first reply line. Each action carries `"group": true` (Follow, Stop Following and Take a Seat only; the decoder
+refuses it elsewhere).
+
+- **Binding.** `OrderReplyBinding::claim` accepts an actor other than the line's speaker only for a group order on
+  the same request, turn and live token. Each member is claimed once per line, at most 5, and a line never carries
+  both a single order and group orders.
+- **Live check.** Every member is checked again before dispatch: `prepare_order_action` needs it captured, alive,
+  enabled, out of combat and not hostile, and the flat adapter checks it is loaded and live on the game thread.
+- **Late members.** Each order has its own receipt. A member that misses its deadline or finds every order slot in
+  use (4 slots) is reported as timed out or unavailable, never as success.
+- **Defaults.** `[Actions] CompanionOrders=false` keeps the order capabilities off.
+
 ## Not done
 
 1. In-game acceptance: Follow through load doors and combat, Stop, a Sit and a stood-up Sit, save/load mid-order,

@@ -6,7 +6,8 @@
  * The server only names the order and binds it to the exact NPC reply line it rides on; the game
  * applies it through owned packages and reports a bounded physical receipt. The model never names
  * a target, a place or a seat. Set Pace names one closed pace (walk, jog, run, default) and is
- * offered only while the captured NPC holds a SYNTH Follow order. See README.md.
+ * offered only while the captured NPC holds a SYNTH Follow order. With GROUP_ORDER_COMMANDS, an explicit group line
+ * ("You two, take a seat") gives Follow, Stop Following or Take a Seat to each eligible NPC in the scene. See README.md.
  */
 declare(strict_types=1);
 
@@ -22,6 +23,12 @@ final class CompanionOrders
 
     /** Set Pace's closed argument; default is the Follow package's own pace. */
     public const PACES = ['walk', 'jog', 'run', 'default'];
+
+    /** The leading words of an explicit group order; the same words as the group wait order. */
+    public const GROUP_WORDS = 'both of you|you two|all of you|everyone|everybody';
+
+    /** The most NPCs one group order addresses. */
+    public const GROUP_LIMIT = 5;
 
     /** The detail prefixes of a pace the game did not set. */
     public const PACE_REFUSALS = ['no_follow_order', 'unchanged', 'records_missing'];
@@ -58,22 +65,24 @@ final class CompanionOrders
         $context = synth_protocol_current_context($db, $event);
         $actor = $context ? synth_protocol_response_actor_identity($db, $event, $context) : null;
         $name = is_array($actor) ? trim(strval($actor['display_name'] ?? '')) : '';
-        $result = false;
-        if ($name !== '' && strval($event['session_id'] ?? '') !== '') {
-            try {
-                $rows = \Synth\Core\DbManager\Dao\ActionReceiptDao::current($db)
-                    ->recentFor(strval($event['session_id']), $name, '1970-01-01T00:00:00Z', 64);
-            } catch (\Throwable) {
-                $rows = [];
-            }
-            foreach ($rows as $row) {
-                if (!in_array($row['action'] ?? '', ['FollowPlayer', 'StopFollowing', 'TakeASeat'], true)) continue;
-                $result = $row['action'] === 'FollowPlayer' && ($row['outcome'] ?? '') === 'applied';
-                break;
-            }
+        $held = [$key, self::followOrderHeld($db, strval($event['session_id'] ?? ''), $name)];
+        return $held[1];
+    }
+
+    // True when this session's newest Follow, Stop or Sit receipt for the named NPC is an applied Follow.
+    private static function followOrderHeld($db, string $sessionId, string $name): bool
+    {
+        if ($name === '' || $sessionId === '') return false;
+        try {
+            $rows = \Synth\Core\DbManager\Dao\ActionReceiptDao::current($db)->recentFor($sessionId, $name, '1970-01-01T00:00:00Z', 64);
+        } catch (\Throwable) {
+            $rows = [];
         }
-        $held = [$key, $result];
-        return $result;
+        foreach ($rows as $row) {
+            if (!in_array($row['action'] ?? '', ['FollowPlayer', 'StopFollowing', 'TakeASeat'], true)) continue;
+            return $row['action'] === 'FollowPlayer' && ($row['outcome'] ?? '') === 'applied';
+        }
+        return false;
     }
 
     // The closed pace word, or null for anything else.
@@ -117,22 +126,175 @@ final class CompanionOrders
         \Synth\Bootstrap::set('SYNTH_ORDER_REPLY_LINES', array_slice($notes, -64));
     }
 
-    // The first reply line of this actor in this request; one order per request, so a second order is refused.
-    public static function claimReplyLine(string $requestId, array $actor): ?string
+    // The first reply line of the speaker in this request. A single order (no $speaker: the actor speaks) is one per
+    // request; a group member's order claims (request, member) on the addressed speaker's line, never beside a single one.
+    public static function claimReplyLine(string $requestId, array $actor, ?array $speaker = null): ?string
     {
         $key = synth_wait_actor_key($actor);
-        if ($key === null || !empty(\Synth\Bootstrap::config('SYNTH_ORDER_ISSUED')[$requestId])) return null;
+        $speakerKey = synth_wait_actor_key($speaker ?? $actor);
+        $issued = \Synth\Bootstrap::config('SYNTH_ORDER_ISSUED')[$requestId] ?? [];
+        if ($key === null || $speakerKey === null || isset($issued[''])
+            || ($speaker === null ? $issued !== [] : isset($issued[$key]))) return null;
         foreach (\Synth\Bootstrap::config('SYNTH_ORDER_REPLY_LINES') ?? [] as $note) {
-            if ($note['request_id'] === $requestId && $note['actor'] === $key) {
-                \Synth\Bootstrap::setAt('SYNTH_ORDER_ISSUED', $requestId, true);
+            if ($note['request_id'] === $requestId && $note['actor'] === $speakerKey) {
+                \Synth\Bootstrap::setAt('SYNTH_ORDER_ISSUED', $requestId, $issued + [$speaker === null ? '' : $key => true]);
                 return $note['line_id'];
             }
         }
         return null;
     }
 
-    // The order addresses only the captured NPC the player spoke to: no target, never the player, and no arguments
-    // except Set Pace's one closed pace.
+    // GROUP_ORDER_COMMANDS: off by default.
+    public static function groupEnabled(): bool
+    {
+        return filter_var(\Synth\Bootstrap::config('GROUP_ORDER_COMMANDS') ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    // The order code of an explicit group line ("Both of you, follow me"), or null. Set Pace is never a group order.
+    public static function groupDirective(string $text, string $actorName = ''): ?string
+    {
+        if (strlen($text) > 255 || str_contains($text, "\0") || preg_match('//u', $text) !== 1) return null;
+        $text = trim($text);
+        if ($actorName !== '' && strlen($actorName) <= 255)
+            $text = preg_replace('/^' . preg_quote($actorName, '/') . '\s*[,;:]\s*/Diu', '', $text);
+        $prefix = '/^(?:' . self::GROUP_WORDS . ')\s*[,;:]?\s*(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:';
+        foreach (['FollowPlayer' => 'follow me', 'StopFollowing' => 'stop following(?: me)?', 'TakeASeat' => 'take a seat|sit down'] as $code => $words)
+            if (preg_match($prefix . $words . ')(?:\s+please)?[.!?]?$/Diu', $text) === 1) return $code;
+        return null;
+    }
+
+    // Pure plan over the authenticated immutable context: the addressed NPC first, then each captured audience actor
+    // with exactly one captured state that is alive, enabled, out of combat, not hostile and not out of sight, capped at
+    // 5. Members already in the requested state are left out, and Follow leaves wait-held members to the group release.
+    // $following tells whether an actor holds a SYNTH Follow order. Null (the single path runs) with fewer than 2
+    // eligible members or nobody left to order.
+    public static function groupPlan(array $event, ?string $transcript, array $context, callable $following): ?array
+    {
+        if (!self::groupEnabled() || ($event['payload']['control']['mode'] ?? 'STANDARD') !== 'STANDARD'
+            || !is_int($event['generation'] ?? null) || $event['generation'] < 1
+            || !is_int($event['context_sequence'] ?? null) || $event['context_sequence'] < 1) return null;
+        $text = ($event['type'] ?? '') === 'input_text' ? ($event['payload']['text'] ?? null) : $transcript;
+        $target = $context['target'] ?? null;
+        $targetKey = synth_wait_actor_key($target);
+        $states = $context['payload']['actor_states'] ?? [];
+        $audience = $context['payload']['audience'] ?? [];
+        if (!is_string($text) || $targetKey === null || !is_array($states) || !array_is_list($states) || count($states) > 16
+            || !is_array($audience)) return null;
+        $code = self::groupDirective($text, strval($target['display_name'] ?? ''));
+        if ($code === null || !self::supported($event, $code)) return null;
+        // A member must be one unambiguous captured identity with exactly one captured state.
+        $identities = [];
+        foreach (array_merge([$target], $audience) as $candidate) {
+            $key = synth_wait_actor_key($candidate);
+            if ($key === null) continue;
+            $known = $identities[$key] ?? null;
+            $identities[$key] = $known === null || synth_protocol_canonical_json($known) === synth_protocol_canonical_json($candidate) ? $candidate : false;
+        }
+        $byKey = [];
+        foreach ($states as $state) {
+            $key = is_array($state) ? synth_wait_actor_key($state['actor'] ?? null) : null;
+            if ($key !== null) $byKey[$key][] = $state;
+        }
+        $eligible = [];
+        foreach (array_unique(array_merge([$targetKey], array_keys($byKey))) as $key) {
+            $state = count($byKey[$key] ?? []) === 1 ? $byKey[$key][0] : null;
+            if (!is_array($identities[$key] ?? null) || $state === null
+                || ($state['alive'] ?? null) !== true || ($state['disabled'] ?? null) !== false
+                || ($state['in_combat'] ?? null) !== false || ($state['hostile_to_player'] ?? null) !== false
+                || ($state['life_state'] ?? 'unknown') !== 'alive' || ($state['line_of_sight'] ?? 'unavailable') === 'blocked') continue;
+            $eligible[] = ['actor' => $identities[$key], 'state' => $state];
+            if (count($eligible) === self::GROUP_LIMIT) break;
+        }
+        if (count($eligible) < 2) return null;
+        $members = [];
+        foreach ($eligible as $member) {
+            $skip = match ($code) {
+                'FollowPlayer' => ($member['state']['wait_held'] ?? null) === true || $following($member['actor']),
+                'StopFollowing' => !$following($member['actor']),
+                default => in_array($member['state']['posture'] ?? '', ['want_to_sit', 'waiting_for_sit', 'sitting'], true),
+            };
+            if (!$skip) $members[] = $member['actor'];
+        }
+        return $members === [] ? null : ['code' => $code, 'members' => $members];
+    }
+
+    // Stores this request's group order before the reply is written. A mixed "follow me" also stores the group release of
+    // the wait-held members (WAIT_GROUP_COMMANDS), so both ride the same reply. False leaves the wait and single paths.
+    public static function prepareGroup($db, array $event, ?string $transcript): bool
+    {
+        if (!self::groupEnabled() || empty(\Synth\Bootstrap::claimedRequest()) || !function_exists('synth_jev_action_owner')) return false;
+        $context = synth_protocol_current_context($db, $event);
+        $session = strval($event['session_id'] ?? '');
+        $plan = is_array($context) ? self::groupPlan($event, $transcript, $context,
+            static fn(array $actor): bool => self::followOrderHeld($db, $session, trim(strval($actor['display_name'] ?? '')))) : null;
+        $enabled = \Synth\Bootstrap::config('ENABLED_FUNCTIONS') ?? [];
+        if ($plan === null || !in_array($plan['code'], $enabled, true) || !synthActionCodeIsNegotiated($plan['code'])) return false;
+        $owner = synth_jev_action_owner($event);
+        $release = [];
+        $wait = $plan['code'] === 'FollowPlayer' ? synth_wait_group_plan($event, $transcript, $context) : null;
+        if (($wait['code'] ?? null) === 'ReleaseWait' && in_array('ReleaseWait', $enabled, true)
+            && synthActionCodeIsNegotiated('ReleaseWait') && synth_wait_jev_capture_fresh($db, $event)) {
+            \Synth\Bootstrap::set('SYNTH_JEV_WAIT_HANDOFF', $owner);
+            \Synth\Bootstrap::set('SYNTH_WAIT_GROUP_PLAN', ['owner' => $owner, 'code' => 'ReleaseWait', 'members' => $wait['members'], 'queue' => $wait['members']]);
+            $release = $wait['members'];
+        }
+        \Synth\Bootstrap::set('SYNTH_ORDER_GROUP_PLAN', ['owner' => $owner, 'code' => $plan['code'], 'speaker' => $context['target'],
+            'members' => $plan['members'], 'release' => $release, 'emitted' => false]);
+        return true;
+    }
+
+    // This request's group order, or null. Request-local and bound to the exact claimed event.
+    private static function activeGroup(array $event): ?array
+    {
+        $plan = \Synth\Bootstrap::config('SYNTH_ORDER_GROUP_PLAN') ?? null;
+        return is_array($plan) && function_exists('synth_jev_action_owner') && hash_equals($plan['owner'], synth_jev_action_owner($event)) ? $plan : null;
+    }
+
+    // The planned member for this code, or null when the actor is not in this request's group order.
+    public static function groupMember(array $event, string $code, $actor): ?array
+    {
+        $plan = self::activeGroup($event);
+        if ($plan === null || $plan['code'] !== $code || !is_array($actor)) return null;
+        foreach ($plan['members'] as $member)
+            if (synth_protocol_canonical_json($member) === synth_protocol_canonical_json($actor)) return $member;
+        return null;
+    }
+
+    // True while this request's group order may still emit this code (the single-emission latch does not apply to it).
+    public static function groupAllows(string $code): bool
+    {
+        $plan = self::activeGroup(\Synth\Bootstrap::requestEvent()['json'] ?? []);
+        return $plan !== null && $plan['code'] === $code;
+    }
+
+    // The group's legacy command lines, once, right after the addressed NPC's first reply line: one order per member
+    // riding that line, then the group release lines of wait-held members. Empty for every other line.
+    public static function groupLines($speaker): array
+    {
+        $plan = self::activeGroup(\Synth\Bootstrap::requestEvent()['json'] ?? []);
+        if ($plan === null || $plan['emitted'] || synth_wait_actor_key($speaker) === null
+            || synth_wait_actor_key($speaker) !== synth_wait_actor_key($plan['speaker'])) return [];
+        \Synth\Bootstrap::setAt('SYNTH_ORDER_GROUP_PLAN', 'emitted', true);
+        $line = static fn(string $name, string $code): array => ['schema' => 'synth.response.line.v1', 'speaker' => $name,
+            'action' => 'rolecommand', 'text' => $code, 'command_name' => $code, 'metadata' => ['command_name' => $code]];
+        $lines = [];
+        foreach ($plan['members'] as $member)
+            $lines[] = $line(strval($plan['speaker']['display_name'] ?? ''), $plan['code']) + ['order_group_member' => $member];
+        foreach ($plan['release'] as $member) $lines[] = $line(strval($member['display_name'] ?? ''), 'ReleaseWait');
+        return $lines;
+    }
+
+    // True for a group member's order result that is not the addressed NPC's: it keeps its receipt and result message
+    // but does not answer, since the addressed NPC already answered for the group.
+    public static function silentGroupResult(?array $context, array $row): bool
+    {
+        $actor = ['form_id' => $row['actor_form_id'] ?? '', 'origin_plugin' => $row['actor_plugin'] ?? '', 'playthrough_id' => $row['actor_playthrough'] ?? ''];
+        return self::groupEnabled() && is_array($context) && synth_wait_actor_key($actor) !== null
+            && synth_wait_actor_key($actor) !== synth_wait_actor_key($context['target'] ?? null);
+    }
+
+    // The order addresses only the captured NPC the player spoke to, or a member of this request's group order: no
+    // target, never the player, and no arguments except Set Pace's one closed pace.
     public static function validate($db, array $event, array $action): void
     {
         $code = array_search($action['name'] ?? '', self::CODES, true);
@@ -141,6 +303,7 @@ final class CompanionOrders
             || ($action['capability'] ?? '') !== 'action.' . $action['name']
             || (isset($action['server_code']) && $action['server_code'] !== $code)
             || array_key_exists('target', $action)
+            || (array_key_exists('group', $action) && $action['group'] !== true)
             || $arguments === null
             || ($code === 'SetPace' ? array_keys($arguments) !== ['pace'] || self::pace($arguments['pace']) !== $arguments['pace'] : $arguments !== [])
             || !is_string($action['reply_line_id'] ?? null)
@@ -148,8 +311,9 @@ final class CompanionOrders
             || !is_array($action['actor'] ?? null)) throw new \DomainException('invalid_order_intent');
         $context = synth_protocol_current_context($db, $event);
         $actor = $context ? synth_protocol_response_actor_identity($db, $event, $context) : null;
-        if (!is_array($actor) || strcasecmp($actor['form_id'] ?? '', '0x00000014') === 0
-            || synth_protocol_canonical_json($action['actor']) !== synth_protocol_canonical_json($actor)) throw new \DomainException('order_actor_not_owned');
+        if (!is_array($actor) || strcasecmp($actor['form_id'] ?? '', '0x00000014') === 0) throw new \DomainException('order_actor_not_owned');
+        if (isset($action['group']) ? self::groupMember($event, $code, $action['actor']) === null
+            : synth_protocol_canonical_json($action['actor']) !== synth_protocol_canonical_json($actor)) throw new \DomainException('order_actor_not_owned');
     }
 
     // A terminal status alone is not a physical observation. The detail must be the bounded owned receipt for

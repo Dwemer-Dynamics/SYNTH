@@ -111,6 +111,8 @@ function synth_jev_action_code_allowed(string $code): bool
 {
     $policy = synth_jev_action_policy();
     if ($policy === null || ($code === $policy['code'] && empty($policy['emitted']))) return true;
+    // A group companion order (GROUP_ORDER_COMMANDS) likewise emits one order per planned member.
+    if (\Synth\Managers\ActionsManager\CompanionOrders::groupAllows($code)) return true;
     // A group wait order (synth_wait_try_group_handoff) emits one action per planned member under its own plan,
     // so its members are exempt from the single-emission latch while the plan still has members queued.
     $plan = \Synth\Bootstrap::config('SYNTH_WAIT_GROUP_PLAN') ?? null;
