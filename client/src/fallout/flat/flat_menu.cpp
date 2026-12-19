@@ -534,6 +534,16 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             (core::runtime_form_id(form) && found->runtime_id != core::runtime_actor_store().id_for(form))) return nullptr;
         return &*found;
     };
+    const auto visible_members = [&] {
+        std::vector<std::uint32_t> members;
+        for (std::uint32_t row = 1; row <= rows.size(); ++row) {
+            const auto* candidate = choice(row);
+            if (candidate && std::ranges::any_of(scene->actors(), [&](const auto& actor) {
+                return candidate->matches(actor) && owner->group_member(actor);
+            })) members.push_back(row);
+        }
+        return members;
+    };
     if (event.choose_listener || event.toggle_member || previous != codec.opening()) {
         bool accepted = true;
         if (event.choose_listener) {
@@ -546,14 +556,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 accepted = member && owner->toggle_member(*scene, *member);
             }
         }
-        std::vector<std::uint32_t> members;
-        for (std::uint32_t row = 1; row <= rows.size(); ++row) {
-            const auto* candidate = choice(row);
-            if (candidate && std::ranges::any_of(scene->actors(), [&](const auto& actor) {
-                return candidate->matches(actor) && owner->group_member(actor);
-            })) members.push_back(row);
-        }
-        const auto reply = codec.membership(members, target.nearest_fallback, accepted, event.choose_listener);
+        const auto reply = codec.membership(visible_members(), target.nearest_fallback, accepted,
+                                            event.choose_listener, owner->group_size());
         if (!reply.empty() && !publish(epoch, reply)) return false;
     }
     if (previous != codec.opening()) {
@@ -582,7 +586,9 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 draft.automatic = *event.listener == 0;
                 draft.nearest_fallback = draft.automatic;
             }
-            accepted = submit(scene, draft, ticket.command.text);
+            // A hidden member must never receive an Auto message, even from older menu assets.
+            if (!draft.nearest_fallback || visible_members().size() == owner->group_size())
+                accepted = submit(scene, draft, ticket.command.text);
         }
     } catch (...) {
         (void)codec.finish_send(*scene, ticket, Codec::Decision::refused);

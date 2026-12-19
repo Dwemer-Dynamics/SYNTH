@@ -157,6 +157,12 @@ public:
         return true;
     }
 
+    // Count the full roster even if a narrow capture omits a member from Scene.
+    [[nodiscard]] std::size_t group_size() const {
+        std::scoped_lock lock{group_mutex_};
+        return members_.size();
+    }
+
     // Look up a joining by the complete copied identity, including the co-save ID for dynamic actors.
     [[nodiscard]] std::uint64_t joining(const core::ActorSnapshot& actor) const {
         std::scoped_lock lock{group_mutex_};
@@ -786,6 +792,7 @@ public:
         if(controls.mode=="NARRATOR"||controls.mode=="INJECTION_LOG")return {};
         const auto current=prepare_chat_target(snapshot,current_controls);
         std::optional<integration::PromptTarget> preferred;
+        std::vector<integration::PromptTarget> enrolled;
         std::vector<std::pair<double,integration::PromptTarget>> nearest;
         nearest.reserve(16);
         for(const auto& actor:snapshot->actors()) {
@@ -798,6 +805,11 @@ public:
             }
             if(!conversation_target(*snapshot,controls,&candidate,nullptr))continue;
             if(current&&current->matches(actor)) {preferred=std::move(candidate);continue;}
+            // Reserve the six possible members before filling remaining rows by distance.
+            if (joining(actor)) {
+                enrolled.push_back(std::move(candidate));
+                continue;
+            }
             const auto distance=targeting::distance(snapshot->player_pose().position(),actor.position());
             const auto place=std::ranges::find_if(nearest,[&](const auto& value) {
                 return distance<value.first||(distance==value.first&&actor.form_id()<value.second.form_id);
@@ -808,6 +820,10 @@ public:
         }
         std::vector<integration::PromptTarget> result;result.reserve(16);
         if(preferred)result.push_back(std::move(*preferred));
+        for (auto& member : enrolled) {
+            if (result.size() == 16) break;
+            result.push_back(std::move(member));
+        }
         for(auto& [distance,target]:nearest) {
             (void)distance;
             if(result.size()==16)break;

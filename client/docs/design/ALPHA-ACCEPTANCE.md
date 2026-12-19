@@ -17,6 +17,8 @@
       removal, End group, a new joining after removal, and reset on loading a save.
 - [ ] Aim, use Talk, and try a unique opening name with Name Addressing on. Verify one speaker and
       unchanged boxes. Return to Auto and verify only eligible members reply. Check text and voice.
+- [ ] Aim at a nonmember with 18 actors nearby. Keep a distant member visible in the first 16 rows.
+      Check Auto stays disabled until membership arrives and End group works with unavailable members.
 - [ ] Choose Talk, close Scene and record without aiming. Check the same actor answers until Auto.
       Edit membership during context publication and recycle a runtime reference during prefetch.
       Verify neither stale roster nor replacement actor gets a continuation.

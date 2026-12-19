@@ -132,7 +132,7 @@
     function syncControls() {
         const busy = savingNote || !!pendingSend;
         message.disabled = busy;
-        byId('send').disabled = busy || controlsBusy;
+        byId('send').disabled = busy || controlsBusy || groupUnavailable();
         chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
             node.disabled = controlsBusy || !!pendingSend || (node.id === 'chat-model' && !node.querySelector('option:not([disabled])'));
         });
@@ -902,12 +902,22 @@
         syncControls();
     }
 
-    let directRow, sceneRows, groupRows;
+    let directRow, sceneRows, groupRows, memberCount;
+    // Auto needs both the frozen Scene rows and the native membership acknowledgement.
+    function groupUnavailable() {
+        return groupTools && can('manualGroup') &&
+            (directRow === undefined || (!directRow && memberCount !== groupRows.length));
+    }
     function showChat(data, intent) {
         directRow = undefined;
         sceneRows = [];
         groupRows = [];
-        if (groupTools) groupTools.hidden = !can('manualGroup');
+        memberCount = 0;
+        if (groupTools) {
+            groupTools.hidden = !can('manualGroup');
+            byId('group-auto').disabled = byId('group-end').disabled = true;
+            byId('group-hint').textContent = '';
+        }
         chat.hidden = false;
         if (can('controlSet')) awaitControls();
         byId('recipient').textContent = 'Talking to ' + data.name;
@@ -1238,17 +1248,22 @@
 
     // A direct selection never changes membership. Only native acknowledgements change the checkboxes.
     function drawMembership() {
+        if (!sceneRows.length) return;
         const names = groupRows.map(id => sceneRows[id - 1].name);
         const header = directRow ? 'Talking to ' + sceneRows[directRow - 1].name :
+            memberCount !== names.length ? 'Group members: ' + memberCount + ' (some unavailable)' :
             names.length ? 'Group: ' + names.join(', ') : sceneRows[0].name + ' (group: nearby)';
         byId('recipient').textContent = byId('recipient').title = header;
         byId('group-auto').setAttribute('aria-pressed', String(!directRow));
-        byId('group-end').disabled = !names.length;
+        byId('group-auto').disabled = memberCount !== names.length;
+        byId('group-end').disabled = !memberCount;
+        if (memberCount !== names.length) byId('group-hint').textContent = 'Some members are unavailable. End group or choose Talk.';
+        syncControls();
         byId('chat-target-list').querySelectorAll('.scene-row').forEach(row => {
             const id = Number(row.dataset.rid);
             const box = row.querySelector('input');
             box.checked = groupRows.includes(id);
-            box.disabled = !box.checked && names.length >= 6;
+            box.disabled = !box.checked && memberCount >= 6;
             row.querySelector('.scene-direct').setAttribute('aria-pressed', String(id === directRow));
         });
     }
@@ -1489,7 +1504,8 @@
 
     function send() {
         if (savedRequest) return;
-        if (!session || disconnected || controlsBusy || savingNote || pendingSend || !can('send') || !message.value.trim()) return;
+        if (!session || disconnected || controlsBusy || savingNote || pendingSend || !can('send') ||
+            groupUnavailable() || !message.value.trim()) return;
         if (new TextEncoder().encode(message.value).length > 4096) {
             byId('send-status').textContent = 'Message too long. Shorten it and try again.';
             return;
@@ -1588,6 +1604,10 @@
         case 'chatMembership':
             if (!groupTools || !can('manualGroup') || !sceneRows.length || !Array.isArray(data.members) ||
                 data.members.some(id => !Number.isInteger(id) || !sceneRows[id - 1])) return;
+            const total = data.memberCount ?? data.members.length;
+            if (!Number.isInteger(total) || total < data.members.length || total > 6 ||
+                new Set(data.members).size !== data.members.length) return;
+            memberCount = total;
             groupRows = data.members;
             if (data.accepted && Number.isInteger(data.listener) && (data.listener === 0 || sceneRows[data.listener - 1])) {
                 directRow = data.listener;

@@ -1945,6 +1945,7 @@ public:
 
     [[nodiscard]] bool manual_group_ready() const { return client_.manual_group_ready(); }
     [[nodiscard]] bool group_member(const core::ActorSnapshot& actor) const { return dialogue_.joining(actor) != 0; }
+    [[nodiscard]] std::size_t group_size() const { return dialogue_.group_size(); }
     void end_group() { dialogue_.reset_group(false); }
     bool choose_listener(const core::RuntimeSnapshot& scene, const integration::PromptTarget* target) {
         return dialogue_.choose_listener(scene, target, current_controls()());

@@ -579,11 +579,13 @@ public:
 
     // Publish only row numbers. The page never supplies an actor identity.
     [[nodiscard]] std::string membership(const std::vector<std::uint32_t>& members, bool automatic, bool accepted,
-                                         std::optional<std::uint32_t> listener = {}) const {
+                                         std::optional<std::uint32_t> listener = {},
+                                         std::optional<std::size_t> total = {}) const {
         if (!chat_ || !allowed_.manual_group) return {};
         Array ids;
         for (auto row : members) ids.emplace_back(Id{row});
         Object fields{{"members", std::move(ids)}, {"automatic", automatic}, {"accepted", accepted}};
+        fields.emplace_back("memberCount", static_cast<int>(total.value_or(members.size())));
         if (listener && accepted) fields.emplace_back("listener", Id{*listener});
         return message("chatMembership", std::move(fields));
     }
