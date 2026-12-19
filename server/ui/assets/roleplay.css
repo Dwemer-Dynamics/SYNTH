@@ -132,7 +132,7 @@
     .roleplay-view .diary-calendar-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* PipVision Gallery: a grid of capture cards; the kept looks carry the accent border. */
+/* PipVision Gallery: a grid of capture cards; locked captures carry the accent border. */
 .roleplay-view .pipvision-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: var(--synth-space-3); }
 @media (max-width: 360px) {
     .roleplay-view .pipvision-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
@@ -167,7 +167,7 @@
 .roleplay-view .roleplay-check { display: flex !important; align-items: center; gap: var(--synth-space-3); }
 .roleplay-view .pipvision-actions { display: grid; min-width: 0; gap: var(--synth-space-3); margin: var(--synth-space-4) 0 0; padding: var(--synth-space-3) var(--synth-space-4); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
 .roleplay-view .pipvision-action-row { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); }
-/* Looks view: one compact row per place or person; locked looks carry the accent border. */
+/* Descriptions view: one card per place or person; locked descriptions carry the accent border. */
 .roleplay-view .pipvision-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 8px; }
 .roleplay-view .pipvision-look {
     display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 6px;

@@ -273,8 +273,9 @@ the Event Log's two views (`components/roleplay-views.twig`) under the header:
   menu's archive of written diaries with the author, role, playthrough and text filters (`/api/v1/roleplay/diary-archive`).
   It replaced `ui/diaries.php`; the per-NPC diary consent is on the NPC editor's Info tab.
 - `?section=roleplay&tab=pipvision` (`roleplay-pipvision.twig`, `assets/roleplay-pipvision.js`): the PipVision captures
-  (`/api/v1/roleplay/pipvision`), filtered to the kept looks (locked), used or unused ones; a capture's flags and legacy
+  (`/api/v1/roleplay/pipvision`), filtered by lock or prompt use; a capture's flags and legacy
   description change, or it is deleted, through `/api/v1/edit/pipvision/{id}`.
+  The Descriptions view (`view=looks`) lists places and people. Lock as place description saves the capture text across saves.
 
 `events-memories.php` (any tab), `adventurelog.php`, `ai-response.php`, `diary_book.php` and `pipvision_gallery.php` answer
 302 there. R13c deleted `adventurelog.php` and `ai-response.php`; their `?export=` URLs answer 302 to the CSV downloads

@@ -1,10 +1,10 @@
 /**
- * PipVision Gallery (templates/roleplay-pipvision.twig): every capture from GET /api/v1/roleplay/pipvision, locked ones (the
- * kept looks of their places) first, filtered in the page by use and text (?show=, ?q=). A card opens the capture; Save
+ * PipVision Gallery (templates/roleplay-pipvision.twig): every capture from GET /api/v1/roleplay/pipvision, locked ones
+ * first, filtered in the page by use and text (?show=, ?q=). A card opens the capture; Save
  * sends PATCH /api/v1/edit/pipvision/{id} with the changed values (a native capture's description is never sent), Delete
  * sends DELETE. The capture's actions post to /api/v1/edit/pipvision/{id}/portrait|appearance|place-look; the person is
- * picked by name from GET /api/v1/edit/npc. The Looks view (?view=looks) lists GET /api/v1/roleplay/looks and edits one
- * look through /api/v1/edit/looks/{id}.
+ * picked by name from GET /api/v1/edit/npc. The Descriptions view (?view=looks) lists GET /api/v1/roleplay/looks and edits one
+ * description through /api/v1/edit/looks/{id}.
  */
 SynthUi.page('roleplay-pipvision', ctx => {
     'use strict';
@@ -52,7 +52,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
                     h('strong', {text: subject(item)}),
                     h('span', {class: 'synth-muted', text: where(item)}),
                     h('span', {class: 'pipvision-flags'},
-                        item.locked ? h('span', {class: 'synth-pill is-ok', text: 'Kept look'}) : '',
+                        item.locked ? h('span', {class: 'synth-pill is-ok', text: 'Locked'}) : '',
                         item.active ? '' : h('span', {class: 'synth-pill', text: 'Not in prompts'}))));
             if (item === current) opener = card;
             card.addEventListener('click', () => open(item, card));
@@ -203,8 +203,8 @@ SynthUi.page('roleplay-pipvision', ctx => {
     const ACTIONS = {
         portrait: {busy: 'Making the portrait…', done: () => 'Portrait updated.'},
         appearance: {busy: 'Asking the vision connector…', done: answer => answer.stored
-            ? "Appearance kept as this person's look." : "Described, but this person's look is locked, so it was not kept."},
-        'place-look': {busy: 'Keeping the look…', done: () => "Kept as this place's look."},
+            ? "Saved this person's description." : "This person's description is locked. The new text was not saved."},
+        'place-look': {busy: 'Locking the description…', done: () => "Saved and locked this place's description. See Descriptions."},
     };
     for (const button of dialog.querySelectorAll('[data-action]')) {
         button.addEventListener('click', async () => {
@@ -233,7 +233,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
                 body.npc_id = id;
             }
             if (action === 'appearance'
-                && !window.confirm('Send this picture to your vision connector once to describe how this person looks? This may be a paid call.')) return;
+                && !window.confirm('Send this picture to your vision connector once to describe this person’s appearance? This may be a paid call.')) return;
             status(dialogStatus, ACTIONS[action].busy);
             setPending(capture, true);
             try {
@@ -255,7 +255,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
         });
     }
 
-    // Looks: one row per place (every playthrough) and per person (one playthrough).
+    // Descriptions: one card per place (every playthrough) and per person (one playthrough).
     const lookDialog = root.querySelector('[data-look-dialog]');
     const lookForm = root.querySelector('[data-look-form]');
     const lookStatus = lookDialog.querySelector('[data-look-status]');
@@ -266,13 +266,13 @@ SynthUi.page('roleplay-pipvision', ctx => {
             looks = (await api.json(url.root('/roleplay/looks'), {signal})).items ?? [];
             if (state.view === 'looks') render();
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Looks could not be read.', 'error');
+            if (error?.name !== 'AbortError') status(line, error.message || 'Descriptions could not be read.', 'error');
         }
     };
     function renderLooks() {
         history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'pipvision', view: 'looks', q: state.q}));
         if (looks === null) {
-            status(line, 'Loading looks…');
+            status(line, 'Loading descriptions…');
             loadLooks();
             return;
         }
@@ -280,7 +280,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
         const shown = looks.filter(item => !words
             || [item.name, item.worldspace, item.description, item.authored].some(text => String(text ?? '').toLowerCase().includes(words)));
         looksBox.replaceChildren(...shown.map(item => {
-            const row = h('button', {type: 'button', class: 'pipvision-look' + (item.locked ? ' is-locked' : ''), 'aria-label': 'Open the look of ' + item.name},
+            const row = h('button', {type: 'button', class: 'pipvision-look' + (item.locked ? ' is-locked' : ''), 'aria-label': 'Open the description of ' + item.name},
                 h('span', {class: 'pipvision-flags'},
                     h('span', {class: 'pipvision-kind', text: item.kind === 'npc' ? 'Person' : 'Place'}),
                     h('strong', {text: item.name}),
@@ -291,8 +291,8 @@ SynthUi.page('roleplay-pipvision', ctx => {
             row.addEventListener('click', () => openLook(item, row));
             return row;
         }));
-        status(line, !looks.length ? "No looks yet. A Describe capture in game keeps its place's look; Describe appearance on a capture keeps a person's."
-            : shown.length ? `${shown.length} of ${looks.length} looks.` : 'No looks match this search.');
+        status(line, !looks.length ? "No descriptions yet. Use Describe in game for a place or Describe appearance on a capture for a person."
+            : shown.length ? `${shown.length} of ${looks.length} descriptions.` : 'No descriptions match this search.');
     }
     const openLook = (item, from) => {
         look = item;
@@ -325,9 +325,9 @@ SynthUi.page('roleplay-pipvision', ctx => {
         try {
             await api.json(url.edit('/looks/' + look.id), {method: 'PATCH', purpose: api.EDIT, signal,
                 body: {authored: lookForm.elements.authored.value, locked: lookForm.elements.locked.checked, expected: look.updated_at}});
-            lookChanged('Look saved.');
+            lookChanged('Description saved.');
         } catch (error) {
-            if (error?.name !== 'AbortError') status(lookStatus, error.message || 'The look could not be saved.', 'error');
+            if (error?.name !== 'AbortError') status(lookStatus, error.message || 'The description could not be saved.', 'error');
         }
     });
     lookDialog.querySelector('[data-forget]').addEventListener('click', async () => {
@@ -340,12 +340,12 @@ SynthUi.page('roleplay-pipvision', ctx => {
         }
     });
     lookDialog.querySelector('[data-look-delete]').addEventListener('click', async () => {
-        if (!look || !window.confirm('Delete this look, including your text? This cannot be undone.')) return;
+        if (!look || !window.confirm('Delete this description, including your text? This cannot be undone.')) return;
         try {
             await api.json(url.edit('/looks/' + look.id), {method: 'DELETE', purpose: api.EDIT, signal});
-            lookChanged('Look deleted.');
+            lookChanged('Description deleted.');
         } catch (error) {
-            if (error?.name !== 'AbortError') status(lookStatus, error.message || 'The look could not be deleted.', 'error');
+            if (error?.name !== 'AbortError') status(lookStatus, error.message || 'The description could not be deleted.', 'error');
         }
     });
 
