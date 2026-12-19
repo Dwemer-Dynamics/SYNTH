@@ -25,7 +25,7 @@ final class SynthPlayerRewrite
     public const MAX_PROMPT_BYTES = 65536;
 
     /** @param Closure():void $assertActive owner check; throws when the request is stale or cancelled */
-    public function __construct(private LlmDriver $llm, private Closure $assertActive) {}
+    public function __construct(private LlmDriver $llm, private Closure $assertActive, private ?string $intro = null) {}
 
     /**
      * @param TurnRequest $request original scoped input_text/input_audio request; read only, never altered
@@ -61,7 +61,7 @@ final class SynthPlayerRewrite
         }
         if (!$this->llm->supports($connector)) throw new DomainException('provider_unsupported');
         $playerName = trim($playerName);
-        $messages = self::messages($playerName, trim($addressed['display_name']), trim($intent), $player, $history);
+        $messages = self::messages($playerName, trim($addressed['display_name']), trim($intent), $player, $history, $this->intro);
 
         // Final admission: nothing reaches the provider once cancellation or staleness has been observed.
         $assertActive();
@@ -79,7 +79,8 @@ final class SynthPlayerRewrite
 
     // Spoken-only variant of the player_rewrite.php wording; no prompt-table lookup or PROMPT_HEAD global.
     // Malformed or oversized input throws; only well-formed bio/style are clipped to their prompt share.
-    public static function messages(string $playerName, string $targetName, string $intent, array $player, array $history): array
+    public static function messages(string $playerName, string $targetName, string $intent, array $player, array $history,
+        ?string $intro = null): array
     {
         $bio = $player['bio'] ?? '';
         $style = $player['speech_style'] ?? '';
@@ -87,7 +88,8 @@ final class SynthPlayerRewrite
             || !array_is_list($history) || count($history) > self::MAX_HISTORY) {
             throw new DomainException('rewrite_input_invalid');
         }
-        $system = "You are roleplaying as {$playerName} in Fallout 4. You are currently speaking to {$targetName}.";
+        $system = strtr($intro ?? 'You are roleplaying as {player} in Fallout 4. You are currently speaking to {target}.',
+            ['{player}' => $playerName, '{target}' => $targetName]);
         $bio = trim($bio);
         $style = trim($style);
         if ($bio !== '' || $style !== '') {

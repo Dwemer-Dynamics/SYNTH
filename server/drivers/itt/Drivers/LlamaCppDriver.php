@@ -14,7 +14,7 @@ final class LlamaCppDriver implements IttDriverInterface
 {
     public const NAME = 'llamacpp';
 
-    /** @param array{url?:string,prompt?:string,timeout?:int} $config */
+    /** @param array{url?:string,prompt?:string,max_tokens?:int,timeout?:int} $config */
     public function __construct(private readonly array $config)
     {
         if (rtrim(trim((string) ($config['url'] ?? '')), '/') === '') {
@@ -34,7 +34,7 @@ final class LlamaCppDriver implements IttDriverInterface
         $prompt = IttHttp::prompt((string) ($this->config['prompt'] ?? ''), $request->hints);
         $response = IttHttp::requestJson($baseUrl . '/completion', [
             'prompt' => $prompt . "\nASSISTANT:",
-            'n_predict' => 1024,
+            'n_predict' => $this->config['max_tokens'] ?? 1024,
             'image_data' => [['data' => base64_encode($bytes), 'id' => 1]],
             'ignore_eos' => false,
             'temperature' => 0.0,

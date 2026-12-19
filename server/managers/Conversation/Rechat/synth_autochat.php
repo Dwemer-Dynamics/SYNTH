@@ -109,7 +109,10 @@ function synth_autochat_rewrite($db, array $event, ?string $transcript): array
     $timeout = \Synth\Bootstrap::config('HTTP_TIMEOUT') ?? Synth\Drivers\Llm\PlayerRewriteDriver::DEFAULT_HTTP_TIMEOUT;
     $driver = new Synth\Drivers\Llm\LlmWrapper([new Synth\Drivers\Llm\PlayerRewriteDriver($assertActive,
         static fn(array $row): array => $connectors->dialogueProviderConfig($row) + ['http_timeout' => $timeout])]);
-    $line = (new SynthPlayerRewrite($driver, $assertActive))->rewrite($request, $placed, $intent, $connector, $player, $history);
+    $tokens = \Synth\Managers\PromptManager\PromptControls::tokens('player_auto_chat');
+    if ($tokens !== null) $connector['max_tokens'] = $tokens;
+    $intro = \Synth\Managers\PromptManager\PromptControls::fixed('player_auto_chat');
+    $line = (new SynthPlayerRewrite($driver, $assertActive, $intro))->rewrite($request, $placed, $intent, $connector, $player, $history);
     // The ordinary input adapter collapses whitespace and pipes; such a line would differ in history and on the wire.
     require_once dirname(__DIR__, 3).'/managers/ListenerManager/Native/request.php';
     if (synth_sanitize_pipeline_input_fragment($line) !== $line) throw new UnexpectedValueException('rewrite_output_unsafe');

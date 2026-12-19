@@ -1475,9 +1475,11 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
 
         $profileContextString = !empty($profileContext) ? "\n\n* Current Character Profile:\n" . implode("\n\n", $profileContext) : '';
 
+        $request = strtolower($field) === 'personality' ? 'dynamic_personality' : 'dynamic_profile';
+        $focus = \Synth\Managers\PromptManager\PromptControls::fixed($request, '', ['{name}' => $promptNpcName]);
         // Build prompt for this specific field
         $head = [
-            ["role" => "system", "content" => "You are an assistant. Analyze the dialogue history and character profile to update ONLY the " . ucfirst($field) . " for the character named '$promptNpcName'. Focus mostly on information about $promptNpcName and mostly ignore details about other characters mentioned in the dialogue."]
+            ["role" => "system", "content" => "You are an assistant. Analyze the dialogue history and character profile to update ONLY the " . ucfirst($field) . " for the character named '$promptNpcName'. $focus"]
         ];
 
         \Synth\Bootstrap::set('SYNTH_NAME', $npcName); //note none of these prompts will contain #SYNTH_NAME, as the dialogue flow doesnt do this replacement (which may be a bug)
@@ -1500,6 +1502,8 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
 
         // Get max tokens from core connector configuration (no hardcoded cap)
         $maxTokens = !empty($currentConnectorData["max_tokens"]) ? (int)$currentConnectorData["max_tokens"] : 4000;
+        $override = \Synth\Managers\PromptManager\PromptControls::tokens($request);
+        $maxTokens = $override ?? $maxTokens;
         
         if (\Synth\Bootstrap::has('SYNTH_NATIVE_PROFILE_BINDINGS')) {
             if (intval(\Synth\Bootstrap::config('CORE_CONNECTOR_PROFILES'))!==$input['connector_id']) throw new LogicException('Native profile connector changed.');
@@ -1511,7 +1515,8 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
         }
         if ($prepareOnly) return true;
         $connectionHandler = $connector->getConnector($currentConnectorData);
-        $buffer=$connectionHandler->fast_request($contextData, ["max_tokens" => $maxTokens],"profile");
+        $tokenOption = $override === null ? 'max_tokens' : 'MAX_TOKENS';
+        $buffer=$connectionHandler->fast_request($contextData, [$tokenOption => $maxTokens],"profile");
         synth_profile_assert_write_target(\Synth\Bootstrap::db(),$npcName);
         
         //$connectionHandler->close();
