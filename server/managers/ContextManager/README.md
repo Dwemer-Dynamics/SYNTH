@@ -158,6 +158,11 @@ levels come from that batch's own capture context. The fact then reads "<killer>
 place of "The cause and outcome are unknown."; with no such death it stays neutral. No new comment, model call or
 setting is added: the line is the combat comment the player already gets.
 
+The leading instruction of each player-reaction cue is editable in the Prompts Manager (`PromptDefaults`):
+`npc_party_change_comment`, `npc_combat_over_comment` (companion) and `npc_observation_comment` (level-up and other
+combat ends). The bound fact goes in at `{comment}`; the grounding, no-follow-up and format sentences and the
+template stay in code. Defaults are the previous wording.
+
 ## Control event
 
 `ControlEvent::acknowledge()` answers the v2 `control` event (`control_state` with the mode and, for an Everyone
