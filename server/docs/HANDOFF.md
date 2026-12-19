@@ -39,6 +39,13 @@ See [PromptManager](../managers/PromptManager/README.md#fixed-instructions-and-o
 Prompts keeps the requested key across a failed list read. Try again repeats only the
 list request. A missing key stays unselected until the user chooses another prompt.
 
+## Missing NPC portraits
+
+The flat profile route checks portrait availability against the current acknowledged scene.
+Automatic PipVision requests reuse the portrait crop, media registry and completion transaction.
+The locked NPC check preserves a selection made after preflight. Manual portrait replacement,
+scene descriptions and background place looks retain their existing routes.
+
 ## Known NPCs in flat Settings
 
 The NPC picker opens on Wheel group. A compatible flat wheel can also offer Known NPCs for the

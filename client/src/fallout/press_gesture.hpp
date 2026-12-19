@@ -48,6 +48,9 @@ public:
         return PressGestureEvent::none;
     }
 
+    // Reserve the interval between releases as well as the physical press.
+    [[nodiscard]] bool pending() const noexcept { return down_ || pending_tap_; }
+
     void reset() noexcept {
         down_ = false;
         hold_emitted_ = false;

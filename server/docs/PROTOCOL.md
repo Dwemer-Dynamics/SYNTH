@@ -41,6 +41,14 @@ The grant belongs to that session and generation and expires on cancellation, ha
 It conveys no permission to edit and says nothing about transport routing. Check direct transport
 eligibility and current context independently before using either route.
 Portrait reads also require the flat client to list `menu.portrait.v1` and receive `menu_portraits: true`.
+
+The opt-in flat client posts `profile.portrait.missing` to `dialogue/profile` with the same
+correlation and placed-actor fields as `profile.portrait.read`. Only a matching successful echo
+with `data.missing` equal to boolean true permits automatic upload. Missing support, a null
+thumbnail or a failed read grants nothing. A v2 `npc_portrait` capture may include
+`only_if_missing: true` on flat only. The server checks both portrait fields under the NPC row
+lock and reports HTTP 409 `portrait_exists` if another selection won. Manual captures omit the
+field and keep replacement behavior.
 Both handlers verify the stored session listing under the current context lock.
 
 Optional v2 post-combat companion comments use negotiated participant evidence and

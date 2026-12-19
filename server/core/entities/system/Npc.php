@@ -130,10 +130,18 @@ final class Npc extends AbstractNpc
     }
 
     /** Resolve and lock the actor's NPC in the capture completion transaction before selecting the published media. */
-    public static function setCapturedPortrait(object $db, int $actorIdentityId, string $mediaId): bool
+    public static function setCapturedPortrait(object $db, int $actorIdentityId, string $mediaId, bool $onlyIfMissing = false): bool
     {
         $dao = NpcDao::current($db);
         $current = $dao->lockRowByActorIdentity($actorIdentityId);
+
+        // A manual selection made during upload wins under the same row lock as the write.
+        if ($onlyIfMissing && $current !== null) {
+            $metadata = json_decode($current['metadata'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
+            if (isset($metadata['portrait']) || isset($metadata['portrait_media_id'])) {
+                throw new \DomainException('The NPC already has a portrait.');
+            }
+        }
 
         return $current !== null && $dao->setPortraitMedia((int) $current['id'], $mediaId);
     }

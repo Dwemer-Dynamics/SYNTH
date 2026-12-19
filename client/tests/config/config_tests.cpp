@@ -124,6 +124,7 @@ void test_shipped_defaults_and_override_precedence() {
 
     const auto shipped = load(root / "Data/F4SE/Plugins/SYNTH.ini");
     CHECK(shipped.hotkeys.pip_vision == 0);
+    CHECK(!shipped.behavior.auto_portraits && !Config{}.behavior.auto_portraits);
     CHECK(shipped.hotkeys.write_diary == 0);
     CHECK(shipped.hotkeys.cancel_conversation == 0);
     CHECK(shipped.activation.automatic_hearing_distance == 784);
@@ -184,7 +185,7 @@ void test_settings_catalog_matches_configuration() {
             }
         }
     }
-    CHECK(interactive == 63);
+    CHECK(interactive == 64);
 
     // Every framework hotkey identifier must resolve to a catalog keybind row,
     // otherwise the reconcile pass would drop a rebind on the floor.

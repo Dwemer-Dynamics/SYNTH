@@ -811,7 +811,8 @@ std::string encode_visual(const json::Value& f) {
     if (const auto* s = opt(f, "subject")) subject = identity(*s);
     return pn::encode_visual_capture(c, str(f, "capture_id"), str(f, "interaction_mode"), str(f, "perspective"), media(req(f, "media")),
                                      world, subject, identities(req(f, "nearby_actors")),
-                                     opt(f, "action_id") ? str(f, "action_id") : std::string{});
+                                     opt(f, "action_id") ? str(f, "action_id") : std::string{},
+                                     opt(f, "only_if_missing") && boolean(f, "only_if_missing"));
 }
 
 // Runtime actors (P04): plugin-local references, ids and registrations rebuilt from the fixture's own values.

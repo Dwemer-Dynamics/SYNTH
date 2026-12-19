@@ -109,7 +109,7 @@ function synth_visual_validate_request(array $request): array
             'schema', 'protocol_version', 'session_id', 'request_id', 'turn_id', 'generation',
             'game', 'runtime_variant', 'capture_id', 'interaction_mode', 'perspective', 'media', 'world',
         ],
-        $native ? ['subject', 'nearby_actors', 'visual_type', 'visual_key', 'context_sequence', 'action_id']
+        $native ? ['subject', 'nearby_actors', 'visual_type', 'visual_key', 'context_sequence', 'action_id', 'only_if_missing']
             : ['subject', 'nearby_actors', 'visual_type', 'visual_key'],
         'request'
     );
@@ -149,6 +149,8 @@ function synth_visual_validate_request(array $request): array
     if ($request['interaction_mode'] === 'place_describe' && (isset($request['subject']) || $request['runtime_variant'] !== 'flat')) {
         throw new SynthVisualRequestException(422, 'invalid_visual_request', 'place_describe is flat only and has no subject.');
     }
+    require_once dirname(__DIR__) . '/CaptureProcessor.php';
+    \Synth\Managers\VisualContext\CaptureProcessor::validateAutomaticPortrait($request);
     // Use PipVision (action_describe) names the issued action it answers, on flat only; no other mode names one.
     if (($request['interaction_mode'] === 'action_describe') !== array_key_exists('action_id', $request)
         || (isset($request['action_id']) && (!synth_visual_valid_id($request['action_id']) || $request['runtime_variant'] !== 'flat'))) {

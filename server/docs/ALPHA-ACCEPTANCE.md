@@ -28,6 +28,13 @@
   Confirm the same prompt opens and no edits are submitted. Cancel switching away
   from an unsaved draft and verify both the draft and address stay unchanged.
 
+## Missing NPC portraits
+
+- [ ] Check missing and existing picture paths and media selections on a bound flat scene.
+  Reject stale or unrelated actors. Confirm a manual upload during automatic processing wins
+  and the automatic request returns 409. Check the stored 512 × 768 crop and no provider calls.
+- [ ] Verify older clients still replace portraits manually and VR refuses the missing-only flag.
+
 ## Known NPCs in flat Settings
 
 - [ ] Open Settings from the wheel. Confirm Wheel group opens first and works on an older host.

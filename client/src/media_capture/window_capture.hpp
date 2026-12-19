@@ -70,9 +70,21 @@ inline void require(HRESULT result, const char* operation) {
 
 }  // namespace detail
 
+using WindowReader = HWND (*)() noexcept;
+
+// Automatic capture requires the same engine window and foreground owner across the readback.
+[[nodiscard]] inline bool foreground_game_window(HWND window, WindowReader read_window) noexcept {
+    DWORD process{};
+    return window && read_window && read_window() == window && GetForegroundWindow() == window &&
+           GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId() &&
+           IsWindowVisible(window) && !IsIconic(window);
+}
+
 // Freeze input-time pixels only; Windows readback still needs game-side latency validation.
-[[nodiscard]] inline CapturedPixels capture_game_window_pixels() {
-    const auto window = detail::game_window();
+[[nodiscard]] inline CapturedPixels capture_game_window_pixels(WindowReader read_window = nullptr) {
+    const auto window = read_window ? read_window() : detail::game_window();
+    if (read_window && !foreground_game_window(window, read_window))
+        throw std::runtime_error{"Fallout is not in the foreground"};
     RECT bounds{};
     if (!GetClientRect(window, &bounds)) throw std::runtime_error{"Fallout client bounds are unavailable"};
     const auto width = bounds.right - bounds.left;
@@ -102,7 +114,8 @@ inline void require(HRESULT result, const char* operation) {
     if (previous != nullptr && previous != HGDI_ERROR) SelectObject(memory, previous);
     if (memory != nullptr) DeleteDC(memory);
     if (source != nullptr) ReleaseDC(window, source);
-    if (!flushed || bitmap == nullptr || pixels == nullptr) {
+    if (!flushed || bitmap == nullptr || pixels == nullptr ||
+        (read_window && !foreground_game_window(window, read_window))) {
         if (bitmap != nullptr) DeleteObject(bitmap);
         throw std::runtime_error{"Fallout frame capture failed"};
     }
