@@ -81,7 +81,7 @@ model chooses it the NPC reads the first passage of that title aloud in the same
 UsePipVision (`action.use_pipvision`, `UsePipVision`) lets the answering NPC look through PipVision when the player
 asks what it sees or makes of something. It is offered only on owned flat player text or audio (no Rechat, Director,
 ambient or VR turn), only while `ACTION_USE_PIPVISION` is on (default off: each look is one extra vision model call)
-and a PipVision connector is set (`GLOBAL_ITT_CONNECTOR_ID`, the rule a describe capture uses), and only to a game that
+and a PipVision connector is set (the NPC profile's choice, otherwise `GLOBAL_ITT_CONNECTOR_ID`), and only to a game that
 lists the capability and `visual_context.describe`. It carries no target and no argument. Its 300 in-game second hold
 per NPC is the declaration's cooldown, so the catalog stops listing it. The game takes one picture and posts it as an
 `action_describe` capture naming the action id; the server claims that issued action once (pending to dispatched in

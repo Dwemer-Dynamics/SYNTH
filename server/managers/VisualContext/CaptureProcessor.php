@@ -215,7 +215,14 @@ final class CaptureProcessor
                     }
                 }
             }
-            $result = synthIttDescribe($media['path'], $connectorMetadata);
+            // Only an identified subject can override the shared camera. Never reroute a missing explicit choice.
+            $metadata = \Synth\Core\Entities\System\Profile::actorMetadata((int) $actorIdentityId, $db);
+            try {
+                $vision = \Synth\Core\Entities\System\Profile::visionOverride($metadata);
+            } catch (\InvalidArgumentException $error) {
+                throw new \SynthVisualRequestException(409, 'no_vision_connector', $error->getMessage());
+            }
+            $result = synthIttDescribe($media['path'], $connectorMetadata, $vision);
             synth_visual_validate_runtime($db, $request);
             $description = $result['description'];
             $provider = $result['provider'];

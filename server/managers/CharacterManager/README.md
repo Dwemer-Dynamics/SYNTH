@@ -68,8 +68,10 @@ Its **In use** selector reads and updates `/api/v1/edit/chat-mode/selection` wit
 GET and PATCH. SYNTH Control reads the selection when it next opens.
 
 - **Model slots** (empty key) keeps each profile's existing connector slots.
-- A named mode uses its assigned connector. An unassigned mode falls back to
-  Standard, which uses the speaker's primary connector if unassigned.
+- Named modes use the speaker profile's choice, then the mode's shared connector.
+  Missing or unassigned modes repeat that lookup for Standard, then use the profile primary.
+  Profiles stores each choice under `CHAT_MODE_CONNECTOR_<mode_key>`. Clearing removes it.
+  Rechat keeps the mode key and resolves the new speaker's own choice.
 - **Rotate** picks once per exchange from distinct connectors marked for rotation
   with a valid endpoint, a nonempty model and driver support on the active route.
   Decision models are excluded. An empty pool or a speaker without

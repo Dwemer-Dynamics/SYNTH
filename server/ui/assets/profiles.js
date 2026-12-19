@@ -46,14 +46,15 @@ SynthUi.page('profiles', ctx => {
         ]],
     ];
     const CONNECTORS = [
-        ['Response connectors', 'In Chat Modes, choose Model slots to use these four connectors. A named mode uses its assigned model. Standard uses this profile’s primary model when unassigned.', [
+        ['Response connectors', 'In Chat Modes, choose Model slots to use these four connectors. Unassigned Standard falls back to the primary model.', [
             ['llm_primary_id', 'Standard LLM', 'Normal roleplay replies; also native /talk.'],
             ['llm_secondary_id', 'Fast LLM', 'Lower latency for quick reactions.'],
             ['llm_tertiary_id', 'Powerful LLM', 'Deeper or more complex replies.'],
             ['llm_quaternary_id', 'Experimental LLM', 'A wildcard for variety.'],
         ]],
-        ['Voice & background', 'Speech, diaries and structured background tasks.', [
+        ['Other connectors', 'Voice, vision, diaries and structured background tasks.', [
             ['tts_connector_id', 'TTS Connector', 'The voice of spoken replies.', 'tts'],
+            ['PROFILE_ITT_ID', 'PipVision', 'Describes images for this NPC. Untargeted images use Global.', 'itt', true, 'Global connector'],
             ['diary_connector_id', 'Diary LLM', 'Writes diary entries.'],
             ['llm_formatter_id', 'Formatter LLM', 'JSON formatting and structured background tasks.'],
         ]],
@@ -85,6 +86,8 @@ SynthUi.page('profiles', ctx => {
     let profiles = [];
     // Keep the unloaded count separate so local additions and deletions still update the total.
     let unloaded = null;
+    let modes = [];
+    let itt = [];
     let llm = [];
     let tts = [];
     let definitions = {};
@@ -174,9 +177,9 @@ SynthUi.page('profiles', ctx => {
     });
 
     const connectorSelect = (id, kind, value) => {
-        const list = kind === 'tts' ? tts : llm;
+        const list = kind === 'tts' ? tts : kind === 'itt' ? itt : llm;
         const select = h('select', {id}, h('option', {value: '', text: '— None —'}),
-            ...list.map(item => h('option', {value: String(item.id), text: item.label || item.model || (kind === 'tts' ? 'TTS #' : 'LLM #') + item.id})));
+            ...list.map(item => h('option', {value: String(item.id), text: item.label || item.model || (kind.toUpperCase() + ' #') + item.id})));
         const text = value === null || value === undefined ? '' : String(value);
         if (text && ![...select.options].some(option => option.value === text)) select.append(h('option', {value: text, text: `#${text} (missing)`}));
         select.value = text;
@@ -261,7 +264,7 @@ SynthUi.page('profiles', ctx => {
         const npcDefaults = isNpcDefaults(profile);
         const protectedProfile = npcDefaults || isNarratorDefault(profile);
         const saveProfile = h('button', {type: 'button', class: 'btn-save', text: 'Save profile', disabled: true});
-        const testButton = h('button', {type: 'button', text: 'Test', title: 'Send one short request through each connector this profile uses'});
+        const testButton = h('button', {type: 'button', text: 'Test', title: 'Test the saved model slots, background connectors and voice'});
         testButton.addEventListener('click', () => testProfile(profile));
         const remove = h('button', {type: 'button', 'data-pf-delete': true, class: 'danger', text: 'Delete', disabled: protectedProfile || profiles.length <= 1,
             title: protectedProfile ? 'A default profile cannot be deleted. Make another profile the default first.' : ''});
@@ -345,12 +348,20 @@ SynthUi.page('profiles', ctx => {
                 return h('label', {class: 'pf-check', for: box.id}, box, h('span', {text: name}), h('span', {class: 'st-help', text: help}));
             })))));
 
+        const chat = modes.map(mode => {
+            const assigned = connectorName(llm, mode.connector_id);
+            const fallback = mode.mode_key === 'standard' ? 'Profile primary' : 'Standard';
+            return ['CHAT_MODE_CONNECTOR_' + mode.mode_key, mode.name, 'Used by NPCs in this chat mode.',
+                'llm', true, 'Chat mode default (' + (assigned || fallback) + ')'];
+        });
+        const groups = [['Chat', 'Override the model for each named chat mode. Rotate uses these choices too.', chat], ...CONNECTORS];
         const connectors = h('section', {class: 'pf-section'}, h('h3', {text: 'Connector Selection'}),
             h('p', {class: 'st-help', text: 'ⓘ Choose connector assignments for each role. Saved with Save profile.'}),
             h('div', {class: 'pf-groups'},
-                ...CONNECTORS.map(([title, note, rows]) => h('fieldset', {}, h('legend', {text: title}), h('p', {class: 'st-help', text: note}),
-                    h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help, kind = 'llm', inMetadata = false]) => {
+                ...groups.map(([title, note, rows]) => h('fieldset', {}, h('legend', {text: title}), h('p', {class: 'st-help', text: note}),
+                    h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help, kind = 'llm', inMetadata = false, empty]) => {
                         const select = connectorSelect('pf-connector-' + key, kind, inMetadata ? metadata[key] : profile[key]);
+                        if (empty) select.options[0].textContent = empty;
                         if (inMetadata) metaFields[key] = () => (select.value === '' ? undefined : select.value);
                         else fields[key] = () => (select.value === '' ? null : Number(select.value));
                         return h('div', {}, h('label', {for: select.id, text: name}), select, h('p', {class: 'st-help', text: help}));
@@ -644,17 +655,24 @@ SynthUi.page('profiles', ctx => {
         && Object.keys(a).every(key => Object.hasOwn(b, key) && same(a[key], b[key])));
 
     const LLM_REFS = ['llm_primary_id', 'llm_secondary_id', 'llm_tertiary_id', 'llm_quaternary_id', 'llm_formatter_id', 'llm_fallback_id', 'diary_connector_id'];
-    const LLM_META_REFS = ['LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID'];
+    const llmMetadataKeys = metadata => ['LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID',
+        ...Object.keys(metadata ?? {}).filter(key => key.startsWith('CHAT_MODE_CONNECTOR_'))];
     $('[data-pf-export]').addEventListener('click', () => {
         const profile = current?.profile;
         if (!profile) { toast('Choose a profile first.', {kind: 'error'}); return; }
         if (current.dirty()) toast('Unsaved changes are not in the file. Save first to include them.');
         const metadata = metadataOf(profile);
-        const ids = new Set([...LLM_REFS.map(column => profile[column]), ...LLM_META_REFS.map(key => metadata[key])]
+        const ids = new Set([...LLM_REFS.map(column => profile[column]), ...llmMetadataKeys(metadata).map(key => metadata[key])]
             .filter(id => id !== null && id !== undefined && id !== '' && Number(id) > 0).map(String));
         const file = {export_version: '1.0', export_date: new Date().toISOString(), profile: {...profile},
             llm_connectors: llm.filter(item => ids.has(String(item.id))),
             tts_connector: tts.find(item => String(item.id) === String(profile.tts_connector_id ?? '')) ?? null, api_badges: []};
+        if (metadata.PROFILE_ITT_ID) file.itt_connector = itt.find(item => String(item.id) === String(metadata.PROFILE_ITT_ID));
+        if (ids.size !== file.llm_connectors.length || (metadata.PROFILE_ITT_ID && !file.itt_connector)
+            || (profile.tts_connector_id && !file.tts_connector)) {
+            toast('A referenced connector is missing from the list. Reload before exporting.', {kind: 'error'});
+            return;
+        }
         delete file.profile.revision;
         download(String(profile.label || 'profile').toLowerCase().replace(/[^a-z0-9_-]+/g, '_') + '_export.json', JSON.stringify(file, null, 2));
     });
@@ -700,7 +718,7 @@ SynthUi.page('profiles', ctx => {
             let data;
             try { data = JSON.parse(await file.text(), checkChance); } catch { throw new Error('the file is not JSON'); }
             if (data?.export_version !== '1.0' || !data.profile || typeof data.profile !== 'object' || Array.isArray(data.profile)) throw new Error('this is not a profile export (export_version 1.0)');
-            const [llmSchema, ttsSchema, profileSchema] = await Promise.all(['llm-connector', 'tts-connector', 'profile']
+            const [llmSchema, ttsSchema, profileSchema, ittSchema] = await Promise.all(['llm-connector', 'tts-connector', 'profile', 'itt-connector']
                 .map(entity => api.json(url.edit('/' + entity + '/_schema'), {signal}).then(answer => answer.entity.fields)));
             // Reject incomplete schema projections before creating any connector or profile.
             const transfer = (fields, row, skip, reviver) => {
@@ -727,12 +745,14 @@ SynthUi.page('profiles', ctx => {
             }
             if (!Array.isArray(data.llm_connectors ?? [])) throw new Error('invalid connector list');
             const llms = (data.llm_connectors ?? []).map(row => connector(llmSchema, row));
+            const vision = data.itt_connector == null ? null : connector(ittSchema, data.itt_connector);
             const voice = data.tts_connector == null ? null : connector(ttsSchema, data.tts_connector);
             const values = transfer(profileSchema, data.profile, ['slot', 'default_npc', 'default_narrator'], checkChance);
             if (chanceErrors.has(values.metadata)) throw new Error(chanceErrors.get(values.metadata));
-            const sources = new Set([...LLM_REFS.map(key => values[key]), ...LLM_META_REFS.map(key => values.metadata?.[key])]
+            const sources = new Set([...LLM_REFS.map(key => values[key]), ...llmMetadataKeys(values.metadata).map(key => values.metadata?.[key])]
                 .filter(id => ![undefined, null, '', 0, '0'].includes(id)).map(id => String(sourceId(id))));
             if (sources.size !== llms.length || llms.some(row => !sources.delete(String(row.source_id)))
+                || (values.metadata?.PROFILE_ITT_ID == null ? null : sourceId(values.metadata.PROFILE_ITT_ID)) !== (vision?.source_id ?? null)
                 || (values.tts_connector_id || null) !== (voice?.source_id ?? null)) {
                 throw new Error('the connectors do not match the profile references.');
             }
@@ -744,7 +764,7 @@ SynthUi.page('profiles', ctx => {
             const request = copyRequest();
             submitted = true;
             const {status: code, data: result, response} = await api.send(url.edit('/profile/import'), {
-                method: 'POST', purpose: api.EDIT, signal, body: {_copy_request: request, profile: values, llm_connectors: llms, tts_connector: voice},
+                method: 'POST', purpose: api.EDIT, signal, body: {_copy_request: request, profile: values, llm_connectors: llms, tts_connector: voice, ...(vision ? {itt_connector: vision} : {})},
             });
             if (response.redirected) throw new Error();
             if ([400, 404, 405, 409, 422].includes(code) && result?.schema === 'synth.error.response.v1'
@@ -769,10 +789,12 @@ SynthUi.page('profiles', ctx => {
                 mapped.set(String(pair.source_id), pair.id);
                 used.add(pair.id);
             }
+            if (vision ? !validId(result.itt_id) || itt.some(row => row.id === result.itt_id) : result.itt_id != null) throw new Error();
+            if (vision) values.metadata.PROFILE_ITT_ID = String(result.itt_id);
             if (voice ? !validId(result.tts_id) || tts.some(row => row.id === result.tts_id) : result.tts_id !== null) throw new Error();
             for (const column of LLM_REFS) if (column in values) values[column] = mapped.get(String(values[column])) ?? null;
             if ('tts_connector_id' in values) values.tts_connector_id = result.tts_id;
-            for (const key of LLM_META_REFS) {
+            for (const key of llmMetadataKeys(values.metadata)) {
                 if (!Object.hasOwn(values.metadata ?? {}, key)) continue;
                 const id = mapped.get(String(values.metadata[key]));
                 if (id) values.metadata[key] = String(id);
@@ -1311,6 +1333,8 @@ SynthUi.page('profiles', ctx => {
                 api.json(url.edit('/tts-connector') + '?limit=500&order=id', {signal}),
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
+                api.json(url.edit('/chat-mode') + '?limit=8&order=position', {signal}),
+                api.json(url.edit('/itt-connector') + '?limit=500&order=id', {signal}),
             ]);
             const {status: code, response, data} = lists[0];
             if (code >= 400) {
@@ -1327,12 +1351,16 @@ SynthUi.page('profiles', ctx => {
                 throw new Error('The profile list could not be verified. Reload the page.');
             }
             if (lists.slice(1).some(list => list.ok !== true || 'error' in list)
-                || ![lists[1], lists[2]].every(list => Array.isArray(list.items) && list.items.every(item => validId(item?.id)))
+                || !Array.isArray(lists[5].items) || !lists[5].items.some(mode => mode.mode_key === 'standard')
+                || !lists[5].items.every(mode => typeof mode.name === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(mode.mode_key))
+                || ![lists[1], lists[2], lists[6]].every(list => Array.isArray(list.items) && list.items.every(item => validId(item?.id)))
                 || !Array.isArray(lists[3].entity?.settings) || !Array.isArray(lists[4].items)
                 || !lists[3].entity.settings.every(item => typeof item?.key === 'string')
                 || !lists[4].items.every(item => typeof item?.key === 'string')) {
                 throw new Error('The profile connectors or settings could not be read.');
             }
+            modes = lists[5].items;
+            itt = lists[6].items;
             llm = lists[1].items;
             tts = lists[2].items;
             definitions = Object.fromEntries(lists[3].entity.settings.map(definition => [definition.key, definition]));

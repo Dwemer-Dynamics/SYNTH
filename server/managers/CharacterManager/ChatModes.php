@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Managers\CharacterManager;
 
 use Synth\Core\Entities\System\LlmConnector;
+use Synth\Core\Entities\System\Profile;
 use Synth\Core\LlmDriver;
 use Synth\Drivers\Llm\LlmWrapper;
 use Synth\Managers\ConfigManager\ConfigManager;
@@ -47,8 +48,20 @@ final class ChatModes
         }
     }
 
+    // Supply only positive connector IDs to the mode join. Deleted modes cannot be selected.
+    private static function overrides(array $metadata): array {
+        $ids = [];
+        foreach ($metadata as $field => $value) {
+            if (str_starts_with((string) $field, 'CHAT_MODE_CONNECTOR_') && (is_string($value) || is_int($value))
+                && filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]])) {
+                $ids[substr($field, strlen('CHAT_MODE_CONNECTOR_'))] = (int) $value;
+            }
+        }
+        return $ids;
+    }
+
     /** Pick once for the exchange. Rechat inherits the key, never a model-supplied connector id. */
-    public static function exchange(array $event, ?object $db = null, ?LlmDriver $native = null): ?array
+    public static function exchange(array $event, ?object $db = null, ?LlmDriver $native = null, ?array $profile = null): ?array
     {
         $control = $event['payload']['control'] ?? [];
         $key = $control['model_mode'] ?? null;
@@ -71,7 +84,8 @@ final class ChatModes
         }
         $eligible = [];
         $decisions = parse_url(\Synth\Drivers\Llm\Drivers\JevDecisionsDriver::ENDPOINT);
-        foreach (LlmConnector::chatModes($db) as $mode) {
+        $metadata = $profile === null ? Profile::targetMetadata() : Profile::routingMetadata($profile);
+        foreach (LlmConnector::chatModes($db, self::overrides($metadata)) as $mode) {
             $id = (int) $mode['connector_id'];
             if (!$id || isset($eligible[$id]) || !$mode['in_rotation']) {
                 continue;
@@ -104,13 +118,10 @@ final class ChatModes
     /** Respect each speaker's rotation opt-in. Standard inherits this profile's primary until explicitly assigned. */
     public static function connector(array $profile, array $choice, ?object $db = null): ?int
     {
-        $modes = LlmConnector::chatModes($db);
+        $metadata = Profile::routingMetadata($profile);
+        $modes = LlmConnector::chatModes($db, self::overrides($metadata));
         $key = $choice['key'];
         if ($choice['rotated']) {
-            $metadata = $profile['metadata'] ?? [];
-            if (is_string($metadata)) {
-                $metadata = json_decode($metadata, true);
-            }
             if (empty($modes[$key]['in_rotation'])
                 || !filter_var($metadata['LLM_RANDOMIZER_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
                 $key = 'standard';

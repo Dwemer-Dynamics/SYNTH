@@ -29,13 +29,13 @@ final class LlmConnector extends AbstractLlmConnector
     }
 
     /** Server-side routing data indexed by immutable key. Only display fields go to the game. */
-    public static function chatModes(?object $db = null): array
+    public static function chatModes(?object $db = null, array $overrides = []): array
     {
         // An explicit session must win even when current() has a process-wide DAO.
         $dao = $db === null
             ? LlmConnectorDao::current(\Synth\Bootstrap::db())
             : LlmConnectorDao::using(EntityManagerFactory::forSharedSession($db));
-        return array_column($dao->chatModes(), null, 'mode_key');
+        return array_column($dao->chatModes($overrides), null, 'mode_key');
     }
 
     /** One connector's label, or null (Quickstart's list of the other connectors in use). */

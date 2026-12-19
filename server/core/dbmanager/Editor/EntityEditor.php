@@ -457,17 +457,19 @@ final class EntityEditor
     // Create each source once. Shared roles reuse the same new ID, including metadata backups.
     // The browser receives the result only after all inserts and editor readbacks commit.
     public function importProfile(array $body): array {
-        if (count($body) !== 3 || !array_key_exists('tts_connector', $body)
+        if (array_diff_key($body, array_flip(['profile', 'llm_connectors', 'tts_connector', 'itt_connector']))
+            || !array_key_exists('tts_connector', $body)
             || !is_array($body['llm_connectors'] ?? null) || !array_is_list($body['llm_connectors'])
-            || count($body['llm_connectors']) > 9) {
+            || count($body['llm_connectors']) > 17) {
             throw EditError::invalid('Invalid profile import.', 'bad_body');
         }
         $profile = self::importValues($body['profile'] ?? null);
         $rows = ['llm-connector' => $body['llm_connectors'],
+            'itt-connector' => isset($body['itt_connector']) ? [$body['itt_connector']] : [],
             'tts-connector' => $body['tts_connector'] === null ? [] : [$body['tts_connector']]];
         $work = function () use ($profile, $rows): array {
             $ids = $llmIds = [];
-            $ttsId = null;
+            $ttsId = $ittId = null;
             foreach ($rows as $kind => $connectors) {
                 foreach ($connectors as $row) {
                     if (!is_array($row) || count($row) !== 2) {
@@ -481,6 +483,8 @@ final class EntityEditor
                     $ids[$kind][$source] = $connector['id'];
                     if ($kind === 'llm-connector') {
                         $llmIds[] = ['source_id' => $source, 'id' => $connector['id']];
+                    } elseif ($kind === 'itt-connector') {
+                        $ittId = $connector['id'];
                     } else {
                         $ttsId = $connector['id'];
                     }
@@ -509,10 +513,16 @@ final class EntityEditor
                     }
                 }
             }
+            foreach ((array) ($profile['metadata'] ?? []) as $field => $value) {
+                if (str_starts_with((string) $field, 'CHAT_MODE_CONNECTOR_') || $field === 'PROFILE_ITT_ID') {
+                    $kind = $field === 'PROFILE_ITT_ID' ? 'itt-connector' : 'llm-connector';
+                    $profile['metadata'][$field] = (string) $resolve($kind, self::importId($value));
+                }
+            }
             if (array_filter($unused)) {
                 throw EditError::invalid('Unreferenced connector.', 'invalid_value');
             }
-            return ['item' => $this->create('profile', $profile), 'llm_ids' => $llmIds, 'tts_id' => $ttsId];
+            return ['item' => $this->create('profile', $profile), 'llm_ids' => $llmIds, 'tts_id' => $ttsId, 'itt_id' => $ittId];
         };
         return $this->inProfileTransaction($work);
     }
@@ -533,7 +543,7 @@ final class EntityEditor
 
         if ($name === 'profile') {
             // A clone or import inserts all overrides together and reads them back before commit.
-            return $this->inProfileTransaction(fn () => $this->withFallbackLocks(
+            return $this->inProfileTransaction(fn () => $this->withConnectorLocks(
                 (array) ($values['metadata'] ?? []), fn () => $this->insertRecord($name, $values)
             ));
         }
@@ -596,7 +606,7 @@ final class EntityEditor
             return $this->inProfileTransaction(fn () => $this->updateRecord($name, $key, $values));
         }
         if ($name === 'profile' && isset($values['metadata'])) {
-            return $this->withFallbackLocks((array) $values['metadata'], fn () => $this->updateRecord($name, $key, $values, $expectedRevision));
+            return $this->withConnectorLocks((array) $values['metadata'], fn () => $this->updateRecord($name, $key, $values, $expectedRevision));
         }
         return $this->updateRecord($name, $key, $values, $expectedRevision);
     }
@@ -831,6 +841,31 @@ final class EntityEditor
             return;
         }
 
+        if (in_array($name, ['chat-mode', 'itt-connector'], true)) {
+            [, $params] = $this->keyCondition($name, $key);
+            $this->inProfileTransaction(function () use ($name, $key, $params): void {
+                // Serialize deletes with profile saves before checking the committed references.
+                $db = $this->db();
+                $mode = $name === 'chat-mode';
+                $value = $db->fetchOne($mode
+                    ? 'SELECT mode_key FROM core_chat_mode WHERE id = ? FOR UPDATE'
+                    : 'SELECT id FROM core_itt_connector WHERE id = ? FOR UPDATE', $params);
+                if ($value === false) {
+                    throw EditError::notFound('No record has this key.', 'record_not_found');
+                }
+                $used = $mode
+                    ? $db->fetchOne('SELECT 1 FROM core_profiles WHERE jsonb_exists(metadata, ?) LIMIT 1',
+                        ['CHAT_MODE_CONNECTOR_' . $value])
+                    : $db->fetchOne("SELECT 1 FROM core_profiles WHERE metadata->>'PROFILE_ITT_ID' = ? LIMIT 1",
+                        [(string) $value]);
+                if ($used !== false) {
+                    throw EditError::conflict('Clear the profile override before deleting.', 'reference');
+                }
+                $this->deleteRecord($name, $key);
+            });
+            return;
+        }
+
         if ($name === 'llm-connector') {
             [, $params] = $this->keyCondition($name, $key);
             $this->inProfileTransaction(function () use ($name, $key, $params): void {
@@ -839,6 +874,14 @@ final class EntityEditor
                     throw EditError::notFound('No record has this key.', 'record_not_found');
                 }
                 // A separate READ COMMITTED statement sees profiles committed while the lock waited.
+                if ($db->fetchOne(
+                    "SELECT 1 FROM core_profiles p, LATERAL jsonb_each_text(
+                        CASE WHEN jsonb_typeof(p.metadata) = 'object' THEN p.metadata ELSE '{}'::jsonb END
+                    ) entry WHERE starts_with(entry.key, 'CHAT_MODE_CONNECTOR_') AND entry.value = ? LIMIT 1",
+                    [(string) $params[0]]
+                ) !== false) {
+                    throw EditError::conflict('A profile uses this chat connector.', 'reference');
+                }
                 $rows = $db->iterateAssociative(
                     "SELECT metadata->'LLM_FALLBACK_2_ID' AS second, metadata->'LLM_FALLBACK_3_ID' AS third
                      FROM core_profiles WHERE metadata->'LLM_FALLBACK_2_ID' IS NOT NULL
@@ -869,7 +912,7 @@ final class EntityEditor
     }
 
     // Metadata has no foreign keys. Hold the same row locks as a foreign key until the profile is stored.
-    private function withFallbackLocks(array $metadata, \Closure $save): array
+    private function withConnectorLocks(array $metadata, \Closure $save): array
     {
         $ids = [];
         foreach (['LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID'] as $key) {
@@ -882,15 +925,40 @@ final class EntityEditor
                 $ids[$id] = $id;
             }
         }
-        if (!$ids) {
+        $modes = [];
+        $vision = null;
+        foreach ($metadata as $field => $value) {
+            if ($field === 'PROFILE_ITT_ID') {
+                $vision = self::importId($value);
+            } elseif (str_starts_with((string) $field, 'CHAT_MODE_CONNECTOR_')) {
+                $key = substr($field, strlen('CHAT_MODE_CONNECTOR_'));
+                if (!preg_match('/^[a-z][a-z0-9_]{0,31}$/D', $key) || count($modes) >= 8) {
+                    throw EditError::invalid('Invalid profile chat mode.', 'invalid_value');
+                }
+                $modes[] = $key;
+                $id = self::importId($value);
+                $ids[$id] = $id;
+            }
+        }
+        if (!$ids && $vision === null) {
             return $save();
         }
         sort($ids);
 
-        return $this->inProfileTransaction(function () use ($ids, $save): array {
+        return $this->inProfileTransaction(function () use ($ids, $modes, $vision, $save): array {
+            foreach ($modes as $key) {
+                if ($this->db()->fetchOne('SELECT id FROM core_chat_mode WHERE mode_key = ? FOR KEY SHARE', [$key]) === false) {
+                    throw EditError::conflict('A profile chat mode no longer exists.', 'reference');
+                }
+            }
+            if ($vision !== null && $this->db()->fetchOne(
+                'SELECT id FROM core_itt_connector WHERE id = ? FOR KEY SHARE', [$vision]
+            ) === false) {
+                throw EditError::conflict('The vision connector no longer exists.', 'reference');
+            }
             foreach ($ids as $id) {
                 if ($this->db()->fetchOne('SELECT id FROM core_llm_connector WHERE id = ? FOR KEY SHARE', [$id]) === false) {
-                    throw EditError::conflict('A backup connector no longer exists.', 'reference');
+                    throw EditError::conflict('A profile connector no longer exists.', 'reference');
                 }
             }
 

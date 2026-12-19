@@ -1,5 +1,13 @@
 # SYNTH server developer handoff
 
+## Profile connector choices
+
+Profiles saves named chat choices and targeted PipVision (`PROFILE_ITT_ID`) in profile metadata.
+The editor locks referenced modes and connectors on save. Clear overrides before deleting their
+targets. Import copies the connectors and requires matching mode keys. Bind keys separately.
+Describe appearance uses the selected NPC's profile, even for a picture of another subject.
+Voice keeps the profile TTS field. Narrator and model slots retain their own routing.
+
 ## Saved playthrough pages
 
 Home and Control share save-pages.js. Both retain confirmed rows when a read fails.

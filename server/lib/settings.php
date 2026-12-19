@@ -261,7 +261,7 @@ if (!function_exists('synthGetManagedGeneralSettingDescriptions')) {
         $descriptions['FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS'] = 'Controls whether automatic memory summaries are created by the memory embedding system.';
         $descriptions['PROMPT_CONTEXT_OPTIONS'] = 'Controls which XML-like prompt context sections are included in the final system prompt sent to the LLM. Managed from Global Settings.';
         $descriptions['GLOBAL_STT_CONNECTOR_ID'] = 'Active global STT connector. Only one STT connector is used globally for player speech-to-text.';
-        $descriptions['GLOBAL_ITT_CONNECTOR_ID'] = 'Active global PipVision connector. Only one image-to-text connector is used for visual captures.';
+        $descriptions['GLOBAL_ITT_CONNECTOR_ID'] = 'Default PipVision connector for untargeted captures and NPCs without a profile vision override.';
 
         return $descriptions;
     }
