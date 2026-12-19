@@ -10,6 +10,7 @@ Code:
   receipt) and Go_To_Place's wire arguments.
 - `NpcRoutinePrompt.php`: `<npc_tasks>` for the responding NPC's prompt.
 - `NpcSchedules.php`: the `npc_schedules` list a flat game gets with every accepted context.
+- `ScheduleEditor.php`: the NPC editor's Schedule tab behind `api/v1/editing/npc-schedules.php`.
 - `core/entities/system/NpcTask.php`, `NpcPlace.php`, `NpcSchedule.php` and their DAOs in `core/dbmanager/dao`.
 - Migration `Version20261213170000`: `core_npc_task`, `core_npc_place`, `core_npc_schedule`; `Version20261230100000`
   adds one-time meetings to `core_npc_schedule`.
@@ -87,6 +88,29 @@ windows count for overlap, prompts, predicted places and work shifts. Clearing r
 replaces its list with each one and applies it on its own clock (protocol v2 README, "NPC daily routines"). A changed
 entry gets a new revision, so the game applies it again the same day. A VR or v1 event that lists the capability is
 refused at ingress.
+
+## Schedule editor
+
+CHIM 4 parity (chevo ScheduleManager, "Editor API"), Fallout flavour. The NPC editor's Schedule tab sets an NPC's sleep,
+work and one-time meeting without a conversation. `{pt}` is the percent-encoded playthrough id and `{npc}` the editor's
+NPC id; the NPC must have its actor identity in that playthrough (`Npc::liveActor`), never a name lookup. The player and
+runtime-created (`0xFF`) actors answer 404.
+
+| Route | Effect |
+| --- | --- |
+| GET `edit/npc-schedules/{pt}/{npc}` | `{ok, npc, entries, places, meetings_enabled}`: entries with `schedule_id`, `revision`, `activity`, `from_hour`, `to_hour`, `place`, `once_day`, `meeting_outcome`; the NPC's remembered places. |
+| PUT `edit/npc-schedules/{pt}/{npc}/{sleep\|work\|meet}` | Body `{from_hour, to_hour, place?, day?}`. Same checks as Set_Schedule (`NpcTaskActions::scheduleEntry`), the same overlap rule under `NpcSchedule::set`'s lock. A meeting's day counts from the playthrough's newest saved game time. |
+| DELETE `edit/npc-schedules/{pt}/{npc}/{sleep\|work\|meet\|all}` | Removes that entry or all of them: `{ok, removed}`. |
+| POST `edit/npc-schedules/{pt}/{npc}/places` | Body `{name, location_id}`: remembers a catalog location this playthrough discovered, stored as Go_To_Place's discovered places are (runtime form id under the playthrough's plugin manifest, catalog plugin). |
+
+Errors: 409 `overlap` (with `conflict_activity`), `no_place`, `unknown_place`, `meetings_disabled`, `no_clock`,
+`meeting_passed`, `slot_taken`, `not_discovered`, `not_loaded`, `places_full`; 404 `not_found`, `unknown_location`; 400 for
+bad hours, day, name or body.
+
+Gates: the management guard on every request; then path, then method; a write also needs `LocalAccess`, strict
+same-origin evidence and `X-Synth-Request: edit-api`; PUT and POST take a JSON object of at most 4 KiB. Answers are
+`no-store`. No model call. The flat game applies an edited routine with its next context, on its own clock, while the
+NPC is loaded; off-screen travel stays unproven (R2159, R2160).
 
 ## Meetings with the player
 

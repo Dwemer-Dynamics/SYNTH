@@ -123,6 +123,12 @@ if (preg_match('#^locations/catalog/[^/]+$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['GET', 'HEAD'], 'locations/catalog.php'];
 }
 
+// The Locations page's Custom places tab (managers/LocationManager/LocationPlaces): places the player named; own gates.
+if (preg_match('#^edit/locations/places/[^/]+(?:/[^/]+)?$#D', $route) === 1) {
+    require __DIR__ . '/v1/editing/location-places.php';
+    return;
+}
+
 if (preg_match('#^tts/pronunciations/[^/]+$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['PATCH', 'DELETE'], 'tts/pronunciations.php'];
 }
@@ -240,6 +246,12 @@ if (preg_match('#^edit/npc/[^/]+/worldknowledge-map$#D', $route) === 1) {
 // What one NPC inherits, for the NPC editor (private thoughts, dynamic profile, its relationships playthrough); read only.
 if (preg_match('#^edit/npc/[^/]+/settings$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/npc-settings.php';
+    return;
+}
+
+// The NPC editor's Schedule tab (managers/NpcTaskManager/ScheduleEditor): sleep, work and meeting entries; own gates.
+if (preg_match('#^edit/npc-schedules/[^/]+/[^/]+(?:/[^/]+)?$#D', $route) === 1) {
+    require __DIR__ . '/v1/editing/npc-schedules.php';
     return;
 }
 

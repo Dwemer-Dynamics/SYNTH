@@ -5,18 +5,22 @@ namespace Synth\Managers\LocationManager;
 
 use Synth\Core\DbManager\Dao\LocationDao;
 use Synth\Core\DbManager\Dao\WorldspaceDao;
+use Synth\Core\Entities\System\LocationPlace;
 
-// LocationVicinity: the two catalog lines a native turn's situation may carry (docs/LOCATION-CATALOG.md, section 5).
+// LocationVicinity: the catalog lines a native turn's situation may carry (docs/LOCATION-CATALOG.md, section 5).
 //
 //   place  what the catalog adds to the ancestry line: the kind of the current place, or of the city or settlement it lies in
 //          ("Diamond City is a city.").
-//   near   the nearest places this playthrough has discovered, with a rough distance ("Known places nearby: Concord (about
-//          300 m).").
+//   near   the nearest places this playthrough has discovered or named, with a rough distance ("Known places nearby: Concord
+//          (about 300 m).").
+//   named  outdoors, the place the player named that the anchor lies in ("Red Rocket Camp is a place the player named."),
+//          with its description (LocationPlaces).
 //
 // Both stay inside the current map worldspace: the Commonwealth, Far Harbor and Nuka-World never share a distance, and a
 // region on another map is not named. The near line names discovered locations only, so an NPC is never told of a place the
-// player has not found. Catalog text is untrusted game data: it is length-bounded here and reaches the prompt only as values
-// of the JSON situation object, never as instructions. Read-only; any failure leaves the lines out.
+// player has not found. Catalog text is untrusted game data, and a named place's name and description are the player's own text:
+// both are length-bounded here and reach the prompt only as values of the JSON situation object, never as instructions.
+// Read-only; any failure leaves the lines out.
 
 final class LocationVicinity
 {
@@ -26,15 +30,16 @@ final class LocationVicinity
     public const NEAR_UNITS = 84000.0;
     public const NEAR_LIMIT = 3;
     private const NAME_BYTES = 80;
+    private const NAMED_BYTES = 200;
 
     /**
-     * The place note and near line for a context payload, each '' when there is nothing to say.
+     * The place note, near line and named-place line for a context payload, each '' when there is nothing to say.
      *
-     * @return array{place: string, near: string}
+     * @return array{place: string, near: string, named: string}
      */
     public static function lines(array $payload, object $db): array
     {
-        $none = ['place' => '', 'near' => ''];
+        $none = ['place' => '', 'near' => '', 'named' => ''];
         $world = is_array($payload['world'] ?? null) ? $payload['world'] : null;
         $playthrough = $payload['playthrough_id'] ?? null;
         if ($world === null || !is_string($playthrough) || $playthrough === '') return $none;
@@ -44,8 +49,17 @@ final class LocationVicinity
             $ref = self::localRef($world['location_ref'] ?? null);
             if ($ref !== null) $place = $locations->placeFacts($ref[0], $ref[1], $playthrough);
             $currentMap = self::currentMap($world, $place, $db);
+            $anchor = $currentMap === null ? null : self::anchor($payload, $world, $place, $currentMap);
+            $named = $anchor === null ? [] : self::namedNear($db, $playthrough, $currentMap, $anchor);
+            // Outdoors only: the anchor stands inside the nearest named place whose radius reaches it.
+            $inside = null;
+            foreach (($world['interior'] ?? null) === false ? $named : [] as $candidate) {
+                if ($candidate['distance'] <= $candidate['radius']) { $inside = $candidate; break; }
+            }
 
-            return ['place' => self::placeNote($place, $currentMap), 'near' => self::nearLine($payload, $world, $place, $currentMap, $playthrough, $locations)];
+            return ['place' => self::placeNote($place, $currentMap),
+                'near' => self::nearLine($place, $currentMap, $anchor, $named, $inside, $playthrough, $locations),
+                'named' => $inside === null ? '' : self::namedLine($inside)];
         } catch (\Throwable) {
             return $none;
         }
@@ -111,10 +125,12 @@ final class LocationVicinity
         return implode(' ', $sentences);
     }
 
-    /** Up to three discovered places near the anchor, on the current map only. */
-    private static function nearLine(array $payload, array $world, ?array $place, ?int $currentMap, string $playthrough, LocationDao $locations): string
+    /**
+     * Where the player is taken to be on the current map: the current place's catalog position, else outdoors the nearest
+     * observed actor within 2000 units (the context carries no exact player position). @return array{0: float, 1: float}|null
+     */
+    private static function anchor(array $payload, array $world, ?array $place, int $currentMap): ?array
     {
-        if ($currentMap === null) return '';
         $anchor = null;
         if ($place !== null && $place['map_x'] !== null && $place['map_worldspace_id'] === $currentMap) {
             $anchor = [$place['map_x'], $place['map_y']];
@@ -129,16 +145,52 @@ final class LocationVicinity
             }
             if ($best !== null && $best[2] <= 2000.0) $anchor = [$best[0], $best[1]];
         }
-        if ($anchor === null) return '';
+
+        return $anchor;
+    }
+
+    /**
+     * Up to three discovered or named places near the anchor, nearest first, on the current map only. The named place the
+     * anchor stands in has its own line and is left out here.
+     */
+    private static function nearLine(?array $place, ?int $currentMap, ?array $anchor, array $named, ?array $inside, string $playthrough, LocationDao $locations): string
+    {
+        if ($currentMap === null || $anchor === null) return '';
         $exclude = $place === null ? [] : array_values(array_filter([$place['location_id'], $place['region_id']], 'is_int'));
-        $parts = [];
+        $candidates = [];
         foreach ($locations->nearestDiscovered($currentMap, $anchor[0], $anchor[1], $playthrough, $exclude, self::NEAR_LIMIT) as $near) {
-            if ($near['distance'] > self::NEAR_UNITS) break;
-            $metres = (int) max(50, round($near['distance'] / self::UNITS_PER_METRE / 50) * 50);
-            $parts[] = self::name($near['name']).' (about '.($metres >= 1000 ? number_format($metres / 1000, 1).' km' : $metres.' m').')';
+            if ($near['distance'] <= self::NEAR_UNITS) $candidates[] = [$near['distance'], $near['name']];
+        }
+        foreach ($named as $near) {
+            if ($inside === null || $near['place_id'] !== $inside['place_id']) $candidates[] = [$near['distance'], $near['name']];
+        }
+        usort($candidates, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
+        $parts = [];
+        foreach (array_slice($candidates, 0, self::NEAR_LIMIT) as [$distance, $name]) {
+            $metres = (int) max(50, round($distance / self::UNITS_PER_METRE / 50) * 50);
+            $parts[] = self::name($name).' (about '.($metres >= 1000 ? number_format($metres / 1000, 1).' km' : $metres.' m').')';
         }
 
         return $parts === [] ? '' : 'Known places nearby: '.implode(', ', $parts).'.';
+    }
+
+    /** The playthrough's named places within NEAR_UNITS of the anchor, nearest first; [] when they cannot be read. */
+    private static function namedNear(object $db, string $playthrough, int $currentMap, array $anchor): array
+    {
+        try {
+            return LocationPlace::near($db, $playthrough, $currentMap, $anchor[0], $anchor[1], self::NEAR_UNITS, LocationPlace::MAX_PER_PLAYTHROUGH);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /** "<name> is a place the player named." and its description, on one line of at most 200 bytes. */
+    private static function namedLine(array $place): string
+    {
+        $description = trim((string) preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', (string) ($place['description'] ?? '')));
+        $line = self::name($place['name']).' is a place the player named.'.($description === '' ? '' : ' '.$description);
+
+        return rtrim(mb_strcut($line, 0, self::NAMED_BYTES, 'UTF-8'));
     }
 
     /** A catalog name bounded for a prompt, without control characters. */

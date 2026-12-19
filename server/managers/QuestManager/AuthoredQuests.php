@@ -45,12 +45,13 @@ final class AuthoredQuests
 
     /**
      * The page's view of a playthrough: its NPCs, its quests with their newest revision, the active revision and the
-     * steps it reached (every step stored, whatever save is loaded), and the switches.
+     * steps it reached (every step stored, whatever save is loaded), and the switches (drafts: on, and a usable connector).
      *
      * @return array<string, mixed>
      */
     public static function view(string $playthroughId, ?array $session): array
     {
+        $drafts = QuestDraftGenerator::settings();
         $quests = AiQuest::listForPlaythrough($playthroughId);
         $active = array_values(array_filter($quests, static fn (array $quest): bool => $quest['active_revision'] !== null));
         $reached = AiQuest::reachedSteps(null, array_map(static fn (array $quest): array => [
@@ -71,6 +72,8 @@ final class AuthoredQuests
             ], $quests),
             'progression_enabled' => AuthoredQuestProgression::enabled(),
             'rewards_enabled' => self::rewardsEnabled(),
+            'drafts_enabled' => $drafts['enabled'],
+            'drafts_connector_ready' => $drafts['connector_id'] !== null,
         ];
     }
 
