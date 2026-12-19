@@ -25,9 +25,13 @@ Inputs are explicit and request-owned:
   admitted profile's `metadata`, then the NPC row's `metadata` and `extended_data`. Each
   layer keeps the ordinary admission and normalization rule, so an explicit `false`
   overrides a lower layer.
-- Access tags: the admitted NPC row's `worldknowledge_tags`, stored NPC name, factory
-  template tags by codename, race and faction labels, and location/worldspace tags from
-  this request's bound snapshot `world`. The captured base identity decides prewar actors.
+- Access tags include the admitted NPC row's `worldknowledge_tags`, saved name, combined
+  biography template by registered `metadata.bio_template` or codename, race and faction
+  labels, plus location and worldspace from this request's bound snapshot `world`.
+  On NPCs → General, dashed tags are inherited from saved sources. Solid tags are custom.
+  Press Enter or comma to add a tag, or Backspace in an empty field to remove the last one.
+  Removing an inherited tag stores `!tag` on this NPC, suppressing even a matching turn signal.
+  Type it again to restore inheritance. The captured base identity decides prewar actors.
   Display-name lookup and the latest stored world context are never used.
 - Short follow-ups use at most two distinct lines from the turn's already-read native
   history.

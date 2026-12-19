@@ -481,6 +481,13 @@ real HTTP are not `PluginSession`, game, microphone, headset, performance or dep
 
 See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). Disposable checks only.
 
+## NPC World Knowledge tags
+
+- [ ] Remove a template tag also granted by a faction, save and reopen. Check article and rumor
+  access for this actor and a second actor. Re-enter the tag and verify inheritance returns.
+- [ ] Check narrow keyboard editing, duplicate aliases, an invalid paste, template fill, failed saves
+  and edits during Save. Verify a captured prewar actor stays restricted.
+
 ## Native conversation World Knowledge
 
 See [WORLDKNOWLEDGE-PARITY-V1.md](WORLDKNOWLEDGE-PARITY-V1.md). Disposable loopback and suite checks only.

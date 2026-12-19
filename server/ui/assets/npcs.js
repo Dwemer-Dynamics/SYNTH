@@ -301,7 +301,7 @@ SynthUi.page('npcs', ctx => {
             {group: 'Profile and preferences', name: 'profile_id', label: 'Profile', kind: 'profile', help: 'Connectors and prompts this NPC uses. Lock the NPC so profile rules and the game keep this choice.'},
             {name: 'lock_profile', label: 'Lock this NPC', kind: 'flag', help: 'The game and profile rules do not overwrite a locked NPC.'},
             {name: 'npc_favorite', label: 'Favorite', kind: 'flag'},
-            {group: 'Knowledge and tags', name: 'worldknowledge_tags', label: 'World Knowledge tags', help: 'Comma-separated knowledge classes, such as minutemen,diamond_city.'},
+            {group: 'Knowledge and tags', name: 'worldknowledge_tags', label: 'World Knowledge tags', help: 'Includes saved name, biography template, race and faction tags. Remove with ×. Type a tag and press Enter to add or restore it. Location tags vary by turn.'},
             {name: 'tags', label: 'Tags'},
             {group: 'Prompt', name: 'prompt_head', label: 'Prompt head', kind: 'textarea', rows: 3, help: 'Only for this NPC: replaces the profile\'s prompt head. Empty uses the profile\'s.'},
         ],
@@ -330,6 +330,129 @@ SynthUi.page('npcs', ctx => {
         const text = control.value;
         return text.trim() === '' && !field.required ? null : text;
     };
+    // Match the Fallout access names in synthWorldKnowledgeNormalizeAccessTag, including older templates.
+    const knowledgeTag = raw => {
+        const clean = value => value.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        const value = raw.trim().toLowerCase();
+        const colon = value.indexOf(':');
+        const key = clean(value);
+        if (colon < 0) {
+            const aliases = {solesurvivor: 'sole_survivor', caravaner: 'traveler', brotherhood: 'brotherhood_of_steel',
+                brotherhood_of_steelf: 'brotherhood_of_steel', raiders: 'raider', supermutant: 'super_mutant',
+                the_island: 'far_harbor', nukaworld: 'nuka_world'};
+            return Object.hasOwn(aliases, key) ? aliases[key] : key;
+        }
+        const prefix = clean(value.slice(0, colon));
+        const label = clean(value.slice(colon + 1));
+        if (!prefix || !label) return '';
+        const aliases = {'role:caravaner': 'traveler', 'role:military': 'soldier', 'faction:military': 'soldier',
+            'faction:brotherhood': 'brotherhood_of_steel', 'faction:brotherhood_of_steelf': 'brotherhood_of_steel',
+            'faction:raiders': 'raider', 'race:supermutant': 'super_mutant', 'place:the_island': 'far_harbor'};
+        return aliases[prefix + ':' + label] ??
+            (['person', 'region', 'community', 'place', 'faction', 'role', 'domain', 'race'].includes(prefix) ? knowledgeTag(label) : knowledgeTag(key));
+    };
+
+    // Only the original field participates in PATCH, exports and the save-in-flight comparison.
+    const knowledgeEditor = (control, label) => {
+        const chips = h('div', {class: 'npcs-knowledge-chips', role: 'list', 'aria-label': 'World Knowledge tags'});
+        const hint = h('small', {role: 'status', id: control.id + '-status'});
+        const add = h('input', {id: control.id + '-add', type: 'text', autocomplete: 'off', spellcheck: 'false',
+            placeholder: 'Add a tag and press Enter', 'aria-describedby': control.id + '-help ' + hint.id});
+        control.type = 'hidden';
+        label.htmlFor = add.id;
+        control.after(h('div', {class: 'npcs-knowledge'}, chips, add, hint));
+        let inherited = new Set();
+        let prewar = false;
+        // Keep unrecognized legacy values intact when a different chip changes.
+        const read = () => {
+            const own = new Set(), removed = new Set(), other = [];
+            for (const raw of control.value.split(',')) {
+                const value = raw.trim();
+                if (!value) continue;
+                const tag = knowledgeTag(value.replace(/^!/, ''));
+                if (!tag || tag.length > 101) other.push(value);
+                else (value.startsWith('!') ? removed : own).add(tag);
+            }
+            return {own, removed, other};
+        };
+        const write = ({own, removed, other}) => {
+            control.value = [...own, ...Array.from(removed, tag => '!' + tag), ...other].join(', ');
+            render();
+            control.dispatchEvent(new Event('input', {bubbles: true}));
+        };
+        const render = () => {
+            chips.replaceChildren();
+            add.disabled = prewar || control.disabled || control.readOnly;
+            if (prewar) {
+                chips.append(h('span', {role: 'listitem', text: 'Prewar only (actor identity)'}));
+                return;
+            }
+            const {own, removed} = read();
+            for (const tag of new Set([...inherited, ...own])) {
+                if (removed.has(tag)) continue;
+                const source = inherited.has(tag) ? 'Inherited' : 'Custom';
+                const remove = h('button', {type: 'button', disabled: add.disabled, text: '×', 'aria-label': 'Remove tag ' + tag + ' (' + source + ')'});
+                // Keep a pointer click from blurring the draft and replacing this button before click.
+                remove.addEventListener('mousedown', event => event.preventDefault());
+                remove.addEventListener('click', () => {
+                    const state = read();
+                    state.own.delete(tag);
+                    if (inherited.has(tag)) state.removed.add(tag);
+                    write(state);
+                    add.focus();
+                });
+                chips.append(h('span', {role: 'listitem', title: source, class: inherited.has(tag) ? 'is-inherited' : ''},
+                    h('span', {text: tag}), remove));
+            }
+            if (!chips.childElementCount) chips.append('No tags');
+        };
+        // Validate the complete paste before changing any part of the NPC draft.
+        const commit = () => {
+            if (add.disabled || !add.value.trim()) return true;
+            const values = add.value.split(',').map(value => value.trim()).filter(Boolean);
+            const tags = values.map(value => knowledgeTag(value.replace(/^!+/, '')));
+            if (!tags.length || values.some(value => !/^!*[a-z0-9][a-z0-9_ :'-]*$/i.test(value))
+                || tags.some(tag => !tag || tag.length > 101 || ['common', 'blocked'].includes(tag))) {
+                hint.textContent = 'Use letters, digits, spaces or underscores. Maximum 101 characters per tag. Common and blocked are reserved.';
+                add.setAttribute('aria-invalid', 'true');
+                return false;
+            }
+            const state = read();
+            let changed = false;
+            for (const tag of tags) {
+                if (state.removed.delete(tag)) changed = true;
+                if (!inherited.has(tag) && !state.own.has(tag)) {
+                    state.own.add(tag);
+                    changed = true;
+                }
+            }
+            add.value = '';
+            if (changed) write(state);
+            else refreshSave();
+            return true;
+        };
+        add.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            if (event.key === 'Enter' || event.key === ',') {
+                event.preventDefault();
+                commit();
+            } else if (event.key === 'Backspace' && !add.value && !event.repeat) {
+                event.preventDefault();
+                chips.querySelector('span:last-child > button')?.click();
+            }
+        });
+        add.addEventListener('input', () => {
+            hint.textContent = '';
+            add.removeAttribute('aria-invalid');
+        });
+        add.addEventListener('blur', commit);
+        return {add, commit, sync: record => {
+            prewar = record.worldknowledge_prewar === true;
+            inherited = new Set(Array.isArray(record.worldknowledge_inherited) ? record.worldknowledge_inherited : []);
+            render();
+        }};
+    };
+
     const fieldControl = field => {
         const id = 'npc-field-' + field.name;
         let control;
@@ -387,6 +510,9 @@ SynthUi.page('npcs', ctx => {
                 }) : id == null ? 'No saved profile' : 'Saved profile unavailable');
                 showChoice();
             }};
+        }
+        if (field.name === 'worldknowledge_tags') {
+            return {control, node, knowledge: knowledgeEditor(control, name.querySelector('label'))};
         }
         return {control, node};
     };
@@ -615,7 +741,7 @@ SynthUi.page('npcs', ctx => {
 
     async function updateChances(read) {
         const current = editor;
-        if (!current || current.busy || diaryDirty() || Object.keys(changes()).length) return;
+        if (!current || current.busy || diaryDirty() || biographyDirty()) return;
         const {id, record, chanceDraft} = current;
         const body = {expected_revision: record.revision, comment_chances: {}};
         for (const [key, raw] of chanceDraft) body.comment_chances[key] = raw === '' ? {clear: true} : Number(raw);
@@ -660,12 +786,13 @@ SynthUi.page('npcs', ctx => {
         }
     }
 
+    const biographyDirty = () => Boolean(editor?.knowledge.add.value.trim()) || Object.keys(changes()).length > 0;
     const diaryDirty = () => Boolean(Object.keys(editor?.diaryDraft ?? {}).length);
-    const dirty = () => diaryDirty() || chanceDirty() || Object.keys(changes()).length > 0;
+    const dirty = () => diaryDirty() || chanceDirty() || biographyDirty();
     const draft = $('[data-draft]');
     const refreshSave = () => {
         if (!editor) return;
-        const changed = Object.keys(changes()).length > 0;
+        const changed = biographyDirty();
         editor.refreshChances?.(changed || diaryDirty());
         editor.refreshDiary?.(changed || chanceDirty());
         saveButton.disabled = editor.busy || editor.createUnknown || diaryDirty() || !changed;
@@ -686,6 +813,7 @@ SynthUi.page('npcs', ctx => {
             else control.value = record[field.name] === null || record[field.name] === undefined ? '' : String(record[field.name]);
             if (field.maxlength && field.kind === 'textarea') control.dispatchEvent(new Event('input'));
         }
+        editor.knowledge.sync(record);
         editor.showSavedProfile(record.profile_id);
         if (!changed(overrides.thoughts)) overrides.thoughts.value = thoughtsValue(record);
         if (!changed(overrides.dynamic)) overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
@@ -735,6 +863,7 @@ SynthUi.page('npcs', ctx => {
             return panel;
         }));
         const overrides = overrideBox();
+        let knowledge;
         // A group starts at its first field. Keep one control per column across tab switches.
         for (const [tab, fields] of Object.entries(FIELDS)) {
             let group;
@@ -743,7 +872,8 @@ SynthUi.page('npcs', ctx => {
                     group = h('fieldset', {class: 'npcs-group is-wide'}, h('legend', {text: field.group || field.label}));
                     panels[tab].append(group);
                 }
-                const {control, node, showSaved} = fieldControl(field);
+                const {control, node, showSaved, knowledge: tags} = fieldControl(field);
+                if (tags) knowledge = tags;
                 if (showSaved) showSavedProfile = showSaved;
                 controls[field.name] = control;
                 group.append(node);
@@ -764,7 +894,7 @@ SynthUi.page('npcs', ctx => {
                 h('small', {class: 'synth-muted', text: 'Asks the Memory summary connector how this NPC changed across its snapshots.'})),
             h('div', {'data-history': ''})));
         panels.info.append(h('div', {class: 'is-wide', 'data-info': ''}));
-        return {controls, panels, overrides, showSavedProfile};
+        return {controls, panels, overrides, showSavedProfile, knowledge};
     };
 
     // Refresh on each visit. A save, another visit or a different editor invalidates the pending read.
@@ -906,7 +1036,7 @@ SynthUi.page('npcs', ctx => {
     };
 
     async function updateDiary(current, basis, write) {
-        if (editor !== current || current.busy || chanceDirty() || Object.keys(changes()).length) return;
+        if (editor !== current || current.busy || chanceDirty() || biographyDirty()) return;
         const {id, diaryDraft: edits} = current;
         const path = url.edit('/npc/' + id);
         const timeout = () => AbortSignal.any([signal, AbortSignal.timeout(15000)]);
@@ -1076,7 +1206,7 @@ SynthUi.page('npcs', ctx => {
             row('party_wait', 'Wait (party only)'), row('nearby_sleep', 'Sleep (nearby NPCs)'),
             h('small', {class: 'synth-muted', text: 'Review the destination again after a name, profile or connector change.'}),
             note, save, reload, discard);
-        current.refreshDiary(chanceDirty() || Object.keys(changes()).length > 0);
+        current.refreshDiary(chanceDirty() || biographyDirty());
         return box;
     };
 
@@ -1488,6 +1618,7 @@ SynthUi.page('npcs', ctx => {
                     const value = String(template[name] ?? '').trim();
                     if (value && editor.controls[name]) editor.controls[name].value = value;
                 });
+            editor.knowledge.sync(editor.record);
             const seed = asObject(template.relationships);
             if (Object.keys(seed).length) editor.relationshipSeed = seed;
             refreshSave();
@@ -2606,6 +2737,11 @@ SynthUi.page('npcs', ctx => {
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!editor || editor.busy || diaryDirty() || editor.createUnknown) return;
+        if (!editor.knowledge.commit()) {
+            selectTab('general', false);
+            editor.knowledge.add.focus();
+            return;
+        }
         if (!editor.controls.npc_name.value.trim()) {
             selectTab('general', false);
             editor.controls.npc_name.focus();
@@ -2635,6 +2771,7 @@ SynthUi.page('npcs', ctx => {
             if (editor !== current) return;
             const saved = answer.item;
             if (answer.ok !== true || !validId(saved?.id)
+                || (Object.hasOwn(body, 'worldknowledge_tags') && saved.worldknowledge_tags !== body.worldknowledge_tags)
                 || (current.id === null && (typeof saved.npc_name !== 'string' || !saved.npc_name.trim()))
                 || (current.id !== null && Number(saved.id) !== current.id)) {
                 throw new Error('The server did not confirm the saved NPC. Reload to check.');

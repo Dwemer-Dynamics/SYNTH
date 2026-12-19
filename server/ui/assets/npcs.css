@@ -128,6 +128,14 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .npcs-page .npcs-group > :is(label, div:where(.npcs-row)).npcs-field > span { grid-column: 1; grid-row: 1; }
 .npcs-page .npcs-group > :is(label, div:where(.npcs-row)).npcs-field > :is(select, textarea, input:not([type="checkbox"])) { padding: 8px 10px; font-size: .875rem; }
 /* Reserve the same gutter without help. Size the offset from the label's first line. */
+.npcs-page .npcs-knowledge { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.npcs-page .npcs-knowledge input { min-width: 0; margin: 0; padding: 8px 10px; }
+.npcs-page .npcs-knowledge small:empty { display: none; }
+.npcs-page .npcs-knowledge-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .82rem; }
+.npcs-page .npcs-knowledge-chips > span { display: inline-flex; align-items: center; max-width: 100%; gap: 4px; padding: 2px 4px 2px 9px; border: 1px solid currentColor; border-radius: 999px; overflow-wrap: anywhere; }
+.npcs-page .npcs-knowledge-chips > .is-inherited { color: var(--synth-accent); border-style: dashed; }
+.npcs-page .npcs-knowledge-chips button { flex: none; padding: 0; margin: 0; min-width: 24px; min-height: 24px; background: none; border: none; border-radius: 50%; color: inherit; line-height: 1; font-size: 1rem; }
+.npcs-page .npcs-knowledge-chips button:is(:hover, :focus-visible) { outline: 2px solid currentColor; outline-offset: 1px; }
 .npcs-page .npcs-row-name { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; align-items: start; line-height: 1.3; min-width: 0; }
 .npcs-page .npcs-row-name > label { grid-column: 2; margin: 0; font: inherit; overflow-wrap: anywhere; }
 .npcs-page .npcs-row-name > .npcs-tip {

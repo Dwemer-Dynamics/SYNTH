@@ -130,7 +130,7 @@ final class WorldKnowledgeManager
             $present = [];
             foreach ((array) ($payload['audience'] ?? []) as $member) $present[] = strval($member['display_name'] ?? '');
             $learned = $gameplay ? GameplayKnowledge::section($this->db, $playthrough, $gamets, $character->displayName(), $tags,
-                $request->playerName(), $input, $present) : '';
+                $request->playerName(), $input, $present, (string) $inputs['WORLDKNOWLEDGE']) : '';
             if ($articles === []) return $this->finish($trace, '', $started).$learned;
             $block = '<oghma contract="oghma-parity-v1" status="grounded">'."\n".implode("\n", $articles)."\n</oghma>";
             $trace['prompt_hash'] = hash('sha256', $block);

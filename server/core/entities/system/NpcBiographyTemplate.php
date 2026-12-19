@@ -20,6 +20,14 @@ final class NpcBiographyTemplate extends AbstractNpcBiographyTemplate
         return self::copyOf($mapped);
     }
 
+    // Read only the access column from the same combined view used by registration.
+    public static function knowledgeTags(?object $db, string $name): string
+    {
+        $row = NpcBiographyTemplateDao::current($db)->worldknowledgeTagsByName($name);
+
+        return (string) ($row['worldknowledge_tags'] ?? '');
+    }
+
     /** The stock or custom template whose name matches without case, as a column row, or null. @return array<string, mixed>|null */
     public static function combinedByName(string $npcName): ?array
     {

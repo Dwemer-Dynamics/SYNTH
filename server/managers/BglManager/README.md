@@ -187,7 +187,7 @@ whose last run is oldest go first. One worker run serves at most `BGL_LIFE_NPCS_
 (`core_npc`: who they are, background, personality, occupation, goals; 600 characters each), its relation to the player
 (roster `reason`), the Fallout date and time, where it is (its running P17 routine place, else its newest position's
 location or cell), its open P17 tasks, the people and news it learned (P25 `GameplayKnowledge::section`, no
-player line) and its own last thoughts and diary entry. The answer is JSON:
+player line, omitted for captured prewar actors) and its own last thoughts and diary entry. The answer is JSON:
 
 | Field | When | Stored as |
 | --- | --- | --- |
