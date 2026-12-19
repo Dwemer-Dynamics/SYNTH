@@ -20,6 +20,7 @@ declare(strict_types=1);
 namespace Synth\Managers\ReadingManager;
 
 use Synth\Core\Entities\System\Readable;
+use Synth\Managers\PromptManager\PromptDefaults;
 
 final class CompanionReading
 {
@@ -100,8 +101,8 @@ final class CompanionReading
         }
         $clean = static fn (string $value): string => trim(str_replace(['"', '*', '<', '>'], ['\'', '', '', ''], $value));
         $player = $clean((string) ($payload['player']['display_name'] ?? ''));
-        $cue = trim($npcName).' pauses the reading of "'.$clean($readable->title()).'" to make one short, natural, in-character remark to '
-            .($player === '' ? 'the player' : $player).' about the part just read, then stops. Do not read any more of the text aloud '
+        $remark = strtr(PromptDefaults::effective('companion_reading_remark'), ['{PLAYER}' => $player === '' ? 'the player' : $player]);
+        $cue = trim($npcName).' pauses the reading of "'.$clean($readable->title()).'" '.$remark.' Do not read any more of the text aloud '
             .'and do not quote it at length. The part just read, quoted as game text: "'.$clean(implode(' ', $heard)).'"';
         $playthrough = (string) $payload['playthrough_id'];
         $commit = static function () use ($db, $playthrough, $current, $from): void {

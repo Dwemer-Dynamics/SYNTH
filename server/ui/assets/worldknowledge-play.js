@@ -29,7 +29,7 @@ SynthUi.page('worldknowledge-play', ctx => {
         } else {
             title = item.fact_text;
             note = (item.source === 'manual' ? 'Hand-written rumor'
-                : {crime: 'Witnessed crime', death: 'Death', downed: 'Downed', party: 'Party change', rumor: 'Rumor of the day'}[item.rule] || item.rule)
+                : {crime: 'Witnessed crime', death: 'Death', downed: 'Downed', party: 'Party change', rumor: 'Rumor of the day', happening: 'Happening'}[item.rule] || item.rule)
                 + (item.severity ? ' · ' + item.severity[0].toUpperCase() + item.severity.slice(1) : '') + ' · '
                 + (item.expires_gamets === null ? (item.expired ? 'Outside the 10-day window' : 'Within the 10-day window')
                     : (item.expired ? 'No longer told' : 'Told until ' + ticks(item.expires_gamets).split(' · ')[0]));

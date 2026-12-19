@@ -399,6 +399,20 @@ public:
     [[nodiscard]] bool perk_events_ready() const noexcept {
         return perk_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // action.before_reply.v1: v2, listed in init and granted as action_before_reply. An action line marked
+    // "delivery": "before_reply" then reaches the line callback as soon as it arrives.
+    [[nodiscard]] bool action_before_reply_ready() const noexcept {
+        return action_before_reply_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // While the response of `request_id` that delivered an early action is still open, park `on_close` and return true:
+    // it runs (on that response's worker, nothing held) once the response closes. False when it already closed.
+    [[nodiscard]] bool defer_until_early_response_closed(const std::string& request_id, std::function<void()> on_close) {
+        std::scoped_lock lock{early_action_mutex_};
+        const auto open = std::ranges::find(early_action_requests_, request_id, &EarlyActionResponse::request_id);
+        if (open == early_action_requests_.end()) return false;
+        open->on_close.push_back(std::move(on_close));
+        return true;
+    }
     // Perk magazines read (player_magazine_read): world events plus the magazine_events grant.
     [[nodiscard]] bool magazine_events_ready() const noexcept {
         return magazine_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
@@ -622,6 +636,7 @@ public:
             perk_events_negotiated_.store(false, std::memory_order_release);
             magazine_events_negotiated_.store(false, std::memory_order_release);
             plugin_actions_negotiated_.store(false, std::memory_order_release);
+            action_before_reply_negotiated_.store(false, std::memory_order_release);
             event_comments_negotiated_.store(false, std::memory_order_release);
             overheard_reactions_negotiated_.store(false, std::memory_order_release);
             message_outbox_negotiated_.store(false, std::memory_order_release);
@@ -785,6 +800,10 @@ public:
             plugin_actions_negotiated_.store(supported_init && options_.protocol_version == 2 &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->plugin_actions &&
                 std::ranges::find(options_.capabilities,"action.plugin")!=options_.capabilities.end(),
+                std::memory_order_release);
+            action_before_reply_negotiated_.store(supported_init && options_.protocol_version == 2 &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->action_before_reply &&
+                std::ranges::find(options_.capabilities,"action.before_reply.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
             event_comments_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->event_comments &&
@@ -2423,7 +2442,49 @@ private:
         std::string pending;
         std::string parse_error;
         std::unordered_set<std::string> line_ids;
+        // action.before_reply.v1: action lines already handed to the callback while the stream was open.
+        std::unordered_set<std::string> early_actions;
         const bool incremental = owns_turn && callback && binding.invalidate_response;
+        // While an early action's response is open its receipt is parked (defer_until_early_response_closed); every exit
+        // closes it and resubmits what was parked.
+        struct EarlyActionScope final {
+            SynthClient& client;
+            const std::string& request_id;
+            bool open{};
+            void mark() {
+                if (open) return;
+                std::vector<std::function<void()>> evicted;
+                {
+                    std::scoped_lock lock{client.early_action_mutex_};
+                    if (client.early_action_requests_.size() >= 16) {
+                        evicted = std::move(client.early_action_requests_.front().on_close);
+                        client.early_action_requests_.erase(client.early_action_requests_.begin());
+                    }
+                    client.early_action_requests_.push_back({request_id, {}});
+                }
+                open = true;
+                run(evicted);
+            }
+            // Parked receipts only resubmit their own network task; none may escape a destructor.
+            static void run(std::vector<std::function<void()>>& callbacks) noexcept {
+                for (auto& callback : callbacks) {
+                    try { callback(); } catch (...) {}
+                }
+            }
+            ~EarlyActionScope() {
+                if (!open) return;
+                std::vector<std::function<void()>> closed;
+                {
+                    std::scoped_lock lock{client.early_action_mutex_};
+                    if (const auto it = std::ranges::find(client.early_action_requests_, request_id, &EarlyActionResponse::request_id);
+                        it != client.early_action_requests_.end()) {
+                        closed = std::move(it->on_close);
+                        client.early_action_requests_.erase(it);
+                    }
+                }
+                run(closed);
+            }
+        } early_action_scope{*this, request_id};
         // A response to a request that carried a conversation echoes it on its start line, and only then.
         const auto expected_conversation = protocol_native::carrier_conversation_id(body);
         // Any unsuccessful exit invalidates only this request owner's pending speech.
@@ -2490,6 +2551,8 @@ private:
                         (std::ranges::find(options_.capabilities, "dialogue.listener_identity") == options_.capabilities.end()
                          || std::ranges::find(options_.capabilities, "dialogue.turn_ownership") == options_.capabilities.end()))
                         throw std::invalid_argument{"unnegotiated dialogue listener"};
+                    if (line.before_reply && !action_before_reply_ready())
+                        throw std::invalid_argument{"unnegotiated early action"};
                     if (line.request_id != request_id || line.turn_id != turn_id
                         || line.generation != expected_generation || line.runtime_variant != options_.runtime_variant
                         || line.protocol_version != options_.protocol_version
@@ -2532,11 +2595,18 @@ private:
                     // Observe even lines a feature filters out, before releasing any deferred actions.
                     line.reply_token = observe ? observe(line) : binding.cancellation;
                     outcome.lines.push_back(std::move(line));
-                    // Actions and continuation controls remain behind valid terminal completion.
+                    // Actions and continuation controls remain behind valid terminal completion, except an action the server
+                    // marked before_reply (action.before_reply.v1): it goes out now, like dialogue, and only once.
+                    const bool early_action = outcome.lines.back().before_reply &&
+                        std::holds_alternative<protocol_native::Action>(outcome.lines.back().payload);
                     if (incremental && replay_end != "error" &&
-                        std::holds_alternative<protocol_native::Dialogue>(outcome.lines.back().payload)) {
+                        (early_action || std::holds_alternative<protocol_native::Dialogue>(outcome.lines.back().payload))) {
                         if (cancelled()) return false;
                         admitted_speech = true;
+                        if (early_action) {
+                            early_action_scope.mark();
+                            early_actions.insert(outcome.lines.back().line_id);
+                        }
                         callback(outcome.lines.back());
                     }
                 }
@@ -2718,7 +2788,8 @@ private:
                         outcome.detail = "request cancelled before response delivery";
                         break;
                     }
-                    if (!incremental || !std::holds_alternative<protocol_native::Dialogue>(line.payload)) callback(line);
+                    if (!incremental || (!std::holds_alternative<protocol_native::Dialogue>(line.payload) &&
+                                         !early_actions.contains(line.line_id))) callback(line);
                 }
             }
         } catch (const std::exception& error) {
@@ -2881,6 +2952,15 @@ private:
     std::atomic_bool perk_events_negotiated_{};
     std::atomic_bool magazine_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
+    std::atomic_bool action_before_reply_negotiated_{};
+    // Request ids whose response delivered an early action and is still open (bounded; see EarlyActionScope), each with
+    // the action receipts parked until it closes.
+    struct EarlyActionResponse final {
+        std::string request_id;
+        std::vector<std::function<void()>> on_close;
+    };
+    mutable std::mutex early_action_mutex_;
+    std::vector<EarlyActionResponse> early_action_requests_;
     std::atomic_bool event_comments_negotiated_{};
     std::atomic_bool overheard_reactions_negotiated_{};
     std::atomic<std::shared_ptr<const MenuGrant>> paired_menu_grant_{};

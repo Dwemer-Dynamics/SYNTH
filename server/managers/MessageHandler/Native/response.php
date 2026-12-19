@@ -48,6 +48,10 @@ function synth_protocol_encode_response_line(string $type, array $payload, strin
         'payload' => $payload,
     ];
     if ($context['protocol_version'] === 2) $line['context_sequence'] = $context['context_sequence'];
+    // action.before_reply.v1: CombatDecideFirst::send() marks its one action line so the client starts it while the reply streams.
+    if ($type === 'action' && $context['protocol_version'] === 2 && !empty(\Synth\Bootstrap::config('SYNTH_ACTION_BEFORE_REPLY'))) {
+        $line['delivery'] = 'before_reply';
+    }
     if ($type === 'dialogue') {
         // A companion order names the exact NPC reply line it rides on.
         \Synth\Managers\ActionsManager\CompanionOrders::noteReplyLine($line);
@@ -705,6 +709,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $magazineEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isMagazineOffered($event);
     // Actions other mods registered with the client (PluginActions): any v2 lane that listed the capability.
     $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
+    // Combat orders decided first may start while the reply streams: only for a client that listed action.before_reply.v1.
+    require_once dirname(__DIR__, 3).'/managers/ActionsManager/CombatDecideFirst.php';
+    $actionBeforeReply=$status==='init_accepted' && ($event['type'] ?? '') === 'init'
+        && \Synth\Managers\ActionsManager\CombatDecideFirst::isBeforeReplyOffered($event);
     // Server-picked event comment speakers and world reactions are flat-only.
     $eventComments=$status==='init_accepted' && \Synth\Managers\ContextManager\EventCommentSpeaker::isOffered($event);
     // Party join/leave remarks: only for a client that lists dialogue.party_reactions (older clients reject the unknown
@@ -820,6 +828,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($perkEvents) $statusPayload['perk_events'] = true;
     if ($magazineEvents) $statusPayload['magazine_events'] = true;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
+    if ($actionBeforeReply) $statusPayload['action_before_reply'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
     if ($partyReactions) $statusPayload['party_reactions'] = true;
     if ($overheardReactions) $statusPayload['overheard_reactions'] = true;
