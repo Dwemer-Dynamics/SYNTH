@@ -16,6 +16,20 @@ Detail repeats the lookup and checks the selected placement against that page. R
 after a change. A selection confirms recorded identity only. It confers no edit rights
 and gives no evidence that the NPC is nearby.
 
+## Follower profile
+
+`FOLLOWER_PROFILE_ID` (general scope, global only, default 0 = None) names one profile. While an NPC is in the
+current traveling party (`synthIsActorInCurrentTravelingParty`, read from the latest `CurrentParty` conf row),
+`TurnProfileLoader::ordinaryProfile()` uses that profile for the turn instead of the NPC's own. The NPC's own
+metadata and fields are applied afterwards, so they still win, including for locked NPCs. Nothing is written to
+the NPC. The Narrator and narrator lanes never use it. Saving refuses an id with no `core_profiles` row. Each use
+logs `[follower_profile] applied <npc> profile <id>`.
+
+Known limits: these readers still use the NPC's assigned `profile_id` directly and ignore the follower profile:
+`core/dbmanager/dao/DirectorSceneDao.php` (director scene cast), `core/dbmanager/dao/CharacterDao.php`
+(registered NPC model preview) and `managers/CharacterManager/FillerVoices.php` (filler voice tickets). Party
+membership is only as fresh as the last party update the game sent.
+
 ## Name catalog
 
 GET /api/v1/names/catalog?kind=profile&q=Jo or use kind=npc. Send one literal kind and
