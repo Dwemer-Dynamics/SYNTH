@@ -404,10 +404,14 @@ public:
     [[nodiscard]] bool action_before_reply_ready() const noexcept {
         return action_before_reply_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
-    // True while the response of `request_id` that delivered an early action is still open; its receipt waits for this.
-    [[nodiscard]] bool early_action_response_open(const std::string& request_id) const {
+    // While the response of `request_id` that delivered an early action is still open, park `on_close` and return true:
+    // it runs (on that response's worker, nothing held) once the response closes. False when it already closed.
+    [[nodiscard]] bool defer_until_early_response_closed(const std::string& request_id, std::function<void()> on_close) {
         std::scoped_lock lock{early_action_mutex_};
-        return std::ranges::find(early_action_requests_, request_id) != early_action_requests_.end();
+        const auto open = std::ranges::find(early_action_requests_, request_id, &EarlyActionResponse::request_id);
+        if (open == early_action_requests_.end()) return false;
+        open->on_close.push_back(std::move(on_close));
+        return true;
     }
     // Actions other plugins registered: v2, listed in init and granted by the server.
     [[nodiscard]] bool plugin_actions_ready() const noexcept {
@@ -2430,23 +2434,44 @@ private:
         // action.before_reply.v1: action lines already handed to the callback while the stream was open.
         std::unordered_set<std::string> early_actions;
         const bool incremental = owns_turn && callback && binding.invalidate_response;
-        // While an early action's response is open its receipt waits (early_action_response_open); every exit closes it.
+        // While an early action's response is open its receipt is parked (defer_until_early_response_closed); every exit
+        // closes it and resubmits what was parked.
         struct EarlyActionScope final {
             SynthClient& client;
             const std::string& request_id;
             bool open{};
             void mark() {
                 if (open) return;
-                std::scoped_lock lock{client.early_action_mutex_};
-                if (client.early_action_requests_.size() >= 16) client.early_action_requests_.erase(client.early_action_requests_.begin());
-                client.early_action_requests_.push_back(request_id);
+                std::vector<std::function<void()>> evicted;
+                {
+                    std::scoped_lock lock{client.early_action_mutex_};
+                    if (client.early_action_requests_.size() >= 16) {
+                        evicted = std::move(client.early_action_requests_.front().on_close);
+                        client.early_action_requests_.erase(client.early_action_requests_.begin());
+                    }
+                    client.early_action_requests_.push_back({request_id, {}});
+                }
                 open = true;
+                run(evicted);
+            }
+            // Parked receipts only resubmit their own network task; none may escape a destructor.
+            static void run(std::vector<std::function<void()>>& callbacks) noexcept {
+                for (auto& callback : callbacks) {
+                    try { callback(); } catch (...) {}
+                }
             }
             ~EarlyActionScope() {
                 if (!open) return;
-                std::scoped_lock lock{client.early_action_mutex_};
-                if (const auto it = std::ranges::find(client.early_action_requests_, request_id); it != client.early_action_requests_.end())
-                    client.early_action_requests_.erase(it);
+                std::vector<std::function<void()>> closed;
+                {
+                    std::scoped_lock lock{client.early_action_mutex_};
+                    if (const auto it = std::ranges::find(client.early_action_requests_, request_id, &EarlyActionResponse::request_id);
+                        it != client.early_action_requests_.end()) {
+                        closed = std::move(it->on_close);
+                        client.early_action_requests_.erase(it);
+                    }
+                }
+                run(closed);
             }
         } early_action_scope{*this, request_id};
         // A response to a request that carried a conversation echoes it on its start line, and only then.
@@ -2916,9 +2941,14 @@ private:
     std::atomic_bool perk_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool action_before_reply_negotiated_{};
-    // Request ids whose response delivered an early action and is still open (bounded; see EarlyActionScope).
+    // Request ids whose response delivered an early action and is still open (bounded; see EarlyActionScope), each with
+    // the action receipts parked until it closes.
+    struct EarlyActionResponse final {
+        std::string request_id;
+        std::vector<std::function<void()>> on_close;
+    };
     mutable std::mutex early_action_mutex_;
-    std::vector<std::string> early_action_requests_;
+    std::vector<EarlyActionResponse> early_action_requests_;
     std::atomic_bool event_comments_negotiated_{};
     std::atomic_bool overheard_reactions_negotiated_{};
     std::atomic<std::shared_ptr<const MenuGrant>> paired_menu_grant_{};

@@ -726,12 +726,13 @@ private:
                     detail = std::move(result.second);
                 }
                 if (detail.size() > 1024) detail.resize(1024);
-                // An early action's result waits until its own response closed, so it never opens a continuation while
-                // that reply still owns the turn. A cancel or retirement meanwhile drops the result (the action stays done).
-                while (!pending.early_request.empty() && client_.early_action_response_open(pending.early_request)) {
-                    if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
-                    std::this_thread::sleep_for(std::chrono::milliseconds{25});
-                }
+                // Posts the result; for an early action this may run later, as its own network task.
+                auto deliver = [this, pending, status = std::move(status), detail = std::move(detail),
+                    after_result = std::move(after_result), inventory_observation = std::move(inventory_observation),
+                    transfer_observation = std::move(transfer_observation), trade_observation = std::move(trade_observation),
+                    trade_snapshot = std::move(trade_snapshot)](const core::CancellationToken& cancellation) mutable {
+                const auto& action = pending.action;
+                const auto& snapshot = pending.snapshot;
                 // The v2 results (with inventories) also carry the action's receipt; send_action_result drops it on v1.
                 const auto receipt_status = status;
                 const auto receipt_detail = detail;
@@ -792,6 +793,28 @@ private:
                         }
                     }
                 }
+                };
+                if (pending.early_request.empty()) {
+                    deliver(cancellation);
+                    return;
+                }
+                // An early action's result waits until its own response closed, so it never opens a continuation while
+                // that reply still owns the turn. It is parked, not slept on: this worker is free for the rest of the
+                // reply, and the result is resubmitted as a fresh network task when the response closes (the activity
+                // count stays held meanwhile). A cancel or retirement meanwhile drops it (the action stays done).
+                auto parked = std::make_shared<decltype(deliver)>(std::move(deliver));
+                auto resubmit = [this, turn = pending.binding.cancellation,
+                    task = tasks::TaskLanes::track_activity(active_actions_, [this, parked](const core::CancellationToken& next) {
+                        if (next.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                        (*parked)(next);
+                    })] {
+                    if (turn.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                    if (network_.try_submit("network", tasks::TaskClass::current_turn,
+                            tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms()}, turn, task)
+                        != tasks::SubmitResult::accepted)
+                        notify_("SYNTH action result delivery queue is full");
+                };
+                if (!client_.defer_until_early_response_closed(pending.early_request, resubmit)) (*parked)(cancellation);
             }));
         if (accepted != tasks::SubmitResult::accepted) {
             notify_("SYNTH action dispatch queue is full");
