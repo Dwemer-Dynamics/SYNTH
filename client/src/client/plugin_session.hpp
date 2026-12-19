@@ -861,6 +861,8 @@ public:
 
     [[nodiscard]] bool actor_events_ready() const noexcept { return observations_.actor_events_ready(); }
     [[nodiscard]] bool actor_event_capture_ready() const noexcept { return observations_.actor_event_capture_ready(); }
+    // A dead NPC seen alive again is sent only while the server granted context.actor_events.resurrected.v1.
+    [[nodiscard]] bool actor_resurrections_ready() const noexcept { return actor_events_ready() && client_.actor_resurrections_ready(); }
     [[nodiscard]] const std::string& actor_event_session_id() const noexcept { return observations_.actor_event_session_id(); }
     [[nodiscard]] std::uint64_t dropped_actor_events() const noexcept { return observations_.dropped_actor_events(); }
     [[nodiscard]] bool observe_actor_events(ActorEventDelivery::Capture capture) {

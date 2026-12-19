@@ -14,6 +14,7 @@
 #include "radio/probe_host.hpp"
 #include "fallout/flat/flat_quest_events.hpp" // Compile the guarded observer; activation waits for owned event transport.
 #include "fallout/flat/flat_actor_events.hpp"
+#include "fallout/flat/flat_resurrections.hpp"
 #include "fallout/flat/flat_inventory_changes.hpp"
 #include "fallout/flat/flat_pickup_package.hpp" // Compile preparation only; pickup installation/dispatch remains disabled.
 #include "fallout/flat/flat_pickup_inspection.hpp" // Read-only preparation; not a pickup capability.
@@ -82,6 +83,9 @@ synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerCo
 }};
 std::unique_ptr<synth::client::ActorEventSceneBinder> actor_event_binder;
 std::uint64_t actor_event_epoch{};
+// Dead NPCs of the current load watched for a return to life (context.actor_events.resurrected.v1).
+synth::adapters::FlatResurrections resurrections;
+std::uint64_t resurrections_generation{};
 std::uint64_t actor_event_binding_losses{};
 // Game-pump-owned residency for the first-observed vanilla dialogue sampler; re-armed per session and generation.
 synth::core::DialogueResidencyTracker vanilla_dialogue_tracker;
@@ -416,6 +420,7 @@ void retire_session(bool discard_speech = false) noexcept {
     vanilla_dialogue_tracker.invalidate();vanilla_dialogue_session=nullptr;
     synth::adapters::FlatActorEvents::invalidate();
     actor_event_binder.reset();actor_event_epoch=0;
+    resurrections.reset();resurrections_generation=0;
     synth::adapters::FlatQuestEvents::invalidate();
     synth::adapters::FlatPickedReference::invalidate();
     synth::integration::external_requests.set_available(false);
@@ -1090,6 +1095,14 @@ void pump_runtime_impl() {
             }
             // Pip-Boy equipment changes remain observable; menu pause only defers delivery, not shallow source capture.
             if (actor_event_binder && session->actor_event_capture_ready()) {
+                // A new save load forgets the previous load's dead; only a granted session watches them.
+                if (resurrections_generation!=runtime->generation().value()) {
+                    resurrections.reset();resurrections_generation=runtime->generation().value();
+                }
+                if (session->actor_resurrections_ready())
+                    resurrections.poll(std::chrono::steady_clock::now(),[](std::uint32_t actor) {
+                        return synth::adapters::FlatActorEvents::post_resurrected(actor);
+                    });
                 const auto events=synth::adapters::FlatActorEvents::take();
                 if (events.size) {
                     const auto* owner_session=session.get();const auto generation=runtime->generation();
@@ -1101,6 +1114,8 @@ void pump_runtime_impl() {
                     if (session.get()!=owner_session || runtime->generation()!=generation ||
                         !synth::adapters::FlatActorEvents::is_current(events.owner) || !actor_event_binder) return;
                     for (const auto& event : records) {
+                        if (event.kind == synth::core::ActorEventKind::death && session->actor_resurrections_ready())
+                            resurrections.remember(event.actor, event.observed_at);
                         if (event.actor == 0x14 && (event.kind == synth::core::ActorEventKind::equipped ||
                             event.kind == synth::core::ActorEventKind::unequipped))
                             player_inventory_refresh.mark_dirty(generation.value(), now);

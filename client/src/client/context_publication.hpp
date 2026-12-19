@@ -309,6 +309,10 @@ public:
         // never lists it. Listed last so a full manifest (128 entries) drops it; it fits once the server took 256.
         if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
             result.push_back("action.bring_npc");
+        // A dead NPC seen alive again (context.actor_events kind resurrected); the server grants it with actor_resurrections.
+        // VR never lists it. Listed last so a full manifest drops it.
+        if (variant == core::RuntimeVariant::flat && actor_events_available && result.size() < capabilities_max)
+            result.push_back("context.actor_events.resurrected.v1");
         // Small deeds in world events (lock picked, terminal hacked, items crafted, location cleared): sent only after the
         // server's detail_events grant, since an older server refuses the whole list over one unknown kind. VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)

@@ -64,6 +64,10 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   blow's weapon; "<victim> died at <place>." with no known killer) for the victim, a registered
   killer and the audience present, spread by its severity (below). Names come from
   the context's `actor_states`; a batch retry adds nothing. Deaths outside the captured actors are not seen.
+- **Returns from the dead.** A `resurrected` record (flat, `context.actor_events.resurrected.v1`) of a registered NPC
+  ends its death facts learned before (and a witnessed murder it folded into): they are no longer told, spread or
+  renewed, and a later death adds a new fact. The history line "<name> has returned from the dead." is written at
+  admission. Loading a save from before the return does not bring the ended fact back.
 - **Witnessed player kills.** The client sends the kill (`actor_events`) and the witnessed murder (`world_events`) in
   separate contexts, in either order. The second folds into the first when both are at the same place within one game
   hour: one witnessed (`crime`) fact, "<victim> was killed by {{player}} at <place>.", for the witnesses and the

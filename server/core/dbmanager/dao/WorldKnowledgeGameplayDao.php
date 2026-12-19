@@ -407,6 +407,22 @@ final class WorldKnowledgeGameplayDao
     }
 
     /**
+     * Stops telling that a registered NPC died because it is alive again at $gamets: each of its death facts (rule death, or
+     * a witnessed murder it folded into, rule crime with it as subject) learned at or before $gamets and still told then ends
+     * just before $gamets, which also ends its rumor spread and its renewals. Returns how many. Runs inside the caller's
+     * transaction.
+     */
+    public function endDeathFacts(string $playthroughId, string $subjectTag, int $gamets): int
+    {
+        return $this->connection()->executeStatement(
+            "UPDATE public.core_worldknowledge_fact SET expires_gamets = CAST(? AS bigint) - 1
+              WHERE playthrough_id = ? AND subject_tag = ? AND rule IN ('death', 'crime') AND source = 'game'
+                AND gamets <= ? AND (expires_gamets IS NULL OR expires_gamets >= ?)",
+            [$gamets, $playthroughId, $subjectTag, $gamets, $gamets]
+        );
+    }
+
+    /**
      * Removes the facts the game taught after game time $gamets, which the loaded earlier save never reached, and the daily
      * rumor scan markers of those days, so they are scanned again; returns how many facts. Hand-written rumors stay: the
      * game-time filter of every read hides them until the game reaches their time again. A renewal or Extend after $gamets

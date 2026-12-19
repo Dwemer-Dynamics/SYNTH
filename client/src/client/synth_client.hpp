@@ -353,6 +353,10 @@ public:
     [[nodiscard]] bool actor_events_ready() const noexcept {
         return actor_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // context.actor_events.resurrected.v1 (flat): granted by an actor-events init whose status carried actor_resurrections.
+    [[nodiscard]] bool actor_resurrections_ready() const noexcept {
+        return actor_resurrections_negotiated_.load(std::memory_order_acquire) && actor_events_ready();
+    }
     [[nodiscard]] bool extended_inventory_ready() const noexcept {
         return extended_inventory_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -606,6 +610,7 @@ public:
             quest_events_negotiated_.store(false, std::memory_order_release);
             player_events_negotiated_.store(false, std::memory_order_release);
             actor_events_negotiated_.store(false, std::memory_order_release);
+            actor_resurrections_negotiated_.store(false, std::memory_order_release);
             extended_inventory_negotiated_.store(false, std::memory_order_release);
             action_inventory_negotiated_.store(false, std::memory_order_release);
             consumption_negotiated_.store(false, std::memory_order_release);
@@ -808,6 +813,9 @@ public:
             const bool actor_support = supported_init && (action_inventory_support || inventory_support || status->code == "init_actor_events_accepted") &&
                 std::ranges::find(options_.capabilities, "context.actor_events") != options_.capabilities.end();
             actor_events_negotiated_.store(actor_support, std::memory_order_release);
+            actor_resurrections_negotiated_.store(actor_support && status->actor_resurrections &&
+                std::ranges::find(options_.capabilities, "context.actor_events.resurrected.v1") != options_.capabilities.end(),
+                std::memory_order_release);
             quest_events_negotiated_.store(supported_init &&
                 (action_inventory_support || inventory_support || actor_support || status->code == "init_quest_events_accepted" || status->code == "init_quest_events_tracking_accepted" || status->code == "init_quest_reactions_accepted" || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
                 std::ranges::find(options_.capabilities, "context.quest_events") != options_.capabilities.end(),
@@ -2794,6 +2802,7 @@ private:
     std::atomic_bool quest_events_negotiated_{};
     std::atomic_bool player_events_negotiated_{};
     std::atomic_bool actor_events_negotiated_{};
+    std::atomic_bool actor_resurrections_negotiated_{};
     std::atomic_bool extended_inventory_negotiated_{};
     std::atomic_bool combat_targets_negotiated_{};
     std::atomic_bool combat_contacts_negotiated_{};

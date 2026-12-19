@@ -92,7 +92,8 @@ public:
                 now-event.observed_at>maximum_capture_delay) { ++bound->rejected;continue; }
             std::optional<ActorEventItem> item;
             const bool death=event.kind==core::ActorEventKind::death;
-            if (!death || event.base_object) {
+            const bool equipment=event.kind==core::ActorEventKind::equipped || event.kind==core::ActorEventKind::unequipped;
+            if (equipment || (death && event.base_object)) {
                 const ActorEventItem* found{};
                 bool duplicate=false;
                 for (const auto& candidate:metadata.items) {
@@ -107,7 +108,7 @@ public:
             }
             std::optional<context::ActorIdentity> other;
             if (event.other_actor) if (const auto* actor=resolve(event.other_actor)) other=context::identity_of(*actor);
-            const auto knowledge=event.actor==snapshot.player().form_id() && event.kind!=core::ActorEventKind::death
+            const auto knowledge=event.actor==snapshot.player().form_id() && equipment
                 ? ActorEventKnowledge::player_equipment : ActorEventKnowledge::unavailable;
             bound->events.push_back({event,context::identity_of(*subject),std::move(other),std::move(item),knowledge});
         }

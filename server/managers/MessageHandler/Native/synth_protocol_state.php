@@ -813,7 +813,7 @@ function synth_protocol_persist_observation_history(
     $db, array $event, string $type, string $data, string $people, string $location, array $party, int $gamets
 ): void {
     if (($event['protocol_version'] ?? 1) !== 2
-        || !in_array($type, ['world_context', 'nearby_items', 'points_of_interest', 'quest_observation', 'quest_events', 'player_event', 'reading_event', 'world_event', 'actor_equipment'], true)
+        || !in_array($type, ['world_context', 'nearby_items', 'points_of_interest', 'quest_observation', 'quest_events', 'player_event', 'reading_event', 'world_event', 'actor_equipment', 'actor_resurrection'], true)
         || intval($event['payload']['snapshot_sequence'] ?? 0) < 1) {
         throw new InvalidArgumentException('Native observation requires an owned context sequence.');
     }

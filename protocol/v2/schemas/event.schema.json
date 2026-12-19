@@ -1031,6 +1031,19 @@
       }
     },
     {
+      "$comment": "actor-resurrections: a resurrected actor event needs context.actor_events.resurrected.v1",
+      "if": {
+        "properties": {
+          "type": {"const": "context"},
+          "payload": {
+            "required": ["actor_events"],
+            "properties": {"actor_events": {"properties": {"events": {"contains": {"properties": {"kind": {"const": "resurrected"}}, "required": ["kind"]}}}}}
+          }
+        }
+      },
+      "then": {"properties": {"capabilities": {"contains": {"const": "context.actor_events.resurrected.v1"}}}}
+    },
+    {
       "if": {
         "properties": {
           "type": {
