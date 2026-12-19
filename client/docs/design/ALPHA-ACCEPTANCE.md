@@ -636,7 +636,10 @@ been seen in the game.
 
 - [ ] Flat, talking to an NPC facing the player: the server log shows an `actor.perception` call and the prompt's
   `<in_sight>` lists the player as `ahead`, with correct left/right and rough distances for nearby people and objects.
-- [ ] A person behind a wall or behind the NPC is not listed; an object behind a wall in the same cell is (known limit).
+- [ ] Check fresh scans with the NPC facing away from the player camera. A wall hides a person and an object.
+      Open the door and check the object returns. Turn only the NPC and verify bearing and visibility change.
+- [ ] Verify partial actor text on unavailable physics and check crowded cells for self hits, glass, thin walls and
+      oversized bounds. Confirm no camera movement, image upload or extra vision call during a scan.
 - [ ] Locked doors and containers show `locked`; a seated or sleeping NPC shows `sitting` or `asleep`; a corpse `dead`.
 - [ ] No visible frame hitch when a reply is requested in a busy cell (Diamond City market, a settlement).
 - [ ] VR: `session.info` does not list `actor.perception` and the prompt has no `<in_sight>`.

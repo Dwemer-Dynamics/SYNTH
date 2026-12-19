@@ -4,8 +4,11 @@
 
 #include "fallout/commonlib_capture.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <exception>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -33,6 +36,28 @@ namespace synth {
 
         NpcPerception::Point point(const RE::NiPoint3& argValue) {
             return {argValue.x, argValue.y, argValue.z};
+        }
+
+        // A miss reaches the endpoint. A first hit must belong to this exact placed object's 3D tree.
+        std::optional<bool> objectVisible(RE::TESObjectCELL& argCell, const RE::NiPoint3& argEye,
+                                          const RE::NiPoint3& argTarget, RE::NiAVObject* argRoot) {
+            RE::bhkPickData pick;
+            pick.SetStartEnd(argEye, argTarget);
+            RE::CFilter filter{};
+            filter.SetCollisionLayer(RE::COL_LAYER::kLOS);
+            pick.castQuery.m_filterData.m_collisionFilterInfo = filter.filter;
+            (void)argCell.Pick(pick);
+            if (pick.pickFailed) return std::nullopt;
+            if (!pick.HasHit()) return true;
+            const auto fraction = pick.GetHitFraction();
+            if (!std::isfinite(fraction) || fraction < 0.0F || fraction > 1.0F) return std::nullopt;
+            auto* hit = pick.GetNiAVObject();
+            if (!hit) return std::nullopt;
+            for (unsigned depth = 0; hit && depth < 64; ++depth, hit = hit->parent) {
+                if (hit == argRoot) return true;
+            }
+            if (hit) return std::nullopt;
+            return false;
         }
 
         // The tag kind of a base form the scan keeps, or empty for one it ignores.
@@ -67,9 +92,20 @@ namespace synth {
         if (result.originPlugin.empty()) return std::nullopt;
         result.displayName = commonlib::bounded_label(npc->GetDisplayFullName());
         result.range = cell->IsInterior() ? NpcPerception::INTERIOR_RANGE : NpcPerception::EXTERIOR_RANGE;
-        auto eye = point(npc->GetPosition());
-        eye.z += NpcPerception::EYE_HEIGHT;
-        const auto yaw = static_cast<double>(npc->data.angle.z);
+        const auto origin = npc->GetPosition();
+        const auto unknown = std::numeric_limits<float>::quiet_NaN();
+        RE::NiPoint3 start{unknown, unknown, unknown};
+        RE::NiPoint3 look{unknown, unknown, unknown};
+        npc->GetEyeVector(start, look, false);
+        // Reject unset or implausibly remote eyes. Keep the original actor text scan on a bad pose.
+        const bool validEye = commonlib::point(start).finite() && commonlib::point(origin).finite() &&
+                              std::hypot(start.x - origin.x, start.y - origin.y, start.z - origin.z) <= 512.0F;
+        const bool validLook = commonlib::point(look).finite() && std::hypot(look.x, look.y) > 0.001F;
+        auto eye = point(validEye ? start : origin);
+        if (!validEye) eye.z += NpcPerception::EYE_HEIGHT;
+        const auto yaw = validLook ? std::atan2(static_cast<double>(look.x), static_cast<double>(look.y))
+                                   : static_cast<double>(npc->data.angle.z);
+        result.partial = !validEye || !validLook;
 
         // People and creatures: the player, then the high-process actors, each in the cone and range and seen by this
         // NPC's own detection (a line of sight and a visual level, as enemy awareness requires).
@@ -121,6 +157,12 @@ namespace synth {
             result.tags.push_back(std::move(tag));
         }
 
+        if (!validEye || !validLook || !cell->GetbhkWorld()) {
+            result.partial = true;
+            NpcPerception::finish(result);
+            return result;
+        }
+
         // Named objects of the NPC's own cell, copied under the cell's try-lock like the nearby-items capture.
         std::vector<RE::NiPointer<RE::TESObjectREFR>> references;
         {
@@ -138,23 +180,50 @@ namespace synth {
                 }
             }
         }
+        // Keep the strong references above alive through all picks. Spend the remaining checks nearest first.
+        struct Candidate {
+            RE::TESObjectREFR* reference;
+            RE::NiAVObject* root;
+            RE::NiPoint3 target;
+            std::string_view kind;
+            NpcPerception::Placement placement;
+        };
+        std::vector<Candidate> candidates;
         for (const auto& reference : references) {
             if (reference->GetFormID() == 0 || reference->IsDeleted() || reference->IsDisabled()) continue;
             const auto* base = reference->GetObjectReference();
             if (base == nullptr) continue;
             const auto kind = objectKind(base->GetFormType());
             if (kind.empty()) continue;
-            const auto placement = NpcPerception::place(eye, yaw, point(reference->GetPosition()), result.fovDegrees, result.range);
-            if (!placement) continue;
+            auto* root = reference->Get3D();
+            if (!root || reference->GetParentCell() != cell) continue;
+            const auto target = root->worldBound.center;
+            if (!commonlib::point(target).finite() || !std::isfinite(root->worldBound.fRadius) || root->worldBound.fRadius <= 0.0F) {
+                result.partial = true;
+                continue;
+            }
+            const auto placement = NpcPerception::place(eye, yaw, point(target), result.fovDegrees, result.range);
+            if (placement && placement->distance > 0.0) candidates.push_back({reference.get(), root, target, kind, *placement});
+        }
+        std::ranges::stable_sort(candidates, {}, [](const Candidate& argItem) { return argItem.placement.distance; });
+        for (const auto& [reference, root, target, kind, placement] : candidates) {
+            if (sightChecks == NpcPerception::MAX_SIGHT_CHECKS) {
+                result.partial = true;
+                break;
+            }
             auto name = NpcPerception::cleanName(commonlib::bounded_label(reference->GetDisplayFullName()));
             if (name.empty()) continue;
-            NpcPerception::Tag tag{std::string{kind}, std::move(name), placement->bearing, placement->height, placement->distance,
+            ++sightChecks;
+            const auto visible = objectVisible(*cell, start, target, root);
+            if (!visible) result.partial = true;
+            if (!visible.value_or(false)) continue;
+            NpcPerception::Tag tag{std::string{kind}, std::move(name), placement.bearing, placement.height, placement.distance,
                                    {}, 0, {}};
             if (kind == "door" || kind == "container" || kind == "terminal") {
                 auto* lock = reference->GetLock();
-                if (lock != nullptr && lock->GetLockLevel(reference.get()) != RE::LOCK_LEVEL::kUnlocked) tag.flags.emplace_back("locked");
+                if (lock != nullptr && lock->GetLockLevel(reference) != RE::LOCK_LEVEL::kUnlocked) tag.flags.emplace_back("locked");
             }
-            if (placement->distance <= NpcPerception::REACH) tag.flags.emplace_back("in_reach");
+            if (placement.distance <= NpcPerception::REACH) tag.flags.emplace_back("in_reach");
             result.tags.push_back(std::move(tag));
         }
         NpcPerception::finish(result);
