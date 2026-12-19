@@ -292,6 +292,15 @@ public:
         last_activity_at_ = when;
     }
 
+    // Menu and chat pauses are not quiet time: shift the bored clock forward by the paused span (capped at now), so the
+    // quiet time from before the pause is kept and resuming does not fire an ambient line at once (CHIM 4 #633).
+    void extend_activity(core::SnapshotClock::duration paused) {
+        if (paused <= core::SnapshotClock::duration::zero()) return;
+        const auto now = core::SnapshotClock::now();
+        std::scoped_lock lock{activity_mutex_};
+        last_activity_at_ = now - last_activity_at_ > paused ? last_activity_at_ + paused : now;
+    }
+
     [[nodiscard]] bool claim_bored(core::SnapshotClock::time_point now) {
         std::scoped_lock lock{activity_mutex_};
         if (now - last_activity_at_ <
