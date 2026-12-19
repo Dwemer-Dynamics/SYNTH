@@ -390,6 +390,22 @@ public:
         speech_owner_pump_ = std::move(pump);
     }
 
+    void set_speech_mix_pumps(float (*gain)(), void (*duck)(bool)) {
+        assert_game_thread();
+        gain_ = gain;
+        duck_ = duck;
+    }
+
+    float speech_gain() final {
+        assert_game_thread();
+        return gain_ ? gain_() : 1.0F;
+    }
+
+    void duck_music(bool wanted) final {
+        assert_game_thread();
+        if (duck_) duck_(wanted);
+    }
+
     void set_speech_spatial_pump(std::function<std::optional<runtime::RuntimeSpeechSpatial>(const runtime::RuntimeSpeechOwner&)> pump) {
         assert_game_thread();
         speech_spatial_pump_ = std::move(pump);
@@ -463,6 +479,7 @@ public:
 
     [[nodiscard]] core::RuntimeGeneration invalidate() {
         assert_game_thread();
+        duck_music(false);
         if (conversation_hold_pump_) conversation_hold_pump_({},true);
         if (speech_owner_pump_) (void)speech_owner_pump_(std::nullopt, true);
         if (speech_pump_) speech_pump_(std::nullopt, true);
@@ -507,6 +524,8 @@ private:
     std::function<runtime::RuntimeActionResult(const runtime::RuntimeFacingRequest&)> facing_pump_;
     std::function<void(const std::optional<runtime::RuntimeSpeechFrame>&, bool)> speech_pump_;
     std::function<bool(const std::optional<runtime::RuntimeSpeechOwner>&, bool)> speech_owner_pump_;
+    float (*gain_)(){};
+    void (*duck_)(bool){};
     std::function<std::optional<runtime::RuntimeSpeechSpatial>(const runtime::RuntimeSpeechOwner&)> speech_spatial_pump_;
     ActorDetailPump actor_detail_pump_;
     ActorDetailPump player_inventory_pump_;

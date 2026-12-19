@@ -31,6 +31,8 @@
                     ["Audio.VoiceVolume", "AI Voice Volume", "integer", "Set AI NPC speech volume.", 0.0, 100.0, 5.0],
                     ["Audio.HeadVoiceVolume", "Narrator / Player TTS Volume", "integer", "Adjust narrator and player TTS relative to AI voice volume. 100 keeps the current level.", 0.0, 200.0, 5.0],
                     ["Audio.Enable3DPlayback", "Enable 3D Audio Playback", "toggle", "Control player-heard spatial voice playback."],
+                    ["Audio.DuckMusic", "Lower Music During Speech", "toggle", "Lower music during audible speech without changing the music slider."],
+                    ["Audio.Muffle", "Muffle NPC Speech", "toggle", "Soften 3D NPC voices behind obstacles and underwater."],
                     ["Behavior.PauseDialogueOnMenu", "Pause Dialogue in Menus", "toggle", "Pause active AI dialogue audio while menus or the Pip-Boy are open."]
                 ],
                 "Distance & Timing": [

@@ -436,9 +436,107 @@ inline constexpr std::int32_t addiction_spell_type = 10;
     return result;
 }
 
+#if defined(SYNTH_WITH_F4SEVR)
+// Missing VR mappings abort a normal relocation. Inspect the loaded library once before using either group.
+// IDs below are the VR SDK dependencies of GetSingleton and the bhkWorld ray, never executable offsets.
+inline bool vr_speech_categories{}, vr_speech_ray{};
+inline void check_vr_speech_support() {
+    const REL::Offset2ID mappings{};
+    const auto mapped = [&](std::uint64_t id) {
+        return std::ranges::any_of(mappings, [id](const auto& entry) { return entry.id == id && entry.offset != 0; });
+    };
+    vr_speech_categories = mapped(484974);
+    vr_speech_ray = mapped(1326073) && mapped(526783) && mapped(747470) && mapped(547249) &&
+                    mapped(476687) && mapped(863406);
+}
+#endif
+
+// Read local multipliers once, even if a replacement dialogue chain cycles or omits Master.
+[[nodiscard]] inline float speech_gain() {
+    auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
+    if (!defaults) return 1.0F;
+    auto* master = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMasterSoundCategory);
+    auto* voice = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kDialogueVoiceCategory);
+    const auto gain = [](const RE::BGSSoundCategory* category) {
+        if (!category || !std::isfinite(category->volumeMult) || category->volumeMult < 0.0F) return 1.0F;
+        return category->CategoryMute() ? 0.0F : std::min(1.0F, category->volumeMult);
+    };
+    float result = gain(master);
+    std::array<RE::BGSSoundCategory*, 8> visited{};
+    for (auto& entry : visited) {
+        if (!voice || voice == master || std::ranges::find(visited, voice) != visited.end()) break;
+        entry = voice;
+        result *= gain(voice);
+        voice = voice->parentCategory;
+    }
+    return result;
+}
+
+// Only the game pump owns this attenuation. Never write volumeMult or hold a form pointer across frames.
+inline void duck_music(bool wanted) {
+    static std::uint32_t owner{};
+    static std::uint16_t original{}, applied{};
+    static bool yielded{};
+    if (!wanted) yielded = false;
+    if ((!wanted && !owner) || yielded) return;
+    // Restore the original form even when the default category is temporarily unavailable or replaced.
+    auto* music = owner ? RE::TESForm::GetFormByID<RE::BGSSoundCategory>(owner) : nullptr;
+    if (!owner) {
+        auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
+        if (!defaults) return;
+        music = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMusicSoundCategory);
+    }
+    if (!music || !music->GetFormID()) return;
+    // The SDK exposes an opaque FadeType. Use the value-initialized channel for both operations.
+    constexpr RE::BSISoundCategoryUtils::FadeType channel{};
+    const auto current = music->GetCategoryAttenuation(channel);
+    if (owner) {
+        if (current != applied) {
+            owner = 0;
+            yielded = wanted;
+        } else if (!wanted) {
+            music->SetCategoryAttenuation(channel, original);
+            if (music->GetCategoryAttenuation(channel) != applied) owner = 0;
+        }
+        return;
+    }
+    original = current;
+    applied = static_cast<std::uint16_t>(std::min(65535U, current + 600U));
+    if (original == applied) return;
+    music->SetCategoryAttenuation(channel, applied);
+    owner = music->GetFormID();
+}
+
+#if defined(SYNTH_WITH_F4SEVR)
+// Start at the effective headset position. The VR world API acquires its own read lock.
+[[nodiscard]] inline bool vr_speech_obstructed(RE::TESObjectCELL& cell, const RE::NiPoint3& start,
+                                                RE::PlayerCharacter& player, RE::Actor& speaker) {
+    if (!vr_speech_ray) return false;
+    auto* world = cell.GetbhkWorld();
+    const auto end = speaker.GetLookingAtLocation();
+    if (!world || !point(start).finite() || !point(end).finite()) return false;
+    RE::bhkPickData pick;
+    pick.SetStartEnd(start, end);
+    pick.collisionFilter.filter = static_cast<std::uint32_t>(RE::COL_LAYER::kLineOfSight);
+    if (!world->PickObject(pick)) return false;
+    const auto fraction = pick.GetHitFraction();
+    if (!std::isfinite(fraction) || fraction < 0.0F || fraction >= 0.97F) return false;
+    auto* hit = pick.GetNiAVObject();
+    if (!hit) return false;
+    const std::array roots{player.Get3D(false), player.Get3D(true), speaker.Get3D()};
+    for (unsigned depth = 0; hit && depth < 64; ++depth, hit = hit->parent)
+        if (std::ranges::find(roots, hit) != roots.end()) return false;
+    return true;
+}
+#else
+[[nodiscard]] inline bool hearing_ray_clear(RE::TESObjectCELL&, RE::PlayerCharacter&, RE::Actor&,
+                                            const std::vector<RE::NiAVObject*>&) noexcept;
+#endif
+
 // Lightweight active-clip capture. A loaded actor in the player's current physical area is required;
 // the immutable dialogue snapshot never substitutes for a missing current speaker or camera.
-[[nodiscard]] inline std::optional<runtime::RuntimeSpeechSpatial> speech_spatial_snapshot(const runtime::RuntimeSpeechOwner& owner) {
+[[nodiscard]] inline std::optional<runtime::RuntimeSpeechSpatial> speech_spatial_snapshot(
+    const runtime::RuntimeSpeechOwner& owner, bool muffle) {
 #if !defined(SYNTH_WITH_F4SEVR)
     const auto capture_owner = FlatPickedReference::stamp();
 #endif
@@ -450,13 +548,34 @@ inline constexpr std::int32_t addiction_spell_type = 10;
     auto* actor = RE::TESForm::GetFormByID<RE::Actor>(owner.speaker.form_id);
     if (!actor || actor == player || actor->IsDead(false) || actor->IsDisabled() || actor->IsDeleted() || !actor->Get3D() ||
         origin_plugin(*actor) != owner.speaker.origin_plugin) return {};
-    const auto* player_cell = player->GetParentCell();
+    auto* player_cell = player->GetParentCell();
     const auto* actor_cell = actor->GetParentCell();
     if (!player_cell || !actor_cell || (player_cell != actor_cell && (player_cell->IsInterior() || actor_cell->IsInterior() ||
         !player_cell->worldSpace || player_cell->worldSpace != actor_cell->worldSpace))) return {};
     try {
         auto result = runtime::RuntimeSpeechSpatial{point(actor->GetPosition()), pose(camera->cameraRoot->world), player_cell->IsInterior()};
         if (!result.speaker_position.finite() || owner.cancellation.is_cancelled()) return {};
+        if (muffle) {
+            static std::uint64_t generation{};
+            static std::uint32_t speaker{};
+            static core::SnapshotClock::time_point next{};
+            static bool obstructed{};
+            const auto now = core::SnapshotClock::now();
+            if (speaker != owner.speaker.form_id || generation != owner.generation || now >= next) {
+                generation = owner.generation;
+                speaker = owner.speaker.form_id;
+                next = now + std::chrono::milliseconds{250};
+#if defined(SYNTH_WITH_F4SEVR)
+                obstructed = vr_speech_obstructed(*player_cell, camera->cameraRoot->world.translate, *player, *actor);
+#else
+                obstructed = !hearing_ray_clear(*player_cell, *player, *actor,
+                    {player->Get3D(false), player->Get3D(true), actor->Get3D()});
+#endif
+            }
+            const bool submerged = player->boolFlags.any(RE::Actor::BOOL_FLAGS::kUnderwater) ||
+                                   actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kUnderwater);
+            result.muffle = submerged ? 1.0F : obstructed ? 0.5F : 0.0F;
+        }
 #if !defined(SYNTH_WITH_F4SEVR)
         if (capture_owner != FlatPickedReference::stamp()) return {};
 #endif
@@ -1845,7 +1964,7 @@ struct HearingPathSample final {
     core::SnapshotClock::time_point at{};
 };
 
-// Hearing-only geometric ray from the player's head to one actor's head on the LOS collision layer, so it has no
+// Geometric ray from the player's head to one actor's head on the LOS collision layer, so it has no
 // view cone. A hit on the listener, the player or another captured actor reads clear, and so does any failure.
 [[nodiscard]] inline bool hearing_ray_clear(RE::TESObjectCELL& cell, RE::PlayerCharacter& player, RE::Actor& listener,
                                             const std::vector<RE::NiAVObject*>& actor_roots) noexcept {

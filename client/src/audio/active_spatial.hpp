@@ -37,9 +37,11 @@ struct SpatialPlaybackSettings final {
 struct SpatialMix final {
     float volume{};
     float pan{};
+    float muffle{};
 
     [[nodiscard]] bool valid() const noexcept {
         return std::isfinite(volume) && volume >= 0.0F && volume <= 2.0F &&
+            std::isfinite(muffle) && muffle >= 0.0F && muffle <= 1.0F &&
             std::isfinite(pan) && pan >= -1.0F && pan <= 1.0F;
     }
 };

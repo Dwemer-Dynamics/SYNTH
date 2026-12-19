@@ -297,6 +297,7 @@ public:
     [[nodiscard]] bool stop_on_game_thread(runtime::IFalloutRuntime& runtime, bool discard) noexcept {
         try {
             runtime.assert_game_thread();
+            runtime.duck_music(false);
             return playback_.stop_on_game_thread([&runtime](const auto& owner, bool forget) {
                 return runtime.set_speech_owner(owner, forget);
             }, discard);
@@ -305,7 +306,8 @@ public:
 
     // Game-thread presentation pump: start/retire clips, surface failed audio as text, refresh the
     // active spatial frame and trigger one bounded receipt drain.
-    void pump(std::uint64_t generation, runtime::IFalloutRuntime& runtime) {
+    void pump(std::uint64_t generation, runtime::IFalloutRuntime& runtime, bool menu_open = false) {
+        playback_.set_game_mix(runtime.speech_gain(), menu_open, audio_.muffle);
         MouthBusy::get().open(generation);
         captions_.enqueue_failed(failed_playback_caption_);
         if (!failed_playback_caption_ && !playback_.pump(generation,
@@ -314,7 +316,9 @@ public:
             notify_("SYNTH voice playback failed; dialogue remains available as text");
         }
         if (playback_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
-        refresh_active_speech_spatial(generation, runtime);
+        // If menu pause is disabled, keep the running mix. Never capture actors in a menu.
+        if (!menu_open) refresh_active_speech_spatial(generation, runtime);
+        runtime.duck_music(audio_.duck_music && playback_.audible_foreground(generation));
         captions_.enqueue_failed(failed_playback_caption_);
         flush_speech_receipts(generation);
     }
@@ -710,6 +714,7 @@ private:
                 mix = audio::spatial_mix(request->settings, {source.x, source.y, source.z},
                     audio::Pose{{listener.x, listener.y, listener.z}, {forward.x, forward.y, forward.z}, {up.x, up.y, up.z}, 1},
                     captured->interior);
+                if (mix && audio_.muffle) mix->muffle = captured->muffle;
             }
         } catch (const std::exception&) {}
         // The request's generation and exact clip token are checked again after native capture.

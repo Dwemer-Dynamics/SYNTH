@@ -1,5 +1,16 @@
 # SYNTH open-alpha acceptance
 
+## Speech mix and music restoration
+
+- [ ] On flat and VR separately, move Master and dialogue through mute and back during
+      NPC, player and narrator speech. Check filler gain without music ducking.
+- [ ] Check music before, during and after successive lines, mute, Stop, interruption,
+      pause, load, title return and reconnect. Change the music slider and another mod's
+      attenuation mid-line. Verify both survive and DuckMusic off never lowers music.
+- [ ] Test Pip-Boy with pause on and off, resume position and no stale start after load.
+      Walk behind a wall, submerge each actor, emerge and clear the wall. Verify Muffle
+      off and nonspatial voices stay clear. Check VR headset movement and missing mappings.
+
 ## Chat reading position
 
 - [ ] Scroll back and wait for more captions. Verify the draft stays intact and New context
