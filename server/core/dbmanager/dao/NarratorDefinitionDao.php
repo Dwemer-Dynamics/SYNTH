@@ -97,7 +97,7 @@ final class NarratorDefinitionDao
     {
         return $this->connection()->fetchAllAssociative(
             'SELECT DISTINCT ON (d.definition_id) d.definition_id,d.scope,d.object_hint,r.revision_id,r.name,r.personality,
-                r.background,r.style,r.voice,r.profile_id,r.created_at,
+                r.background,r.style,r.voice,r.profile_id,r.narrator_actions_enabled,r.created_at,
                 (SELECT COUNT(*) FROM public.core_narrator_definition_revision x WHERE x.definition_id=d.definition_id) AS revisions
             FROM public.core_narrator_definition d JOIN public.core_narrator_definition_revision r USING(definition_id)
             WHERE d.retired_at IS NULL ORDER BY d.definition_id,r.revision_id DESC'

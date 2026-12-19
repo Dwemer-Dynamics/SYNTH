@@ -368,7 +368,7 @@ final class PrivateNarratorManager
         // Only the player's own words can ask for a game action; scene, cue and object turns never offer one. In the chorus only
         // the lead voice (the selected narrator) may offer one.
         if (in_array($payload['kind'], ['typed', 'voice'], true) && !array_key_exists('object', $payload)
-            && $speaker === $state['selected'])
+            && $speaker === $state['selected'] && in_array($revision['narrator_actions_enabled'] ?? true, [true, 't'], true))
             $this->offerAction($event, $context, $player, $text, $reply, $source['connector']);
         $this->output->complete();
     }
@@ -672,7 +672,8 @@ final class PrivateNarratorManager
                 PrivateNarratorActions::choiceMessages($offered, $player, $said, $reply, $npcs), action: true), $offered);
             if ($choice === null) return;
             $arguments = $this->legacy(fn(): ?array => PrivateNarratorActions::arguments($choice, $player, $npcs));
-            if ($arguments === null) return;
+            // The catalog may have changed during the decision. Recheck before issuing the single intent.
+            if ($arguments === null || !in_array($choice['code'], $this->legacy(fn(): array => PrivateNarratorActions::offered($event)), true)) return;
             $action = PrivateNarratorActions::wire($event, $context['player'], $choice['code'], $arguments, 1, $npcs);
             $ticks = $context['payload']['world']['game_time_ticks'] ?? 0;
             $this->output->assertActive();

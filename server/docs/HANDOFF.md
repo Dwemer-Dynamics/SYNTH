@@ -464,6 +464,12 @@ identity review and original field evidence remain explicit gates.
 
 ## Private narrator candidate
 
+Each private narrator revision stores `narrator_actions_enabled` (migration 20270108140800).
+Older revisions follow the Action Catalog. Edits without the field inherit the previous choice.
+Apply the new revision in game to change that save. Off skips the action decision and prevents
+intent publication. On still requires a supported action, capability and player confirmation.
+Bring NPC moves an existing registered actor. It cannot create a character.
+
 The optional private narrator contract adds separate immutable definition revisions and save-branched private
 transcripts. Existing context snapshots capture opaque private-state IDs; SCTX and ordinary NPC receipts remain
 unchanged. Private data is excluded from NPC history and journal sources. See [PRIVATE-NARRATOR.md](PRIVATE-NARRATOR.md).

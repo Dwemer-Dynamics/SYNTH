@@ -142,6 +142,11 @@ SynthUi.page('narrator', ctx => {
     const actionRows = $('[data-action-rows]');
     const actionStatus = $('[data-actions-status]');
     // Each row owns its pending intent. A reread for one switch cannot replace another pending row.
+    // The private turn accepts only these catalog entries, even when other narrator modes have more.
+    const privateCodes = new Set(['SpawnCaps', 'SpawnItem', 'TeleportActor', 'BringNpc']);
+    const refreshActionNote = () => {
+        $('[data-private-actions-off]').hidden = !!actionRows.querySelector('[data-private-enabled]');
+    };
     const actionRow = action => {
         const code = action.code;
         const label = h('td');
@@ -155,6 +160,8 @@ SynthUi.page('narrator', ctx => {
             && typeof item.offers?.narrator === 'boolean'
             && (!Object.hasOwn(item, 'revision') || (typeof item.revision === 'string' && /^[a-f0-9]{64}$/.test(item.revision)));
         const show = () => {
+            row.toggleAttribute('data-private-enabled', privateCodes.has(code) && action.activated);
+            refreshActionNote();
             label.textContent = action.prompt_name || code;
             badge.className = 'synth-pill' + (action.activated ? ' is-ok' : '');
             badge.textContent = action.activated ? 'On' : 'Off';
@@ -191,6 +198,7 @@ SynthUi.page('narrator', ctx => {
                 }
                 if (!current?.offers.narrator) {
                     row.remove();
+                    refreshActionNote();
                     status(actionStatus, code + ' is no longer offered to the narrator.');
                     return;
                 }
@@ -225,6 +233,7 @@ SynthUi.page('narrator', ctx => {
             const actions = [...(catalog.actions ?? []), ...(catalog.custom ?? [])].filter(action => action.offers?.narrator);
             status(actionStatus, actions.length ? '' : 'No action is offered to the narrator.');
             actionRows.replaceChildren(...actions.map(actionRow));
+            refreshActionNote();
             $('[data-actions]').hidden = false;
         } catch (error) {
             if (error?.name === 'AbortError') return;
@@ -253,9 +262,13 @@ SynthUi.page('narrator', ctx => {
     let baseline;
     const objectRows = $('[data-object-rows]');
     const objectHint = $('[data-object-hint]');
-    const privateValues = () => [...PRIVATE_FIELDS, 'profile_id', 'scope', 'object_hint'].map(field => privateForm.elements[field].value);
+    const privateValues = () => [...PRIVATE_FIELDS, 'profile_id', 'scope', 'object_hint'].map(field => privateForm.elements[field].value)
+        .concat(privateForm.elements.narrator_actions_enabled.checked);
     // A talking object (scope "object") is bound in game instead of selected, and its hint describes the thing it speaks from.
-    const showScope = () => { objectHint.hidden = privateForm.elements.scope.value !== 'object'; };
+    const showScope = () => {
+        objectHint.hidden = privateForm.elements.scope.value !== 'object';
+        $('[data-private-actions]').hidden = !objectHint.hidden;
+    };
     privateForm.elements.scope.addEventListener('change', showScope);
     const privateDirty = () => baseline && !same(baseline, privateValues());
     const recordUrl = id => url.ui('/configuration', {tab: 'narrator', narrator_definition: id}) + '#private-narrators';
@@ -319,6 +332,7 @@ SynthUi.page('narrator', ctx => {
         chooseProfile(narrator?.profile_id == null ? '' : String(narrator.profile_id));
         privateForm.elements.scope.value = narrator?.scope === 'object' ? 'object' : 'narrator';
         privateForm.elements.scope.disabled = !!narrator;
+        privateForm.elements.narrator_actions_enabled.checked = narrator?.narrator_actions_enabled ?? true;
         privateForm.elements.object_hint.value = narrator?.object_hint ?? '';
         showScope();
         heading.textContent = narrator ? 'Edit ' + narrator.name + ' (new revision)' : 'New private narrator';
@@ -660,6 +674,7 @@ SynthUi.page('narrator', ctx => {
         // The scope is chosen once, on Create; only a talking object sends its hint.
         if (!editingId) body.scope = privateForm.elements.scope.value;
         if (privateForm.elements.scope.value === 'object') body.object_hint = privateForm.elements.object_hint.value;
+        else body.narrator_actions_enabled = privateForm.elements.narrator_actions_enabled.checked;
         if (editingId) {
             body.definition_id = editingId;
             body.expected_revision = editingRevision;

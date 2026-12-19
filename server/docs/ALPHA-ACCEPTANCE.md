@@ -600,6 +600,11 @@ the mirrored protocol verifier only.
 
 ## Private narrator
 
+- [ ] Apply two private narrator revisions with opposite action switches. Check typed and voice turns,
+      reload the earlier save and edit with an older editor. Off must produce no action decision or intent.
+      Disable the catalog entry during a choice and verify no offer. With both switches on, decline once,
+      then accept a separate request and verify a single receipt for the intended target.
+
 - [ ] Reviewed installation upgrade and paired client negotiation (no deployment is part of this change).
 - [ ] Flat and VR game acceptance independently: saved revisions/selection/transcript, cancellation and next-NPC privacy.
 - [ ] Live configured model, speech recognition and voice-provider acceptance. Disposable tone fixtures prove no voice quality.

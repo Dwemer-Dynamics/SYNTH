@@ -27,6 +27,9 @@ class AbstractNarratorDefinitionRevision
     #[ORM\Column(type: 'text')]
     protected string $name;
 
+    #[ORM\Column(name: 'narrator_actions_enabled', type: 'boolean')]
+    protected bool $narratorActionsEnabled;
+
     #[ORM\Column(type: 'text')]
     protected string $personality;
 
@@ -54,6 +57,7 @@ class AbstractNarratorDefinitionRevision
             'created_at' => $this->createdAt,
             'definition_id' => $this->definitionId,
             'name' => $this->name,
+            'narrator_actions_enabled' => $this->narratorActionsEnabled,
             'personality' => $this->personality,
             'prior_revision_id' => $this->priorRevisionId,
             'profile_id' => $this->profileId,
