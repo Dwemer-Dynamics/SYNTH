@@ -20,7 +20,8 @@ final class TurnFollowerCommand
         synth_jev_prepare_actions($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript);
         TwoStepActions::prepare(\Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript);
         // A group companion order ("You two, take a seat", GROUP_ORDER_COMMANDS) rides the ordinary reply instead of the
-        // wait handoffs; a mixed "follow me" releases its wait-held members in that same reply.
+        // wait handoffs; a mixed "follow me" releases its wait-held members in that same reply. With GROUP_ORDER_WILLINGNESS
+        // one bounded decision call first keeps only the members who accept; nobody left still skips the single path.
         require_once __DIR__.'/CompanionOrders.php';
         if (CompanionOrders::prepareGroup($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript)) return;
         // A group wait order ("Both of you, wait here", WAIT_GROUP_COMMANDS) runs first; otherwise the single path is unchanged.
