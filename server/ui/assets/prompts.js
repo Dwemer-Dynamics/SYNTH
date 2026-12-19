@@ -212,6 +212,9 @@ SynthUi.page('prompts', ctx => {
                 if (value.split(marker).length !== 2) return 'Keep ' + marker + ' exactly once.';
                 rest = rest.replace(marker, '');
             }
+            if (item.prompt_key.endsWith('_diary__fixed') && new TextEncoder().encode(rest).length >= 16384) {
+                return 'Use fewer than 16384 bytes outside the diary wording placeholder.';
+            }
             if (/[{}]/.test(rest)) return 'Use only the placeholders in the default instructions.';
         }
         return '';
@@ -414,6 +417,8 @@ SynthUi.page('prompts', ctx => {
         busy = false;
         if (replacedCurrent) open(key);
         else {
+            // A linked setting can change without replacing this editor's unsaved text.
+            if (current?.item.control) editorBox.querySelector('.pm-controls')?.replaceWith(relatedControls(current.item));
             current?.changed();
             drawList();
         }

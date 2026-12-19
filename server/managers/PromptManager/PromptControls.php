@@ -125,6 +125,10 @@ final class PromptControls
                 }
                 $rest = str_replace($marker, '', $rest);
             }
+            // Leave at least one byte for the required diary wording.
+            if (str_ends_with($id, '_diary') && strlen($rest) >= 16384) {
+                throw new InvalidArgumentException('Use fewer than 16384 bytes outside the diary wording placeholder.');
+            }
             if (strpbrk($rest, '{}') !== false || trim($value) === '') {
                 throw new InvalidArgumentException('Use only the placeholders in the default instructions.');
             }

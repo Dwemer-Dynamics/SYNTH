@@ -235,8 +235,9 @@ function synth_diary_capture_character($db, ?array $identity, string $prompt, ?i
         if ($role !== 'npc' || $event['payload']['reason'] === 'manual') {
             $request = $role . '_diary';
             $maxTokens = \Synth\Managers\PromptManager\PromptControls::tokens($request, $maxTokens);
-            $prompt = \Synth\Managers\PromptManager\PromptControls::fixed($request, $prompt);
-            if (strlen($prompt) > 16384) throw new LogicException('Invalid diary instruction.');
+            // Wording varies by actor. Keep the validated original if the frame would exceed the capture limit.
+            $expanded = \Synth\Managers\PromptManager\PromptControls::fixed($request, $prompt);
+            if (strlen($expanded) <= 16384) $prompt = $expanded;
         }
         $playerOwned=$role!=='npc';$narrator=$role==='narrator';
         $binding=$playerOwned ? synth_diary_player_owned_binding($db,$event,$role) : synth_diary_npc_binding($db,$event,$identity);

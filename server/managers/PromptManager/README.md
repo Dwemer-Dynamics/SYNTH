@@ -31,6 +31,8 @@ Legacy and native workers share the summary and middle-term controls. Clearing t
 worker's original wording. Global compaction and individual summaries use separate request budgets.
 Invalid stored overrides are ignored. Frozen jobs keep their captured inputs. Automatic NPC diaries
 retain their approved dispatch limits and instructions. Only manual NPC diaries use the NPC diary controls.
+Diary frames must leave room for wording within 16,384 UTF-8 bytes. If the expanded instructions exceed
+that limit, capture uses the original wording without the frame.
 
 ## Code-owned editable entries
 
