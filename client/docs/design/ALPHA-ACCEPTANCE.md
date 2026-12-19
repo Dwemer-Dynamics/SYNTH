@@ -565,6 +565,8 @@ confirmation mailbox only; nothing below has been seen in the game.
   turn reflects it.
 - [ ] Yes on `kill_target` kills an ordinary NPC; an essential NPC is refused and stays alive.
 - [ ] Yes on `teleport_actor` moves the player to a named location's marker.
+- [ ] With Bring NPC switched on and a 256-capability server, "Bring Nick here" offers `bring_npc`; Yes moves Nick to
+  the player (the NPC editor's Send back returns him), and a fighting or quest-held NPC is refused.
 - [ ] Cancel, Escape, new speech, push-to-talk, Stop and a 60 s wait run nothing and send the matching receipt.
 - [ ] Leaving the cell or loading a save while the box is open runs nothing.
 - [ ] The Menu Framework absent, and VR: the capability is never advertised and no box appears.

@@ -1,7 +1,7 @@
 # Player-confirmed actions (client)
 
-The narrator's cheat actions (`director_command`, `spawn_caps`, `spawn_item`, `teleport_actor`, `kill_target`) never
-run when they arrive. The game shows the server's one-line summary in a Yes/Cancel box and runs the action only on
+The narrator's cheat actions (`director_command`, `spawn_caps`, `spawn_item`, `teleport_actor`, `kill_target`,
+`bring_npc`) never run when they arrive. The game shows the server's one-line summary in a Yes/Cancel box and runs the action only on
 Yes. Every way the box can end sends exactly one `synth.action.confirm-result.v2` with a receipt. The wire contract is
 in [protocol/v2/README.md](../../../protocol/v2/README.md) ("Player-confirmed actions and action receipts"); the server
 half is `server/managers/ActionsManager`. Not yet exercised in the game: see
@@ -39,6 +39,11 @@ actions suite) and the R01 wire golden gate.
 - `kill_target` reports `applied` only when the target is dead afterwards; an essential or protected actor is refused.
 - `teleport_actor` issues the game's own move to the destination reference or the location's map marker; the move
   completes on a later frame.
+- `bring_npc` runs the NPC editor's flat Bring here (`npc.travel` teleport, `SYNTHWait.TravelByFormIds`) for the named
+  NPC. The NPC is usually elsewhere, so it is not looked for in the captured scene; the game refuses a dead, disabled,
+  fighting, hostile, follower, waiting, scene or quest-alias NPC, and keeps the usual Send back marker. It reports
+  `applied` once the script says the NPC was moved; a script that does not answer in 10 seconds is `unknown`. It is
+  listed last in the manifest (`action.bring_npc`), so it is offered only once the server took 256 capabilities.
 - `director_command` runs nothing in the game. Yes sends `applied` / `command_run` and the server runs the director.
 - A HUD line reports success, a failure that could not be observed, or a scene that no longer matches.
 

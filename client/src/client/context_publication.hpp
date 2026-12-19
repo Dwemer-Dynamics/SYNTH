@@ -305,6 +305,10 @@ public:
         // lists it (no proven headset capture for this path). Listed last so a full manifest drops it.
         if (variant == core::RuntimeVariant::flat && use_pipvision && result.size() < capabilities_max)
             result.push_back("action.use_pipvision");
+        // The narrator's confirmed Bring here (narrator.actions.v1): the NPC editor's flat move behind the player's Yes. VR
+        // never lists it. Listed last so a full manifest (128 entries) drops it; it fits once the server took 256.
+        if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
+            result.push_back("action.bring_npc");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

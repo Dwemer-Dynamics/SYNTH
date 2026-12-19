@@ -833,7 +833,9 @@ private:
                     deadline - tasks::TaskLanes::Clock::now(), std::chrono::milliseconds{1}));
             return confirm::prompt().ask(shown.summary, session_, terminal_, window);
         };
-        io.execute = [&](const runtime::RuntimeActionRequest& request) { return run_native(request, session_, deadline); };
+        io.execute = [&](const runtime::RuntimeActionRequest& request) {
+            return request.name == runtime::RuntimeActionName::bring_npc ? bring_npc(request, deadline) : run_native(request, session_, deadline);
+        };
         auto decided = confirm::run(binding, io, session_, deadline);
         if (!decided) return std::nullopt;
         if (decided->receipt.outcome == "applied" && action.name != "director_command") notify_("Done: " + binding.summary);
@@ -936,6 +938,49 @@ private:
                 std::chrono::steady_clock::now() >= limit) return "conversation_ended";
         }
         return future.get();
+    }
+
+    // Worker thread. A87-3: the narrator's confirmed Bring here, run as the NPC editor's own flat move (npc.travel teleport):
+    // the game thread checks the NPC and starts the SYNTHWait call, then this thread waits for the script's answer. Null
+    // when it was not dispatched; a move that has not answered in time is pending (its outcome is unknown, it may still
+    // happen).
+    [[nodiscard]] std::optional<runtime::RuntimeActionResult> bring_npc(const runtime::RuntimeActionRequest& request,
+                                                                        core::SnapshotClock::time_point deadline) {
+        using Status = runtime::RuntimeActionStatus;
+        const auto& cancellation = request.cancellation;
+        const auto stopped = [&] {
+            return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) || core::SnapshotClock::now() >= deadline;
+        };
+        auto promise = std::make_shared<std::promise<std::optional<NpcTravel::Start>>>();
+        auto future = promise->get_future();
+        const NpcTravel::Request move{request.actor.form_id, request.actor.origin_plugin, request.actor.playthrough_id,
+                                      NpcTravel::Action::TELEPORT};
+        const auto dispatch = dispatcher_.try_enqueue(cancellation.generation(), [promise, move](runtime::IFalloutRuntime& fallout) {
+            try { promise->set_value(fallout.start_npc_travel(move)); }
+            catch (...) { promise->set_value(std::nullopt); }
+        });
+        if (dispatch != runtime::DispatchResult::accepted) return std::nullopt;
+        while (future.wait_for(std::chrono::milliseconds{10}) != std::future_status::ready) {
+            if (stopped()) return std::nullopt;
+        }
+        const auto start = future.get();
+        if (!start) return runtime::RuntimeActionResult{Status::unavailable, "the NPC is not loaded in this playthrough or the move is unavailable"};
+        auto outcome = start->outcome;
+        // The script answers within a few frames; the NPC editor's own call waits about six seconds.
+        const auto until = std::min(deadline, core::SnapshotClock::now() + std::chrono::seconds{10});
+        while (!outcome) {
+            if (const auto result = NpcTravel::get().result(start->ticket)) { outcome = result->outcome; break; }
+            if (stopped() || core::SnapshotClock::now() >= until)
+                return runtime::RuntimeActionResult{Status::failed, "the move did not answer in time; it may still happen", {}, {}, true};
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
+        switch (*outcome) {
+        case NpcTravel::Outcome::DONE: return runtime::RuntimeActionResult{Status::succeeded, "the NPC was moved to the player"};
+        case NpcTravel::Outcome::FULL: return runtime::RuntimeActionResult{Status::rejected, "too many NPCs already wait to be sent back"};
+        case NpcTravel::Outcome::NO_RETURN:
+        case NpcTravel::Outcome::BLOCKED: break;
+        }
+        return runtime::RuntimeActionResult{Status::rejected, "the game cannot move this NPC now (combat, scene, quest, follower or menu)"};
     }
 
     // Worker thread. One native request on the game thread with the same completion, deadline and pending

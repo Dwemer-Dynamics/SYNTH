@@ -22,7 +22,7 @@ class ValidationError(ValueError):
     pass
 
 
-PLAYER_CONFIRM_ACTIONS = {"director_command", "spawn_caps", "spawn_item", "teleport_actor", "kill_target"}
+PLAYER_CONFIRM_ACTIONS = {"director_command", "spawn_caps", "spawn_item", "teleport_actor", "kill_target", "bring_npc"}
 
 
 def unique_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:

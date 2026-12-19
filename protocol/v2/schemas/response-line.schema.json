@@ -506,7 +506,8 @@
                       "spawn_caps",
                       "spawn_item",
                       "teleport_actor",
-                      "kill_target"
+                      "kill_target",
+                      "bring_npc"
                     ]
                   }
                 }

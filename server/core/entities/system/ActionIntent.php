@@ -20,6 +20,12 @@ final class ActionIntent extends AbstractActionIntent
         return self::copyOf($mapped);
     }
 
+    /** The applied moves of one action in a playthrough (ActionIntentDao::appliedTargets). @return list<array{target: string, recent: bool}> */
+    public static function appliedTargets(string $actionName, string $playthroughId, int $withinSeconds, int $limit): array
+    {
+        return ActionIntentDao::current()->appliedTargets($actionName, $playthroughId, $withinSeconds, $limit);
+    }
+
     /** Claims an issued Use PipVision action for its one capture; true only for the first claim (ActionIntentDao). */
     public static function claimPipVision(object $db, string $actionId, string $sessionId, int $generation, int $actorIdentityId): bool
     {

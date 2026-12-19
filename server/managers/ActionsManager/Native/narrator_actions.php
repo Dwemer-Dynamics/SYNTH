@@ -328,6 +328,10 @@ function synthPostProcessNarratorActions(array $actions): array
 
         $parameters = synthNarratorActionParameterArray($decoded);
         $declared = \Synth\Managers\ActionsManager\ActionRegistry::find($action);
+        // Bring NPC is the private narrator's alone (PrivateNarratorActions picks the NPC); this mode never sends it.
+        if ($action === 'BringNpc') {
+            continue;
+        }
         if ($declared !== null && $declared->needsPlayerConfirm()) {
             // Cheat actions run only after the player's Yes (owner decision, 2026-12-08). A game that cannot ask the
             // player (v1, VR, no action.player_confirm) gets nothing, and the refusal is kept for the next turn.

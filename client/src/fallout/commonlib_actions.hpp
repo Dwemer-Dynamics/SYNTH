@@ -511,6 +511,9 @@ struct EquipmentInventory final {
         return finish(std::move(result));
 #endif
     }
+    case runtime::RuntimeActionName::bring_npc:
+        // The action worker runs Bring here through start_npc_travel (the NPC editor's move); nothing runs here.
+        return {runtime::RuntimeActionStatus::unavailable, "bring_npc runs through the NPC move"};
     case runtime::RuntimeActionName::spawn_caps:
     case runtime::RuntimeActionName::spawn_item:
     case runtime::RuntimeActionName::teleport_actor:

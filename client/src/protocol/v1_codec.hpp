@@ -202,9 +202,9 @@ struct VisualResponse {
     std::uint64_t generation{};
     bool ok{};
 };
-// The five actions the player confirms first (protocol/v2/README.md, "Player-confirmed actions and action receipts").
-inline constexpr std::array<std::string_view, 5> player_confirm_actions{
-    "director_command", "spawn_caps", "spawn_item", "teleport_actor", "kill_target"};
+// The six actions the player confirms first (protocol/v2/README.md, "Player-confirmed actions and action receipts").
+inline constexpr std::array<std::string_view, 6> player_confirm_actions{
+    "director_command", "spawn_caps", "spawn_item", "teleport_actor", "kill_target", "bring_npc"};
 [[nodiscard]] inline bool is_player_confirm_action(std::string_view name) noexcept {
     return std::ranges::find(player_confirm_actions, name) != player_confirm_actions.end();
 }

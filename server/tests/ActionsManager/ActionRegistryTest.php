@@ -28,12 +28,12 @@ final class ActionRegistryTest extends TestCase
     {
         ActionDefinitions::assertValid();
         $codes = ActionRegistry::codes();
-        self::assertCount(47, $codes);
+        self::assertCount(48, $codes);
         self::assertSame($codes, array_values(array_unique($codes)));
         $wire = array_map(static fn (ActionDeclaration $declaration): string => $declaration->wireName(), ActionRegistry::declarations());
         self::assertSame($wire, array_values(array_unique($wire)));
         foreach (ActionRegistry::declarations() as $declaration) {
-            $cheat = in_array($declaration->code, ['DirectorCommand', 'SpawnCaps', 'SpawnItem', 'TeleportActor', 'KillTarget'], true);
+            $cheat = in_array($declaration->code, ['DirectorCommand', 'SpawnCaps', 'SpawnItem', 'TeleportActor', 'KillTarget', 'BringNpc'], true);
             self::assertSame($cheat, $declaration->needsPlayerConfirm(), $declaration->code);
             self::assertSame($cheat, $declaration->receipt === 'confirm_result', $declaration->code);
             self::assertSame($cheat, $declaration->family === 'cheats', $declaration->code);
@@ -117,7 +117,7 @@ final class ActionRegistryTest extends TestCase
             self::assertSame($base['action_name'], $kept['action_name']);
         }
         $rows = ActionRegistry::rows(['GiveCapsTo' => $custom]);
-        self::assertCount(47, $rows);
+        self::assertCount(48, $rows);
         self::assertSame('Hand_Over_Caps', $rows['GiveCapsTo']['action_name']);
         self::assertSame(ActionRegistry::find('Follow')->row(), $rows['Follow']);
     }

@@ -1432,10 +1432,13 @@ receipt follows. `stop` answers `reading` with `status` `stopped`. `next` and `s
 `reading_none`; a companion reading aloud on this load answers `reading_busy`.
 
 `narrator.actions.v1` (flat only, with `action.player_confirm`) lets a `narrator_turn` response to a typed or voice
-turn carry one player-confirmed `action` line after its `narrator_reply`: `spawn_caps`, `spawn_item` or
-`teleport_actor`, exactly as in "Player-confirmed actions" below. The client queues it for the confirm box once the
+turn carry one player-confirmed `action` line after its `narrator_reply`: `spawn_caps`, `spawn_item`,
+`teleport_actor` or `bring_npc`, exactly as in "Player-confirmed actions" below. The client queues it for the confirm box once the
 reply has played; its `action_result` binds to that narrator turn's `turn_id` and `context_sequence`, records the
 receipt and gets no follow-up line. `teleport_actor` is the player's fast travel to a discovered map marker outside combat.
+`bring_npc` (capability `action.bring_npc`, flat only, listed last in the manifest) brings one registered NPC the
+player named to the player: `target` is that NPC (never the Sole Survivor), `arguments` holds only `target_name`, and
+the game runs the NPC editor's Bring here (`npc.travel` teleport) after Yes. The NPC need not be in the captured scene.
 
 `narrator.offers.v1` is the light web pairing. With the grant, `narrator_state` carries `offer` (`offer_id` and the
 offered `definition_id`, `revision_id`, `display_name`) while the Narration page's update for this playthrough waits
@@ -1446,14 +1449,15 @@ an expired, answered or foreign offer. The notify wake topic `narrator.offer` as
 ## Player-confirmed actions and action receipts (2026-12-08)
 
 The narrator's cheat actions run only after the player says Yes: `director_command`, `spawn_caps`, `spawn_item`,
-`teleport_actor` and `kill_target` (server codes DirectorCommand, SpawnCaps, SpawnItem, TeleportActor, KillTarget).
+`teleport_actor`, `kill_target` and `bring_npc` (server codes DirectorCommand, SpawnCaps, SpawnItem, TeleportActor,
+KillTarget, BringNpc).
 The server's action registry (`managers/ActionsManager`) declares which actions need this; the client never decides.
 
 **Capability.** `action.player_confirm` is flat only and requires `dialogue.turn_ownership`. Only an init whose status
 carries `player_confirm: true` grants it; older acknowledgements and VR never do. Each action still needs its own
 capability (`action.spawn_caps` and so on). A game without the grant is never sent one of these actions: the server
 refuses it before sending and keeps a `refused` / `confirm_unavailable` receipt for the narrator's next turn. On v1
-the five actions are never sent.
+the six actions are never sent.
 
 **Action.** An `action` line whose `payload.action` is `confirm-action.schema.json`. `actor` is the captured Sole
 Survivor (`0x00000014`): the game carries the action out for the player. `target` is a captured actor when the action
