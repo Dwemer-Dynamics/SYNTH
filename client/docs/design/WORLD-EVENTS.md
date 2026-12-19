@@ -18,6 +18,14 @@ schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORL
 | `crime_witnessed` | off by default (`[RpgEvents] CrimeEvents=false`) | exact crime misc-stat slots (trigger only, below) |
 | `fast_travel` | sent | inferred on the game pump from two samples (below); no engine event exists |
 | `mod_event` | sent | another mod's context event through the public mod API ([MOD-API.md](MOD-API.md)); queued by `src/features/plugins/ModEvents`, added after the game's own events within the batch limit |
+| `lock_picked` | sent after `detail_events` (`[RpgEvents] DetailEvents=true`) | pinned `LocksPicked` source; empty event, so no `object` |
+| `terminal_hacked` | same | pinned `TerminalHacked` source; its handle names the terminal |
+| `items_crafted` | same | `ItemCrafted` sink, one per item; one event per station visit (up to 8 stacks), sent once no crafting menu is open for 3 seconds |
+| `location_cleared` | same | pinned `TESLocationClearedEvent` source; only while the player stands in that location, once per location per load |
+
+The last four live in `src/fallout/flat/flat_detail_events.hpp` and need capability `context.world_events.detail.v1` plus
+the server's `status.detail_events: true`, because an older server refuses the whole list over one unknown kind. They
+only add history rows; a remark needs its key ticked in the server's `RPG_COMMENTS`, which no default list does.
 
 `current_package.procedure` is not added: see "Package procedure" below.
 

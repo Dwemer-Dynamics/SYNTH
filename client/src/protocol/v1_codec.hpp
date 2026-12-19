@@ -278,7 +278,7 @@ struct AuthoredQuestNotice { std::string id, text; };
 // speech.name_targeting.v1: the spoken line opened with another offered candidate's name; nothing else ran.
 struct SpeechRetarget { Identity target; std::string transcript; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
@@ -939,7 +939,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget", "capabilities_max"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget", "capabilities_max"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1026,6 +1026,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).player_confirm = boolean(payload, "player_confirm");
         if (payload.find("world_events"))
             std::get<Status>(line.payload).world_events = boolean(payload, "world_events");
+        if (payload.find("detail_events"))
+            std::get<Status>(line.payload).detail_events = boolean(payload, "detail_events");
         if (payload.find("event_comments"))
             std::get<Status>(line.payload).event_comments = boolean(payload, "event_comments");
         if (payload.find("party_reactions"))
@@ -2658,6 +2660,7 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
         context.runtime_variant != "flat" || player.playthrough_id.empty() ||
         std::ranges::find(context.capabilities, "context.world_events") == context.capabilities.end())
         throw std::invalid_argument{"invalid or unnegotiated world events"};
+    const bool detail = std::ranges::find(context.capabilities, "context.world_events.detail.v1") != context.capabilities.end();
     const auto form = [](const core::WorldForm& value) {
         char id[11]{};
         std::snprintf(id, sizeof(id), "0x%08X", value.form_id);
@@ -2677,7 +2680,7 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
     for (const auto& value : values) {
         const auto& event = value.event;
         if (!event.valid() || value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
-            std::ranges::find(serials, event.serial) != serials.end())
+            std::ranges::find(serials, event.serial) != serials.end() || (core::world_event_detail_kind(event.kind) && !detail))
             throw std::invalid_argument{"invalid world event"};
         serials.push_back(event.serial);
         auto fields = object({{"event_id", "world:" + std::to_string(event.serial)},
@@ -2688,6 +2691,10 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
         if (event.kind == core::WorldEventKind::container_exchange) {
             fields.emplace_back("given", stacks(event.given));
             fields.emplace_back("taken", stacks(event.taken));
+            fields.emplace_back("truncated", event.truncated);
+        }
+        if (event.kind == core::WorldEventKind::items_crafted) {
+            fields.emplace_back("items", stacks(event.items));
             fields.emplace_back("truncated", event.truncated);
         }
         if (event.crime) {

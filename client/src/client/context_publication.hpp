@@ -309,6 +309,10 @@ public:
         // never lists it. Listed last so a full manifest (128 entries) drops it; it fits once the server took 256.
         if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
             result.push_back("action.bring_npc");
+        // Small deeds in world events (lock picked, terminal hacked, items crafted, location cleared): sent only after the
+        // server's detail_events grant, since an older server refuses the whole list over one unknown kind. VR never lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
+            result.push_back("context.world_events.detail.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

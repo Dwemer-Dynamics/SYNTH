@@ -687,6 +687,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // World events (crime seen, fast travel, furniture, pickups, companion exchanges, downed) are flat-only.
     require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEvent.php';
     $worldEvents=$status==='init_accepted' && \Synth\Managers\ContextManager\WorldEvent::isOffered($event);
+    // Small deeds (lock picked, terminal hacked, items crafted, location cleared): only for a client that listed them, since
+    // older clients refuse the unknown status key.
+    $detailEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isDetailOffered($event);
     // Actions other mods registered with the client (PluginActions): any v2 lane that listed the capability.
     $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
     // Server-picked event comment speakers and world reactions are flat-only.
@@ -793,6 +796,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     }
     if ($readingEvents) $statusPayload['reading_events'] = true;
     if ($worldEvents) $statusPayload['world_events'] = true;
+    if ($detailEvents) $statusPayload['detail_events'] = true;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
     if ($partyReactions) $statusPayload['party_reactions'] = true;

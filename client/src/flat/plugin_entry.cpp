@@ -21,6 +21,7 @@
 #include "fallout/flat/flat_vanilla_dialogue.hpp"
 #include "fallout/flat/flat_reading_events.hpp"
 #include "fallout/flat/flat_world_events.hpp"
+#include "fallout/flat/flat_detail_events.hpp"
 #include "fallout/flat/flat_location_catalog.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
@@ -1199,12 +1200,17 @@ void pump_runtime_impl() {
         }
         if (!session->world_events_ready()) {
             synth::adapters::FlatWorldEvents::reset();
+            synth::adapters::FlatDetailEvents::reset();
             synth::ModEvents::get().open(0);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
             auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes);
+            // Small deeds only after the server's detail_events grant: an older server refuses the whole list over them.
+            if (session->detail_events_ready() && session->configuration().behavior.detail_events)
+                synth::adapters::FlatDetailEvents::poll(now,polled.events);
+            else synth::adapters::FlatDetailEvents::reset();
             // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
             auto& mod_events=synth::ModEvents::get();
             mod_events.open(runtime->generation().value());
@@ -2021,6 +2027,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         (void)synth::adapters::FlatInventoryChanges::install();
         (void)synth::adapters::FlatReadingEvents::install();
         (void)synth::adapters::FlatWorldEvents::install();
+        synth::adapters::FlatDetailEvents::install();
         // F4SE maps every plugin before dispatching this, so the optional
         // F4SE Menu Framework module resolves regardless of plugins.txt order.
         // Registration is a no-op when the framework is not installed.
@@ -2034,6 +2041,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::adapters::commonlib::save_context_store.begin_load();
         // A load moves time and the player; the fast-travel sample must not compare across it.
         synth::adapters::FlatWorldEvents::reset();
+        synth::adapters::FlatDetailEvents::reset();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
     case F4SE::MessagingInterface::kPostLoadGame: {
@@ -2059,6 +2067,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     case F4SE::MessagingInterface::kNewGame: {
         drop_pip_vision_capture();
         synth::adapters::FlatWorldEvents::reset();
+        synth::adapters::FlatDetailEvents::reset();
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
