@@ -176,7 +176,7 @@ final class BglTracker
             }
             $stock = [];
             foreach ($reply['positions'] as $position) {
-                if (!is_array($position) || in_array(null, $position, true)) {
+                if (!is_array($position) || in_array(null, $position, true) || ($position['merchant_stacks'] ?? null) === []) {
                     return [];
                 }
                 $stacks = $position['merchant_stacks'] ?? [];
