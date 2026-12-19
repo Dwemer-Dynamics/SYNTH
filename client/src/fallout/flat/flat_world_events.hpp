@@ -289,15 +289,17 @@ private:
         keep(std::move(event), out);
     }
 
-    // A stack worth less than min_value is junk and stays unreported. Keys and notes (quest pickups usually carry no
-    // value) and stacks whose value cannot be read are always kept.
+    // A priced stack worth less than min_value is junk and stays unreported. Keys, notes, zero-value items (quest
+    // items, and forms whose no-value sentinel reads back as 0) and stacks whose value cannot be read are always kept.
     static void item_picked_up(std::uint32_t base, std::uint32_t count, std::uint32_t min_value,
                                core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out) {
         if (min_value > 0) {
             auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(base);
             if (object && !object->Is(RE::ENUM_FORM_ID::kKEYM) && !object->Is(RE::ENUM_FORM_ID::kNOTE)) {
                 const auto statistics = commonlib::inventory_statistics(*object, nullptr);
-                if (statistics && static_cast<std::uint64_t>(statistics->value) * count < min_value) return;
+                if (statistics && statistics->value > 0 &&
+                    static_cast<std::uint64_t>(statistics->value) * count < min_value)
+                    return;
             }
         }
         auto item = item_form(base);
