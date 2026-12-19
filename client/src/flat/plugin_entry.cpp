@@ -836,6 +836,8 @@ void pump_runtime_impl() {
     const bool stop_requested = session && synth::ui::Chatbox::take_stop_request();
     if (session) {
         const auto& configuration = session->configuration();
+        synth::adapters::commonlib::flat_hearing_walls = {configuration.activation.walls_block_hearing,
+            configuration.activation.interior_hearing_distance, configuration.activation.exterior_hearing_distance};
         const auto runtime_paused = synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open() ||
             (configuration.behavior.pause_dialogue_in_menus && menu_mode);
         if (stop_requested) {

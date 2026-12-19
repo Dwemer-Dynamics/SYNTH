@@ -253,6 +253,16 @@ int main() {
             }
             CHECK(ids(targeting::context_participants(scene,1050,selected_id(0x2F6)))==
                 (std::vector<std::uint32_t>{0x2F6,0x2F1,0x2F2,0x2F4,0x2F3})); // The addressed actor stays area-agnostic.
+            // A94-3: beyond half the distance a blocked wall ray drops a bystander; near, unsampled and addressed stay.
+            const auto walled=[&](std::uint32_t id,double x,std::optional<bool> clear){
+                return ambient_actor(id,{x,0,0}).with_hearing_path_clear(clear);};
+            const auto walls=ambient_scene({walled(0x2FA,800,false),walled(0x2FB,400,false),walled(0x2FC,900,std::nullopt),
+                walled(0x2FD,700,true)},at);
+            CHECK((ids(targeting::context_participants(walls,1050))==std::vector<std::uint32_t>{0x2FB,0x2FD,0x2FC}));
+            CHECK((ids(targeting::context_participants(walls,1050,{},"SHOUT"))==std::vector<std::uint32_t>{0x2FB,0x2FD,0x2FC}));
+            CHECK((ids(targeting::context_participants(walls,1050,selected_id(0x2FA)))==
+                std::vector<std::uint32_t>{0x2FA,0x2FB,0x2FD,0x2FC}));
+            CHECK(ids(targeting::context_participants(walls,2100,{},"SHOUT")).size()==4); // Inside half of the Shout range.
             // Simulated VR geometry only: the HMD leans 100 units toward an actor the body cannot reach in 200.
             const auto hmd=core::TimedPose{pose({100,0,0}),at,50ms,4};
             const auto vr=ambient_scene({ambient_actor(0x2F8,{250,0,0}),ambient_actor(0x2F9,{-200,0,0})},

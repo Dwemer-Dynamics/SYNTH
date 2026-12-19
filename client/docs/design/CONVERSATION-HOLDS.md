@@ -15,7 +15,11 @@ submission. The same physical-area, identity, availability, hostility, combat,
 class, cooldown and save-generation checks remain. Hearing is proximity based;
 visual LOS is not an acoustic occlusion measurement. Bystanders who hear player speech must share the
 player's conversation area (one interior cell, or the same exterior worldspace) in
-every mode, and when more than 16 qualify the nearest are kept. Commands retain their own
+every mode, and when more than 16 qualify the nearest are kept. With `[SpatialAudio] WallsBlockHearing=true`
+(flat only, off by default), a Standard or Shout bystander between half and the full hearing distance also needs
+a clear hearing ray: one geometric ray on the LOS collision layer from the player's head to the NPC's head, with
+no view cone. A hit on an actor, or any failed ray, counts as clear; inside half the distance an NPC always hears,
+and the addressed NPC is never filtered by it. Rays are cached for about a second, at most 16 per capture. Commands retain their own
 pointed/explicit target selection. The ordinary automatic audience includes the
 base game's Handy, Protectron, Assaultron, Eyebot and Sentry Bot races, so a nearby
 conversational robot does not require a crosshair pick. Feral and animal races
