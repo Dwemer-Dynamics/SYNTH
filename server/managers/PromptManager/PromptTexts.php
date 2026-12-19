@@ -20,13 +20,24 @@ final class PromptTexts
     /** Search metadata only, in editor order. @return list<array{prompt_key: string, description: ?string}> */
     public function catalog(): array
     {
+        self::seedDefaults();
         return Prompt::catalog();
     }
 
     /** @return list<array{prompt_key: string, default_prompt: ?string, custom_prompt: ?string, description: ?string, updated_at: ?string}> */
     public function list(): array
     {
+        self::seedDefaults();
         return Prompt::listTexts();
+    }
+
+    // Adds the code-owned entries (PromptDefaults) before first use; a failure only leaves them out of this list.
+    private static function seedDefaults(): void
+    {
+        try {
+            PromptDefaults::seedMissing();
+        } catch (\Throwable) {
+        }
     }
 
     /**

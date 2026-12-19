@@ -16,6 +16,7 @@ namespace Synth\Managers\ContextManager;
 use RuntimeException;
 use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\ProtocolEventDao;
+use Synth\Managers\PromptManager\PromptDefaults;
 
 final class OverheardComment
 {
@@ -120,10 +121,9 @@ final class OverheardComment
     public static function prompt(array $comment, string $template, bool $allowed): array
     {
         return [
-            'cue' => ['Make one brief in-character remark about what you just overheard: ' . $comment['text']
-                . ' Do not claim you took part in their conversation. Do not invent anything else they said.'
-                . ' Do not ask a follow-up question, continue the conversation, or request an action. Output spoken dialogue only. '
-                . $template],
+            // Only the instruction around the quoted line is editable (Prompts Manager npc_overheard_comment).
+            'cue' => [PromptDefaults::withComment(PromptDefaults::effective('npc_overheard_comment'), $comment['text'])
+                . ' Output spoken dialogue only. ' . $template],
             'player_request' => [$comment['text']],
             'extra' => $allowed ? [] : ['dontuse' => true],
         ];

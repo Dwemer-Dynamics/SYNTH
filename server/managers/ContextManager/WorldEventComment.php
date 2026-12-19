@@ -14,6 +14,7 @@ namespace Synth\Managers\ContextManager;
 use RuntimeException;
 use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\ProtocolEventDao;
+use Synth\Managers\PromptManager\PromptDefaults;
 
 final class WorldEventComment
 {
@@ -74,10 +75,9 @@ final class WorldEventComment
     public static function prompt(array $comment, string $template, bool $allowed): array
     {
         return [
-            'cue' => ['Make one brief in-character comment on this recorded moment: ' . $comment['text']
-                . ' Do not invent anything the moment does not say. Being present now does not establish witnessing it.'
-                . ' Do not ask a follow-up question, continue the conversation, or request an action. Output spoken dialogue only. '
-                . $template],
+            // Only the instruction around the quoted moment is editable (Prompts Manager npc_world_event_comment).
+            'cue' => [PromptDefaults::withComment(PromptDefaults::effective('npc_world_event_comment'), $comment['text'])
+                . ' Output spoken dialogue only. ' . $template],
             'player_request' => [$comment['text']],
             'extra' => $allowed ? [] : ['dontuse' => true],
         ];

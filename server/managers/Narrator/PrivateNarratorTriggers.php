@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Synth\Managers\Narrator;
 
 use Synth\Core\DbManager\Dao\PrivateNarratorDao;
-use Synth\Core\DbManager\Dao\PromptDao;
 use Synth\Core\Entities\System\QuestMilestone;
+use Synth\Managers\PromptManager\PromptDefaults;
 use Synth\Managers\QuestManager\QuestMilestones;
 
 // Automatic private narrator lines (narrator.triggers.v1): welcome after a load, random and bored lines in a quiet
@@ -20,20 +20,6 @@ final class PrivateNarratorTriggers
     // Bored lines have no cooldown setting; the client paces them, and this floor stops a misbehaving client.
     private const BORED_FLOOR_SECONDS = 60;
     private const QUEST_STEPS = 3;
-    /**
-     * The default Smart Wait request (CHIM 4 SmartWaitScene::TURN, verbatim). Players edit it as the Prompts Manager entry
-     * narrator_smart_wait; this copy is used only when that entry cannot be read.
-     */
-    private const SMART_WAIT_REQUEST = 'The player just let wait.duration pass and wrote in wait.player_description what happens meanwhile. '
-        .'Narrate that stretch of time back to them in your own voice as a short lived-in scene: two to four past-tense sentences, '
-        .'addressed to the player as "you". Turn their description into moments rather than a summary: what they did, what they '
-        .'noticed, how the light, weather or sounds shifted as the time passed. Let anyone in wait.people_nearby appear only in '
-        .'small, believable moments that fit the description. End as the wait ends, with the player back in the present';
-    /** The Prompts Manager key of the editable Smart Wait request. */
-    private const SMART_WAIT_PROMPT_KEY = 'narrator_smart_wait';
-    private const SMART_WAIT_DESCRIPTION = 'Smart Wait narration request. After a Smart Wait, the narrator privately tells the player what'
-        .' happened, from how long the wait lasted, what the player described and who was nearby. The faithfulness rules and the'
-        .' reply format stay fixed. Used by managers/Narrator/PrivateNarratorTriggers.php.';
     // The people the narrator is told about; others are counted, not named (CHIM 4 SmartWaitScene::MAX_NAMES).
     private const SMART_WAIT_MAX_NAMES = 12;
 
@@ -118,39 +104,16 @@ final class PrivateNarratorTriggers
                 ."\n</wait>";
         }
         return match ($kind) {
-            'welcome' => ['label' => '(The game was loaded.)', 'facts' => $facts, 'request' => 'The player has just loaded their game.'
-                .' Welcome them back in one or two brief sentences, with a short recap if the conversation so far gives one. Invent nothing.'],
-            'random' => ['label' => '(A quiet moment.)', 'facts' => $facts, 'request' => 'Describe the current scene in one or two short'
-                .' present-tense sentences, using only the facts given. Invent nothing.'],
-            'bored' => ['label' => '(Nothing has happened for a while.)', 'facts' => $facts, 'request' => 'Nothing has happened for a'
-                .' while. Share one short private observation about this moment. Ask no question.'],
-            'quest' => ['label' => '(A quest changed.)', 'facts' => $facts, 'request' => $facts === ''
-                ? 'Something in the player\'s quest journal just changed. Remark on it in one short sentence without naming any quest.'
-                : 'A step of the player\'s quests just changed; the newest is last in quest_progress. Comment on it in one or two short sentences.'],
+            'welcome' => ['label' => '(The game was loaded.)', 'facts' => $facts, 'request' => PromptDefaults::effective('private_narrator_welcome')],
+            'random' => ['label' => '(A quiet moment.)', 'facts' => $facts, 'request' => PromptDefaults::effective('private_narrator_random')],
+            'bored' => ['label' => '(Nothing has happened for a while.)', 'facts' => $facts, 'request' => PromptDefaults::effective('private_narrator_bored')],
+            'quest' => ['label' => '(A quest changed.)', 'facts' => $facts,
+                'request' => PromptDefaults::effective($facts === '' ? 'private_narrator_quest_unnamed' : 'private_narrator_quest')],
             'readable' => ['label' => '(Read a note'.(isset($trigger['title']) ? ': '.mb_substr($trigger['title'], 0, 64) : '').'.)',
-                'facts' => $facts, 'request' => 'Comment privately on the note the player just read, in one or two short sentences.'
-                .' Treat what it says as the note\'s claim, not as fact.'],
+                'facts' => $facts, 'request' => PromptDefaults::effective('private_narrator_readable')],
             'smart_wait' => ['label' => '(Waited '.self::duration((float) $trigger['hours']).': '.mb_substr($trigger['text'], 0, 160).')',
-                'facts' => $facts, 'request' => self::smartWaitRequest()],
+                'facts' => $facts, 'request' => PromptDefaults::effective('narrator_smart_wait')],
         };
-    }
-
-    /**
-     * The Smart Wait request: the Prompts Manager text (custom, else default), or the built-in wording when it cannot be
-     * read. The frozen baseline cannot gain rows at bootstrap, so the first Smart Wait adds the missing entry (default and
-     * description only; ON CONFLICT never touches a custom text) and the player can edit it from then on.
-     */
-    private static function smartWaitRequest(): string
-    {
-        try {
-            $prompts = PromptDao::current();
-            $texts = $prompts->texts(self::SMART_WAIT_PROMPT_KEY);
-            if ($texts === null) $prompts->upsertDefault(self::SMART_WAIT_PROMPT_KEY, self::SMART_WAIT_REQUEST, self::SMART_WAIT_DESCRIPTION);
-            $stored = $texts === null ? null : strval($texts['custom_prompt'] ?? $texts['default_prompt'] ?? '');
-        } catch (\Throwable) {
-            $stored = null;
-        }
-        return $stored !== null && trim($stored) !== '' ? $stored : self::SMART_WAIT_REQUEST;
     }
 
     /**
