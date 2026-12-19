@@ -74,6 +74,7 @@ final class PrivateNarratorManager
         $addressed = null;
         if ($payload['action'] === 'bind_object' && !$this->objects) throw new NarratorRejected('narrator_object_unavailable');
         if ($ownTranscript !== null) {
+            if (!$this->objects && !$this->address) throw new NarratorRejected('narrator_object_unavailable');
             $lane = $this->lane();
             $state = $this->narrators->state($lane['state_id']);
             if (isset($state['objects'][$ownTranscript])) {
@@ -82,7 +83,7 @@ final class PrivateNarratorManager
                 $this->addressedRevision($state, $ownTranscript);
                 $addressed = $ownTranscript;
             } else {
-                throw new NarratorRejected($this->objects ? 'narrator_object_unbound' : 'narrator_object_unavailable');
+                throw new NarratorRejected('narrator_object_unbound');
             }
         }
         $stateId = match ($payload['action']) {
