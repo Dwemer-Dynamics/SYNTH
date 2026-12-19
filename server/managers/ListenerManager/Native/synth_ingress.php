@@ -1385,10 +1385,13 @@ function synth_protocol_validate_event(array $event): array
         && !in_array('context.saved_anchor', $event['capabilities'], true)) {
         synth_protocol_fail('invalid_payload', 422, [['field'=>'payload.loaded_context','issue'=>'capability_required']]);
     }
-    if ($event['type']==='context' && array_key_exists('actor_events',$event['payload'])
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
-            || !in_array('context.actor_events',$event['capabilities'],true)))
-        synth_protocol_fail('invalid_actor_events',422,[['field'=>'capabilities','issue'=>'flat_actor_events_required']]);
+    if ($event['type'] === 'context' && array_key_exists('actor_events', $event['payload'])) {
+        try {
+            \Synth\Managers\ContextManager\ActorObservations::validateBatch($event);
+        } catch (DomainException $error) {
+            synth_protocol_fail($error->getMessage(), 422);
+        }
+    }
     if ($event['type']==='context' && array_key_exists('observed_dialogue',$event['payload'])
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
             || !in_array('context.observed_dialogue',$event['capabilities'],true)

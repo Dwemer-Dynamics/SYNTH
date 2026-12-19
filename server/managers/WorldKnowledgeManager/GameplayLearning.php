@@ -338,21 +338,27 @@ final class GameplayLearning
                     GameplayKnowledge::GAMETS_PER_DAY)) {
                 $tallied = $tallyKey;
             }
+            $owner = Npc::registeredEventActor($db, $playthrough, $record['actor']);
+            // Alive again (context.actor_events.resurrected.v1): its death is no longer told, nor spread or renewed.
+            if ($kind === 'resurrected') {
+                if ($owner !== null && $gamets > 0) {
+                    WorldKnowledgeGameplay::endDeathFacts($db, $playthrough, $owner, $gamets);
+                }
+                continue;
+            }
             $victim = $nameOf($record['actor'] ?? null);
             $victimTag = GameplayKnowledge::tag($victim);
-            $registered ??= array_map(static fn (string $npc): string => GameplayKnowledge::tag($npc),
-                Npc::namesForPlaythrough($db, $playthrough, 2000));
             if ($victimTag === '' || $victimTag === $playerTag) {
                 continue;
             }
-            if (!in_array($victimTag, $registered, true)) {
+            if ($owner === null) {
                 // An unregistered foe the player killed is a feat when legendary or far stronger (RumorSeverity::legendary,
                 // HARD_KILL_LEVELS above the player's captured level): a fact about the player for the audience present
                 // and the companions. Any other unregistered death teaches nothing.
                 $level = is_array($record['actor'] ?? null) ? ($levels[strtoupper(strval($record['actor']['form_id'] ?? ''))
                     . '|' . strtolower(strval($record['actor']['origin_plugin'] ?? ''))] ?? null) : null;
                 $legendary = RumorSeverity::legendary($victim);
-                if ($kind !== 'death' || strtoupper(strval($record['other_actor']['form_id'] ?? '')) !== '0X00000014'
+                if (strtoupper(strval($record['other_actor']['form_id'] ?? '')) !== '0X00000014'
                     || (!$legendary && ($level === null || $playerLevel === null || $level < $playerLevel + RumorSeverity::HARD_KILL_LEVELS))) {
                     continue;
                 }
@@ -372,17 +378,12 @@ final class GameplayLearning
                     $audience, $rating['spread'], $key, $gamets, $rating, $place === '' ? null : 'feat:' . $victimTag . ':' . $place);
                 continue;
             }
-            // Alive again (context.actor_events.resurrected.v1): its death is no longer told, nor spread or renewed.
-            if ($kind === 'resurrected') {
-                if ($gamets > 0) {
-                    WorldKnowledgeGameplay::endDeathFacts($db, $playthrough, $victimTag, $gamets);
-                }
-                continue;
-            }
             $byPlayer = strtoupper(strval($record['other_actor']['form_id'] ?? '')) === '0X00000014';
             $killer = $byPlayer ? GameplayKnowledge::PLAYER : $nameOf($record['other_actor'] ?? null);
             $killerTag = $byPlayer ? '' : GameplayKnowledge::tag($killer);
             $audience = [$victimTag];
+            $registered ??= array_map(static fn (string $npc): string => GameplayKnowledge::tag($npc),
+                Npc::namesForPlaythrough($db, $playthrough, 2000));
             if ($killerTag !== '' && $killerTag !== $victimTag && in_array($killerTag, $registered, true)) {
                 $audience[] = $killerTag;
             }
@@ -396,11 +397,13 @@ final class GameplayLearning
             $settlement ??= self::inSettlement($db, $payload);
             $rating = RumorSeverity::rate(RumorSeverity::score('death', true, isset($followers[$victimTag]),
                 $settlement, count(array_diff(array_unique($present), [$victimTag]))), $gamets, $place, $regions);
+            // The identity prefix survives either murder fold. Legacy name keys never match a new death.
+            $renewKey = 'actor-death:' . $owner . ':' . ($byPlayer ? 'player' : ($killerTag === '' ? 'none' : $killerTag));
             // A witnessed murder of the player already held becomes this death, named, with the higher rating.
             if ($byPlayer && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'crime',
                 GameplayKnowledge::PLAYER . ' was seen committing murder' . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
                 $gamets + self::MURDER_PAIR_GAMETS, $victimTag, mb_substr($victim, 0, 120, 'UTF-8'), mb_substr($text, 0, 300, 'UTF-8'),
-                array_slice(array_values(array_unique(array_merge($audience, $present))), 0, 16), $rating['spread'], $rating)) {
+                array_slice(array_values(array_unique(array_merge($audience, $present))), 0, 16), $rating['spread'], $rating, $renewKey)) {
                 continue;
             }
             $key = 'death:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
@@ -409,7 +412,7 @@ final class GameplayLearning
                 continue;
             }
             self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $rating['spread'],
-                $key, $gamets, $rating, 'death:' . $victimTag . ':' . ($byPlayer ? 'player' : ($killerTag === '' ? 'none' : $killerTag)));
+                $key, $gamets, $rating, $renewKey);
         }
         if ($tallied === null) {
             return;

@@ -901,6 +901,11 @@ See [README](../../README.md#build-and-test) for the commands. Points to know:
   obligations. See [PUBLICATION-CHECKLIST.md](PUBLICATION-CHECKLIST.md).
 - `PickupItem` is disabled. Native approach, transfer and cleanup are unproven. See
   [PICKUP-ACTION.md](PICKUP-ACTION.md).
+- VR 1.2.72 samples loaded NPC returns on the periodic world capture. The same handle, reference,
+  base and save must survive a dead sample and two alive samples. Only the negotiated return
+  record is enabled. The current location can include its acknowledged parent chain. SYNTH Control
+  reports confirmed mode, slot and audience in the headset. The VR client recognizes negotiated
+  plugin actions and early delivery without granting any additional native combat orders.
 - VR has no wait/restraint controller and no Menu Framework pages. VR presentation, input,
   lipsync and subtitles each need their own headset acceptance. Flat offsets must never be
   reused in VR.

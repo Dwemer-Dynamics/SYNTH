@@ -420,9 +420,13 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if payload_type == "input_text" and "intent" in payload:
         if not {"dialogue.native_turn", "dialogue.turn_ownership"}.issubset(value.get("capabilities", [])) or                 value.get("protocol_version") != 2 or int(value.get("context_sequence", 0)) < 1:
             raise ValidationError(f"{path}: conversation intent requires a bound native-turn context")
+    vr = value.get("runtime_variant") == "vr"
+    supported_context = value.get("protocol_version") == 2 and (
+        value.get("runtime_variant") == "flat" or (vr and value.get("runtime_version") == "1.2.72")
+    )
     if payload_type == "context" and "location_ref" in payload.get("world", {}):
-        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.location_identity" not in value.get("capabilities", []):
-            raise ValidationError(f"{path}: canonical location requires negotiated v2 flat capability")
+        if not supported_context or "context.location_identity" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: canonical location requires v2 location identity on flat or VR 1.2.72")
     if payload_type == "context" and "location_ancestry" in payload.get("world", {}):
         world = payload["world"]
         reference = world.get("location_ref")
@@ -466,11 +470,31 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             raise ValidationError(f"{path}: event comment candidates must be distinct, same-playthrough and include the actor")
     if payload_type == "context" and "actor_events" in payload:
         batch = payload["actor_events"]
-        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.actor_events" not in value.get("capabilities", []):
-            raise ValidationError(f"{path}: native actor events require v2 flat capability")
+        if not supported_context or "context.actor_events" not in caps:
+            raise ValidationError(f"{path}: native actor events require v2 actor capability on flat or VR 1.2.72")
+        if vr:
+            player = payload["player"]
+            if ("context.actor_events.resurrected.v1" not in caps or int(player["form_id"], 16) != 0x14
+                    or player["playthrough_id"] != payload["playthrough_id"]
+                    or int(payload.get("world", {}).get("game_time_ticks", 0)) < 1):
+                raise ValidationError(f"{path}: VR returns require negotiated, owned context with game time")
         if int(batch["batch_id"][6:]) > 9007199254740991:
             raise ValidationError(f"{path}: actor batch ID exceeds wire-safe integer")
         for record in batch["events"]:
+            if vr:
+                # Match server ingress against the entire snapshot before checking the single subject's state.
+                actor = record["actor"]
+                form = int(actor["form_id"], 16)
+                if (record["kind"] != "resurrected" or form == 0x14 or form >> 24 == 0xFF
+                        or actor["playthrough_id"] != payload["playthrough_id"]):
+                    raise ValidationError(f"{path}: VR actor events require a persistent NPC return")
+                matches = [state for state in payload.get("actor_states", [])
+                           if state["actor"]["form_id"].lower() == actor["form_id"].lower()
+                           and state["actor"]["origin_plugin"].lower() == actor["origin_plugin"].lower()
+                           and state["actor"]["playthrough_id"] == actor["playthrough_id"]]
+                if (len(matches) != 1 or matches[0]["disabled"] or not matches[0]["alive"]
+                        or matches[0].get("life_state") != "alive"):
+                    raise ValidationError(f"{path}: VR return requires one enabled, living subject")
             other = record["other_actor"]
             if other and (other["form_id"].upper() != str(record["other_form_id"]).upper() or other["playthrough_id"] != record["actor"]["playthrough_id"]):
                 raise ValidationError(f"{path}: secondary identity differs from original evidence")

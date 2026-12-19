@@ -8,7 +8,7 @@
 
 namespace synth::core {
 
-// resurrected: a dead NPC seen alive again (flat, granted sessions only); it carries no other actor or item.
+// resurrected: a dead NPC seen alive again (granted sessions only); it carries no other actor or item.
 enum class ActorEventKind : std::uint8_t { death, equipped, unequipped, resurrected };
 
 // Native scalar evidence, not a witness claim, inferred consumption, or sampled actor state.

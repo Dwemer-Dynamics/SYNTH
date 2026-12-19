@@ -1287,10 +1287,18 @@
         }
       },
       "then": {
+        "if": {"properties": {"runtime_variant": {"const": "vr"}}},
+        "then": {
+          "properties": {
+            "runtime_version": {"const": "1.2.72"},
+            "payload": {"properties": {"actor_events": {"properties": {"events": {"items": {
+              "properties": {"kind": {"const": "resurrected"}, "actor": {"properties": {
+                "form_id": {"not": {"pattern": "^0x(00000014|[fF][fF])"}}
+              }}}
+            }}}}}}
+          }
+        },
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "contains": {
               "const": "context.actor_events"
@@ -2443,10 +2451,13 @@
         }
       },
       "then": {
+        "if": {"properties": {"runtime_variant": {"const": "vr"}}},
+        "then": {
+          "properties": {
+            "runtime_version": {"const": "1.2.72"}
+          }
+        },
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "protocol_version": {
             "const": 2
           },

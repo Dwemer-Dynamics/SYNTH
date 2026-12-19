@@ -264,9 +264,7 @@ private:
         location_file ? std::string{location_file->GetFilename()} : std::string{}};
     // Ancestry exists only beside a valid runtime identity for the same first form.
     std::optional<core::LocationAncestry> ancestry;
-#ifndef SYNTH_WITH_F4SEVR
     if (location_ref.valid()) ancestry = location_ancestry(*current_location, plugins);
-#endif
     if (ancestry && !ancestry->valid_for(location_ref)) ancestry.reset();
     return core::WorldState{std::move(location), std::move(cell_name), std::move(worldspace),
                             std::move(weather), interior, ticks,
@@ -1856,8 +1854,10 @@ struct NearbyActorDiscovery final {
         const auto distance_squared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
         if (!std::isfinite(distance_squared)) { captured.observation = "partial"; return; }
         Candidate candidate{distance_squared, form_id, std::move(actor)};
-#if !defined(SYNTH_WITH_F4SEVR)
         auto copied_handle = handle;
+#if defined(SYNTH_WITH_F4SEVR)
+        candidate.handle = copied_handle.native_handle();
+#else
         candidate.handle = copied_handle.get_handle();
 #endif
         // Keep the farthest retained actor at the heap root; all positions
@@ -1925,7 +1925,9 @@ struct NearbyActorDiscovery final {
             result.push_back(actor_snapshot(*candidate.reference, playthrough,
                                             const_cast<RE::PlayerCharacter*>(&player),
                                             false, false));
-#if !defined(SYNTH_WITH_F4SEVR)
+#if defined(SYNTH_WITH_F4SEVR)
+            result.back() = std::move(result.back()).with_observation_handle(candidate.handle);
+#else
             if (discovery) discovery->handles[discovery->count++] = candidate.handle;
 #endif
         } catch (const std::invalid_argument&) {

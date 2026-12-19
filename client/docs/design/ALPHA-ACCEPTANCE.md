@@ -846,6 +846,14 @@ Stability:
       tested with the HMD position and controller input.
 - [ ] Presentation: replies are readable in the headset, and VR subtitle/notification
       behavior is acceptable.
+- [ ] VR NPC return. Observe a registered dead NPC, revive that same reference, and keep it loaded for
+  two more periodic samples. Verify one history entry and retired death facts. Repeat with a menu,
+  unload, changed handle, reanimation, save load and old server. Each must suppress the return.
+- [ ] VR action grants. Register a test action before init. Verify one callback and one result after
+  acknowledgement, none after cancellation or an old server response. Confirm early delivery
+  cannot enable unsupported combat actions.
+- [ ] VR world and controls. Verify nested location parents only after acknowledgement. Check mode,
+  model slot and audience after a successful SYNTH Control refresh and a failed refresh.
 - [ ] Lipsync, if enabled in VR, is visible and resets after the line.
 - [ ] Actions advertised by the VR capability manifest only. Halt, interrupt, menu pause,
       combat cancel and generation invalidation as in the flat lane.

@@ -88,6 +88,21 @@ final class Npc extends AbstractNpc
         return NpcDao::current($db)->namesForPlaythrough($playthroughId, $limit);
     }
 
+    /** Only one character linked to the observed identity can own a death or return. */
+    public static function registeredEventActor(object $db, string $playthrough, array $actor): ?int {
+        if (($actor['playthrough_id'] ?? null) !== $playthrough || strtoupper($actor['form_id']) === '0X00000014') {
+            return null;
+        }
+        $rows = NpcDao::current($db)->linkedToActor($actor['form_id'], $actor['origin_plugin'], $playthrough);
+        // A global profile still needs a link in this save. A name or bare reference cannot supply it.
+        if (count($rows) !== 1 || ($rows[0]['scope_playthrough_id'] ?? $playthrough) !== $playthrough
+            || $rows[0]['npc_name'] === 'The Narrator') {
+            return null;
+        }
+
+        return (int) $rows[0]['actor_identity_id'];
+    }
+
     /** Resolve an existing editor row only. A runtime form is a hint, never a substitute for the co-save UUID. */
     public static function editorIdForActor(object $db, string $playthrough, string $form, string $plugin, string $runtime): ?int
     {

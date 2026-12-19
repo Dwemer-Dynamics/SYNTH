@@ -170,7 +170,9 @@ and incomplete native/prompt coverage boundaries.
 
 ## Native actor-event source contract (2026-09-06)
 
-Optional v2 flat capability `context.actor_events` permits `payload.actor_events`.
+Optional v2 capability `context.actor_events` permits `payload.actor_events`.
+VR 1.2.72 accepts only `resurrected` with both capabilities and an explicit `actor_resurrections`
+grant on `init_accepted`. VR never reports a death or equipment change.
 The following source contract is extended by the negotiated delivery checkpoint
 in protocol/v2/README.md. Flat host capture is wired behind exact native
 availability, negotiation and lifecycle ownership; reactions remain unimplemented.
@@ -188,7 +190,7 @@ player knowledge. An unresolved nonzero killer ID stays nonzero with null identi
 Death carries no reference or unique ID. Its item is null, or the weapon of the
 killer's last hit (form_type 43, WEAP) when the flat client remembered that hit
 from the killer within 10 s; a hit with no weapon source, another attacker's
-last hit or an unresolved form gives null, and VR always sends null. The item rides
+last hit or an unresolved form gives null. The item rides
 `context.actor_events` (the v2 capability list is full), so client and server ship
 together: an older server refuses a death item, and the flat client then resends that
 batch once without death items and sends none for the rest of the session. Equipment carries no secondary actor;

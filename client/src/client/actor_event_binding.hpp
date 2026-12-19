@@ -48,7 +48,7 @@ public:
     ActorEventSceneBinder(std::string session_id,std::uint64_t native_epoch,Snapshot arm_scene)
         : session_id_{std::move(session_id)},epoch_{native_epoch},owner_{std::move(arm_scene)},latest_{owner_} {
         if (session_id_.empty() || session_id_.size()>128 || !(epoch_&1) || !owner_ ||
-            owner_->variant()!=core::RuntimeVariant::flat || owner_->player().form_id()!=0x14 ||
+            owner_->player().form_id()!=0x14 ||
             owner_->player().playthrough_id()=="unknown" || owner_->captured_at()==core::SnapshotClock::time_point{} ||
             owner_->game_time_ticks()==0 || owner_->game_time_ticks()>core::RuntimeGeneration::maximum_wire_value ||
             owner_->frame()==0)
@@ -90,6 +90,12 @@ public:
             if (!event.valid() || !subject || event.observed_at==core::SnapshotClock::time_point{} ||
                 event.observed_at<owner_->captured_at() || event.observed_at>snapshot.captured_at() ||
                 now-event.observed_at>maximum_capture_delay) { ++bound->rejected;continue; }
+            if (snapshot.variant()==core::RuntimeVariant::vr &&
+                (event.kind!=core::ActorEventKind::resurrected || event.actor==0x14 || !subject->alive() ||
+                 subject->life_state()!="alive" || !subject->conversation_area_available() || !subject->observation_handle())) {
+                ++bound->rejected;
+                continue;
+            }
             std::optional<ActorEventItem> item;
             const bool death=event.kind==core::ActorEventKind::death;
             const bool equipment=event.kind==core::ActorEventKind::equipped || event.kind==core::ActorEventKind::unequipped;
