@@ -25,8 +25,14 @@ class AbstractNarratorDefinition
     #[ORM\Column(name: 'edit_generation', type: 'bigint')]
     protected int|string $editGeneration;
 
+    #[ORM\Column(name: 'object_hint', type: 'text', nullable: true)]
+    protected ?string $objectHint = null;
+
     #[ORM\Column(name: 'retired_at', type: PreciseDateTimeType::NAME, nullable: true)]
     protected ?DateTimeImmutable $retiredAt = null;
+
+    #[ORM\Column(type: 'text')]
+    protected string $scope = 'narrator';
 
     /** The row as an array keyed by column name, for pages and tests. @return array<string, mixed> */
     public function toArray(): array
@@ -35,7 +41,9 @@ class AbstractNarratorDefinition
             'created_at' => $this->createdAt,
             'definition_id' => $this->definitionId,
             'edit_generation' => $this->editGeneration,
+            'object_hint' => $this->objectHint,
             'retired_at' => $this->retiredAt,
+            'scope' => $this->scope,
         ];
     }
 }

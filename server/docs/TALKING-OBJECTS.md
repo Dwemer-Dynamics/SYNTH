@@ -5,9 +5,10 @@ player addresses it, and it answers in its own voice and persona with its own pr
 the private narrator in [PRIVATE-NARRATOR.md](PRIVATE-NARRATOR.md), not a second system: definitions, immutable
 revisions, the save-checkpointed state, the completed-audio receipt and the NPC-isolation rules are unchanged.
 
-Status: design plus protocol acceptance. The server validates and refuses object requests with
-`narrator_object_unavailable` and never advertises `narrator_object`; storage lands with the schema redesign (see
-[Storage addendum](#storage-addendum-for-the-schema-redesign)). Nothing here has been run in game.
+Status: server and client implemented (delivery steps 1 to 3). The server grants `narrator_object` to a client that
+lists `narrator.object.v1` when the private narrator is granted, binds objects, answers object turns and pages object
+transcripts; storage is described in [Storage](#storage-addendum-for-the-schema-redesign). Nothing here has been run in
+game.
 
 Reference behaviour: CHIM 4 `docs/design/narrators.md` and chevo's talking-object checkpoints (`NarratorCheckpoints`
 object bindings). SYNTH ports the ideas, not the files.
@@ -112,6 +113,13 @@ object payload on a definition that is not object-scoped, is a schema failure.
 
 ## Storage addendum for the schema redesign
 
+As built (migration `Version20261231100000`), on the real tables rather than PR #63's planned names: `scope` (`narrator`
+or `object`, fixed at creation) and `object_hint` (at most 200 characters) are real columns on
+`core_narrator_definition`; `objects` (definition ID to identity) is a `jsonb` column on `core_narrator_state` beside
+`applied_revisions` and `persona_heads`, and `bind` joins its `cause` values. A talking object's transcript entries live
+in `core_narrator_transcript_entry` on their own chain (`persona_heads[definition_id]`); the shared `transcript_head`
+does not move. `core_narrator_pending_output` is unchanged. The original plan follows for reference.
+
 Target: PR #63's narrator domain (`core_narrator_definition`, `core_narrator_transcript`, `core_narrator_checkpoint`).
 No new table. Implement only after the step that lands the narrator domain.
 
@@ -156,6 +164,6 @@ for the UI query; the manifest and transcript need nothing).
 
 1. This design and the closed protocol additions (this change), with server refusal acceptance.
 2. Paired client change: targeting, codec, `/narrator object` commands, refusal handling.
-3. After the narrator step of #63 lands: storage, `bind_object`, object turns, transcript paging, UI for object
-   definitions, then `narrator_object` is advertised.
+3. Storage, `bind_object`, object turns, transcript paging, UI for object definitions, and `narrator_object` is
+   advertised (done).
 4. FO4 identity probes and in-game acceptance.

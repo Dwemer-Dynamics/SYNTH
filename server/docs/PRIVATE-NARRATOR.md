@@ -111,4 +111,9 @@ This capability is separate from the legacy **Narrator** chat mode. Older server
 private controls. Flat gameplay, VR headset presentation and actual microphone/provider quality require separate
 acceptance; builds and disposable HTTP tests do not establish those results.
 
-Object-bound narrators (a terminal, radio or held item that answers in its own voice) are designed in [TALKING-OBJECTS.md](TALKING-OBJECTS.md).
+**Talking objects.** Choose **Scope: Talking object** on Create, and optionally add an **Object hint** (what the
+thing is, up to 200 characters). The scope cannot change later. Talking objects are listed under their own heading and
+are never selectable or offered. In game, look at a terminal, radio or other object, run `/narrator object bind <number
+or name>`, then `/narrator object talk`. The object answers in its own voice, with its own private transcript in the
+save. Each turn is one model and voice request; nothing runs until the player binds an object and talks to it. See
+[TALKING-OBJECTS.md](TALKING-OBJECTS.md).

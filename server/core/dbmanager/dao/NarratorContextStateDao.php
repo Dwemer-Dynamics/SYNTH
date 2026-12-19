@@ -25,12 +25,14 @@ final class NarratorContextStateDao
         return array_values($this->fresh()->getRepository(AbstractNarratorContextState::class)->findBy([], ['sessionId' => 'ASC', 'generation' => 'ASC', 'snapshotSequence' => 'ASC'], max(1, $limit)));
     }
 
-    /** Whether the private narrator tables of the context and pending-output storage exist (the migration has run). */
+    /** Whether the private narrator storage exists, through the talking-object columns (the migrations have run). */
     public function storageReady(): bool
     {
         $ready = $this->connection()->fetchOne(
             "SELECT to_regclass('public.core_narrator_context_state') IS NOT NULL AND to_regclass('public.core_narrator_pending_output') IS NOT NULL
-             AND to_regclass('public.core_narrator_conversation') IS NOT NULL"
+             AND to_regclass('public.core_narrator_conversation') IS NOT NULL
+             AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.core_narrator_state')
+                 AND attname = 'objects' AND NOT attisdropped)"
         );
 
         return in_array($ready, [true, 't', 1, '1'], true);

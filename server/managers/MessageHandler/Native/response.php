@@ -749,6 +749,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($status === 'init_accepted' && ($event['type'] ?? '')==='init'
         && \Synth\Managers\ActionsManager\ActionEligibility::confirmAvailable($event, $event['capabilities'] ?? [])) $statusPayload['player_confirm'] = true;
     if ($privateNarrator) $statusPayload['private_narrator'] = true;
+    // Talking objects ride on the private narrator grant, whose storage check covers the object columns.
+    if ($privateNarrator && in_array(\Synth\Managers\Narrator\NarratorObjectIdentity::CAPABILITY, $event['capabilities'] ?? [], true))
+        $statusPayload['narrator_object'] = true;
     if ($companionComments) $statusPayload['companion_combat_comments'] = true;
     if ($combatTargets) $statusPayload['combat_targets'] = true;
     if ($combatTargets && synth_combat_contacts_supported($event)) $statusPayload['combat_contacts'] = true;

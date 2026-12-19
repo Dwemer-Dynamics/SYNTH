@@ -12,7 +12,7 @@ use Synth\Managers\Narrator\PrivateNarratorManager;
 
 require_once dirname(__DIR__, 2) . '/managers/Narrator/PrivateNarratorManager.php';
 
-// Talking objects have no storage yet: every object request is refused before any lane, state or provider is touched.
+// Without the narrator.object.v1 grant, every object request is refused before any lane, state or provider is touched.
 final class NarratorObjectRefusalTest extends TestCase
 {
     private const DEFINITION = 'nd-0123456789abcdef0123456789abcdef';

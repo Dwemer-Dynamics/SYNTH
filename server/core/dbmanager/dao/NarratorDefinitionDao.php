@@ -40,29 +40,37 @@ final class NarratorDefinitionDao
         $this->connection()->executeStatement('LOCK TABLE public.core_narrator_definition IN SHARE ROW EXCLUSIVE MODE');
     }
 
-    /** Number of narrator definitions not retired. */
-    public function countActive(): int
+    /** Number of definitions of this scope ('narrator' or 'object') not retired. */
+    public function countActive(string $scope = 'narrator'): int
     {
-        return (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM public.core_narrator_definition WHERE retired_at IS NULL');
+        return (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM public.core_narrator_definition WHERE retired_at IS NULL AND scope=?', [$scope]);
     }
 
-    /** Creates a definition row with this id. */
-    public function insertDefinition(string $definitionId): void
+    /** Creates a definition row with this id. The scope is fixed here; a talking object may carry a hint. */
+    public function insertDefinition(string $definitionId, string $scope = 'narrator', ?string $objectHint = null): void
     {
-        $this->connection()->executeStatement('INSERT INTO public.core_narrator_definition(definition_id) VALUES(?)', [$definitionId]);
+        $this->connection()->executeStatement('INSERT INTO public.core_narrator_definition(definition_id,scope,object_hint) VALUES(?,?,?)',
+            [$definitionId, $scope, $objectHint]);
+    }
+
+    /** Replaces a talking object's hint (what the thing is, for its prompt). Runs inside the caller's transaction. */
+    public function setObjectHint(string $definitionId, ?string $objectHint): void
+    {
+        $this->connection()->executeStatement("UPDATE public.core_narrator_definition SET object_hint=? WHERE definition_id=? AND scope='object'",
+            [$objectHint, $definitionId]);
     }
 
     /**
      * Locks a live definition row FOR UPDATE (the caller's transaction holds it) and returns its latest revision id, or null when
      * the definition is retired or missing. The lock serializes concurrent edits into one linear revision chain.
      *
-     * @return array{prior: int|null}|null
+     * @return array{prior: int|null, scope: string}|null
      */
     public function lockLiveForRevision(string $definitionId): ?array
     {
         $db = $this->connection();
         $locked = $db->fetchOne(
-            'SELECT definition_id FROM public.core_narrator_definition WHERE definition_id=? AND retired_at IS NULL FOR UPDATE',
+            'SELECT scope FROM public.core_narrator_definition WHERE definition_id=? AND retired_at IS NULL FOR UPDATE',
             [$definitionId]
         );
         if ($locked === false) {
@@ -75,7 +83,7 @@ final class NarratorDefinitionDao
             [$definitionId]
         );
 
-        return ['prior' => $prior === null ? null : (int) $prior];
+        return ['prior' => $prior === null ? null : (int) $prior, 'scope' => (string) $locked];
     }
 
     /** Bumps the edit generation of a definition. */
@@ -88,7 +96,7 @@ final class NarratorDefinitionDao
     public function currentWithRevisionCounts(): array
     {
         return $this->connection()->fetchAllAssociative(
-            'SELECT DISTINCT ON (d.definition_id) d.definition_id,r.revision_id,r.name,r.personality,
+            'SELECT DISTINCT ON (d.definition_id) d.definition_id,d.scope,d.object_hint,r.revision_id,r.name,r.personality,
                 r.background,r.style,r.voice,r.profile_id,r.created_at,
                 (SELECT COUNT(*) FROM public.core_narrator_definition_revision x WHERE x.definition_id=d.definition_id) AS revisions
             FROM public.core_narrator_definition d JOIN public.core_narrator_definition_revision r USING(definition_id)

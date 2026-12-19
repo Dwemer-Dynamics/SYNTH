@@ -24,6 +24,9 @@ final class PrivateNarratorLibrary
     /** field => maximum length in characters. */
     public const FIELDS = ['name' => 64, 'personality' => 4000, 'background' => 4000, 'style' => 2000, 'voice' => 128];
     public const MAX_ACTIVE = 16;
+    // A definition is a private narrator or a talking object (docs/TALKING-OBJECTS.md); the scope is fixed at creation.
+    public const SCOPES = ['narrator', 'object'];
+    public const OBJECT_HINT_CHARS = 200;
     // Playthrough rosters the page lists, newest first.
     public const MAX_ROSTERS = 20;
 
@@ -55,7 +58,8 @@ final class PrivateNarratorLibrary
         }
         $narrators = [];
         foreach (NarratorDefinitionDao::current($db)->currentWithRevisionCounts() as $row) {
-            $narrators[] = ['definition_id' => (string) $row['definition_id'], 'revision_id' => (int) $row['revision_id'],
+            $narrators[] = ['definition_id' => (string) $row['definition_id'], 'scope' => (string) $row['scope'],
+                'object_hint' => (string) ($row['object_hint'] ?? ''), 'revision_id' => (int) $row['revision_id'],
                 'revisions' => (int) $row['revisions'], 'name' => (string) $row['name'], 'personality' => (string) $row['personality'],
                 'background' => (string) $row['background'], 'style' => (string) $row['style'], 'voice' => (string) $row['voice'],
                 'profile_id' => $row['profile_id'] === null ? null : (int) $row['profile_id'],
@@ -72,7 +76,8 @@ final class PrivateNarratorLibrary
 
     /**
      * Saves a new narrator ($definitionId null) or a new revision of one; returns [definition id, revision id].
-     * @param array<string, mixed> $input the FIELDS, expected_revision for edits and profile_id (null or 0 for the default narrator profile)
+     * @param array<string, mixed> $input the FIELDS, expected_revision for edits, profile_id (null or 0 for the default narrator
+     *     profile), scope ('narrator' or 'object'; set on creation, an edit may only repeat it) and object_hint (objects only)
      * @throws \InvalidArgumentException when a field is invalid; \DomainException when the library refuses the change
      */
     public static function save(?string $definitionId, array $input): array
@@ -104,25 +109,51 @@ final class PrivateNarratorLibrary
             throw new \InvalidArgumentException('profile_id must be a whole number or null.');
         }
         $profileId = $profileId !== null && $profileId > 0 ? $profileId : null;
+        $scope = $input['scope'] ?? null;
+        if ($scope !== null && !in_array($scope, self::SCOPES, true)) {
+            throw new \InvalidArgumentException('Scope must be narrator or object.');
+        }
+        $hint = $input['object_hint'] ?? null;
+        if ($hint !== null) {
+            if (!is_string($hint)) {
+                throw new \InvalidArgumentException('Object hint must be text.');
+            }
+            $hint = trim(str_replace("\r\n", "\n", $hint));
+            if (mb_strlen($hint) > self::OBJECT_HINT_CHARS || str_contains($hint, "\0") || preg_match('//u', $hint) !== 1) {
+                throw new \InvalidArgumentException('Object hint is too long or invalid.');
+            }
+            $hint = $hint === '' ? null : $hint;
+        }
         if (!self::ready()) {
             throw new \DomainException('Private narrator tables are not installed. Run the database update first.');
         }
         $db = \Synth\Bootstrap::db();
-        return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId, $expected): array {
+        return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId, $expected, $scope, $hint): array {
             $definitions = NarratorDefinitionDao::current($db);
             $id = $definitionId;
             if ($id === null) {
+                $scope ??= 'narrator';
                 $definitions->lockLibrary();
-                if ($definitions->countActive() >= self::MAX_ACTIVE) {
-                    throw new \DomainException('Retire a narrator before creating another; the library holds ' . self::MAX_ACTIVE . '.');
+                if ($definitions->countActive($scope) >= self::MAX_ACTIVE) {
+                    throw new \DomainException('Retire ' . ($scope === 'object' ? 'a talking object' : 'a narrator')
+                        . ' before creating another; the library holds ' . self::MAX_ACTIVE . '.');
                 }
                 $id = 'nd-' . bin2hex(random_bytes(16));
-                $definitions->insertDefinition($id);
+                $definitions->insertDefinition($id, $scope, $scope === 'object' ? $hint : null);
             }
             // The definition row lock serializes concurrent edits into one linear revision chain.
             $current = $definitions->lockLiveForRevision($id);
             if ($current === null || $current['prior'] !== $expected) {
                 throw new \DomainException('This narrator changed or was removed. Refresh rosters and reopen the current narrator.');
+            }
+            if ($scope !== null && $scope !== $current['scope']) {
+                throw new \InvalidArgumentException('A narrator\'s scope is fixed when it is created.');
+            }
+            if ($hint !== null && $current['scope'] !== 'object') {
+                throw new \InvalidArgumentException('Only a talking object has an object hint.');
+            }
+            if ($definitionId !== null && $current['scope'] === 'object') {
+                $definitions->setObjectHint($id, $hint);
             }
             $revisionId = NarratorDefinitionRevisionDao::current($db)->insertRevision($id, $current['prior'], $fields['name'],
                 $fields['personality'], $fields['background'], $fields['style'], $fields['voice'], $profileId);
@@ -170,6 +201,12 @@ final class PrivateNarratorLibrary
         NarratorPendingOutputDao::current($db)->cancelForDefinition($definitionId);
     }
 
+    // Talking objects are never selected, offered or invited; the player binds them in game instead.
+    private static function narratorsOnly(array $rows): array
+    {
+        return array_values(array_filter($rows, static fn(array $row): bool => $row['scope'] === 'narrator'));
+    }
+
     /** The browser must name the exact roster it displayed. The write checks it again under lock. */
     private static function target(array $input): array
     {
@@ -195,7 +232,7 @@ final class PrivateNarratorLibrary
         }
         $roster = self::target($input);
         $applied = array_column($roster['applied'], 'revision_id', 'definition_id')[$definitionId] ?? null;
-        $live = array_column(NarratorDefinitionDao::current()->currentWithRevisionCounts(), 'revision_id', 'definition_id');
+        $live = array_column(self::narratorsOnly(NarratorDefinitionDao::current()->currentWithRevisionCounts()), 'revision_id', 'definition_id');
         $switch = $input['switch'] ?? false;
         if ($applied === null || !isset($live[$definitionId])
             || ($switch ? ($roster['selected'] === $definitionId || $input['revision_id'] !== $applied)
@@ -219,7 +256,7 @@ final class PrivateNarratorLibrary
         }
         $roster = self::target($input);
         $allowed = array_intersect(array_column($roster['applied'], 'definition_id'),
-            array_column(NarratorDefinitionDao::current()->currentWithRevisionCounts(), 'definition_id'));
+            array_column(self::narratorsOnly(NarratorDefinitionDao::current()->currentWithRevisionCounts()), 'definition_id'));
         $prior = $roster['conversation']['included'] ?? [];
         foreach ($included as $id) {
             if (!in_array($id, $prior, true) && (!in_array($id, $allowed, true) || $id === $roster['selected'])) {

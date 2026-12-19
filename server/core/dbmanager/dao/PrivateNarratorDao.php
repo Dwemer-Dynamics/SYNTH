@@ -30,29 +30,40 @@ class PrivateNarratorDao
     /** Applied revisions, selection and transcript head of one immutable state; the empty state for null. */
     public function state(?int $stateId): array
     {
-        if ($stateId === null) return ['state_id' => 0, 'applied' => [], 'persona_heads' => [], 'selected' => null, 'transcript_head' => null];
-        $row = $this->one('SELECT applied_revisions,persona_heads,selected_definition_id,transcript_head_entry_id FROM public.core_narrator_state
+        if ($stateId === null) return ['state_id' => 0, 'applied' => [], 'persona_heads' => [], 'objects' => [], 'selected' => null,
+            'transcript_head' => null];
+        $row = $this->one('SELECT applied_revisions,persona_heads,objects,selected_definition_id,transcript_head_entry_id FROM public.core_narrator_state
             WHERE state_id=$1', [$stateId]);
         if ($row === null) throw new \RuntimeException('Private narrator state unavailable');
         $applied = json_decode(strval($row['applied_revisions']), true, 4, JSON_THROW_ON_ERROR);
+        $objects = json_decode(strval($row['objects']), true, 4, JSON_THROW_ON_ERROR);
         return ['state_id' => $stateId, 'applied' => array_map('intval', is_array($applied) ? $applied : []),
             'persona_heads' => array_map('intval', json_decode($row['persona_heads'], true, 4, JSON_THROW_ON_ERROR)),
+            // Talking-object bindings in this state: definition ID => {ref_plugin, ref_id, base_plugin, base_id}.
+            'objects' => array_map([self::class, 'objectIdentity'], is_array($objects) ? $objects : []),
             'selected' => $row['selected_definition_id'],
             'transcript_head' => $row['transcript_head_entry_id'] === null ? null : intval($row['transcript_head_entry_id'])];
     }
 
     public function revision(int $revisionId): ?array
     {
-        return $this->one('SELECT r.*,d.edit_generation FROM public.core_narrator_definition_revision r
+        return $this->one('SELECT r.*,d.edit_generation,d.scope,d.object_hint FROM public.core_narrator_definition_revision r
             JOIN public.core_narrator_definition d USING(definition_id) WHERE revision_id=$1', [$revisionId]);
     }
 
-    /** Latest revision of every live library definition, by name. */
-    public function library(): array
+    /** One identity in the wire field order, so a stored binding compares exactly with a request's object. */
+    public static function objectIdentity(array $object): array
+    {
+        return ['ref_plugin' => $object['ref_plugin'] ?? null, 'ref_id' => $object['ref_id'] ?? null,
+            'base_plugin' => $object['base_plugin'] ?? null, 'base_id' => $object['base_id'] ?? null];
+    }
+
+    /** Latest revision of every live library definition of one scope ('narrator' or 'object'), by name. */
+    public function library(string $scope = 'narrator'): array
     {
         $result = $this->db->execQuery('SELECT DISTINCT ON (r.definition_id) r.definition_id,r.revision_id,r.name
             FROM public.core_narrator_definition d JOIN public.core_narrator_definition_revision r USING(definition_id)
-            WHERE d.retired_at IS NULL ORDER BY r.definition_id,r.revision_id DESC');
+            WHERE d.retired_at IS NULL AND d.scope=$1 ORDER BY r.definition_id,r.revision_id DESC', [$scope]);
         if ($result === false) throw new \RuntimeException('Unable to read narrator definitions');
         $rows = pg_fetch_all($result) ?: [];
         usort($rows, static fn($a, $b) => [mb_strtolower($a['name']), $a['definition_id']] <=> [mb_strtolower($b['name']), $b['definition_id']]);
@@ -68,27 +79,28 @@ class PrivateNarratorDao
                 SELECT e.*,1 AS depth FROM public.core_narrator_transcript_entry e WHERE e.entry_id=$1
                 UNION ALL SELECT p.*,c.depth+1 FROM chain c
                     JOIN public.core_narrator_transcript_entry p ON p.entry_id=c.'.$parent.' WHERE c.depth<$2
-            ) SELECT entry_id,parent_entry_id,role,kind,definition_id,speaker_name,text FROM chain
+            ) SELECT entry_id,parent_entry_id,parent_persona_entry_id,role,kind,definition_id,speaker_name,text FROM chain
             WHERE $3::text IS NULL OR definition_id=$3 ORDER BY depth ASC LIMIT $2', [$head, $limit, $definitionId]);
         if ($result === false) throw new \RuntimeException('Unable to read private narrator transcript');
         return array_reverse(pg_fetch_all($result) ?: []);
     }
 
-    // A page visits at most 24 parent links. Only cursors issued from this exact immutable state can continue it.
-    public function transcriptPage(array $state, ?string $cursor = null): array
+    // A page visits at most 24 parent links. Only cursors issued from this exact immutable state can continue it. With
+    // $definitionId it pages that talking object's own chain (its persona head) instead of the shared transcript.
+    public function transcriptPage(array $state, ?string $cursor = null, ?string $definitionId = null): array
     {
-        $head = $state['transcript_head'];
+        $head = $definitionId === null ? $state['transcript_head'] : ($state['persona_heads'][$definitionId] ?? null);
         if ($cursor !== null) {
             $page = $this->one('SELECT next_entry_id FROM public.core_narrator_transcript_cursor WHERE cursor_id=$1 AND state_id=$2',
                 [$cursor, $state['state_id']]);
             if ($page === null) throw new NarratorRejected('narrator_cursor_stale');
             $head = intval($page['next_entry_id']);
         }
-        $entries = $this->transcript($head, 24);
-        $next = $entries[0]['parent_entry_id'] ?? null;
+        $entries = $this->transcript($head, 24, $definitionId);
+        $next = $entries[0][$definitionId === null ? 'parent_entry_id' : 'parent_persona_entry_id'] ?? null;
         $nextCursor = null;
         if ($next !== null) {
-            $nextCursor = hash('sha256', 'narrator-page:'.$state['state_id'].':'.$next);
+            $nextCursor = hash('sha256', 'narrator-page:'.$state['state_id'].':'.$next.($definitionId === null ? '' : ':'.$definitionId));
             if ($this->db->execQuery('INSERT INTO public.core_narrator_transcript_cursor(cursor_id,state_id,next_entry_id)
                 VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [$nextCursor, $state['state_id'], $next]) === false)
                 throw new \RuntimeException('Unable to issue narrator transcript cursor');
@@ -119,8 +131,9 @@ class PrivateNarratorDao
     {
         return $this->locked(function ($connection, array $event, array $head) use ($definitionId): int {
             // Exclude retirement and read the newest revision after any concurrent edit has committed.
-            $live = $this->lockedOne($connection, 'SELECT 1 FROM public.core_narrator_definition
-                WHERE definition_id=$1 AND retired_at IS NULL FOR SHARE', [$definitionId]);
+            // A talking object is never selectable; it is bound to its object instead.
+            $live = $this->lockedOne($connection, "SELECT 1 FROM public.core_narrator_definition
+                WHERE definition_id=$1 AND retired_at IS NULL AND scope='narrator' FOR SHARE", [$definitionId]);
             $latest = $live ? $this->lockedOne($connection, 'SELECT revision_id,profile_id FROM public.core_narrator_definition_revision
                 WHERE definition_id=$1 ORDER BY revision_id DESC LIMIT 1', [$definitionId]) : null;
             if ($latest === null) throw new NarratorRejected('narrator_definition_unknown');
@@ -154,6 +167,41 @@ class PrivateNarratorDao
             $selected = $state['selected'] === $definitionId ? null : $state['selected'];
             // Take the selected definition's foreign key lock before retiring executions and pending output.
             $stateId = $this->insertState($connection, $event, $head, $applied, $selected, $state['transcript_head'], 'select');
+            self::retireLane($connection, $event, $head);
+            return $stateId;
+        });
+    }
+
+    /**
+     * Binds a talking-object definition to one world object in a child of the lane's state (cause 'bind'): its library
+     * revision is applied (counted against the 16 per save) and objects[definition] records the identity. A binding is
+     * written once: a definition already bound, or an object that already has a definition, is refused. The check reads
+     * the parent state under the claimed request lock, in the same transaction that writes the child.
+     * @return int the new state ID
+     */
+    public function bindObject(string $definitionId, array $object): int
+    {
+        $object = self::objectIdentity($object);
+        return $this->locked(function ($connection, array $event, array $head) use ($definitionId, $object): int {
+            $definition = $this->lockedOne($connection, 'SELECT scope FROM public.core_narrator_definition
+                WHERE definition_id=$1 AND retired_at IS NULL FOR SHARE', [$definitionId]);
+            if ($definition === null) throw new NarratorRejected('narrator_definition_unknown');
+            if ($definition['scope'] !== 'object') throw new NarratorRejected('narrator_object_invalid');
+            $latest = $this->lockedOne($connection, 'SELECT revision_id,profile_id FROM public.core_narrator_definition_revision
+                WHERE definition_id=$1 ORDER BY revision_id DESC LIMIT 1', [$definitionId]);
+            if ($latest === null) throw new NarratorRejected('narrator_definition_unknown');
+            $state = $this->state($head['state_id']);
+            if (isset($state['objects'][$definitionId]) || in_array($object, $state['objects'], true))
+                throw new NarratorRejected('narrator_object_bound');
+            $applied = $state['applied'];
+            if ((!isset($applied[$definitionId]) && count($applied) >= self::LIBRARY_LIMIT) || count($state['objects']) >= self::LIBRARY_LIMIT)
+                throw new NarratorRejected('narrator_save_definition_limit');
+            $this->lockAssignment($connection, $latest['profile_id']);
+            $applied[$definitionId] = intval($latest['revision_id']);
+            $objects = $state['objects'];
+            $objects[$definitionId] = $object;
+            $stateId = $this->insertState($connection, $event, $head, $applied, $state['selected'], $state['transcript_head'], 'bind',
+                objects: $objects);
             self::retireLane($connection, $event, $head);
             return $stateId;
         });
@@ -273,20 +321,40 @@ class PrivateNarratorDao
 
     /**
      * Player input is committed before any provider call: a transcript entry, a new state naming it, the moved lane
-     * head and this request's pending reply, whose parent checkpoint is that new state.
+     * head and this request's pending reply, whose parent checkpoint is that new state. A talking-object turn ($object)
+     * needs that exact binding in the state instead of the selection; its input starts from the object's own chain and
+     * leaves the shared transcript head and the selection unchanged.
      * @return int the new state ID
      */
     public function recordInput(int $expectedState, string $definitionId, int $revisionId, string $kind, string $speaker, string $text,
-        int $editGeneration, ?array $preferences): int
+        int $editGeneration, ?array $preferences, ?array $object = null): int
     {
         return $this->locked(function ($connection, array $event, array $head) use (
-            $expectedState, $definitionId, $revisionId, $kind, $speaker, $text, $editGeneration, $preferences
+            $expectedState, $definitionId, $revisionId, $kind, $speaker, $text, $editGeneration, $preferences, $object
         ): int {
-            $definition = $this->lockedOne($connection, 'SELECT edit_generation FROM public.core_narrator_definition WHERE definition_id=$1 FOR SHARE', [$definitionId]);
+            $definition = $this->lockedOne($connection, 'SELECT edit_generation,scope FROM public.core_narrator_definition WHERE definition_id=$1 FOR SHARE', [$definitionId]);
             if ($definition === null || intval($definition['edit_generation']) !== $editGeneration)
                 throw new NarratorRejected('narrator_definition_changed');
             if (intval($head['state_id'] ?? 0) !== $expectedState) throw new NarratorRejected('narrator_state_changed');
             $state = $this->state($head['state_id']);
+            if ($object !== null) {
+                if ($definition['scope'] !== 'object') throw new NarratorRejected('narrator_object_invalid');
+                if (!isset($state['objects'][$definitionId]) || ($state['applied'][$definitionId] ?? null) !== $revisionId)
+                    throw new NarratorRejected('narrator_object_unbound');
+                if ($state['objects'][$definitionId] !== self::objectIdentity($object)) throw new NarratorRejected('narrator_object_mismatch');
+                self::retireLane($connection, $event, $head);
+                $chain = $state['persona_heads'][$definitionId] ?? null;
+                $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
+                    (parent_entry_id,playthrough_id,role,kind,definition_id,revision_id,speaker_name,text,session_id,generation,request_id,parent_persona_entry_id)
+                    VALUES($1,$2,'player',$3,$4,$5,$6,$7,$8,$9,$10,$1) RETURNING entry_id",
+                    [$chain, $head['playthrough_id'], $kind, $definitionId, $revisionId, $speaker, $text,
+                        $event['session_id'], $event['generation'], $event['request_id']]);
+                if ($entry === null) throw new \RuntimeException('Unable to record talking-object input');
+                $stateId = $this->insertState($connection, $event, $head, $state['applied'], $state['selected'], $state['transcript_head'],
+                    'input', $definitionId, personaEntry: intval($entry['entry_id']));
+                $this->insertPending($connection, $event, $head, $definitionId, $revisionId, $stateId, (int) $entry['entry_id'], $editGeneration);
+                return $stateId;
+            }
             if ($state['selected'] !== $definitionId || ($state['applied'][$definitionId] ?? null) !== $revisionId)
                 throw new NarratorRejected('narrator_selection_changed');
             // A voice transcription can outlive the player's consent. Refuse before writing input or sharing history.
@@ -432,7 +500,7 @@ class PrivateNarratorDao
         return $this->locked(function ($connection, array $event, array $head) use ($payload, $outcome): array {
             // Match library edits: definition, execution, then output. A later turn can own the session
             // while the exact origin still holds replayable bytes, so ownership must not filter the lock.
-            $definition = $this->lockedOne($connection, 'SELECT edit_generation FROM public.core_narrator_definition
+            $definition = $this->lockedOne($connection, 'SELECT edit_generation,scope FROM public.core_narrator_definition
                 WHERE definition_id=$1 FOR SHARE', [$payload['definition_id']]);
             $origin = $this->lockedOne($connection, "SELECT e.state,e.error_code,EXISTS (
                     SELECT 1 FROM public.core_runtime_session r WHERE r.session_id=e.session_id AND r.state='active'
@@ -471,6 +539,20 @@ class PrivateNarratorDao
                         [$event['session_id'], $row['request_id'], $event['generation'], $event['turn_id'], $origin['state']]);
                     if (!$retired || pg_affected_rows($retired) !== 1) throw new \RuntimeException('Unable to retire narrator reply');
                 }
+            } elseif ($definition['scope'] === 'object') {
+                // A talking object's reply extends only its own chain; the shared transcript and the selection stay.
+                $state = $this->state($head['state_id']);
+                $revision = $this->revision(intval($row['revision_id']));
+                $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
+                    (parent_entry_id,playthrough_id,role,kind,definition_id,revision_id,speaker_name,text,session_id,generation,request_id,parent_persona_entry_id)
+                    VALUES($1,$2,'narrator','reply',$3,$4,$5,$6,$7,$8,$9,$1) RETURNING entry_id",
+                    [$row['input_entry_id'], $row['playthrough_id'], $row['definition_id'], $row['revision_id'],
+                        mb_substr(trim(strval($revision['name'] ?? '')), 0, 64) ?: 'Object', $row['text'], $event['session_id'],
+                        $event['generation'], $row['request_id']]);
+                if ($entry === null || ($state['persona_heads'][$row['definition_id']] ?? null) !== intval($row['input_entry_id']))
+                    throw new \RuntimeException('Talking-object transcript branch mismatch');
+                $child = $this->insertState($connection, $event, $head, $state['applied'], $state['selected'],
+                    $state['transcript_head'], 'reply', $row['definition_id'], personaEntry: intval($entry['entry_id']));
             } else {
                 $state = $this->state($head['state_id']);
                 $revision = $this->revision(intval($row['revision_id']));
@@ -611,15 +693,21 @@ class PrivateNarratorDao
             throw new \RuntimeException('Unable to retire private narrator replies');
     }
 
-    private function insertState($connection, array $event, array $head, array $applied, ?string $selected, ?int $transcriptHead, string $cause, ?string $speaker = null): int
+    // Writes the child state of the lane head and moves the head to it. Bindings carry over unless $objects replaces
+    // them; an input or reply moves its speaker's persona head to $personaEntry (a talking object) or $transcriptHead.
+    private function insertState($connection, array $event, array $head, array $applied, ?string $selected, ?int $transcriptHead, string $cause,
+        ?string $speaker = null, ?array $objects = null, ?int $personaEntry = null): int
     {
-        $personaHeads = $this->state($head['state_id'])['persona_heads'];
-        if ($selected !== null && in_array($cause, ['input', 'reply'], true)) $personaHeads[$speaker ?? $selected] = $transcriptHead;
+        $parent = $this->state($head['state_id']);
+        $personaHeads = $parent['persona_heads'];
+        if (($speaker ?? $selected) !== null && in_array($cause, ['input', 'reply'], true))
+            $personaHeads[$speaker ?? $selected] = $personaEntry ?? $transcriptHead;
         $row = $this->lockedOne($connection, 'INSERT INTO public.core_narrator_state
-            (parent_state_id,playthrough_id,applied_revisions,selected_definition_id,transcript_head_entry_id,cause,session_id,generation,request_id,persona_heads)
-            VALUES($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10::jsonb) RETURNING state_id', [$head['state_id'], $head['playthrough_id'],
+            (parent_state_id,playthrough_id,applied_revisions,selected_definition_id,transcript_head_entry_id,cause,session_id,generation,request_id,persona_heads,objects)
+            VALUES($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb) RETURNING state_id', [$head['state_id'], $head['playthrough_id'],
             json_encode((object)$applied, JSON_THROW_ON_ERROR), $selected, $transcriptHead, $cause,
-            $event['session_id'], $event['generation'], $event['request_id'], json_encode((object)$personaHeads, JSON_THROW_ON_ERROR)]);
+            $event['session_id'], $event['generation'], $event['request_id'], json_encode((object)$personaHeads, JSON_THROW_ON_ERROR),
+            json_encode((object)($objects ?? $parent['objects']), JSON_THROW_ON_ERROR)]);
         if ($row === null) throw new \RuntimeException('Unable to record private narrator state');
         $moved = @pg_query_params($connection, 'UPDATE public.core_narrator_lane_head SET state_id=$3,updated_at=NOW()
             WHERE session_id=$1 AND generation=$2', [$event['session_id'], $event['generation'], $row['state_id']]);

@@ -251,13 +251,18 @@ SynthUi.page('narrator', ctx => {
     let privateBusy = false;
     let libraryReady = false;
     let baseline;
-    const privateValues = () => [...PRIVATE_FIELDS, 'profile_id'].map(field => privateForm.elements[field].value);
+    const objectRows = $('[data-object-rows]');
+    const objectHint = $('[data-object-hint]');
+    const privateValues = () => [...PRIVATE_FIELDS, 'profile_id', 'scope', 'object_hint'].map(field => privateForm.elements[field].value);
+    // A talking object (scope "object") is bound in game instead of selected, and its hint describes the thing it speaks from.
+    const showScope = () => { objectHint.hidden = privateForm.elements.scope.value !== 'object'; };
+    privateForm.elements.scope.addEventListener('change', showScope);
     const privateDirty = () => baseline && !same(baseline, privateValues());
     const recordUrl = id => url.ui('/configuration', {tab: 'narrator', narrator_definition: id}) + '#private-narrators';
     const filterDirectory = () => {
         const term = search.value.trim().toLowerCase();
         let count = 0;
-        for (const card of privateRows.children) {
+        for (const card of [...privateRows.children, ...objectRows.children]) {
             card.hidden = !card.dataset.search.includes(term);
             if (!card.hidden) count++;
             const link = card.querySelector('a');
@@ -266,7 +271,7 @@ SynthUi.page('narrator', ctx => {
                 else link.removeAttribute('aria-current');
             }
         }
-        $('[data-private-count]').textContent = count ? count + ' of ' + privateRows.childElementCount : 'No matching narrators';
+        $('[data-private-count]').textContent = count ? count + ' of ' + (privateRows.childElementCount + objectRows.childElementCount) : 'No matching narrators';
     };
     search.addEventListener('input', filterDirectory);
     // Fragment history can restore an older definition URL while the same editor stays mounted.
@@ -312,6 +317,10 @@ SynthUi.page('narrator', ctx => {
         editingId = narrator ? narrator.definition_id : '';
         PRIVATE_FIELDS.forEach(field => { privateForm.elements[field].value = narrator ? narrator[field] : ''; });
         chooseProfile(narrator?.profile_id == null ? '' : String(narrator.profile_id));
+        privateForm.elements.scope.value = narrator?.scope === 'object' ? 'object' : 'narrator';
+        privateForm.elements.scope.disabled = !!narrator;
+        privateForm.elements.object_hint.value = narrator?.object_hint ?? '';
+        showScope();
         heading.textContent = narrator ? 'Edit ' + narrator.name + ' (new revision)' : 'New private narrator';
         privateSave.textContent = narrator ? 'Save Revision' : 'Create Narrator';
         privateCancel.hidden = !narrator;
@@ -466,7 +475,7 @@ SynthUi.page('narrator', ctx => {
         // Only a unique private definition can be addressed by the library write routes.
         const editable = item => typeof item.definition_id === 'string' && /^nd-[0-9a-f]{32}$/.test(item.definition_id) && !item.builtIn && !item.built_in
             && library.narrators.filter(other => other.definition_id === item.definition_id).length === 1;
-        privateRows.replaceChildren(...library.narrators.map(narrator => {
+        const cards = library.narrators.map(narrator => {
             const id = narrator.definition_id;
             const profile = narrator.profile_id === null ? 'Server default'
                 : (labels.get(narrator.profile_id) ?? 'Profile ' + narrator.profile_id + ' (unavailable)');
@@ -513,6 +522,8 @@ SynthUi.page('narrator', ctx => {
                     h('div', {class: 'nr-fields'},
                         h('div', {}, h('span', {class: 'synth-muted', text: 'Profile: '}), profile),
                         h('div', {}, h('span', {class: 'synth-muted', text: 'Voice: '}), voice),
+                        narrator.scope === 'object' && narrator.object_hint
+                            ? h('div', {}, h('span', {class: 'synth-muted', text: 'Object: '}), narrator.object_hint) : null,
                         h('div', {class: 'nr-excerpt synth-muted', text: narrator.personality?.trim() || narrator.style?.trim() || ''})),
                     h('span', {class: 'nr-portrait', 'aria-hidden': 'true', text: Array.from(narrator.name.trim())[0]?.toUpperCase() || '?'})),
                 h('div', {class: 'nr-private-actions nr-foot'}, revisions, openable ? [edit, retire] : null));
@@ -532,7 +543,11 @@ SynthUi.page('narrator', ctx => {
                 });
             }
             return card;
-        }));
+        });
+        // Talking objects are listed apart from the narrators and are never offered as a save's narrator.
+        privateRows.replaceChildren(...cards.filter((card, index) => library.narrators[index].scope !== 'object'));
+        objectRows.replaceChildren(...cards.filter((card, index) => library.narrators[index].scope === 'object'));
+        document.querySelectorAll('[data-object-heading]').forEach(node => { node.hidden = objectRows.childElementCount === 0; });
         filterDirectory();
         if (!baseline) {
             const match = requested.length === 1 && library.narrators.find(item => item.definition_id === requested[0] && editable(item));
@@ -551,7 +566,9 @@ SynthUi.page('narrator', ctx => {
         }
         // A save's roster changes only in game. "Send to game" offers a newer library revision; the player accepts it there.
         const rosters = library.rosters ?? [];
-        const latest = new Map(library.narrators.map(narrator => [narrator.definition_id, narrator.revision_id]));
+        const latest = new Map(library.narrators.filter(narrator => narrator.scope !== 'object')
+            .map(narrator => [narrator.definition_id, narrator.revision_id]));
+        const objectIds = new Set(library.narrators.filter(narrator => narrator.scope === 'object').map(narrator => narrator.definition_id));
         const offers = library.offers ?? {};
         if (discardKey) guestDrafts.delete(discardKey);
         const parked = [...guestDrafts.keys()].filter(key => !rosters.some(row => checkpoint(row) === key));
@@ -602,7 +619,8 @@ SynthUi.page('narrator', ctx => {
             if (Object.values(offers).some(item => item.playthrough_id === roster.playthrough_id && item !== waiting))
                 actions.append(h('span', {class: 'synth-muted', text: 'Another save has a pending offer.'}));
             const items = roster.applied.map(item => {
-                const label = item.name + ' (rev ' + item.revision_id + ')' + (item.definition_id === roster.selected ? ', selected' : '');
+                const label = item.name + ' (rev ' + item.revision_id + ')' + (item.definition_id === roster.selected ? ', selected' : '')
+                    + (objectIds.has(item.definition_id) ? ', talking object' : '');
                 const newest = latest.get(item.definition_id);
                 if (waiting?.definition_id === item.definition_id) return h('li', {}, label, ' ', h('strong', {
                     text: (waiting.switch ? 'Switch' : 'Revision ' + waiting.revision_id) + ' waiting in game'}));
@@ -636,6 +654,9 @@ SynthUi.page('narrator', ctx => {
         }
         const body = Object.fromEntries(PRIVATE_FIELDS.map(field => [field, privateForm.elements[field].value]));
         body.profile_id = privateForm.elements.profile_id.value === '' ? null : Number(privateForm.elements.profile_id.value);
+        // The scope is chosen once, on Create; only a talking object sends its hint.
+        if (!editingId) body.scope = privateForm.elements.scope.value;
+        if (privateForm.elements.scope.value === 'object') body.object_hint = privateForm.elements.object_hint.value;
         if (editingId) {
             body.definition_id = editingId;
             body.expected_revision = editingRevision;
@@ -644,7 +665,8 @@ SynthUi.page('narrator', ctx => {
         try {
             const answer = await privatePost('', body);
             if (signal.aborted) return;
-            toast('Saved ' + body.name.trim() + ' as revision ' + answer.revision_id + '. Select it in game to apply it.');
+            toast('Saved ' + body.name.trim() + ' as revision ' + answer.revision_id + (privateForm.elements.scope.value === 'object'
+                ? '. Bind it to an object in game with /narrator object bind.' : '. Select it in game to apply it.'));
             history.replaceState(history.state, '', recordUrl());
             editPrivate(null);
             await loadPrivate();
