@@ -86,6 +86,49 @@ final class PromptDefaults
             .' when removed). "Output spoken dialogue only." and the dialogue format stay fixed. Used by'
             .' managers/ContextManager/WorldEventComment.php.',
         ],
+        // Automatic NPC remarks: the companion name and "(" before the two cue entries, the event text, the grounding and
+        // format sentences and TEMPLATE_DIALOG stay in code.
+        'npc_arrival_comment' => [
+            'comments naturally on arriving at the new location, using the supplied event and current world context.',
+            'Arrival remark instruction, after the player enters a new location. It follows "(<companion name> ". The'
+            .' event text and TEMPLATE_DIALOG stay fixed. Used by managers/PromptManager/TurnPrompts.php (location_changed).',
+        ],
+        'npc_quest_comment' => [
+            'comments briefly on the active quest or objective changing.',
+            'Quest remark instruction, after a quest or objective changes. It follows "(<companion name> ". "Do not invent'
+            .' objectives beyond the supplied event and active quest context." and TEMPLATE_DIALOG stay fixed. Used by'
+            .' managers/PromptManager/TurnPrompts.php (quest_updated).',
+        ],
+        'npc_party_change_comment' => [
+            'Make one brief in-character remark on this change to the party: '.self::COMMENT_PLACEHOLDER.' If you just joined,'
+            .' greet the group; if someone left, you may remark on their departure.',
+            'Party-change remark instruction, after someone joins or leaves the party. '.self::COMMENT_PLACEHOLDER.' marks the'
+            .' recorded change (added at the end when removed). "Do not invent why they joined or left.", the no-follow-up rule,'
+            .' "Output spoken dialogue only." and TEMPLATE_DIALOG stay fixed. Used by'
+            .' managers/ContextManager/Native/player_reaction.php.',
+        ],
+        'npc_combat_over_comment' => [
+            'As their companion, make one brief in-character remark now that this recorded combat is over: '
+            .self::COMMENT_PLACEHOLDER,
+            'Companion post-combat remark instruction. '.self::COMMENT_PLACEHOLDER.' marks the recorded combat end (added at the'
+            .' end when removed). The "Do not assume victory ..." and "Do not describe specific moments of the fight." rules,'
+            .' the no-follow-up rule, "Output spoken dialogue only." and TEMPLATE_DIALOG stay fixed. Used by'
+            .' managers/ContextManager/Native/player_reaction.php.',
+        ],
+        'npc_observation_comment' => [
+            'Make one brief in-character comment on this recorded player observation: '.self::COMMENT_PLACEHOLDER,
+            'Player observation remark instruction (a level-up or a non-companion combat end). '.self::COMMENT_PLACEHOLDER
+            .' marks the recorded observation (added at the end when removed). The "Do not invent a perk ..." or "Do not assume'
+            .' victory ..." rule, the witnessing rules, the no-follow-up rule, "Output spoken dialogue only." and TEMPLATE_DIALOG'
+            .' stay fixed. Used by managers/ContextManager/Native/player_reaction.php.',
+        ],
+        'companion_reading_remark' => [
+            'to make one short, natural, in-character remark to {PLAYER} about the part just read, then stops.',
+            'Companion reading remark instruction, when a companion pauses a reading. It follows \'<companion name> pauses the'
+            .' reading of "<title>" \'. {PLAYER} is the player\'s name, or "the player". "Do not read any more of the text'
+            .' aloud and do not quote it at length." and the quoted part just read stay fixed. Used by'
+            .' managers/ReadingManager/CompanionReading.php.',
+        ],
         // Background Life inner-life run (BglInnerLife::messages()): each is the wording of one answer field; the field name,
         // its length limit, the letter's {title, body} shape and the "Leave it out" rule stay in code.
         'bgl_thought_style' => [

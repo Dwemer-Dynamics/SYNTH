@@ -464,7 +464,7 @@ final class TurnPrompts
                 "extra" => ["dontuse" => true]
             ],
             "location_changed"=>[
-                "cue"=>[("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " comments naturally on arriving at the new location, using the supplied event and current world context. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
+                "cue"=>[("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " " . PromptDefaults::effective('npc_arrival_comment') . " " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
                 "player_request"=>[(static function () use ($gameRequest) {
                     $payload = json_decode((string)($gameRequest[3] ?? ""), true);
                     return is_array($payload) ? (string)($payload["text"] ?? "") : (string)($gameRequest[3] ?? "");
@@ -472,7 +472,7 @@ final class TurnPrompts
                 "extra" => []
             ],
             "quest_updated"=>[
-                "cue"=>[("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " comments briefly on the active quest or objective changing. Do not invent objectives beyond the supplied event and active quest context. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
+                "cue"=>[("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " " . PromptDefaults::effective('npc_quest_comment') . " Do not invent objectives beyond the supplied event and active quest context. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
                 "player_request"=>[(static function () use ($gameRequest) {
                     $payload = json_decode((string)($gameRequest[3] ?? ""), true);
                     return is_array($payload) ? (string)($payload["text"] ?? "") : (string)($gameRequest[3] ?? "");
