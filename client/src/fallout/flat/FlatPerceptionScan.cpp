@@ -40,7 +40,8 @@ namespace synth {
 
         // A miss reaches the endpoint. A first hit must belong to this exact placed object's 3D tree.
         std::optional<bool> objectVisible(RE::TESObjectCELL& argCell, const RE::NiPoint3& argEye,
-                                          const RE::NiPoint3& argTarget, RE::NiAVObject* argRoot) {
+                                          const RE::NiPoint3& argTarget, RE::NiAVObject* argRoot,
+                                          RE::NiAVObject* argObserver) {
             RE::bhkPickData pick;
             pick.SetStartEnd(argEye, argTarget);
             RE::CFilter filter{};
@@ -54,6 +55,8 @@ namespace synth {
             auto* hit = pick.GetNiAVObject();
             if (!hit) return std::nullopt;
             for (unsigned depth = 0; hit && depth < 64; ++depth, hit = hit->parent) {
+                // A ray stopped by the observer cannot establish what lies beyond it.
+                if (hit == argObserver) return std::nullopt;
                 if (hit == argRoot) return true;
             }
             if (hit) return std::nullopt;
@@ -77,8 +80,10 @@ namespace synth {
     std::optional<NpcPerception::Scan> FlatPerceptionScan::scan(std::uint32_t argFormId) {
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* npc = RE::TESForm::GetFormByID<RE::Actor>(argFormId);
-        if (!player || !npc || npc == player || npc->IsDead(false) || npc->IsDisabled() || npc->IsDeleted() || !npc->Get3D())
+        if (!player || !npc || npc == player || npc->IsDead(false) || npc->IsDisabled() || npc->IsDeleted())
             return std::nullopt;
+        auto* observer = npc->Get3D();
+        if (!observer) return std::nullopt;
         auto* cell = npc->GetParentCell();
         if (!sameArea(cell, player->GetParentCell())) return std::nullopt;
         NpcPerception::Scan result;
@@ -214,7 +219,7 @@ namespace synth {
             auto name = NpcPerception::cleanName(commonlib::bounded_label(reference->GetDisplayFullName()));
             if (name.empty()) continue;
             ++sightChecks;
-            const auto visible = objectVisible(*cell, start, target, root);
+            const auto visible = objectVisible(*cell, start, target, root, observer);
             if (!visible) result.partial = true;
             if (!visible.value_or(false)) continue;
             NpcPerception::Tag tag{std::string{kind}, std::move(name), placement.bearing, placement.height, placement.distance,
