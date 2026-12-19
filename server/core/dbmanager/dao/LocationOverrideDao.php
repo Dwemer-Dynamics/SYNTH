@@ -54,17 +54,20 @@ final class LocationOverrideDao
     {
         return $this->inTransaction(function () use ($locationId, $expectedRevision, $shownName, $description, $hidden): array|string {
             $connection = $this->connection();
-            // Locks the catalog row, so two saves of one location never both pass the revision check.
+            // Locks the catalog row first, so two saves of one location queue here. The revision is read by a second
+            // statement: under READ COMMITTED it takes a fresh snapshot after the lock, so it sees a save that just committed.
             $current = $connection->fetchAssociative(
-                'SELECT l.name, coalesce(o.revision, 0) AS revision FROM public.core_location l
-                   LEFT JOIN public.core_location_override o ON o.location_id = l.location_id
-                  WHERE l.location_id = ? FOR UPDATE OF l',
+                'SELECT l.name FROM public.core_location l WHERE l.location_id = ? FOR UPDATE',
                 [$locationId]
             );
             if ($current === false) {
                 return 'not_found';
             }
-            if ((int) $current['revision'] !== $expectedRevision) {
+            $revision = $connection->fetchOne(
+                'SELECT revision FROM public.core_location_override WHERE location_id = ?',
+                [$locationId]
+            );
+            if (($revision === false ? 0 : (int) $revision) !== $expectedRevision) {
                 return 'stale';
             }
             if ($shownName !== null && $shownName === trim((string) $current['name'])) {
