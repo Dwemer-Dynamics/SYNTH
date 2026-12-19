@@ -2,6 +2,10 @@
 
 The `Synth\Managers\WorldKnowledgeManager\WorldKnowledgeManager` class is `WorldKnowledgeManager.php` here. This folder also holds the World Knowledge and Fallout content logic that lived in `lib/`; the old `lib/` paths are thin `require_once` hooks over these files, so entry points, tools and tests are unchanged.
 
+`NpcKnowledgeTags.php` combines the saved template keys, name, race and factions for the NPC editor
+and dialogue. Turn location is transient. Stored exclusions apply after the sources combine and
+also filter rumor audiences. They do not change the template or other actors.
+
 `WorldKnowledgeLibrary.php` holds the writes of the World Knowledge library page (`/ui/configuration?tab=worldknowledge`, served by `api/v1/editing/worldknowledge-library.php`): save, Edit copy of a stock article, recoverable remove (the article is marked inactive, not erased) and recover. It applies the legacy page's topic, alias and access-rule rules and refreshes the search vector.
 
 `GameplayKnowledge.php` and `GameplayLearning.php` are the gameplay layer (P25, chevo's Gameplay Dynamic Oghma); see

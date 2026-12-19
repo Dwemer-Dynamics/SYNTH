@@ -154,49 +154,12 @@ function synthWorldKnowledgeKnowledgeTags(?array $context = null): array
         // Location, worldspace and same-name postwar factory defaults cannot grant future lore.
         return ['prewar'];
     }
-    $tags = [];
-    foreach (explode(',', strval($context === null ? (\Synth\Bootstrap::config('WORLDKNOWLEDGE') ?? '') : ($context['tags'] ?? ''))) as $value) {
-        $tags[] = $value;
-    }
-
-    $npcName = synthWorldKnowledgeNormalizeAccessTag(strval($context === null
-        ? (\Synth\Bootstrap::config('SYNTH_NAME') ?? '') : ($context['name'] ?? '')));
-    if ($npcName !== '') {
-        $tags[] = $npcName;
-    }
-
-    $db = $context === null ? (\Synth\Bootstrap::db() ?? null) : ($context['db'] ?? null);
-    $npcCodename = is_array($currentNpc)
-        ? trim(strval($currentNpc['npc_codename'] ?? ''))
-        : '';
-    // Read factory template tags into the request context so existing profiles
-    // gain controlled defaults without changing their user-authored database row.
-    if ($npcCodename !== '' && $db && method_exists($db, 'fetchOne') && method_exists($db, 'escape')) {
-        try {
-            $template = \Synth\Core\DbManager\Dao\NpcBiographyTemplateDao::current($db)->worldknowledgeTagsByName($npcCodename);
-            foreach (explode(',', strval($template['worldknowledge_tags'] ?? '')) as $value) {
-                $tags[] = $value;
-            }
-        } catch (Throwable) {
-            // Custom installs may not have loaded the optional factory templates yet.
-        }
-    }
-    if (function_exists('synthWorldKnowledgeCurrentNpcSignals')) {
-        $signals = synthWorldKnowledgeCurrentNpcSignals($db,
-            $context === null ? null : (is_array($currentNpc) ? $currentNpc : []));
-        foreach ((array)($signals['race'] ?? []) as $value) {
-            $tag = synthWorldKnowledgeNormalizeAccessTag($value);
-            if ($tag !== '') {
-                $tags[] = $tag;
-            }
-        }
-        foreach ((array)($signals['faction'] ?? []) as $value) {
-            $tag = synthWorldKnowledgeNormalizeAccessTag($value);
-            if ($tag !== '') {
-                $tags[] = $tag;
-            }
-        }
-    }
+    $stored = (string) ($context === null ? \Synth\Bootstrap::config('WORLDKNOWLEDGE') : ($context['tags'] ?? ''));
+    $name = (string) ($context === null ? \Synth\Bootstrap::config('SYNTH_NAME') : ($context['name'] ?? ''));
+    $db = $context === null ? \Synth\Bootstrap::db() : ($context['db'] ?? null);
+    $tags = \Synth\Managers\WorldKnowledgeManager\NpcKnowledgeTags::inherited(
+        $db, is_array($currentNpc) ? $currentNpc : [], $name, $context === null
+    );
 
     if (function_exists('synthWorldKnowledgeCollectLocationSignalGroups')) {
         $signals = $context === null ? synthWorldKnowledgeCollectLocationSignalGroups($db)
@@ -214,17 +177,9 @@ function synthWorldKnowledgeKnowledgeTags(?array $context = null): array
         }
     }
 
-    $normalizedTags = array_values(array_unique(array_filter(array_map(
-        'synthWorldKnowledgeNormalizeAccessTag',
-        $tags
-    ))));
-    if (in_array('prewar', $normalizedTags, true)) {
-        return ['prewar'];
-    }
-    return array_values(array_filter(
-        $normalizedTags,
-        static fn(string $tag): bool => !in_array($tag, ['blocked', 'common'], true)
-    ));
+    $normalizedTags = \Synth\Managers\WorldKnowledgeManager\NpcKnowledgeTags::effective($stored, $tags);
+
+    return in_array('prewar', $normalizedTags, true) ? ['prewar'] : $normalizedTags;
 }
 
 /** Map runtime worldspace variants into Fallout 4 knowledge regions. */

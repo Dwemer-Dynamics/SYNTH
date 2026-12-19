@@ -241,7 +241,7 @@ final class BglLifeDao
     public function profile(string $playthroughId, string $npcFormId, string $npcName): array
     {
         $row = $this->connection()->fetchAssociative(
-            "SELECT n.core, n.npc_static_bio, n.personality, n.occupation, n.goals FROM public.core_npc n
+            "SELECT n.core, n.npc_static_bio, n.personality, n.occupation, n.goals, n.worldknowledge_tags FROM public.core_npc n
                LEFT JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
               WHERE (a.playthrough_id = :playthrough AND a.game = 'fo4' AND upper(substr(a.full_form_id, 3)) = :hex)
                  OR (n.actor_identity_id IS NULL AND lower(n.npc_name) = lower(:name))

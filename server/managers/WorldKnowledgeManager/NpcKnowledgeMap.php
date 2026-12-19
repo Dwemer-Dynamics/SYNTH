@@ -50,7 +50,7 @@ final class NpcKnowledgeMap
     // Advance past rejected candidates too. A continuation promises only more candidates.
     private static function page(array $reader, array $rows): array
     {
-        $tags = array_map('synthWorldKnowledgeNormalizeAccessTag', explode(',', (string) $reader['worldknowledge_tags']));
+        $tags = NpcKnowledgeTags::effective((string) $reader['worldknowledge_tags']);
         $prewar = in_array('prewar', $tags, true) || synthWorldKnowledgeCurrentNpcIsPrewar([
             'actor_identity_id' => $reader['actor_identity_id'],
             'extended_data' => ['baseid' => $reader['baseid'], 'base_origin_plugin' => $reader['plugin']],

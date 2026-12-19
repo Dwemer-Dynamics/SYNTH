@@ -363,6 +363,12 @@ dialogue-only, not physical-perception proof. A source review found no wrong-gra
 model-answer review, migration or game run. VR is unavailable. See
 [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md).
 
+## NPC World Knowledge tags
+
+General shows inherited and custom tags together for one NPC. Removing inherited access saves
+an exclusion on that profile. Re-entering the tag restores inheritance. See
+[World Knowledge](WORLDKNOWLEDGE-PARITY-V1.md) for sources and limits.
+
 ## Native conversation World Knowledge candidate
 
 Native `/talk` conversation turns previously sent no lore. The candidate adds deterministic,

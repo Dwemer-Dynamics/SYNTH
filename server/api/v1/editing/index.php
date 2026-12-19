@@ -93,6 +93,7 @@ use Synth\Core\DbManager\Editor\ConnectorReadiness;
 use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\DbManager\Editor\EntityCatalog;
 use Synth\Core\DbManager\Editor\EntityEditor;
+use Synth\Managers\WorldKnowledgeManager\NpcKnowledgeTags;
 use Synth\Core\DbManager\Editor\ProfileDefaults;
 use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\NpcProfileRefreshRequest;
@@ -612,7 +613,8 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
         }
         if ($key === []) {
             if ($method === 'POST') {
-                synthApiSend(201, ['ok' => true, 'item' => $editor->create($entityName, $values)]);
+                $item = $editor->create($entityName, $values);
+                synthApiSend(201, ['ok' => true, 'item' => $entityName === 'npc' ? NpcKnowledgeTags::editorRow($item) : $item]);
             } else {
                 synthApiSend(200, ['ok' => true, 'entity' => $entityName] + $editor->list($entityName, $query));
             }
@@ -671,7 +673,7 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
 
                 return $editor->update('npc', $key, $values);
             });
-            synthApiSend(200, ['ok' => true, 'item' => $item]);
+            synthApiSend(200, ['ok' => true, 'item' => NpcKnowledgeTags::editorRow($item)]);
         } elseif ($method === 'PATCH') {
             $item = $editor->update($entityName, $key, $values, $revision);
             synthApiSend(200, ['ok' => true, 'item' => $item] + ($library ? ['changed' => $item['revision'] !== $revision] : []));
@@ -679,7 +681,8 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
             $editor->delete($entityName, $key, $revision);
             synthApiSend(200, ['ok' => true, 'deleted' => true] + ($library ? ['changed' => true] : []));
         } else {
-            synthApiSend(200, ['ok' => true, 'item' => $editor->read($entityName, $key)]);
+            $item = $editor->read($entityName, $key);
+            synthApiSend(200, ['ok' => true, 'item' => $entityName === 'npc' ? NpcKnowledgeTags::editorRow($item) : $item]);
         }
     } catch (EditError $refused) {
         synthApiRefuse($refused->getStatus(), $refused->getMessage(), $refused->errorCode());

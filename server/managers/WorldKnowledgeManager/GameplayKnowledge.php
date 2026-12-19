@@ -195,7 +195,8 @@ final class GameplayKnowledge
 
         return self::section(\Synth\Bootstrap::db() ?? null, strval(is_array($player) ? ($player['playthrough_id'] ?? '') : ''),
             is_array($world) ? intval($world['game_time_ticks'] ?? 0) : 0, strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''),
-            \synthWorldKnowledgeKnowledgeTags(), strval(is_array($player) ? ($player['display_name'] ?? '') : ''), $input, $present);
+            \synthWorldKnowledgeKnowledgeTags(), strval(is_array($player) ? ($player['display_name'] ?? '') : ''), $input, $present,
+            (string) \Synth\Bootstrap::config('WORLDKNOWLEDGE'));
     }
 
     /**
@@ -206,7 +207,7 @@ final class GameplayKnowledge
      * @param list<string> $present
      */
     public static function section(?object $db, string $playthrough, int $gamets, string $readerName, array $readerTags,
-        string $playerName, string $input, array $present): string
+        string $playerName, string $input, array $present, string $storedTags = ''): string
     {
         $readerTag = self::tag($readerName);
         if ($playthrough === '' || $readerTag === '' || in_array('prewar', $readerTags, true)) {
@@ -234,6 +235,7 @@ final class GameplayKnowledge
             }
             $tags = array_values(array_unique(array_filter(array_merge([$readerTag], $readerTags),
                 static fn (string $tag): bool => preg_match('/^[a-z0-9_]{1,64}$/D', $tag) === 1)));
+            $tags = array_values(array_diff($tags, NpcKnowledgeTags::exclusions($storedTags)));
             // A fact with a rumor lifetime (RumorSeverity) is told until it expires, one without for MAX_AGE_DAYS.
             $since = $gamets > 0 ? max(0, $gamets - self::MAX_AGE_DAYS * self::GAMETS_PER_DAY) : 0;
             $oldest = $gamets > 0 ? max(0, $gamets - self::MAX_LIFETIME_DAYS * self::GAMETS_PER_DAY) : 0;

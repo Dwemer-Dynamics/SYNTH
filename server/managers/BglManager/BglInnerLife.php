@@ -315,7 +315,8 @@ final class BglInnerLife
             }
             . ($offer['system'] ?? '');
         $data = "Character: {$name}\n";
-        foreach (BglLife::profile(null, $playthroughId, (string) $npc['npc_form_id'], $name) as $column => $text) {
+        $profile = BglLife::profile(null, $playthroughId, (string) $npc['npc_form_id'], $name);
+        foreach ($profile as $column => $text) {
             if (isset(self::PROFILE[$column])) {
                 $data .= self::PROFILE[$column] . ': ' . self::clip($text, self::MAX_PROFILE_TEXT) . "\n";
             }
@@ -337,7 +338,8 @@ final class BglInnerLife
             $data .= "Open tasks:\n" . implode("\n", $tasks) . "\n";
         }
         if (GameplayKnowledge::enabled()) {
-            $known = GameplayKnowledge::section(null, $playthroughId, $load['gamets'], $name, [], $player, '', []);
+            $known = GameplayKnowledge::section(null, $playthroughId, $load['gamets'], $name, [], $player, '', [],
+                $profile['worldknowledge_tags'] ?? '');
             $known = trim(preg_replace('/<\/?gameplay_knowledge>/', '', $known) ?? '');
             if ($known !== '') {
                 $data .= $known . "\n";
