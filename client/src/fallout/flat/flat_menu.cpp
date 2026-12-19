@@ -557,7 +557,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             }
         }
         const auto reply = codec.membership(visible_members(), target.nearest_fallback, accepted,
-                                            event.choose_listener, owner->group_size());
+                                            event.choose_listener, owner->group_size(), event.group_request);
         if (!reply.empty() && !publish(epoch, reply)) return false;
     }
     if (previous != codec.opening()) {

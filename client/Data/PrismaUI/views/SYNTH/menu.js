@@ -902,13 +902,14 @@
         syncControls();
     }
 
-    let directRow, sceneRows, groupRows, memberCount;
+    let directRow, sceneRows, groupRows, memberCount, pendingGroup;
     // Auto needs both the frozen Scene rows and the native membership acknowledgement.
     function groupUnavailable() {
         return groupTools && can('manualGroup') &&
-            (directRow === undefined || (!directRow && memberCount !== groupRows.length));
+            (!!pendingGroup || directRow === undefined || (!directRow && memberCount !== groupRows.length));
     }
     function showChat(data, intent) {
+        pendingGroup = 0;
         directRow = undefined;
         sceneRows = [];
         groupRows = [];
@@ -1246,6 +1247,15 @@
         }, panelTimeout);
     }
 
+    // Keep the draft editable, but never send it to the previous audience while a change is in flight.
+    function changeGroup(action, fields) {
+        if (pendingGroup || directRow === undefined || disconnected || pendingClose) return;
+        pendingGroup = ++request;
+        drawMembership();
+        byId('group-hint').textContent = 'Confirming recipients…';
+        command(action, fields, pendingGroup);
+    }
+
     // A direct selection never changes membership. Only native acknowledgements change the checkboxes.
     function drawMembership() {
         if (!sceneRows.length) return;
@@ -1255,22 +1265,23 @@
             names.length ? 'Group: ' + names.join(', ') : sceneRows[0].name + ' (group: nearby)';
         byId('recipient').textContent = byId('recipient').title = header;
         byId('group-auto').setAttribute('aria-pressed', String(!directRow));
-        byId('group-auto').disabled = memberCount !== names.length;
-        byId('group-end').disabled = !memberCount;
+        byId('group-auto').disabled = !!pendingGroup || memberCount !== names.length;
+        byId('group-end').disabled = !!pendingGroup || !memberCount;
         if (memberCount !== names.length) byId('group-hint').textContent = 'Some members are unavailable. End group or choose Talk.';
         syncControls();
         byId('chat-target-list').querySelectorAll('.scene-row').forEach(row => {
             const id = Number(row.dataset.rid);
             const box = row.querySelector('input');
             box.checked = groupRows.includes(id);
-            box.disabled = !box.checked && memberCount >= 6;
+            box.disabled = !!pendingGroup || (!box.checked && memberCount >= 6);
+            row.querySelector('.scene-direct').disabled = !!pendingGroup;
             row.querySelector('.scene-direct').setAttribute('aria-pressed', String(id === directRow));
         });
     }
 
     if (groupTools) {
-        byId('group-auto').onclick = () => command('groupAuto');
-        byId('group-end').onclick = () => command('groupEnd');
+        byId('group-auto').onclick = () => changeGroup('groupAuto');
+        byId('group-end').onclick = () => changeGroup('groupEnd');
     }
 
     // The host freezes and filters the scene before publishing its single ordered snapshot.
@@ -1316,13 +1327,13 @@
                 box.setAttribute('aria-label', 'Group member · ' + name + ' · ' + rid);
                 box.onchange = () => {
                     box.checked = groupRows.includes(rid);
-                    command('groupToggle', {rid});
+                    changeGroup('groupToggle', {rid});
                 };
                 const direct = document.createElement('button');
                 direct.className = 'scene-direct';
                 direct.textContent = 'Talk';
                 direct.setAttribute('aria-label', 'Talk directly to ' + name + ' · ' + rid);
-                direct.onclick = () => command('groupTalk', {rid});
+                direct.onclick = () => changeGroup('groupTalk', {rid});
                 row.append(box, direct);
             }
             row.append(avatar, label, button);
@@ -1607,6 +1618,9 @@
             const total = data.memberCount ?? data.members.length;
             if (!Number.isInteger(total) || total < data.members.length || total > 6 ||
                 new Set(data.members).size !== data.members.length) return;
+            if (pendingGroup ? data.request !== pendingGroup : directRow !== undefined) return;
+            if (typeof data.accepted !== 'boolean') return;
+            pendingGroup = 0;
             memberCount = total;
             groupRows = data.members;
             if (data.accepted && Number.isInteger(data.listener) && (data.listener === 0 || sceneRows[data.listener - 1])) {

@@ -12,6 +12,7 @@ collision and restoration independently on flat and VR.
 Flat Prisma chat uses the session's copied Scene rows. Check up to six members, choose Talk for a
 direct listener for typing and push-to-talk until Auto clears it. End group clears membership
 without changing that listener. A stale listener cannot redirect an admitted recording.
+Send waits for the matching native reply to each listener or membership change.
 Scene reserves space for enrolled actors before filling its 16 rows with nearby NPCs.
 If any member cannot be shown, use End group or choose Talk before sending. With no members,
 Auto uses the nearest eligible NPC. Aiming or addressing an NPC never adds it. An explicit opening

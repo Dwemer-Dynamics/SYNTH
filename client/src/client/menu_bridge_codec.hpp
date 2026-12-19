@@ -82,6 +82,7 @@ public:
         std::optional<VoiceRequest> voice{};
         std::optional<BglAction> life{};
         std::optional<HudAction> hud{};
+        Id group_request{};
         std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
         std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
@@ -415,6 +416,7 @@ public:
             if (clear ? count != 7 : count != 8 || !member || member > group_.size()) return {};
             if (!bridge_.refresh(now, opening_, member ? static_cast<std::uint32_t>(member) : 1)) return revoke();
             Event event{};
+            event.group_request = request;
             if (choose) event.choose_listener = static_cast<std::uint32_t>(member);
             else event.toggle_member = static_cast<std::uint32_t>(member);
             return event;
@@ -580,11 +582,12 @@ public:
     // Publish only row numbers. The page never supplies an actor identity.
     [[nodiscard]] std::string membership(const std::vector<std::uint32_t>& members, bool automatic, bool accepted,
                                          std::optional<std::uint32_t> listener = {},
-                                         std::optional<std::size_t> total = {}) const {
+                                         std::optional<std::size_t> total = {}, Id request = {}) const {
         if (!chat_ || !allowed_.manual_group) return {};
         Array ids;
         for (auto row : members) ids.emplace_back(Id{row});
         Object fields{{"members", std::move(ids)}, {"automatic", automatic}, {"accepted", accepted}};
+        if (request) fields.emplace_back("request", request);
         fields.emplace_back("memberCount", static_cast<int>(total.value_or(members.size())));
         if (listener && accepted) fields.emplace_back("listener", Id{*listener});
         return message("chatMembership", std::move(fields));
