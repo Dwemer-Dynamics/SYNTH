@@ -793,6 +793,24 @@ public:
                 if (const auto* status = std::get_if<protocol_native::Status>(&line.payload); status && status->code == "context_accepted") {
                     if (arrival) schedules_.arrival_sent(*arrival);
                     if (status->npc_schedules) schedules_.replace(*status->npc_schedules, snapshot.generation());
+                    // Authored AI quest notices ([Quests] AiQuestNotices): each new id shows once, at most two per status. The
+                    // first accepted context of a session, load or playthrough is a baseline that shows nothing.
+                    if (!configuration_.behavior.ai_quest_notices) continue;
+                    std::vector<std::string> shown;
+                    {
+                        std::scoped_lock lock{quest_notices_mutex_};
+                        const bool baseline = !quest_notices_.started || quest_notices_.generation != snapshot.generation().value() ||
+                            quest_notices_.playthrough != snapshot.player().playthrough_id();
+                        if (baseline) quest_notices_ = {true, snapshot.generation().value(), snapshot.player().playthrough_id(), {}};
+                        if (status->authored_quest_notices) for (const auto& notice : *status->authored_quest_notices) {
+                            if (std::ranges::find(quest_notices_.seen, notice.id) != quest_notices_.seen.end()) continue;
+                            if (!baseline && shown.size() == 2) break;
+                            if (quest_notices_.seen.size() == 64) quest_notices_.seen.erase(quest_notices_.seen.begin());
+                            quest_notices_.seen.push_back(notice.id);
+                            if (!baseline) shown.push_back(notice.text);
+                        }
+                    }
+                    for (auto& text : shown) notify_(std::move(text));
                 }
         const auto now=core::SnapshotClock::now();
         if(client_.social_tasks_ready()&&outcome.status==RequestStatus::complete&&!cancellation.is_cancelled()&&
@@ -953,6 +971,10 @@ private:
     std::atomic_bool world_context_failure_reported_{};
     std::atomic_uint64_t acknowledged_inventory_frame_{};
     NpcScheduleBook schedules_;
+    // Authored AI quest notice ids already seen in this generation and playthrough (at most 64).
+    struct QuestNotices { bool started{}; std::uint64_t generation{}; std::string playthrough; std::vector<std::string> seen; };
+    std::mutex quest_notices_mutex_;
+    QuestNotices quest_notices_;
     std::mutex world_context_mutex_;
     std::optional<context::WorldObservation> acknowledged_world_context_;
     std::optional<context::QuestObservation> acknowledged_quest_context_;

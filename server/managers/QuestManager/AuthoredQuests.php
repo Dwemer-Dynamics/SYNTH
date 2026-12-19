@@ -7,7 +7,8 @@
  * each done when the player conveys an intent to one NPC, optional NPCs who also know it (cast), topics and per-step
  * rewards (QuestDefinition). Every save is a new immutable revision; activating a revision makes the quest live.
  *
- * Live quests are driven through conversation only, with no game-side quest, journal entry or protocol message:
+ * Live quests are driven through conversation only, with no game-side quest or journal entry (the flat HUD only gets
+ * notices, AuthoredQuestNotices):
  * - an NPC who knows an active quest gets <authored_quests> in its prompt: the briefing, the current objective, its own
  *   topics and, when it is the current step's NPC, what completes the step;
  * - the narrator gets the current objective of every active quest in the same section;

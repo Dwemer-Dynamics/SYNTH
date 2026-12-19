@@ -320,6 +320,65 @@ final class AiQuestDao
         return $reached;
     }
 
+    /**
+     * The game time each quest of the playthrough activated in the last two real hours was activated at: the game time of
+     * the newest context of this session and generation received by then. A quest activated before this load has none.
+     *
+     * @return array<string, int> quest_id => game_time_ticks
+     */
+    public function activationGamets(string $playthroughId, string $sessionId, int $generation): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT a.quest_id, (SELECT CASE WHEN jsonb_typeof(c.context_payload->'world'->'game_time_ticks') = 'number'
+                                             THEN (c.context_payload->'world'->>'game_time_ticks')::bigint END
+                                   FROM public.core_runtime_context c
+                                  WHERE c.session_id = ? AND c.generation = ? AND c.received_at <= a.activated_at
+                                  ORDER BY c.snapshot_sequence DESC LIMIT 1) AS gamets
+               FROM public.core_ai_quest_activation a
+              WHERE a.playthrough_id = ? AND a.activated_at >= now() - interval '2 hours'",
+            [$sessionId, $generation, $playthroughId]
+        );
+        $gamets = [];
+        foreach ($rows as $row) {
+            if ($row['gamets'] !== null) {
+                $gamets[(string) $row['quest_id']] = (int) $row['gamets'];
+            }
+        }
+
+        return $gamets;
+    }
+
+    /**
+     * The game time each dashboard-completed step (source author, recorded without a game time) of the playthrough's
+     * active quests reached in the last two real hours was reached at: the game time of the newest context of this session
+     * and generation received by then. A step completed before this load has none.
+     *
+     * @return array<string, array<int, int>> quest_id => step_index => game_time_ticks
+     */
+    public function authorStepGamets(string $playthroughId, string $sessionId, int $generation): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT p.quest_id, p.step_index, (SELECT CASE WHEN jsonb_typeof(c.context_payload->'world'->'game_time_ticks') = 'number'
+                                                       THEN (c.context_payload->'world'->>'game_time_ticks')::bigint END
+                                             FROM public.core_runtime_context c
+                                            WHERE c.session_id = ? AND c.generation = ? AND c.received_at <= p.completed_at
+                                            ORDER BY c.snapshot_sequence DESC LIMIT 1) AS gamets
+               FROM public.core_ai_quest_progress p
+               JOIN public.core_ai_quest_activation a ON a.quest_id = p.quest_id AND a.revision = p.revision
+              WHERE a.playthrough_id = ? AND p.source = 'author' AND p.gamets = 0
+                AND p.completed_at >= now() - interval '2 hours'",
+            [$sessionId, $generation, $playthroughId]
+        );
+        $gamets = [];
+        foreach ($rows as $row) {
+            if ($row['gamets'] !== null) {
+                $gamets[(string) $row['quest_id']][(int) $row['step_index']] = (int) $row['gamets'];
+            }
+        }
+
+        return $gamets;
+    }
+
     /** Lock the same activation through the insert so a late decision cannot advance a stopped or reactivated quest. */
     public function recordStep(string $questId, int $revision, string $activatedAt, int $stepIndex, string $stepId,
         int $characterId, string $source, string $requestId, int $gamets): bool

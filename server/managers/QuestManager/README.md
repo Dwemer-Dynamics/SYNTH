@@ -96,6 +96,14 @@ active quests.
   a completed step with a reward is told what it owes and to hand it over with its own `GiveCapsTo` or `GiveItemTo`.
   The reminder ends once an applied receipt of either action by that NPC is stored after the step was reached. The NPC
   pays from its own inventory; nothing is spawned.
+- **HUD notices.** While `QUEST_AUTHORED_NOTICES` is on (default on), every accepted context of a flat game that lists
+  `context.quest_events` carries up to 4 recent events as `authored_quest_notices` (`AuthoredQuestNotices`): "AI quest
+  started: title" for an activation, "AI quest updated: title: objective" (the new current objective) for a step and
+  "AI quest completed: title" for the last step, each only within the last two game hours before the loaded game time.
+  An activation, and a step completed from the dashboard (stored without a game time), takes the game time of the
+  session's newest context received by then; one from before the current load never shows. The game shows each new one once in the HUD ([Quests] AiQuestNotices); the first accepted
+  context after a load or a new session shows nothing, so an older save never replays old notices. No model call, no
+  game command, no Pip-Boy entry or marker. VR gets none.
 - **Drafts.** With `QUEST_DRAFTS_ENABLED` on (default off: each click is a model call), the page's Generate draft sends
   the author's idea (at most 2000 characters) and 1-8 chosen NPCs to `POST edit/quests/{pt}/generate`.
   `QuestDraftGenerator` makes one JSON completion on `QUEST_DRAFTS_CONNECTOR`, or the Summaries connector
@@ -104,12 +112,12 @@ active quests.
   `generation_in_progress`). The answer must pass `QuestDefinition` naming only the chosen NPCs (else 422
   `invalid_generated_definition`); any reward is dropped, so only the author adds rewards. The playthrough's NPCs and the
   settings are read again after the call. The draft fills the editor unsaved; nothing is stored or activated.
-- Nothing is sent to the game: no protocol change, no Pip-Boy entry, no marker.
+- Drafts send nothing to the game: no protocol change, no Pip-Boy entry, no marker.
 
 ## Not built
 
 - chevo's watch and progress routes: the watch set comes from Dynamic Oghma rules (P25).
 - Authored quests: game-placed NPCs, items and letters in drafts and quests (chevo
-  `QuestAssetSync`, needs client code), a Pip-Boy quest entry or HUD notice for authored quests (client), and
+  `QuestAssetSync`, needs client code), a Pip-Boy quest entry for authored quests (client), and
   progress from an NPC's own line (chevo's player-only switch off).
 - VR: quest events and reactions stay flat only.

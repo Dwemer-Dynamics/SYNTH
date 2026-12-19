@@ -833,6 +833,16 @@ HTTP422. Every failure rolls back admission. Identical same-owner batch retries
 preserve the original history once, even if the quest later leaves the journal.
 Client hook activation and automatic AI reactions are not enabled by this contract.
 
+Authored AI quest notices ride the same flat context.quest_events capability (the v2 manifest has no room for
+its own entry). While QUEST_AUTHORED_NOTICES is on (default on), a flat context_accepted status may carry
+authored_quest_notices: at most 4 {id, text} entries, newest first, for an activation, a step or a completion in
+the last two game hours before the context's game time (an activation takes the game time of the session's newest
+context received by then; one from before the current load has none). The text is built by the
+server ("AI quest started|updated|completed: ..."), at most 120 bytes without control characters. The flat client
+shows each new id once in the HUD, at most two per status, and treats the first accepted context of a session, load
+or playthrough as a baseline that shows nothing ([Quests] AiQuestNotices). A client older than the field rejects the
+status, so client and server ship together. VR never receives it. Notices are hints, never proof of game state.
+
 Flat sessions that register context.reading_events receive status.reading_events and may send one
 optional context.reading_event: the bounded title and text of something the player read. The server
 stores one history row for the target NPC only; paper notes are never sent; nothing is summarized, truncation is flagged, and VR is rejected. See
