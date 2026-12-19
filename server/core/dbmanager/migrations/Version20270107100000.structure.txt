@@ -1,0 +1,17 @@
+# Structure of Version20270107100000 (the group-death tally of gameplay World Knowledge). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_worldknowledge_death_tally|by_player|boolean|bool|NO||
+column|public|core_worldknowledge_death_tally|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_worldknowledge_death_tally|event_key|text|text|NO||
+column|public|core_worldknowledge_death_tally|gamets|bigint|int8|NO||
+column|public|core_worldknowledge_death_tally|id|bigint|int8|NO|nextval('core_worldknowledge_death_tally_id_seq'::regclass)|
+column|public|core_worldknowledge_death_tally|place|text|text|NO||
+column|public|core_worldknowledge_death_tally|playthrough_id|text|text|NO||
+constraint|public|core_worldknowledge_death_tally|core_worldknowledge_death_tally_event_key_key|u|t|UNIQUE (event_key)
+constraint|public|core_worldknowledge_death_tally|core_worldknowledge_death_tally_gamets_check|c|t|CHECK ((gamets > 0))
+constraint|public|core_worldknowledge_death_tally|core_worldknowledge_death_tally_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_worldknowledge_death_tally|core_worldknowledge_death_tally_place_check|c|t|CHECK ((place ~ '^[a-z0-9_]{1,64}$'::text))
+constraint|public|core_worldknowledge_death_tally|core_worldknowledge_death_tally_text_check|c|t|CHECK (((length(playthrough_id) >= 1) AND (length(playthrough_id) <= 128) AND (length(event_key) >= 1) AND (length(event_key) <= 200)))
+index|public|core_worldknowledge_death_tally|core_worldknowledge_death_tally_event_key_key|CREATE UNIQUE INDEX core_worldknowledge_death_tally_event_key_key ON public.core_worldknowledge_death_tally USING btree (event_key)
+index|public|core_worldknowledge_death_tally|core_worldknowledge_death_tally_pkey|CREATE UNIQUE INDEX core_worldknowledge_death_tally_pkey ON public.core_worldknowledge_death_tally USING btree (id)
+index|public|core_worldknowledge_death_tally|core_worldknowledge_death_tally_place_idx|CREATE INDEX core_worldknowledge_death_tally_place_idx ON public.core_worldknowledge_death_tally USING btree (playthrough_id, place, gamets)
+table|public|core_worldknowledge_death_tally|BASE TABLE

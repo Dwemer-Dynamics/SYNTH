@@ -119,6 +119,7 @@ use Synth\Core\DbManager\Dao\QuestWitnessDao;
 use Synth\Core\DbManager\Dao\LocationPlaceDao;
 use Synth\Core\DbManager\Dao\LocationOverrideDao;
 use Synth\Core\DbManager\Dao\WorldKnowledgeGameplayDao;
+use Synth\Core\DbManager\Dao\WorldKnowledgeDeathTallyDao;
 use Synth\Core\DbManager\Dao\NpcPlaceDao;
 use Synth\Core\DbManager\Dao\NpcScheduleDao;
 use Synth\Core\DbManager\Dao\AutomationDao;
@@ -281,6 +282,7 @@ final class Database
         LocationOverrideDao::class,
         AiQuestDao::class,
         WorldKnowledgeGameplayDao::class,
+        WorldKnowledgeDeathTallyDao::class,
         NpcPlaceDao::class,
         NpcScheduleDao::class,
         AutomationDao::class,
