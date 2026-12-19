@@ -114,6 +114,20 @@
       "maximum": 9007199254740991
     }
   },
+  "$defs": {
+    "name_candidates": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "allOf": [
+          {"$ref": "../../v1/schemas/identity.schema.json"},
+          {"required": ["display_name"]}
+        ]
+      }
+    }
+  },
   "allOf": [
     {
       "if": {"properties": {"payload": {"type": "object", "required": ["control"], "properties": {"control": {"anyOf": [{"required": ["player_mood"]}, {"required": ["player_mood_custom"]}]}}}}},
@@ -2777,6 +2791,24 @@
           "runtime_variant": {
             "const": "flat"
           }
+        }
+      }
+    },
+    {
+      "$comment": "name-targeting-capability: voice name addressing is flat v2 only",
+      "if": {"properties": {"capabilities": {"contains": {"const": "speech.name_targeting.v1"}}}},
+      "then": {"properties": {"protocol_version": {"const": 2}, "runtime_variant": {"const": "flat"}}}
+    },
+    {
+      "$comment": "name-candidates: two to eight named nearby listeners on a bound flat voice turn of a session that listed speech.name_targeting.v1",
+      "if": {"properties": {"payload": {"required": ["name_candidates"]}}, "required": ["payload"]},
+      "then": {
+        "properties": {
+          "type": {"const": "input_audio"},
+          "runtime_variant": {"const": "flat"},
+          "context_sequence": {"minimum": 1},
+          "capabilities": {"contains": {"const": "speech.name_targeting.v1"}},
+          "payload": {"properties": {"name_candidates": {"$ref": "#/$defs/name_candidates"}}}
         }
       }
     },

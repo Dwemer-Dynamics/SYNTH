@@ -9,8 +9,11 @@
   ],
   "dependentSchemas": {
     "player_mood": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
-    "chat_modes": {"properties": {"code": {"const": "control_state"}}}
+    "chat_modes": {"properties": {"code": {"const": "control_state"}}},
+    "retarget": {"properties": {"code": {"const": "speech_retarget"}}}
   },
+  "if": {"properties": {"code": {"const": "speech_retarget"}}, "required": ["code"]},
+  "then": {"required": ["retarget"]},
   "properties": {
     "player_mood": {"const": true},
     "code": {
@@ -264,6 +267,12 @@
     "speech_gesture": {
       "type": "boolean"
     },
+    "name_targeting": {
+      "type": "boolean"
+    },
+    "retarget": {
+      "$ref": "#/$defs/retarget"
+    },
     "plugin_actions": {
       "type": "boolean"
     },
@@ -276,6 +285,16 @@
     }
   },
   "$defs": {
+    "retarget": {
+      "$comment": "speech.name_targeting.v1 (flat): the transcript opened with this offered candidate's name; the dialogue did not run",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "transcript"],
+      "properties": {
+        "target": {"allOf": [{"$ref": "../../v1/schemas/identity.schema.json"}, {"required": ["display_name"]}]},
+        "transcript": {"type": "string", "minLength": 1, "maxLength": 4096}
+      }
+    },
     "npc_schedule": {
       "type": "object",
       "additionalProperties": false,

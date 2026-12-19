@@ -188,6 +188,17 @@ See [AUTO-CHAT.md](AUTO-CHAT.md#automated-checks).
 - [ ] VR in headset, separately: the same checks with HMD gaze and controller input.
 - [ ] Physical microphone input and heard player voice, flat and VR independently.
 
+## Name addressing
+
+Off by default: `[Dialogue] NameAddressing` (client) and `SPEECH_NAME_TARGETING` (server, voice only).
+
+- [ ] Flat in game, typed: with nobody under the crosshair and Nick Valentine farther than Piper, "Nick, what do you
+  think?" goes to Nick and shows "Speaking to Nick Valentine". Aimed at Piper, or with Piper picked in the chat, it
+  stays with Piper. Everyone, Narrator and `/talk` are unchanged. Two nearby NPCs sharing the name keep the target.
+- [ ] Flat in game, push-to-talk: the same lines spoken go to Nick through `speech_retarget` and a text re-send;
+  the server log shows one speech-to-text call. Nick walking away before the re-send keeps Piper.
+- [ ] VR: never lists `speech.name_targeting.v1`; voice targeting is unchanged.
+
 ## Everyone audience
 
 See [CONTROL-MENU-PARITY.md](CONTROL-MENU-PARITY.md#everyone-audience). Off-game evidence only so far, on exact

@@ -216,6 +216,23 @@ or when nothing changed). Refusals are terminal statuses (`$defs/refusal`): `dis
 `profile_locked`, `changed_meanwhile`, `stale_revision` (the profile changed after that Hypnosis, or it was already
 undone) and `not_generated` (the model answer was unusable). Nothing is stored on a refusal.
 
+## Voice name addressing (2026-12-18)
+
+`speech.name_targeting.v1` is flat v2 only; a VR or v1 declaration is rejected at ingress. Only an init whose status
+carries `name_targeting: true` grants it, and the server grants it only while `SPEECH_NAME_TARGETING` is on. A granted
+client may add `payload.name_candidates` to a bound `input_audio` (`event.schema.json#/$defs/name_candidates`): two to
+eight distinct v1 identities with `display_name`, the bound target among them. It sends them only when the push-to-talk
+target came from the nearest-NPC fallback, never for the crosshair, a chosen recipient, Everyone or untargeted modes.
+
+After speech-to-text the server checks only those candidates for an exact opening address: the transcript starts with a
+full name, or its first word of at least three letters, ASCII case-insensitive, followed by `,` `:` `!` `?` or the end.
+Non-ASCII names never match. When exactly one candidate other than the bound target matches, the reply is a terminal
+status `speech_retarget` with `retarget` (`status.schema.json#/$defs/retarget`): that candidate's `target` identity and
+the `transcript`. The dialogue does not run and nothing is stored. No match, or two or more matching candidates (for
+example two NPCs named Nick), continues the turn unchanged. There is no model call. The client rechecks the candidate on
+the game thread and re-sends the transcript as an ordinary `input_text` to it, or to the original listener when the
+candidate can no longer hear; speech-to-text never runs twice.
+
 ## Gesture idles (2026-12-18)
 
 `speech.gesture.v1` is flat v2 only; a VR or v1 declaration is rejected at ingress. Only an init whose status carries

@@ -261,6 +261,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         payload_schema["properties"]["audience_reset_epoch"] = {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
         if payload_type == "input_text":
             payload_schema["properties"]["intent"] = {"const": "conversation"}
+        else:
+            # Voice name addressing (speech.name_targeting.v1); its capability and flat rules live in event.schema.json.
+            payload_schema["properties"]["name_candidates"] = {"$ref": "../../v2/schemas/event.schema.json#/$defs/name_candidates"}
         # Conversation continuity (dialogue.conversation): a client-created UUID; the capability rule is in event.schema.json.
         payload_schema["properties"]["conversation_id"] = {"$ref": "../../v2/schemas/conversation.schema.json#/$defs/conversation_id"}
     if value.get("schema") == "synth.event.v2" and payload_type == "profile_refresh":

@@ -126,6 +126,43 @@ final class BglLifeDao
     }
 
     /**
+     * The NPC's own recent conversation history at a load, newest $limit rows, oldest first: the lines its dialogue history shows
+     * (the player's input, delivered lines of others and its own, first-observed background lines; SaveDao::conversationRows),
+     * read through the saved ancestry with its insertion-time visibility, so an abandoned branch stays hidden. Lines without a
+     * speaker identity (narrator, talking objects) are left out. Empty when the NPC has no actor identity in the playthrough.
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array{type: string, data: string, gamets: ?int}>
+     */
+    public function recentHistory(string $playthroughId, string $npcFormId, string $npcPlugin, array $load, int $limit): array
+    {
+        $reader = $this->connection()->fetchOne(
+            "SELECT id FROM public.core_actor_identity WHERE game = 'fo4' AND upper(full_form_id) = upper(:form)
+                AND lower(origin_plugin) = lower(:plugin) AND playthrough_id = :playthrough",
+            ['form' => $npcFormId, 'plugin' => $npcPlugin, 'playthrough' => $playthroughId]
+        );
+        if ($reader === false) {
+            return [];
+        }
+        // The delivered states are SaveState::CONTEXT_STATES.
+        $rows = $this->connection()->fetchAllAssociative(
+            JsonbOperatorSql::plain(NativeHistorySql::boundReaderHistory()) . "
+             SELECT type, data, gamets FROM native_history
+              WHERE (type = 'inputtext' AND speaker_identity_id = reader_player_id)
+                 OR (type = 'chat' AND speaker_identity_id IS NOT NULL AND speaker_identity_id <> reader_player_id
+                     AND delivery_state IN ('spoken', 'presented', 'interrupted'))
+                 OR (type = 'backgroundchat' AND witness_basis = 'first_observed' AND speaker_identity_id IS NOT NULL
+                     AND speaker_identity_id <> reader_player_id)
+              ORDER BY history_event_id DESC LIMIT " . max(1, $limit),
+            ['hsession' => $load['session_id'], 'hgeneration' => $load['generation'], 'hsequence' => $load['sequence'],
+                'hplaythrough' => $playthroughId, 'hreader' => (int) $reader]
+        );
+
+        return array_reverse(array_map(static fn (array $row): array => ['type' => (string) $row['type'],
+            'data' => (string) $row['data'], 'gamets' => $row['gamets'] === null ? null : (int) $row['gamets']], $rows));
+    }
+
+    /**
      * The NPC's profile texts for its inner life: the profile bound to its actor in this playthrough, else an unbound
      * profile of the same name. Empty texts are left out.
      *

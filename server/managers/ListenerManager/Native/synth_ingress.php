@@ -710,8 +710,22 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.intent', 'issue' => 'unknown']]);
     } elseif ($type === 'input_audio') {
         synth_protocol_expect_exact_keys($payload, ['media'],
-            $version === 2 ? ['control', 'audience_intent', 'audience_reset_epoch', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['control', 'audience_intent', 'audience_reset_epoch', 'name_candidates', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
         $payload['media'] = synth_protocol_validate_media($payload['media'] ?? null, 'payload.media');
+        // Voice name addressing: two to eight distinct named listeners (capability and binding are checked per event).
+        if (array_key_exists('name_candidates', $payload)) {
+            $candidates = $payload['name_candidates'];
+            if (!is_array($candidates) || !array_is_list($candidates) || count($candidates) < 2 || count($candidates) > 8)
+                synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.name_candidates', 'issue' => 'invalid']]);
+            $seenCandidates = [];
+            foreach ($candidates as $index => $candidate) {
+                $candidate = synth_protocol_validate_identity($candidate, 'payload.name_candidates.'.$index);
+                $candidateKey = $candidate['playthrough_id'].'|'.strtolower($candidate['origin_plugin']).'|'.strtoupper($candidate['form_id']);
+                if (!isset($candidate['display_name']) || isset($seenCandidates[$candidateKey]))
+                    synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.name_candidates', 'issue' => 'invalid']]);
+                $seenCandidates[$candidateKey] = true;
+            }
+        }
     } elseif ($type === 'context') {
         synth_protocol_expect_exact_keys(
             $payload,
@@ -1222,6 +1236,14 @@ function synth_protocol_validate_event(array $event): array
     // Gesture idles are flat-only; a VR or v1 declaration is refused rather than silently ignored.
     if (isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CAPABILITY]) && !\Synth\Managers\DialogueManager\GestureCatalog::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_speech_gesture_capability_required']]);
+    // Voice name addressing is flat-only; a VR or v1 declaration is refused rather than silently ignored. Candidates ride
+    // only on a bound voice turn of a session that listed it.
+    if (in_array(\Synth\Managers\ListenerManager\TurnAdmission::NAME_TARGETING_CAPABILITY, $event['capabilities'], true)
+        && !\Synth\Managers\ListenerManager\TurnAdmission::nameTargetingSupported($event))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_name_targeting_capability_required']]);
+    if ($event['type']==='input_audio' && is_array($event['payload']) && array_key_exists('name_candidates',$event['payload'])
+        && (!\Synth\Managers\ListenerManager\TurnAdmission::nameTargetingSupported($event) || intval($event['context_sequence'] ?? 0)<1))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'name_targeting_capability_required']]);
     // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.
     if (isset($seen[\Synth\Managers\NpcTaskManager\NpcSchedules::CAPABILITY]) && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_schedules_capability_required']]);
