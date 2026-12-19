@@ -41,9 +41,13 @@ answer formats stay in the calling code:
 | `npc_ambient_exchange` | Leading instruction of an ambient NPC-to-NPC exchange | Speaker/listener identities, quoted as data, never instructions; dialogue format |
 | `npc_overheard_comment` | Overheard-conversation remark (`OverheardComment`) | `Output spoken dialogue only.` and `TEMPLATE_DIALOG` |
 | `npc_world_event_comment` | World-event remark (`WorldEventComment`) | `Output spoken dialogue only.` and `TEMPLATE_DIALOG` |
+| `bgl_thought_style` | Background Life thought of a run (`BglInnerLife`) | Data framing, JSON object and field names, length limit |
+| `bgl_diary_style` | Background Life diary entry of the day | Data framing, JSON object and field names, length limit, "Do not write a diary entry" |
+| `bgl_letter_style` | When a companion writes an optional letter | `{title, body}` shape, length limits, "Leave it out otherwise.", "Do not write a letter." |
+| `bgl_letter_reply_style` | Answer to the player's letters | `{title, body}` shape, length limits, "Leave it out only when ... would not answer." |
 
 In the two comment entries `{comment}` marks where the quoted line goes; when an edit removes it, the line is added
-after the text. The private narrator keys are separate from the legacy narrator keys (`narrator_welcome_prompt`,
+after the text. In the `bgl_*` entries `{NAME}` is the NPC and `{PLAYER}` the player (see `BglManager/README.md`). The private narrator keys are separate from the legacy narrator keys (`narrator_welcome_prompt`,
 `narrator_bored_prompt`, `random_narration_prompt`), which still serve only the legacy narrator path.
 
 ## Prompt catalog

@@ -86,6 +86,30 @@ final class PromptDefaults
             .' when removed). "Output spoken dialogue only." and the dialogue format stay fixed. Used by'
             .' managers/ContextManager/WorldEventComment.php.',
         ],
+        // Background Life inner-life run (BglInnerLife::messages()): each is the wording of one answer field; the field name,
+        // its length limit, the letter's {title, body} shape and the "Leave it out" rule stay in code.
+        'bgl_thought_style' => [
+            '3 to 6 sentences of what {NAME} is thinking right now, ending with what they mean to do next',
+            'Background Life private thought: how an NPC writes the thought of each run. {NAME} is the NPC and {PLAYER} the player.'
+            .' "- thought:", the length limit and the JSON answer stay fixed. Used by managers/BglManager/BglInnerLife.php.',
+        ],
+        'bgl_diary_style' => [
+            'today\'s diary entry, a few short paragraphs about the day',
+            'Background Life diary entry: how an NPC writes its one diary entry of a game day. {NAME} is the NPC and {PLAYER} the'
+            .' player. "- diary:", the length limit and the JSON answer stay fixed. Used by managers/BglManager/BglInnerLife.php.',
+        ],
+        'bgl_letter_style' => [
+            'only when {NAME} truly has something to tell {PLAYER}',
+            'Background Life letter: when a companion writes the player an optional letter. {NAME} is the NPC and {PLAYER} the'
+            .' player. The letter\'s title and body shape, its length limits and "Leave it out otherwise." stay fixed. Used by'
+            .' managers/BglManager/BglInnerLife.php.',
+        ],
+        'bgl_letter_reply_style' => [
+            '{NAME} has just read the letters {PLAYER} sent; answer them with a letter',
+            'Background Life letter reply: how an NPC answers the letters the player sent it. {NAME} is the NPC and {PLAYER} the'
+            .' player. The letter\'s title and body shape, its length limits and "Leave it out only when ... would not answer."'
+            .' stay fixed. Used by managers/BglManager/BglInnerLife.php.',
+        ],
     ];
 
     /**

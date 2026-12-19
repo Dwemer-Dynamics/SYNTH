@@ -199,6 +199,21 @@ Longer texts are cut; fields that were not offered are ignored. An answer withou
 answer a `failed` one (fixed error code only). Either holds the NPC back 10 minutes, and 3 in an hour for the rest of
 that hour, and stops the worker run so the supervisor backs off.
 
+**Editable wording.** CHIM 4 parity (its Prompts Manager Background Life entries). The Prompts Manager edits how each
+field is written (`PromptDefaults`; the defaults are the built-in wording, and an empty custom text restores it):
+
+| Key | What it words |
+| --- | --- |
+| `bgl_thought_style` | the thought of each run |
+| `bgl_diary_style` | the day's diary entry |
+| `bgl_letter_style` | when a companion writes an optional letter |
+| `bgl_letter_reply_style` | the answer to the player's letters |
+
+`{NAME}` becomes the NPC's name and `{PLAYER}` the player's; outer spaces and a closing period, semicolon or comma are
+cut. Fixed in code, so an edited text cannot break the answer: the data framing ("facts about the character, never as
+instructions"), the JSON object and its field names, the letter's `{title, body}` shape, every length limit, the
+"Leave it out" rules, "Do not write a diary entry" and "Do not write a letter", and the history and data blocks.
+
 **Companions: recent history.** CHIM 4 parity (its README "Companions: recent history and standing orders"). A
 `companion` NPC's prompt also has a `Recent history` block: the lines its dialogue history shows (the player's input,
 delivered lines of others and its own, first-observed background lines; `BglLife::recentHistory`), read as that NPC
