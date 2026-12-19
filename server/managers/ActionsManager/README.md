@@ -208,6 +208,17 @@ with no model call when it applies. Moved unchanged from `main_synth_pipeline.ph
     message, so an unverified member is reported as unconfirmed. Only one member answers: the addressed NPC when it
     was ordered, otherwise the member with the lowest `action_id`; the others get no follow-up line. A member's wait
     consequence is recorded but, as before, history shows only the addressed NPC's.
+  - Combat orders first (`CombatDecideFirst`, `COMBAT_DECIDE_FIRST`, off by default; owned v2 player text/audio turn,
+    flat or VR, streamed reply, needs `CORE_CONNECTOR_DECISION`): while the captured player or addressed NPC is in
+    combat, one decision call (purpose `action.combat_first`, at most 2500 ms, Jev confidence floor 0.55) picks from
+    the turn's negotiated catalogue only: Attack on each distinct-named captured visible hostile (at most 6, closest
+    first; repeated names are dropped), Surrender while the NPC fights the player, Consume of a stimpak the NPC carries,
+    Equip Item of an unequipped weapon it carries, or none. A choice goes out through the ordinary legacy builder as a
+    `synth.action.v1` line ahead of every reply line; the reply gets a one-sentence `<combat_decision>` note so its
+    words match, the Jev single-emission latch refuses any second action and two-step skips the turn. Timing is
+    unchanged: the client holds actions until the response completes and runs them once speech is idle, so the action
+    still starts after the NPC speaks (starting it earlier needs client work). Failure, timeout, low confidence or a refused action means no action and the ordinary
+    reply path. Port of CHIM 4 `CombatDecision`.
 - `TurnCombatIdentification::reply()`: an exact combat identification question gets a direct NPC reply
   (`Native/synth_combat_target.php`).
 - `ReadingManager\TurnCompanionReading::reply()` runs next (see `managers/ReadingManager/README.md`).

@@ -228,6 +228,8 @@ final class TurnPromptBuilder
         // GROUP_ORDER_WILLINGNESS: the addressed NPC hears each group member's public answer to the order.
         require_once $path . "managers/ActionsManager/CompanionOrders.php";
         $nearbySections .= \Synth\Managers\ActionsManager\CompanionOrders::groupAnswerSection(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
+        // COMBAT_DECIDE_FIRST: the addressed NPC hears which combat action it decided to do.
+        $nearbySections .= \Synth\Managers\ActionsManager\CombatDecideFirst::promptSection(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
 
         // Build actions list string
         $actionsList = "";
