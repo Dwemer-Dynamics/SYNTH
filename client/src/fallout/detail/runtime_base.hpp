@@ -357,6 +357,13 @@ public:
     [[nodiscard]] bool conversation_actions_ready() final {
         assert_game_thread(); return !conversation_action_ready_pump_ || conversation_action_ready_pump_();
     }
+    void set_conversation_end_pump(std::function<std::string(const runtime::RuntimeActorIdentity&)> pump) {
+        assert_game_thread(); conversation_end_pump_=std::move(pump);
+    }
+    [[nodiscard]] std::string resume_after_conversation(const runtime::RuntimeActorIdentity& actor) final {
+        assert_game_thread();
+        return conversation_end_pump_ ? conversation_end_pump_(actor) : std::string{"conversation_ended"};
+    }
     void update_conversation_holds(std::span<const runtime::RuntimeConversationHold> holds, bool discard=false) final {
         assert_game_thread();
         if (!conversation_hold_pump_) return;
@@ -496,6 +503,7 @@ private:
     std::function<runtime::RuntimeSocialVisitResult(const runtime::RuntimeSocialVisitRequest&)> social_visit_pump_;
     std::function<void(std::span<const runtime::RuntimeConversationHold>,bool)> conversation_hold_pump_;
     std::function<bool()> conversation_action_ready_pump_;
+    std::function<std::string(const runtime::RuntimeActorIdentity&)> conversation_end_pump_;
     std::function<runtime::RuntimeActionResult(const runtime::RuntimeFacingRequest&)> facing_pump_;
     std::function<void(const std::optional<runtime::RuntimeSpeechFrame>&, bool)> speech_pump_;
     std::function<bool(const std::optional<runtime::RuntimeSpeechOwner>&, bool)> speech_owner_pump_;

@@ -303,6 +303,7 @@ void bind_runtime_to_game_thread() {
     runtime->set_facing_pump(synth::adapters::commonlib::face_speech_listener);
     runtime->set_conversation_hold_pump(synth::adapters::commonlib::FlatConversationApproach::update,
         synth::adapters::commonlib::FlatConversationApproach::actions_ready);
+    runtime->set_conversation_end_pump(synth::adapters::commonlib::FlatConversationApproach::resume_after_conversation);
     runtime->set_social_visit_pump(synth::adapters::commonlib::FlatSocialVisit::apply);
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::ready);
     synth::adapters::commonlib::conversation_hold_observer=synth::adapters::commonlib::FlatWaitPackage::conversation_held;

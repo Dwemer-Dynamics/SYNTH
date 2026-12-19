@@ -2566,6 +2566,12 @@ private:
         rechat_.forget(key);
         reading_.clear();
         if (companion_remark_ && companion_remark_->actor_key == key) cancel_companion_remark();
+        // A87-1: it leaves the conversation now: its hold and its player-attention head turn end; others keep theirs.
+        if (const auto form = confirm::detail::parse_form_id(actor.form_id)) {
+            const runtime::RuntimeActorIdentity runtime_actor{*form, actor.origin_plugin, actor.playthrough_id};
+            conversation_holds_.release(runtime_actor);
+            attention_.release(runtime_actor);
+        }
     }
 
     void push_notification(std::string message) { notifications_.push(std::move(message)); }

@@ -409,6 +409,13 @@ public:
         assert_game_thread();
     }
     [[nodiscard]] virtual bool conversation_actions_ready() { assert_game_thread(); return true; }
+    // A87-1 end_conversation: lets the NPC's own AI choose its package again (flat only). Returns the receipt outcome
+    // word: conversation_ended, or ended_scene, ended_combat or ended_quest_package when that AI was left untouched.
+    // VR and every other adapter touch nothing.
+    [[nodiscard]] virtual std::string resume_after_conversation(const RuntimeActorIdentity&) {
+        assert_game_thread();
+        return "conversation_ended";
+    }
     // True only for an adapter that applies Follow/Sit orders through original game packages and observes them.
     [[nodiscard]] virtual bool orders_ready() const noexcept { return false; }
     // Optional original native-radio diagnostic seam; VR and other adapters fail closed.

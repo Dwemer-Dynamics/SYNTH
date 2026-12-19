@@ -101,6 +101,42 @@ public:
         ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","ObservedApproach",observed,false));
         return ok;
     }
+    // Game thread. A87-1 end_conversation: the NPC's own AI chooses its package again (Actor.EvaluatePackage(false),
+    // no AI reset, no walk ordered, no package cleared or replaced), unless a scene, combat or a quest-owned package
+    // has it; those are left untouched. Returns the receipt outcome word.
+    static std::string resume_after_conversation(const runtime::RuntimeActorIdentity& who) {
+        auto* actor=who.form_id==0 || who.form_id==0x14 ? nullptr : RE::TESForm::GetFormByID<RE::Actor>(who.form_id);
+        if (!actor || who.playthrough_id!=playthrough_id() || origin_plugin(*actor)!=who.origin_plugin ||
+            !actor->Get3D() || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead(false) || !actor->currentProcess)
+            return "conversation_ended";
+        if (actor->GetCurrentScene() ||
+            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))!=0) return "ended_scene";
+        if (actor->IsInCombat()) return "ended_combat";
+        // Same nonblocking package read as package_type(); unknown ownership is never re-evaluated.
+        const auto quest=[&]() -> std::optional<bool> {
+            auto* process=actor->currentProcess;
+            std::optional<TrySpinLock> run;
+            if (process->middleHigh) {
+                auto& holder=process->middleHigh->runOncePackage;
+                run.emplace(holder.packageLock);if (!run->owns_lock()) return {};
+                if (holder.package) return holder.package->ownerQuest!=nullptr;
+            }
+            const TrySpinLock current{process->currentPackage.packageLock};
+            if (!current.owns_lock()) return {};
+            return process->currentPackage.package && process->currentPackage.package->ownerQuest!=nullptr;
+        }();
+        if (!quest) return "conversation_ended";
+        if (*quest) return "ended_quest_package";
+        auto* game=RE::GameVM::GetSingleton();const auto vm=game?game->GetVM():nullptr;
+        if (!vm) return "conversation_ended";
+        const auto& handles=vm->GetObjectHandlePolicy();
+        const auto handle=handles.GetHandleForObject(RE::BSScript::GetVMTypeID<RE::Actor>(),
+            const_cast<const void*>(static_cast<const volatile void*>(actor)));
+        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+        if (handle==handles.EmptyHandle() || !vm->DispatchMethodCall(handle,"Actor","EvaluatePackage",callback,false))
+            REX::WARN("SYNTH end_conversation: EvaluatePackage was not queued for {:08X}",who.form_id);
+        return "conversation_ended";
+    }
     static void retire() {
         std::scoped_lock lock{mutex_};job_.reset();controller_.reset();initialized_=false;quarantined_=false;recovery_requested_=false;next_sweep_={};paused_at_.reset();
     }
