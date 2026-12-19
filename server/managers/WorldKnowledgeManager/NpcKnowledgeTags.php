@@ -21,7 +21,9 @@ final class NpcKnowledgeTags
         }
         $keys = [$npc['npc_codename'] ?? null, ((array) $metadata)['bio_template'] ?? null];
         $keys = array_filter($keys, static fn ($key): bool => is_string($key) && trim($key) !== '');
-        $tags = [$name];
+        // Use the same reader key as rumors. Article-only names can exceed the rumor limit.
+        $reader = GameplayKnowledge::tag($name);
+        $tags = [$reader !== '' ? $reader : $name];
         foreach (array_unique($keys) as $key) {
             if (trim($key) !== '' && $db !== null) {
                 array_push($tags, ...explode(',', NpcBiographyTemplate::knowledgeTags($db, trim($key))));
