@@ -313,6 +313,10 @@ public:
         // VR never lists it. Listed last so a full manifest drops it.
         if (variant == core::RuntimeVariant::flat && actor_events_available && result.size() < capabilities_max)
             result.push_back("context.actor_events.resurrected.v1");
+        // Equipped-only gear of up to four nearby NPCs on a dialogue capture; the server grants it only while its prompt
+        // subsection is on. VR never lists it. Listed last so a full manifest drops it.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("context.nearby_equipment.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

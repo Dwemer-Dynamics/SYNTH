@@ -267,6 +267,16 @@ example two NPCs named Nick), continues the turn unchanged. There is no model ca
 the game thread and re-sends the transcript as an ordinary `input_text` to it, or to the original listener when the
 candidate can no longer hear; speech-to-text never runs twice.
 
+## Nearby equipment (2026-12-18)
+
+`context.nearby_equipment.v1` is flat v2 only. Only an init whose status carries `nearby_equipment: true` grants it, and
+the server grants it only while the `nearby_equipment` prompt subsection is on (off by default). A granted client adds an
+equipped-only sample to up to four nearby NPCs' `actor_states` rows on a dialogue context: at most six equipped weapons
+and worn items each, with `inventory_observation: "partial"` because carried items are omitted. The player and the
+addressed target keep their ordinary inventory. An NPC whose sample could not be read keeps `unavailable`. Inventory
+actions still require `complete`, so these samples never authorize a gift, trade or equip. See
+`fixtures/valid/context-nearby-equipment.json`.
+
 ## Gesture idles (2026-12-18)
 
 `speech.gesture.v1` is flat v2 only; a VR or v1 declaration is rejected at ingress. Only an init whose status carries

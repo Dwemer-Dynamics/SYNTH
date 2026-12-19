@@ -222,6 +222,34 @@ class NpcMaster
             $this->persistProfileUpdate($id, $data, $existing), !array_key_exists('profile_id', $data));
     }
 
+    // Rules ladder Apply and Undo: sets one NPC's profile through the normal save path, only while the NPC is unlocked
+    // and still has $expectedProfileId. Answers the outcome (changed, locked, stale or missing) and the stored profile.
+    public function assignProfileIfUnchanged(int $id, ?int $expectedProfileId, ?int $profileId): array
+    {
+        $outcome = 'missing';
+        $stored = null;
+        $this->withProfileRowWrite($id, function ($existing) use ($id, $expectedProfileId, $profileId, &$outcome, &$stored) {
+            if (!empty($existing['lock_profile'])) {
+                $outcome = 'locked';
+                return false;
+            }
+            if (($existing['profile_id'] === null ? null : (int) $existing['profile_id']) !== $expectedProfileId) {
+                $outcome = 'stale';
+                return false;
+            }
+            if ($this->persistProfileUpdate($id, ['profile_id' => $profileId], $existing) === false) {
+                $outcome = 'failed';
+                return false;
+            }
+            $row = $this->rows->byId($this->table, $id);
+            $stored = is_array($row) && $row['profile_id'] !== null ? (int) $row['profile_id'] : null;
+            $outcome = 'changed';
+            return true;
+        }, true);
+
+        return ['outcome' => $outcome, 'profile_id' => $stored];
+    }
+
     // Normalization uses the row read inside the write boundary, for both explicit and generic updates.
     private function persistProfileUpdate(int $id, $data, array $existing, bool $overwrite = false) {
         $data = $this->normalizeNpcDataForPersistence($data, $existing ?: null);

@@ -136,12 +136,14 @@ final class ActorProfileRegistration
         return $profile;
     }
 
-    private static function applyRules(array $currentData, array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
+    // The faction names a profile rule's faction pattern is tested against: reported names (ranked members only) and the
+    // stored names of the reported faction FormIDs. The rules ladder tests stored NPCs with these names too.
+    public static function ruleFactionNames(array $factions): array
     {
         $db = \Synth\Bootstrap::db();
         $factionNames = [];
         $factionFormIds = [];
-        foreach (($data['factions'] ?? []) as $faction) {
+        foreach ($factions as $faction) {
             if (!is_array($faction) || intval($faction['rank'] ?? -1) < 0) {
                 continue;
             }
@@ -164,7 +166,14 @@ final class ActorProfileRegistration
                 }
             }
         }
-        $factionNames = array_values(array_unique($factionNames));
+
+        return array_values(array_unique($factionNames));
+    }
+
+    private static function applyRules(array $currentData, array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
+    {
+        $db = \Synth\Bootstrap::db();
+        $factionNames = self::ruleFactionNames(is_array($data['factions'] ?? null) ? $data['factions'] : []);
 
         $mods = is_array($data['mods'] ?? null)
             ? array_values(array_filter(

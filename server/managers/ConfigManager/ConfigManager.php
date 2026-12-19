@@ -323,6 +323,10 @@ class ConfigManager
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing diary model or None.');
         }
+        if ($key === 'FOLLOWER_PROFILE_ID' && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && !\Synth\Core\DbManager\Dao\ProfileDao::current()->exists($normalised)))) {
+            throw new InvalidArgumentException('Choose an existing profile or None.');
+        }
         // A plain float cast can round a valid editor value before it reaches storage.
         $stored = $normalised;
         if (is_float($normalised)) {
