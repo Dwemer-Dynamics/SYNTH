@@ -1126,6 +1126,12 @@ json::Value describe(const pn::Payload& payload) {
                         {"location_origin_plugin", entry.location_origin_plugin}}));
                 description.emplace_back("npc_schedules", json::Value{std::move(schedules)});
             }
+            if (p.authored_quest_notices) {
+                json::Value::Array notices;
+                for (const auto& notice : *p.authored_quest_notices)
+                    notices.emplace_back(pn::object({{"id", notice.id}, {"text", notice.text}}));
+                description.emplace_back("authored_quest_notices", json::Value{std::move(notices)});
+            }
             // The client checks the nested offer separately after decoding the status envelope.
             if (p.code == "save_rollback_offered") {
                 const auto offer = pn::save_rollback_offer(p);

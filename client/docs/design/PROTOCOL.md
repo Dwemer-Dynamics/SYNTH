@@ -296,6 +296,15 @@ previous_context_sequence strictly older than the current owned context. No clie
 or visual binding is accepted; the server recomputes the change and speaker eligibility.
 v1 and VR do not enable it. See QUEST-REACTIONS.md and protocol/v2 for the full contract.
 
+## Authored AI quest notices (2026-12-18)
+
+A flat context_accepted status may carry authored_quest_notices (status.schema.json): at most 4 server-built
+{id, text} HUD lines for an authored AI quest that started, reached a new step or completed. They ride the flat
+context.quest_events capability because the v2 manifest is full, so an older client rejects such a status: client
+and server ship together. The client shows each new id once through the notification queue, at most two per status,
+and the first accepted context of a session, load or playthrough is a baseline that shows nothing (64 remembered ids;
+[Quests] AiQuestNotices). VR rejects the field. Notices are hints only and never hold a turn.
+
 ## Native quest tracking evidence (2026-09-06)
 
 Protocol v2 context quests may carry an optional boolean `tracked`. True and

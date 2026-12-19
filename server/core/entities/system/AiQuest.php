@@ -85,6 +85,12 @@ final class AiQuest
         return AiQuestDao::current($db)->reachedSteps($quests, $gamets);
     }
 
+    /** @return array<string, int> */
+    public static function activationGamets(?object $db, string $playthroughId, string $sessionId, int $generation): array
+    {
+        return AiQuestDao::current($db)->activationGamets($playthroughId, $sessionId, $generation);
+    }
+
     public static function recordStep(?object $db, string $questId, int $revision, string $activatedAt, int $stepIndex,
         string $stepId, int $characterId, string $source, string $requestId, int $gamets): bool
     {

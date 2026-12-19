@@ -839,6 +839,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($status === 'context_accepted') {
         $routines = \Synth\Managers\NpcTaskManager\NpcSchedules::forStatus(\Synth\Bootstrap::db() ?? null, $event);
         if ($routines !== null) $statusPayload['npc_schedules'] = $routines;
+        // Recent authored AI quest events for the flat HUD (QuestManager); a hint only, never part of the turn.
+        $questNotices = \Synth\Managers\QuestManager\AuthoredQuestNotices::forStatus(\Synth\Bootstrap::db() ?? null, $event);
+        if ($questNotices !== null) $statusPayload['authored_quest_notices'] = $questNotices;
     }
     $body .= synth_protocol_encode_response_line('status', $statusPayload, 'status', $wire);
     if ($status==='social_task_accepted' && in_array($event['type'] ?? '',['input_text','input_audio'],true)

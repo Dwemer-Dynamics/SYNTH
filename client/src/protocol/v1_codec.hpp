@@ -272,11 +272,15 @@ struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Iden
     std::optional<std::uint32_t> once_day; };
 // The NPC of a meeting entry reached its place on that day (context.schema.json schedule_arrival; flat npc.schedules).
 struct ScheduleArrival { std::string schedule_id; std::uint64_t revision{}; std::uint32_t day{}; };
+// A recent authored AI quest event for the flat HUD (status.schema.json authored_quest_notices, beside context.quest_events):
+// the game shows each new id once; the server builds the text.
+struct AuthoredQuestNotice { std::string id, text; };
 // speech.name_targeting.v1: the spoken line opened with another offered candidate's name; nothing else ran.
 struct SpeechRetarget { Identity target; std::string transcript; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
     std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
+    std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
     // speech.name_targeting.v1 (flat): the init grant, and the terminal `speech_retarget` answer to a voice turn.
     bool name_targeting{}; std::optional<SpeechRetarget> speech_retarget; };
@@ -933,7 +937,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media", "name_targeting", "retarget"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1134,6 +1138,22 @@ inline Line decode_line(std::string_view wire) {
                 entries.push_back(std::move(entry));
             }
             std::get<Status>(line.payload).npc_schedules = std::move(entries);
+        }
+        if (const auto* notices = payload.find("authored_quest_notices")) {
+            // Only a flat context acknowledgement carries them (status.schema.json $defs/authored_quest_notice).
+            if (line.runtime_variant != "flat" || std::get<Status>(line.payload).code != "context_accepted" ||
+                !notices->is_array() || notices->as_array().empty() || notices->as_array().size() > 4)
+                throw std::invalid_argument{"invalid authored_quest_notices"};
+            std::vector<AuthoredQuestNotice> entries;
+            for (const auto& item : notices->as_array()) {
+                closed_object(item, {"id", "text"});
+                AuthoredQuestNotice entry{text(item, "id"), text(item, "text")};
+                if (entry.id.empty() || entry.id.size() > 128 || entry.text.size() > 120 || !entry.text.starts_with("AI quest ") ||
+                    std::ranges::any_of(entry.text, [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+                    throw std::invalid_argument{"invalid authored_quest_notices entry"};
+                entries.push_back(std::move(entry));
+            }
+            std::get<Status>(line.payload).authored_quest_notices = std::move(entries);
         }
     }
     else if(type=="response_end") {

@@ -109,6 +109,8 @@ struct BehaviorConfig {
     // [Dialogue] NameAddressing: a line that opens with a nearby NPC's name goes to that NPC instead of the nearest
     // one. Only replaces the nearest-NPC fallback; off by default because it changes the never-retarget rule.
     bool name_addressing{};
+    // Flat [Quests] AiQuestNotices: show the server's authored AI quest notices (started, updated, completed) in the HUD.
+    bool ai_quest_notices{true};
 };
 
 struct AudioConfig {
@@ -444,6 +446,8 @@ inline void apply(Config& config,
         config.behavior.use_pipvision = parse_bool(value, qualified);
     else if (section == "Dialogue" && key == "NameAddressing")
         config.behavior.name_addressing = parse_bool(value, qualified);
+    else if (section == "Quests" && key == "AiQuestNotices")
+        config.behavior.ai_quest_notices = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "HideHUD")
         config.behavior.pip_vision_hide_hud = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "PortraitFOV") {
