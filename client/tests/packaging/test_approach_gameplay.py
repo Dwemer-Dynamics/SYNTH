@@ -45,7 +45,7 @@ class ApproachGameplayTests(unittest.TestCase):
         self.assertGreaterEqual(struct.unpack_from('<H', gameplay.record('PACK', 0, b''), 20)[0], 122)
         packages = [(form, dict(fields(body))[b'PSDT']) for kind, form, body in records(gameplay.build_plugin())
                     if kind == b'PACK']
-        self.assertEqual(len(packages), 274 + (2 + len(gameplay.ORDER_PACES)) * gameplay.ORDER_SLOTS)
+        self.assertEqual(len(packages), 274 + (3 + len(gameplay.ORDER_PACES)) * gameplay.ORDER_SLOTS)
         for form, schedule in packages:
             month = struct.unpack_from('<b', schedule)[0]
             for current_month in range(12):
@@ -107,7 +107,7 @@ class ApproachGameplayTests(unittest.TestCase):
         header = dict(fields(rr[0][2]))
         _, count, next_id = struct.unpack('<fII', header[b'HEDR'])
         self.assertEqual(count, len(rr) - 1)
-        self.assertEqual(next_id, 0xC3C)
+        self.assertEqual(next_id, 0xC44)
         self.assertEqual([value for tag, value in fields(rr[0][2]) if tag == b'MAST'], [b'Fallout4.esm\0'])
 
     def test_packages_navigate_to_player_without_combat_or_completion_override(self):

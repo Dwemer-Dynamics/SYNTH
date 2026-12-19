@@ -16,6 +16,16 @@ Source and disposable-test checks only; nothing here was run in the game.
   The NPC sees one message per receipt: the verified pace, or `no_follow_order`, `unchanged` or `records_missing`
   from the game's detail. It rides `[Actions] CompanionOrders`; nothing is offered until the client advertises
   `action.set_pace`.
+- **Follow an actor ("Follow Nick").** `Follow` becomes `follow` with one `target` and empty arguments
+  (`managers/ActionsManager/FollowActorOrder.php`). It is offered with the same negotiation as the other orders plus
+  `action.follow`. The model names the actor in the target slot; the server resolves it exactly like Move To: one
+  unambiguous captured actor, never the NPC itself. An unknown or ambiguous name, or any other argument, sends nothing.
+  The player (or `player`) is rewritten to `follow_player` and keeps the Follow Player receipt. The game checks again
+  that the actor is alive, loaded, not hostile and within 1024 units in the NPC's cell or worldspace. Its receipt adds
+  `follows_actor: true` and `target`; the NPC sees the verified actor it follows, or `target_unavailable` /
+  `records_missing` from the game's detail. It keeps the catalogue's existing 30 s Follow cooldown (separate from
+  Follow Player). Stop Following ends it. It rides `[Actions] CompanionOrders`; nothing is offered until the client
+  advertises `action.follow`.
 - **Bound to the reply.** The action carries `reply_line_id`, the first dialogue line of the same NPC in the same
   response. An order that precedes its reply, belongs to another NPC, or follows a second order in the request is
   not emitted.
@@ -24,7 +34,8 @@ Source and disposable-test checks only; nothing here was run in the game.
   Stop does not dismiss a native follower.
 - **Group orders.** See the next section.
 - **Protocol.** `protocol/v2/schemas/order-action.schema.json`, an optional `reply_line_id` in the v1 action schema,
-  three valid and six invalid fixtures; the tree is byte-identical to the client's.
+  three valid and six invalid fixtures; the tree is byte-identical to the client's. Follow an actor adds
+  `valid/response-follow-actor.ndjson` and three invalid fixtures (no target, the player as target, a group marker).
 
 ## Group orders
 

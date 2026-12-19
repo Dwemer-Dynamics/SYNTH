@@ -67,6 +67,8 @@ enum class RuntimeActionName : unsigned char {
     go_to_place,
     // Walk to one named nearby NPC (form = that actor's FormID); flat only.
     move_to,
+    // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player; flat only.
+    follow_actor,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -243,9 +245,12 @@ struct RuntimeOrderObservation final {
     std::uint32_t owned_package{}, seat_form{};
     // set_pace only: the pace the slot's running follow package now has (0 default, 1 walk, 2 jog, 3 run).
     std::uint8_t pace{};
+    // follow_actor only: the slot's follow-actor package runs, and the actor it follows.
+    bool follows_actor{};
+    std::uint32_t target_form{};
     [[nodiscard]] static bool order_name(RuntimeActionName value) noexcept {
         return value==RuntimeActionName::follow_player || value==RuntimeActionName::stop_following ||
-            value==RuntimeActionName::take_a_seat || value==RuntimeActionName::set_pace;
+            value==RuntimeActionName::take_a_seat || value==RuntimeActionName::set_pace || value==RuntimeActionName::follow_actor;
     }
     [[nodiscard]] bool valid_for(const RuntimeActionRequest& request) const noexcept;
     [[nodiscard]] bool confirms_success(const RuntimeActionRequest& request) const noexcept;
@@ -284,14 +289,16 @@ inline bool RuntimeOrderObservation::valid_for(const RuntimeActionRequest& reque
         !actor.playthrough_id.empty() && actor.playthrough_id==request.actor.playthrough_id;
 }
 
-// Follow, Set Pace and Sit succeed only on an owned game package; Stop only once no owned package remains.
+// Follow, Follow Actor, Set Pace and Sit succeed only on an owned game package; Stop only once no owned package remains.
 inline bool RuntimeOrderObservation::confirms_success(const RuntimeActionRequest& request) const noexcept {
     if(!valid_for(request)) return false;
     switch(name) {
-    case RuntimeActionName::follow_player: return follows_player && !seated && !released && owned_package!=0;
-    case RuntimeActionName::set_pace: return follows_player && !seated && !released && owned_package!=0 && seat_form==0 && pace==request.pace;
-    case RuntimeActionName::take_a_seat: return seated && !follows_player && !released && owned_package!=0 && seat_form!=0;
-    case RuntimeActionName::stop_following: return released && !follows_player && !seated && owned_package==0 && seat_form==0;
+    case RuntimeActionName::follow_player: return follows_player && !follows_actor && !seated && !released && owned_package!=0;
+    case RuntimeActionName::follow_actor: return follows_actor && !follows_player && !seated && !released && owned_package!=0 && seat_form==0 &&
+        target_form!=0 && target_form!=0x14 && target_form==request.form && target_form!=request.actor.form_id;
+    case RuntimeActionName::set_pace: return follows_player && !follows_actor && !seated && !released && owned_package!=0 && seat_form==0 && pace==request.pace;
+    case RuntimeActionName::take_a_seat: return seated && !follows_player && !follows_actor && !released && owned_package!=0 && seat_form!=0;
+    case RuntimeActionName::stop_following: return released && !follows_player && !follows_actor && !seated && owned_package==0 && seat_form==0;
     default: return false;
     }
 }

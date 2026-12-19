@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://synth.local/protocol/v2/schemas/order-action.schema.json",
-  "title": "Owned flat NPC Follow, Stop Following, Take a Seat or Set Pace order bound to its reply line",
+  "title": "Owned flat NPC Follow, Follow an actor, Stop Following, Take a Seat or Set Pace order bound to its reply line",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -32,7 +32,8 @@
         "follow_player",
         "stop_following",
         "take_a_seat",
-        "set_pace"
+        "set_pace",
+        "follow"
       ]
     },
     "capability": {
@@ -40,10 +41,31 @@
         "action.follow_player",
         "action.stop_following",
         "action.take_a_seat",
-        "action.set_pace"
+        "action.set_pace",
+        "action.follow"
       ]
     },
     "actor": {
+      "allOf": [
+        {
+          "$ref": "../../v1/schemas/identity.schema.json"
+        },
+        {
+          "properties": {
+            "form_id": {
+              "not": {
+                "enum": [
+                  "0x00000014",
+                  "0X00000014"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "target": {
+      "$comment": "Follow alone names one other captured actor to follow; never the player, whom the server sends as follow_player.",
       "allOf": [
         {
           "$ref": "../../v1/schemas/identity.schema.json"
@@ -92,7 +114,7 @@
   },
   "allOf": [
     {
-      "$comment": "Set Pace is never a group order.",
+      "$comment": "Set Pace and Follow an actor are never group orders.",
       "if": {
         "required": [
           "group"
@@ -156,9 +178,25 @@
             }
           },
           "else": {
-            "properties": {
-              "capability": {
-                "const": "action.take_a_seat"
+            "if": {
+              "properties": {
+                "name": {
+                  "const": "follow"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "capability": {
+                  "const": "action.follow"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "capability": {
+                  "const": "action.take_a_seat"
+                }
               }
             }
           }
@@ -189,6 +227,28 @@
           "arguments": {
             "maxProperties": 0
           }
+        }
+      }
+    },
+    {
+      "$comment": "Follow an actor requires its target; every other order has none.",
+      "if": {
+        "properties": {
+          "name": {
+            "const": "follow"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "target"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "target"
+          ]
         }
       }
     }

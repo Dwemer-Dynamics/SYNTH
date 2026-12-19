@@ -468,6 +468,8 @@ function synthActionCodeIsNegotiated(string $codeName): bool
     if (($event['protocol_version'] ?? 1)===2 && in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat','SetPace'],true)) {
         if (!\Synth\Managers\ActionsManager\CompanionOrders::supported($event,$codeName)) return false;
     }
+    if ($codeName===\Synth\Managers\ActionsManager\FollowActorOrder::CODE && ($event['protocol_version'] ?? 1)===2
+        && !\Synth\Managers\ActionsManager\FollowActorOrder::supported($event)) return false;
     // Use PipVision: owned flat player lines only, while ACTION_USE_PIPVISION is on and a vision connector is set.
     if ($codeName === 'UsePipVision' && !\Synth\Managers\ActionsManager\UsePipVision::offered($event)) return false;
     if ($codeName==='ReadQuests' && !synth_protocol_player_journal_action_allowed()) return false;
@@ -1430,6 +1432,13 @@ foreach (\Synth\Bootstrap::config("FUNCTIONS") as $n => $v) {
         \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'parameters'], ['type'=>'object','additionalProperties'=>false,
             'properties'=>['target'=>['type'=>'string','enum'=>\Synth\Managers\ActionsManager\CompanionOrders::PACES]],'required'=>['target']]);
         \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'description'], 'Only when the player asks you to slow down, speed up, keep up or run while you follow them on an order, and you agree. Put one pace in target: walk, jog, run, or default for your usual pace. The game applies it.');
+        \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
+        \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
+    }
+
+    if ($codeName==='Follow' && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
+        // Follow another person who is here (FollowActorOrder); the server resolves the name to one captured actor.
+        \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'description'], 'Only when the player asks you to follow another person who is here, and you agree. Put that person\'s exact name in target. Never name yourself. If the player asks you to follow them, put player in target. The game applies the order.');
         \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
         \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
     }

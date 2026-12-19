@@ -82,6 +82,20 @@ Paired server change: `server/docs/COMPANION-ORDERS.md`.
     (no confirmed Follow), `unchanged` (already at that pace), `records_missing` (old `SYNTH.esp`). Success
     (`pace_set`) is the slot's pace package running; the receipt adds `pace`. A refused, expired or cancelled pace
     change puts the Follow order back at the default pace rather than ending it.
+- **Follow an actor** ("Follow Nick", CHIM 4 `FollowActorAction`). `follow` carries one captured `target` and empty
+  arguments; the server sends a player target as `follow_player`.
+  - Records: per slot one more Follow package, `SYNTH_OrderFollowActor<n>` (`0xC40+n`), a copy of
+    `SYNTH_OrderFollow<n>` whose target is the slot's `OrderFollowTarget<n>` alias (`PTDA 4, 28+n`) instead of the
+    player. Aliases 24-27 (`OrderFollowActor<n>`, the package) and 28-31 (`OrderFollowTarget<n>`, any reference) hold
+    the NPC and the actor it follows. Earlier records and aliases 0-23 are byte-identical.
+  - Papyrus mode 4 (`seatId` carries the actor) refuses a dead or disabled actor, the NPC itself and the player, clears
+    the slot's other aliases and fills both. Every other mode clears both; `ResetOrdersByFormId` clears all 32 aliases.
+  - Native: `prepare_order_action` needs the target captured, alive, enabled, not hostile and within 1024 units of the
+    NPC. The adapter checks it again live (same cell or worldspace, loaded). Refusals start with
+    `target_unavailable` or `records_missing` (an older `SYNTH.esp`; the other orders keep working). Success is the
+    slot's follow-actor package running; the receipt adds `follows_actor` and `target`. The order is released when the
+    actor dies, is disabled or is deleted. Set Pace refuses it (`no_follow_order`).
+  - `action.follow` is listed last in the manifest, so a full manifest drops it first.
 - **Gating**: `FlatFalloutRuntime::orders_ready()` is true only when `SYNTH.esp` has the quest and every slot's
   packages (including the pace packages) and the natives are bound; the session adds `[Actions] CompanionOrders` (default `false`). VR keeps
   `unsupported_runtime` and never advertises the orders.
@@ -105,9 +119,10 @@ refuses it elsewhere).
 
 1. In-game acceptance: Follow through load doors and combat, Stop, a Sit and a stood-up Sit, save/load mid-order,
    workshop settlers, and foreign followers; Set Pace walk, jog, run and default on a held Follow order.
-2. `SYNTHWait.pex` must be rebuilt for mode 3 and the 24-alias reset (it already needs a rebuild after #516 and
-   #518). `SYNTH.esp` must be regenerated for the pace packages.
-3. VR: no adapter, no capability.
+2. `SYNTHWait.pex` must be rebuilt for modes 3 and 4 and the 32-alias reset (it already needs a rebuild after #516
+   and #518). `SYNTH.esp` must be regenerated for the pace and follow-actor packages.
+3. In-game: Follow an actor through a load door, the actor dying or leaving, and a Stop.
+4. VR: no adapter, no capability.
 
 ## Tests
 

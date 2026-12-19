@@ -293,6 +293,10 @@ public:
         // VR never lists it.
         if (variant == core::RuntimeVariant::flat && name_targeting && result.size() < 128)
             result.push_back("speech.name_targeting.v1");
+        // Follow a named nearby actor, a fifth companion order ([Actions] CompanionOrders and the order adapter). Listed
+        // last so a full manifest drops it instead of an existing capability; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && orders_available && result.size() < 128)
+            result.push_back("action.follow");
         // Use PipVision ([Actions] UsePipVision): an NPC may choose one PipVision look on a direct player line. VR never
         // lists it (no proven headset capture for this path). Listed last so a full manifest drops it.
         if (variant == core::RuntimeVariant::flat && use_pipvision && result.size() < 128)
