@@ -34,6 +34,21 @@ retain their approved dispatch limits and instructions. Only manual NPC diaries 
 Diary frames must leave room for wording within 16,384 UTF-8 bytes. If the expanded instructions exceed
 that limit, capture uses the original wording without the frame.
 
+### Dialogue and action instructions
+
+These rows use the same editor and CSV without separate output budgets. Continue Speaking matches the
+built-in flat and VR direction exactly. Other external directions and bound captures keep their own text.
+Non-strict continuation requires `{name}` once and always adds the dialogue template. Strict replies use
+the existing rechat controls. A blank interrupted reply adds nothing. Custom wording guides an existing
+player turn only when the latest visible chat was cut off and conversation receipts are enabled.
+The marker stays in history. No unheard words are supplied and no extra turn is scheduled.
+
+Check Inventory and Inspect Surroundings use these controls for enabled, stock follow-ups only.
+Action Editor overrides take precedence. The no-question rule stays fixed. Dialogue and follow-up
+wording accepts up to 1,024 characters. Combat decisions and authored quest progression reserve space
+for mandatory rules within the 2,000-character choice limit. The editor shows the remaining allowance.
+Clearing restores the original wording without changing options, evidence, consent or confidence checks.
+
 ## Code-owned editable entries
 
 `PromptDefaults` holds the Prompts Manager entries whose built-in wording lives in code. `effective(key)` returns the

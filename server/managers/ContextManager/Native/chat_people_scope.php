@@ -2333,7 +2333,7 @@ function isNarratorHistoricContextLine($content)
         || preg_match('/^The Narrator:\s*about\s+\d+\s+hours\s+later/i', $content) === 1;
 }
 
-function filterHistoricContextForNarratorVisibility(array $contextDataHistoric, $actorName)
+function filterHistoricContextForNarratorVisibility(array $contextDataHistoric, $actorName, ?bool &$cutOff = null)
 {
     $narratorReader=synth_protocol_response_is_narrator(normalizeActorNameForComparison($actorName));
     $hideNarratorDialogue = !empty(\Synth\Bootstrap::config('HIDE_NARRATOR_DIALOGUE'));
@@ -2363,8 +2363,16 @@ function filterHistoricContextForNarratorVisibility(array $contextDataHistoric, 
         return true;
     }));
     // Internal provenance must not become an unsupported provider message field.
+    $cutOff = false;
     foreach ($filtered as &$entry) {
-        if (is_array($entry)) unset($entry['_synth_history_speech'],$entry['_synth_history_listener']);
+        if (!is_array($entry)) {
+            continue;
+        }
+        // Only the latest visible chat counts. A later delivered line supersedes an older interruption.
+        if (isset($entry['_synth_cut_off'])) {
+            $cutOff = $entry['_synth_cut_off'] === true;
+        }
+        unset($entry['_synth_cut_off'], $entry['_synth_history_speech'], $entry['_synth_history_listener']);
     }
     unset($entry);
     return $filtered;

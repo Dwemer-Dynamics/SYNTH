@@ -50,7 +50,7 @@ final class ChoiceQuestion
 
     private const FLOOR_MODES = [self::FLOOR_PROBABILITY, self::FLOOR_JEV_CONFIDENCE, self::FLOOR_NONE];
 
-    private const MAX_INSTRUCTION_LENGTH = 2000;
+    public const MAX_INSTRUCTION_LENGTH = 2000;
     private const MAX_DESCRIPTION_LENGTH = 300;
     private const WIRE_KEY_PATTERN = '/^[A-Za-z][A-Za-z0-9_]{0,31}$/D';
 

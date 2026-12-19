@@ -920,6 +920,11 @@ function synthActionCatalogGetResolvedFollowupConfig($codeName, $row = null)
         );
     }
 
+    // Apply prompt controls only to enabled built-in replies, after formatting the original metadata.
+    if (!empty($resolvedConfig['enabled']) && !empty($resolvedConfig['prompt'])
+        && !array_key_exists('followup_prompt', $customConfig)) {
+        $resolvedConfig['prompt'] = \Synth\Managers\PromptManager\PromptControls::followUp($codeName, $resolvedConfig['prompt']);
+    }
     return synthActionCatalogNormalizeFollowupConfig($resolvedConfig);
 }
 

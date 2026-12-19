@@ -31,6 +31,8 @@ Stop restores the ordinary page. Monitoring does not change which events the ser
 ## Request instructions and budgets
 
 Open Prompts Manager and choose a linked request. Fixed instructions and output tokens save independently.
+Continue Speaking, continuation, interrupted replies, inventory and surroundings replies, combat decisions
+and authored quest progression have instruction-only controls. Existing action-specific wording wins.
 Shared wording entries lead to the same settings. Clear each override to restore the built-in behavior.
 See [PromptManager](../managers/PromptManager/README.md#fixed-instructions-and-output-tokens) for limits and scope.
 

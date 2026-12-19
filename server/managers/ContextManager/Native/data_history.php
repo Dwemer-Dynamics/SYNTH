@@ -555,7 +555,7 @@ function buildHistoricContext($actor, $lastNelements = -10,$sqlfilter="") {
 
     $historySource = $nativeHistory ? 'native_history' : 'core_context_event';
     $historyPrefix = $nativeHistory ? synth_protocol_history_cte($db, $nativeEvent, $actor, responseRoles:true) : '';
-    $identityColumns = $nativeHistory ? ',history_event_id,utterance_id,reader_identity_id,reader_player_id,speaker_identity_id,response_role,response_actor_identity_id' : '';
+    $identityColumns = $nativeHistory ? ',delivery_state,history_event_id,utterance_id,reader_identity_id,reader_player_id,speaker_identity_id,response_role,response_actor_identity_id' : '';
     // dialogue.conversation: rows of the request's own conversation fill the row limit first (the same fixed
     // preference as the native lane); the selected rows keep their chronological order.
     $conversationRank = $nativeHistory ? \Synth\Managers\Conversation\ConversationManager::rankSql($db, $nativeEvent) : null;
@@ -912,8 +912,14 @@ New setting: $currentLocation
             $lastTimeCategory = $currentTimeCategory;
         }
 
+        // Keep the receipt state only until the final visibility filter. Text alone cannot prove an interruption.
+        $chat = $nativeHistory && $row['type'] === 'chat';
+        $cutOff = $chat && ($row['delivery_state'] ?? '') === 'interrupted' && !empty($row['utterance_id']);
         $row= array('role' => $lastSpeaker, 'content' => trim($rowData),'subtype'=>$row["subtype"]?:strtoupper($lastSpeaker),'type'=>$row["type"],
             '_g' => intval($row['gamets'] ?? 0));
+        if ($chat) {
+            $row['_synth_cut_off'] = $cutOff;
+        }
         if ($nativeSpeechKind!==null) $row['_synth_history_speech']=$nativeSpeechKind;
         if ($nativeListenerKind!==null) $row['_synth_history_listener']=$nativeListenerKind;
         $lastDialogFull[] = $row;
@@ -1020,7 +1026,7 @@ function compactHistoricContext($lastDialogFull,$actor,$compactContextInfo=false
         return array_map(static fn(array $line): array => [
             'role' => $line['role'], 'content' => $line['content'],
             '_g' => intval($line['_g'] ?? $line['gamets'] ?? 0),
-        ] + array_intersect_key($line,['_synth_history_speech'=>true,'_synth_history_listener'=>true]), $lastDialogFull);
+        ] + array_intersect_key($line,['_synth_cut_off'=>true,'_synth_history_speech'=>true,'_synth_history_listener'=>true]), $lastDialogFull);
     }
 
     $lastrole="";
@@ -1273,7 +1279,7 @@ function replaceRoles($lastDialogFull,$actor,$lastNelements) {
 
 }
 
-function DataLastDataExpandedFor($actor, $lastNelements = -10,$sqlfilter="")
+function DataLastDataExpandedFor($actor, $lastNelements = -10,$sqlfilter="", ?bool &$cutOff = null)
 {
 
     $localStartTime=microtime(true);
@@ -1323,7 +1329,7 @@ function DataLastDataExpandedFor($actor, $lastNelements = -10,$sqlfilter="")
 
     if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
         require_once dirname(__DIR__, 3).'/lib'.'/chat_helper_functions.php';
-        $ctx3=filterHistoricContextForNarratorVisibility($ctx3,$actor!=='' ? $actor : (\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
+        $ctx3=filterHistoricContextForNarratorVisibility($ctx3,$actor!=='' ? $actor : (\Synth\Bootstrap::config('SYNTH_NAME') ?? ''), $cutOff);
         \Synth\Bootstrap::set('CONTEXT_BUILDING_DATA', $ctx3);
     }
     return $ctx3;

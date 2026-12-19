@@ -43,13 +43,20 @@ final class TurnHistoryLoader
             "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
             "limit" => $lastNDataForContext,
         ]);
-        if (synth_protocol_response_is_narrator())
-            $contextDataHistoric = DataLastDataExpandedFor("", $lastNDataForContext * -1,$sqlfilter);
-        else if (!\Synth\Bootstrap::config("IS_NPC"))
-            $contextDataHistoric = DataLastDataExpandedFor(((string)\Synth\Bootstrap::config('SYNTH_NAME')), $lastNDataForContext * -1,$sqlfilter);
-        else if (\Synth\Bootstrap::config("IS_NPC")) {
-            $contextDataHistoric = DataLastDataExpandedFor(((string)\Synth\Bootstrap::config('SYNTH_NAME')), $lastNDataForContext * -1,$sqlfilter);
-
+        $cutOff = false;
+        if (synth_protocol_response_is_narrator()) {
+            $contextDataHistoric = DataLastDataExpandedFor("", $lastNDataForContext * -1, $sqlfilter);
+        } else {
+            $contextDataHistoric = DataLastDataExpandedFor((string) \Synth\Bootstrap::config('SYNTH_NAME'),
+                -$lastNDataForContext, $sqlfilter, $cutOff);
+            // A receipt can qualify an existing player turn. It never starts a reply or supplies unheard words.
+            if ($cutOff && in_array($gameRequest[0], ['inputtext', 'inputtext_s'], true)
+                && in_array('dialogue.conversation', $turn->wireEvent['capabilities'] ?? [], true)) {
+                $cue = \Synth\Managers\PromptManager\PromptControls::instruction('interrupted_reply');
+                if ($cue !== '') {
+                    $request = $cue . ' Do not infer or quote any unheard words. ' . $request;
+                }
+            }
         }
 
         // Ensure contextDataHistoric is an array
