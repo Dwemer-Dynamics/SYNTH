@@ -68,8 +68,9 @@ does not follow from that shared file format. No game or Creation Kit launch is 
 for these build/package/deploy steps.
 
 The bridge itself defines no ESP forms, quests, aliases, polling loops or file
-transport. It exposes seven global functions. The first six use the existing native queue;
-`SendContextEvent` uses the mod event queue of [MOD-API.md](MOD-API.md):
+transport. It exposes nine global functions. The first six use the existing native queue;
+`SendContextEvent` uses the mod event queue of [MOD-API.md](MOD-API.md), and `SetMouthBusy` and
+`IsMouthBusy` its mouth busy marks:
 
 | Function | Arguments | Result |
 | --- | --- | --- |
@@ -80,6 +81,8 @@ transport. It exposes seven global functions. The first six use the existing nat
 | `Ask` | Int actor FormID, String question | Int admission status. |
 | `OpenPrompt` | Int actor FormID | Int admission status; flat presenter only, VR execution rejected. |
 | `SendContextEvent` | String source, String name, String text | Int admission status: 0 queued, 1 invalid, 2 unavailable, 4 busy. Flat world events only. |
+| `SetMouthBusy` | Int actor FormID, Bool busy | Bool: true when accepted. Holds that NPC's lines while marked. |
+| `IsMouthBusy` | Int actor FormID | Bool: true while marked in the current load. |
 
 Statuses match the native API: 0 queued, 1 invalid, 2 unavailable, 3 stale epoch,
 4 busy queue. Queued does not mean executed, heard or persisted. Do not retry an

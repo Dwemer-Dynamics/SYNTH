@@ -1,4 +1,4 @@
-# Mod API, version 2
+# Mod API, version 3
 
 To ask a loaded NPC to speak, start with the [native event API](NATIVE-EVENT-API.md)
 and the [V1 C++ request](../../examples/plugin-actions/sample_external_request.cpp).
@@ -17,21 +17,29 @@ Version 2 keeps the V1 request functions and adds two features.
   the built-in actions, and when an NPC chooses it, SYNTH calls the plugin back. Papyrus cannot
   register actions yet.
 
+Version 3 adds one more.
+
+- **Mouth busy.** An animation mod (a kiss, an eating scene) marks an NPC's mouth busy. SYNTH holds
+  that NPC's lines until the mark clears, then skips the line if it is still busy. Native plugins
+  and Papyrus scripts can both mark one.
+
 | Surface | Where |
 | --- | --- |
 | C/C++ header | [src/integration/synth_external_api.h](../../src/integration/synth_external_api.h): copy it into your plugin |
-| Export | `SYNTH_GetExternalAPI(2)` on the loaded `SYNTH.dll` or `SYNTHVR.dll`, cast to `const SynthExternalAPIV2*` |
-| Papyrus | `SYNTHNative.SendContextEvent` in [papyrus/Source/SYNTHNative.psc](../../papyrus/Source/SYNTHNative.psc) (flat package) |
+| Export | `SYNTH_GetExternalAPI(2)` or `(3)` on the loaded `SYNTH.dll` or `SYNTHVR.dll`, cast to `const SynthExternalAPIV2*` or `const SynthExternalAPIV3*` |
+| Papyrus | `SYNTHNative.SendContextEvent`, `SetMouthBusy` and `IsMouthBusy` in [papyrus/Source/SYNTHNative.psc](../../papyrus/Source/SYNTHNative.psc) (flat package) |
 | Wire | `mod_event` world event and `action.plugin` ([protocol/v2/README.md](../../../protocol/v2/README.md)) |
 
 ## Versions
 
-`SYNTH_EXTERNAL_API_VERSION` is now 2. Ask for the table you were built against:
+`SYNTH_EXTERNAL_API_VERSION` is now 3. Ask for the table you were built against:
 
 - `SYNTH_GetExternalAPI(1)` returns the version 1 table, byte for byte as before. Plugins built for
   version 1 keep working without a rebuild.
 - `SYNTH_GetExternalAPI(2)` returns `SynthExternalAPIV2`. Its first four fields are the version 1
   table. Check `size == sizeof(SynthExternalAPIV2)` (48 bytes on x64) and `version == 2`.
+- `SYNTH_GetExternalAPI(3)` returns `SynthExternalAPIV3`. Its first seven fields are the version 2
+  table. Check `size == sizeof(SynthExternalAPIV3)` (64 bytes on x64) and `version == 3`.
 - Any other version returns null. Fields are only ever appended.
 
 Use the sample's `GetProcAddress` lookup for `SYNTH_GetExternalAPI` on the already loaded
@@ -86,6 +94,30 @@ Int status = SYNTHNative.SendContextEvent("settlement_raids", "raid_started", "R
   are flat only, so the VR lane answers unavailable. A load, a new game or the main menu empties the
   queue.
 - No completion callback. Do not resend an accepted event, or NPCs see it twice.
+
+## Mouth busy
+
+```c
+api->set_mouth_busy(actorFormId, 1); /* the kiss starts */
+api->set_mouth_busy(actorFormId, 0); /* the kiss ends */
+```
+
+```papyrus
+SYNTHNative.SetMouthBusy(akActor.GetFormID(), true)
+Bool busy = SYNTHNative.IsMouthBusy(akActor.GetFormID())
+```
+
+- Any thread. Mark the NPC when your animation starts using its mouth and clear it when it ends.
+- While the NPC is marked, its next SYNTH line waits up to `[Audio] MouthBusyWaitSeconds` (default
+  20, 0 to 120; 0 skips at once) on SYNTH's speech worker, never the game thread. If the mark is
+  still there, SYNTH skips the line and shows a notification. A halt or a newer turn ends the wait.
+- The check runs when the line's voice is ready, before it joins the playback queue. A mark made
+  after that does not stop a line already queued.
+- A mark lasts until you clear it or the next load, so one you forget is bounded by the wait.
+- `set_mouth_busy` returns 0 accepted, 1 invalid (0 or the player), 2 unavailable (before a session
+  starts) or 4 busy (256 NPCs marked). Papyrus `SetMouthBusy` returns true when accepted.
+- `is_mouth_busy` returns 1 while the NPC is marked in this load, else 0.
+- Nothing changes until a mod marks an NPC. Flat and VR both honour it.
 
 ## Plugin actions
 

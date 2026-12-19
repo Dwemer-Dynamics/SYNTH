@@ -2,6 +2,7 @@
 #include "integration/native_api.hpp"
 #include "integration/papyrus_requests.hpp"
 #include "features/plugins/ModEvents.h"
+#include "client/mouth_busy.hpp"
 #include <string>
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/flat_wait_package.hpp"
@@ -46,6 +47,13 @@ inline std::int32_t papyrus_send_context_event(std::monostate, std::string_view 
     };
     return static_cast<std::int32_t>(ModEvents::get().submit(lower(source), lower(name), text));
 }
+// Papyrus Int carries the unsigned form ID bit for bit.
+inline bool papyrus_set_mouth_busy(std::monostate, std::int32_t actor, bool busy) {
+    return client::MouthBusy::get().set(static_cast<std::uint32_t>(actor), busy) == client::MouthBusy::accepted;
+}
+inline bool papyrus_is_mouth_busy(std::monostate, std::int32_t actor) {
+    return client::MouthBusy::get().is_busy(static_cast<std::uint32_t>(actor));
+}
 
 // F4SE owns VM registration; subsequent callbacks only enqueue copied requests for the ordinary safe pump.
 inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
@@ -62,6 +70,8 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= bind("Ask", papyrus_ask);
     bound &= bind("OpenPrompt", papyrus_open_prompt);
     bound &= bind("SendContextEvent", papyrus_send_context_event);
+    bound &= bind("SetMouthBusy", papyrus_set_mouth_busy);
+    bound &= bind("IsMouthBusy", papyrus_is_mouth_busy);
 #if !defined(SYNTH_WITH_F4SEVR)
     bound &= FlatWaitPackage::bind(*vm);
     bound &= FlatAttackAction::bind(*vm);

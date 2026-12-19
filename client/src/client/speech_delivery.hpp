@@ -4,6 +4,7 @@
 #include "audio/native_playback.hpp"
 #include "audio/wave_silence.hpp"
 #include "client/conversation_holds.hpp"
+#include "client/mouth_busy.hpp"
 #include "client/rechat_prefetch.hpp"
 #include "client/speech_facing_binding.hpp"
 #include "client/speech_receipts.hpp"
@@ -305,6 +306,7 @@ public:
     // Game-thread presentation pump: start/retire clips, surface failed audio as text, refresh the
     // active spatial frame and trigger one bounded receipt drain.
     void pump(std::uint64_t generation, runtime::IFalloutRuntime& runtime) {
+        MouthBusy::get().open(generation);
         captions_.enqueue_failed(failed_playback_caption_);
         if (!failed_playback_caption_ && !playback_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
@@ -653,6 +655,20 @@ private:
             }
         }
         if (stopped(cancellation)) return;
+        // Another mod holds this NPC's mouth (an animation scene): wait on this worker, never the game thread, then skip
+        // the line if it is still held. A halt or a newer turn cancels the wait.
+        if (speech_owner && MouthBusy::get().is_busy(speech_owner->speaker.form_id, line.generation)) {
+            const auto wait_until = tasks::TaskLanes::Clock::now() + std::chrono::seconds{audio_.mouth_busy_wait_seconds};
+            while (MouthBusy::get().is_busy(speech_owner->speaker.form_id, line.generation)) {
+                if (stopped(cancellation) || session_.is_cancelled()) return;
+                if (tasks::TaskLanes::Clock::now() >= wait_until) {
+                    if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
+                    notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
+                    return;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds{100});
+            }
+        }
         if (tasks::TaskLanes::Clock::now() >= deadline) {
             notify_("SYNTH voice deadline reached; delivering text only");
             captions_.enqueue(caption);

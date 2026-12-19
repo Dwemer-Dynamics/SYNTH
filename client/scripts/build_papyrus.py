@@ -82,7 +82,7 @@ def build(compiler: Path, imports: Path, output: Path) -> None:
                 'compiler_sha256': COMPILER_SHA256, 'source_sha256': digest(source),
                 'flags_sha256': digest(flags), 'pex_sha256': digest(artifacts[0]),
                 'imports': {name: digest(data) for name, data in dependencies.items()},
-                'game': 'fallout4', 'pex_version': '3.9', 'native_functions': 6,
+                'game': 'fallout4', 'pex_version': '3.9', 'native_functions': 9,
                 'isolated_compiles': 2, 'gameplay_verified': False}
     output = output.resolve()
     if output == imports or output in imports.parents or output == ROOT or output in ROOT.parents:
