@@ -6,6 +6,13 @@ Flat chat follows new captions when fewer than 24 pixels remain below the viewpo
 When reading earlier lines, New context returns to the latest line. Matching uses
 visible content because repeated captions have no stable identifiers.
 
+## Drunk NPC idle
+
+Flat only. Both Stumbles under Speech and server Drunk Stumble default off. The flat adapter checks the live
+reference and base, playthrough, generation, cancellation, expiry and idle eligibility. It requests Fallout4.esm
+IdleDrunkSlower (00083BE2) through AIProcess::PlayIdle every 20–50 seconds when safe. At most 16 speakers.
+Dynamic references and non-human races are excluded. No script or save data. Verify playback and natural exit in game.
+
 ## Compact chat drawer
 
 At up to 700 pixels wide and 540 pixels high, the Advanced drawer uses at most

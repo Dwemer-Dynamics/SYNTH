@@ -1088,6 +1088,10 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                 $gesture = \Synth\Managers\DialogueManager\GestureCatalog::forLine(\Synth\Bootstrap::requestEvent()['json'] ?? [],
                     $line, $gestureStreamed, $batchHasCommand);
                 if ($gesture !== null) $payload['gesture'] = $gesture;
+                $until = \Synth\Managers\CharacterManager\DrunkState::stumbleUntil(
+                    \Synth\Bootstrap::requestEvent()['json'] ?? [], $line, $speaker
+                );
+                if ($until !== null) $payload['drunk_until_ticks'] = $until;
                 synth_protocol_write_response_line('dialogue', $payload, synth_protocol_next_line_suffix('dialogue'), $line);
                 // A group companion order's lines follow the addressed NPC's first reply line.
                 array_splice($lines, $index + 1, 0, \Synth\Managers\ActionsManager\CompanionOrders::groupLines($speaker));

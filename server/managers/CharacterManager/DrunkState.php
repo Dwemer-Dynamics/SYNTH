@@ -13,8 +13,7 @@
  * SYNTH's item descriptions carry no tags, so a drink is alcohol when its name holds a whole word such as beer, whiskey
  * or Gwinnett (English names only).
  *
- * Ported from CHIM 4's CharacterManager/DrunkState (codex/chim4-drunk-state), with its drunk voice (NpcDelivery); the
- * stumble is not.
+ * The prompt, voice and optional flat idle use one request-local result.
  */
 declare(strict_types=1);
 
@@ -29,6 +28,38 @@ use Throwable;
 final class DrunkState
 {
     public const GAMETS_PER_HOUR = NpcScheduleDao::GAMETS_PER_DAY / 24;
+    public const STUMBLE_CAPABILITY = 'npc.drunk_stumble.v1';
+
+    /** Only the resolved answering NPC may carry its existing expiry. Never start a new timer at playback. */
+    public static function stumbleUntil(array $event, array $line, array $speaker): ?int
+    {
+        if (($event['protocol_version'] ?? null) !== 2 || ($event['runtime_variant'] ?? '') !== 'flat'
+            || !in_array(self::STUMBLE_CAPABILITY, $event['capabilities'] ?? [], true)
+            || ($line['speech_role'] ?? '') !== 'npc' || isset($speaker['kind'])
+            || !isset($speaker['form_id'], $speaker['display_name'])) {
+            return null;
+        }
+
+        try {
+            $name = trim(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
+            if ($name === '' || strcasecmp($name, trim($speaker['display_name'])) !== 0
+                || \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('NPC_DRUNK_STUMBLE') !== true) {
+                return null;
+            }
+            $hours = self::currentHoursLeft();
+            $now = intval(\Synth\Bootstrap::gameRequest()[2] ?? 0);
+            if ($now <= 0 || $hours === null || !is_finite($hours) || $hours <= 0 || $hours > 24) {
+                return null;
+            }
+
+            $until = $now + (int) round($hours * self::GAMETS_PER_HOUR);
+            return $until > $now && $until <= 9007199254740991 ? $until : null;
+        } catch (Throwable $exception) {
+            Logger::log(Logger::WARN, 'DrunkState', 'Skipped optional stumble (' . $exception::class . ').');
+            return null;
+        }
+    }
+
     // The newest drinks read; an NPC that drank more within a day is drunk either way.
     private const MAX_EVENTS = 40;
     // Game hours of drinks read before the window: a longer bout kept topped up still counts from its start.

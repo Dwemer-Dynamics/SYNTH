@@ -41,7 +41,9 @@ drunk `NPC_DRUNK_DURATION_HOURS` (4) game hours after its last drink; each drink
   (`ActorEventBatchDao::lifeChangedBetween`).
 - While drunk, `SpeechManager/NpcDelivery` puts CHIM 4's drunk voice graph (`TTS_FFMPEG_FILTERS['npc_drunk']`) in front of
   the reply's other audio filters (`NPC_DRUNK_VOICE`, on). The narrator and other speakers never get it.
-- Any failure counts as sober and is logged. Not ported from CHIM 4: the stumble.
+- Failed reads count as sober. With global `NPC_DRUNK_STUMBLE` and flat `[Speech] Stumbles` enabled (both off
+  by default), NPC dialogue carries the same absolute game-time expiry. An absent expiry on the next presented
+  NPC reply clears the client's timer. Voice and prompt settings are independent of the idle.
 
 ## TurnProfileBinding
 
