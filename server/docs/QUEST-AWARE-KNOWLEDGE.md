@@ -25,6 +25,13 @@ audience overhearing, first-time natural-language quest aliases, information lea
 another NPC, and exact native event participation require further evidence and
 are not inferred. Ordinary conversation memory still retains other spoken details.
 
+Witnessed quest steps are the one exception, off unless `QUEST_COMPANION_MEMORY` is on. A teammate that was captured
+alive in the context that admitted a native quest step (started, moved on or stopped) remembers that step. It keeps
+the journal's quest name and the single displayed objective, when there is exactly one. While it is a teammate now, it
+also reads the tracked quest of the request's own fresh journal (`QuestMilestones::companionSection`,
+`<quest_memory>`). Being captured nearby without being a teammate never counts. This memory is separate from the
+knowledge view above and does not grant quest knowledge or `read_quests` (see `managers/QuestManager/README.md`).
+
 After one eligible report names exactly one observed quest, the same NPC can associate
 a conservative English follow-up with that report. Supported references are
 "that/this/the/my/our plan" and "those/these/the settlers". The referenced nouns
