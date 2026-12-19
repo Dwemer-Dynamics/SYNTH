@@ -1,16 +1,16 @@
 {#
   Control Panel > Playthrough Manager (/ui/?section=control&tab=playthrough): the saved playthrough profiles and which one
-  is active, read-only from the edit API entity playthrough-profile. Saving, restoring and switching snapshots stay paused
+  is active, read-only from the edit API entity playthrough-profile. Legacy profile snapshots and switching stay paused
   by the owner. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
   backup (POST api/v1/control/playthrough-delete with the session token data-csrf). ui/assets/playthroughs.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'playthroughs', class: 'control-view playthroughs-page', title: 'Playthrough Manager', note: 'Saved profiles and inactive runtime records.'} %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css?v=timeline-1">{% endblock %}
 {% block page_body %}
 <div class="synth-card playthroughs-panel">
-<p class="snapshot-note">Saving, restoring and switching playthrough snapshots are paused. The active marker belongs to the saved profile.</p>
+<p class="snapshot-note">Legacy profile snapshots and switching remain paused. The active marker belongs to the saved profile.</p>
 <div class="synth-card-grid control-stats" data-stats></div>
 <h2>Saved playthroughs</h2>
 <p class="synth-status" data-saves-status role="status">Loading playthroughs…</p>
@@ -41,14 +41,37 @@
         <button type="button" class="btn-danger" data-delete hidden>Delete this playthrough's data…</button>
     </details>
 </section>
+<section data-timeline aria-labelledby="timeline-title">
+    <h2 id="timeline-title">Timeline snapshots and playthrough copies</h2>
+    <p class="snapshot-note">Select an inactive runtime ID above to capture delivered NPC replies from standard conversations across all branches and both game modes. Private and pending lines stay out. Limit 10,000 replies and 16 MiB per snapshot.</p>
+    <p>Each copy keeps its own transcript even if the original runtime data is deleted. These archives cannot start a session, restore a profile or change a Fallout 4 save.</p>
+    <div class="synth-toolbar">
+        <label>Name <input data-name maxlength="64" autocomplete="off"></label>
+        <button type="button" data-snapshot disabled>Review snapshot</button>
+    </div>
+    <h3>Inactive archives</h3>
+    <div class="impact-picker">
+        <label>Archive <select data-archive></select></label>
+        <button type="button" data-refresh>Refresh archives</button>
+        <button type="button" data-more hidden>Load more archives</button>
+        <button type="button" data-copy disabled>Review copy of snapshot</button>
+    </div>
+    <p role="status" class="synth-status" data-status></p>
+    <div class="synth-toolbar" data-review hidden>
+        <button type="button" data-save>Save to new inactive archive</button>
+        <button type="button" data-cancel>Cancel</button>
+    </div>
+    <ol data-lines></ol>
+    <button type="button" data-next hidden>Load more replies</button>
+</section>
 </div>
 <dialog class="playthrough-dialog" data-delete-dialog aria-labelledby="playthrough-dialog-title">
     <form method="dialog" data-delete-form>
         <h2 id="playthrough-dialog-title">Delete <span data-delete-id></span></h2>
         <div data-delete-body>
-            <p>This deletes all AI data of this inactive playthrough: the rows counted below and what depends on them (history, memories, diaries, facts, Background Life). A verified safety backup is made first; nothing is deleted if it fails.</p>
+            <p>This deletes runtime AI data of this inactive playthrough: the rows counted below and what depends on them (history, memories, diaries, facts, Background Life). A verified safety backup is made first; nothing is deleted if it fails.</p>
             <dl class="playthrough-dialog-counts" data-delete-counts></dl>
-            <p class="snapshot-note"><strong>Kept:</strong> settings, profiles, connectors and keys, registered NPCs (scoped profiles too) and the actor identities they are bound to, World Knowledge articles, the location catalog, prompts, extensions, saved playthrough profiles and backups.</p>
+            <p class="snapshot-note"><strong>Kept:</strong> settings, profiles, connectors and keys, registered NPCs (scoped profiles too) and the actor identities they are bound to, World Knowledge articles, the location catalog, prompts, extensions, saved playthrough profiles, timeline snapshots, copies and backups.</p>
             <label class="playthrough-confirm"><span>Type <code data-delete-word></code> to confirm</span><input type="text" autocomplete="off" spellcheck="false" data-delete-confirm></label>
         </div>
         <p class="synth-status" role="status" data-delete-status></p>
@@ -59,4 +82,4 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
-<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-2" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-3" defer></script>{% endblock %}

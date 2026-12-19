@@ -1,5 +1,14 @@
 # SYNTH server open-alpha acceptance
 
+## Timeline archive review
+
+- [ ] Review a mixed flat and VR inactive timeline. Verify load grouping, versions and reply counts.
+      Confirm private, interrupted, pending, foreign and unmatched lines are absent.
+- [ ] Cancel or change the selection. Expire a review, reactivate the source or change one line.
+      Confirm each stale save fails without a partial archive. Retry a successful commit only once.
+- [ ] Copy a snapshot and compare both transcripts after removing the disposable runtime source.
+      Verify separate archive IDs and unchanged session ownership, approvals, queues and game files.
+
 ## Saved playthrough pages
 
 - [ ] With more than 200 saves, browse to the end on Home and Control. Fail a page read and

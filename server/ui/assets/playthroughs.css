@@ -37,3 +37,8 @@
 @media (max-width: 600px) {
     .playthroughs-page .playthrough-dialog button, .playthroughs-page [data-delete] { min-height: 44px; }
 }
+
+.playthroughs-page [data-timeline] { overflow-wrap: anywhere; }
+.playthroughs-page [data-timeline] .synth-toolbar { flex-wrap: wrap; margin-top: 12px; }
+.playthroughs-page [data-timeline] :is(label, input, select) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.playthroughs-page [data-lines] li { padding: 6px 0; border-bottom: 1px solid var(--synth-border); }

@@ -51,6 +51,7 @@ SynthUi.page('playthroughs', ctx => {
         const paging = mode === 'more' && document.activeElement === more;
         counts.replaceChildren();
         checked = null;
+        resetTimeline();
         deleteButton.hidden = true;
         if (mode === 'refresh') {
             picker.replaceChildren();
@@ -81,6 +82,7 @@ SynthUi.page('playthroughs', ctx => {
                 if (typeof data.digest === 'string') {
                     checked = {id, digest: data.digest, counts: data.counts};
                     deleteButton.hidden = false;
+                    snapshotButton.disabled = saving;
                 }
             } else {
                 if (mode === 'refresh' && data.ids.length) picker.append(h('option', {value: '', text: 'Choose a playthrough'}));
@@ -108,6 +110,8 @@ SynthUi.page('playthroughs', ctx => {
         if (details.open) inspect('refresh');
         else {
             revision++;
+            checked = null;
+            resetTimeline();
             counts.replaceChildren();
             picker.replaceChildren();
         }
@@ -115,6 +119,136 @@ SynthUi.page('playthroughs', ctx => {
     picker.addEventListener('change', () => inspect('read'));
     more.addEventListener('click', () => inspect('more'));
     details.querySelector('[data-impact-refresh]').addEventListener('click', () => inspect('refresh'));
+
+    const panel = root.querySelector('[data-timeline]');
+    const field = key => panel.querySelector('[data-' + key + ']');
+    const snapshotButton = field('snapshot');
+    const archive = field('archive');
+    const name = field('name');
+    const feedback = field('status');
+    const lines = field('lines');
+    const catalogue = new Map();
+    let reviewed = null;
+    let timelineRevision = 0;
+    let after = '';
+    let saving = false;
+
+    // A changed name or source invalidates both the visible confirmation and any late preview.
+    function resetTimeline() {
+        timelineRevision++;
+        reviewed = null;
+        field('review').hidden = true;
+        snapshotButton.disabled = !checked || saving;
+        field('copy').disabled = catalogue.get(archive.value)?.snapshot_id !== null || saving;
+        status(feedback, '');
+    }
+
+    // Ignore replies for a different selection. A commit always reports its destination.
+    async function requestTimeline(body, receive) {
+        const current = ++timelineRevision;
+        status(feedback, 'Working…');
+        try {
+            const data = await api.json(url.root('/control/timeline'), {
+                method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: csrf, ...body}
+            });
+            if (!signal.aborted && (current === timelineRevision || body.action === 'commit')) receive(data);
+        } catch (error) {
+            if (!signal.aborted && (current === timelineRevision || body.action === 'commit')) {
+                status(feedback, error.message || 'Refresh the archive list and try again.', 'error');
+            }
+        }
+    }
+
+    // Copies stay discoverable even when there are no inactive runtime sessions left.
+    function listArchives(cursor) {
+        resetTimeline();
+        requestTimeline({action: 'list', after: cursor}, data => {
+            if (!cursor) {
+                catalogue.clear();
+                archive.replaceChildren(h('option', {value: '', text: 'Choose an archive'}));
+                lines.replaceChildren();
+                field('next').hidden = true;
+            }
+            for (const row of data.rows) {
+                catalogue.set(row.archive_id, row);
+                after = row.archive_id;
+                archive.append(h('option', {value: after, text: [
+                    row.snapshot_id ? 'Copy' : 'Snapshot', row.label, row.source_scope, row.created_at, after
+                ].join(' · ')}));
+            }
+            field('more').hidden = !data.more;
+            resetTimeline();
+            status(feedback, catalogue.size + ' archives loaded.');
+        });
+    }
+
+    // Render transcript text as text nodes only, with historical lane and version provenance.
+    function readArchive(offset) {
+        resetTimeline();
+        const row = catalogue.get(archive.value);
+        if (!row) return;
+        requestTimeline({action: 'read', archive: archive.value, offset}, data => {
+            for (const raw of data.entries) {
+                const entry = JSON.parse(raw);
+                lines.append(h('li', {text: ['Load ' + entry.load, entry.lane,
+                    'Client ' + entry.client, 'Runtime ' + entry.runtime, 'Event ' + entry.event,
+                    entry.frontier === null ? 'No context marker' : 'Context through ' + entry.frontier,
+                    'Game ticks ' + entry.ticks, entry.delivery, entry.text].join(' · ')}));
+            }
+            field('next').hidden = !data.entries.length || lines.childElementCount >= Number(row.total);
+            status(feedback, lines.childElementCount + ' of ' + row.total + ' replies' +
+                (row.snapshot_id ? ' from snapshot ' + row.snapshot_id : ''));
+        });
+    }
+
+    // Bind the displayed review to the source, name and server-generated destination.
+    function previewTimeline(copy) {
+        resetTimeline();
+        const row = catalogue.get(archive.value);
+        const source = copy ? row.source_scope : checked.id;
+        const snapshot = copy ? archive.value : null;
+        const label = name.value.trim();
+        if (!label) {
+            status(feedback, 'Enter a name first.', 'error');
+            name.focus();
+            return;
+        }
+        requestTimeline({action: 'review', source, snapshot, label}, data => {
+            reviewed = data.id;
+            status(feedback, (copy ? 'Copy snapshot ' + snapshot : 'Snapshot') + ' from ' + source +
+                ' as “' + label + '” · ' + data.total + ' replies across ' + data.loads +
+                ' loads (' + (data.total - data.vr) + ' flat, ' + data.vr + ' VR) · New inactive archive ' + reviewed);
+            field('review').hidden = false;
+            field('save').focus();
+        });
+    }
+    name.addEventListener('input', resetTimeline);
+    archive.addEventListener('change', () => {
+        lines.replaceChildren();
+        field('next').hidden = true;
+        readArchive(0);
+    });
+    field('next').addEventListener('click', () => readArchive(lines.childElementCount));
+    field('refresh').addEventListener('click', () => listArchives(''));
+    field('more').addEventListener('click', () => listArchives(after));
+    snapshotButton.addEventListener('click', () => previewTimeline(false));
+    field('copy').addEventListener('click', () => previewTimeline(true));
+    field('cancel').addEventListener('click', resetTimeline);
+    field('save').addEventListener('click', async () => {
+        if (!reviewed || saving) return;
+        const confirm = 'SAVE ' + reviewed;
+        saving = true;
+        for (const control of [name, archive, field('refresh'), field('more'), field('next')]) control.disabled = true;
+        resetTimeline();
+        await requestTimeline({action: 'commit', confirm}, data => {
+            status(feedback, 'Saved ' + data.total + ' replies in ' + data.id + '. Refresh archives to browse.');
+        });
+        saving = false;
+        for (const control of [name, archive, field('refresh'), field('more'), field('next')]) control.disabled = false;
+        snapshotButton.disabled = !checked;
+        field('copy').disabled = catalogue.get(archive.value)?.snapshot_id !== null;
+    });
+    listArchives('');
 
     const dialog = root.querySelector('[data-delete-dialog]');
     const confirmInput = dialog.querySelector('[data-delete-confirm]');
