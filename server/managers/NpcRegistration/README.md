@@ -32,6 +32,14 @@ Stores the actors a client names and handles the `actor_profile` game-data recor
   that needs mods catches none. Reorder writes priorities 10 apart in one transaction and refuses when the rules changed.
   Apply sets at most 500 reviewed NPCs through `NpcMaster::assignProfileIfUnchanged()`: locked NPCs and rows whose profile
   changed since the review are skipped. Undo posts the changed rows back the same way. Nothing runs on its own.
+- `ProfileStarters`: the Profiles page's Starter profiles (`/api/v1/edit/profile-starters/preview`, `create`, `remove`). One
+  starter ships, Followers v1: history 80, companion-combat and quest comment chances 40, private thoughts on, and Auto
+  Diary on (sleep and party-wait diaries, one extra model call each, still gated by each NPC's diary approval). Create
+  copies the default NPC profile (connectors, voice, prompt, settings), writes those keys over it through
+  `EntityEditor`, marks `metadata.starter = {key, version}` and sets `FOLLOWER_PROFILE_ID` when it is 0, in one
+  management transaction against the preview's revision. A user's own "Followers" makes it "Followers (starter)". An edited
+  starter is never overwritten; an unedited older version upgrades. Remove deletes it when no NPC, rule, Narrator or default
+  role uses it and clears `FOLLOWER_PROFILE_ID` when it pointed there. Nothing is created until the user presses Create.
 - `RegistrationResult`: `registered`, `existing`, `re_adopted` or `rejected` with a reason.
 
 Every input is untrusted: UUID format, `FF` prefix, plugin names, name length and control characters, the `spawn.kind`
