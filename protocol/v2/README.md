@@ -402,7 +402,7 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
   tail after `action.take_held_item`, so only a server that advertised 256 capabilities sees it) and an init
   status carrying `detail_events_v3: true`.
   - `player_addicted`: `object` (the addiction spell, named by the chem's addiction name, for example `Jet`); no `actor`,
-    `items` or `count`. At most once per addiction per 10 game minutes. Survival illnesses are not reported.
+    `items` or `count`. At most once per addiction per 10 game minutes. Survival illnesses are `player_illness` below.
 - Activator use (2026-12-19), only with capability `context.world_events.activation.v1` (listed in the guarded tail after
   `context.world_events.detail.v2`, so only a server that advertised 256 capabilities sees it) and an init status carrying
   `activation_events: true`.
@@ -415,6 +415,12 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
   - `player_perk_gained`: `object` (the perk's form: the highest rank the player holds in its rank chain) and `rank` (1 to
     255, the ranks now held in that chain); no `actor`. `rank` is refused on every other kind. The flat client checks
     when the level-up menu closes, so one perk taken is one event.
+- Survival illnesses (2026-12-19), only with capability `context.world_events.illness.v1` (listed in the guarded tail after
+  `context.world_events.perk.v1`, so only a server that advertised 256 capabilities sees it) and an init status carrying
+  `illness_events: true`.
+  - `player_illness`: `object` (the illness item survival mode equips on the player, for example `Infection`); no `actor`,
+    `items`, `count` or `rank`. The flat client sends one per illness at most once per game hour; a load that re-applies
+    current illnesses and a cure are not reported.
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per

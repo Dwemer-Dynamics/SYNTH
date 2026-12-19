@@ -267,6 +267,10 @@
       "$comment": "context.world_events.perk.v1 (flat): player_perk_gained world events",
       "type": "boolean"
     },
+    "illness_events": {
+      "$comment": "context.world_events.illness.v1 (flat): player_illness world events",
+      "type": "boolean"
+    },
     "event_comments": {
       "type": "boolean"
     },
