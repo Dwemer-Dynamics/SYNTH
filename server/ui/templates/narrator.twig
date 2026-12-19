@@ -24,6 +24,9 @@
         </div>
         <p class="synth-muted" role="status" data-private-count></p>
         <div class="nr-directory" data-private-rows></div>
+        <h3 data-object-heading hidden>Talking objects</h3>
+        <p class="synth-muted st-note" data-object-heading hidden>A talking object is never selected. In game, look at a terminal, radio or other object and use <code>/narrator object bind</code>, then <code>/narrator object talk</code>. Each binding belongs to the save and never changes. Talking to an object uses one model and voice request per turn.</p>
+        <div class="nr-directory" data-object-rows></div>
     </div>
     <p class="synth-muted st-note">Named narrators that only the player hears. Each save stores the narrator revisions it applied, the selection and the private transcript, and loading it restores them. Saving here creates a new revision; select the narrator again in game to apply it. Private lines never enter NPC dialogue, diaries or memories.</p>
     <p class="synth-status" data-record-status role="status"></p>
@@ -36,7 +39,9 @@
             <label>Name <input type="text" name="name" maxlength="64" required></label>
             <label>Voice <input type="text" name="voice" maxlength="128" placeholder="Profile default"></label>
             <label>Profile <select name="profile_id"><option value="">Server default</option></select></label>
+            <label>Scope <select name="scope"><option value="narrator">Narrator</option><option value="object">Talking object</option></select></label>
         </div>
+        <label data-object-hint hidden>Object hint <input type="text" name="object_hint" maxlength="200" placeholder="What the object is, for example a Vault-Tec wall terminal"></label>
         <label>Personality <textarea name="personality" rows="3" maxlength="4000"></textarea></label>
         <label>Background <textarea name="background" rows="3" maxlength="4000"></textarea></label>
         <label>Speaking style <textarea name="style" rows="2" maxlength="2000"></textarea></label>

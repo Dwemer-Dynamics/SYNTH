@@ -27,6 +27,9 @@ class AbstractNarratorState
     #[ORM\Column(type: 'bigint')]
     protected int|string $generation;
 
+    #[ORM\Column(type: 'json', options: ['jsonb' => true])]
+    protected mixed $objects = null;
+
     #[ORM\Column(name: 'parent_state_id', type: 'bigint', nullable: true)]
     protected int|string|null $parentStateId = null;
 
@@ -60,6 +63,7 @@ class AbstractNarratorState
             'cause' => $this->cause,
             'created_at' => $this->createdAt,
             'generation' => $this->generation,
+            'objects' => $this->objects,
             'parent_state_id' => $this->parentStateId,
             'persona_heads' => $this->personaHeads,
             'playthrough_id' => $this->playthroughId,

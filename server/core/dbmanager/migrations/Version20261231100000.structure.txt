@@ -1,0 +1,8 @@
+# Structure of Version20261231100000 (talking-object scope, hint and state bindings on the private narrator tables). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_narrator_definition|object_hint|text|text|YES||
+column|public|core_narrator_definition|scope|text|text|NO|'narrator'::text|
+column|public|core_narrator_state|objects|jsonb|jsonb|NO|'{}'::jsonb|
+constraint|public|core_narrator_definition|core_narrator_definition_object_hint_check|c|t|CHECK (((object_hint IS NULL) OR (char_length(object_hint) <= 200)))
+constraint|public|core_narrator_definition|core_narrator_definition_scope_check|c|t|CHECK ((scope = ANY (ARRAY['narrator'::text, 'object'::text])))
+constraint|public|core_narrator_state|core_narrator_state_objects_check|c|t|CHECK ((jsonb_typeof(objects) = 'object'::text))
+constraint|public|core_narrator_state|narrator_states_cause_check|c|t|CHECK ((cause = ANY (ARRAY['select'::text, 'input'::text, 'reply'::text, 'bind'::text])))

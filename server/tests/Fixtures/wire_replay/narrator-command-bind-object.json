@@ -34,7 +34,8 @@
                     "runtime_variant": "vr",
                     "payload": {
                         "code": "init_accepted",
-                        "private_narrator": true
+                        "private_narrator": true,
+                        "narrator_object": true
                     },
                     "context_sequence": 0
                 },
@@ -137,7 +138,7 @@
                 "game": "fo4",
                 "runtime_variant": "vr",
                 "payload": {
-                    "code": "narrator_object_unavailable"
+                    "code": "narrator_definition_unknown"
                 },
                 "context_sequence": 7
             },

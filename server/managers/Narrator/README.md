@@ -11,7 +11,7 @@ Private narrator domain (`Synth\Managers\Narrator\*`).
 | `PrivateNarratorActions` | Typed actions after a reply to the player's own line (`narrator.actions.v1`): the offered cheat actions (switched on for the narrator, flat with player confirm), the closed model choice, server-resolved item, place and bounded amount, and the player-confirmed wire action. |
 | `PrivateNarratorLane` | The private narrator the current v2 session selected, for the ordinary pipeline: inline narration's voice, and keeping the old Narrator out of ambient bored routing. |
 | `PrivateNarratorTriggers` | Automatic private narrator lines (`narrator.triggers.v1`): which kinds the Narration page switches on, the admission check (switch, chance, cooldown claimed in `core_narrator_trigger`) and the label, request and quoted facts of an admitted cue. Smart Wait (`narrator.smart_wait.v1`) tells the player's own description of a finished wait back once, privately; it has only its switch (off by default). |
-| `NarratorObjectIdentity` | Validates talking-object identities and the `narrator.object.v1` grant; see [docs/TALKING-OBJECTS.md](../../docs/TALKING-OBJECTS.md). |
+| `NarratorObjectIdentity` | Validates talking-object identities and the `narrator.object.v1` grant; see [docs/TALKING-OBJECTS.md](../../docs/TALKING-OBJECTS.md) and the section below. |
 
 The contract (`NarratorOutput`, `NarratorRejected`) stays in `core/contracts/narrator.php`; contracts do not move into a
 manager.
@@ -43,6 +43,26 @@ and private note reads never qualify. The text never comes from the request.
   `next` or `stop` with nothing being read.
 - `NARRATOR_READING_COMMENTS` (default off: one model call per passage) adds one short remark through the narrator's
   connector, outside every transaction, when it fits the 1000-character reply.
+
+## Talking objects (`narrator.object.v1`)
+
+A talking object is a definition with `scope = object` (`core_narrator_definition.scope`, fixed at creation, plus
+`object_hint`; migration `Version20261231100000`). The library lists objects apart from narrators; `select`, offers
+and guests refuse them.
+
+- `bind_object` writes a child state with cause `bind`: the definition's current revision is applied (counted against
+  the 16 per save) and `core_narrator_state.objects[definition_id]` records `{ref_plugin, ref_id, base_plugin,
+  base_id}`. One object per definition and one definition per object, checked against the parent under the claimed
+  request lock in the same transaction; a binding is never replaced. Refusals: `narrator_object_bound`,
+  `narrator_object_invalid` (not object-scoped), `narrator_object_unavailable` (no grant).
+- An object turn (`typed` or `voice` with `object`) ignores the selection. The object must equal the stored binding
+  exactly (`narrator_object_unbound`, `narrator_object_mismatch`). Its history is the object's own chain
+  (`persona_heads[definition_id]`); the shared transcript head and the selection do not move. The input is recorded
+  before the provider call, and the reply joins the chain only on its completed-audio receipt. Provider and speech run
+  outside every transaction; no NPC history, memory, diary or action offer is touched.
+- `transcript` with `definition_id` pages that object's chain with the state-bound cursor.
+- `narrator_state` adds `object_definitions` and `objects` for a client with the grant. Init grants `narrator_object`
+  with `private_narrator` when the client lists `narrator.object.v1`; the storage check covers the object columns.
 
 ## TurnNarratorInit
 
