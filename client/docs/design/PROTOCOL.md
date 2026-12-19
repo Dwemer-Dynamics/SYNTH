@@ -302,6 +302,16 @@ previous_context_sequence strictly older than the current owned context. No clie
 or visual binding is accepted; the server recomputes the change and speaker eligibility.
 v1 and VR do not enable it. See QUEST-REACTIONS.md and protocol/v2 for the full contract.
 
+## Named places from the chat (2026-12-18)
+
+`/place <name>` or `/place <name> | <short description>` in the SYNTH chat sends a v2 `place_name` event
+(place-name.schema.json; client/named_place_command.hpp): the trimmed text split on the first " | ", a name of 1 to 80 and a
+description of up to 1000 characters without control characters. `/place` alone or a bad name shows the help. It rides
+rpc.game because the v2 manifest is full: the client sends it only after an init status that carried place_names (the server
+grants it with the RPC token) and otherwise says "Your server cannot name places". An older client rejects such an init
+status, so client and server ship together. The answer is one status, place_named (shown as "Named this place: <name>") or
+place_refused with the reason, shown as a chat notice. No engine read, so VR builds it; VR has no game RPC and is refused.
+
 ## Authored AI quest notices (2026-12-18)
 
 A flat context_accepted status may carry authored_quest_notices (status.schema.json): at most 4 server-built

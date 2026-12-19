@@ -39,6 +39,7 @@
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
 #include "client/hypnosis_command.hpp"
+#include "client/named_place_command.hpp"
 #include "client/object_npcs.hpp"
 #include "client/player_attention.hpp"
 #include "features/chat/ChatPanel.h"
@@ -1927,6 +1928,10 @@ public:
             object_npcs_.make(std::move(snapshot), std::move(*command), talking);
             return true;
         }
+        if (auto command = NamedPlaceCommand::parse(text)) {
+            named_places_.start(std::move(*command));
+            return true;
+        }
         if (const auto command = PrivateNarrator::parse(text); command || narrator_.talking()) {
             // Only private speech and a scene request are new player turns. Viewing and routing controls leave live
             // playback alone; select and cancel retire just the private lane themselves. A scene without a loaded
@@ -2693,6 +2698,10 @@ private:
     // Borrows client, network lane and the terminal flag. Its network tasks capture it; ~PluginSession joins the network lane
     // first. PlayerDialogue asks it for the aimed object NPC (route set in the constructor body, once every member exists).
     ObjectNpcs object_npcs_{{client_, network_, terminal_, cancellation_.token(),
+        [this](std::string message) { push_notification(std::move(message)); }}};
+    // Borrows client, network lane and the terminal flag. Its network task captures it; ~PluginSession joins the network lane
+    // first.
+    NamedPlaceCommand named_places_{{client_, network_, terminal_, cancellation_.token(),
         [this](std::string message) { push_notification(std::move(message)); }}};
     // Borrows configuration, client, network lane, response accounting, context publication and the
     // terminal flag. Its network tasks and progress bindings capture it and its callbacks capture this

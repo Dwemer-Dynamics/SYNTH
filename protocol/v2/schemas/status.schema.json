@@ -265,6 +265,9 @@
     "object_npcs": {
       "type": "boolean"
     },
+    "place_names": {
+      "type": "boolean"
+    },
     "speech_gesture": {
       "type": "boolean"
     },

@@ -55,6 +55,13 @@ final class Dispatcher
                 $output->complete();
                 return;
             }
+            // `/place`: checked against the session, written in one transaction under the playthrough's lock, no request claim;
+            // a repeated request is refused as name_taken (LocationManager\LocationPlaceWire).
+            if ($route === 'place_name') {
+                [$code, $detail] = $legacy(fn() => \Synth\Managers\LocationManager\LocationPlaceWire::handle($app->db, $event));
+                $output->ack($code, ['detail' => $detail]);
+                return;
+            }
             $legacy(synthPlayer2HealthMarkGameActivity(...));
             $claim = synth_protocol_claim_request($app->db, $event, true);
             if (($claim['status'] ?? '') === 'replay') { synth_protocol_emit_replay($claim); return; }

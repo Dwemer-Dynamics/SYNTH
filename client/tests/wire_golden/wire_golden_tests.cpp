@@ -924,6 +924,10 @@ const std::map<std::string, Encoder>& encoders() {
              return pn::encode_npc_add_register(c, str(p, "playthrough_id"), identity(req(p, "actor")),
                                                 pn::narrator_object(req(p, "binding")), str_or(p, "bio"));
          }},
+        {"place_name", [](const json::Value& f, const pn::EventContext& c) {
+             const auto& p = req(f, "payload");
+             return pn::encode_place_name(c, str(p, "name"), str_or(p, "description"));
+         }},
     };
     return table;
 }
@@ -1115,6 +1119,8 @@ json::Value describe(const pn::Payload& payload) {
                 {"notify_wake_port", std::uint64_t{p.notify_wake_port}}, {"rpc_game_token", p.rpc_game_token},
                 {"runtime_actors", p.runtime_actors}, {"runtime_actor_result", runtime_actor_result_value(p)}});
             if (p.plugin_actions) description.emplace_back("plugin_actions", true);
+            // Only an init that granted /place records it; every older status golden stays as it was.
+            if (p.place_names) description.emplace_back("place_names", true);
             if (p.spectator) description.emplace_back("spectator", json::Value{pn::object({{"epoch", p.spectator->epoch},
                 {"revision", p.spectator->revision}, {"enabled", p.spectator->enabled}, {"binding", p.spectator->binding}})});
             if (p.npc_schedules) {
