@@ -18,7 +18,8 @@ struct ActorEvent final {
     std::chrono::steady_clock::time_point observed_at{}; // Original callback time, never replaced by drain/retry time.
     [[nodiscard]] bool valid() const noexcept {
         if (actor == 0 || actor == UINT32_MAX || other_actor == UINT32_MAX || original_reference == UINT32_MAX) return false;
-        if (kind == ActorEventKind::death) return base_object == 0 && original_reference == 0 && unique_id == 0;
+        // A death's base_object is the killing blow's weapon form, or 0 when unknown.
+        if (kind == ActorEventKind::death) return base_object != UINT32_MAX && original_reference == 0 && unique_id == 0;
         return (kind == ActorEventKind::equipped || kind == ActorEventKind::unequipped) &&
             other_actor == 0 && base_object != 0 && base_object != UINT32_MAX;
     }

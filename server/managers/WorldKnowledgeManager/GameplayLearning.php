@@ -213,7 +213,7 @@ final class GameplayLearning
                     ? $world['crime'] : 'crime', false, false, $settlement, count(array_unique($witnesses))), $gamets, $place, $regions);
                 // A player kill already held as a death fact becomes this witnessed murder, with the higher rating.
                 if ($world['crime'] === 'murder' && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'death',
-                    ' was killed by ' . GameplayKnowledge::PLAYER . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
+                    ' by ' . GameplayKnowledge::PLAYER . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
                     $gamets + self::MURDER_PAIR_GAMETS, null, null, null, array_slice(array_values(array_unique($witnesses)), 0, 16),
                     $rating['spread'], $rating)) {
                     continue;
@@ -291,8 +291,12 @@ final class GameplayLearning
             if ($killerTag !== '' && $killerTag !== $victimTag && in_array($killerTag, $registered, true)) {
                 $audience[] = $killerTag;
             }
+            // A death item is the killing blow's weapon, validated as a weapon at admission. It goes before the killer, so
+            // every player kill still ends " by {{player}} at <place>." for the witnessed-murder fold.
+            $weapon = is_array($record['item'] ?? null) ? self::name(strval($record['item']['display_name'] ?? '')) : '';
             $text = $killer === '' || $killerTag === $victimTag
-                ? $victim . ' died' . $at . '.' : $victim . ' was killed by ' . $killer . $at . '.';
+                ? $victim . ' died' . $at . '.'
+                : $victim . ' was killed' . ($weapon !== '' ? ' with ' . $weapon : '') . ' by ' . $killer . $at . '.';
             // The victim is a registered NPC, so it scores as a profiled subject.
             $settlement ??= self::inSettlement($db, $payload);
             $rating = RumorSeverity::rate(RumorSeverity::score('death', true, isset($followers[$victimTag]),

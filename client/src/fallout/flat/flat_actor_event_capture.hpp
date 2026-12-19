@@ -54,6 +54,7 @@ namespace synth::adapters::commonlib {
 }
 
 // Safe-pump metadata only. One nonblocking form-table lease; no actor inventory/instance/extra-data access.
+// A death's base form is its killing weapon; the binder keeps it only when the form is a weapon.
 [[nodiscard]] inline client::ActorEventMetadata actor_event_metadata(
     const runtime::IFalloutRuntime& runtime,std::shared_ptr<const core::RuntimeSnapshot> scene,
     std::span<const core::ActorEvent> events) {
@@ -66,7 +67,7 @@ namespace synth::adapters::commonlib {
     std::array<RE::TESForm*,core::ActorEventMailbox::capacity> forms{};
     std::size_t count{};
     for (const auto& event:events) {
-        if (!event.valid() || event.kind==core::ActorEventKind::death ||
+        if (!event.valid() || !event.base_object ||
             std::find(ids.begin(),ids.begin()+count,event.base_object)!=ids.begin()+count) continue;
         ids[count++]=event.base_object;
     }

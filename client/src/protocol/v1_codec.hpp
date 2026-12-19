@@ -2542,7 +2542,9 @@ inline json::Value actor_events_value(const NativeActorBatch& batch,const EventC
             (bound.player_knowledge!=client::ActorEventKnowledge::unavailable && bound.player_knowledge!=client::ActorEventKnowledge::player_equipment) ||
             (bound.player_knowledge==client::ActorEventKnowledge::player_equipment)!=self_equipment ||
             (bound.other && (bound.other->form().form_id()!=event.other_actor || bound.other->playthrough().value()!=owner.playthrough_id())) ||
-            (death ? bound.item.has_value() : (!bound.item || !bound.item->valid() || bound.item->form_id!=event.base_object)))
+            (death ? bound.item && (!bound.item->valid() || bound.item->form_id!=event.base_object ||
+                bound.item->form_type!=client::ActorEventItem::weapon_form_type)
+                : (!bound.item || !bound.item->valid() || bound.item->form_id!=event.base_object)))
             throw std::invalid_argument{"invalid bound actor event"};
         json::Value item{nullptr};
         if (bound.item) item=json::Value{object({{"form_id",form(bound.item->form_id)},
