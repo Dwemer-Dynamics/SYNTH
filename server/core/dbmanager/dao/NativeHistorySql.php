@@ -58,6 +58,29 @@ final class NativeHistorySql
         ) ".self::historyRows(false,$responseRoles,$materializeHistory,readerFirstVisibility:$readerFirstVisibility);
     }
 
+    /**
+     * The ancestry CTE and native_history rows for one bound NPC away from any scene (Background Life): the saved ancestry starts
+     * at the newest frozen context of a load at or before its sequence, and each row keeps its insertion-time visibility for that
+     * NPC. Named DBAL parameters: :hsession, :hgeneration, :hsequence, :hplaythrough, :hreader (an fo4 actor identity id of the
+     * playthrough, never its player). Pass the text through JsonbOperatorSql::plain().
+     */
+    public static function boundReaderHistory(): string
+    {
+        return "WITH RECURSIVE ".self::ancestry('CAST(:hreader AS bigint)', "
+            WHERE c.session_id=:hsession AND c.generation=:hgeneration AND c.playthrough_id=:hplaythrough
+                AND c.snapshot_sequence=(SELECT max(x.snapshot_sequence) FROM public.core_runtime_context x
+                    WHERE x.session_id=:hsession AND x.generation=:hgeneration AND x.playthrough_id=:hplaythrough
+                        AND x.snapshot_sequence<=:hsequence AND x.history_event_id IS NOT NULL)
+                AND c.history_event_id IS NOT NULL AND c.player_identity_id IS NOT NULL
+                AND EXISTS(SELECT 1 FROM public.core_actor_identity reader WHERE reader.id=CAST(:hreader AS bigint)
+                    AND reader.game='fo4' AND reader.playthrough_id=c.playthrough_id AND reader.id<>c.player_identity_id)",
+            "(SELECT runtime_variant FROM public.core_runtime_session WHERE session_id=:hsession)").",
+        native_history_scopes AS (
+            SELECT session_id,generation,playthrough_id,reader_identity_id,reader_player_id,MIN(history_event_id) AS cutoff
+            FROM native_ancestry GROUP BY session_id,generation,playthrough_id,reader_identity_id,reader_player_id
+        ) ".self::historyRows();
+    }
+
     /** Replay each frozen reader separately, even when two batches share a session or actor. */
     public static function embeddingSources(): string
     {
