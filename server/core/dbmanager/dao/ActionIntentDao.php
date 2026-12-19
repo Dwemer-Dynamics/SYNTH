@@ -123,6 +123,20 @@ class ActionIntentDao
         ) !== false;
     }
 
+    /** Each wait intent issued by the same request as this action, with its actor's identity (a group wait order). */
+    public function waitRequestActors(string $actionId, string $sessionId, int $generation): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            "SELECT i.action_id, a.full_form_id, a.origin_plugin, a.playthrough_id
+               FROM public.core_action_intent mine
+               JOIN public.core_action_intent i ON i.session_id = mine.session_id AND i.generation = mine.generation AND i.request_id = mine.request_id
+               JOIN public.core_actor_identity a ON a.id = i.actor_identity_id
+              WHERE mine.action_id = ? AND mine.session_id = ? AND mine.generation = ?
+                AND i.capability IN ('action.wait_here', 'action.release_wait')",
+            [$actionId, $sessionId, $generation]
+        );
+    }
+
     public function issuingEvent(string $actionId, string $sessionId, int $generation): ?array
     {
         try {

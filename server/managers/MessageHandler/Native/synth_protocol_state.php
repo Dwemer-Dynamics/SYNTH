@@ -1754,8 +1754,13 @@ function synth_protocol_bind_action_result($db, array $wireEvent, array &$gameRe
     }
     $result = $wireEvent['payload']['result'];
     synth_protocol_record_action_receipt($db, $wireEvent, $row, $result);
-    if (($wireEvent['protocol_version']??1)===2 && in_array($row['action_name'],['WaitHere','wait_here','ReleaseWait','release_wait'],true))
-        $result['detail']=synth_wait_result_context($db,$wireEvent)['message'];
+    // A group wait member's result keeps its own message; only one member of the order answers (TurnEvents reads the flag).
+    \Synth\Bootstrap::set('SYNTH_WAIT_MEMBER_ACTION_RESULT', false);
+    if (($wireEvent['protocol_version']??1)===2 && in_array($row['action_name'],['WaitHere','wait_here','ReleaseWait','release_wait'],true)) {
+        $waitOutcome=synth_wait_result_context($db,$wireEvent);
+        $result['detail']=$waitOutcome['message'];
+        \Synth\Bootstrap::set('SYNTH_WAIT_MEMBER_ACTION_RESULT', !synth_wait_result_answers($db,$wireEvent,$waitOutcome));
+    }
     // This path can run before anything has registered the Composer autoloader; load the class the way the other callers do.
     if (($wireEvent['protocol_version']??1)===2 && \Synth\Managers\ActionsManager\CompanionOrders::isIntent(['name'=>$row['action_name'],'server_code'=>$row['action_name'],'capability'=>$row['capability']??'']))
         $result['detail']=\Synth\Managers\ActionsManager\CompanionOrders::boundResultDetail($wireEvent,$row);

@@ -149,6 +149,16 @@ with no model call when it applies. Moved unchanged from `main_synth_pipeline.ph
 - `TurnFollowerCommand::run()`: classifies the player's line once against the action catalog
   (`Native/synth_jev_actions.php`, `TwoStepActions::prepare()`), then a clear wait command completes as an action-only
   response (`Native/synth_wait_actions.php`).
+  - Group orders (`WAIT_GROUP_COMMANDS`, off by default; flat v2 with `action.wait_verified` and `context.wait_state`):
+    "Both of you" / "You two" / "All of you" / "Everyone" / "Everybody" followed by wait here, stay here or hold
+    position sends one `wait_here` per member; stop waiting, resume following or follow me sends one `release_wait`.
+    No model call. Members are the addressed NPC first, then each captured `actor_states` teammate that passes the
+    single shortcut's checks (alive, not disabled, not in combat, not hostile, line of sight not blocked, a known
+    `wait_held`), at most 5. A member already in the requested state is skipped. With fewer than 2 eligible members
+    the single path runs. Each action has its own `action_id`, idempotency key, persisted intent, receipt and result
+    message, so an unverified member is reported as unconfirmed. Only one member answers: the addressed NPC when it
+    was ordered, otherwise the member with the lowest `action_id`; the others get no follow-up line. A member's wait
+    consequence is recorded but, as before, history shows only the addressed NPC's.
 - `TurnCombatIdentification::reply()`: an exact combat identification question gets a direct NPC reply
   (`Native/synth_combat_target.php`).
 - `ReadingManager\TurnCompanionReading::reply()` runs next (see `managers/ReadingManager/README.md`).

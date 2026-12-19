@@ -19,6 +19,8 @@ final class TurnFollowerCommand
         require_once dirname(__DIR__, 2).'/managers/ActionsManager/Native/synth_jev_actions.php';
         synth_jev_prepare_actions($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript);
         TwoStepActions::prepare(\Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript);
+        // A group wait order ("Both of you, wait here", WAIT_GROUP_COMMANDS) runs first; otherwise the single path is unchanged.
+        if (synth_wait_try_group_handoff($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript)) exit;
         if (synth_wait_try_jev_handoff($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript)) exit;
     }
 }

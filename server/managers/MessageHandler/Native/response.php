@@ -313,6 +313,9 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     }
     if ($capability==='action.open_inventory' && ($event['protocol_version'] ?? 1)===2 && !synth_gift_menu_request_allowed($event,$db)) return null;
     $actor = synth_protocol_response_speaker(strval($line['speaker'] ?? ''));
+    // A group wait order (WAIT_GROUP_COMMANDS) names each planned member in turn; Wait validation re-checks the order.
+    if (($serverCode==='WaitHere' || $serverCode==='ReleaseWait') && ($event['protocol_version'] ?? 1)===2)
+        $actor = synth_wait_group_line_actor($event,$serverCode,strval($line['speaker'] ?? ''),$actor);
     // A player-confirmed action (managers/ActionsManager: the narrator's cheat actions) is carried out by the game for
     // the player once the player says Yes, so its actor is the captured player; nobody else may send one.
     $declared = \Synth\Managers\ActionsManager\ActionRegistry::find($serverCode);
