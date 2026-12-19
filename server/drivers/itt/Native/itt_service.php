@@ -75,6 +75,7 @@ if (!function_exists('synthIttLlamaCpp')) {
     {
         $config = is_array(\Synth\Bootstrap::config('ITT')['llamacpp'] ?? null) ? \Synth\Bootstrap::config('ITT')['llamacpp'] : [];
         return \Synth\Drivers\Itt\IttWrapper::describe('llamacpp', [
+            'max_tokens' => $config['request_tokens'] ?? 1024,
             'url' => strval($config['URL'] ?? ($config['url'] ?? '')),
             'prompt' => strval($config['AI_VISION_PROMPT'] ?? ''),
             'timeout' => synthIttTimeout(),
@@ -83,7 +84,8 @@ if (!function_exists('synthIttLlamaCpp')) {
 }
 
 if (!function_exists('synthIttDescribe')) {
-    function synthIttDescribe(string $imagePath, array $captureMetadata, ?array $connectorRow = null): array
+    function synthIttDescribe(string $imagePath, array $captureMetadata, ?array $connectorRow = null,
+        ?callable $formatPrompt = null, ?int $maxTokens = null): array
     {
         $connector = new \Synth\Core\DbManager\Connectors\ITTConnector();
         if (!$connectorRow) {
@@ -108,7 +110,22 @@ if (!function_exists('synthIttDescribe')) {
             throw new RuntimeException('PipVision ITT provider did not register');
         }
 
-        $description = trim(strval(itt($imagePath, synthIttBuildHints($captureMetadata))));
+        // Legacy providers read ambient settings. Scope request overrides to this one call.
+        $original = \Synth\Bootstrap::config('ITT')[$driver];
+        $config = $original;
+        unset($config['request_tokens']);
+        if ($formatPrompt !== null) {
+            $config['AI_VISION_PROMPT'] = $formatPrompt((string) ($original['AI_VISION_PROMPT'] ?? ''));
+        }
+        if ($maxTokens !== null) {
+            $config[$driver === 'llamacpp' ? 'request_tokens' : 'max_tokens'] = $maxTokens;
+        }
+        try {
+            \Synth\Bootstrap::setAt('ITT', $driver, $config);
+            $description = trim(strval(itt($imagePath, synthIttBuildHints($captureMetadata))));
+        } finally {
+            \Synth\Bootstrap::setAt('ITT', $driver, $original);
+        }
         if ($description === '') {
             throw new RuntimeException('PipVision ITT connector returned an empty description');
         }

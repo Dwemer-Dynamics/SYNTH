@@ -58,7 +58,7 @@ final class RumorScanWorker extends RuntimeWorker
           claiming a title or a rank, a public threat, a scandal, a remarkable deed or a strange sight.
         - Use only what the log shows. Never invent people, places or events. Leave out what is routine, private or
           unremarkable, and what a "Known:" line already says.
-        - Write each rumor as one short sentence of gossip, at most 300 characters.
+        - {{instruction}}, at most 300 characters.
         - `subject` is who the rumor is about: {{name}}, or a named person from the log.
         - `place` is where it happened, as the log names it, or null.
         - A quiet day has no rumors: answer with an empty list.
@@ -99,11 +99,12 @@ final class RumorScanWorker extends RuntimeWorker
         if ($log !== null) {
             // A failed call throws: the day keeps no marker and is asked again on a later run.
             $answer = BglInnerLife::connectorCompletion($connectorId, [['role' => 'user', 'content' => strtr(self::PROMPT, [
+                '{{instruction}}' => \Synth\Managers\PromptManager\PromptControls::fixed('rumor_scan'),
                 '{{date}}' => 'game day ' . ($day['day'] + 1),
                 '{{name}}' => self::oneLine($load['player']) ?: 'the Sole Survivor',
                 '{{log}}' => $log,
                 '{{max}}' => (string) $max,
-            ])]], self::PURPOSE, self::MAX_TOKENS);
+            ])]], self::PURPOSE, \Synth\Managers\PromptManager\PromptControls::tokens('rumor_scan', self::MAX_TOKENS));
             $rumors = self::rumors($answer, $max, $load, $day);
         }
         $stored = WorldKnowledgeGameplay::storeRumorScan($load, $day['day'], $day['gamets'], static function () use ($load, $day, $rumors): void {

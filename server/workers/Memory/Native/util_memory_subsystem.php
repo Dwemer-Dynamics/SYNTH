@@ -293,6 +293,8 @@ function syncIndividualMemorySummaries($db, $connectionHandler = null, $maxBatch
     $individualPromptTemplate = \Synth\Managers\PromptManager\PromptDefaults::effective('memory_subsystem_summary_individual');
     $individualRequest = \Synth\Managers\PromptManager\PromptDefaults::effective('memory_individual_request');
 
+    $individualPromptTemplate = \Synth\Managers\PromptManager\PromptControls::fixed('individual_memory', $individualPromptTemplate);
+    $tokens = \Synth\Managers\PromptManager\PromptControls::tokens('individual_memory');
     $createdCount = 0;
     foreach ($enabledNpcs as $npcRow) {
         $npcName = trim((string)($npcRow["npc_name"] ?? ''));
@@ -364,7 +366,7 @@ function syncIndividualMemorySummaries($db, $connectionHandler = null, $maxBatch
             $prompt[] = ['role' => 'user', 'content' => "#NPC EVENT HISTORY#\n{$history}\n#END OF NPC EVENT HISTORY#"];
             $prompt[] = ['role' => 'user', 'content' => str_replace('{NPC_NAME}', $npcName, $individualRequest)." using this format:\n#Summary: {summary from {$npcName}'s viewpoint}\n\n#Tags: {hashtags for people, places, and events}"];
 
-            $buffer = $connectionHandler->fast_request($prompt, [], "summary");
+            $buffer = $connectionHandler->fast_request($prompt, $tokens === null ? [] : ["MAX_TOKENS" => $tokens], "summary");
             $summaryText = trim(strtr((string)$buffer, ["**" => ""]));
             if ($summaryText === '') {
                 break;

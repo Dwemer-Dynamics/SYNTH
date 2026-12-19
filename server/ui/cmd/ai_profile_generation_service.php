@@ -377,7 +377,7 @@ function aiProfileGenerate(array $options): array
     $prompt = [];
     $head = [[
         'role' => 'system',
-        'content' => "You are a writing assistant. Examine this character sheet and any dialogue or events provided from the fictional universe of Fallout."
+        'content' => \Synth\Managers\PromptManager\PromptControls::fixed('character_draft')
     ]];
 
     $prompt[] = ['role' => 'user', 'content' => "<character_sheet>\n{$name}:\n{$dynamicBiography}\n</character_sheet>"];
@@ -396,7 +396,7 @@ function aiProfileGenerate(array $options): array
         ];
     }
 
-    $buffer = $connectionHandler->fast_request($contextData, ["MAX_TOKENS" => 2048, "temperature" => 0.9], "profile_generation");
+    $buffer = $connectionHandler->fast_request($contextData, ["MAX_TOKENS" => \Synth\Managers\PromptManager\PromptControls::tokens('character_draft', 2048), "temperature" => 0.9], "profile_generation");
     Logger::debug(__LINE__ . " " . (microtime(true) - $startTime));
 
     if (empty($buffer)) {

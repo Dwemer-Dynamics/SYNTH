@@ -15,6 +15,13 @@
 - [ ] Start Auto refresh from a filtered page. Check Pause, Resume and Stop. Hide the tab and
       confirm updates stay paused on return. Stop and verify the original page and Undo offer return.
 
+## Request instruction and budget checks
+
+- On a disposable profile, save a memory frame containing `{{wording}}` once. Confirm the existing wording and evidence stay intact.
+- Reject missing or repeated placeholders, fractions, leading zeros and out-of-range tokens in the editor and CSV.
+- Set output tokens through one Background Life style, reopen through another and verify the shared value.
+- Export, clear and import the settings. Confirm defaults return on clear and automatic NPC diary grants remain unchanged.
+
 ## Prompt bookmarks and recovery
 
 - [ ] Choose a prompt and reload its address. Fail the list read, then use Try again.

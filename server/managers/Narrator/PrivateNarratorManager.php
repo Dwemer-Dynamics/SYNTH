@@ -669,7 +669,7 @@ final class PrivateNarratorManager
                 if ($offered === []) return;
             }
             $choice = PrivateNarratorActions::parseChoice($this->generate($connector,
-                PrivateNarratorActions::choiceMessages($offered, $player, $said, $reply, $npcs)), $offered);
+                PrivateNarratorActions::choiceMessages($offered, $player, $said, $reply, $npcs), action: true), $offered);
             if ($choice === null) return;
             $arguments = $this->legacy(fn(): ?array => PrivateNarratorActions::arguments($choice, $player, $npcs));
             if ($arguments === null) return;
@@ -718,8 +718,13 @@ final class PrivateNarratorManager
     }
 
     // One bounded reply line; over-limit output stops consumption and fails the reply, nothing is truncated.
-    private function generate(array $connector, array $messages): string
+    private function generate(array $connector, array $messages, bool $action = false): string
     {
+        // The separate action choice keeps its own connector settings.
+        if (!$action) {
+            $tokens = \Synth\Managers\PromptManager\PromptControls::tokens('private_narrator');
+            if ($tokens !== null) $connector['max_tokens'] = $tokens;
+        }
         $buffer = '';
         $this->llm->stream($connector, $messages, function (string $delta) use (&$buffer): void {
             $this->output->assertActive();
@@ -744,7 +749,8 @@ final class PrivateNarratorManager
             ? "You are {$name}, a private narrator in Fallout 4 who speaks only to {$player}. Nobody in the world can hear"
             : "You are {$name}, a talking object in Fallout 4: the object is your body or medium, and you speak only to {$player}."
                 ." Nobody else in the world can hear";
-        $system .= " you, and nothing you say reaches any character. Reply in your own voice with spoken words only, in at most"
+        $system .= " you, and nothing you say reaches any character. "
+            . \Synth\Managers\PromptManager\PromptControls::fixed('private_narrator') . " with spoken words only, in at most"
             ." four sentences, without markup, stage directions or invented events.";
         if ($object !== null && $object['hint'] !== '') $system .= "\nWhat you are: ".mb_substr($object['hint'], 0, 200);
         // The game's name for the object is copied from the client: a description only, never an instruction.

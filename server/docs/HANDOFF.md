@@ -28,6 +28,12 @@ Auto refresh reads the newest 50 matching events five seconds after each complet
 Larger bursts can skip events. Hidden tabs and failed reads pause updates. Resume is manual.
 Stop restores the ordinary page. Monitoring does not change which events the server returns.
 
+## Request instructions and budgets
+
+Open Prompts Manager and choose a linked request. Fixed instructions and output tokens save independently.
+Shared wording entries lead to the same settings. Clear each override to restore the built-in behavior.
+See [PromptManager](../managers/PromptManager/README.md#fixed-instructions-and-output-tokens) for limits and scope.
+
 ## Prompt bookmarks and recovery
 
 Prompts keeps the requested key across a failed list read. Try again repeats only the
