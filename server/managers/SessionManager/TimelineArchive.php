@@ -1,16 +1,16 @@
 <?php
 
+// Manage detached transcript reads and single-use archive confirmations.
+
 declare(strict_types=1);
 
 namespace Synth\Managers\SessionManager;
 
 use Synth\Core\Entities\System\PlaythroughProfile;
 
-final class TimelineArchive
-{
+final class TimelineArchive {
     // Consume the previous review under the browser session lock, even on a refused confirmation.
-    public static function consumeReview(array &$session, string $action, mixed $confirm): ?array
-    {
+    public static function consumeReview(array &$session, string $action, mixed $confirm): ?array {
         $review = $session['timeline_review'] ?? null;
         if ($action === 'review' || $action === 'commit') {
             unset($session['timeline_review']);
@@ -22,8 +22,7 @@ final class TimelineArchive
     }
 
     // Only a review can create a destination. A commit uses the stored source and digest.
-    public static function process(array $body, ?array $review, array &$session): ?array
-    {
+    public static function process(array $body, ?array $review, array &$session): ?array {
         if ($body['action'] === 'list') {
             $rows = PlaythroughProfile::timelines($body['after']);
             return ['rows' => array_slice($rows, 0, 50), 'more' => count($rows) > 50];
