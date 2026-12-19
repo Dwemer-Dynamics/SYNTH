@@ -9,6 +9,8 @@
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
     const drawer = byId('chat-scene-drawer');
+    // Older markup can still send to the opening actor without group controls.
+    const groupTools = byId('group-tools');
     const advanced = byId('chat-advanced-drawer');
     const dialog = byId('profile-dialog');
     const settings = byId('settings');
@@ -900,7 +902,12 @@
         syncControls();
     }
 
+    let directRow, sceneRows, groupRows;
     function showChat(data, intent) {
+        directRow = undefined;
+        sceneRows = [];
+        groupRows = [];
+        if (groupTools) groupTools.hidden = !can('manualGroup');
         chat.hidden = false;
         if (can('controlSet')) awaitControls();
         byId('recipient').textContent = 'Talking to ' + data.name;
@@ -1229,27 +1236,50 @@
         }, panelTimeout);
     }
 
+    // A direct selection never changes membership. Only native acknowledgements change the checkboxes.
+    function drawMembership() {
+        const names = groupRows.map(id => sceneRows[id - 1].name);
+        const header = directRow ? 'Talking to ' + sceneRows[directRow - 1].name :
+            names.length ? 'Group: ' + names.join(', ') : sceneRows[0].name + ' (group: nearby)';
+        byId('recipient').textContent = byId('recipient').title = header;
+        byId('group-auto').setAttribute('aria-pressed', String(!directRow));
+        byId('group-end').disabled = !names.length;
+        byId('chat-target-list').querySelectorAll('.scene-row').forEach(row => {
+            const id = Number(row.dataset.rid);
+            const box = row.querySelector('input');
+            box.checked = groupRows.includes(id);
+            box.disabled = !box.checked && names.length >= 6;
+            row.querySelector('.scene-direct').setAttribute('aria-pressed', String(id === directRow));
+        });
+    }
+
+    if (groupTools) {
+        byId('group-auto').onclick = () => { directRow = 0; drawMembership(); };
+        byId('group-end').onclick = () => command('groupEnd');
+    }
+
     // The host freezes and filters the scene before publishing its single ordered snapshot.
     function showGroup(targets) {
         const list = byId('chat-target-list');
         if (list.children.length || !Array.isArray(targets) || !targets.length || targets.length > 16 ||
             targets.some((row, i) => row?.rid !== i + 1 || typeof row.name !== 'string')) return;
         byId('saved-tools').hidden = targets[0].name !== session.name || targets.slice(1).some(row => row.name === session.name) || !can('controlSet') || !can('send');
-        for (const {rid, name, role} of targets) {
+        sceneRows = targets;
+        for (const {rid, name, role, profile} of targets) {
             const row = document.createElement('li');
             row.className = 'scene-row';
             row.dataset.rid = rid;
             const label = document.createElement('span');
             label.textContent = name;
             const detail = document.createElement('small');
-            const relation = rid === 1 ? 'Talking to' : 'Nearby · Inspect only';
+            const relation = groupTools && can('manualGroup') ? 'Nearby · ' + rid : rid === 1 ? 'Talking to' : 'Nearby · Inspect only';
             detail.textContent = [relation, role].filter(Boolean).join(' · ');
             label.append(detail);
             const button = document.createElement('button');
             button.className = 'scene-profile';
             button.textContent = 'Profile';
             button.setAttribute('aria-label', 'Profile · ' + name + ' · ' + relation + ' · ' + rid);
-            button.hidden = !can('profileRefresh');
+            button.hidden = !can('profileRefresh') || profile === false;
             button.onclick = () => {
                 if (writing || !dialog.hidden || !row.isConnected) return;
                 selected = {rid, button, focusRoleplay: destination === 'profile' && rid === 1,
@@ -1265,12 +1295,27 @@
             };
             const avatar = document.createElement('span');
             avatar.className = 'scene-avatar';
+            if (groupTools && can('manualGroup')) {
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.setAttribute('aria-label', 'Group member · ' + name + ' · ' + rid);
+                box.onchange = () => {
+                    box.checked = groupRows.includes(rid);
+                    command('groupToggle', {rid});
+                };
+                const direct = document.createElement('button');
+                direct.className = 'scene-direct';
+                direct.textContent = 'Talk';
+                direct.setAttribute('aria-label', 'Talk directly to ' + name + ' · ' + rid);
+                direct.onclick = () => { directRow = rid; drawMembership(); };
+                row.append(box, direct);
+            }
             row.append(avatar, label, button);
             list.append(row);
         }
         syncControls();
         if (['profile', 'lifeProfile'].includes(destination) && can('profileRefresh')) {
-            list.querySelector('[data-rid="1"] button').click();
+            list.querySelector('[data-rid="1"] .scene-profile').click();
         }
         destination = '';
     }
@@ -1455,7 +1500,8 @@
         byId('send-status').textContent = 'Sending…';
         pendingSend = ++request;
         syncControls();
-        command('send', {rid: 1, text: message.value}, pendingSend);
+        const action = directRow === undefined ? 'send' : directRow ? 'sendDirect' : 'sendAuto';
+        command(action, {rid: directRow || 1, text: message.value}, pendingSend);
     }
 
     function changeNote(clear) {
@@ -1539,6 +1585,13 @@
         switch (data.type) {
         case 'chatSetControls':
             return showControls(data);
+        case 'chatMembership':
+            if (!groupTools || !can('manualGroup') || !sceneRows.length || !Array.isArray(data.members) ||
+                data.members.some(id => !Number.isInteger(id) || !sceneRows[id - 1])) return;
+            groupRows = data.members;
+            if (directRow === undefined) directRow = data.automatic ? 0 : 1;
+            byId('group-hint').textContent = data.accepted ? 'Choose up to six. Talk addresses one NPC.' : 'Cannot add that NPC now.';
+            return drawMembership();
         case 'chatSetGroup':
             return showGroup(data.targets);
         case 'chatSetProfile':
@@ -1604,6 +1657,7 @@
         if (fallback) fallback.hidden = available;
         const expanded = open && available;
         byId('chat-target-list').hidden = expanded;
+        if (groupTools) groupTools.hidden = expanded || !can('manualGroup');
         byId('notes').hidden = !expanded;
         byId('description').setAttribute('aria-expanded', String(expanded));
         byId('show-npcs').setAttribute('aria-pressed', String(!expanded));

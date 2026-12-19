@@ -192,6 +192,22 @@ public:
         return uses_rechat_parent_contract() &&
             std::ranges::find(options_.capabilities, "dialogue.rechat.scene") != options_.capabilities.end();
     }
+    [[nodiscard]] bool manual_group_ready() const noexcept {
+        return rechat_scene_ready() && manual_group_.load(std::memory_order_acquire);
+    }
+
+    // Apply the same restriction to a late reply or action result belonging to the original turn.
+    [[nodiscard]] bool rechat_blocked(std::string_view id) {
+        std::scoped_lock lock{route_mutex_};
+        return !id.empty() && blocked_turn_ == id;
+    }
+
+    // A membership edit retires the old roster without changing a separate ambient turn.
+    void retire_group_turn() {
+        std::scoped_lock lock{route_mutex_};
+        if (!group_turn_.empty()) blocked_turn_ = std::exchange(group_turn_, {});
+    }
+
     [[nodiscard]] bool rechat_scene_ready() const noexcept {
         return rechat_scene_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -881,6 +897,9 @@ public:
             rechat_scene_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->rechat_scene && uses_rechat_scene_contract(),
                 std::memory_order_release);
+            manual_group_.store(status->manual_group && rechat_scene_ready() &&
+                std::ranges::find(options_.capabilities, "dialogue.manual_group.v1") != options_.capabilities.end(),
+                std::memory_order_release);
             ambient_npc_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->ambient_npc && uses_ambient_npc_contract(),
                 std::memory_order_release);
@@ -1240,6 +1259,7 @@ public:
             request_id = next_id("text");
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
+            bind_player_route(turn_id, selection);
             body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent);
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
@@ -1850,6 +1870,7 @@ public:
             request_id = next_id("audio");
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
+            bind_player_route(turn_id, selection);
             body = protocol_native::encode_input_audio(carrier_context(request_id, turn_id, binding), media, selection,
                 name_targeting_ready() ? name_candidates : std::vector<protocol_native::Identity>{});
         }
@@ -3127,6 +3148,19 @@ private:
     std::atomic_bool party_reactions_negotiated_{};
     std::atomic_bool quest_tracking_negotiated_{};
     std::atomic_bool quest_reactions_negotiated_{};
+    std::atomic_bool manual_group_{};
+    std::mutex route_mutex_;
+    std::string blocked_turn_, group_turn_;
+
+    // Text and voice freeze their route before the transport can publish any response.
+    void bind_player_route(const std::string& turn, const protocol_native::ControlSelection& selection) {
+        if (!selection.rechat_roster.empty() && !manual_group_ready())
+            throw std::invalid_argument{"conversation group unavailable"};
+        std::scoped_lock lock{route_mutex_};
+        if (selection.direct) blocked_turn_ = turn;
+        group_turn_ = selection.rechat_roster.empty() ? std::string{} : turn;
+    }
+
     std::atomic_bool rechat_scene_negotiated_{};
     std::atomic_bool social_tasks_negotiated_{};
     std::atomic_bool filler_negotiated_{};

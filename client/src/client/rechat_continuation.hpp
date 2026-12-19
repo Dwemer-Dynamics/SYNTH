@@ -175,6 +175,7 @@ public:
             pending_.reset();
             capture_.reset();
         }
+        if (client_.rechat_blocked(line.turn_id)) return;
         const auto current_actor = std::ranges::find_if(
             snapshot->actors(), [&](const core::ActorSnapshot& candidate) {
                 return actor_key(identity(candidate)) == actor_key(actor);
@@ -314,6 +315,10 @@ public:
             if (rechat->prefetch) rechat->prefetch->cancel();
             return;
         }
+        if (client_.rechat_blocked(rechat->binding.turn_id)) {
+            if (rechat->prefetch) rechat->prefetch->cancel();
+            return;
+        }
         if (rechat->prefetched_lines) {
             // Revalidate every copied speaker/action actor against the release capture, without retargeting.
             const auto available = [&](const protocol_native::Identity& actor) {
@@ -350,7 +355,7 @@ public:
                         if (core::SnapshotClock::now()-snapshot->captured_at()>std::chrono::seconds{2}) { prefetch->cancel(); return; }
                         if (!prefetch->release(core::SnapshotClock::now())) return;
                         for (const auto& line : lines) {
-                            if (cancellation.is_cancelled()) return;
+                            if (cancellation.is_cancelled() || client_.rechat_blocked(line.turn_id)) return;
                             route_line_(line, snapshot, cancellation, true, prefetch);
                         }
                     }));
@@ -474,10 +479,18 @@ private:
                         }
                         rechat.parent.scene_context_sequence=publication.context_binding.sequence;
                     }
+                    if (client_.rechat_blocked(rechat.binding.turn_id)) {
+                        if (rechat.prefetch) rechat.prefetch->cancel();
+                        return;
+                    }
                     trace_.record(diagnostics::ConversationStage::continuation_dispatch,rechat.binding.generation,
                         rechat.binding.sequence,rechat.parent.request_id,rechat.parent.line_id);
                     const auto outcome = client_.trigger(
                         "rechat", rechat.actor, [this, snapshot = rechat.snapshot, cancellation, prefetch = rechat.prefetch, parent_request=rechat.parent.request_id,social_execution](const protocol_native::Line& line) {
+                            if (client_.rechat_blocked(line.turn_id)) {
+                                if (prefetch) prefetch->cancel();
+                                return;
+                            }
                             social_.child_request(parent_request,line.request_id);
                             if (prefetch) {
                                 trace_.record(diagnostics::ConversationStage::prefetch_received,line.generation,line.context_sequence,line.request_id,line.line_id);

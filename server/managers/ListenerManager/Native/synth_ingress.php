@@ -701,7 +701,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             synth_protocol_fail('invalid_control', 422);
     } elseif ($type === 'input_text') {
         synth_protocol_expect_exact_keys($payload, ['text'],
-            $version === 2 ? ['control', 'intent', 'audience_intent', 'audience_reset_epoch', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'intent', 'audience_intent', 'audience_reset_epoch', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
         if (!is_string($payload['text']) || trim($payload['text']) === '' || strlen($payload['text']) > 4096) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.text', 'issue' => 'invalid']]);
         }
@@ -710,7 +710,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.intent', 'issue' => 'unknown']]);
     } elseif ($type === 'input_audio') {
         synth_protocol_expect_exact_keys($payload, ['media'],
-            $version === 2 ? ['control', 'audience_intent', 'audience_reset_epoch', 'name_candidates', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'audience_intent', 'audience_reset_epoch', 'name_candidates', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
         $payload['media'] = synth_protocol_validate_media($payload['media'] ?? null, 'payload.media');
         // Voice name addressing: two to eight distinct named listeners (capability and binding are checked per event).
         if (array_key_exists('name_candidates', $payload)) {
@@ -1268,6 +1268,22 @@ function synth_protocol_validate_event(array $event): array
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>str_replace('.','_',$narratorGrant).'_required']]);
     $ownedRechat=in_array('dialogue.rechat.ownership',$event['capabilities'],true);
     $sceneRechat=in_array('dialogue.rechat.scene',$event['capabilities'],true);
+    if (in_array($event['type'], ['input_text', 'input_audio'], true) && array_key_exists('rechat_roster', $event['payload'])) {
+        $roster = $event['payload']['rechat_roster'];
+        if (!$sceneRechat || !isset($seen['dialogue.manual_group.v1']) || $event['runtime_variant'] !== 'flat'
+            || ($event['context_sequence'] ?? 0) < 1 || isset($event['payload']['audience_intent'])
+            || ($event['payload']['control']['mode'] ?? '') === 'WHISPER'
+            || !is_array($roster) || !array_is_list($roster) || !$roster || count($roster) > 6)
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.rechat_roster', 'issue' => 'invalid']]);
+        $members = [];
+        foreach ($roster as $index => $member) {
+            $actor = synth_protocol_validate_identity($member, 'payload.rechat_roster.'.$index);
+            $key = strtoupper($actor['form_id']).'|'.strtolower($actor['origin_plugin']).'|'.$actor['playthrough_id'];
+            if (isset($members[$key]))
+                synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.rechat_roster', 'issue' => 'duplicate']]);
+            $members[$key] = true;
+        }
+    }
     if ($event['type']==='context' && array_key_exists('scene',$event['payload']['world'] ?? []) && !$sceneRechat) {
         synth_protocol_fail('invalid_payload',422,[['field'=>'payload.world.scene','issue'=>'scene_capability_required']]);
     }

@@ -87,7 +87,15 @@ function synth_rechat_scene_context_locked($connection, array $event, bool $ownF
         throw new LogicException('rechat_scene_changed');
     if ($scene!==$previousScene) throw new SYNTHRechatSceneChanged('rechat_scene_changed');
     $hearers=null;
-    $rootAudience=synth_rechat_root_audience_locked($connection,$event,$parent);
+    $policy = synth_rechat_root_policy_locked($connection, $event, $parent);
+    $rootAudience = synth_rechat_policy_audience($policy);
+    // Preserve the hearing payload for prompts, actions and history. Only speaker ranking reads this intersection.
+    $speakers = [];
+    if (isset($policy['rechat_roster']) || (intval($policy['manual_group'] ?? 0) === 1 && $rootAudience === null)) {
+        $roster = isset($policy['rechat_roster']) ? json_decode($policy['rechat_roster'], true, flags: JSON_THROW_ON_ERROR)
+            : array_merge([$root['target']], $root['audience'] ?? []);
+        $speakers['group_speakers'] = synth_rechat_group_speakers($roster, $root, $payload);
+    }
     if ($rootAudience!==null) {
         // Everyone keeps the root group but not Close's 200-unit bound; the fresh capture's own range applies.
         $payload=synth_rechat_close_audience($root,$payload,$rootAudience==='close');
@@ -97,7 +105,25 @@ function synth_rechat_scene_context_locked($connection, array $event, bool $ownF
         foreach (array_merge([$payload['target']],$payload['audience']) as $actor) $hearers[]=synth_rechat_actor_key($actor);
     }
     return ['payload'=>$payload,'player'=>$payload['player'],'target'=>$payload['target'],
-        'scene_context_sequence'=>$event['payload']['scene_context_sequence']]+($hearers===null ? [] : ['close_hearers'=>$hearers]);
+        'scene_context_sequence'=>$event['payload']['scene_context_sequence']]+$speakers+($hearers===null ? [] : ['close_hearers'=>$hearers]);
+}
+
+// Membership cannot grant hearing. A recycled runtime reference must still carry its original save identity.
+function synth_rechat_group_speakers(array $roster, array $root, array $fresh): array
+{
+    $chosen = [];
+    foreach ($roster as $member) $chosen[synth_rechat_actor_key($member)] = true;
+    $heard = [];
+    foreach (array_merge([$root['target']], $root['audience'] ?? []) as $actor) {
+        $key = synth_rechat_actor_key($actor);
+        if (isset($chosen[$key])) $heard[$key] = $actor['runtime_actor_id'] ?? '';
+    }
+    $eligible = [];
+    foreach ($fresh['audience'] ?? [] as $actor) {
+        $key = synth_rechat_actor_key($actor);
+        if (isset($heard[$key]) && $heard[$key] === ($actor['runtime_actor_id'] ?? '')) $eligible[$key] = true;
+    }
+    return $eligible;
 }
 
 // Close semantics follow the chain root's frozen execution mode; a continuation's own STANDARD mode
@@ -111,7 +137,12 @@ function synth_rechat_close_root_locked($connection, array $event, array $parent
 // explicit public intent) or null for an ordinary root, whose continuations keep their existing fresh audience.
 function synth_rechat_root_audience_locked($connection, array $event, array $parent): ?string
 {
-    $row=synth_rechat_root_policy_locked($connection,$event,$parent);
+    return synth_rechat_policy_audience(synth_rechat_root_policy_locked($connection,$event,$parent));
+}
+
+// Keep the original public audience rules independent of manual speaker selection.
+function synth_rechat_policy_audience(array $row): ?string
+{
     if ($row['execution_mode']==='CLOSE') return 'close';
     return $row['audience_intent']==='everyone' && in_array($row['execution_mode'],['STANDARD','SHOUT'],true) ? 'everyone' : null;
 }

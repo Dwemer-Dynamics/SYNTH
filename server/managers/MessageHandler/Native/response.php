@@ -785,6 +785,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         if (in_array('menu.known_profiles.v2', $event['capabilities'], true)) $statusPayload['menu_known_profiles'] = true;
         if (in_array('menu.portrait.v1', $event['capabilities'], true)) $statusPayload['menu_portraits'] = true;
     }
+    if ($rechatScene && ($event['runtime_variant'] ?? '') === 'flat'
+        && in_array('dialogue.manual_group.v1', $event['capabilities'], true)) $statusPayload['manual_group'] = true;
     if ($rechatScene) $statusPayload['rechat_scene'] = true;
     if ($ambientNpc) $statusPayload['ambient_npc'] = true;
     if ($socialTasks) $statusPayload['social_tasks'] = true;

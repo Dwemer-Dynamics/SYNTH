@@ -11,6 +11,15 @@
       Walk behind a wall, submerge each actor, emerge and clear the wall. Verify Muffle
       off and nonspatial voices stay clear. Check VR headset movement and missing mappings.
 
+## Manual conversation groups
+
+- [ ] In Scene, choose two same-name actors. Check the nearer bystander stays out. Verify six choices,
+      removal, End group, a new joining after removal, and reset on loading a save.
+- [ ] Aim, use Talk, and try a unique opening name with Name Addressing on. Verify one speaker and
+      unchanged boxes. Return to Auto and verify only eligible members reply. Check text and voice.
+- [ ] Remove and rejoin a recorded listener before release. The old recording must fail. Test departure,
+      Whisper, Close, Everyone, VR and an older peer. Verify hearing and history separately from replies.
+
 ## Chat reading position
 
 - [ ] Scroll back and wait for more captions. Verify the draft stays intact and New context

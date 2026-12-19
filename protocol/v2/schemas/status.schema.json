@@ -27,6 +27,7 @@
       "type": "string",
       "maxLength": 1024
     },
+    "manual_group": {"type": "boolean"},
     "rechat_scene": {
       "type": "boolean"
     },

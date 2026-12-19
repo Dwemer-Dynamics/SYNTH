@@ -27,5 +27,8 @@ struct PromptTarget final {
     // Chosen by the nearest-NPC fallback when the draft or recording opened, never by the crosshair, ray, gaze or a
     // recipient the player picked. Only such a target may be replaced by an opening name address.
     bool nearest_fallback{};
+    std::uint64_t joining{}; // A new choice of the same actor is a different membership.
+    std::string runtime_id{};
+    bool automatic{}; // Scene Auto explicitly releases the opening direct target.
 };
 }

@@ -3155,6 +3155,20 @@
       "then": {"properties": {"protocol_version": {"const": 2}, "runtime_variant": {"const": "flat"}}}
     },
     {
+      "if": {"properties": {"payload": {"required": ["rechat_roster"]}}, "required": ["payload"]},
+      "then": {"properties": {
+        "type": {"enum": ["input_text", "input_audio"]},
+        "runtime_variant": {"const": "flat"},
+        "context_sequence": {"minimum": 1},
+        "capabilities": {"allOf": [{"contains": {"const": "dialogue.manual_group.v1"}}, {"contains": {"const": "dialogue.rechat.scene"}}]},
+        "payload": {"not": {"required": ["audience_intent"]}, "properties": {
+          "control": {"properties": {"mode": {"not": {"const": "WHISPER"}}}},
+          "rechat_roster": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true,
+            "items": {"$ref": "../../v1/schemas/identity.schema.json"}}
+        }}
+      }}
+    },
+    {
       "$comment": "name-candidates: two to eight named nearby listeners on a bound flat voice turn of a session that listed speech.name_targeting.v1",
       "if": {"properties": {"payload": {"required": ["name_candidates"]}}, "required": ["payload"]},
       "then": {

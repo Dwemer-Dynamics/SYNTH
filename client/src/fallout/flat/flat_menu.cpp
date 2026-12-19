@@ -385,6 +385,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
                                    .continue_speaking = true, .halt = true, .controls = true, .advanced = true, .dashboard = true,
                                    .settings = mcm::owner.load() != mcm::Owner::unavailable};
+        allowed.manual_group = owner->manual_group_ready();
         if (auto receipt = owner->menu_receipt(target.session); Panels::matches(receipt, *scene)) {
             allowed.read_note = allowed.save_note = allowed.clear_note = true;
             // Menu capabilities apply to the whole group. Never offer a profile
@@ -398,7 +399,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                     it->origin_plugin(), it->base_origin_plugin(), {}});
             };
             if (eligible(rows.front())) {
-                std::erase_if(rows, [&](const auto& row) { return !eligible(row); });
+                if (allowed.manual_group) {
+                    // Keep real scene actors visible even without a profile grant.
+                    for (auto& row : rows) row.profile = eligible(row);
+                } else std::erase_if(rows, [&](const auto& row) { return !eligible(row); });
                 wheelDirectoryOwner = receipt;
                 if (portrait_context(*owner, target.session) == receipt) portrait_receipt = receipt;
                 allowed.read_profile = allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = true;
@@ -520,6 +524,35 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.closed) return false;
     for (const auto& message : event.receive) if (!publish(epoch, message)) return false;
     if (!view || epoch != serial) return true;
+    // Profile filtering can change row order. Map every published row back through the frozen form and full identity.
+    const auto choice = [&](std::uint32_t row) -> const Target* {
+        if (!row || row > rows.size()) return nullptr;
+        const auto form = rows[row - 1].form;
+        const auto found = std::ranges::find(frozen, form, &Target::form_id);
+        const auto actor = std::ranges::find(scene->actors(), form, &core::ActorSnapshot::form_id);
+        if (found == frozen.end() || actor == scene->actors().end() || !found->matches(*actor) ||
+            (core::runtime_form_id(form) && found->runtime_id != core::runtime_actor_store().id_for(form))) return nullptr;
+        return &*found;
+    };
+    if (event.toggle_member || previous != codec.opening()) {
+        bool accepted = true;
+        if (event.toggle_member) {
+            if (!*event.toggle_member) owner->end_group();
+            else {
+                const auto* member = choice(*event.toggle_member);
+                accepted = member && owner->toggle_member(*scene, *member);
+            }
+        }
+        std::vector<std::uint32_t> members;
+        for (std::uint32_t row = 1; row <= rows.size(); ++row) {
+            const auto* candidate = choice(row);
+            if (candidate && std::ranges::any_of(scene->actors(), [&](const auto& actor) {
+                return candidate->matches(actor) && owner->group_member(actor);
+            })) members.push_back(row);
+        }
+        const auto reply = codec.membership(members, target.nearest_fallback, accepted);
+        if (!reply.empty() && !publish(epoch, reply)) return false;
+    }
     if (previous != codec.opening()) {
         diary = {};
         life.back();
@@ -538,7 +571,16 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     bool accepted;
     try {
-        accepted = submit(scene, target, ticket.command.text);
+        const auto* chosen = event.listener && *event.listener ? choice(*event.listener) : &target;
+        accepted = false;
+        if (chosen) {
+            auto draft = *chosen;
+            if (event.listener) {
+                draft.automatic = *event.listener == 0;
+                draft.nearest_fallback = draft.automatic;
+            }
+            accepted = submit(scene, draft, ticket.command.text);
+        }
     } catch (...) {
         (void)codec.finish_send(*scene, ticket, Codec::Decision::refused);
         throw;
