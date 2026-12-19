@@ -284,6 +284,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
     // speech.name_targeting.v1 (flat): the init grant, and the terminal `speech_retarget` answer to a voice turn.
     bool name_targeting{}; std::optional<SpeechRetarget> speech_retarget;
+    bool actor_resurrections{};
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
@@ -939,7 +940,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget", "capabilities_max"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget", "actor_resurrections", "capabilities_max"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1044,6 +1045,9 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).speech_gesture = boolean(payload, "speech_gesture");
         if (payload.find("name_targeting"))
             std::get<Status>(line.payload).name_targeting = boolean(payload, "name_targeting");
+        // context.actor_events.resurrected.v1 (flat): the server records a dead NPC seen alive again.
+        if (payload.find("actor_resurrections"))
+            std::get<Status>(line.payload).actor_resurrections = boolean(payload, "actor_resurrections");
         if (const auto* retarget = payload.find("retarget"); retarget || std::get<Status>(line.payload).code == "speech_retarget") {
             if (!retarget || std::get<Status>(line.payload).code != "speech_retarget" || line.runtime_variant != "flat")
                 throw std::invalid_argument{"invalid speech retarget"};
@@ -2565,21 +2569,24 @@ inline json::Value actor_events_value(const NativeActorBatch& batch,const EventC
         const auto& event=bound.evidence;
         const auto delay=std::chrono::duration_cast<std::chrono::milliseconds>(batch.capture->scene->captured_at()-event.observed_at).count();
         const bool death=event.kind==core::ActorEventKind::death;
-        const bool self_equipment=!death && event.actor==owner.form_id();
+        const bool resurrected=event.kind==core::ActorEventKind::resurrected;
+        const bool self_equipment=!death && !resurrected && event.actor==owner.form_id();
         if (!event.valid() || event.observed_at==core::SnapshotClock::time_point{} ||
             event.observed_at>batch.capture->scene->captured_at() || delay<0 || delay>2000 ||
             bound.subject.form().form_id()!=event.actor || bound.subject.playthrough().value()!=owner.playthrough_id() ||
             (bound.player_knowledge!=client::ActorEventKnowledge::unavailable && bound.player_knowledge!=client::ActorEventKnowledge::player_equipment) ||
             (bound.player_knowledge==client::ActorEventKnowledge::player_equipment)!=self_equipment ||
             (bound.other && (bound.other->form().form_id()!=event.other_actor || bound.other->playthrough().value()!=owner.playthrough_id())) ||
-            (death ? bound.item && (!bound.item->valid() || bound.item->form_id!=event.base_object ||
+            (resurrected ? bound.item.has_value() || bound.other.has_value() ||
+                std::ranges::find(context.capabilities,"context.actor_events.resurrected.v1")==context.capabilities.end()
+            : death ? bound.item && (!bound.item->valid() || bound.item->form_id!=event.base_object ||
                 bound.item->form_type!=client::ActorEventItem::weapon_form_type)
                 : (!bound.item || !bound.item->valid() || bound.item->form_id!=event.base_object)))
             throw std::invalid_argument{"invalid bound actor event"};
         json::Value item{nullptr};
         if (bound.item) item=json::Value{object({{"form_id",form(bound.item->form_id)},
             {"origin_plugin",bound.item->origin_plugin},{"display_name",bound.item->name},{"form_type",std::uint64_t{bound.item->form_type}}})};
-        events.emplace_back(object({{"kind",death?"death":event.kind==core::ActorEventKind::equipped?"equipped":"unequipped"},
+        events.emplace_back(object({{"kind",death?"death":resurrected?"resurrected":event.kind==core::ActorEventKind::equipped?"equipped":"unequipped"},
             {"actor",identity(bound.subject)},{"other_form_id",event.other_actor?json::Value{form(event.other_actor)}:json::Value{nullptr}},
             {"other_actor",bound.other?identity(*bound.other):json::Value{nullptr}},{"item",std::move(item)},
             {"original_reference",event.original_reference?json::Value{form(event.original_reference)}:json::Value{nullptr}},

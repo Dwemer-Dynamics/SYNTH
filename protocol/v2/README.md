@@ -1100,6 +1100,13 @@ together: an older server refuses a death item, and the flat client then resends
 batch once without death items and sends none for the rest of the session. Equipment carries no secondary actor;
 base item labels do not establish stack counts, consumption or instance identity.
 
+Kind `resurrected` (flat only) needs `context.actor_events.resurrected.v1`, listed in the guarded capability tail.
+The client sends it only after an init whose status carries `actor_resurrections: true`. It reports a registered
+NPC whose death this load reported and that is loaded and alive again on two polls 2 s apart (console resurrect, a
+script or a mod), at most 32 watched per load. It carries no secondary actor, item, reference or unique ID and stays
+`unavailable` knowledge. The server records "<name> has returned from the dead." once and stops telling that NPC's
+death fact and its rumor. VR never lists or sends it.
+
 Admission resolves every named identity against exactly one enabled actor state
 in the owned context. Only the player's own equip/unequip can claim
 `player_equipment`; all other source records remain `unavailable`. Nearby

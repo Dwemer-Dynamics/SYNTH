@@ -58,6 +58,12 @@ public:
     [[nodiscard]] static bool is_current(std::uint64_t owner) noexcept { return mailbox_.is_current(owner); }
     [[nodiscard]] static std::uint64_t dropped_total() noexcept { return mailbox_.dropped_total(); }
     [[nodiscard]] static std::uint64_t unresolved_total() noexcept { return unresolved_.load(std::memory_order_relaxed); }
+    // A game-pump observation outside the native callbacks (a dead NPC seen alive again), stamped now, for the armed owner.
+    [[nodiscard]] static bool post_resurrected(std::uint32_t actor) noexcept {
+        const auto owner=mailbox_.stamp();
+        const auto ticket=mailbox_.reserve(owner);
+        return ticket && mailbox_.commit(ticket,{core::ActorEventKind::resurrected,actor,0,0,0,0,std::chrono::steady_clock::now()});
+    }
 
 private:
     using Handler=RE::BSEventNotifyControl (*)(void*,const void*,void*);

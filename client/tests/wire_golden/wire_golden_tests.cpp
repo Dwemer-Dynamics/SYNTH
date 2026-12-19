@@ -422,8 +422,8 @@ pn::NativeActorBatch actor_events(const json::Value& v, const pn::EventContext& 
             str(e, "player_knowledge") == "player_equipment" ? synth::client::ActorEventKnowledge::player_equipment
                                                              : synth::client::ActorEventKnowledge::unavailable};
         auto& evidence = bound.evidence;
-        evidence.kind = kind == "death" ? core::ActorEventKind::death : kind == "equipped" ? core::ActorEventKind::equipped
-                                                                                          : core::ActorEventKind::unequipped;
+        evidence.kind = kind == "death" ? core::ActorEventKind::death : kind == "resurrected" ? core::ActorEventKind::resurrected
+            : kind == "equipped" ? core::ActorEventKind::equipped : core::ActorEventKind::unequipped;
         evidence.actor = form(str(req(e, "actor"), "form_id"));
         if (const auto* other = opt(e, "other_form_id")) evidence.other_actor = form(other->as_string());
         if (const auto* other = opt(e, "other_actor")) bound.other = actor_identity(*other);

@@ -28,7 +28,7 @@ function synthValidateActorEvents($batch): array
         throw new DomainException('invalid_actor_events');
     foreach ($batch['events'] as $record) {
         if (!$keys($record,['kind','actor','other_form_id','other_actor','item','original_reference','unique_id','capture_delay_ms','player_knowledge'])
-            || !in_array($record['kind'],['death','equipped','unequipped'],true) || !$identity($record['actor'])
+            || !in_array($record['kind'],['death','equipped','unequipped','resurrected'],true) || !$identity($record['actor'])
             || ($record['other_form_id']!==null && !$form($record['other_form_id']))
             || ($record['other_actor']!==null && (!$identity($record['other_actor'])
                 || strcasecmp($record['other_actor']['form_id'],$record['other_form_id']??'')!==0
@@ -43,6 +43,11 @@ function synthValidateActorEvents($batch): array
             if (($record['item']!==null && (!$item($record['item']) || $record['item']['form_type']!==43))
                 || $record['original_reference']!==null || $record['unique_id']!==0
                 || $record['player_knowledge']!=='unavailable') throw new DomainException('invalid_actor_death');
+        } elseif ($record['kind']==='resurrected') {
+            // A dead NPC seen alive again (context.actor_events.resurrected.v1): no other actor, item or reference.
+            if ($record['other_form_id']!==null || $record['other_actor']!==null || $record['item']!==null
+                || $record['original_reference']!==null || $record['unique_id']!==0
+                || $record['player_knowledge']!=='unavailable') throw new DomainException('invalid_actor_resurrection');
         } elseif ($record['other_form_id']!==null || $record['other_actor']!==null || !$item($record['item']))
             throw new DomainException('invalid_actor_equipment');
     }
@@ -69,7 +74,7 @@ function synthBindActorEvents(array $batch,array $payload): array
     foreach ($batch['events'] as $index=>$record) {
         $state=$resolve($record['actor']);
         if ($record['other_actor']!==null) $resolve($record['other_actor']);
-        $self=$same($player,$record['actor']) && $record['kind']!=='death';
+        $self=$same($player,$record['actor']) && in_array($record['kind'],['equipped','unequipped'],true);
         if (($record['player_knowledge']==='player_equipment')!==$self) throw new DomainException('actor_event_knowledge_unproven');
         if ($self) $known[]=['index'=>$index,'event'=>$record,'subject_name'=>$state['actor']['display_name']??$payload['player']['display_name']];
     }
@@ -85,6 +90,9 @@ function synthPersistActorEvents($db,array $event): bool
     if (($event['protocol_version']??1)!==2 || ($event['runtime_variant']??'')!=='flat'
         || !in_array('context.actor_events',$event['capabilities']??[],true)) throw new DomainException('actor_events_capability_required');
     $batch=synthValidateActorEvents($payload['actor_events']);
+    if (in_array('resurrected',array_column($batch['events'],'kind'),true)
+        && !in_array('context.actor_events.resurrected.v1',$event['capabilities']??[],true))
+        throw new DomainException('actor_resurrections_capability_required');
     $input=$batch;unset($input['age_ms']);
     $player=array_intersect_key($payload['player'],array_flip(['form_id','origin_plugin','playthrough_id']));
     $owner=[$event['session_id'],$event['generation'],$payload['playthrough_id'],$batch['batch_id']];
@@ -102,6 +110,7 @@ function synthPersistActorEvents($db,array $event): bool
     if (!$batches->insertForActiveContext(strval($owner[0]),intval($owner[1]),strval($owner[2]),strval($owner[3]),intval($payload['snapshot_sequence']),
         strval($event['request_id']),json_encode($player,JSON_THROW_ON_ERROR),json_encode($input,JSON_THROW_ON_ERROR),intval($batch['age_ms'])))
         throw new RuntimeException('actor_event_batch_insert_failed');
+    synthPersistActorResurrections($db,$event,$batch);
     if (!$known) return true;
     $descriptions=[];
     foreach ($known as $record) $descriptions[]=$record['subject_name'].' '.$record['event']['kind'].' '.$record['event']['item']['display_name'];
@@ -112,4 +121,32 @@ function synthPersistActorEvents($db,array $event): bool
         '. Native equip/unequip observations; item labels describe base forms. Inventory counts, consumption and NPC witnesses are not established.',
         '|'.$name.'|','',$metadata,$payload['world']['game_time_ticks']);
     return true;
+}
+
+// One history line for each resurrected registered NPC of a new batch, for everyone present ("X has returned from the dead.").
+// The player and unregistered actors leave no line; WorldKnowledge stops telling the death (GameplayLearning::actorDeaths).
+function synthPersistActorResurrections($db,array $event,array $batch): void
+{
+    $payload=$event['payload'];
+    $key=static fn(array $actor): string => strtoupper(strval($actor['form_id']??'')).'|'.strtolower(strval($actor['origin_plugin']??''));
+    $names=[];
+    foreach ($payload['actor_states']??[] as $state)
+        if (is_array($state['actor']??null)) $names[$key($state['actor'])]=str_replace('|',' ',trim(strval($state['actor']['display_name']??'')));
+    $registered=null;
+    $returned=[];
+    foreach ($batch['events'] as $record) {
+        if ($record['kind']!=='resurrected' || strtoupper($record['actor']['form_id'])==='0X00000014') continue;
+        $name=$names[$key($record['actor'])]??'';
+        $registered??=array_map('strtolower',\Synth\Core\Entities\System\Npc::namesForPlaythrough($db,strval($payload['playthrough_id']),2000));
+        if ($name==='' || !in_array(strtolower($name),$registered,true) || in_array($name,$returned,true)) continue;
+        $returned[]=$name;
+    }
+    if (!$returned) return;
+    $present=[str_replace('|',' ',trim(strval($payload['player']['display_name']??'')))];
+    foreach ($payload['audience']??[] as $member) $present[]=str_replace('|',' ',trim(strval($member['display_name']??'')));
+    $people='|'.implode('|',array_values(array_unique(array_filter(array_merge($present,$returned),static fn(string $n): bool => $n!=='')))).'|';
+    $text=implode(' ',array_map(static fn(string $name): string => $name.' has returned from the dead.',$returned));
+    synth_protocol_persist_observation_history($db,$event,'actor_resurrection',$text,$people,strval($payload['world']['location']??''),
+        ['schema'=>'synth.actor.resurrection.v1','batch_id'=>$batch['batch_id'],'actors'=>$returned,'snapshot_sequence'=>$payload['snapshot_sequence']],
+        intval($payload['world']['game_time_ticks']??0)>0 ? intval($payload['world']['game_time_ticks']) : intval($payload['snapshot_sequence']));
 }

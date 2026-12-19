@@ -134,6 +134,12 @@ final class WorldKnowledgeGameplay
         return WorldKnowledgeGameplayDao::current(null)->storeRumorScan($load, $day, $gamets, $write);
     }
 
+    /** Stops telling a registered NPC's death once it is alive again; see WorldKnowledgeGameplayDao::endDeathFacts. */
+    public static function endDeathFacts(?object $db, string $playthroughId, string $subjectTag, int $gamets): int
+    {
+        return WorldKnowledgeGameplayDao::current($db)->endDeathFacts($playthroughId, $subjectTag, $gamets);
+    }
+
     /** Removes the facts the game taught after game time $gamets (an earlier save was loaded) and the rumor scan markers of those days; returns how many facts. */
     public static function forgetFactsAfter(?object $db, string $playthroughId, int $gamets): int
     {

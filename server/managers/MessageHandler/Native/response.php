@@ -712,6 +712,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $speechGesture=$status==='init_accepted' && \Synth\Managers\DialogueManager\GestureCatalog::isOffered($event);
     // Voice name addressing (speech.name_targeting.v1): a flat init that listed it, only while SPEECH_NAME_TARGETING is on.
     $nameTargeting=$status==='init_accepted' && \Synth\Managers\ListenerManager\TurnAdmission::nameTargetingOffered($event);
+    // A dead NPC seen alive again (context.actor_events.resurrected.v1): a flat v2 init that listed it beside context.actor_events.
+    $actorResurrections=$status==='init_accepted' && ($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2
+        && ($event['runtime_variant'] ?? '') === 'flat' && in_array('context.actor_events', $event['capabilities'] ?? [], true)
+        && in_array('context.actor_events.resurrected.v1', $event['capabilities'] ?? [], true);
     if ($status === 'init_accepted' && ($event['type'] ?? '') === 'init'
         && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat') {
         $quests = in_array('context.quest_events', $event['capabilities'] ?? [], true);
@@ -802,6 +806,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($objectNpcs) $statusPayload['object_npcs'] = true;
     if ($speechGesture) $statusPayload['speech_gesture'] = true;
     if ($nameTargeting) $statusPayload['name_targeting'] = true;
+    if ($actorResurrections) $statusPayload['actor_resurrections'] = true;
     // The terminal answer to a voice turn whose transcript opened with another offered candidate's name.
     if ($status === 'speech_retarget' && is_array($detail['retarget'] ?? null)) $statusPayload['retarget'] = $detail['retarget'];
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.

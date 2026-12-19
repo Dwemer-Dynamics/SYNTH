@@ -42,7 +42,8 @@
             "enum": [
               "death",
               "equipped",
-              "unequipped"
+              "unequipped",
+              "resurrected"
             ]
           },
           "actor": {
@@ -149,8 +150,20 @@
                   "const": "unavailable"
                 }
               }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "equipped",
+                    "unequipped"
+                  ]
+                }
+              }
             },
-            "else": {
+            "then": {
               "properties": {
                 "other_form_id": {
                   "type": "null"
@@ -160,6 +173,38 @@
                 },
                 "item": {
                   "$ref": "#/$defs/item"
+                }
+              }
+            }
+          },
+          {
+            "$comment": "context.actor_events.resurrected.v1: a dead NPC seen alive again carries no other actor, item or reference",
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "resurrected"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "other_form_id": {
+                  "type": "null"
+                },
+                "other_actor": {
+                  "type": "null"
+                },
+                "item": {
+                  "type": "null"
+                },
+                "original_reference": {
+                  "type": "null"
+                },
+                "unique_id": {
+                  "const": 0
+                },
+                "player_knowledge": {
+                  "const": "unavailable"
                 }
               }
             }

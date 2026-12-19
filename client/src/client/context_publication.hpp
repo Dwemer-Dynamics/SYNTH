@@ -309,6 +309,10 @@ public:
         // never lists it. Listed last so a full manifest (128 entries) drops it; it fits once the server took 256.
         if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
             result.push_back("action.bring_npc");
+        // A dead NPC seen alive again (context.actor_events kind resurrected); the server grants it with actor_resurrections.
+        // VR never lists it. Listed last so a full manifest drops it.
+        if (variant == core::RuntimeVariant::flat && actor_events_available && result.size() < capabilities_max)
+            result.push_back("context.actor_events.resurrected.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

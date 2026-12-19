@@ -17,6 +17,8 @@
  *   for its witnesses. A registered NPC downed is a fact for the audience present, heard in the place after a game day.
  * - Deaths (death): a registered NPC's death in context.actor_events is a fact for itself, its registered killer and
  *   the audience present.
+ * - Returns from the dead (context.actor_events kind resurrected): a registered NPC alive again ends its death facts
+ *   learned before, so they are no longer told, spread or renewed. A later death adds a new fact.
  * - Rumors of the day (rumor): written by the daily rumor scan (workers/RumorScan) through rumor(), off by default.
  * - Crimes, deaths and rumors of the day are rated by RumorSeverity: their score sets how far they spread (witnesses
  *   only, the place, the region, every region) and until when they are told (expires_gamets).
@@ -274,7 +276,8 @@ final class GameplayLearning
             ? ($names[strtoupper(strval($actor['form_id'] ?? '')) . '|' . strtolower(strval($actor['origin_plugin'] ?? ''))] ?? '') : '';
         $registered = null;
         foreach ((array) ($batch['events'] ?? []) as $index => $record) {
-            if (!is_array($record) || ($record['kind'] ?? '') !== 'death') {
+            $kind = is_array($record) ? ($record['kind'] ?? '') : '';
+            if ($kind !== 'death' && $kind !== 'resurrected') {
                 continue;
             }
             $victim = $nameOf($record['actor'] ?? null);
@@ -282,6 +285,13 @@ final class GameplayLearning
             $registered ??= array_map(static fn (string $npc): string => GameplayKnowledge::tag($npc),
                 Npc::namesForPlaythrough($db, $playthrough, 2000));
             if ($victimTag === '' || $victimTag === $playerTag || !in_array($victimTag, $registered, true)) {
+                continue;
+            }
+            // Alive again (context.actor_events.resurrected.v1): its death is no longer told, nor spread or renewed.
+            if ($kind === 'resurrected') {
+                if ($gamets > 0) {
+                    WorldKnowledgeGameplay::endDeathFacts($db, $playthrough, $victimTag, $gamets);
+                }
                 continue;
             }
             $byPlayer = strtoupper(strval($record['other_actor']['form_id'] ?? '')) === '0X00000014';

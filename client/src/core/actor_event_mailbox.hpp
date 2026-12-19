@@ -8,7 +8,8 @@
 
 namespace synth::core {
 
-enum class ActorEventKind : std::uint8_t { death, equipped, unequipped };
+// resurrected: a dead NPC seen alive again (flat, granted sessions only); it carries no other actor or item.
+enum class ActorEventKind : std::uint8_t { death, equipped, unequipped, resurrected };
 
 // Native scalar evidence, not a witness claim, inferred consumption, or sampled actor state.
 struct ActorEvent final {
@@ -20,6 +21,7 @@ struct ActorEvent final {
         if (actor == 0 || actor == UINT32_MAX || other_actor == UINT32_MAX || original_reference == UINT32_MAX) return false;
         // A death's base_object is the killing blow's weapon form, or 0 when unknown.
         if (kind == ActorEventKind::death) return base_object != UINT32_MAX && original_reference == 0 && unique_id == 0;
+        if (kind == ActorEventKind::resurrected) return other_actor == 0 && base_object == 0 && original_reference == 0 && unique_id == 0;
         return (kind == ActorEventKind::equipped || kind == ActorEventKind::unequipped) &&
             other_actor == 0 && base_object != 0 && base_object != UINT32_MAX;
     }
