@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\RuntimeContextDao;
 use Synth\Core\Entities\Base\AbstractRuntimeContext;
 
@@ -13,6 +14,19 @@ use Synth\Core\Entities\Base\AbstractRuntimeContext;
 final class RuntimeContext extends AbstractRuntimeContext
 {
     use CopiesMappedEntity;
+
+    // Check for a prior capture on the same transaction that will insert this one.
+    public static function firstCaptureInPlaythrough(object $db, string $playthrough): bool {
+        return RuntimeContextDao::current($db)->firstCaptureInPlaythrough($playthrough);
+    }
+
+    // Read the stored observation projection only for the committed admission.
+    public static function recordedObservations(object $db, string $session, array $event): array {
+        return HistoryEventDao::current($db)->recordedObservations(
+            $session, (int) $event['generation'], (int) $event['payload']['snapshot_sequence'],
+            (string) $event['payload']['playthrough_id'], (string) $event['request_id']
+        );
+    }
 
     /** Only a completed publication of the current player can open global settings. */
     public static function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false): bool

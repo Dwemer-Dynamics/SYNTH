@@ -49,6 +49,8 @@ final class ExtensionSettings
     // Return the effective value and revision without exposing unrelated state.
     private function project(\stdClass $state, array $definition): array
     {
+        // A settings page opened before uninstall must not recreate an override after removal.
+        if (($state->uninstalled->{self::ID} ?? false) === true) throw new \OutOfBoundsException();
         $enabled = property_exists($state, 'enabled') ? $state->enabled : [];
         if (!is_array($enabled) || array_filter($enabled, 'is_string') !== $enabled
             || (property_exists($state, 'settings') && !$state->settings instanceof \stdClass)

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// Manage SYNTH server extensions:  php bin/extensions.php list | validate | enable <id> | disable <id> | migrate <id>
+// Manage SYNTH server extensions:  php bin/extensions.php list | validate | enable <id> | disable <id> | migrate <id> | uninstall <id> [--delete-settings]
 // check-migrations compares installed files with the current database only.
 // Changing enablement writes conf/extensions.json (the enabled list). enable and migrate also apply the extension's own SQL migrations
 // (extensions/<id>/migrations/*.sql, checked first) to its ext_<id>_* tables, which needs the database.
@@ -64,12 +64,17 @@ try {
             $manager->enable($id, $bootDatabase);
             echo "Enabled {$id}.\n";
             break;
+        case 'uninstall':
+            if (PHP_SAPI !== 'cli' || ($argc !== 3 && !($argc === 4 && $argv[3] === '--delete-settings'))) exit(2);
+            $manager->uninstall($id, $argc === 4, $bootDatabase);
+            echo "Uninstalled {$id}. Package files and database data retained.\n";
+            break;
         case 'disable':
             $manager->disable($id, $bootDatabase);
             echo "Disabled {$id}.\n";
             break;
         default:
-            fwrite(STDERR, "Usage: php bin/extensions.php list | validate | check-migrations | enable <id> | disable <id> | migrate <id>\n");
+            fwrite(STDERR, "Usage: php bin/extensions.php list | validate | check-migrations | enable <id> | disable <id> | migrate <id> | uninstall <id> [--delete-settings]\n");
             exit(2);
     }
 } catch (\Throwable $error) {

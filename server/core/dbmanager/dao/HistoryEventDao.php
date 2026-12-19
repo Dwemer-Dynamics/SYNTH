@@ -15,6 +15,22 @@ class HistoryEventDao
     use TextRows;
     use FailSoftQueries;
 
+    // Read only the observation rows owned by this admission, in insertion order. Never expose party or private metadata.
+    public function recordedObservations(string $session, int $generation, int $sequence, string $playthrough, string $request): array {
+        return $this->connection()->fetchAllAssociative(
+            "SELECT eventlog_rowid AS event_id, event_payload->>'type' AS event_type,
+                    event_payload->>'gamets' AS gamets, event_payload->>'data' AS data,
+                    event_payload->>'people' AS people, event_payload->>'location' AS location
+               FROM public.core_history_event
+              WHERE session_id = ? AND generation = ? AND context_sequence = ? AND playthrough_id = ? AND request_id = ?
+                AND event_payload->>'type' IN ('world_context','nearby_items','points_of_interest','quest_observation',
+                    'quest_events','player_event','reading_event','world_event','actor_equipment','actor_resurrection',
+                    'player_consume','backgroundchat')
+              ORDER BY id",
+            [$session, $generation, $sequence, $playthrough, $request]
+        );
+    }
+
     /** Read the loaded player's saved dialogue and its scope in one snapshot, without moving the saved frontier. */
     public function dashboardDialogue(object $db): ?array {
         $connection = $this->connection();

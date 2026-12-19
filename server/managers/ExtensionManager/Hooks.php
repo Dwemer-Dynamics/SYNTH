@@ -41,6 +41,11 @@ final class Hooks
     public const SAVE_CREATED = 'save.created';
     public const SAVE_LOADED = 'save.loaded';
 
+    // Committed observations can use the existing event worker.
+    public const GAME_EVENT_RECORDED = 'game.event.recorded';
+    public const NPC_REGISTERED = 'npc.registered';
+    public const PLAYTHROUGH_STARTED = 'playthrough.started';
+
     public const FILTERS = [
         self::DIALOGUE_CONTEXT_SECTIONS, self::DIALOGUE_PROMPT_MESSAGES, self::API_REQUEST, self::API_RESPONSE,
         self::GAME_EVENT_RECEIVED, self::DIALOGUE_REQUEST_RECEIVED, self::DIALOGUE_LISTENER_RESOLVED,
@@ -48,10 +53,12 @@ final class Hooks
     ];
     public const EVENTS = [
         self::GAME_CONTEXT_RECEIVED, self::DIALOGUE_REPLY_COMPLETED, self::APP_BOOT, self::SAVE_CREATED, self::SAVE_LOADED,
+        self::GAME_EVENT_RECORDED, self::NPC_REGISTERED, self::PLAYTHROUGH_STARTED,
     ];
 
     /** Events a DeferredEventSink may take; every other event runs inline. */
-    public const DEFERRABLE = [self::GAME_CONTEXT_RECEIVED, self::DIALOGUE_REPLY_COMPLETED];
+    public const DEFERRABLE = [self::GAME_CONTEXT_RECEIVED, self::DIALOGUE_REPLY_COMPLETED,
+        self::GAME_EVENT_RECORDED, self::NPC_REGISTERED, self::PLAYTHROUGH_STARTED];
 
     public static function all(): array
     {

@@ -97,7 +97,7 @@ upgrade any dated checkpoint below to current acceptance.
 | Raw SQL outside `core/dbmanager` | Moved to DAOs in #168–#225. About 90 statements remain to convert; the rest are transaction, savepoint and lock control or intentional adapters. Two original-context reads are a separate follow-up | Installed-server behaviour unchecked |
 | Durable message queue | Speech messages only; on by default (server `SYNTH_MESSAGE_QUEUE` unset = on, client source lists `message.queue` by default) and used only when both agree; `SYNTH_MESSAGE_QUEUE=0` or client `[Server] MessageQueue=false` keeps the legacy polling path | Flat and VR game checks open |
 | LLM request log and replay | Built; replay sends only with an explicit flag | Live provider checks open |
-| Extension host API 1.1 | 15 hooks, routes, workers, store and tables; no time limits, uninstall data removal or distribution | No installed-server check |
+| Extension host API 1.2 | 19 hooks, handler timing, routes, workers, store, tables and CLI uninstall with optional settings removal. No table purge or distribution. | No installed-server check |
 | GameRpc, NpcRegistration, ReferenceResolver, WorldManager | Server classes exist; GameRpc has no production caller; NpcRegistration handles only `actor_profile` (placed and runtime registration are called only by tests); WorldManager feeds location context | No in-game check |
 
 Counts, methods and remaining gaps against the chevo reference are in [CHEVO-PARITY.md](CHEVO-PARITY.md). The

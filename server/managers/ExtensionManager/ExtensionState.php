@@ -8,7 +8,7 @@ namespace Synth\Managers\ExtensionManager;
 // git-ignored). It is a config file on purpose: no table exists for it, and a missing file simply means "nothing
 // enabled".
 //   {"enabled": [ids], "settings": {id: {name: value}}, "failures": {id: count}, "auto_disabled": {id: {at, reason}},
-//    "deferred_events": bool}
+//    "deferred_events": bool, "uninstalled": {id: true}}
 // Every change is a locked read-modify-write followed by an atomic rename, so two processes (a dialogue request and
 // the ExtensionEvents worker) cannot lose each other's update.
 final class ExtensionState
@@ -20,7 +20,7 @@ final class ExtensionState
         return is_file($this->file);
     }
 
-    /** @return array{enabled: list<string>, settings: array<string, array>, failures: array<string, int>, auto_disabled: array<string, array{at: int, reason: string}>, deferred_events: bool} */
+    /** @return array{enabled: list<string>, uninstalled: array, settings: array<string, array>, failures: array<string, int>, auto_disabled: array<string, array{at: int, reason: string}>, deferred_events: bool} */
     public function read(): array
     {
         $json = $this->exists() ? file_get_contents($this->file) : false;
@@ -36,7 +36,8 @@ final class ExtensionState
         foreach (is_array($data['auto_disabled'] ?? null) ? $data['auto_disabled'] : [] as $id => $entry) {
             if (is_string($id) && is_array($entry)) $auto[$id] = ['at' => intval($entry['at'] ?? 0), 'reason' => strval($entry['reason'] ?? '')];
         }
-        return ['enabled' => array_values(array_unique($enabled)), 'settings' => $settings, 'failures' => $failures,
+        return ['uninstalled' => is_array($data['uninstalled'] ?? null) ? $data['uninstalled'] : [],
+            'enabled' => array_values(array_unique($enabled)), 'settings' => $settings, 'failures' => $failures,
             'auto_disabled' => $auto, 'deferred_events' => ($data['deferred_events'] ?? false) === true];
     }
 
@@ -49,7 +50,7 @@ final class ExtensionState
             $ids = array_diff(array_unique($ids), [$id]);
             if ($enabled) {
                 $ids[] = $id;
-                foreach (['failures', 'auto_disabled'] as $field) {
+                foreach (['failures', 'auto_disabled', 'uninstalled'] as $field) {
                     if (is_object($state->$field ?? null)) {
                         unset($state->$field->$id);
                     }
@@ -57,6 +58,27 @@ final class ExtensionState
             }
             sort($ids);
             $state->enabled = $ids;
+            return [];
+        });
+    }
+
+    // Deregister only a disabled package. Keep the typed snapshot and unrelated keys intact under the state lock.
+    public function uninstall(string $id, bool $deleteSettings): void {
+        $this->editSettings(static function (\stdClass $state) use ($id, $deleteSettings): array {
+            $enabled = property_exists($state, 'enabled') ? $state->enabled : [];
+            if (!is_array($enabled) || !array_is_list($enabled) || array_filter($enabled, 'is_string') !== $enabled) {
+                throw new \RuntimeException('extension_state_invalid');
+            }
+            if (in_array($id, $enabled, true)) throw new \RuntimeException('disable_extension_first');
+            $removed = self::historyMap($state, 'uninstalled');
+            $removed->$id = true;
+            $fields = ['failures', 'auto_disabled'];
+            if ($deleteSettings) $fields[] = 'settings';
+            foreach ($fields as $field) {
+                if (!property_exists($state, $field)) continue;
+                $map = self::historyMap($state, $field);
+                unset($map->$id);
+            }
             return [];
         });
     }
@@ -234,6 +256,7 @@ final class ExtensionState
 
     private function write(array $state): void
     {
+        if (empty($state['uninstalled'])) unset($state['uninstalled']);
         $state['failures'] = (object) ($state['failures'] ?? []);
         $state['auto_disabled'] = (object) ($state['auto_disabled'] ?? []);
         $state['settings'] = (object) ($state['settings'] ?? []);

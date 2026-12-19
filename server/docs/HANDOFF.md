@@ -93,6 +93,12 @@ Refresh open dashboard tabs after an upgrade. If General settings flag a saved p
 number from 0 to 100 or Inherit and save it explicitly. Older readers can interpret malformed text differently.
 An unrelated save leaves that value alone.
 
+## Extension lifecycle
+
+[Extension hooks and management](../managers/ExtensionManager/README.md) describes committed context
+observations, first playthrough captures and new runtime NPCs. The CLI can deregister a disabled
+extension without removing its files or database data. Use `enable` to restore it.
+
 ## Slow extension handlers
 
 Synchronous handlers that exceed 500 ms count toward the existing five consecutive failures.
