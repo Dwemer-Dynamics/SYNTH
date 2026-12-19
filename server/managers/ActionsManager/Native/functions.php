@@ -1461,6 +1461,21 @@ foreach (\Synth\Bootstrap::config("FUNCTIONS") as $n => $v) {
         \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
         \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
     }
+    if ($codeName === 'GoToPlace') {
+        // NPC_GO_TO_DISCOVERED: the discovered catalog places this request froze, listed after every catalog merge (NpcTaskManager).
+        $synthDestinations = \Synth\Managers\NpcTaskManager\NpcTaskActions::destinationNames(\Synth\Bootstrap::db() ?? null);
+        if ($synthDestinations !== []) {
+            \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'description'], rtrim(strval(\Synth\Bootstrap::config('FUNCTIONS')[$n]['description'] ?? ''))
+                . ' You may also go to one of these known places, by its exact name: ' . implode('; ', $synthDestinations) . '.');
+            if (is_array(\Synth\Bootstrap::config('FUNCTIONS')[$n]['parameters']['properties']['target'] ?? null)) {
+                \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'parameters', 'properties', 'target', 'description'],
+                    'The exact name of a place you remember or of one of the known places listed.');
+            }
+            \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
+            \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
+        }
+        unset($synthDestinations);
+    }
     if (in_array($codeName, ['Inspect', 'CheckInventory'], true)
         && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
         \Synth\Bootstrap::setAt('FUNCTIONS', $n, synthNativeObservationActionDefinition(

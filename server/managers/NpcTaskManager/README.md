@@ -28,7 +28,7 @@ another NPC.
 | CreateTask | `Create_Task` | server | `target` (3 to 200 characters), `kind` (`go`, `meet`, `fetch`, `deliver`, `wait`, `other`), `hours` (1 to 168, optional) | An open task, due that many game hours later. At most 5 open per NPC; the same text again adds nothing. |
 | ResolveTask | `Resolve_Task` | server | `target` (the number in `<npc_tasks>`, or the exact text), `outcome` (`done`, `failed`, `dropped`) | Closes that open task. |
 | RememberPlace | `Remember_Place` | server | `target` (1 to 60 characters) | Remembers the scene's game location (`world.location_ref`) under that name; the same name again moves it. At most 8 per NPC. |
-| GoToPlace | `Go_To_Place` | game (flat) | `target` (a remembered place) | The flat game walks the NPC to that location's marker. |
+| GoToPlace | `Go_To_Place` | game (flat) | `target` (a remembered place, or a listed discovered place while `NPC_GO_TO_DISCOVERED` is on) | The flat game walks the NPC to that location's marker. |
 | SetSchedule | `Set_Schedule` | server | `activity` (`sleep`, `work`, `meet`, `clear`), `target` (a remembered place; work and meet need one), `from_hour`, `to_hour` (0 to 23, different), `day` (meet only: `today`, `tomorrow`) | Sets the NPC's sleep, work or meet entry (one each), or clears all. Sleep and work may not overlap; a meeting may overlap either and takes precedence on its day. Meet is offered only while `NPC_MEETINGS_ENABLED` is on. |
 
 A server action leaves one receipt in `core_action_receipt`: `applied`, or `refused` / `command_refused` with the reason
@@ -36,8 +36,29 @@ in the log only. They are shown in the NPC's next `<action_outcomes>` like any o
 history, memories or NPC metadata.
 
 Offers: CreateTask while the NPC has fewer than 5 open tasks, ResolveTask while it has one, RememberPlace when the scene
-has a game location, GoToPlace while it remembers a place and the game lists `action.go_to_place`, SetSchedule when a
-flat game lists `npc.schedules`. Every offer needs a v2 request of a placed NPC.
+has a game location, GoToPlace while it remembers a place (or is offered a discovered place) and the game lists
+`action.go_to_place`, SetSchedule when a flat game lists `npc.schedules`. Every offer needs a v2 request of a placed NPC.
+
+## Travel to discovered places
+
+CHIM 4 parity (chevo `travel_to`, a Background Life action there), adapted to Go_To_Place. Off unless the global setting
+`NPC_GO_TO_DISCOVERED` is on (default off: sending an NPC across the map is a lasting world change). Server only; the
+client contract is unchanged.
+
+- **Offer:** once per request, `NpcTaskActions::destinations()` freezes at most 25 game locations this playthrough has
+  discovered on the scene's map (`LocationDao::discoveredDestinations`), nearest first from the current place's map point,
+  or outdoors with no placed location from the captured NPC's own position. Never the current location, never another
+  map, never an undiscovered place; one per name (the nearest). Each carries its catalog plugin and its local id encoded
+  as a runtime form id under the playthrough's plugin manifest; a place whose plugin is not loaded is left out.
+  Go_To_Place is then offered even when the NPC remembers no place, and its description lists the names only (a
+  remembered place of the same name is left out: it is in `<npc_tasks>`).
+- **Choice:** `wireArguments()` takes a remembered place first, else an exact case-insensitive match against the list
+  this request froze. Any other name gives no action, so the model can never send an NPC to a place the line did not offer.
+- **Teammates:** an active teammate (`teammate` in its captured actor state) is refused a discovered place unless it
+  already waits (`wait_held`) or the same response told it to Stop Following or Wait first; otherwise its follow package
+  fights the walk. Remembered places are not gated (as before).
+- **Limits:** a long walk across unloaded cells is the same unproven off-screen path as meetings (register R2160, held).
+  Arrival is not reported for an NPC whose area is not loaded.
 
 ## Deadlines
 
@@ -129,5 +150,6 @@ editing again. Saving does not establish arrival or bed use.
 
 ## Not proven
 
-- Nothing here has run against a live database or in game. Meetings were checked only on a disposable database.
+- Nothing here has run against a live database or in game. Meetings and discovered-place travel were checked only on a
+  disposable database.
 - A routine reaches the game with its next context publication, not at once.

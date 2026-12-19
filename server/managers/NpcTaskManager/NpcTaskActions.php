@@ -4,7 +4,8 @@
  * The NPC's own tasks, places and routine, chosen in conversation (managers/ActionsManager, dispatch server_action):
  * Create_Task, Resolve_Task, Remember_Place and Set_Schedule. The server carries them out and nothing is sent to the
  * game; each one leaves one action receipt (applied, or refused / command_refused) for the NPC's next prompt.
- * Go_To_Place is the game's action: this class only names the remembered location it walks to (wireArguments()).
+ * Go_To_Place is the game's action: this class only names the location it walks to (wireArguments()), a remembered place
+ * or, while NPC_GO_TO_DISCOVERED is on, one of the discovered catalog places this request offered (destinations()).
  *
  * The owner is always the placed NPC that speaks, as the captured scene names it (form id and plugin of a v2 request);
  * names in the model's arguments never pick another NPC. Every read and write is scoped to that NPC's playthrough, form
@@ -16,11 +17,14 @@ declare(strict_types=1);
 
 namespace Synth\Managers\NpcTaskManager;
 
+use Synth\Core\DbManager\Dao\LocationDao;
 use Synth\Core\Entities\System\NpcPlace;
 use Synth\Core\Entities\System\NpcSchedule;
 use Synth\Core\Entities\System\NpcTask;
 use Synth\Lib\Logger;
 use Synth\Managers\ActionsManager\ActionReceipt;
+use Synth\Managers\LocationManager\LocationVicinity;
+use Synth\Managers\ReferenceResolver\ReferenceResolver;
 use Throwable;
 
 final class NpcTaskActions
@@ -39,6 +43,19 @@ final class NpcTaskActions
     /** Game time units (gamets) per game hour: a game day is 10,000,000. */
     public const GAMETS_PER_HOUR = 10000000 / 24;
 
+    /** The global setting that lets Go_To_Place name a discovered catalog place (default off). */
+    public const GO_TO_DISCOVERED_SETTING = 'NPC_GO_TO_DISCOVERED';
+
+    /** The most catalog places Go_To_Place offers on one request. */
+    public const MAX_DESTINATIONS = 25;
+
+    /**
+     * The catalog places Go_To_Place offered on the last request, frozen once built.
+     *
+     * @var array{key: string, places: list<array{location: string, location_form_id: string, location_origin_plugin: string}>}|null
+     */
+    private static ?array $destinations = null;
+
     /** @var array{key: string, owner: ?array}|null the owner of the last request asked, so a prompt reads it once */
     private static ?array $cached = null;
 
@@ -53,7 +70,8 @@ final class NpcTaskActions
 
     /**
      * Whether a task action is offered on this request: a v2 turn of a placed NPC, with room for a new task, an open
-     * task to resolve, a known location to remember, or a game that applies routines.
+     * task to resolve, a known location to remember, a remembered or offered catalog place to walk to, or a game that
+     * applies routines.
      */
     public static function offered(string $code): bool
     {
@@ -69,7 +87,8 @@ final class NpcTaskActions
                 'ResolveTask' => $owner['gamets'] > 0 && self::openTasks($db, $owner, 1) !== [],
                 'RememberPlace' => $owner['location'] !== null,
                 'SetSchedule' => NpcSchedules::supported(\Synth\Bootstrap::requestEvent()['json'] ?? []),
-                'GoToPlace' => NpcPlace::count($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) > 0,
+                'GoToPlace' => NpcPlace::count($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) > 0
+                    || self::destinations($db) !== [],
                 default => false,
             };
         } catch (Throwable $exception) {
@@ -122,7 +141,9 @@ final class NpcTaskActions
     }
 
     /**
-     * The wire arguments of Go_To_Place for the NPC's remembered place named $name, or null when it has none.
+     * The wire arguments of Go_To_Place for the NPC's remembered place named $name, else for the catalog place of that exact
+     * name (case-insensitive) this request offered (destinations()); null for any other name. A remembered place shadows a
+     * catalog place of the same name. An active teammate is refused a catalog place (teammateMayTravel()).
      *
      * @param array<string, mixed> $actor The acting NPC's wire identity.
      * @return array{location: string, location_form_id: string, location_origin_plugin: string}|null
@@ -138,9 +159,156 @@ final class NpcTaskActions
             return null;
         }
         $place = NpcPlace::named($db, $playthrough, $formId, $plugin, $name);
+        if ($place !== null) {
+            return ['location' => $place['name'], 'location_form_id' => $place['location_form_id'],
+                'location_origin_plugin' => $place['location_plugin']];
+        }
+        foreach (self::destinations($db) as $destination) {
+            if (mb_strtolower($destination['location'], 'UTF-8') === mb_strtolower($name, 'UTF-8')) {
+                return self::teammateMayTravel($db, $actor) ? $destination : null;
+            }
+        }
 
-        return $place === null ? null : ['location' => $place['name'], 'location_form_id' => $place['location_form_id'],
-            'location_origin_plugin' => $place['location_plugin']];
+        return null;
+    }
+
+    /**
+     * Go_To_Place's catalog places on this request while NPC_GO_TO_DISCOVERED is on (else none): at most MAX_DESTINATIONS
+     * locations this playthrough discovered on the scene's map, nearest the captured NPC's place first, one per name, never
+     * the current location. Built once per request and then frozen, so the model can only name a place this request listed.
+     *
+     * @return list<array{location: string, location_form_id: string, location_origin_plugin: string}>
+     */
+    public static function destinations(?object $db): array
+    {
+        $key = self::requestKey();
+        if (self::$destinations !== null && self::$destinations['key'] === $key) {
+            return self::$destinations['places'];
+        }
+        $places = [];
+        try {
+            if ($db !== null && \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::GO_TO_DISCOVERED_SETTING) === true) {
+                $places = self::discoveredDestinations($db);
+            }
+        } catch (Throwable $exception) {
+            Logger::log(Logger::WARN, 'NpcTaskActions', 'Catalog places were not offered (' . $exception::class . ').');
+            $places = [];
+        }
+        self::$destinations = ['key' => $key, 'places' => $places];
+
+        return $places;
+    }
+
+    /**
+     * The catalog place names Go_To_Place lists on this request, without the ones the captured NPC remembers under the same
+     * name (it finds those in <npc_tasks>).
+     *
+     * @return list<string>
+     */
+    public static function destinationNames(?object $db): array
+    {
+        $places = self::destinations($db);
+        $owner = $places === [] ? null : self::owner(null);
+        if ($owner === null) {
+            return [];
+        }
+        $remembered = array_map(static fn (array $place): string => mb_strtolower($place['name'], 'UTF-8'),
+            NpcPlace::forNpc($db, $owner['playthrough'], $owner['form_id'], self::MAX_PLACES, $owner['plugin']));
+
+        return array_values(array_filter(array_column($places, 'location'),
+            static fn (string $name): bool => !in_array(mb_strtolower($name, 'UTF-8'), $remembered, true)));
+    }
+
+    /** @return list<array{location: string, location_form_id: string, location_origin_plugin: string}> */
+    private static function discoveredDestinations(object $db): array
+    {
+        $owner = self::owner(null);
+        $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+        $context = $owner !== null && function_exists('synth_protocol_current_context') ? synth_protocol_current_context($db, $event) : null;
+        $payload = is_array($context['payload'] ?? null) ? $context['payload'] : [];
+        $world = is_array($payload['world'] ?? null) ? $payload['world'] : null;
+        if ($owner === null || $world === null) {
+            return [];
+        }
+        $locations = LocationDao::current($db);
+        $ref = LocationVicinity::localRef($world['location_ref'] ?? null);
+        $place = $ref === null ? null : $locations->placeFacts($ref[0], $ref[1], $owner['playthrough']);
+        $map = LocationVicinity::currentMap($world, $place, $db);
+        if ($map === null) {
+            return [];
+        }
+        $anchor = null;
+        if ($place !== null && $place['map_x'] !== null && $place['map_worldspace_id'] === $map) {
+            $anchor = [$place['map_x'], $place['map_y']];
+        } elseif (($world['interior'] ?? null) === false) {
+            // Outdoors with no placed location on this map: the NPC's own observed position, in the same worldspace.
+            foreach (is_array($payload['actor_states'] ?? null) ? $payload['actor_states'] : [] as $state) {
+                $position = is_array($state) && is_array($state['position'] ?? null) ? $state['position'] : [];
+                if (is_array($state) && self::isOwner($state['actor'] ?? null, $owner)
+                    && is_numeric($position['x'] ?? null) && is_numeric($position['y'] ?? null)) {
+                    $anchor = [(float) $position['x'], (float) $position['y']];
+                    break;
+                }
+            }
+        }
+        // The game takes a runtime form id: each plugin-local catalog id is encoded under this playthrough's load order.
+        $manifest = $anchor === null ? null : ReferenceResolver::over($db)->currentManifest($owner['playthrough']);
+        if ($manifest === null) {
+            return [];
+        }
+        $places = [];
+        foreach ($locations->discoveredDestinations($map, $anchor[0], $anchor[1], $owner['playthrough'],
+            $place === null ? [] : [$place['location_id']], array_column($manifest->toList(), 'name'), self::MAX_DESTINATIONS) as $row) {
+            $name = self::line($row['name'], 60);
+            $formId = $manifest->encode($row['plugin'], dechex($row['baseid']));
+            $key = $name === null ? '' : mb_strtolower($name, 'UTF-8');
+            if ($name === null || $formId === null || isset($places[$key])) {
+                continue;
+            }
+            $places[$key] = ['location' => $name, 'location_form_id' => '0x' . $formId, 'location_origin_plugin' => $row['plugin']];
+        }
+
+        return array_values($places);
+    }
+
+    /**
+     * An active teammate's follow package would fight the walk, so it goes to a catalog place only while it already waits,
+     * or when this response already told it to stop following or wait. An NPC the scene did not capture is not held back.
+     *
+     * @param array<string, mixed> $actor The acting NPC's wire identity.
+     */
+    private static function teammateMayTravel(?object $db, array $actor): bool
+    {
+        $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+        $context = $db !== null && function_exists('synth_protocol_current_context') ? synth_protocol_current_context($db, $event) : null;
+        $owner = ['form_id' => self::formId($actor['form_id'] ?? null), 'plugin' => strval($actor['origin_plugin'] ?? '')];
+        foreach (is_array($context['payload']['actor_states'] ?? null) ? $context['payload']['actor_states'] : [] as $state) {
+            if (!is_array($state) || !self::isOwner($state['actor'] ?? null, $owner)) {
+                continue;
+            }
+            if (($state['teammate'] ?? null) !== true || ($state['wait_held'] ?? null) === true) {
+                return true;
+            }
+            foreach (explode("\n", strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '')) as $wire) {
+                $line = json_decode($wire, true);
+                $issued = is_array($line) && ($line['type'] ?? '') === 'action' ? ($line['payload']['action'] ?? null) : null;
+                if (is_array($issued) && in_array($issued['capability'] ?? '', ['action.stop_following', 'action.wait_here'], true)
+                    && self::isOwner($issued['actor'] ?? null, $owner)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Whether a captured identity is $owner's NPC (form id and plugin, case-insensitive). */
+    private static function isOwner(mixed $identity, array $owner): bool
+    {
+        return is_array($identity) && $owner['form_id'] !== null && self::formId($identity['form_id'] ?? null) === $owner['form_id']
+            && is_string($identity['origin_plugin'] ?? null) && strcasecmp($identity['origin_plugin'], $owner['plugin']) === 0;
     }
 
     /**
