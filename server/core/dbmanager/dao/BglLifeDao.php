@@ -2,7 +2,8 @@
 
 // Reads and writes core_bgl_run and core_bgl_entry, the inner life of Background Life NPCs (managers/BglManager), the courier
 // receipts of their letters (core_bgl_letter_delivery) and the player's letters to them (core_bgl_player_letter), and copies
-// their diary entries into core_memory.
+// their diary entries into core_memory. It also keeps the roster page's Run now requests (core_bgl_run_request), which are
+// real-time requests, not saved history: the run that serves one claims it.
 //
 // Visibility follows the saved history: a run or entry was written in one load (session, generation, newest context
 // sequence then), and a reader sees it only when that load is in the ancestry of the reader's own load, at or before the
@@ -90,6 +91,75 @@ final class BglLifeDao
             self::loadParameters($playthroughId, $load) + ['slot' => $slot, 'limit' => max(1, $limit)],
             ['slot' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
         );
+    }
+
+    /**
+     * The oldest waiting Run now request of the playthrough whose NPC is still enrolled and not dead, as a due() row with its
+     * request_id. Neither the slot nor the player's presence nor a past failure holds it back; null when none waits.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function requestedRun(string $playthroughId): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT q.request_id, e.npc_form_id, e.npc_plugin, e.npc_name, e.reason, p.interior, p.x, p.y,
+                    p.cell_name, p.worldspace_name, p.location_name
+               FROM public.core_bgl_run_request q
+               JOIN public.core_bgl_enrollment e ON e.playthrough_id = q.playthrough_id AND e.npc_form_id = q.npc_form_id
+                    AND lower(e.npc_plugin) = lower(q.npc_plugin) AND e.state = 'enrolled'
+               LEFT JOIN LATERAL (SELECT * FROM public.core_bgl_position s
+                    WHERE s.playthrough_id = e.playthrough_id AND s.npc_form_id = e.npc_form_id ORDER BY s.id DESC LIMIT 1) p ON true
+              WHERE q.playthrough_id = :playthrough AND q.claimed_at IS NULL AND NOT COALESCE(p.dead, false)
+              ORDER BY q.request_id LIMIT 1",
+            ['playthrough' => $playthroughId]
+        );
+        if (!is_array($row)) {
+            return null;
+        }
+        $row['request_id'] = (int) $row['request_id'];
+
+        return $row;
+    }
+
+    /**
+     * Queues a Run now of an enrolled NPC; a request of that NPC still waiting is answered instead.
+     *
+     * @return array{request_id: int, created: bool}
+     */
+    public function requestRun(string $playthroughId, string $npcFormId, string $npcPlugin): array
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $playthroughId, $npcFormId, $npcPlugin): array {
+            $created = $connection->fetchOne(
+                'INSERT INTO public.core_bgl_run_request (playthrough_id, npc_form_id, npc_plugin) VALUES (?, ?, ?)
+                 ON CONFLICT (playthrough_id, npc_form_id, npc_plugin) WHERE claimed_at IS NULL DO NOTHING RETURNING request_id',
+                [$playthroughId, $npcFormId, $npcPlugin]
+            );
+            if ($created !== false) {
+                return ['request_id' => (int) $created, 'created' => true];
+            }
+            $waiting = $connection->fetchOne(
+                'SELECT request_id FROM public.core_bgl_run_request
+                  WHERE playthrough_id = ? AND npc_form_id = ? AND npc_plugin = ? AND claimed_at IS NULL',
+                [$playthroughId, $npcFormId, $npcPlugin]
+            );
+
+            return ['request_id' => (int) $waiting, 'created' => false];
+        });
+    }
+
+    /**
+     * The NPCs of the playthrough with a Run now request waiting, as form ids.
+     *
+     * @return list<string>
+     */
+    public function waitingRunRequests(string $playthroughId): array
+    {
+        return array_map('strval', $this->connection()->fetchFirstColumn(
+            'SELECT DISTINCT npc_form_id FROM public.core_bgl_run_request WHERE playthrough_id = ? AND claimed_at IS NULL',
+            [$playthroughId]
+        ));
     }
 
     /** Runs started in the last real hour, over every playthrough: the hourly call budget. */
@@ -185,6 +255,7 @@ final class BglLifeDao
 
     /**
      * Stores one run and what it wrote, unless a `done` run of the same NPC and slot is already visible from that load.
+     * A run for a Run now request ($requestId) instead needs that request still waiting, and claims it with the run.
      * Returns the new run's id, or null when it was not stored. The player's letters $readLetterIds to this NPC are marked read by the run. Call inside the
      * caller's transaction (the shared session refuses DBAL ones): its advisory lock keeps two writers of one NPC apart.
      *
@@ -193,18 +264,21 @@ final class BglLifeDao
      * @param list<int> $readLetterIds
      */
     public function storeRun(string $playthroughId, string $npcFormId, string $npcName, array $load, int $slot,
-        string $locationName, array $entries, array $readLetterIds = []): ?int
+        string $locationName, array $entries, array $readLetterIds = [], ?int $requestId = null): ?int
     {
         $connection = $this->connection();
         $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-life:' || ? || ':' || ?, 0))",
             [$playthroughId, $npcFormId]);
         $parameters = self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'slot' => $slot];
         $types = ['slot' => ParameterType::INTEGER];
-        $taken = $connection->fetchOne(
-            self::lineage() . " SELECT 1 FROM public.core_bgl_run r WHERE r.playthrough_id = :playthrough AND r.npc_form_id = :npc
-                AND r.slot = :slot AND r.status = 'done' AND " . self::visible('r'),
-            $parameters, $types
-        );
+        $taken = $requestId !== null
+            ? $connection->fetchOne('SELECT 1 FROM public.core_bgl_run_request WHERE request_id = ? AND claimed_at IS NOT NULL',
+                [$requestId], [ParameterType::INTEGER])
+            : $connection->fetchOne(
+                self::lineage() . " SELECT 1 FROM public.core_bgl_run r WHERE r.playthrough_id = :playthrough AND r.npc_form_id = :npc
+                    AND r.slot = :slot AND r.status = 'done' AND " . self::visible('r'),
+                $parameters, $types
+            );
         if ($taken !== false) {
             return null;
         }
@@ -215,6 +289,9 @@ final class BglLifeDao
              ), letters AS (
                 UPDATE public.core_bgl_player_letter l SET read_run_id = run.id FROM run
                  WHERE l.id = ANY(CAST(:read AS bigint[])) AND l.playthrough_id = :playthrough AND l.npc_form_id = :npc
+             ), claim AS (
+                UPDATE public.core_bgl_run_request q SET claimed_at = now(), run_id = run.id FROM run
+                 WHERE q.request_id = CAST(:request AS bigint) AND q.claimed_at IS NULL
              ), entries AS (
                 INSERT INTO public.core_bgl_entry (run_id, playthrough_id, npc_form_id, npc_name, kind, title, recipient, body,
                     location_name, gamets, session_id, generation, context_sequence)
@@ -225,7 +302,7 @@ final class BglLifeDao
              ) SELECT id FROM run",
             $parameters + ['gamets' => $load['gamets'], 'name' => $npcName, 'location' => $locationName,
                 'entries' => json_encode($entries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-                'read' => '{' . implode(',', array_map('intval', $readLetterIds)) . '}'],
+                'read' => '{' . implode(',', array_map('intval', $readLetterIds)) . '}', 'request' => $requestId],
             $types + ['gamets' => ParameterType::INTEGER]
         );
 
@@ -234,17 +311,22 @@ final class BglLifeDao
 
     /**
      * Records a run that wrote nothing: `invalid` (an unusable answer) or `failed` (no answer), with a fixed error code. It
-     * counts toward the hourly budget and holds the NPC back.
+     * counts toward the hourly budget and holds the NPC back. A Run now request it answered ($requestId) is claimed by it, so
+     * it is never tried again. One statement, so it needs no transaction.
      *
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      */
-    public function recordFailure(string $playthroughId, string $npcFormId, array $load, int $slot, string $status, string $error): void
+    public function recordFailure(string $playthroughId, string $npcFormId, array $load, int $slot, string $status, string $error,
+        ?int $requestId = null): void
     {
         $this->connection()->executeStatement(
-            'INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, gamets, session_id, generation, context_sequence,
-                status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'WITH run AS (
+                INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, gamets, session_id, generation, context_sequence,
+                    status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+             ) UPDATE public.core_bgl_run_request q SET claimed_at = now(), run_id = run.id FROM run
+                WHERE q.request_id = CAST(? AS bigint) AND q.claimed_at IS NULL',
             [$playthroughId, $npcFormId, $slot, $load['gamets'], $load['session_id'], $load['generation'], $load['sequence'],
-                $status, $error]
+                $status, $error, $requestId]
         );
     }
 

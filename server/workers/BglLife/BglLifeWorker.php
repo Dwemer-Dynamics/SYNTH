@@ -9,9 +9,10 @@
  *
  * A unit is one NPC: one model call, with no transaction open while the model is asked, then one short transaction that
  * stores the run and what it wrote. Only games bound to the channel and not paused (game.state) are served, and only their
- * enrolled NPCs that are not near the player. A run handles at most BGL_LIFE_NPCS_PER_RUN NPCs, and no call is made once
- * BGL_LIFE_CALLS_PER_HOUR runs were started in the last real hour. A failed answer is recorded, holds that NPC back and
- * stops the run, so the supervisor backs off.
+ * enrolled NPCs that are not near the player. A Run now request from the roster page (core_bgl_run_request) is served
+ * first, whatever the slot and the player's presence, and its run or failure claims it. A run handles at most
+ * BGL_LIFE_NPCS_PER_RUN NPCs, and no call is made once BGL_LIFE_CALLS_PER_HOUR runs were started in the last real hour. A
+ * failed answer is recorded, holds that NPC back and stops the run, so the supervisor backs off.
  */
 declare(strict_types=1);
 
@@ -92,7 +93,8 @@ final class BglLifeWorker extends RuntimeWorker
             if ($outcome === 'no_connector') {
                 return 0;
             }
-            \Logger::info("[bgl-life] {$npc['npc_name']} ({$npc['npc_form_id']}): {$outcome} for slot {$due['slot']}.");
+            $for = isset($npc['request_id']) ? "Run now request {$npc['request_id']}" : "slot {$due['slot']}";
+            \Logger::info("[bgl-life] {$npc['npc_name']} ({$npc['npc_form_id']}): {$outcome} for {$for}.");
 
             return 1;
         }
