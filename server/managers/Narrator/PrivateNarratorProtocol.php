@@ -14,6 +14,9 @@ final class PrivateNarratorProtocol
     public const CAPABILITY = 'narrator.private.v1';
     // Automatic narrator lines (welcome, random, bored, quest, readable) and retiring a narrator from the save's roster.
     public const TRIGGER_CAPABILITY = 'narrator.triggers.v1';
+    // The roster grant also carries `/narrator talk <name>`, which has no capability of its own (the v2 manifest is full):
+    // a typed, push-to-talk or scene turn marked addressed goes privately to an unselected roster narrator, with its own
+    // profile, voice and chain, while the selection stays (docs/PRIVATE-NARRATOR.md).
     public const ROSTER_CAPABILITY = 'narrator.roster.v1';
     // Narration page updates the player accepts or declines in game (accept_offer / decline_offer).
     public const OFFERS_CAPABILITY = 'narrator.offers.v1';
@@ -42,6 +45,7 @@ final class PrivateNarratorProtocol
         $type = $event['type'] ?? '';
         $payload = is_array($event['payload'] ?? null) ? $event['payload'] : [];
         $needed = match (true) {
+            $type === 'narrator_turn' && array_key_exists('addressed', $payload) => self::ROSTER_CAPABILITY,
             $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'guest' => self::CONVERSATION_CAPABILITY,
             $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger'
                 && !in_array(self::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true) => self::TRIGGER_CAPABILITY,
@@ -89,7 +93,7 @@ final class PrivateNarratorProtocol
             $extra = ['typed' => ['text'], 'voice' => ['media'], 'scene' => [], 'guest' => [], 'trigger' => ['trigger']][$kind] ?? null;
             if ($extra === null) $invalid('narrator_turn_invalid');
             synth_protocol_expect_exact_keys($payload, ['kind', 'definition_id', 'state_id', ...$extra],
-                in_array($kind, ['trigger', 'guest'], true) ? [] : ['object', 'object_name'], 'payload');
+                in_array($kind, ['trigger', 'guest'], true) ? [] : ['object', 'object_name', 'addressed'], 'payload');
             if ($kind === 'guest' && !self::validRecordId($payload['state_id'])) $invalid('narrator_turn_invalid');
             if ($kind === 'trigger') $payload['trigger'] = self::validateTrigger($payload['trigger']);
             if (array_key_exists('object', $payload)) {
@@ -97,6 +101,9 @@ final class PrivateNarratorProtocol
                 if ($kind === 'scene') $invalid('narrator_object_invalid');
                 $payload['object'] = NarratorObjectIdentity::validate($payload['object']);
             }
+            // An addressed turn names an unselected roster narrator; it is exactly true and never an object turn.
+            if (array_key_exists('addressed', $payload) && ($payload['addressed'] !== true || array_key_exists('object', $payload)))
+                $invalid('narrator_address_invalid');
             if (array_key_exists('object_name', $payload) && (!array_key_exists('object', $payload) || !is_string($payload['object_name'])
                 || trim($payload['object_name']) === '' || mb_strlen($payload['object_name']) > 64 || str_contains($payload['object_name'], "\0")
                 || preg_match('//u', $payload['object_name']) !== 1)) $invalid('narrator_object_invalid');

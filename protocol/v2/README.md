@@ -1320,6 +1320,14 @@ Wait (off by default); it has no chance or cooldown, and the request ID claim ke
 description reaches only that narrator turn's quoted facts and the private transcript label, never NPC history.
 `narrator.roster.v1` adds `narrator_command` action `retire` with a `definition_id` the state applies: a new state
 without it, unselected when it was selected (`narrator_not_applied` otherwise).
+`/narrator talk <name>` has no capability of its own, because the flat v2 manifest is already full: it rides on
+`narrator.roster.v1`. That adds `addressed: true` to `narrator_turn` kinds `typed`,
+`voice` and `scene`, never with `object`: `definition_id` names an applied, unselected roster narrator, who answers
+privately with its own profile, voice and persona chain while the selection and the shared transcript stay. The input
+is recorded first; the reply joins only that narrator's chain on its completed-audio receipt. No guests or actions
+follow. The answering `narrator_state` carries `addressed_id`. `narrator_command` action `transcript` with that
+`definition_id` pages the narrator's own chain. Refusals: `narrator_address_unavailable` (no `narrator.roster.v1`),
+`narrator_address_invalid` (selected or not a narrator) and `narrator_definition_unknown` (not applied).
 `narrator_command` action `read` (flat; text and speech only) has no capability of its own, because the flat v2
 manifest is already full: the event must list `context.reading_events` or `note.share.v1`. It takes `op` `start`,
 `next` or `stop`. `start` reads the readable the player opened last in this session and generation: the newest

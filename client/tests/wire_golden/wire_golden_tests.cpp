@@ -676,6 +676,7 @@ std::string encode_narrator_turn(const json::Value& f, const pn::EventContext& c
     if (const auto* m = opt(p, "media")) t.media = media(*m);
     if (const auto* o = opt(p, "object")) t.object = narrator_object(*o);
     t.object_name = str_or(p, "object_name");
+    t.addressed = opt(p, "addressed") && boolean(p, "addressed");
     if (const auto* cue = opt(p, "trigger"))
         t.trigger = pn::NarratorTrigger{str(*cue, "kind"), str_or(*cue, "title"), str_or(*cue, "text"), opt(*cue, "hours") ? dbl(*cue, "hours") : 0.0};
     return pn::encode_narrator_turn(c, t);
@@ -1157,6 +1158,7 @@ json::Value describe(const pn::Payload& payload) {
                 for (const auto& trigger : p.triggers) triggers.emplace_back(trigger);
                 description.emplace_back("triggers", json::Value{std::move(triggers)});
             }
+            if (!p.addressed_id.empty()) description.emplace_back("addressed_id", p.addressed_id);
             if (p.offer)
                 description.emplace_back("offer", json::Value{pn::object({{"offer_id", p.offer->offer_id},
                     {"narrator", describe(p.offer->narrator)}})});

@@ -259,6 +259,12 @@ public:
     [[nodiscard]] bool private_narrator_object_ready() const noexcept {
         return private_narrator_object_negotiated_.load(std::memory_order_acquire) && private_narrator_ready();
     }
+    // `/narrator talk <name>` rides on the private narrator and narrator.roster.v1 with no manifest entry of its own (the
+    // v2 manifest is full), on flat and VR alike.
+    [[nodiscard]] bool private_narrator_address_ready() const noexcept {
+        return private_narrator_ready() &&
+            std::ranges::find(options_.capabilities, "narrator.roster.v1") != options_.capabilities.end();
+    }
     // `/narrator read` rides on the private narrator with no manifest entry of its own (the v2 manifest is full). It is
     // offered only where the server can have stored a readable: flat reading capture or note sharing. VR has neither.
     [[nodiscard]] bool private_narrator_reading_ready() const noexcept {
