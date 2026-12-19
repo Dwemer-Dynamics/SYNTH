@@ -30,12 +30,12 @@ synth::core::ActorSnapshot actor_with_state(std::string life_state, std::string 
 
 struct AmbientState {
     bool alive{true}, disabled{}, combat{}, hostile{}, talking{}, area{true};
-    std::string race{"HumanRace"}, life{"alive"}, posture{"normal"}, save{"save-a"};
+    std::string race{"HumanRace"}, life{"alive"}, posture{"normal"}, save{"save-a"}, plugin{"Fallout4.esm"};
     std::optional<bool> sight;
 };
 
 synth::core::ActorSnapshot ambient_actor(std::uint32_t id, synth::core::Vec3 position, AmbientState state = {}) {
-    return {id,"Same display name",position,"Fallout4.esm",state.save,state.alive,state.disabled,state.combat,state.hostile,
+    return {id,"Same display name",position,state.plugin,state.save,state.alive,state.disabled,state.combat,state.hostile,
         false,1,state.race,"male","Voice",false,100,100,{},state.sight,{},"unavailable",state.life,state.posture,
         false,0,false,state.talking,false,{},id,"Fallout4.esm","unavailable","unavailable",true,true,state.area};
 }
@@ -184,8 +184,9 @@ int main() {
         const auto api_stale=snapshot(core::RuntimeVariant::vr,api_now,core::TimedPose{pose({5,2,0}),api_now,50ms,3});
         CHECK(!integration::external_actor(api_stale,2,api_now,1));
         std::vector<core::ActorSnapshot> crowded_actors;
-        for (std::uint32_t id=1; id<=20; ++id)
-            crowded_actors.emplace_back(id+100,"NPC",core::Vec3{double(id),0,0},"Actors.esm","save-a");
+        AmbientState in_area; in_area.plugin="Actors.esm";
+        for (std::uint32_t id=1; id<=20; ++id) // Snapshot order is farthest first.
+            crowded_actors.push_back(ambient_actor(id+100,core::Vec3{double(21-id),0,0},in_area));
         const core::RuntimeSnapshot crowded{core::Game::fallout4,core::RuntimeVariant::flat,
             core::RuntimeGeneration::initial(),1,core::SnapshotClock::now(),pose({}),std::nullopt,
             std::nullopt,std::nullopt,core::ActorSnapshot{0x14,"Player",{},"Fallout4.esm","save-a"},crowded_actors};
@@ -195,11 +196,11 @@ int main() {
         const auto crowded_packet=targeting::context_participants(crowded,100,selected);
         CHECK(crowded_packet.size()==16);
         CHECK(crowded_packet.front()==&crowded.actors().back());
-        CHECK(crowded_packet[1]->form_id()==101);
-        CHECK(crowded_packet[14]->form_id()==114); // Player plus these15 states still includes selected NPC.
+        CHECK(crowded_packet[1]->form_id()==119);
+        CHECK(crowded_packet[15]->form_id()==105); // The nearest 15 bystanders follow the selected NPC.
         CHECK(targeting::context_participants(crowded,0,selected).size()==1);
         CHECK(targeting::context_participants(crowded,0).empty());
-        CHECK(targeting::context_participants(crowded,100).front()->form_id()==101);
+        CHECK(targeting::context_participants(crowded,100).front()->form_id()==120);
         CHECK(crowded.actors().front().form_id()==101); // Ordering never mutates the owned snapshot.
         bool missing_rejected{};
         try { (void)targeting::context_participants(crowded,100,[](const auto& actor){return actor.form_id()==999;}); }
@@ -231,13 +232,13 @@ int main() {
             const auto piper_selected=selected_id(0x2F1);
             CHECK(ids(targeting::context_participants(scene,1050,piper_selected,"WHISPER"))==std::vector<std::uint32_t>{0x2F1});
             CHECK((ids(targeting::context_participants(scene,1050,piper_selected,"CLOSE"))==std::vector<std::uint32_t>{0x2F1,0x2F2}));
-            CHECK(ids(targeting::context_participants(scene,1050,{},"CLOSE"))==(std::vector<std::uint32_t>{0x2F2,0x2F1}));
+            CHECK(ids(targeting::context_participants(scene,1050,{},"CLOSE"))==(std::vector<std::uint32_t>{0x2F1,0x2F2}));
             CHECK(targeting::context_participants(scene,1050,{},"WHISPER").empty()); // No implicit Whisper listener.
             CHECK(targeting::context_participants(scene,1050,selected_id(0x14),"WHISPER").empty());
             CHECK(ids(targeting::context_participants(scene,1050,selected_id(0x2F2),"WHISPER"))==std::vector<std::uint32_t>{0x2F2});
-            // Standard and Shout keep the caller's radius and the default area-agnostic hearers.
+            // Standard and Shout keep the caller's radius; bystanders need area proof and come nearest first.
             const auto standard=ids(targeting::context_participants(scene,1050,piper_selected));
-            CHECK((standard==std::vector<std::uint32_t>{0x2F1,0x2F3,0x2F4,0x2F6,0x2F2}));
+            CHECK((standard==std::vector<std::uint32_t>{0x2F1,0x2F2,0x2F4,0x2F3}));
             CHECK(ids(targeting::context_participants(scene,1050,piper_selected,"STANDARD"))==standard);
             CHECK(ids(targeting::context_participants(scene,1050,piper_selected,"SHOUT"))==standard);
             CHECK(ids(targeting::context_participants(scene,1050,{},"SHOUT"))==ids(targeting::context_participants(scene,1050)));
@@ -251,7 +252,7 @@ int main() {
                 }
             }
             CHECK(ids(targeting::context_participants(scene,1050,selected_id(0x2F6)))==
-                (std::vector<std::uint32_t>{0x2F6,0x2F3,0x2F4,0x2F2,0x2F1})); // Default selection stays area-agnostic.
+                (std::vector<std::uint32_t>{0x2F6,0x2F1,0x2F2,0x2F4,0x2F3})); // The addressed actor stays area-agnostic.
             // Simulated VR geometry only: the HMD leans 100 units toward an actor the body cannot reach in 200.
             const auto hmd=core::TimedPose{pose({100,0,0}),at,50ms,4};
             const auto vr=ambient_scene({ambient_actor(0x2F8,{250,0,0}),ambient_actor(0x2F9,{-200,0,0})},
