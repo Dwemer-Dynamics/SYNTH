@@ -84,7 +84,8 @@
                     ["RpgEvents.CombatBarksEnabled", "Enable Combat Barks", "toggle", "Allow nearby AI agents to make combat bark comments."],
                     ["RpgEvents.CombatBarkPeriodSeconds", "Combat Bark Cooldown", "integer", "Seconds between combat bark attempts during combat.", 5.0, 120.0, 5.0],
                     ["RpgEvents.CompanionCombatComments", "Companion Combat Comments", "toggle", "After combat, let one following companion who fought nearby comment (flat)."],
-                    ["Actions.CompanionOrders", "Companion Orders", "toggle", "Flat only. Let an NPC follow you, stop following or take a seat when it agrees in conversation. Not checked in game yet."]
+                    ["Actions.CompanionOrders", "Companion Orders", "toggle", "Flat only. Let an NPC follow you, stop following or take a seat when it agrees in conversation. Not checked in game yet."],
+                    ["Actions.UsePipVision", "NPC Uses PipVision", "toggle", "Flat only. Let an NPC you ask what it sees take one PipVision picture and answer about it. Each look is one extra vision model call. Not checked in game yet."]
                 ]
             }
         ],

@@ -73,6 +73,14 @@ public:
     using EndConversation = std::function<void(const protocol_native::Identity&)>;
     // Game thread only. Releases a social visit owned by the queued actor; false keeps the queue blocked.
     using ReleaseSocial = std::function<bool(const protocol_native::Identity&, runtime::IFalloutRuntime&)>;
+    // Use PipVision (action.use_pipvision, flat). Game thread, from pump(): freeze one frame for the action's actor and
+    // return the opaque capture, or null with `refusal` set. Worker: describe that capture under the action id and
+    // return the bound reaction to run after the action result, or nothing when the capture failed (a notice says why).
+    using FreezePipVision = std::function<std::shared_ptr<void>(const protocol_native::Action&, const Snapshot&,
+                                                                runtime::IFalloutRuntime&, std::string& refusal)>;
+    using DescribePipVision = std::function<std::optional<std::function<void()>>(const std::shared_ptr<void>&,
+                                                                                  const protocol_native::Action&,
+                                                                                  const core::CancellationToken&)>;
 
     struct Dependencies final {
         const config::Config& configuration;
@@ -87,6 +95,8 @@ public:
         EndConversation end_conversation;
         ReleaseSocial release_social;
         Notify notify;
+        FreezePipVision freeze_pipvision{};
+        DescribePipVision describe_pipvision{};
     };
 
     explicit ActionExecution(Dependencies dependencies)
@@ -102,7 +112,9 @@ public:
           route_line_{std::move(dependencies.route_line)},
           end_conversation_{std::move(dependencies.end_conversation)},
           release_social_{std::move(dependencies.release_social)},
-          notify_{std::move(dependencies.notify)} {
+          notify_{std::move(dependencies.notify)},
+          freeze_pipvision_{std::move(dependencies.freeze_pipvision)},
+          describe_pipvision_{std::move(dependencies.describe_pipvision)} {
         if (!route_line_ || !end_conversation_ || !release_social_ || !notify_)
             throw std::invalid_argument{"action execution requires line, conversation, social and notification sinks"};
     }
@@ -164,7 +176,7 @@ public:
             return;
         }
         if ((action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || action.name == "barter" || is_order_action(action.name) || is_npc_action(action.name) ||
-             protocol_native::is_player_confirm_action(action.name)) && !wait_replays_.claim(action)) {
+             is_use_pipvision(action) || protocol_native::is_player_confirm_action(action.name)) && !wait_replays_.claim(action)) {
             notify_("SYNTH action was repeated or its session limit was reached");
             return;
         }
@@ -199,6 +211,12 @@ public:
             }
         }
         if (!pending) return Pump::idle;
+        // Use PipVision freezes its one frame here, on the game thread, after the NPC's line was spoken.
+        if (is_use_pipvision(pending->action)) {
+            if (!freeze_pipvision_) pending->pipvision_refusal = "refused: PipVision is not available in this runtime";
+            else pending->pipvision = freeze_pipvision_(pending->action, pending->snapshot, runtime, pending->pipvision_refusal);
+            if (!pending->pipvision && pending->pipvision_refusal.empty()) pending->pipvision_refusal = "refused: no capture was taken";
+        }
         execute_action(std::move(*pending));
         return Pump::dispatched;
     }
@@ -210,6 +228,9 @@ private:
         ContextBinding binding;
         tasks::TaskLanes::Deadline deadline;
         std::uint64_t serial{};
+        // Use PipVision only: the frame frozen in pump() (it holds the one-capture admission) or why none was taken.
+        std::shared_ptr<void> pipvision;
+        std::string pipvision_refusal;
     };
 
     using RuntimeActionCompletion = runtime::ActionCompletion;
@@ -266,6 +287,8 @@ private:
                 const auto& snapshot = pending.snapshot;
                 std::string status{"unsupported_runtime"};
                 std::string detail{"action capability is not implemented by this runtime"};
+                // Use PipVision's bound reaction, run once the result is delivered.
+                std::function<void()> after_result;
                 std::optional<runtime::RuntimeInventoryObservation> inventory_observation;
                 std::optional<runtime::RuntimeTransferObservation> transfer_observation;
                 // A confirmed sale reports its own paired inventories; it never reuses a single native transfer's.
@@ -333,6 +356,24 @@ private:
                         } else {
                             status = "succeeded";
                             detail = "SYNTH conversation ended and reactivation cooldown applied";
+                        }
+                    }
+                } else if (is_use_pipvision(action)) {
+                    // The capture is described first and the result follows; the bound reaction runs only after that
+                    // result is delivered, because it starts a newer turn that would supersede this one.
+                    if (!pending.pipvision || !describe_pipvision_) {
+                        status = "rejected";
+                        detail = pending.pipvision_refusal.empty() ? "refused: no capture was taken" : pending.pipvision_refusal;
+                    } else {
+                        auto react = describe_pipvision_(pending.pipvision, action, cancellation);
+                        if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                        if (react) {
+                            status = "succeeded";
+                            detail = "applied";
+                            after_result = std::move(*react);
+                        } else {
+                            status = "failed";
+                            detail = "the PipVision capture was not described";
                         }
                     }
                 } else if (action.name == "plugin_action" && action.capability == "action.plugin") {
@@ -715,6 +756,8 @@ private:
                         notify_("SYNTH action result delivery failed: " + outcome.detail);
                     } else if(action.name=="wait_here"||action.name=="release_wait") {
                         context_.note_wait_outcome(cancellation);
+                    } else if (after_result && !cancellation.is_cancelled() && !terminal_.load(std::memory_order_acquire)) {
+                        after_result();
                     }
                 } catch (const std::exception& error) {
                     notify_(std::string{"SYNTH action result: "} + error.what());
@@ -968,6 +1011,8 @@ private:
     EndConversation end_conversation_;
     ReleaseSocial release_social_;
     Notify notify_;
+    FreezePipVision freeze_pipvision_;
+    DescribePipVision describe_pipvision_;
     std::atomic_size_t active_actions_{};
     std::atomic<confirm::Interrupt> turn_end_reason_{confirm::Interrupt::interrupted};
     std::mutex action_mutex_;

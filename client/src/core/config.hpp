@@ -103,6 +103,9 @@ struct BehaviorConfig {
     std::uint32_t end_conversation_cooldown_seconds{60};
     // Flat companion orders (Follow, Stop Following, Take a Seat). Off by default; not checked in game yet.
     bool companion_orders{};
+    // Flat [Actions] UsePipVision: offer action.use_pipvision so an NPC may look through PipVision when asked. Off by
+    // default (each look is one extra vision model call); not checked in game yet.
+    bool use_pipvision{};
     // [Dialogue] NameAddressing: a line that opens with a nearby NPC's name goes to that NPC instead of the nearest
     // one. Only replaces the nearest-NPC fallback; off by default because it changes the never-retarget rule.
     bool name_addressing{};
@@ -437,6 +440,8 @@ inline void apply(Config& config,
         config.behavior.crime_events = parse_bool(value, qualified);
     else if (section == "Actions" && key == "CompanionOrders")
         config.behavior.companion_orders = parse_bool(value, qualified);
+    else if (section == "Actions" && key == "UsePipVision")
+        config.behavior.use_pipvision = parse_bool(value, qualified);
     else if (section == "Dialogue" && key == "NameAddressing")
         config.behavior.name_addressing = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "HideHUD")

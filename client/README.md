@@ -67,6 +67,9 @@ folder. Git ignores it, and the in-game pages write to it.
 - `[Actions] CompanionOrders=false` (flat only, not checked in game yet) lets an NPC follow you, stop
   following or take a seat when it agrees in conversation
   ([docs/design/COMPANION-ORDERS.md](docs/design/COMPANION-ORDERS.md)).
+- `[Actions] UsePipVision=false` (flat only, not checked in game yet) lets an NPC you ask what it sees take
+  one PipVision picture and answer about it. Each look is one extra vision model call; the server also needs
+  `ACTION_USE_PIPVISION` on.
 
 Never put API keys or other secrets in either INI file. Provider keys belong in the SYNTH server.
 

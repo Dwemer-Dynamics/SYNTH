@@ -468,6 +468,8 @@ function synthActionCodeIsNegotiated(string $codeName): bool
     if (($event['protocol_version'] ?? 1)===2 && in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat','SetPace'],true)) {
         if (!\Synth\Managers\ActionsManager\CompanionOrders::supported($event,$codeName)) return false;
     }
+    // Use PipVision: owned flat player lines only, while ACTION_USE_PIPVISION is on and a vision connector is set.
+    if ($codeName === 'UsePipVision' && !\Synth\Managers\ActionsManager\UsePipVision::offered($event)) return false;
     if ($codeName==='ReadQuests' && !synth_protocol_player_journal_action_allowed()) return false;
     if (($event['protocol_version'] ?? 1)===2 && ($event['type'] ?? '')==='trigger'
         && ($event['payload']['kind'] ?? '')==='rechat' && !synth_rechat_action_code_allowed($codeName)) return false;

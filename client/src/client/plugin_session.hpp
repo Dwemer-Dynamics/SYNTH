@@ -187,6 +187,7 @@ public:
                           configuration_.server.message_queue, true, actions::confirm::prompt().installed(), world_events_available,
                           readable_notes_available, !PluginActions::get().declarations().empty(), transport_.supports_direct_menu(),
                           FillerAdmission::available(variant), configuration_.audio.speech_gestures,
+                          configuration_.behavior.use_pipvision,
                           configuration_.behavior.name_addressing),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
@@ -282,7 +283,24 @@ public:
                     [this](const protocol_native::Identity& actor, runtime::IFalloutRuntime& runtime) {
                         return social_.release_for_action(actor, runtime);
                     },
-                    [this](std::string message) { push_notification(std::move(message)); }}},
+                    [this](std::string message) { push_notification(std::move(message)); },
+                    // Use PipVision: freeze on the game thread from the action pump, describe on the action worker.
+                    [this](const protocol_native::Action& action, const Snapshot& issued, runtime::IFalloutRuntime& runtime,
+                           std::string& refusal) -> std::shared_ptr<void> {
+                        auto fresh = runtime.capture_snapshot(core::SnapshotClock::now(), runtime::RuntimeCapturePurpose::dialogue);
+                        auto capture = vision_.begin_action(std::move(fresh), issued ? issued->generation() : core::RuntimeGeneration{},
+                                                            action.actor, menu_open_.load(std::memory_order_acquire));
+                        if (auto* reason = std::get_if<std::string>(&capture)) {
+                            refusal = std::move(*reason);
+                            return nullptr;
+                        }
+                        return std::make_shared<VisualCapture::ActionCapture>(std::move(std::get<VisualCapture::ActionCapture>(capture)));
+                    },
+                    [this](const std::shared_ptr<void>& capture, const protocol_native::Action& action,
+                           const core::CancellationToken& cancellation) {
+                        return vision_.describe_action(*std::static_pointer_cast<VisualCapture::ActionCapture>(capture),
+                                                       action.action_id, cancellation);
+                    }}},
           rechat_{{configuration_, client_, network_, requests_, speech_, context_, social_, actions_, dialogue_,
                    conversation_holds_, *trace_, terminal_, runtime_paused_,
                    [this](const protocol_native::Line& line, const Snapshot& snapshot, const core::CancellationToken& cancellation,
@@ -391,6 +409,7 @@ public:
 
     // Game thread, once per plugin frame: what game.state reports to the server (menu mode and this session's own pause).
     void observe_game_frame(bool menu_open) noexcept {
+        menu_open_.store(menu_open, std::memory_order_release);
         game_state_.observe_frame(transport::GameStateProbe::Clock::now(), menu_open, runtime_paused());
     }
 
@@ -2673,6 +2692,8 @@ private:
     // Its line callback captures this session. Its network task captures it, and ~PluginSession
     // joins the network lane first, so no task or counter guard outlives it.
     VisualCapture vision_;
+    // Game thread: whether a game menu (the Pip-Boy included) was open last frame; Use PipVision never captures then.
+    std::atomic_bool menu_open_{};
     // Game-thread-only postcombat remark: a child of the turn token, so input and load cancel it too.
     struct CompanionRemark final {
         CompanionRemark(const core::CancellationToken& turn, std::string key, std::uint32_t form)

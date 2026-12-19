@@ -60,7 +60,8 @@
       "enum": [
         "store_only",
         "describe",
-        "npc_portrait"
+        "npc_portrait",
+        "action_describe"
       ]
     },
     "perspective": {
@@ -149,6 +150,10 @@
       "type": "string",
       "maxLength": 500
     },
+    "action_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
     "context_sequence": {
       "type": "integer",
       "minimum": 1,
@@ -195,7 +200,7 @@
       "if": {
         "properties": {
           "interaction_mode": {
-            "enum": ["npc_portrait", "describe"]
+            "enum": ["npc_portrait", "describe", "action_describe"]
           }
         }
       },
@@ -203,6 +208,32 @@
         "required": [
           "subject"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "interaction_mode": {
+            "const": "action_describe"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "action_id"
+        ],
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "action_id"
+          ]
+        }
       }
     }
   ]

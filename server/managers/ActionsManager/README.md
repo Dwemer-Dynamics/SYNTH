@@ -70,6 +70,19 @@ ReadBook (Read_Aloud) is a `server_action`: it is offered to a v2 game that repo
 model chooses it the NPC reads the first passage of that title aloud in the same response
 (`ReadingManager\ReadBookAction`, reusing `CompanionReading`). Nothing is sent to the game.
 
+### Use PipVision
+
+UsePipVision (`action.use_pipvision`, `UsePipVision`) lets the answering NPC look through PipVision when the player
+asks what it sees or makes of something. It is offered only on owned flat player text or audio (no Rechat, Director,
+ambient or VR turn), only while `ACTION_USE_PIPVISION` is on (default off: each look is one extra vision model call)
+and a PipVision connector is set (`GLOBAL_ITT_CONNECTOR_ID`, the rule a describe capture uses), and only to a game that
+lists the capability and `visual_context.describe`. It carries no target and no argument. Its 300 in-game second hold
+per NPC is the declaration's cooldown, so the catalog stops listing it. The game takes one picture and posts it as an
+`action_describe` capture naming the action id; the server claims that issued action once (pending to dispatched in
+`core_action_intent`), before the provider call, and refuses a second capture, another NPC's action, another load's
+action or one past its deadline. The NPC then answers in an `external_reaction` bound to that capture. No new table.
+Ported from CHIM 4 `use_soulgaze`. Not checked with a live model or in game.
+
 ### Tasks, places and routine
 
 CreateTask, ResolveTask, RememberPlace and SetSchedule are `server_action`s of `NpcTaskManager\NpcTaskActions`:

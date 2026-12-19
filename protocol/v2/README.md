@@ -197,6 +197,18 @@ a model. A shared note reaches only that recipient's later prompts, as quoted
 document text, from a save that contains the share.
 On the server a shared revision is also kept as a `note` readable, so its recipient
 can read it aloud on request like a terminal entry; that adds nothing to the wire.
+## Use PipVision (2026-12-18)
+
+`action.use_pipvision` is an optional flat-only capability, listed only while the player sets `[Actions] UsePipVision`
+(beside the always-listed `visual_context.describe`). The server offers it only on owned player text or audio, while `ACTION_USE_PIPVISION` is on and
+a PipVision connector is set; the action is `use_pipvision` with empty arguments and no target. The game then freezes
+one frame and posts a v2 visual capture with `interaction_mode` `action_describe`, the action's actor as `subject` and
+`action_id` naming the action. The server claims that issued action once, before the provider call; a second capture,
+another actor or another load is refused. After the capture is described the game sends the action result
+(`succeeded`, detail `applied`), then one `external_reaction` bound to the capture, so the NPC answers about the
+picture without replacing the player's turn. Busy, missing or changed actors are `rejected` with detail
+`refused: ...`. VR never advertises the capability.
+
 ## In-game Hypnosis (2026-12-18)
 
 `npc.hypnosis.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. The client lists it only when it
