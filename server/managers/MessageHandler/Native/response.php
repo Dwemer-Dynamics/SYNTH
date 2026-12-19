@@ -302,6 +302,9 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
             if ($pace === null) return null;
         } elseif (!synth_wait_action_legacy_empty($line)) return null;
     }
+    // Follow names one other nearby actor (FollowActorOrder); a player target becomes Follow Player below.
+    $followActor = $serverCode===\Synth\Managers\ActionsManager\FollowActorOrder::CODE && ($event['protocol_version'] ?? 1)===2;
+    if ($followActor && !\Synth\Managers\ActionsManager\FollowActorOrder::supported($event)) return null;
     if ($capability==='action.attack' && ($event['protocol_version'] ?? 1)===2 && !synth_attack_supported($event)) return null;
     if ($capability==='action.read_quests' && !synth_protocol_player_journal_action_allowed()) return null;
     if (($event['protocol_version'] ?? 1)===2 && ($event['type'] ?? '')==='trigger'
@@ -469,6 +472,21 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
             || strcasecmp(strval($target['form_id']),'0x00000014')===0) return null;
         $arguments=[];
     }
+    if ($followActor) {
+        // Follow resolves its target exactly like Move To: one captured actor, never the NPC itself, and no other argument.
+        // The player is Follow Player, the companion order, with its own receipt.
+        if (!$nativeTarget || !is_array($target) || !is_array($captured['player'] ?? null)
+            || array_diff(array_keys($arguments),['target_name'])!==[]) return null;
+        $key=synth_rechat_actor_key($target);
+        if ($key===null || $key===synth_rechat_actor_key($actor)) return null;
+        if ($key===synth_rechat_actor_key($captured['player']) || strcasecmp(strval($target['form_id']),'0x00000014')===0) {
+            if (!in_array('action.follow_player',$capabilities,true)
+                || !\Synth\Managers\ActionsManager\CompanionOrders::supported($event,'FollowPlayer')) return null;
+            $serverCode='FollowPlayer';$capability='action.follow_player';$order=true;$followActor=false;$target=null;
+            $declared=\Synth\Managers\ActionsManager\ActionRegistry::find($serverCode);
+        }
+        $arguments=[];
+    }
     if ($capability==='action.barter') {
         // The sale is an offer only: the captured player is its buyer and the client asks before anything moves.
         $captured=$captured ?? synth_protocol_current_context($db,$event);
@@ -514,6 +532,14 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         $action['reply_line_id'] = $replyLine;
         if ($group) $action['group'] = true;
         try { \Synth\Managers\ActionsManager\CompanionOrders::validate($db,$event,$action); }
+        catch (DomainException) { return null; }
+    }
+    if ($followActor) {
+        // Bound to the NPC's own first reply line; it shares the one-order-per-request claim with the other orders.
+        $replyLine = \Synth\Managers\ActionsManager\CompanionOrders::claimReplyLine($context['request_id'],$actor);
+        if ($replyLine === null) return null;
+        $action['reply_line_id'] = $replyLine;
+        try { \Synth\Managers\ActionsManager\FollowActorOrder::validate($db,$event,$action); }
         catch (DomainException) { return null; }
     }
     if ($nativeTarget && $capability==='action.attack') {

@@ -1468,6 +1468,8 @@ function synth_protocol_record_action_intent($db, array $action): void
     if ($wait && empty(\Synth\Bootstrap::claimedRequest())) throw new LogicException('wait_emission_claim_required');
     $order=\Synth\Managers\ActionsManager\CompanionOrders::isIntent($action);
     if ($order && empty(\Synth\Bootstrap::claimedRequest())) throw new LogicException('order_emission_claim_required');
+    $followActor=($event['protocol_version'] ?? 1)===2 && \Synth\Managers\ActionsManager\FollowActorOrder::isIntent($action);
+    if ($followActor && empty(\Synth\Bootstrap::claimedRequest())) throw new LogicException('order_emission_claim_required');
     if ((($action['capability'] ?? '')==='action.read_quests'
             || in_array($action['server_code'] ?? $action['name'] ?? '',['ReadQuests','read_quests'],true))
         && !synth_protocol_player_journal_action_allowed()) throw new DomainException('private_quest_journal_not_shared');
@@ -1501,7 +1503,7 @@ function synth_protocol_record_action_intent($db, array $action): void
     }
     $guarded = !empty(\Synth\Bootstrap::claimedRequest());
     $native = $guarded && ($event['protocol_version'] ?? 1) === 2;
-    $persist = static function ($connection = null, ?array $owner = null) use ($db, $action, $event, $native, $transfer, $caps, $taking, $playerItem, $giftMenu, $wait, $attack, $order, $trade): void {
+    $persist = static function ($connection = null, ?array $owner = null) use ($db, $action, $event, $native, $transfer, $caps, $taking, $playerItem, $giftMenu, $wait, $attack, $order, $followActor, $trade): void {
         synth_protocol_assert_request_active();
         if ($wait && $owner!==$event) throw new LogicException('wait_emission_owner_changed');
         if ($attack && $owner!==$event) throw new LogicException('attack_emission_owner_changed');
@@ -1510,6 +1512,7 @@ function synth_protocol_record_action_intent($db, array $action): void
         if ($trade && $owner!==$event) throw new LogicException('trade_emission_owner_changed');
         if ($wait) synth_wait_action_validate($db,$event,$action);
         if ($order) \Synth\Managers\ActionsManager\CompanionOrders::validate($db,$event,$action);
+        if ($followActor) \Synth\Managers\ActionsManager\FollowActorOrder::validate($db,$event,$action);
         if ($attack) synth_attack_validate($db,$event,$action);
         if ((($action['capability'] ?? '')==='action.read_quests'
                 || in_array($action['server_code'] ?? $action['name'] ?? '',['ReadQuests','read_quests'],true))
@@ -1768,6 +1771,10 @@ function synth_protocol_bind_action_result($db, array $wireEvent, array &$gameRe
         $result['detail']=\Synth\Managers\ActionsManager\CompanionOrders::boundResultDetail($wireEvent,$row);
         // Likewise only the addressed NPC answers for a group companion order.
         \Synth\Bootstrap::set('SYNTH_WAIT_MEMBER_ACTION_RESULT', \Synth\Managers\ActionsManager\CompanionOrders::silentGroupResult($boundContext,$row));
+    }
+    // Follow an actor reports the verified actor it follows, or the game's refusal; never its raw receipt.
+    if (($wireEvent['protocol_version']??1)===2 && \Synth\Managers\ActionsManager\FollowActorOrder::isIntent(['name'=>$row['action_name'],'server_code'=>$row['action_name'],'capability'=>$row['capability']??''])) {
+        $result['detail']=\Synth\Managers\ActionsManager\FollowActorOrder::boundResultDetail($wireEvent,$row);
     }
     if (($wireEvent['protocol_version'] ?? 1)===2
         && (($row['capability'] ?? '')==='action.read_quests' || in_array($row['action_name'],['ReadQuests','read_quests'],true))

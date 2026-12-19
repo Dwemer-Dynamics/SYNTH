@@ -284,6 +284,10 @@ public:
         // on. VR never lists them.
         if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < 128)
             result.push_back("speech.gesture.v1");
+        // Follow a named nearby actor, a fifth companion order ([Actions] CompanionOrders and the order adapter). Listed
+        // last so a full manifest drops it instead of an existing capability; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && orders_available && result.size() < 128)
+            result.push_back("action.follow");
         return result;
     }
 

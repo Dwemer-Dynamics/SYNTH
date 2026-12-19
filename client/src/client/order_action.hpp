@@ -1,11 +1,13 @@
 #pragma once
 
-// Follow, Stop Following, Take a Seat and Set Pace orders. The server only names the order (and, for Set Pace, one
-// closed pace word); the game applies it through the runtime adapter, and the order is bound to the exact reply line it
-// rode on. Nothing here touches an actor: validation and receipts are engine-free, the adapter owns the physical order.
+// Follow, Follow an actor, Stop Following, Take a Seat and Set Pace orders. The server only names the order (and, for Set
+// Pace, one closed pace word; for Follow, one captured nearby actor); the game applies it through the runtime adapter, and
+// the order is bound to the exact reply line it rode on. Nothing here touches an actor: validation and receipts are
+// engine-free, the adapter owns the physical order.
 
 #include "protocol/v1_codec.hpp"
 #include "fallout/fallout_runtime.hpp"
+#include "targeting/targeting.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -19,7 +21,7 @@
 namespace synth::client {
 
 [[nodiscard]] inline bool is_order_action(std::string_view name) noexcept {
-    return name == "follow_player" || name == "stop_following" || name == "take_a_seat" || name == "set_pace";
+    return name == "follow_player" || name == "stop_following" || name == "take_a_seat" || name == "set_pace" || name == "follow";
 }
 
 // Set Pace's closed argument: default (the Follow package as authored), walk, jog or run.
@@ -121,13 +123,22 @@ private:
         if (observed.pace >= kOrderPaces.size()) throw std::invalid_argument{"order result pace is unknown"};
         receipt.emplace_back("pace", std::string{kOrderPaces[observed.pace]});
     }
+    // Follow alone reports the actor the running follow-actor package follows: the action's own target.
+    if (action.name == "follow") {
+        // prepare_order_action parsed request.form from this action's target.
+        if (!action.target || request.form == 0 || !observed.follows_actor || observed.target_form != request.form)
+            throw std::invalid_argument{"order result target differs"};
+        receipt.emplace_back("follows_actor", true);
+        receipt.emplace_back("target", protocol_native::identity_value(*action.target));
+    }
     auto encoded = json::write(json::Value{std::move(receipt)});
     if (encoded.size() > 1024) throw std::invalid_argument{"order physical receipt exceeds detail budget"};
     return encoded;
 }
 
 // The NPC must be the addressed, live, non-player actor of this playthrough; the order carries no target and no
-// arguments, except Set Pace's one closed pace, and the game decides where and how it is applied.
+// arguments, except Set Pace's one closed pace and Follow's one captured actor, and the game decides where and how it is
+// applied.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_order_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn, core::SnapshotClock::time_point deadline) {
     if (snapshot.game() != core::Game::fallout4 || snapshot.variant() != core::RuntimeVariant::flat ||
@@ -135,7 +146,7 @@ private:
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||
         !is_order_action(action.name) || action.capability != "action." + action.name ||
         action.action_id.empty() || action.action_id.size() > 128 || action.reply_line_id.empty() ||
-        action.reply_line_id.size() > 128 || action.target || !action.arguments.is_object() ||
+        action.reply_line_id.size() > 128 || (action.name == "follow") != action.target.has_value() || !action.arguments.is_object() ||
         action.arguments.as_object().size() != (action.name == "set_pace" ? 1U : 0U))
         throw std::invalid_argument{"invalid order owner, deadline, reply binding or arguments"};
     std::uint8_t pace{};
@@ -165,12 +176,37 @@ private:
     // A hostile or fighting NPC takes no order; the game's own AI keeps priority in combat.
     if (performer->in_combat() || performer->hostile_to_player())
         throw std::invalid_argument{"order actor is in combat or hostile"};
+    // Follow: one captured, live, calm actor of this playthrough within 1024 units of the NPC, never the player (the server
+    // sends Follow Player for that) and never the NPC itself. The adapter checks it again live, with its cell.
+    std::uint32_t leader{};
+    if (action.name == "follow") {
+        (void)protocol_native::identity(protocol_native::identity_value(*action.target));
+        const auto& text = action.target->form_id;
+        if (text.size() != 10 || !text.starts_with("0x")) throw std::invalid_argument{"invalid Follow target FormID"};
+        const auto read = std::from_chars(text.data() + 2, text.data() + 10, leader, 16);
+        if (read.ec != std::errc{} || read.ptr != text.data() + 10 || leader == 0 || leader == 0x14 ||
+            leader == snapshot.player().form_id() || leader == form_id || action.target->playthrough_id != snapshot.player().playthrough_id())
+            throw std::invalid_argument{"target_unavailable: Follow requires another actor of this playthrough"};
+        const core::ActorSnapshot* found{};
+        for (const auto& actor : snapshot.actors()) {
+            if (actor.form_id() != leader) continue;
+            if (found || actor.origin_plugin() != action.target->origin_plugin || actor.playthrough_id() != action.target->playthrough_id ||
+                !actor.alive() || actor.disabled() || actor.hostile_to_player())
+                throw std::invalid_argument{"target_unavailable: unavailable, hostile, ambiguous or mismatched Follow target"};
+            found = &actor;
+        }
+        if (!found) throw std::invalid_argument{"target_unavailable: the Follow target is absent from the captured scene"};
+        if (!(targeting::distance(performer->position(), found->position()) <= 1024.0))
+            throw std::invalid_argument{"target_unavailable: the Follow target is out of the NPC's reach"};
+    }
     const auto name = action.name == "follow_player" ? runtime::RuntimeActionName::follow_player
         : action.name == "stop_following" ? runtime::RuntimeActionName::stop_following
+        : action.name == "follow" ? runtime::RuntimeActionName::follow_actor
         : action.name == "set_pace" ? runtime::RuntimeActionName::set_pace : runtime::RuntimeActionName::take_a_seat;
     runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn, deadline,
         action.action_id};
     request.pace = pace;
+    request.form = leader;
     return request;
 }
 
