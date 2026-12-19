@@ -337,6 +337,17 @@ See [WORLD-EVENTS.md](WORLD-EVENTS.md). No gameplay or deployment proof.
 
 Both settings are off by default and only act on Fallout 4 1.11.240. No gameplay or deployment proof.
 
+## Background place looks
+
+- [ ] Flat in game with `[PipVision] BackgroundPlaces=true` and the server's `VISION_BACKGROUND_PLACES` on: a few seconds
+  after arriving in a location without a look, the HUD blinks off for one picture and the place's look appears on the
+  PipVision Looks page; nobody speaks about it.
+- [ ] The same location is not sent again in that session, and a place that already has a look makes no vision call.
+- [ ] No picture is taken in a menu, in combat, while recording or while an NPC talks.
+- [ ] VR: builds, and never lists `vision.place_background.v1`.
+
+Off on both sides by default. No gameplay or deployment proof.
+
 ## Event comment speakers
 
 - [x] Off game: `candidates` and `world_reaction` schema, fixtures and golden bytes; a line from an NPC that was not

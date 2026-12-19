@@ -145,6 +145,7 @@ public:
                                                              bool speech_gestures = false,
                                                              bool use_pipvision = false,
                                                              bool name_targeting = false,
+                                                             bool background_places = false,
                                                              std::size_t capabilities_max = 128) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -342,6 +343,11 @@ public:
         // activation.v1, so only a server that took 256 capabilities sees it; VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.perk.v1");
+        // Background place looks ([PipVision] BackgroundPlaces): the server grants place_vision only while
+        // VISION_BACKGROUND_PLACES is on. Only for a server that took 256 capabilities, after perk.v1; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && background_places && capabilities_max >= 256 &&
+            result.size() < capabilities_max)
+            result.push_back("vision.place_background.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

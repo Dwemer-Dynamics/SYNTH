@@ -1802,6 +1802,15 @@ void pump_runtime_impl() {
             } else {
                 pip_vision_mode = mode;
             }
+        } else if (!pip_vision_pending && !regular_dialogue_blocked && !menu_mode && !player_in_combat && !captured &&
+                   !chat_composing() && session->place_capture_due(now)) {
+            // A background place look always hides the HUD first, then takes the picture two frames later.
+            if (pip_vision_presentation.begin(true, 0)) {
+                pip_vision_pending = PendingPipVision{"place_describe", std::nullopt, session.get(),
+                    runtime->generation().value(), 2, now + std::chrono::seconds{2}};
+            } else {
+                pip_vision_mode = "place_describe";
+            }
         }
         if (pip_vision_mode) {
             const auto* owner = session.get();
@@ -1857,6 +1866,7 @@ void pump_runtime_impl() {
             }
             // First entry into a named location: its catalog record is queued before this snapshot's context.
             session->note_location_entry(*runtime, snapshot);
+            session->observe_place(snapshot, now);
             session->observe_companion_encounter(snapshot);
             if (periodic && !manual) session->observe_party(snapshot);
             const auto player_history = periodic && !manual && session->publish_player_event(snapshot);

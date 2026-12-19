@@ -169,7 +169,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | PrivateThoughts | — | not started (P11) |
 | Diary | Diary code inside `MemoryManager/Native`; no WaitDiary. | partial (P10) |
 | QuestEngine, QuestAuthoring | `QuestManager` (access, knowledge, reactions, quest memory `QuestMilestones`, `QuestShadowDecision`, authored quests `AuthoredQuests`, `QuestDefinition`, `AuthoredQuestProgression`, `QuestDraftGenerator`). | partial (P22: no Dynamic Oghma watch rules, P25. P23: authoring, activation, server-side progress and NPC-paid rewards; A85-3: model drafts without rewards, off by default; no game-placed assets or Pip-Boy entry) |
-| VisionManager | `VisualContext`: PipVision capture, looks (`VisionLooks`, `core_vision_look`), gallery actions. No background vision | partial (P26) |
+| VisionManager | `VisualContext`: PipVision capture, looks (`VisionLooks`, `core_vision_look`), gallery actions. Background place looks (A92-4, `VISION_BACKGROUND_PLACES`, off by default): the flat game sends one HUD-free `place_describe` capture when the player settles in a new location, described once only while the place has no look. No background NPC or equipment captures | partial (P26) |
 | ReplyReview | Response viewer and replay CLI. | partial (P37) |
 | DatabaseBackups, PlaythroughCopies | Automatic backup in `ServerStatus/Native`; playthrough snapshots in `SaveState`. | partial (P44) |
 | McpAdapter | `managers/McpAdapter`: loopback-only MCP endpoint over the edit API; 11 read (three server-log tools over `ServerLogTools`) and 4 write tools. No `journal_list` tool. | partial (P46) |

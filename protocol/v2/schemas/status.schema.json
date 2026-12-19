@@ -302,6 +302,10 @@
       "$comment": "context.nearby_equipment.v1 (flat): equipped-only gear of nearby NPCs may ride later dialogue contexts",
       "type": "boolean"
     },
+    "place_vision": {
+      "$comment": "vision.place_background.v1 (flat): the game may send place_describe captures of a new location",
+      "const": true
+    },
     "capabilities_max": {
       "$comment": "protocol.capabilities_max.v1: this server accepts up to 256 capabilities in later v2 events",
       "const": 256

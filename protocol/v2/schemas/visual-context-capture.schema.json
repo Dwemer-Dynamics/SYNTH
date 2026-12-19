@@ -61,7 +61,8 @@
         "store_only",
         "describe",
         "npc_portrait",
-        "action_describe"
+        "action_describe",
+        "place_describe"
       ]
     },
     "perspective": {
@@ -208,6 +209,28 @@
         "required": [
           "subject"
         ]
+      }
+    },
+    {
+      "$comment": "vision.place_background.v1: a background place look is flat only and names no subject",
+      "if": {
+        "properties": {
+          "interaction_mode": {
+            "const": "place_describe"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "subject"
+          ]
+        },
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          }
+        }
       }
     },
     {

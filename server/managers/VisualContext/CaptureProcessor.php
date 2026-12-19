@@ -57,6 +57,19 @@ final class CaptureProcessor
             throw new \SynthVisualRequestException(422, 'invalid_image', 'Published media is not a valid bounded image.');
         }
 
+        // A background place look (place_describe) is described only while the setting is on and the place has none; a
+        // known or unnamed place is answered here, before anything is stored and without a vision call.
+        $placeDescribe = $request['interaction_mode'] === VisionLooks::PLACE_MODE;
+        if ($placeDescribe) {
+            if (!VisionLooks::backgroundPlacesEnabled()) {
+                throw new \SynthVisualRequestException(409, 'place_vision_disabled', 'Background place looks are off.');
+            }
+            $skip = VisionLooks::placeSkipReason($request['world']['worldspace'], $request['world']['location']);
+            if ($skip !== '') {
+                return [200, true, ['code' => $skip]];
+            }
+        }
+
         $subject = is_array($request['subject'] ?? null) ? $request['subject'] : [];
         $actorIdentityId = $subject !== [] ? synth_protocol_actor_identity_id($db, $subject) : 0;
         synth_media_register($db, $media, [
@@ -162,7 +175,18 @@ final class CaptureProcessor
             // Use PipVision: the capture must name the NPC's issued, unclaimed action; it is claimed once, before the provider.
             \Synth\Managers\ActionsManager\UsePipVision::claimCapture($db, $request, (int) $actorIdentityId);
         }
-        if (in_array($request['interaction_mode'], ['describe', \Synth\Managers\ActionsManager\UsePipVision::MODE], true)) {
+        if ($placeDescribe) {
+            // The place alone: no subject, no people and no reaction afterwards.
+            $result = synthIttDescribe($media['path'], [
+                'worldspace' => $world['worldspace'],
+                'location' => $world['location'],
+                'instruction' => VisionLooks::PLACE_INSTRUCTION,
+            ]);
+            synth_visual_validate_runtime($db, $request);
+            $description = $result['description'];
+            $provider = $result['provider'];
+            $model = $result['model'];
+        } elseif (in_array($request['interaction_mode'], ['describe', \Synth\Managers\ActionsManager\UsePipVision::MODE], true)) {
             $connectorMetadata = [
                 'worldspace' => $world['worldspace'],
                 'location' => $world['location'],

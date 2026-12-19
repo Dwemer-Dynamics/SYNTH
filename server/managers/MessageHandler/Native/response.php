@@ -832,6 +832,11 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         && in_array('context.nearby_equipment.v1', $event['capabilities'] ?? [], true)
         && function_exists('synthPromptContextOptionEnabled')
         && synthPromptContextOptionEnabled('enabled_appearance_subsections', 'nearby_equipment')) $statusPayload['nearby_equipment'] = true;
+    // Background place looks (vision.place_background.v1): a flat v2 init that listed it, only while VISION_BACKGROUND_PLACES is on.
+    if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && in_array(\Synth\Managers\VisualContext\VisionLooks::PLACE_CAPABILITY, $event['capabilities'] ?? [], true)
+        && \Synth\Managers\VisualContext\VisionLooks::backgroundPlacesEnabled()) $statusPayload['place_vision'] = true;
     // The terminal answer to a voice turn whose transcript opened with another offered candidate's name.
     if ($status === 'speech_retarget' && is_array($detail['retarget'] ?? null)) $statusPayload['retarget'] = $detail['retarget'];
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.
