@@ -3,7 +3,7 @@
 /**
  * The producers of the gameplay layer of World Knowledge (chevo's GameplayOghma worker rules, #719 and #732, for
  * Fallout 4): what play itself teaches NPCs, written to core_worldknowledge_acquaintance and core_worldknowledge_fact
- * and read by GameplayKnowledge. No model or network call; only registered NPCs (core_npc) take part, never the player.
+ * and read by GameplayKnowledge. No model or network call; only registered NPCs (core_npc) learn, never the player.
  *
  * - Introductions (talk, party): when an NPC answers the player, it and each companion in the party have met (basic).
  *   Meeting on PARTY_DAYS different game days makes it advanced. Two companions travelling together count as party.
@@ -17,15 +17,24 @@
  *   for its witnesses. A registered NPC downed is a fact for the audience present, heard in the place after a game day.
  * - Deaths (death): a registered NPC's death in context.actor_events is a fact for itself, its registered killer and
  *   the audience present.
+ * - Happenings (happening, CHIM 4's GameplayOghma happenings): a location the player cleared (context.world_events
+ *   location_cleared) is a fact about the player, "{{player}} [and party] cleared <place>.", for the audience present and
+ *   the companions (actor_states teammates; "and party" only when one is present). An unregistered foe the player killed
+ *   (actor_events death, other_actor 0x00000014) is one when its name starts "Legendary " or its captured level is at least
+ *   RumorSeverity::HARD_KILL_LEVELS above the player's: "{{player}} killed a legendary <foe> at <place>." or "{{player}}
+ *   killed <foe>, a far stronger foe, at <place>.". Both are rated by RumorSeverity (cleared and feat, the player counting
+ *   as a profiled subject) and spread from the cleared place or the place of the kill. Other unregistered deaths teach
+ *   nothing; a group-deaths rumor (CHIM 4's groupDeaths) is not ported, as it needs a death-count store.
  * - Returns from the dead (context.actor_events kind resurrected): a registered NPC alive again ends its death facts
  *   learned before, so they are no longer told, spread or renewed. A later death adds a new fact.
  * - Rumors of the day (rumor): written by the daily rumor scan (workers/RumorScan) through rumor(), off by default.
- * - Crimes, deaths and rumors of the day are rated by RumorSeverity: their score sets how far they spread (witnesses
+ * - Crimes, deaths, happenings and rumors of the day are rated by RumorSeverity: their score sets how far they spread (witnesses
  *   only, the place, the region, every region) and until when they are told (expires_gamets).
  * - Party changes (party): a registered companion joining or leaving (player_event party_changed) is a fact for itself
  *   and the companions present, heard in the place after a game day.
  * - Repeats (renewals): a crime other than murder, a downed NPC, a death or a party change carries a renew key (crime:
- *   <kind>:<place>, downed:<victim>:<place>, death:<victim>:<killer>, party:<companion>:<joined|left>). A repeat while a fact with
+ *   <kind>:<place>, downed:<victim>:<place>, death:<victim>:<killer>, party:<companion>:<joined|left>, cleared:<place>,
+ *   feat:<foe>:<place>). A repeat while a fact with
  *   its key is still told (and not judged none) renews that fact instead of adding one: it is told for its own severity's
  *   lifetime (MAX_AGE_DAYS without one) from the repeat and the repeat's audience hears it, once per fact and game day.
  *   A witnessed murder names no victim, so murders never renew. A party fact never renews past a newer opposite change.
@@ -178,7 +187,8 @@ final class GameplayLearning
     }
 
     /**
-     * Facts from an admitted context's world events: witnessed crimes and registered NPCs downed. Runs inside context
+     * Facts from an admitted context's world events: witnessed crimes, registered NPCs downed and locations the player
+     * cleared. Runs inside context
      * admission, after WorldEventHistory stored them, only for the events it recorded for the first time ($new), so a
      * retried event never adds a second fact after its first folded into a death.
      *
@@ -197,6 +207,7 @@ final class GameplayLearning
         [$at, $place, $regions, $playerTag, $present] = self::scene($payload);
         $registered = null;
         $settlement = null;
+        $companions = null;
         foreach (\Synth\Managers\ContextManager\WorldEvent::validate($payload['world_events']) as $world) {
             $key = 'world:' . strval($event['session_id'] ?? '') . ':' . $world['event_id'];
             if (!isset($new[$world['event_id']]) || strlen($key) > 200) {
@@ -238,6 +249,21 @@ final class GameplayLearning
                     array_values(array_unique(array_merge([$tag], $present))),
                     $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]], $key, $gamets, null,
                     'downed:' . $tag . ':' . $place);
+            } elseif ($world['kind'] === 'location_cleared') {
+                // The player cleared a location: a fact for the audience present and the companions, spread from that place.
+                $where = self::name($world['object']['display_name']);
+                $whereTag = GameplayKnowledge::tag($where);
+                if ($whereTag === '') {
+                    continue;
+                }
+                $companions ??= self::companions($payload, $playerTag);
+                $audience = array_values(array_unique(array_merge($present, $companions)));
+                $settlement ??= self::inSettlement($db, $payload);
+                $rating = RumorSeverity::rate(RumorSeverity::score('cleared', true, false, $settlement, count($audience)),
+                    $gamets, $whereTag, $regions);
+                self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'happening', GameplayKnowledge::PLAYER
+                    . ($companions === [] ? '' : ' and party') . ' cleared ' . $where . '.', $audience, $rating['spread'], $key,
+                    $gamets, $rating, 'cleared:' . $whereTag);
             }
         }
     }
@@ -245,7 +271,8 @@ final class GameplayLearning
     /**
      * Facts from the deaths in a newly admitted actor_events batch (death records, killer in other_actor): a registered
      * NPC killed or dead is a fact for itself, its registered killer and the audience present, spread by its severity
-     * (RumorSeverity). Runs inside context admission, after worldEvents, only for a new batch. A player kill folds into a held witnessed murder fact instead (see the class comment).
+     * (RumorSeverity); an unregistered legendary or far stronger foe the player killed is a happening about the player.
+     * Runs inside context admission, after worldEvents, only for a new batch. A player kill folds into a held witnessed murder fact instead (see the class comment).
      *
      * @param array<string, mixed> $event The admitted v2 context event.
      */
@@ -261,11 +288,18 @@ final class GameplayLearning
         [$at, $place, $regions, $playerTag, $present] = self::scene($payload);
         // Names come from this context's actor_states, where admission already bound each actor exactly once.
         $names = [];
+        $levels = [];
+        $playerLevel = null;
         $followers = [];
         foreach ((array) ($payload['actor_states'] ?? []) as $state) {
             $actor = is_array($state) ? ($state['actor'] ?? null) : null;
             if (is_array($actor) && is_string($actor['form_id'] ?? null) && is_string($actor['origin_plugin'] ?? null)) {
                 $names[strtoupper($actor['form_id']) . '|' . strtolower($actor['origin_plugin'])] = self::name(strval($actor['display_name'] ?? ''));
+                $level = is_int($state['level'] ?? null) && $state['level'] > 0 ? $state['level'] : null;
+                $levels[strtoupper($actor['form_id']) . '|' . strtolower($actor['origin_plugin'])] = $level;
+                if (strtoupper($actor['form_id']) === '0X00000014') {
+                    $playerLevel = $level;
+                }
                 if (($state['teammate'] ?? false) === true) {
                     $followers[GameplayKnowledge::tag(strval($actor['display_name'] ?? ''))] = true;
                 }
@@ -275,6 +309,7 @@ final class GameplayLearning
         $nameOf = static fn (mixed $actor): string => is_array($actor)
             ? ($names[strtoupper(strval($actor['form_id'] ?? '')) . '|' . strtolower(strval($actor['origin_plugin'] ?? ''))] ?? '') : '';
         $registered = null;
+        $companions = null;
         foreach ((array) ($batch['events'] ?? []) as $index => $record) {
             $kind = is_array($record) ? ($record['kind'] ?? '') : '';
             if ($kind !== 'death' && $kind !== 'resurrected') {
@@ -284,7 +319,34 @@ final class GameplayLearning
             $victimTag = GameplayKnowledge::tag($victim);
             $registered ??= array_map(static fn (string $npc): string => GameplayKnowledge::tag($npc),
                 Npc::namesForPlaythrough($db, $playthrough, 2000));
-            if ($victimTag === '' || $victimTag === $playerTag || !in_array($victimTag, $registered, true)) {
+            if ($victimTag === '' || $victimTag === $playerTag) {
+                continue;
+            }
+            if (!in_array($victimTag, $registered, true)) {
+                // An unregistered foe the player killed is a feat when legendary or far stronger (RumorSeverity::legendary,
+                // HARD_KILL_LEVELS above the player's captured level): a fact about the player for the audience present
+                // and the companions. Any other unregistered death teaches nothing.
+                $level = is_array($record['actor'] ?? null) ? ($levels[strtoupper(strval($record['actor']['form_id'] ?? ''))
+                    . '|' . strtolower(strval($record['actor']['origin_plugin'] ?? ''))] ?? null) : null;
+                $legendary = RumorSeverity::legendary($victim);
+                if ($kind !== 'death' || strtoupper(strval($record['other_actor']['form_id'] ?? '')) !== '0X00000014'
+                    || (!$legendary && ($level === null || $playerLevel === null || $level < $playerLevel + RumorSeverity::HARD_KILL_LEVELS))) {
+                    continue;
+                }
+                $key = 'feat:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
+                    . strval($batch['batch_id'] ?? '') . ':' . $index;
+                $foe = $legendary ? trim(mb_substr($victim, 10, null, 'UTF-8')) : $victim;
+                if (strlen($key) > 200 || $foe === '') {
+                    continue;
+                }
+                $companions ??= self::companions($payload, $playerTag);
+                $audience = array_values(array_unique(array_merge($present, $companions)));
+                $settlement ??= self::inSettlement($db, $payload);
+                $rating = RumorSeverity::rate(RumorSeverity::score('feat', true, false, $settlement, count($audience)),
+                    $gamets, $place, $regions);
+                self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'happening', GameplayKnowledge::PLAYER . ' killed '
+                    . ($legendary ? 'a legendary ' . $foe . $at : $foe . ', a far stronger foe' . ($at === '' ? '' : ',' . $at)) . '.',
+                    $audience, $rating['spread'], $key, $gamets, $rating, $place === '' ? null : 'feat:' . $victimTag . ':' . $place);
                 continue;
             }
             // Alive again (context.actor_events.resurrected.v1): its death is no longer told, nor spread or renewed.
@@ -628,6 +690,20 @@ final class GameplayLearning
         }
 
         return $load;
+    }
+
+    // The tags of the companions present (actor_states teammates, never the player), at most MAX_PARTY.
+    private static function companions(array $payload, string $playerTag): array
+    {
+        $companions = [];
+        foreach ((array) ($payload['actor_states'] ?? []) as $state) {
+            $tag = is_array($state) && ($state['teammate'] ?? false) === true ? GameplayKnowledge::tag(strval($state['actor']['display_name'] ?? '')) : '';
+            if ($tag !== '' && $tag !== $playerTag && count($companions) < self::MAX_PARTY) {
+                $companions[$tag] = $tag;
+            }
+        }
+
+        return array_values($companions);
     }
 
     /**

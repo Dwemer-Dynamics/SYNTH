@@ -2,9 +2,10 @@
 
 require_once __DIR__.'/player_event.php';
 require_once __DIR__.'/observation_reaction.php';
+require_once dirname(__DIR__,2).'/WorldKnowledgeManager/RumorSeverity.php';
 
 // Levels a victim must stand above the Sole Survivor for a party kill to be named in the combat_end fact.
-const SYNTH_HARD_KILL_LEVELS=10;
+const SYNTH_HARD_KILL_LEVELS=\Synth\Managers\WorldKnowledgeManager\RumorSeverity::HARD_KILL_LEVELS;
 // Default NOTABLE_KILL_RACES: big creatures named after a party kill at any level (matched by race name or editor ID).
 const SYNTH_NOTABLE_KILL_RACES='Deathclaw, Super Mutant Behemoth, Mirelurk Queen, Sentry Bot, Fog Crawler, Mirelurk King, Yao Guai';
 
@@ -66,7 +67,7 @@ function synthCombatHardKill($db, array $event, array $context, array $transitio
             if (($record['kind'] ?? '')!=='death' || $victim===null || $killer===null || $killerKey===$victimKey
                 || ($killerKey!==$player && ($killer['teammate'] ?? false)!==true)) continue;
             $level=is_int($victim['level'] ?? null) ? $victim['level'] : null;
-            $notable=stripos(strval($victim['actor']['display_name'] ?? ''),'Legendary ')===0
+            $notable=\Synth\Managers\WorldKnowledgeManager\RumorSeverity::legendary(strval($victim['actor']['display_name'] ?? ''))
                 || isset($races[$race($victim['race'] ?? '')]);
             if ((!$notable && ($level===null || $level<$transition['after']['level']+SYNTH_HARD_KILL_LEVELS))
                 || ($best!==null && [$notable,$level ?? 0]<=[$best['notable'],$best['level']])) continue;
