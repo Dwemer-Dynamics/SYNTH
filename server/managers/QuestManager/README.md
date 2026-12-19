@@ -9,7 +9,7 @@ The old `lib/` hooks were removed in R03; callers require the `Native/` files di
 | `Native/quest_knowledge.php` | The derived, per-reader quest knowledge view and its prompt block. | `lib/quest_knowledge.php` |
 | `Native/quest_access.php` | Reviewed catalogue access: canonical topics and the quest gate for World Knowledge. | `lib/quest_access.php` |
 | `Native/quest_reaction.php` | Tracked-objective change detection and the quest reaction binding. | `lib/quest_reaction.php` |
-| `QuestMilestones.php` | Quest memory (P22): each quest started, stage set or stopped, once per playthrough, and the narrator's `<quest_progress>` section. | new |
+| `QuestMilestones.php` | Quest memory (P22): each quest started, stage set or stopped, once per playthrough, the narrator's `<quest_progress>` section and a companion's witnessed `<quest_memory>`. | new |
 | `QuestShadowDecision.php` | Shadow quest decisions (P22): which displayed quest an exchange moved on, logged only. | new |
 | `QuestDefinition.php` | The authored quest definition (P23): validation and the NPCs a quest names. | new |
 | `AuthoredQuests.php` | The AI Quest Manager (P23): saving revisions, activation, the page's operations and the `<authored_quests>` prompt section. | new |
@@ -25,9 +25,19 @@ journal witness that showed the quest. `synth_protocol_persist_quest_events` and
 hand the admitted steps to `QuestMilestones`, which keeps each once per playthrough in `core_quest_milestone`
 (`QuestMilestone`, `QuestMilestoneDao`), with the game time it was first seen.
 
-Only the narrator reads it: `TurnPromptBuilder` adds `<quest_progress>` (the 12 newest steps at or before the loaded
-game time) when the narrator answers on v2. NPCs never see the player's journal. A stopped quest is worded as ended,
-never completed, unless the game flagged it failed.
+The narrator reads it all: `TurnPromptBuilder` adds `<quest_progress>` (the 12 newest steps at or before the loaded
+game time) when the narrator answers on v2. A stopped quest is worded as ended, never completed, unless the game flagged
+it failed.
+
+Witnessed steps (CHIM 4's quest party witnesses, off unless `QUEST_COMPANION_MEMORY` is on). This overrides the earlier
+narrator-only rule for companions alone. When a quest step is admitted, each teammate captured in that context's
+`actor_states` (alive, enabled, `life_state` alive, one unambiguous identity in target/audience, at most 5) is kept as
+its witness in `core_quest_witness` (`QuestWitness`, `QuestWitnessDao`). The row holds the journal's quest name and the
+one displayed objective when the journal showed exactly one. When that companion answers on v2, `TurnPromptBuilder`
+adds `<quest_memory>`: at most 6 witnessed steps at or before the loaded game time. While it is a teammate in the
+current context, the section also shows the journal's tracked quest with up to 3 open objectives. Other NPCs never see
+the player's journal, and `read_quests` stays narrator-only. Loading an earlier save removes later witnessed steps
+(`GameplayLearning::rewind`). No model call.
 
 ## Shadow quest decisions (chevo `QuestEngine/VanillaQuestDecision`)
 

@@ -361,7 +361,8 @@ final class GameplayLearning
 
     /**
      * Forgets the facts an earlier save never reached: the facts of the playthrough learned after the game time of the
-     * first context of a session generation (a load or reconnect) are removed. Runs inside context admission, before the
+     * first context of a session generation (a load or reconnect) are removed, and so are the quest steps its companions
+     * witnessed after it (core_quest_witness). Runs inside context admission, before the
      * producers, whether or not WORLDKNOWLEDGE_GAMEPLAY is on, and only for that first context: later contexts of one
      * generation arrive out of game-time order, so their game time is never a reload signal.
      *
@@ -373,6 +374,8 @@ final class GameplayLearning
         $gamets = self::gamets($event['payload'] ?? []);
         if (is_string($playthrough) && $playthrough !== '' && $gamets > 0) {
             WorldKnowledgeGameplay::forgetFactsAfter($db, $playthrough, $gamets);
+            // Companion quest memory forgets the steps the loaded save never reached too (QuestMilestones).
+            \Synth\Core\Entities\System\QuestWitness::forgetAfter($db, $playthrough, $gamets);
         }
     }
 

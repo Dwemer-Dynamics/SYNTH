@@ -7,6 +7,7 @@ Model-named actions that the game applies. It holds `CompanionOrders` and the op
 `FollowPlayer`, `StopFollowing`, `TakeASeat` and `SetPace` become typed `follow_player`, `stop_following`,
 `take_a_seat` and `set_pace` actions. The server names the order (Set Pace also one closed pace, offered only while
 the NPC holds a SYNTH Follow order) and binds it to the NPC's own first reply line; the game applies it. See `docs/COMPANION-ORDERS.md` for the contract.
+With `GROUP_ORDER_COMMANDS` (off by default), "You two, take a seat" gives one order per eligible NPC (2 to 5), each riding the addressed NPC's first reply line with `"group": true`.
 
 Legacy hooks (thin call-throughs): `Native/functions.php` (the action definitions, formerly `functions/functions.php`), `managers/MessageHandler/Native/response.php`,
 `managers/ActionsManager/Native/synth_command_payload.php`, `managers/MessageHandler/Native/synth_protocol_state.php`.
@@ -57,10 +58,12 @@ cooldowns, follow-ups and dispatch equal to the shipped catalog (`data/core_acti
 
 ### NPC actions the flat game applies
 
-ComeCloser, Surrender, ReturnHome, Sleep, MakeFollower and PickupItem reach a flat v2 game that lists their capability
-(`action.come_closer`, `action.surrender`, `action.return_home`, `action.sleep`, `action.make_follower`,
-`action.pickup_item`); VR lists none of them. The first five carry no target and no argument (the model's blank target
-is dropped); PickupItem carries only its exact `RefID:ItemName`. The game reports one ordinary action result. Behaviour
+ComeCloser, MoveTo, Surrender, ReturnHome, Sleep, MakeFollower and PickupItem reach a flat v2 game that lists their
+capability (`action.come_closer`, `action.move_to`, `action.surrender`, `action.return_home`, `action.sleep`,
+`action.make_follower`, `action.pickup_item`); VR lists none of them. ComeCloser, Surrender, ReturnHome, Sleep and
+MakeFollower carry no target and no argument (the model's blank target is dropped); PickupItem carries only its exact
+`RefID:ItemName`; MoveTo carries only its target, one captured NPC named unambiguously, never the player or the NPC
+itself (the game also requires it within 1024 units). The game reports one ordinary action result. Behaviour
 and limits: the SYNTH client's `docs/design/NPC-ACTIONS.md`.
 
 ReadBook (Read_Aloud) is a `server_action`: it is offered to a v2 game that reports reads or note shares, and when the

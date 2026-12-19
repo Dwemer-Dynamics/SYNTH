@@ -43,7 +43,8 @@ inline void append_order_capabilities(std::vector<std::string>& capabilities, co
 }
 
 // Remembers the NPC reply lines this session accepted, so an order applies only for the exact line it rode on.
-// A cancelled or replaced turn never applies its order; each reply line carries at most one order.
+// A cancelled or replaced turn never applies its order. A reply line carries one order for its speaker, or a group
+// order: one order per member (up to 5, each once), and only actions marked as group orders name another actor.
 class OrderReplyBinding final {
 public:
     void note_reply(const protocol_native::Line& line, const protocol_native::Identity& speaker, const core::CancellationToken& turn) {
@@ -53,16 +54,24 @@ public:
         replies_.push_back(Reply{line.generation, line.request_id, line.turn_id, line.line_id, order_actor_key(speaker), turn, false});
     }
 
-    // Called under the action queue lock path; true exactly once per reply line while its turn is live.
+    // Called under the action queue lock path; true exactly once per reply line (per member for a group order) while
+    // its turn is live.
     [[nodiscard]] bool claim(const protocol_native::Line& line, const protocol_native::Action& action, const core::CancellationToken& turn) {
         if (action.reply_line_id.empty() || turn.is_cancelled()) return false;
+        const auto actor = order_actor_key(action.actor);
         std::scoped_lock lock{mutex_};
         for (auto& reply : replies_) {
             if (reply.line_id != action.reply_line_id) continue;
             if (reply.consumed || reply.generation != line.generation || reply.request_id != line.request_id ||
-                reply.turn_id != line.turn_id || reply.actor != order_actor_key(action.actor) ||
-                reply.turn.is_cancelled() || reply.turn.generation() != turn.generation()) return false;
-            reply.consumed = true;
+                reply.turn_id != line.turn_id || reply.turn.is_cancelled() || reply.turn.generation() != turn.generation()) return false;
+            if (!action.group) {
+                if (reply.actor != actor || !reply.members.empty()) return false;
+                reply.consumed = true;
+                return true;
+            }
+            if (!is_order_action(action.name) || reply.members.size() >= kGroupLimit ||
+                std::ranges::find(reply.members, actor) != reply.members.end()) return false;
+            reply.members.push_back(actor);
             return true;
         }
         return false;
@@ -74,11 +83,13 @@ public:
     }
 
 private:
+    static constexpr std::size_t kGroupLimit = 5;
     struct Reply {
         std::uint64_t generation{};
         std::string request_id, turn_id, line_id, actor;
         core::CancellationToken turn;
         bool consumed{};
+        std::vector<std::string> members; // Group order members already claimed on this line.
     };
     std::mutex mutex_;
     std::deque<Reply> replies_;

@@ -11,6 +11,8 @@ Open SYNTH chat and type `/narrator` for help:
 - `/narrator retire <number or name>` removes a narrator from this save's roster.
 - `/narrator accept` / `/narrator decline` answers an update sent from the Narration page.
 - `/narrator talk` directs typed chat and push-to-talk to the selected private narrator.
+- `/narrator talk <number or name>` talks privately to another narrator in this save's roster; see below.
+- `/narrator chorus` talks to the whole chorus: the selected narrator and its invited guests; see below.
 - `/narrator npcs` returns to ordinary NPC input.
 - `/narrator scene` requests private commentary on the captured scene.
 - `/narrator transcript` opens the latest transcript page in chat; `/narrator older` opens the previous page.
@@ -45,6 +47,43 @@ each kind on; all are off by default:
 A line goes only to the narrator the save selected, never while a narrator reply is playing or the player is talking
 to an object. A refused cue records nothing and shows nothing. An admitted cue records a short label such as
 "(The game was loaded.)" as the player's side of the transcript, like scene commentary.
+
+## Talking to another roster narrator
+
+With two or more narrators in the save's roster, `/narrator talk <number or name>` speaks privately to one that is
+not selected. The game says "Speaking privately to <name>". Typed chat, push-to-talk and `/narrator scene` then go
+to that narrator, in its own voice and profile and with its own history. The selected narrator stays selected and
+keeps its automatic lines, reading and Smart Wait. `/narrator transcript` shows the addressed narrator's own lines.
+
+- `/narrator talk` with no name returns to the selected narrator; `/narrator npcs` returns to NPCs.
+- Selecting a narrator, retiring the addressed one or loading a save ends the address. It lasts for this game
+  session only, like talking to an object.
+- Nothing runs until the player talks. Each turn is one model and voice request. No guests join and no game action
+  is offered. It works on flat and VR with a server that has the private narrator and its roster.
+
+## Talking to the chorus
+
+The chorus is the selected narrator, the **lead voice**, and every narrator invited under **Conversation guests**
+that is in the save's roster. With two or more members, `/narrator chorus` sends typed chat and push-to-talk to the
+whole chorus for this game session. The selection never changes.
+
+- A line that opens with a member's name, or one capitalised word of it, followed by a comma, a colon or the end of
+  the line ("Ivo, what do you make of this?") is answered by that member. A word two members share names nobody.
+- Any other line goes to the lead voice. With **NARRATOR_CHORUS_DECISIONS** on, the decision connector
+  (`CORE_CONNECTOR_DECISION`) picks the member instead; a line for everyone, an unsure answer, a tie or a failure
+  still goes to the lead voice.
+- After each line the **chance to join** roll decides whether another member reacts. With the switch on and a usable
+  decision connector, a passed roll asks the decision model who would speak next, or nobody. Otherwise a member is
+  drawn at random, as for guests. In the chorus any other member may react, the lead voice too.
+- **Max replies** (1 to 3) caps the reactions after one player line. A new line, a change of place or a load cuts the
+  chain, as for any narrator reply.
+- Only the lead voice may offer a typed narrator action. `/narrator transcript` shows the chorus's shared lines, each
+  with its speaker.
+- `/narrator talk`, `/narrator talk <name>`, `/narrator npcs` or talking to an object leaves the chorus.
+
+Name routing costs nothing. **NARRATOR_CHORUS_DECISIONS** is off by default because each pick is one extra decision
+call (about five seconds at most, run outside every database transaction, with no line or reply logged). The chorus
+rides on the conversation grant (`narrator.conversation.v1`) and needs no new client capability.
 
 ## Smart Wait (flat)
 
@@ -101,8 +140,8 @@ Under **Playthrough rosters**, **Request switch** selects a narrator at the revi
 `/narrator accept` or `/narrator decline` within ten minutes. An offer follows its exact narrator checkpoint.
 If the conversation moved on, refresh the roster and send a new offer.
 
-**Conversation guests** starts empty. Choose guests from the roster, set the chance and a limit of one or two
-extra replies, then **Save guests**. These preferences apply across the playthrough. Only invited narrators
+**Conversation guests** starts empty. Choose guests from the roster, set the chance and a limit of one to three
+extra replies, then **Save guests**. The guests also make up the chorus (`/narrator chorus`). These preferences apply across the playthrough. Only invited narrators
 present in the loaded roster can join. The selected narrator and guests share recent private conversation on
 this save branch. Each guest uses its own model and voice after the previous line finishes playing. Guests
 cannot offer game actions. Use **Clear all** and **Save guests** to stop sharing.

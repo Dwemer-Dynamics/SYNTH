@@ -734,6 +734,8 @@ function synth_protocol_persist_quest_events($db, array $event): void
         $gamets > 0 ? $gamets : intval($payload['snapshot_sequence']));
     // Quest memory: each step once per playthrough (QuestManager).
     \Synth\Managers\QuestManager\QuestMilestones::recordEvents($db, $event, $grounded);
+    // Companion quest memory: the teammates beside the player witnessed these steps (QUEST_COMPANION_MEMORY).
+    \Synth\Managers\QuestManager\QuestMilestones::recordWitnesses($db, $event, $grounded);
     \Synth\Managers\WorldKnowledgeManager\GameplayLearning::questSteps($db, $event, $grounded);
 }
 
@@ -1762,8 +1764,11 @@ function synth_protocol_bind_action_result($db, array $wireEvent, array &$gameRe
         \Synth\Bootstrap::set('SYNTH_WAIT_MEMBER_ACTION_RESULT', !synth_wait_result_answers($db,$wireEvent,$waitOutcome));
     }
     // This path can run before anything has registered the Composer autoloader; load the class the way the other callers do.
-    if (($wireEvent['protocol_version']??1)===2 && \Synth\Managers\ActionsManager\CompanionOrders::isIntent(['name'=>$row['action_name'],'server_code'=>$row['action_name'],'capability'=>$row['capability']??'']))
+    if (($wireEvent['protocol_version']??1)===2 && \Synth\Managers\ActionsManager\CompanionOrders::isIntent(['name'=>$row['action_name'],'server_code'=>$row['action_name'],'capability'=>$row['capability']??''])) {
         $result['detail']=\Synth\Managers\ActionsManager\CompanionOrders::boundResultDetail($wireEvent,$row);
+        // Likewise only the addressed NPC answers for a group companion order.
+        \Synth\Bootstrap::set('SYNTH_WAIT_MEMBER_ACTION_RESULT', \Synth\Managers\ActionsManager\CompanionOrders::silentGroupResult($boundContext,$row));
+    }
     if (($wireEvent['protocol_version'] ?? 1)===2
         && (($row['capability'] ?? '')==='action.read_quests' || in_array($row['action_name'],['ReadQuests','read_quests'],true))
         && !synth_protocol_player_journal_action_allowed()) {

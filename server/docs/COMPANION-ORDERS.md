@@ -22,8 +22,37 @@ Source and disposable-test checks only; nothing here was run in the game.
 - **Receipt.** The client's bounded `synth.action.order.result.v1` must match the action, actor and flags (an owned
   package for Follow and Sit, none for Stop). Anything else is reported to the NPC as unconfirmed, never as success.
   Stop does not dismiss a native follower.
+- **Group orders.** See the next section.
 - **Protocol.** `protocol/v2/schemas/order-action.schema.json`, an optional `reply_line_id` in the v1 action schema,
   three valid and six invalid fixtures; the tree is byte-identical to the client's.
+
+## Group orders
+
+`GROUP_ORDER_COMMANDS` (boolean, default false) adds one player line for 2 to 5 NPCs. The game side also stays off
+until `[Actions] CompanionOrders=true`. No model call is added beyond the normal reply.
+
+- **Phrase.** The group words of the group wait order ("Both of you", "You two", "All of you", "Everyone",
+  "Everybody"), then `follow me` (`FollowPlayer`), `stop following` or `stop following me` (`StopFollowing`), or
+  `take a seat` or `sit down` (`TakeASeat`). Set Pace is never a group order. `CompanionOrders::groupDirective()`.
+- **Members.** The addressed NPC first, then captured audience actors with exactly one `actor_states` entry: alive,
+  not disabled, not in combat, not hostile, line of sight not blocked, and the order supported for the turn. At
+  most 5. Fewer than 2 eligible runs the single path. `CompanionOrders::groupPlan()`.
+- **Already done.** Follow skips wait-held members and members holding a SYNTH Follow order. Stop Following orders
+  only members holding a SYNTH Follow order. Take a Seat skips seated members. Nobody left runs the single path.
+- **Follow me and Wait.** A wait-held member never gets Follow. With `WAIT_GROUP_COMMANDS` on, the wait-held members
+  get the group `release_wait` (#524) in the same reply, so a mixed group splits by state. When every eligible member
+  is wait-held, the group release runs as before.
+- **Emission.** `TurnFollowerCommand` stores the plan for this request (`SYNTH_ORDER_GROUP_PLAN`) and skips the
+  wait hand-offs; the normal reply runs. Right after the addressed NPC's first reply line, one order per member goes
+  through the ordinary builder, validation and persisted intent. Each carries its own `action_id`, the addressed
+  NPC's `reply_line_id`, `"group": true` and the member as `actor`.
+- **Claims.** `claimReplyLine` claims (request, member) for a group order and (request) for a single order. A model
+  order in the same request is refused once the group has claimed.
+- **Validation.** A group order is refused unless its actor is a member of this request's plan for the same code.
+- **Answers.** The addressed NPC answers in the reply. Every member keeps its own receipt and result message; a
+  member that is not the addressed NPC gets no follow-up line.
+- **Limits.** The flat game holds 4 SYNTH orders at once, so a fifth member is answered `every order slot is in use`.
+  A late or refused member is reported as unconfirmed, never as success. Not run in the game.
 
 Tests: `CompanionOrdersTest` (database-free) was deleted in R04 as a slow root test. Not covered here: the database-backed emission and result path
 (`synth_protocol_action_from_legacy_line`, `synth_protocol_record_action_intent`); it follows the Wait pattern but was

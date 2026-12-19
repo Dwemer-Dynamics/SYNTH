@@ -226,6 +226,8 @@ struct Action {
     std::string reply_line_id;
     // Player-confirmed actions only (action.player_confirm): the box text the server wrote. Never run on receipt.
     std::optional<ActionConfirmation> confirmation;
+    // Group companion orders only: this order is one member's order riding the addressed speaker's reply line.
+    bool group{};
 };
 // conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
 struct Start { std::string server_version; std::string conversation_id; };
@@ -307,6 +309,12 @@ struct NarratorState {
     std::optional<NarratorOffer> offer;
     std::string guest_id;
     std::optional<NarratorReading> reading;
+    // The unselected roster narrator an addressed turn or transcript answered for (`/narrator talk`).
+    std::string addressed_id;
+    // Only in a chorus turn's state (`/narrator chorus`, on narrator.conversation.v1): the members, lead voice first, the
+    // member who answers and why ("named", "decided" or "lead").
+    std::vector<std::string> chorus;
+    std::string routed_id, via;
 };
 using Payload = std::variant<Start, Dialogue, Action, Status, End, SocialTaskOffer, NarratorReply, NarratorState>;
 struct Line {
@@ -642,7 +650,7 @@ inline bool narrator_trigger_kind(std::string_view value) noexcept {
         value == "smart_wait";
 }
 inline NarratorState narrator_state(const json::Value& value) {
-    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id", "reading"});
+    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id", "reading", "addressed_id", "chorus", "routed_id", "via"});
     NarratorState out{narrator_record_id(value, "state_id", 0), std::nullopt, {}, {}, {}, {}};
     if (const auto* selected = value.find("selected")) out.selected = narrator_ref(*selected);
     const auto& definitions = required(value, "definitions");
@@ -680,9 +688,32 @@ inline NarratorState narrator_state(const json::Value& value) {
     }
     if (value.find("guest_id")) {
         out.guest_id = text(value, "guest_id");
-        if (!out.selected || out.guest_id == out.selected->definition_id ||
+        // The selected narrator is invited only as the lead voice of a chorus chain.
+        if (!out.selected ||
             std::ranges::none_of(out.definitions, [&](const auto& ref) { return ref.definition_id == out.guest_id; }))
             throw std::invalid_argument{"invalid narrator guest"};
+    }
+    if (value.find("addressed_id")) {
+        out.addressed_id = text(value, "addressed_id");
+        if ((out.selected && out.addressed_id == out.selected->definition_id) ||
+            std::ranges::none_of(out.definitions, [&](const auto& ref) { return ref.definition_id == out.addressed_id; }))
+            throw std::invalid_argument{"invalid addressed narrator"};
+    }
+    if (const auto* chorus = value.find("chorus"); chorus || value.find("routed_id") || value.find("via")) {
+        if (!chorus || !chorus->is_array() || chorus->as_array().size() < 2 || chorus->as_array().size() > 16 || !out.selected)
+            throw std::invalid_argument{"invalid narrator chorus"};
+        for (const auto& member : chorus->as_array()) {
+            auto id = member.is_string() ? member.as_string() : std::string{};
+            if (std::ranges::find(out.chorus, id) != out.chorus.end() ||
+                std::ranges::none_of(out.definitions, [&](const auto& ref) { return ref.definition_id == id; }))
+                throw std::invalid_argument{"invalid narrator chorus"};
+            out.chorus.push_back(std::move(id));
+        }
+        out.routed_id = text(value, "routed_id");
+        out.via = text(value, "via");
+        if (out.chorus.front() != out.selected->definition_id || std::ranges::find(out.chorus, out.routed_id) == out.chorus.end() ||
+            (out.via != "named" && out.via != "decided" && out.via != "lead") || (out.via == "lead" && out.routed_id != out.chorus.front()))
+            throw std::invalid_argument{"invalid narrator chorus"};
     }
     if (const auto* offer = value.find("offer")) {
         closed_object(*offer, {"offer_id", "definition_id", "revision_id", "display_name", "switch_selection"});
@@ -826,7 +857,7 @@ inline Line decode_line(std::string_view wire) {
         closed_object(payload, {"action"});
         const auto& a=required(payload,"action");
         closed_object(a, {"schema", "action_id", "idempotency_key", "name", "capability", "actor",
-                          "target", "arguments", "deadline_ms", "reply_line_id", "confirmation"});
+                          "target", "arguments", "deadline_ms", "reply_line_id", "confirmation", "group"});
         if (text(a, "schema") != "synth.action.v1")
             throw std::invalid_argument{"invalid action schema"};
         std::optional<Identity> target;
@@ -856,6 +887,13 @@ inline Line decode_line(std::string_view wire) {
             decoded.confirmation = std::move(box);
         } else if (confirmation) {
             throw std::invalid_argument{"confirmation on an action that is not player-confirmed"};
+        }
+        // A group marker is only ever true, on a bound v2 Follow, Stop Following or Take a Seat order.
+        if (a.find("group")) {
+            if (!boolean(a, "group") || line.protocol_version != 2 || decoded.reply_line_id.empty() ||
+                (decoded.name != "follow_player" && decoded.name != "stop_following" && decoded.name != "take_a_seat"))
+                throw std::invalid_argument{"invalid group order marker"};
+            decoded.group = true;
         }
         // Set Pace alone carries a pace; the order adapter checks the closed word.
         if (arguments.find("pace") && decoded.name != "set_pace") throw std::invalid_argument{"pace argument on another action"};
@@ -1835,6 +1873,11 @@ struct NarratorTurn {
     std::optional<NarratorObjectRef> object;
     std::string object_name;
     std::optional<NarratorTrigger> trigger;
+    // `/narrator talk` (on narrator.roster.v1): definition_id is an unselected roster narrator spoken to privately. Typed, voice or scene only.
+    bool addressed{};
+    // `/narrator chorus` (on narrator.conversation.v1): a typed or voice line to the whole chorus; definition_id is the selected
+    // narrator (the lead voice) and the server picks the member who answers.
+    bool group{};
 };
 enum class NarratorReceiptOutcome { audio_completed, interrupted, failed };
 struct NarratorReceipt {
@@ -1872,13 +1915,17 @@ inline std::string encode_narrator_command(const EventContext& context, Narrator
         throw std::invalid_argument{"invalid narrator read"};
     const auto binds = action == NarratorAction::bind_object, retires = action == NarratorAction::retire;
     if (binds) require_private_narrator_object(context);
+    // A transcript with a definition_id pages an addressed roster narrator's own chain.
+    const auto pages = action == NarratorAction::transcript && !definition_id.empty();
+    if (pages && std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
+        throw std::invalid_argument{"a narrator's own transcript requires the negotiated narrator.roster.v1 capability"};
     if (retires && std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
         throw std::invalid_argument{"retiring a narrator requires the negotiated narrator.roster.v1 capability"};
     const auto answers = action == NarratorAction::accept_offer || action == NarratorAction::decline_offer;
     if (answers && std::ranges::find(context.capabilities, "narrator.offers.v1") == context.capabilities.end())
         throw std::invalid_argument{"answering a narrator update requires the negotiated narrator.offers.v1 capability"};
     if (answers != (offer_id != 0) || offer_id > 9'007'199'254'740'991ULL) throw std::invalid_argument{"invalid narrator update answer"};
-    if (((action == NarratorAction::select) || binds || retires) != narrator_definition_id(definition_id) ||
+    if (((action == NarratorAction::select) || binds || retires || pages) != narrator_definition_id(definition_id) ||
         binds != bound_object.has_value() || (binds && !narrator_object_valid(*bound_object)))
         throw std::invalid_argument{"invalid narrator command"};
     auto payload = object({{"action", action == NarratorAction::state ? "state" : action == NarratorAction::select ? "select" :
@@ -1892,7 +1939,7 @@ inline std::string encode_narrator_command(const EventContext& context, Narrator
             return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); })) throw std::invalid_argument{"invalid narrator cursor"};
         payload.emplace_back("cursor", json::Value{std::move(cursor)});
     }
-    if (action == NarratorAction::select || binds || retires) payload.emplace_back("definition_id", json::Value{std::move(definition_id)});
+    if (action == NarratorAction::select || binds || retires || pages) payload.emplace_back("definition_id", json::Value{std::move(definition_id)});
     if (binds) payload.emplace_back("object", narrator_object_value(*bound_object));
     return encode_event(context, "narrator_command", json::Value{std::move(payload)});
 }
@@ -1912,6 +1959,18 @@ inline std::string encode_narrator_turn(const EventContext& context, const Narra
         {"state_id", turn.state_id}});
     if (typed) payload.emplace_back("text", json::Value{turn.text});
     if (voice) payload.emplace_back("media", media_value(*turn.media));
+    if (turn.addressed) {
+        if (std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
+            throw std::invalid_argument{"talking to another narrator requires the negotiated narrator.roster.v1 capability"};
+        if (cue || guest || turn.object) throw std::invalid_argument{"invalid addressed narrator turn"};
+        payload.emplace_back("addressed", json::Value{true});
+    }
+    if (turn.group) {
+        if (std::ranges::find(context.capabilities, "narrator.conversation.v1") == context.capabilities.end())
+            throw std::invalid_argument{"talking to the narrator chorus requires the negotiated narrator.conversation.v1 capability"};
+        if (!(typed || voice) || turn.addressed || turn.object) throw std::invalid_argument{"invalid narrator chorus turn"};
+        payload.emplace_back("group", json::Value{true});
+    }
     if (cue) {
         if (std::ranges::find(context.capabilities, "narrator.triggers.v1") == context.capabilities.end())
             throw std::invalid_argument{"narrator triggers require the negotiated narrator.triggers.v1 capability"};

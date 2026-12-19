@@ -558,7 +558,7 @@ Function ClearLookAtByFormId(Int actorId, Int token) Global
     EndIf
 EndFunction
 
-; Owned NPC actions: Come Closer, Surrender, Return Home, Sleep, Make Follower, Pick Up Item. The native guard names one
+; Owned NPC actions: Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item. The native guard names one
 ; live ticket; the native side checks the game's own state before it reports success.
 Bool Function CurrentNpcAction(String ticket) Global Native
 Function FinishedNpcAction(String ticket, Bool success) Global Native
@@ -574,6 +574,16 @@ EndFunction
 Function ComeCloserByFormId(String ticket, Int actorId) Global
     Actor subject = NpcActionSubject(ticket, actorId)
     FinishedNpcAction(ticket, subject && !subject.IsInCombat() && subject.PathToReference(Game.GetPlayer(), 0.5))
+EndFunction
+
+; Move To: walk to one named nearby NPC, never the player (that is Come Closer).
+Function MoveToActorByFormIds(String ticket, Int actorId, Int targetId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    Actor target = Game.GetForm(targetId) as Actor
+    If target && (target == Game.GetPlayer() || target == subject || target.IsDead() || target.IsDisabled())
+        target = None
+    EndIf
+    FinishedNpcAction(ticket, subject && target && !subject.IsInCombat() && subject.PathToReference(target, 0.5))
 EndFunction
 
 ; Unaggressive: the NPC never starts a fight again but still defends itself.

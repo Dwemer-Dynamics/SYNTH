@@ -676,6 +676,8 @@ std::string encode_narrator_turn(const json::Value& f, const pn::EventContext& c
     if (const auto* m = opt(p, "media")) t.media = media(*m);
     if (const auto* o = opt(p, "object")) t.object = narrator_object(*o);
     t.object_name = str_or(p, "object_name");
+    t.addressed = opt(p, "addressed") && boolean(p, "addressed");
+    t.group = opt(p, "group") && boolean(p, "group");
     if (const auto* cue = opt(p, "trigger"))
         t.trigger = pn::NarratorTrigger{str(*cue, "kind"), str_or(*cue, "title"), str_or(*cue, "text"), opt(*cue, "hours") ? dbl(*cue, "hours") : 0.0};
     return pn::encode_narrator_turn(c, t);
@@ -1085,6 +1087,8 @@ json::Value describe(const pn::Payload& payload) {
             // Only a player-confirmed action has a box; every older golden stays as it was.
             if (p.confirmation)
                 description.emplace_back("confirmation", json::Value{pn::object({{"mode", p.confirmation->mode}, {"summary", p.confirmation->summary}})});
+            // Only a group companion order is marked; every older golden stays as it was.
+            if (p.group) description.emplace_back("group", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::Status>) {
             json::Value audience, sync;
@@ -1156,6 +1160,14 @@ json::Value describe(const pn::Payload& payload) {
                 json::Value::Array triggers;
                 for (const auto& trigger : p.triggers) triggers.emplace_back(trigger);
                 description.emplace_back("triggers", json::Value{std::move(triggers)});
+            }
+            if (!p.addressed_id.empty()) description.emplace_back("addressed_id", p.addressed_id);
+            if (!p.chorus.empty()) {
+                json::Value::Array chorus;
+                for (const auto& member : p.chorus) chorus.emplace_back(member);
+                description.emplace_back("chorus", json::Value{std::move(chorus)});
+                description.emplace_back("routed_id", p.routed_id);
+                description.emplace_back("via", p.via);
             }
             if (p.offer)
                 description.emplace_back("offer", json::Value{pn::object({{"offer_id", p.offer->offer_id},

@@ -84,9 +84,32 @@
     "reply_line_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "group": {
+      "$comment": "A group companion order: one member's order riding the addressed speaker's reply line.",
+      "const": true
     }
   },
   "allOf": [
+    {
+      "$comment": "Set Pace is never a group order.",
+      "if": {
+        "required": [
+          "group"
+        ]
+      },
+      "then": {
+        "properties": {
+          "name": {
+            "enum": [
+              "follow_player",
+              "stop_following",
+              "take_a_seat"
+            ]
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

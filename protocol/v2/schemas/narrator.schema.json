@@ -227,9 +227,25 @@
         },
         "trigger": {
           "$ref": "#/$defs/trigger"
+        },
+        "addressed": {
+          "$comment": "narrator.roster.v1 (/narrator talk): definition_id names an unselected roster narrator the player talks to privately; the selection stays.",
+          "const": true
+        },
+        "group": {
+          "$comment": "narrator.conversation.v1 (/narrator chorus): a line to the whole chorus. definition_id names the selected narrator (the lead voice); the server picks the member who answers and reports it in the state's routed_id and via.",
+          "const": true
         }
       },
       "allOf": [
+        {
+          "if": {"required": ["addressed"]},
+          "then": {"properties": {"kind": {"enum": ["typed", "voice", "scene"]}}, "not": {"required": ["object"]}}
+        },
+        {
+          "if": {"required": ["group"]},
+          "then": {"properties": {"kind": {"enum": ["typed", "voice"]}}, "not": {"anyOf": [{"required": ["object"]}, {"required": ["addressed"]}]}}
+        },
         {
           "if": {
             "properties": {
@@ -485,6 +501,13 @@
         "definitions",
         "transcript"
       ],
+      "allOf": [
+        {
+          "$comment": "A chorus turn's state carries chorus, routed_id and via together.",
+          "if": {"anyOf": [{"required": ["chorus"]}, {"required": ["routed_id"]}, {"required": ["via"]}]},
+          "then": {"required": ["chorus", "routed_id", "via"]}
+        }
+      ],
       "properties": {
         "state_id": {
           "$ref": "#/$defs/state_id"
@@ -547,6 +570,20 @@
           }
         },
         "guest_id": {"$ref": "#/$defs/definition_id"},
+        "addressed_id": {"$ref": "#/$defs/definition_id"},
+        "chorus": {
+          "$comment": "Only in a chorus turn's state: the selected narrator (the lead voice) first, then each included narrator.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/definition_id"}
+        },
+        "routed_id": {"$ref": "#/$defs/definition_id"},
+        "via": {
+          "$comment": "Why routed_id answers: named at the start of the line, decided by the decision model, or the lead voice.",
+          "enum": ["named", "decided", "lead"]
+        },
         "offer": {
           "$ref": "#/$defs/offer"
         },
