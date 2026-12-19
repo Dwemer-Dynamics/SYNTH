@@ -71,8 +71,11 @@ inline void require(HRESULT result, const char* operation) {
 }  // namespace detail
 
 // Freeze input-time pixels only; Windows readback still needs game-side latency validation.
-[[nodiscard]] inline CapturedPixels capture_game_window_pixels() {
+[[nodiscard]] inline CapturedPixels capture_game_window_pixels(bool require_foreground = false) {
     const auto window = detail::game_window();
+    // Automatic portraits cannot fall back to a background window after focus changes.
+    if (require_foreground && (GetForegroundWindow() != window || IsIconic(window)))
+        throw std::runtime_error{"Fallout is not in the foreground"};
     RECT bounds{};
     if (!GetClientRect(window, &bounds)) throw std::runtime_error{"Fallout client bounds are unavailable"};
     const auto width = bounds.right - bounds.left;
@@ -102,7 +105,7 @@ inline void require(HRESULT result, const char* operation) {
     if (previous != nullptr && previous != HGDI_ERROR) SelectObject(memory, previous);
     if (memory != nullptr) DeleteDC(memory);
     if (source != nullptr) ReleaseDC(window, source);
-    if (!flushed || bitmap == nullptr || pixels == nullptr) {
+    if (!flushed || bitmap == nullptr || pixels == nullptr || (require_foreground && GetForegroundWindow() != window)) {
         if (bitmap != nullptr) DeleteObject(bitmap);
         throw std::runtime_error{"Fallout frame capture failed"};
     }

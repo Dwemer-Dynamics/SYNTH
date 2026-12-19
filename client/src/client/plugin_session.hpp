@@ -36,6 +36,7 @@
 #include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
 #include "client/place_vision.hpp"
+#include "client/auto_portraits.hpp"
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
@@ -348,6 +349,7 @@ public:
                    [this](const protocol_native::Line& line, const Snapshot& snapshot,
                           const core::CancellationToken& cancellation) { handle_line(line, snapshot, cancellation); },
                    [this](std::string message) { push_notification(std::move(message)); }}} {
+        portraits_.enable(variant == core::RuntimeVariant::flat && configuration_.behavior.auto_portraits);
         dialogue_.route_object_npcs({[this](const core::RuntimeSnapshot& snapshot) { return object_npcs_.aimed(snapshot); },
             [this](const core::RuntimeSnapshot& snapshot, const context::ActorIdentity& identity) {
                 return object_npcs_.locate(snapshot, identity);
@@ -970,6 +972,7 @@ public:
     }
 
     void hard_halt() noexcept {
+        portraits_.cancel();
         terminal_.store(true, std::memory_order_release);
         attention_.clear();
         observations_.clear_enemy_awareness();
@@ -1008,6 +1011,7 @@ public:
     // running, and the next player request starts a new conversation. Needs the negotiated dialogue.conversation
     // capability; without it nothing happens, so the released halt and interrupt behaviour is unchanged.
     void cancel_conversation() noexcept {
+        portraits_.cancel();
         try {
             // The id is retired and captured here, on the game thread at the key press; the network task only names it.
             auto ended = client_.end_conversation_for_cancel();
@@ -1378,6 +1382,7 @@ public:
         // Menu pause drops any in-flight capture; resuming moves the bored clock past the paused span.
         const auto now = core::SnapshotClock::now();
         if (paused) {
+            portraits_.cancel();
             runtime_paused_since_.store(now.time_since_epoch().count(), std::memory_order_release);
             cancel_voice_capture();
         } else {
@@ -2321,6 +2326,8 @@ public:
     // A retained target (the menu wheel's recipient) is the portrait subject instead of the pointed actor.
     [[nodiscard]] bool submit_visual_capture(Snapshot snapshot, std::string interaction_mode,
                                              const integration::PromptTarget* retained = nullptr) {
+        if (interaction_mode != "place_describe") portraits_.cancel();
+        if (interaction_mode == "npc_portrait") portraits_.captured(core::SnapshotClock::now());
         return vision_.submit(std::move(snapshot), std::move(interaction_mode),
             [this, retained](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
                 if (retained) {
@@ -2331,6 +2338,65 @@ public:
                 return std::nullopt;
             },
             [this](std::string actor) { return begin_player_turn(std::move(actor), false, actions::confirm::Interrupt::new_line); });
+    }
+
+    // Flat Settings can withdraw consent while an availability check or upload is queued.
+    void set_auto_portraits(bool enabled) { portraits_.enable(enabled); }
+
+    // Manual PipVision takes priority over any pending automatic framing or network work.
+    void cancel_auto_portrait() noexcept { portraits_.cancel(); }
+
+    // Periodic flat snapshots register candidates. Ask the paired server only about a settled pick.
+    void observe_portraits(const Snapshot& snapshot, core::SnapshotClock::time_point now) {
+        if (!portraits_.enabled() || !snapshot || !background_camera_idle() || !client_.paired_menu_routes_ready(true)) return;
+        auto check = portraits_.observe(*snapshot, now, cancellation_.token());
+        if (!check) return;
+        const auto token = portraits_.token();
+        const auto submitted = network_.try_submit("network", tasks::TaskClass::background, check->deadline, token,
+            [this, check, token, snapshot](const core::CancellationToken&) {
+                try {
+                    using Panels = MenuPanels<SynthClient::ContextReceipt>;
+                    const auto receipt = menu_portrait_receipt(token);
+                    const auto& actor = check->actor;
+                    if (!Panels::matches(receipt, *snapshot) || !Panels::placed(receipt, actor)) return;
+                    std::optional<bool> missing;
+                    const auto current = [&] {
+                        return core::SnapshotClock::now() < check->deadline && menu_portrait_receipt(token) == receipt;
+                    };
+                    MenuProfileRequest::portrait({receipt->session_id, receipt->playthrough_id, receipt->context_request_id,
+                        receipt->generation, receipt->sequence, check->scene, actor}, {receipt->generation, receipt->sequence}, 1,
+                        current, [&](std::string_view route, std::string body) {
+                            return client_.post_chat_panel(route, std::move(body), receipt, token);
+                        }, &missing);
+                    if (missing && current()) {
+                        if (*missing) check->missing.store(true, std::memory_order_release);
+                        else check->present.store(true, std::memory_order_release);
+                    }
+                } catch (const std::exception&) {
+                    // An older server, stale receipt or malformed answer never authorizes an image.
+                }
+            });
+        if (submitted != tasks::SubmitResult::accepted) portraits_.cancel();
+    }
+
+    // Flat pump checks combat, menus and focus separately before changing presentation.
+    [[nodiscard]] bool portrait_due(core::SnapshotClock::time_point now) const {
+        return portraits_.ready(now) && background_camera_idle() && client_.paired_menu_routes_ready(true);
+    }
+
+    // Freeze only after rechecking the exact target on a fresh game-thread snapshot.
+    void capture_auto_portrait(Snapshot snapshot) {
+        const auto now = core::SnapshotClock::now();
+        const auto target = snapshot ? PlayerDialogue::pointed_subject(*snapshot) : std::nullopt;
+        if (!target || !portrait_due(now) || !portraits_.matches(*snapshot, now)) {
+            portraits_.cancel();
+            return;
+        }
+        const auto token = portraits_.token();
+        portraits_.captured(now);
+        (void)vision_.submit(std::move(snapshot), "npc_portrait",
+            [&target](const core::RuntimeSnapshot&) { return std::optional{identity(*target)}; },
+            [](std::string) { return core::CancellationToken{}; }, token);
     }
 
     // Background place looks (flat): [PipVision] BackgroundPlaces and the init's place_vision grant.
@@ -2346,15 +2412,18 @@ public:
         places_.observe(*snapshot, now);
     }
 
+    // Both background camera users yield to dialogue, recording and foreground captures.
+    [[nodiscard]] bool background_camera_idle() const {
+        return client_.ready() && !runtime_paused() && !terminal_.load() && !halting_.load() && !composing_.load() &&
+            !dialogue_.recording() && !player_voice_active() && requests_.responses() == 0 && actions_.active() == 0 &&
+            !speech_.jobs_active() && speech_.playback_idle() && !narrator_.talking() && !vision_.active();
+    }
+
     // Game thread: true once when a new place settled while no dialogue, reply, recording, action or capture is going
     // on; the location is then tried for this session and the caller takes the HUD-free place_describe picture. The
     // caller checks menus and combat.
     [[nodiscard]] bool place_capture_due(core::SnapshotClock::time_point now) {
-        if (!place_vision_ready() || !client_.ready() || runtime_paused() || terminal_.load(std::memory_order_acquire) ||
-            halting_.load(std::memory_order_acquire) || composing_.load(std::memory_order_acquire) ||
-            dialogue_.recording() || player_voice_active() || requests_.responses() != 0 || actions_.active() != 0 ||
-            speech_.jobs_active() || !speech_.playback_idle() || narrator_.talking() || vision_.active() ||
-            !places_.due(now)) return false;
+        if (!place_vision_ready() || !background_camera_idle() || !places_.due(now)) return false;
         places_.mark_tried();
         return true;
     }
@@ -2858,6 +2927,7 @@ private:
     VisualCapture vision_;
     // Game thread: the locations this session has tried for a background place look.
     PlaceVision places_;
+    AutoPortraits portraits_;
     // Game thread: whether a game menu (the Pip-Boy included) was open last frame; Use PipVision never captures then.
     std::atomic_bool menu_open_{};
     // Game-thread-only postcombat remark: a child of the turn token, so input and load cancel it too.

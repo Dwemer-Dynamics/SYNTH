@@ -318,6 +318,9 @@ inline constexpr Setting behavior_page[] = {
     {"Menu Scale (%)", "Enlarge the optional flat menu, wheel and chat where space allows. "
      "Applies on settings reload. Set 100 to restore normal size.",
      "Menu", "UiScale", SettingKind::integer, 100, 200, 10},
+    {"Automatic NPC Portraits", "Flat only. Upload a game view to SYNTH for a missing portrait when aiming at an NPC. "
+     "Waits 15 seconds after registration and between portraits. Applies live. Manual refresh still works.",
+     "PipVision", "AutoPortraits", SettingKind::toggle},
     {"Server Connection Notice",
      "Show a notice when the SYNTH server stops answering and another when it answers again.",
      "Server", "ConnectionNotice", SettingKind::toggle},
@@ -385,6 +388,7 @@ inline constexpr std::array<Page, 6> pages{{
     const auto section = setting.section;
     const auto key = setting.key;
     const auto boolean = [](bool value) { return value ? 1.0 : 0.0; };
+    if (section == "PipVision" && key == "AutoPortraits") return boolean(configuration.behavior.auto_portraits);
     if (section == "Menu" && key == "UiScale") return configuration.menu_scale;
     if (section == "Input") {
         if (key == "PushToTalkEnabled") return boolean(configuration.input.push_to_talk_enabled);

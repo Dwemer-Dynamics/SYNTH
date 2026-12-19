@@ -256,6 +256,21 @@ capture, two frames before the picture is frozen, and both are put back right af
 another session or after two seconds. Only the exact 1.11.240 runtime is touched. No protocol change; the server keeps
 the looks (SynthServer P26). Nothing is checked in game. See ALPHA-ACCEPTANCE.md.
 
+## Automatic NPC portraits
+
+Flat Settings → Dialogue & HUD → Automatic NPC Portraits writes `[PipVision] AutoPortraits`.
+It defaults off and applies on settings reload without reconnecting. The guarded flat presentation
+adapter hides the HUD for two frames and uses PortraitFOV. PipVision uploads the game view to the
+configured SYNTH server for its existing portrait crop. No vision provider or dialogue is requested.
+This uses the actual crosshair and current view. It cannot stage a separate headshot off camera.
+
+Each eligible placed NPC settles for 15 seconds from its first idle snapshot. A new arrival does
+not delay anyone else. Only the aimed actor can request a missing check against an acknowledged
+scene. Checks expire after eight seconds with up to three attempts per registration. The session
+retains at most 256 entries and forgets actors unseen for a minute. An automatic shot waits at
+least 15 seconds after any portrait. Manual PipVision cancels automatic work and bypasses both timers.
+Disabling cancels queued work. A server write already committed stays in place.
+
 ## Background place looks candidate
 
 Flat only and off by default: `[PipVision] BackgroundPlaces` lists `vision.place_background.v1` (guarded tail, 256 only).

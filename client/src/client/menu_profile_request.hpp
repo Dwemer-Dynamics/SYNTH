@@ -134,10 +134,12 @@ public:
     // Separate read with no revision or grant. Only the frozen placed actor can be addressed.
     template<class Current, class Post>
     static std::string portrait(const Binding& b, Bridge::Opening opening, std::uint32_t row,
-                                Current current, Post post) {
+                                Current current, Post post, std::optional<bool>* missing = nullptr) {
+        // Automatic checks need an explicit answer. Never infer absence from a failed thumbnail read.
+        if (missing) missing->reset();
         if (!valid(b) || !opening.serial || opening.generation != b.generation ||
             !row || row > 16 || core::runtime_form_id(b.actor.form)) return {};
-        Object echo{{"type", "profile.portrait.read"}, {"session_id", b.session_id},
+        Object echo{{"type", missing ? "profile.portrait.missing" : "profile.portrait.read"}, {"session_id", b.session_id},
             {"playthrough_id", b.playthrough_id}, {"generation", b.generation.value()},
             {"context_request_id", b.context_request_id}, {"context_sequence", b.sequence},
             {"request_id", "portrait:" + std::to_string(b.generation.value()) + ":" +
@@ -155,6 +157,10 @@ public:
         for (const auto& [key, expected] : echo) {
             const auto* field = root.find(key);
             if (!field || *field != expected) return {};
+        }
+        if (missing) {
+            if (const auto* absent = data->find("missing"); absent && current()) *missing = absent->as_bool();
+            return {};
         }
         const auto* image = data->find("jpeg_base64");
         if (!image || image->is_null() || !thumbnail(image->as_string()) || !current()) return {};

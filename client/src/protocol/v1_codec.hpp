@@ -2482,7 +2482,10 @@ inline std::string encode_visual_capture(
     const std::optional<WorldState>& world,
     const std::optional<Identity>& subject,
     const std::vector<Identity>& nearby_actors,
-    std::string action_id = {}) {
+    std::string action_id = {}, bool only_if_missing = false) {
+    if (only_if_missing && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
+                            interaction_mode != "npc_portrait" || !subject))
+        throw std::invalid_argument{"automatic portraits require a flat v2 subject"};
     if (context.protocol_version == 2 && context.context_sequence == 0)
         throw std::invalid_argument{"visual capture requires an acknowledged snapshot"};
     // Use PipVision (action_describe) alone names the action it answers; v2 only.
@@ -2520,6 +2523,7 @@ inline std::string encode_visual_capture(
     });
     if (subject) root.emplace_back("subject", identity_value(*subject));
     if (context.protocol_version == 2) root.emplace_back("context_sequence", context.context_sequence);
+    if (only_if_missing) root.emplace_back("only_if_missing", true);
     if (!action_id.empty()) root.emplace_back("action_id", std::move(action_id));
     return json::write(json::Value{std::move(root)}) + "\n";
 }

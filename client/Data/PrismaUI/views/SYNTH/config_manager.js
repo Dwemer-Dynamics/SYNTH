@@ -78,6 +78,7 @@
                 "HUD": [
                     ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Display passive Fallout-style subtitles while AI audio plays."],
                     ["Menu.UiScale", "Menu Scale (%)", "integer", "Enlarge the optional flat menu, wheel and chat where space allows. Applies on settings reload. Set 100 to restore normal size.", 100.0, 200.0, 10.0],
+                    ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Flat only. Upload a game view to SYNTH for a missing portrait when aiming at an NPC. Waits 15 seconds after registration and between portraits. Applies live. Manual refresh still works."],
                     ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Show a notice when the SYNTH server stops answering and another when it answers again."]
                 ],
                 "Combat": [

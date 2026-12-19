@@ -67,6 +67,11 @@ folder. Git ignores it, and the in-game pages write to it.
 - `[Actions] CompanionOrders=false` (flat only, not checked in game yet) lets an NPC follow you, stop
   following or take a seat when it agrees in conversation
   ([docs/design/COMPANION-ORDERS.md](docs/design/COMPANION-ORDERS.md)).
+- **Automatic NPC Portraits** in flat Settings → Dialogue & HUD is off by default.
+  Turn it on to upload a HUD-free game view to your SYNTH server when aiming at a nearby NPC
+  without a portrait. The server crops the center without calling a vision model. Wait at least
+  15 seconds after an NPC appears and between portraits. Manual refresh works either way.
+
 - `[Actions] UsePipVision=false` (flat only, not checked in game yet) lets an NPC you ask what it sees take
   one PipVision picture and answer about it. Each look is one extra vision model call; the server also needs
   `ACTION_USE_PIPVISION` on.

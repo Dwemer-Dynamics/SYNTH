@@ -154,6 +154,7 @@ struct PendingPipVision final {
     std::uint64_t generation{};
     std::uint32_t frames{};
     synth::core::SnapshotClock::time_point deadline{};
+    bool automatic{};
 };
 std::optional<PendingPipVision> pip_vision_pending;
 // The flat menu's Activate, New portrait, Continue Speaking or Stop, run once on the first menu-free pump after it closed.
@@ -608,6 +609,8 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
             session_settings.menu_scale = local_configuration->menu_scale;
             session_settings.hud_corners = local_configuration->hud_corners;
             session_settings.hotkeys = local_configuration->hotkeys;
+            session_settings.behavior.auto_portraits = local_configuration->behavior.auto_portraits;
+            session->set_auto_portraits(session_settings.behavior.auto_portraits);
             session_settings.server.connection_notice = local_configuration->server.connection_notice;
             configuration_reconnect_pending = session_settings != *local_configuration;
         }
@@ -1817,10 +1820,20 @@ void pump_runtime_impl() {
                                   menu_kind(MenuKind::vision_store) ? "store_only" :
                                   menu_kind(MenuKind::vision_describe) ? "describe" : nullptr;
         const auto pip_vision = desktop_input.pip_vision(hotkeys.pip_vision, regular_dialogue_blocked);
+        // Manual gestures win even on the last frame of automatic preparation.
+        const bool manual_vision = menu_vision || pip_vision != synth::input::PressGestureEvent::none;
+        const bool background_view = !regular_dialogue_blocked && !menu_mode && !player_in_combat && !captured &&
+                                     !chat_composing() && desktop_input.current();
+        if (manual_vision || !background_view) {
+            session->cancel_auto_portrait();
+            if (pip_vision_pending && pip_vision_pending->automatic) drop_pip_vision_capture();
+        }
+        bool automatic_portrait = false;
         std::optional<std::string> pip_vision_mode;
         std::optional<flat_menu::Target> pip_vision_retained;
         if (menu_vision && pip_vision_pending) present_notification("SYNTH PipVision capture is still processing");
         if (pip_vision_pending && pip_vision_pending->frames == 0) {
+            automatic_portrait = pip_vision_pending->automatic;
             pip_vision_mode = std::move(pip_vision_pending->mode);
             pip_vision_retained = std::move(pip_vision_pending->retained);
             pip_vision_pending.reset();
@@ -1852,7 +1865,20 @@ void pump_runtime_impl() {
                 pip_vision_mode = "place_describe";
             }
         }
+        if (!pip_vision_mode && !pip_vision_pending && background_view && !manual_vision && session->portrait_due(now)) {
+            // Only the guarded flat presentation adapter can hide the HUD for an automatic photo.
+            if (pip_vision_presentation.begin(true, session->configuration().behavior.pip_vision_portrait_fov)) {
+                pip_vision_pending = PendingPipVision{"npc_portrait", std::nullopt, session.get(),
+                    runtime->generation().value(), 2, now + std::chrono::seconds{2}, true};
+            } else {
+                session->cancel_auto_portrait();
+            }
+        }
         if (pip_vision_mode) {
+            // Restore the HUD and FOV even if snapshot collection or window capture throws.
+            struct RestorePresentation {
+                ~RestorePresentation() { pip_vision_presentation.end(); }
+            } restore;
             const auto* owner = session.get();
             const auto generation = runtime->generation();
             auto snapshot = runtime->capture_snapshot(now);
@@ -1861,9 +1887,12 @@ void pump_runtime_impl() {
                 return;
             }
             // The pixels are frozen inside submit, so the screen is restored right after it.
-            (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode,
-                pip_vision_retained ? &*pip_vision_retained : nullptr);
-            pip_vision_presentation.end();
+            if (automatic_portrait) {
+                session->capture_auto_portrait(std::move(snapshot));
+            } else {
+                (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode,
+                    pip_vision_retained ? &*pip_vision_retained : nullptr);
+            }
         }
         if (!menu_mode && player_inventory_refresh.due(runtime->generation().value(), now,
                 session->acknowledged_inventory_frame()) && session->context_observation_ready()) {
@@ -1907,6 +1936,8 @@ void pump_runtime_impl() {
             // First entry into a named location: its catalog record is queued before this snapshot's context.
             session->note_location_entry(*runtime, snapshot);
             session->observe_place(snapshot, now);
+            if (periodic && !manual && background_view && !manual_vision && !pip_vision_pending && !pip_vision_mode)
+                session->observe_portraits(snapshot, now);
             session->observe_companion_encounter(snapshot);
             if (periodic && !manual) session->observe_party(snapshot);
             const auto player_history = periodic && !manual && session->publish_player_event(snapshot);

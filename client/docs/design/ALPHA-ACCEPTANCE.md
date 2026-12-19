@@ -371,6 +371,17 @@ See [WORLD-EVENTS.md](WORLD-EVENTS.md). No gameplay or deployment proof.
 
 Both settings are off by default and only act on Fallout 4 1.11.240. No gameplay or deployment proof.
 
+## Automatic NPC portraits
+
+- [ ] Flat 1.11.240 with fresh settings sends no automatic portrait requests. Turn on Automatic NPC
+  Portraits without reconnecting. Aim at a nearby placed NPC with no picture in a crowd. Confirm
+  a correct HUD-free crop after 15 seconds and at least 15 seconds between portraits.
+- [ ] Confirm an existing selection and an older server both prevent automatic image upload.
+  Test manual replacement during preparation and with the toggle off. Check background place looks.
+- [ ] Change targets, open a menu, start combat, lose focus, disable or reload a save during capture.
+  Check HUD and field of view restoration, cancellation and no wrong NPC or dialogue.
+- [ ] VR and unsupported flat builds never take an automatic picture. Verify manual capture separately.
+
 ## Background place looks
 
 - [ ] Flat in game with `[PipVision] BackgroundPlaces=true` and the server's `VISION_BACKGROUND_PLACES` on: a few seconds

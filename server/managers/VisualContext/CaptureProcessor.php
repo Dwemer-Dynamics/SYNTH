@@ -161,8 +161,18 @@ final class CaptureProcessor
                 'actor' => $subject,
                 'portrait_media' => $portraitReference,
             ];
-            self::complete($request, $recordId, 200, true, $extra, [], static function () use ($db, $actorIdentityId, $portraitMedia): void {
-                if (!\Synth\Core\Entities\System\Npc::setCapturedPortrait($db, (int) $actorIdentityId, $portraitMedia['media_id'])) {
+            self::complete($request, $recordId, 200, true, $extra, [], static function () use ($db, $actorIdentityId, $portraitMedia, $request): void {
+                try {
+                    $saved = \Synth\Core\Entities\System\Npc::setCapturedPortrait(
+                        $db,
+                        (int) $actorIdentityId,
+                        $portraitMedia['media_id'],
+                        $request['only_if_missing'] ?? false
+                    );
+                } catch (\DomainException $error) {
+                    throw new \SynthVisualRequestException(409, 'portrait_exists', $error->getMessage());
+                }
+                if (!$saved) {
                     throw new \RuntimeException('NPC portrait metadata update failed.');
                 }
             });

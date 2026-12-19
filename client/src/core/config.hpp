@@ -108,6 +108,7 @@ struct BehaviorConfig {
     // Flat [PipVision] BackgroundPlaces: offer vision.place_background.v1, so a new location gets one HUD-free picture the
     // server describes as its look. Off by default (one vision model call per place without a look); not checked in game yet.
     bool background_places{};
+    bool auto_portraits{};
     std::uint32_t dynamic_profile_minutes{30};
     bool dynamic_profile_include_narrator{true};
     std::uint32_t bored_event_seconds{60};
@@ -472,6 +473,8 @@ inline void apply(Config& config,
         config.behavior.ai_quest_notices = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "HideHUD")
         config.behavior.pip_vision_hide_hud = parse_bool(value, qualified);
+    else if (section == "PipVision" && key == "AutoPortraits")
+        config.behavior.auto_portraits = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "BackgroundPlaces")
         config.behavior.background_places = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "PortraitFOV") {

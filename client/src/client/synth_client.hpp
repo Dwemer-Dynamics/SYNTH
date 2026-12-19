@@ -2014,7 +2014,7 @@ public:
         const std::optional<protocol_native::WorldState>& world,
         const std::optional<protocol_native::Identity>& subject,
         const std::vector<protocol_native::Identity>& nearby_actors,
-        const Cancelled& cancelled = {}, ContextBinding binding = {}, std::string action_id = {}) {
+        const Cancelled& cancelled = {}, ContextBinding binding = {}, std::string action_id = {}, bool only_if_missing = false) {
         std::scoped_lock request_lock{request_mutex_};
         VisualOutcome outcome;
         const auto capture_cancelled = [&] {
@@ -2056,7 +2056,7 @@ public:
             body = protocol_native::encode_visual_capture(
                 context(outcome.request_id, outcome.turn_id, binding), outcome.capture_id,
                 std::move(interaction_mode), std::move(perspective), media, world, subject,
-                nearby_actors, std::move(action_id));
+                nearby_actors, std::move(action_id), only_if_missing);
             if (!binding.context_request_id.empty() && binding.cancellation.generation().valid()
                 && options_.protocol_version == 2 && !capture_cancelled()
                 && std::ranges::find(options_.capabilities, "dialogue.turn_cancel") != options_.capabilities.end()) {

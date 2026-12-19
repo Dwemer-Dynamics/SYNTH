@@ -151,6 +151,7 @@
       "type": "string",
       "maxLength": 500
     },
+    "only_if_missing": {"const": true},
     "action_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
@@ -162,6 +163,10 @@
     }
   },
   "allOf": [
+    {
+      "if": {"required": ["only_if_missing"]},
+      "then": {"properties": {"interaction_mode": {"const": "npc_portrait"}, "runtime_variant": {"const": "flat"}}}
+    },
     {
       "if": {
         "properties": {

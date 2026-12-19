@@ -783,6 +783,9 @@ inline void draw_page(const Page& page) {
     }
     const auto draw_rows = [&](std::span<const Setting> rows) {
         for (const auto& setting : rows) {
+#if defined(SYNTH_WITH_F4SEVR)
+            if (setting.section == "PipVision" && setting.key == "AutoPortraits") continue;
+#endif
 #if !defined(SYNTH_PRISMA_F4) || defined(SYNTH_WITH_F4SEVR)
             if (setting.section == "Menu" && setting.key == "UiScale") continue;
 #endif
@@ -933,9 +936,9 @@ inline void __stdcall render_dialogue() {
     static constexpr auto layout = [] {
         const auto& [scenes, safety, timeout, hold, mute, cooldown,
                      combat, allow, cancel, barks, period, comments, orders, pipvision,
-                     hud, subtitles, scale, notice] = behavior_page;
+                     hud, subtitles, scale, portraits, notice] = behavior_page;
         return std::array{scenes, safety, timeout, hold, mute, cooldown,
-                          hud, subtitles, scale, notice,
+                          hud, subtitles, scale, portraits, notice,
                           combat, allow, cancel, barks, period, comments, orders, pipvision};
     }();
     draw_page({pages[2].title, layout, pages[2].right_heading});

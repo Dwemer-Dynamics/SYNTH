@@ -10,7 +10,7 @@ use Synth\Managers\BglManager\BglRoster;
 /** Closed native menu contract. No browser session, dashboard authority or caller-selected database key. */
 final class ChatProfile
 {
-    public const TYPES = ['profile.read', 'profile.portrait.read', 'profile.assign', 'profile.middle_term', 'profile.roleplay',
+    public const TYPES = ['profile.read', 'profile.portrait.read', 'profile.portrait.missing', 'profile.assign', 'profile.middle_term', 'profile.roleplay',
         'profile.bgl'];
 
     /** Echo only the checked correlation and actor fields. A write always returns a new authoritative snapshot. */
@@ -43,7 +43,7 @@ final class ChatProfile
             throw new \DomainException();
         }
         $echo = array_intersect_key($input, array_flip($keys));
-        if ($type !== 'profile.read' && $type !== 'profile.portrait.read') {
+        if (!in_array($type, ['profile.read', 'profile.portrait.read', 'profile.portrait.missing'], true)) {
             $keys[] = 'expected_revision';
             $revision = $input['expected_revision'] ?? null;
             if (!is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
@@ -75,6 +75,14 @@ final class ChatProfile
         }
         if (array_diff_key($input, array_flip($keys))) {
             throw new \InvalidArgumentException();
+        }
+
+        // Ask only whether the bound NPC needs a picture. A broken thumbnail still belongs to its owner.
+        if ($type === 'profile.portrait.missing') {
+            $input['type'] = 'profile.portrait.read';
+            $portrait = NpcProfileRevision::chatProfile($input + ['bgl_max' => 0]);
+
+            return $echo + ['data' => ['missing' => $portrait['picture'] === null && $portrait['media'] === null]];
         }
 
         // Background Life settings travel beside the checked request: the roster cap, or 0 while Background Life is off.
