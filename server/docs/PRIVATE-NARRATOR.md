@@ -123,13 +123,23 @@ line such as "(reads Field Report, part 2 of 5)" to the private transcript.
 
 ## Actions (flat)
 
-After answering the player's own typed or spoken line, the selected narrator may offer one game action: give caps
-(up to 1000), spawn an item (up to 10) or fast travel. They are the narrator's cheat actions from the Action Editor,
-all off by default; switch each on for the narrator there. A second, closed model choice picks one only when the
-player clearly asked; the server resolves the item and place from its own catalogues. The game then asks
-"Yes / Cancel" after the reply has finished playing, and checks everything again: fast travel goes only to a map
-marker the player has discovered, never during combat, and only moves the player. A confirmed action records its
-receipt; no extra line follows. VR never offers these actions.
+Under **Private narrators**, clear **Allow this narrator to suggest game actions** to turn off all action
+offers for that narrator. Save the edit, then apply the new revision to the playthrough with **Send rev … to game**
+or `/narrator select <number or name>`. Switching to a revision already in the save keeps that revision's setting.
+Older revisions follow the Action Catalog. Editing with an older dashboard preserves the previous choice.
+
+With the switch on, enable individual actions for the narrator in the **Action Catalog**. They default to off.
+After answering your typed or spoken request, the selected narrator can offer at most one action. A separate
+model choice picks the action. The server looks up the requested item, place or person.
+
+- Give up to 1,000 caps or up to 10 of an item.
+- Fast travel to a discovered map marker outside combat. Only the player moves.
+- **Bring NPC** moves an existing registered character to your side. Use a name that identifies one person in
+  this playthrough. It cannot create a character.
+
+After the reply finishes playing, the game asks **Yes / Cancel** and checks the action again. Every action
+requires your confirmation. A confirmed action records a receipt without an extra line. Talking objects and VR
+never offer these actions.
 
 ## Inline narration
 

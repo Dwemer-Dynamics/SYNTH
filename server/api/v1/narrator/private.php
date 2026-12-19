@@ -63,7 +63,7 @@ if (!isset($route, $method)) {
             $retireId !== null => ['csrf_token', 'expected_revision'],
             $offerFor !== null => ['csrf_token', 'playthrough_id', 'state_id', 'revision_id', 'switch'],
             $route === 'narrator/private/conversation' => ['csrf_token', 'playthrough_id', 'state_id', 'revision', 'included', 'chance', 'limit', 'automatic'],
-            default => ['csrf_token', 'definition_id', 'expected_revision', 'profile_id', 'scope', 'object_hint', ...array_keys(PrivateNarratorLibrary::FIELDS)],
+            default => ['csrf_token', 'definition_id', 'expected_revision', 'profile_id', 'scope', 'object_hint', 'narrator_actions_enabled', ...array_keys(PrivateNarratorLibrary::FIELDS)],
         };
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');

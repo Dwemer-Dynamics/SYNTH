@@ -296,6 +296,8 @@ class PrivateNarratorDao
                 JOIN public.core_narrator_pending_output p USING (session_id, generation, playthrough_id)
                 WHERE h.session_id=$1 AND h.generation=$2 AND h.playthrough_id=$3 AND NOT h.superseded
                     AND p.request_id=$4 AND p.parent_state_id=h.state_id AND p.state='generated'
+                    AND EXISTS (SELECT 1 FROM public.core_narrator_definition_revision r
+                        WHERE r.definition_id=p.definition_id AND r.revision_id=p.revision_id AND r.narrator_actions_enabled)
                 FOR UPDATE OF h FOR SHARE OF p",
                 [$event['session_id'], $event['generation'], $action['actor']['playthrough_id'], $event['request_id']]);
             if (!$head) throw new \SYNTHProtocolCancelled('narrator_reply_retired');

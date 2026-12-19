@@ -59,6 +59,7 @@ final class PrivateNarratorLibrary
         $narrators = [];
         foreach (NarratorDefinitionDao::current($db)->currentWithRevisionCounts() as $row) {
             $narrators[] = ['definition_id' => (string) $row['definition_id'], 'scope' => (string) $row['scope'],
+                'narrator_actions_enabled' => in_array($row['narrator_actions_enabled'], [true, 't', 1, '1'], true),
                 'object_hint' => (string) ($row['object_hint'] ?? ''), 'revision_id' => (int) $row['revision_id'],
                 'revisions' => (int) $row['revisions'], 'name' => (string) $row['name'], 'personality' => (string) $row['personality'],
                 'background' => (string) $row['background'], 'style' => (string) $row['style'], 'voice' => (string) $row['voice'],
@@ -113,6 +114,10 @@ final class PrivateNarratorLibrary
         if ($scope !== null && !in_array($scope, self::SCOPES, true)) {
             throw new \InvalidArgumentException('Scope must be narrator or object.');
         }
+        $actionsEnabled = $input['narrator_actions_enabled'] ?? null;
+        if (array_key_exists('narrator_actions_enabled', $input) && !is_bool($actionsEnabled)) {
+            throw new \InvalidArgumentException('Narrator actions must be on or off.');
+        }
         $hint = $input['object_hint'] ?? null;
         if ($hint !== null) {
             if (!is_string($hint)) {
@@ -128,7 +133,7 @@ final class PrivateNarratorLibrary
             throw new \DomainException('Private narrator tables are not installed. Run the database update first.');
         }
         $db = \Synth\Bootstrap::db();
-        return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId, $expected, $scope, $hint): array {
+        return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId, $expected, $scope, $hint, $actionsEnabled): array {
             $definitions = NarratorDefinitionDao::current($db);
             $id = $definitionId;
             if ($id === null) {
@@ -149,6 +154,9 @@ final class PrivateNarratorLibrary
             if ($scope !== null && $scope !== $current['scope']) {
                 throw new \InvalidArgumentException('A narrator\'s scope is fixed when it is created.');
             }
+            if ($actionsEnabled !== null && $current['scope'] === 'object') {
+                throw new \InvalidArgumentException('Talking objects cannot offer actions.');
+            }
             if ($hint !== null && $current['scope'] !== 'object') {
                 throw new \InvalidArgumentException('Only a talking object has an object hint.');
             }
@@ -156,7 +164,7 @@ final class PrivateNarratorLibrary
                 $definitions->setObjectHint($id, $hint);
             }
             $revisionId = NarratorDefinitionRevisionDao::current($db)->insertRevision($id, $current['prior'], $fields['name'],
-                $fields['personality'], $fields['background'], $fields['style'], $fields['voice'], $profileId);
+                $fields['personality'], $fields['background'], $fields['style'], $fields['voice'], $profileId, $actionsEnabled);
             self::retireReplies($id);
 
             return [$id, $revisionId];

@@ -32,7 +32,9 @@ final class NarratorContextStateDao
             "SELECT to_regclass('public.core_narrator_context_state') IS NOT NULL AND to_regclass('public.core_narrator_pending_output') IS NOT NULL
              AND to_regclass('public.core_narrator_conversation') IS NOT NULL
              AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.core_narrator_state')
-                 AND attname = 'objects' AND NOT attisdropped)"
+                 AND attname = 'objects' AND NOT attisdropped)
+             AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.core_narrator_definition_revision')
+                 AND attname = 'narrator_actions_enabled' AND NOT attisdropped)"
         );
 
         return in_array($ready, [true, 't', 1, '1'], true);

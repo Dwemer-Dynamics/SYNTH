@@ -41,6 +41,12 @@
             <label>Profile <select name="profile_id"><option value="">Server default</option></select></label>
             <label>Scope <select name="scope"><option value="narrator">Narrator</option><option value="object">Talking object</option></select></label>
         </div>
+        <fieldset data-private-actions>
+            <legend>Narrator actions</legend>
+            <label><input type="checkbox" name="narrator_actions_enabled" checked> Allow this narrator to suggest game actions</label>
+            <p class="synth-muted">Only actions enabled in the <a href="{{ ui_base_path }}/configuration?tab=actioncatalog" target="_blank" rel="noopener">Action Catalog</a> are available. You still confirm each action in game.</p>
+            <p class="synth-muted" data-private-actions-off hidden>All private narrator actions are off in the Action Catalog.</p>
+        </fieldset>
         <label data-object-hint hidden>Object hint <input type="text" name="object_hint" maxlength="200" placeholder="What the object is, for example a Vault-Tec wall terminal"></label>
         <label>Personality <textarea name="personality" rows="3" maxlength="4000"></textarea></label>
         <label>Background <textarea name="background" rows="3" maxlength="4000"></textarea></label>
@@ -75,4 +81,4 @@
 </details>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js?v=automatic-speaker-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js?v=private-actions-1" defer></script>{% endblock %}
