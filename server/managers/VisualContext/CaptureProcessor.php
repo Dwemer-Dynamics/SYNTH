@@ -10,6 +10,16 @@ namespace Synth\Managers\VisualContext;
 // other) for the endpoint to record on the claimed capture and answer.
 final class CaptureProcessor
 {
+    // Restrict missing-only writes to flat v2 portraits before any capture is claimed.
+    public static function validateAutomaticPortrait(array $request): void
+    {
+        if (array_key_exists('only_if_missing', $request)
+            && ($request['protocol_version'] !== 2 || $request['only_if_missing'] !== true
+                || $request['runtime_variant'] !== 'flat' || $request['interaction_mode'] !== 'npc_portrait')) {
+            throw new \SynthVisualRequestException(422, 'invalid_visual_request', 'Automatic portraits require flat v2.');
+        }
+    }
+
     /** @param string $enginePath server root with a trailing separator */
     public function __construct(private string $enginePath, private object $db)
     {

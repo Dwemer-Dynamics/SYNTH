@@ -149,12 +149,8 @@ function synth_visual_validate_request(array $request): array
     if ($request['interaction_mode'] === 'place_describe' && (isset($request['subject']) || $request['runtime_variant'] !== 'flat')) {
         throw new SynthVisualRequestException(422, 'invalid_visual_request', 'place_describe is flat only and has no subject.');
     }
-    // The missing-only guard is never accepted on a scene, action or VR capture.
-    if (array_key_exists('only_if_missing', $request)
-        && (!$native || $request['only_if_missing'] !== true || $request['runtime_variant'] !== 'flat'
-            || $request['interaction_mode'] !== 'npc_portrait')) {
-        throw new SynthVisualRequestException(422, 'invalid_visual_request', 'Automatic portraits require flat v2.');
-    }
+    require_once dirname(__DIR__) . '/CaptureProcessor.php';
+    \Synth\Managers\VisualContext\CaptureProcessor::validateAutomaticPortrait($request);
     // Use PipVision (action_describe) names the issued action it answers, on flat only; no other mode names one.
     if (($request['interaction_mode'] === 'action_describe') !== array_key_exists('action_id', $request)
         || (isset($request['action_id']) && (!synth_visual_valid_id($request['action_id']) || $request['runtime_variant'] !== 'flat'))) {
