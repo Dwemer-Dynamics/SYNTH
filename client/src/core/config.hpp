@@ -76,6 +76,8 @@ struct ActivationConfig {
     std::uint32_t interior_hearing_distance{1050};
     std::uint32_t exterior_hearing_distance{1750};
     std::uint32_t automatic_hearing_distance{784};
+    // [SpatialAudio] WallsBlockHearing: flat only; beyond half the hearing distance a wall stops a bystander hearing.
+    bool walls_block_hearing{};
     bool include_hostile{};
     bool include_creatures{};
 };
@@ -431,6 +433,8 @@ inline void apply(Config& config,
         config.activation.exterior_hearing_distance = parse_range(value, 100, 6000, qualified);
     else if (section == "SpatialAudio" && key == "AutoHearingDistance")
         config.activation.automatic_hearing_distance = parse_range(value, 100, 4000, qualified);
+    else if (section == "SpatialAudio" && key == "WallsBlockHearing")
+        config.activation.walls_block_hearing = parse_bool(value, qualified);
     else if (section == "Behavior" && key == "AIResponseTimeout")
         config.behavior.ai_response_timeout_seconds = parse_range(value, 5, 180, qualified);
     else if (section == "Behavior" && key == "PauseDialogueOnMenu")

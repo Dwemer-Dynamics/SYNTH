@@ -622,6 +622,12 @@ public:
         return line_of_sight_;
     }
     [[nodiscard]] bool conversation_area_available() const noexcept { return conversation_area_available_; }
+    // Flat hearing-only wall ray, separate from line_of_sight: false only when a wall was hit between the player's
+    // and this actor's head. nullopt (not sampled, VR, offline) keeps today's hearing. Not published.
+    [[nodiscard]] std::optional<bool> hearing_path_clear() const noexcept { return hearing_path_clear_; }
+    [[nodiscard]] ActorSnapshot with_hearing_path_clear(std::optional<bool> clear) && {
+        hearing_path_clear_ = clear; return std::move(*this);
+    }
     [[nodiscard]] const CombatTargetSnapshot& combat_target() const noexcept { return combat_target_; }
     [[nodiscard]] const std::vector<CombatContactSnapshot>& combat_contacts() const noexcept { return combat_contacts_; }
 
@@ -777,6 +783,7 @@ private:
     ActorStats actor_stats_{};
     std::optional<ActorCondition> actor_condition_;
     std::optional<bool> companion_faction_;
+    std::optional<bool> hearing_path_clear_;
 };
 
 class RuntimeSnapshot final {

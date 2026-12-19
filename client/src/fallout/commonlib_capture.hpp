@@ -1831,6 +1831,95 @@ struct NearbyActorDiscovery final {
 }
 
 #if !defined(SYNTH_WITH_F4SEVR)
+// A94-3 [SpatialAudio] WallsBlockHearing and the base hearing distances, copied from the session configuration
+// once per game-thread frame. Off by default; the hearing ray is unverified in game.
+struct FlatHearingWalls final {
+    bool enabled{};
+    std::uint32_t interior_distance{1050};
+    std::uint32_t exterior_distance{1750};
+};
+inline FlatHearingWalls flat_hearing_walls;
+
+struct HearingPathSample final {
+    bool clear{true};
+    core::SnapshotClock::time_point at{};
+};
+
+// Hearing-only geometric ray from the player's head to one actor's head on the LOS collision layer, so it has no
+// view cone. A hit on the listener, the player or another captured actor reads clear, and so does any failure.
+[[nodiscard]] inline bool hearing_ray_clear(RE::TESObjectCELL& cell, RE::PlayerCharacter& player, RE::Actor& listener,
+                                            const std::vector<RE::NiAVObject*>& actor_roots) noexcept {
+    try {
+        const auto start = player.GetLookingAtLocation();
+        const auto end = listener.GetLookingAtLocation();
+        if (!point(start).finite() || !point(end).finite()) return true;
+        RE::bhkPickData pick;
+        pick.SetStartEnd(start, end);
+        RE::CFilter filter{};
+        filter.SetCollisionLayer(RE::COL_LAYER::kLOS);
+        pick.castQuery.m_filterData.m_collisionFilterInfo = filter.filter;
+        (void)cell.Pick(pick);
+        if (!pick.HasHit()) return true;
+        const auto fraction = pick.GetHitFraction();
+        if (!std::isfinite(fraction) || fraction < 0.0F || fraction >= 0.97F) return true;
+        auto* hit = pick.GetNiAVObject();
+        if (hit == nullptr) return true;
+        for (std::size_t depth = 0; hit != nullptr && depth < 64; ++depth, hit = hit->parent)
+            if (std::ranges::find(actor_roots, hit) != actor_roots.end()) return true;
+        return false;
+    } catch (...) {
+        return true;
+    }
+}
+
+// A94-3, game thread: fill hearing_path_clear for captured actors in the player's area between half and twice (Shout)
+// the base hearing distance, nearest first. Each actor is sampled at most once a second and a capture casts at
+// most 16 new rays; an unsampled actor stays nullopt, which keeps today's hearing.
+inline void sample_hearing_paths(std::vector<core::ActorSnapshot>& actors, RE::PlayerCharacter& player,
+                                 const core::Vec3& origin, core::SnapshotClock::time_point now,
+                                 std::unordered_map<std::uint32_t, HearingPathSample>& cache) {
+    if (!flat_hearing_walls.enabled) { cache.clear(); return; }
+    std::erase_if(cache, [&](const auto& entry) {
+        return now < entry.second.at || now - entry.second.at >= std::chrono::seconds{1};
+    });
+    auto* cell = player.GetParentCell();
+    if (cell == nullptr) return;
+    const double base = cell->IsInterior() ? flat_hearing_walls.interior_distance : flat_hearing_walls.exterior_distance;
+    std::vector<std::pair<double, std::size_t>> band;
+    for (std::size_t index = 0; index < actors.size(); ++index) {
+        const auto& actor = actors[index];
+        if (!actor.conversation_area_available() || !actor.alive() || actor.disabled()) continue;
+        const auto dx = actor.position().x - origin.x, dy = actor.position().y - origin.y, dz = actor.position().z - origin.z;
+        const auto range = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (std::isfinite(range) && range > base * 0.5 && range <= base * 2.0) band.emplace_back(range, index);
+    }
+    if (band.empty()) return;
+    std::ranges::sort(band);
+    std::vector<RE::NiAVObject*> roots;
+    std::size_t rays = 0;
+    for (const auto& [range, index] : band) {
+        auto& actor = actors[index];
+        std::optional<bool> clear;
+        if (const auto cached = cache.find(actor.form_id()); cached != cache.end()) {
+            clear = cached->second.clear;
+        } else if (rays < 16) {
+            auto* reference = RE::TESForm::GetFormByID<RE::Actor>(actor.form_id());
+            if (reference == nullptr || reference == &player || reference->IsDeleted() || !reference->Get3D()) continue;
+            if (roots.empty()) {
+                roots.push_back(player.Get3D(false));
+                roots.push_back(player.Get3D(true));
+                for (const auto& other : actors)
+                    if (auto* form = RE::TESForm::GetFormByID<RE::Actor>(other.form_id())) roots.push_back(form->Get3D());
+                std::erase(roots, nullptr);
+            }
+            ++rays;
+            clear = hearing_ray_clear(*cell, player, *reference, roots);
+            cache[actor.form_id()] = {*clear, now};
+        }
+        if (clear) actor = std::move(actor).with_hearing_path_clear(clear);
+    }
+}
+
 struct FlatCaptureCache final {
     std::string playthrough;
     std::uint32_t cell_form_id{};
@@ -1839,6 +1928,7 @@ struct FlatCaptureCache final {
     core::SnapshotClock::time_point next_quest_capture{};
     NearbyReferenceSnapshots nearby_references;
     NearbyActorDiscovery actor_discovery;
+    std::unordered_map<std::uint32_t, HearingPathSample> hearing_paths;
 };
 
 inline FlatCaptureCache flat_capture_cache;
@@ -1902,6 +1992,7 @@ inline void reset_flat_capture_cache() noexcept {
     if (dialogue) REX::INFO("SYNTH capture: dialogue beginning nearby actors");
     if (!bootstrap && !isolated) {
         actors = nearby_actors(*player, playthrough, &flat_capture_cache.actor_discovery);
+        sample_hearing_paths(actors.actors, *player, camera_pose.position(), now, flat_capture_cache.hearing_paths);
     }
 
     const char* refreshed_domain = "none";
