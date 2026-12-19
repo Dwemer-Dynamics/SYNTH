@@ -74,7 +74,14 @@ settings only, and only when the player presses Apply prompt size. Routes: `POST
 | `SHORT_TERM_MEMORY_IN_COMPACT_CHAT` | true | true | false |
 | `WORLDKNOWLEDGE_AMOUNT` | 1 | 1 | 1 |
 | `WORLDKNOWLEDGE_RESULT_LIMIT` | 3 | 2 | 1 |
+| `WORLD_EVENTS_IGNORED` | none (no Global row) | `furniture_used`, `items_harvested` | Reduced plus `item_picked_up`, `container_exchange`, `items_crafted`, `settlement_built` |
+| `PLAYER_CONSUME_HISTORY` | true (no Global row) | false | false |
 | `PROMPT_CONTEXT_OPTIONS` off | none | sections `group_descriptions`, `points_of_interest`; character `skills`, `rpg_skills`, `quest_topics`; appearance `target_equipment`, `inventory`; nearby actor `equipment_descriptions`, `custom_state` | Reduced plus sections `knowledge`, `nearby_items`; character `storyline_starring`; appearance `equipment`; general `active_quests`; nearby actor `appearance`, `equipment`, `basic_summary` |
+
+Small events NPCs still remember: Recommended keeps every kind. Reduced keeps crimes, fast travel, item pickups,
+container exchanges, downed, mod events, lock picks, terminal hacks, crafting, cleared locations and settlement
+building. Simple keeps crimes, fast travel, downed, mod events, lock picks, terminal hacks and cleared locations. Both
+smaller sizes stop companions noticing chems and food (`PLAYER_CONSUME_HISTORY`).
 
 The applied size is recorded in `QUICKSTART_PROMPT_SIZE`. Local model: an 8K context window fits Simple only; 16K
 fits Simple or Reduced.
