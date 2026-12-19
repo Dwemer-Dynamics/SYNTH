@@ -2,9 +2,9 @@
 
 // Player-confirmed actions (contract: protocol/v2/README.md, "Player-confirmed actions and action receipts").
 //
-// The narrator's cheat actions (director_command, spawn_caps, spawn_item, teleport_actor, kill_target) are never run on
-// receipt. The game shows the server's one-line summary in a Yes/Cancel box and runs the action only on Yes, and only
-// while the scene the action was bound to still stands. Every way the box can end has exactly one receipt:
+// The narrator's cheat actions (director_command, spawn_caps, spawn_item, teleport_actor, kill_target, bring_npc) are
+// never run on receipt. The game shows the server's one-line summary in a Yes/Cancel box and runs the action only on
+// Yes, and only while the scene the action was bound to still stands. Every way the box can end has exactly one receipt:
 //
 //   Yes, and it ran                    succeeded   applied   / command_run
 //   Cancel, or the box was closed      cancelled   cancelled / player_cancel
@@ -132,7 +132,8 @@ struct Binding final {
     std::string name;
     std::string summary;
     runtime::RuntimeActorIdentity player;
-    // The actor the action changes: the target when the server named one, else the player.
+    // The actor the action changes: the target when the server named one, else the player. For bring_npc it is the
+    // named NPC, which is usually far away and so not in the captured scene; the game checks it when it moves it.
     runtime::RuntimeActorIdentity subject;
     std::optional<core::SceneIdentity> scene;
     std::string cell;
@@ -208,6 +209,8 @@ namespace detail {
     }
     const auto& arguments = action.arguments;
     if (action.name == "kill_target" && !action.target) throw std::invalid_argument{"kill_target names no target"};
+    if (action.name == "bring_npc" && (!action.target || binding.subject.form_id == player_form_id))
+        throw std::invalid_argument{"bring_npc names no NPC"};
     if (action.name == "spawn_caps" || action.name == "spawn_item") {
         const auto amount = detail::unsigned_integer(arguments.find("amount"));
         const auto limit = action.name == "spawn_caps" ? maximum_caps : maximum_items;
@@ -226,7 +229,8 @@ namespace detail {
         binding.cell = snapshot.world()->cell;
     }
     binding.generation = snapshot.generation();
-    if (!detail::find_actor(snapshot, binding.subject)) throw std::invalid_argument{"the action's actor is not in the captured scene"};
+    if (action.name != "bring_npc" && !detail::find_actor(snapshot, binding.subject))
+        throw std::invalid_argument{"the action's actor is not in the captured scene"};
     return binding;
 }
 
@@ -239,8 +243,11 @@ namespace detail {
         if (binding.scene ? fresh.world()->scene != binding.scene : fresh.world()->cell != binding.cell) return refused("binding_mismatch");
     }
     const auto* player = detail::find_actor(fresh, binding.player);
+    if (!player || !player->alive()) return refused("binding_mismatch");
+    // bring_npc's NPC is elsewhere: the game's own move checks it (alive, enabled, not held) instead.
+    if (binding.name == "bring_npc") return std::nullopt;
     const auto* subject = detail::find_actor(fresh, binding.subject);
-    if (!player || !player->alive() || !subject || subject->disabled() || !subject->alive()) return refused("binding_mismatch");
+    if (!subject || subject->disabled() || !subject->alive()) return refused("binding_mismatch");
     return std::nullopt;
 }
 
@@ -252,6 +259,7 @@ namespace detail {
     else if (binding.name == "spawn_item") request.name = runtime::RuntimeActionName::spawn_item;
     else if (binding.name == "teleport_actor") request.name = runtime::RuntimeActionName::teleport_actor;
     else if (binding.name == "kill_target") request.name = runtime::RuntimeActionName::kill_target;
+    else if (binding.name == "bring_npc") request.name = runtime::RuntimeActionName::bring_npc;
     else return std::nullopt;
     request.actor = binding.subject;
     request.cancellation = cancellation;

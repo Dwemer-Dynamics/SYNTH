@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The 47 built-in SYNTH actions, one declaration each, grouped by family.
+ * The 48 built-in SYNTH actions, one declaration each, grouped by family.
  *
  * This file is the single source for every built-in action: synthCanonicalActionCodes(), the prompt rows, the
  * Action Editor's base rows, the resolver and the receipts all read it through ActionRegistry. Prompt names, scopes,
@@ -11,7 +11,7 @@
  * and wait actions keep their wording.
  *
  * Owner decisions of 2026-12-08: SpawnCaps, SpawnItem, TeleportActor, KillTarget and DirectorCommand need the player
- * to confirm; Action Editor overrides change text, description and activation only; cooldowns count game time.
+ * to confirm (BringNpc too, A87-3); Action Editor overrides change text, description and activation only; cooldowns count game time.
  */
 declare(strict_types=1);
 
@@ -35,7 +35,7 @@ final class ActionDefinitions
     ];
 
     /** The actions the player confirms before the game carries them out (owner decision, 2026-12-08). */
-    public const PLAYER_CONFIRM_CODES = ['DirectorCommand', 'SpawnCaps', 'SpawnItem', 'TeleportActor', 'KillTarget'];
+    public const PLAYER_CONFIRM_CODES = ['DirectorCommand', 'SpawnCaps', 'SpawnItem', 'TeleportActor', 'KillTarget', 'BringNpc'];
 
     /** @var list<ActionDeclaration>|null */
     private static ?array $declarations = null;
@@ -138,8 +138,8 @@ final class ActionDefinitions
         if ($confirming !== $expected) {
             throw new LogicException('Exactly ' . implode(', ', self::PLAYER_CONFIRM_CODES) . ' need the player to confirm.');
         }
-        if (count($seen) !== 45) {
-            throw new LogicException('SYNTH declares 45 built-in actions, found ' . count($seen) . '.');
+        if (count($seen) !== 48) {
+            throw new LogicException('SYNTH declares 48 built-in actions, found ' . count($seen) . '.');
         }
     }
 
@@ -1498,6 +1498,32 @@ final class ActionDefinitions
                         'target' => [
                             'type' => 'string',
                             'description' => 'Nearby actor to kill, including #PLAYER_NAME# when explicitly requested.',
+                        ],
+                    ],
+                ],
+                receipt: 'confirm_result',
+                confirmation: ActionDeclaration::CONFIRM_PLAYER,
+                cooldownSeconds: 0,
+                dispatch: 'plugin_command',
+            ),
+            // A87-3 (CHIM 4 narrator_teleport_npc): the private narrator brings one registered NPC the player named to the
+            // player, through the NPC editor's flat Bring here move (PrivateNarratorActions). Flat only, off by default.
+            new ActionDeclaration(
+                code: 'BringNpc',
+                family: 'cheats',
+                capability: 'action.bring_npc',
+                promptName: 'Bring_NPC',
+                description: 'Bring a registered NPC that #PLAYER_NAME# named to #PLAYER_NAME#\'s side.',
+                returnMessage: '#TARGET# is brought to you.',
+                scopes: ['narrator'],
+                activated: false,
+                parameters: [
+                    'type' => 'object',
+                    'required' => ['target'],
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'Name of the registered NPC to bring, as #PLAYER_NAME# said it.',
                         ],
                     ],
                 ],

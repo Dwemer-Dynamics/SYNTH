@@ -33,7 +33,8 @@
         "spawn_caps",
         "spawn_item",
         "teleport_actor",
-        "kill_target"
+        "kill_target",
+        "bring_npc"
       ]
     },
     "capability": {
@@ -42,7 +43,8 @@
         "action.spawn_caps",
         "action.spawn_item",
         "action.teleport_actor",
-        "action.kill_target"
+        "action.kill_target",
+        "action.bring_npc"
       ]
     },
     "actor": {
@@ -209,6 +211,38 @@
         "properties": {
           "capability": {
             "const": "action.kill_target"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "bring_npc: the narrator brings one named NPC (target, never the player) to the player",
+      "if": {
+        "properties": {
+          "name": {
+            "const": "bring_npc"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "capability": {
+            "const": "action.bring_npc"
+          },
+          "target": {
+            "properties": {
+              "form_id": {
+                "not": {
+                  "enum": [
+                    "0x00000014",
+                    "0X00000014"
+                  ]
+                }
+              }
+            }
           }
         }
       }

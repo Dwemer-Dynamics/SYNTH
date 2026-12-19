@@ -56,6 +56,9 @@ enum class RuntimeActionName : unsigned char {
     spawn_item,
     teleport_actor,
     kill_target,
+    // The narrator's Bring here: the NPC editor's flat npc.travel teleport of a named NPC to the player. The action worker
+    // runs it through start_npc_travel, never through execute_action.
+    bring_npc,
     // NPC actions applied through one owned Papyrus call (FlatNpcAction); flat only.
     come_closer,
     surrender,

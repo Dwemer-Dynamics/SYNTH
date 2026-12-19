@@ -659,12 +659,21 @@ final class PrivateNarratorManager
         try {
             $offered = $this->legacy(fn(): array => PrivateNarratorActions::offered($event));
             if ($offered === [] || !is_array($context['player'] ?? null)) return;
+            // Bring NPC is offered only for a line that names a registered NPC; a failed read drops only that option.
+            $npcs = [];
+            if (in_array('BringNpc', $offered, true)) {
+                try { $npcs = $this->legacy(fn(): array => PrivateNarratorActions::bringable($said, $context['player'])); }
+                catch (\SYNTHProtocolCancelled $error) { throw $error; }
+                catch (\Throwable) { $npcs = []; }
+                if ($npcs === []) $offered = array_values(array_diff($offered, ['BringNpc']));
+                if ($offered === []) return;
+            }
             $choice = PrivateNarratorActions::parseChoice($this->generate($connector,
-                PrivateNarratorActions::choiceMessages($offered, $player, $said, $reply)), $offered);
+                PrivateNarratorActions::choiceMessages($offered, $player, $said, $reply, $npcs)), $offered);
             if ($choice === null) return;
-            $arguments = $this->legacy(fn(): ?array => PrivateNarratorActions::arguments($choice, $player));
+            $arguments = $this->legacy(fn(): ?array => PrivateNarratorActions::arguments($choice, $player, $npcs));
             if ($arguments === null) return;
-            $action = PrivateNarratorActions::wire($event, $context['player'], $choice['code'], $arguments, 1);
+            $action = PrivateNarratorActions::wire($event, $context['player'], $choice['code'], $arguments, 1, $npcs);
             $ticks = $context['payload']['world']['game_time_ticks'] ?? 0;
             $this->output->assertActive();
             $this->narrators->recordActionIntent($action + ['server_code' => $choice['code']], is_int($ticks) ? $ticks : 0);

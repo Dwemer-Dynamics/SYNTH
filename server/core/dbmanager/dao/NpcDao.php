@@ -889,6 +889,28 @@ class NpcDao
         return ['form_id' => $form, 'origin_plugin' => (string) $row['origin_plugin'], 'name' => (string) $row['name']];
     }
 
+    /**
+     * The registered NPCs with exactly one actor link in this playthrough (the ones liveActor() can move), at most $limit,
+     * oldest first: the narrator's Bring here candidates (A87-3).
+     *
+     * @return list<array{id: int, name: string, form_id: string, origin_plugin: string}>
+     */
+    public function linkedActors(string $playthrough, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(<<<'SQL'
+            SELECT n.id, n.npc_name AS name, upper(a.full_form_id) AS form_id, a.origin_plugin
+              FROM public.core_npc n JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
+             WHERE a.game = 'fo4' AND a.playthrough_id = ? AND n.npc_name <> 'The Narrator'
+               AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)
+               AND NOT EXISTS (SELECT 1 FROM public.core_npc other
+                                WHERE other.actor_identity_id = a.id AND other.id <> n.id)
+             ORDER BY n.id
+            SQL . ' LIMIT ' . max(1, $limit), [$playthrough]);
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'name' => (string) $row['name'],
+            'form_id' => '0x' . substr((string) $row['form_id'], 2), 'origin_plugin' => (string) $row['origin_plugin']], $rows);
+    }
+
     public function knowledgeReader(int $id, string $playthrough): ?array
     {
         $row = $this->connection()->fetchAssociative(<<<'SQL'

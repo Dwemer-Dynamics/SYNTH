@@ -101,12 +101,16 @@ NPC has no place by that name. Behaviour and limits: [NpcTaskManager](../NpcTask
 
 ### Player-confirmed actions
 
-DirectorCommand, SpawnCaps, SpawnItem, TeleportActor and KillTarget need the player's Yes. The server sends one only to
+DirectorCommand, SpawnCaps, SpawnItem, TeleportActor, KillTarget and BringNpc need the player's Yes. The server sends one only to
 a flat v2 game that negotiated `action.player_confirm` (and `dialogue.turn_ownership`), as a confirm action carrying
 `confirmation: {mode: "player_confirm", summary}`; its actor is the captured player. The game answers with
 `synth.action.confirm-result.v2`, whose receipt is required; only `succeeded` with `applied` / `command_run` counts as
 run. DirectorCommand runs on the server, and only after that first confirming receipt. On v1, on VR and without the
 capability the actions are never sent. Contract: `protocol/v2/README.md`, "Player-confirmed actions and action receipts".
+
+BringNpc (`action.bring_npc`, A87-3, CHIM 4 `narrator_teleport_npc`) is the private narrator's only: it brings one
+registered NPC the player named to the player through the NPC editor's flat Bring here move. It ships off
+(`activated: false`); the old Narrator mode never sends it. Options, cooldown and cap: `managers/Narrator/README.md`.
 
 ### Action Catalog
 

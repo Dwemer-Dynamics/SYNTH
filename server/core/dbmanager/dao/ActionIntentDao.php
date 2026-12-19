@@ -254,6 +254,30 @@ class ActionIntentDao
         }
     }
 
+    /**
+     * The applied moves of one action in a playthrough (the narrator's Bring here, A87-3): every intent whose result
+     * succeeded, with its target as "0XFORMID|plugin" (plugin lower-cased) and whether it was issued within the last
+     * $withinSeconds. At most $limit rows. Throws when the statement fails.
+     *
+     * @return list<array{target: string, recent: bool}>
+     */
+    public function appliedTargets(string $actionName, string $playthroughId, int $withinSeconds, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT upper(t.full_form_id) || '|' || lower(t.origin_plugin) AS target,
+                    (i.created_at > NOW() - (? * INTERVAL '1 second')) AS recent
+               FROM public.core_action_intent i
+               JOIN public.core_action_result r ON r.action_id = i.action_id AND r.status = 'succeeded'
+               JOIN public.core_actor_identity t ON t.id = i.target_identity_id
+              WHERE i.action_name = ? AND t.game = 'fo4' AND t.playthrough_id = ?
+              ORDER BY i.created_at DESC LIMIT " . max(1, $limit),
+            [max(0, $withinSeconds), $actionName, $playthroughId]
+        );
+
+        return array_map(static fn (array $row): array => ['target' => (string) $row['target'],
+            'recent' => in_array($row['recent'], [true, 't', 1, '1'], true)], $rows);
+    }
+
     /** Marks the action's intent complete. False when the statement fails. */
     public function markComplete(string $actionId): bool
     {
