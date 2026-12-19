@@ -1,0 +1,14 @@
+# Structure of Version20270103110000 (the Background Life Run now queue). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_bgl_run_request|claimed_at|timestamp with time zone|timestamptz|YES||
+column|public|core_bgl_run_request|npc_form_id|text|text|NO||
+column|public|core_bgl_run_request|npc_plugin|text|text|NO||
+column|public|core_bgl_run_request|playthrough_id|text|text|NO||
+column|public|core_bgl_run_request|request_id|bigint|int8|NO||
+column|public|core_bgl_run_request|requested_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_run_request|run_id|bigint|int8|YES||
+constraint|public|core_bgl_run_request|core_bgl_run_request_npc_check|c|t|CHECK ((npc_form_id ~ '^0x[0-9A-F]{8}$'::text))
+constraint|public|core_bgl_run_request|core_bgl_run_request_pkey|p|t|PRIMARY KEY (request_id)
+constraint|public|core_bgl_run_request|core_bgl_run_request_run_fkey|f|t|FOREIGN KEY (run_id) REFERENCES core_bgl_run(id) ON DELETE SET NULL
+index|public|core_bgl_run_request|core_bgl_run_request_pending_key|CREATE UNIQUE INDEX core_bgl_run_request_pending_key ON public.core_bgl_run_request USING btree (playthrough_id, npc_form_id, npc_plugin) WHERE (claimed_at IS NULL)
+index|public|core_bgl_run_request|core_bgl_run_request_pkey|CREATE UNIQUE INDEX core_bgl_run_request_pkey ON public.core_bgl_run_request USING btree (request_id)
+table|public|core_bgl_run_request|BASE TABLE

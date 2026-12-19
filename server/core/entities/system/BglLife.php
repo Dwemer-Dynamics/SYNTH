@@ -77,20 +77,39 @@ final class BglLife
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      * @param list<array{kind: string, title: ?string, recipient: ?string, body: string}> $entries
      * @param list<int> $readLetterIds the player's letters this run read
-     * @return int|null the new run's id, or null when a run of that slot was stored already
+     * @param int|null $requestId the Run now request this run serves and claims
+     * @return int|null the new run's id, or null when a run of that slot (or the request) was taken already
      */
     public static function storeRun(?object $db, string $playthroughId, string $npcFormId, string $npcName, array $load, int $slot,
-        string $locationName, array $entries, array $readLetterIds = []): ?int
+        string $locationName, array $entries, array $readLetterIds = [], ?int $requestId = null): ?int
     {
         return BglLifeDao::current($db)->storeRun($playthroughId, $npcFormId, $npcName, $load, $slot, $locationName, $entries,
-            $readLetterIds);
+            $readLetterIds, $requestId);
     }
 
     /** @param array{session_id: string, generation: int, sequence: int, gamets: int} $load */
     public static function recordFailure(?object $db, string $playthroughId, string $npcFormId, array $load, int $slot, string $status,
-        string $error): void
+        string $error, ?int $requestId = null): void
     {
-        BglLifeDao::current($db)->recordFailure($playthroughId, $npcFormId, $load, $slot, $status, $error);
+        BglLifeDao::current($db)->recordFailure($playthroughId, $npcFormId, $load, $slot, $status, $error, $requestId);
+    }
+
+    /** @return array<string, mixed>|null the oldest waiting Run now request, as a due() row with its request_id */
+    public static function requestedRun(?object $db, string $playthroughId): ?array
+    {
+        return BglLifeDao::current($db)->requestedRun($playthroughId);
+    }
+
+    /** @return array{request_id: int, created: bool} */
+    public static function requestRun(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin): array
+    {
+        return BglLifeDao::current($db)->requestRun($playthroughId, $npcFormId, $npcPlugin);
+    }
+
+    /** @return list<string> form ids with a Run now request waiting */
+    public static function waitingRunRequests(?object $db, string $playthroughId): array
+    {
+        return BglLifeDao::current($db)->waitingRunRequests($playthroughId);
     }
 
     /**

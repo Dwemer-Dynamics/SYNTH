@@ -5,7 +5,8 @@
  *   POST .../bgl/{pt}/enroll   {identity_id}: adds that NPC (also one removed before);
  *   POST .../bgl/{pt}/remove   {form_id, plugin}: takes it off; automatic enrolment never adds it back;
  *   POST .../bgl/{pt}/letter   {form_id, body}: the player's letter to an enrolled NPC;
- *   POST .../bgl/{pt}/rules    {form_id, drive, job, merchant}: the NPC's drive mode, job and shop.
+ *   POST .../bgl/{pt}/rules    {form_id, drive, job, merchant}: the NPC's drive mode, job and shop;
+ *   POST .../bgl/{pt}/run      {form_id}: Run now, the NPC's next inner-life run comes first on the worker's next pass.
  * The playthrough lives in the address (?playthrough=).
  */
 SynthUi.page('bgl', ctx => {
@@ -18,6 +19,8 @@ SynthUi.page('bgl', ctx => {
     const rows = $('[data-rows]');
     const params = new URLSearchParams(window.location.search);
     let pt = '';
+    let pendingTimer = 0;
+    let pendingChecks = 0;
 
     const REASONS = {companion: 'Companion', met: 'Talked with you', manual: 'Added by you'};
     const base = () => url.root('/edit/bgl/' + encodeURIComponent(pt));
@@ -120,6 +123,32 @@ SynthUi.page('bgl', ctx => {
         return h('details', {}, h('summary', {text: 'Write a letter'}), form);
     };
 
+    // Run now: queues one inner-life run of the NPC. While it waits, the button says so; the page reads the roster again until
+    // the run is done (at most 20 checks, 15 s apart) to show what the NPC wrote.
+    const PENDING_POLL_MS = 15000;
+    const PENDING_MAX_CHECKS = 20;
+    const runButton = (npc, body) => {
+        const pending = (body.run_pending || []).includes(npc.form_id);
+        const button = h('button', {type: 'button', text: pending ? 'Run queued…' : 'Run now',
+            title: body.settings.life ? 'Run their inner life on the next pass (one model call).'
+                : 'Turn on Background Life: Inner Life to run NPCs.'});
+        button.disabled = pending || !body.settings.life;
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+                const queued = await api.json(base() + '/run', {method: 'POST', body: {form_id: npc.form_id}, purpose: api.EDIT, signal});
+                toast(queued?.created === false ? npc.name + ' already has a run queued.'
+                    : npc.name + ' runs on the next Background Life pass.');
+                pendingChecks = 0;
+                await load();
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(line, error.message || 'The run was not queued.', 'error');
+                button.disabled = false;
+            }
+        });
+        return button;
+    };
+
     const render = body => {
         const roster = body.roster;
         rows.replaceChildren(...roster.npcs.map(npc => {
@@ -154,7 +183,7 @@ SynthUi.page('bgl', ctx => {
                 h('td', {text: npc.seen ? new Date(npc.seen.at).toLocaleString() : '—'}),
                 lifeCell(npc),
                 daysCell(npc, body.settings),
-                h('td', {}, button, !removed && letterForm(npc, body.settings),
+                h('td', {}, button, !removed && ' ', !removed && runButton(npc, body), !removed && letterForm(npc, body.settings),
                     !removed && h('a', {target: '_blank', rel: 'noopener', text: 'History',
                         href: url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough: pt, npc: npc.form_id})}),
                     !removed && ' · ',
@@ -177,6 +206,13 @@ SynthUi.page('bgl', ctx => {
             : 'Background Life is off: the roster is kept, nothing is added or read (Settings › World rules › Background Life).';
         status(line, roster.npcs.length ? '' : 'No NPC is on the roster yet. Add one above'
             + (settings.auto_enroll ? ', or play on: companions and NPCs you talk with join on their own.' : '.'));
+        window.clearTimeout(pendingTimer);
+        if ((body.run_pending || []).length && pendingChecks < PENDING_MAX_CHECKS) {
+            pendingChecks++;
+            pendingTimer = window.setTimeout(() => load().catch(error => {
+                if (error?.name !== 'AbortError') status(line, error.message || 'The roster could not be read.', 'error');
+            }), PENDING_POLL_MS);
+        }
     };
 
     const load = async () => {

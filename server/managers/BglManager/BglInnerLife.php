@@ -18,6 +18,7 @@ use Closure;
 use RuntimeException;
 use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEncounter;
+use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglLife;
 use Synth\Core\Entities\System\NpcTask;
 use Synth\Managers\ContextManager\AdventureJournal;
@@ -114,7 +115,8 @@ final class BglInnerLife
 
     /**
      * The NPCs of one connected game whose run is due now, with the load and slot they run in; null when the playthrough has
-     * no game time yet.
+     * no game time yet. The oldest waiting Run now request comes first (with its request_id), whatever the slot and the
+     * player's presence; that NPC is not listed twice.
      *
      * @return array{load: array<string, mixed>, slot: int, npcs: list<array<string, mixed>>}|null
      */
@@ -125,13 +127,50 @@ final class BglInnerLife
             return null;
         }
         $slot = self::slot($load['gamets']);
+        $requested = BglLife::requestedRun(null, $playthroughId);
+        $npcs = $requested === null ? [] : [$requested];
+        foreach (BglLife::due(null, $playthroughId, $load, $slot, $limit) as $npc) {
+            if ($npc['npc_form_id'] !== ($requested['npc_form_id'] ?? null)) {
+                $npcs[] = $npc;
+            }
+        }
 
-        return ['load' => $load, 'slot' => $slot, 'npcs' => BglLife::due(null, $playthroughId, $load, $slot, $limit)];
+        return ['load' => $load, 'slot' => $slot, 'npcs' => array_slice($npcs, 0, max(1, $limit))];
+    }
+
+    /**
+     * Queues a Run now of an enrolled NPC (the roster page's button): the next bgl-life pass runs it first, within the hourly
+     * budget. A request of that NPC still waiting is answered instead. Returns the request, or the refusal: `life_disabled`,
+     * `not_on_roster` or `no_game_time`.
+     *
+     * @return array{request_id: int, created: bool}|string
+     */
+    public static function requestRun(string $playthroughId, string $npcFormId): array|string
+    {
+        if (!self::enabled()) {
+            return 'life_disabled';
+        }
+        $npc = null;
+        foreach (BglEnrollment::roster(null, $playthroughId, false, BglRoster::MAX_LISTED) as $row) {
+            if ($row['npc_form_id'] === $npcFormId) {
+                $npc = $row;
+            }
+        }
+        if ($npc === null) {
+            return 'not_on_roster';
+        }
+        $load = BglLife::load(null, null, $playthroughId);
+        if ($load === null || $load['gamets'] <= 0) {
+            return 'no_game_time';
+        }
+
+        return BglLife::requestRun(null, $playthroughId, $npcFormId, (string) $npc['npc_plugin']);
     }
 
     /**
      * One run for one due NPC: asks the model once and stores what it wrote through $publish (the worker passes one that holds
-     * a transaction). Returns `stored`, `taken` (a run of this slot was stored meanwhile) or `no_connector`.
+     * a transaction). Returns `stored`, `taken` (a run of this slot, or the Run now request it serves, was taken meanwhile) or
+     * `no_connector`. A Run now row (with request_id) runs even when this slot has a run, and its run or failure claims it.
      *
      * @param array{session_id: string, generation: int, sequence: int, gamets: int, player: string} $load
      * @param array<string, mixed> $npc a row of BglLife::due()
@@ -146,6 +185,7 @@ final class BglInnerLife
         }
         $formId = (string) $npc['npc_form_id'];
         $name = (string) $npc['npc_name'];
+        $requestId = isset($npc['request_id']) ? (int) $npc['request_id'] : null;
         $now = $load['gamets'];
         $recent = BglLife::entries(null, $playthroughId, $formId, $load, ['thought', 'diary', 'letter'], 12);
         $day = intdiv($now, self::GAMETS_PER_DAY);
@@ -177,18 +217,19 @@ final class BglInnerLife
             $action = $offer === null ? null : BglDrive::parse($answer);
         } catch (RuntimeException $error) {
             $code = preg_match('/^[a-z_]{1,64}$/D', $error->getMessage()) === 1 ? $error->getMessage() : 'provider_failed';
-            BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, $code === 'invalid_answer' ? 'invalid' : 'failed', $code);
+            BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, $code === 'invalid_answer' ? 'invalid' : 'failed', $code,
+                $requestId);
             throw new RuntimeException($code, 0, $error);
         } catch (\Throwable $error) {
-            BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, 'failed', 'provider_failed');
+            BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, 'failed', 'provider_failed', $requestId);
             throw $error;
         }
 
         $activity = null;
         $stored = $publish(static function () use ($playthroughId, $formId, $name, $load, $slot, $place, $entries, $mail, $action,
-            $offer, &$activity): bool {
+            $offer, $requestId, &$activity): bool {
             $runId = BglLife::storeRun(null, $playthroughId, $formId, $name, $load, $slot, $place['name'], $entries,
-                array_column($mail, 'id'));
+                array_column($mail, 'id'), $requestId);
             if ($runId === null) {
                 return false;
             }

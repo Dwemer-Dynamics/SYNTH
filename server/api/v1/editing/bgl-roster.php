@@ -24,6 +24,10 @@ declare(strict_types=1);
  *        not read the last one, not_on_roster, no_game_time or disabled (Background Life off).
  * - POST edit/bgl/{pt}/rules    body {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}: the NPC's drive
  *        mode, job and shop (BglDrive::setRule; the words are the GET's settings.choices). 409 not_on_roster, 400 bad_rule.
+ * - POST edit/bgl/{pt}/run      body {"form_id": "0x........"}: Run now (BglInnerLife::requestRun). The next bgl-life pass runs
+ *        that enrolled NPC first, whatever the slot and the player's presence, within the hourly budget. 202 {queued, created};
+ *        a second request while one waits answers it with created false. 409 no_playthrough, not_on_roster, no_game_time or
+ *        life_disabled (Background Life or its inner life off). The GET lists the waiting ones as run_pending.
  *
  * Gates (the P09a edit API conventions): every request passes the dashboard's management guard (allowed host,
  * same-origin); POST also needs LocalAccess::allows(), the header "X-Synth-Request: edit-api" and an application/json
@@ -38,6 +42,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Core\Entities\System\BglLife;
 use Synth\Managers\BglManager\BglConversation;
 use Synth\Managers\BglManager\BglDrive;
 use Synth\Managers\BglManager\BglEconomy;
@@ -69,7 +74,7 @@ if (!isset($route, $method)) {
     $image = $count === 4 && $pt === 'map-image' ? $parts[3] : null;
     $view = $image === null && $count === 4 && in_array($parts[3], ['map', 'player', 'history'], true) ? $parts[3] : null;
     $read = $count === 3 || $view !== null || $image !== null;
-    $operation = $image === null && $view === null && $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules'], true)
+    $operation = $image === null && $view === null && $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules', 'run'], true)
         ? $parts[3] : null;
     if ((!$read && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1
         || ($image !== null && preg_match(BglMap::ID, $image) !== 1)) {
@@ -127,6 +132,7 @@ if (!isset($route, $method)) {
             'letter' => count($body) === 2 && $formId && is_string($body['body'] ?? null),
             'rules' => count($body) === 4 && $formId && is_string($body['drive'] ?? null) && is_string($body['job'] ?? null)
                 && is_string($body['merchant'] ?? null),
+            'run' => count($body) === 1 && $formId,
         };
         if (!$valid) {
             synthApiRefuse(400, match ($operation) {
@@ -134,6 +140,7 @@ if (!isset($route, $method)) {
                 'remove' => 'The body must be {"form_id": "0x........", "plugin": "Example.esm"}.',
                 'letter' => 'The body must be {"form_id": "0x........", "body": "..."}.',
                 'rules' => 'The body must be {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}.',
+                'run' => 'The body must be {"form_id": "0x........"}.',
             }, 'bad_body');
             return;
         }
@@ -196,11 +203,29 @@ if (!isset($route, $method)) {
                 'playthrough_id' => $chosen, 'settings' => $settings] + ($chosen === null ? [] : [
                     'roster' => BglRoster::overview($chosen, true),
                     'pickable' => BglEnrollment::pickable(null, $chosen, 500),
+                    'run_pending' => BglLife::waitingRunRequests(null, $chosen),
                 ]));
             return;
         }
         if (!in_array($pt, $known, true)) {
+            if ($operation === 'run') {
+                synthApiRefuse(409, 'The playthrough was not found.', 'no_playthrough');
+                return;
+            }
             synthApiRefuse(404, 'The playthrough was not found.', 'unknown_playthrough');
+            return;
+        }
+        if ($operation === 'run') {
+            $outcome = BglInnerLife::requestRun($pt, $body['form_id']);
+            if (is_string($outcome)) {
+                synthApiRefuse(409, match ($outcome) {
+                    'not_on_roster' => 'That NPC is not on the roster.',
+                    'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
+                    default => 'Background Life inner life is off (Settings › World rules › Background Life).',
+                }, $outcome);
+                return;
+            }
+            synthApiSend(202, ['ok' => true, 'queued' => $outcome['request_id'], 'created' => $outcome['created']]);
             return;
         }
         if ($operation === 'enroll') {

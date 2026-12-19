@@ -231,8 +231,17 @@ acts on history events only; inner-life rows are not offered or deleted there, t
   native diary's copy. Like those copies it is not hidden by a load; native recall does not read it. Thoughts and letters
   are not copied.
 - The Background Life page lists each enrolled NPC's 5 newest entries ("Inner life").
+- **Run now** (chevo's `POST /api/v1/bgl/run`): the page's button on an enrolled NPC (`POST edit/bgl/{pt}/run`
+  `{"form_id": "0x........"}`) queues one row in `core_bgl_run_request`. The next `bgl-life` pass runs that NPC first,
+  even when it already ran this slot, is near the player or is held back after a failed run; a dead NPC's request waits.
+  It still needs a bound, unpaused game, `BGL_LIFE_ENABLED`, a connector and a call left in `BGL_LIFE_CALLS_PER_HOUR`, so
+  one click is at most one model call. A second click while one waits answers the same request (`created: false`). The
+  stored run claims it in the same transaction; a failed or invalid answer is recorded as usual and claims it too, so it is
+  never retried. Answers: `202 {queued, created}`; `409` `no_playthrough`, `not_on_roster`, `no_game_time` or
+  `life_disabled`. Turning inner life off keeps waiting requests. The page shows "Run queued…" and reads the roster again
+  every 15 seconds (at most 20 times) until the run is done.
 
-Not ported from chevo's bgl-life: Run now and inception, standing orders read from the history (open P17 tasks stand in),
+Not ported from chevo's bgl-life: inception, standing orders read from the history (open P17 tasks stand in),
 actions, the `daily` schedule mode and per-NPC letter switches.
 
 ## Letters
