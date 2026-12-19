@@ -22,6 +22,7 @@ SynthUi.page('action-catalog', ctx => {
     const npcStatus = root.querySelector('[data-npc-status]');
     const npcResult = root.querySelector('[data-npc-result]');
     const npcClear = root.querySelector('[data-npc-clear]');
+    const choosingBox = root.querySelector('[data-choosing]');
 
     const SCOPES = {npc: 'NPC', follower: 'Follower', narrator: 'Narrator'};
     const STATES = ['active', 'off', 'confirm', 'cooldown', 'edited'];
@@ -46,6 +47,17 @@ SynthUi.page('action-catalog', ctx => {
     };
     let catalog = null;
     let npcView = null;
+    // code => the other settings it waits on (ActionCatalog::needs), from the page read. An edit's reply row has none,
+    // so they are kept here rather than on the row.
+    const gates = new Map();
+    // A needs entry that is not on yet: ready false (off) or null (a game setting the server cannot read).
+    const pending = code => (gates.get(code) ?? []).filter(need => need.ready !== true);
+    // On, but held back as a whole by a setting that is off (ActionCatalog::needs, part '').
+    const heldBack = action => action.activated && pending(action.code).some(need => need.ready === false && !need.part);
+    const needLink = need => typeof need.href === 'string' && need.href.startsWith('/') && need.link
+        ? h('a', {href: url.ui(need.href), text: need.link}) : null;
+    const needLine = need => h('p', {class: 'ac-row-needs'}, (need.part ? need.part + ' also need: ' : 'Also needs: ') + need.text,
+        need.link ? ' ' : '', needLink(need));
 
     // The address keeps the filters and the checked NPC, so a reload or a shared link shows the same view.
     const remember = () => {
@@ -238,6 +250,9 @@ SynthUi.page('action-catalog', ctx => {
                 field('Carried out by', DISPATCH[action.dispatch] ?? action.dispatch),
                 field('Return message', action.return_message || h('span', {class: 'synth-muted', text: 'None'})),
                 field('Edited in the Action Editor', action.edited.length ? action.edited.join(', ') : 'Nothing'),
+                (gates.get(action.code) ?? []).length ? field('Also needs', h('ul', {class: 'ac-params'}, gates.get(action.code).map(need =>
+                    h('li', {}, (need.part ? need.part + ': ' : '') + need.text + (need.ready === true ? ' (on)' : need.ready === false ? ' (off)' : ''),
+                        need.link ? ' ' : '', needLink(need))))) : null,
                 npc ? field('NPC check (' + npcView.actor + ')', NPC_STATES[npc.state][2]
                     + (npc.remaining_seconds > 0 ? ' ' + gameTime(npc.remaining_seconds) + ' left.' : '')) : null,
                 field('Parameters', parameters)),
@@ -279,8 +294,9 @@ SynthUi.page('action-catalog', ctx => {
                 action.confirmation === 'player_confirm' ? badge('Ask', 'Player confirms') : null,
                 action.cooldown_seconds > 0 ? badge('Cooldown', gameTime(action.cooldown_seconds)) : null,
                 action.edited.length ? badge('Changed', action.edited.join(', '), ' ac-badge-changed') : null,
+                heldBack(action) ? badge('Not offered yet', 'On, but not offered until the setting below is on', ' ac-badge-warn') : null,
                 npc ? badge(NPC_STATES[npc.state][0] + (npc.remaining_seconds > 0 ? ' ' + gameTime(npc.remaining_seconds) : ''),
-                    NPC_STATES[npc.state][2]) : null), edit);
+                    NPC_STATES[npc.state][2]) : null), edit, ...pending(action.code).map(needLine));
     };
 
     const batchStatus = root.querySelector('[data-batch-status]');
@@ -418,6 +434,35 @@ SynthUi.page('action-catalog', ctx => {
             h('td', {text: action.game_function ? 'Yes' : 'No'}),
             h('td', {}, action.activated ? pill('Active', 'is-ok') : pill('Off', 'is-error')))));
         customBox.hidden = catalog.custom.length === 0;
+        gates.clear();
+        for (const action of catalog.actions) if (Array.isArray(action.needs)) gates.set(action.code, action.needs);
+        fillChoosing(catalog.choosing);
+    };
+
+    // The banner from ActionCatalog::choosing: an error when no action can be chosen, a warning when a switched-on
+    // chooser has no usable connector and is skipped. It reads settings only.
+    const CHOOSERS = {
+        decision: ['Decision Actions is on, but no usable decision connector is set, so it is skipped.', '/configuration?tab=settings#setting-global-CORE_CONNECTOR_DECISION', 'Decision Connector'],
+        two_step: ['Two-Step Actions is on, but no two-step connector is set, so it is skipped.', '/configuration?tab=settings#setting-global-CORE_CONNECTOR_TWO_STEP', 'Two-Step Action Connector'],
+    };
+    const fillChoosing = choosing => {
+        if (!choosingBox) return;
+        choosingBox.replaceChildren();
+        choosingBox.hidden = true;
+        if (choosing?.ready === false && choosing.reason === 'switched_off') {
+            choosingBox.className = 'synth-callout is-error ac-choosing';
+            choosingBox.setAttribute('role', 'alert');
+            choosingBox.append(h('strong', {text: 'No action can be chosen: '}), 'every action is switched off or offered nowhere. Switch on the actions NPCs may take.');
+            choosingBox.hidden = false;
+        } else if (choosing?.ready === true && choosing.reason === 'no_connector') {
+            choosingBox.className = 'synth-callout is-warning ac-choosing';
+            choosingBox.setAttribute('role', 'status');
+            for (const key of choosing.skipped ?? []) {
+                const [text, href, link] = CHOOSERS[key] ?? [];
+                if (text) choosingBox.append(h('p', {}, text + ' NPCs still choose actions in their own replies. ', h('a', {href: url.ui(href), text: link})));
+            }
+            choosingBox.hidden = !choosingBox.childElementCount;
+        }
     };
 
     // Arrow keys move focus to the hidden radio. Keep its visible label in the narrow strip.

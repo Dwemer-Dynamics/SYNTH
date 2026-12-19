@@ -133,6 +133,17 @@ The server checks the entire set in one transaction. A stale revision returns 40
 A successful response includes `family`, `activated` and the complete `actions` rows in request order.
 If confirmation fails, reload the catalog and review the filtered group before retrying.
 
+The page read (`page()`, the GET route) also says what still holds an action back. Each built-in carries `needs`
+(`needs()`): the settings outside this page it waits on, each read with the predicate the offer path uses
+(`UsePipVision::enabled()`/`connectorReady()`, `NpcTaskActions::goToDiscoveredEnabled()`,
+`NpcSchedules::meetingsEnabled()`, `CompanionOrders::groupEnabled()`, `synth_wait_group_commands_enabled()`), plus the
+game's own `SYNTH.ini [Actions]` switches as `ready: null`. `part` names the part a setting holds back (group orders,
+discovered places, meetings); an empty `part` holds back the whole action, and a switched-on action shows
+**Not offered yet** with an **Also needs** line linked to the setting. `choosing()` sets the banner: an error when no
+action is switched on and offered anywhere (`switched_off`), or a warning (`no_connector`) when Decision Actions or
+Two-Step Actions is on without a usable connector and is skipped. The dialogue model still names actions in its own
+reply then. It reads stored settings and connector rows only; no connector is called and nothing is written.
+
 ### Not here yet
 
 - `core_action_metadata` (chevo's shape) exists but nothing reads or writes it: action policy is code-owned.

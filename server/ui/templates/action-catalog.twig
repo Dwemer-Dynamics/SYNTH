@@ -6,14 +6,17 @@
   (PATCH /api/v1/edit/action-catalog/{code}, the owner's scope for the Action Editor port); wire name, scopes, receipt,
   player confirmation, cooldown, parameters and configuration are the registry's and are shown only.
   ui/assets/action-catalog.js (SynthUi.page('action-catalog')) fills it from GET /api/v1/edit/action-catalog and, when
-  Check is pressed, GET /api/v1/edit/action-catalog/actor.
+  Check is pressed, GET /api/v1/edit/action-catalog/actor. A switched-on action that another setting holds back shows
+  Not offered yet and an Also needs line linked to that setting (ActionCatalog::needs).
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'action-catalog', class: 'action-catalog-page', title: 'Action Catalog', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/action-catalog.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/action-catalog.css?v=action-needs-1">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
 {% block page_body %}
 <p class="synth-status" data-status role="status" tabindex="-1">Loading actions…</p>
+{# Filled from the page read's choosing (ActionCatalog::choosing): no action can be chosen, or a chooser is skipped. #}
+<div class="synth-callout ac-choosing" data-choosing hidden></div>
 
 <form class="ac-toolbar" data-filters role="search" aria-label="Find actions" hidden>
     <div class="ac-toolbar-row">
@@ -86,4 +89,4 @@
 {% import 'components/ui.twig' as ui %}
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/action-catalog.js?v=action-batch-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/action-catalog.js?v=action-needs-1" defer></script>{% endblock %}

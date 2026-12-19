@@ -5,6 +5,8 @@
  *
  * - GET edit/action-catalog                          every built-in action as declared, with its Action Editor row
  *                                                    merged over it (text and activation only), and the custom actions.
+ *                                                    Each built-in carries needs (the other settings it waits on) and
+ *                                                    the answer carries choosing (ActionCatalog::page(); reads only).
  * - GET edit/action-catalog/actor?name=&scope=       one NPC's view: each action's state in the scope (npc, follower or
  *                                                    narrator; default npc), cooldowns in game time from the stored
  *                                                    records, and the NPC's newest action receipts.
@@ -124,7 +126,7 @@ if (!isset($route, $method)) {
     try {
         synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
-        $answer = $route === 'edit/action-catalog' ? ActionCatalog::read() : ActionCatalog::forActor($actor, $scope);
+        $answer = $route === 'edit/action-catalog' ? ActionCatalog::page() : ActionCatalog::forActor($actor, $scope);
     } catch (\Throwable $error) {
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'action-catalog', $route . ' read failed: ' . get_class($error));
         synthApiRefuse(503, 'The action catalog could not be read right now.', 'unavailable');
