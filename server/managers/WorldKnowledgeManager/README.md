@@ -64,6 +64,16 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   blow's weapon; "<victim> died at <place>." with no known killer) for the victim, a registered
   killer and the audience present, spread by its severity (below). Names come from
   the context's `actor_states`; a batch retry adds nothing. Deaths outside the captured actors are not seen.
+- **Happenings.** CHIM 4's GameplayOghma happenings (`happening` facts about the player; migration
+  `Version20270106100000` allows the rule). `location_cleared` (detail world event): "{{player}} and party cleared
+  <place>." ("and party" only when a companion, an `actor_states` teammate, is present) for the audience present and
+  the companions, spread from the cleared place by its severity (base `cleared` 2). A `death` record of an unregistered
+  foe the player killed (`other_actor` `0x00000014`) whose name starts "Legendary " or whose captured level is at least
+  10 (`RumorSeverity::HARD_KILL_LEVELS`, the combat-over remark's rule) above the player's: "{{player}} killed a legendary
+  <foe> at <place>." or "{{player}} killed <foe>, a far stronger foe, at <place>." for the same audience, spread from
+  the place (base `feat` 2). The player counts as a profiled subject (+2), so either is notable at least. Nobody present
+  and no companion means no fact. Other unregistered deaths teach nothing. The "Legendary" match is English-only. A
+  group-deaths rumor (CHIM 4's groupDeaths) is not built: it needs a death-count store.
 - **Returns from the dead.** A `resurrected` record (flat, `context.actor_events.resurrected.v1`) of a registered NPC
   ends its death facts learned before (and a witnessed murder it folded into): they are no longer told, spread or
   renewed, and a later death adds a new fact. The history line "<name> has returned from the dead." is written at
@@ -97,9 +107,9 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   both dated at the day's last line or fact, so loading a save from before it removes both and the day is read again.
   A day without a player line or a fact gets its marker and no call; an unusable answer gets its marker and no rumor;
   a failed call leaves the day for a later run.
-- **Rumor severity.** Crimes, deaths and rumors of the day are scored when they are written (`RumorSeverity`, CHIM 4's
-  rumor severity for Fallout 4): the rule's base (death 2, murder 3, assault 2, other crime 1, rumor 1), +2 when the
-  subject is a registered NPC (or the player, for a rumor of the day), +1 for a follower (an
+- **Rumor severity.** Crimes, deaths, happenings and rumors of the day are scored when they are written (`RumorSeverity`, CHIM 4's
+  rumor severity for Fallout 4): the rule's base (death 2, murder 3, assault 2, other crime 1, rumor 1, cleared 2, feat 2), +2
+  when the subject is a registered NPC (or the player, for a rumor of the day or a happening), +1 for a follower (an
   `actor_states` teammate), +1 when the place or its region is a settlement or city in the location catalog (an unknown
   place adds nothing), +1 for 3 or more witnesses. A death and a witnessed murder score at least 6 (major), the reach
   they had before severity; a player kill folded into its witnessed murder keeps the higher rating of the two. Below 3 is minor (witnesses only), 3 to 5 notable (the place after a
@@ -116,8 +126,9 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   them. An answer that leaves a rumor out counts as `spread`; a failed call leaves them for a later run. Nothing waits for
   a verdict: a rumor spreads by its severity until judged `none`, which keeps it with its audience. CHIM 4's judged
   severities are not built.
-- **Repeats (renewals).** A witnessed crime other than murder, a downed NPC, a death and a party change carry a renew key
-  (`crime:<kind>:<place>`, `downed:<victim>:<place>`, `death:<victim>:<killer>`, `party:<companion>:<joined|left>`; migration
+- **Repeats (renewals).** A witnessed crime other than murder, a downed NPC, a death, a party change and a happening carry
+  a renew key (`crime:<kind>:<place>`, `downed:<victim>:<place>`, `death:<victim>:<killer>`, `party:<companion>:<joined|left>`,
+  `cleared:<place>`, `feat:<foe>:<place>`; migration
   `Version20270101110000`). A repeat while a fact with its key is still told and not judged `none` renews that fact
   instead of adding one: `renewed_gamets` is set, it is told for its own severity's lifetime from the repeat (10 game
   days for `downed` and `party`, which then get an `expires_gamets`) and the repeat's audience joins its audience (at most

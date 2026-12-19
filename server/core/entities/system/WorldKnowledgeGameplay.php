@@ -14,7 +14,7 @@ final class WorldKnowledgeGameplay
 {
     public const LEVELS = ['basic', 'advanced'];
     public const ACQUAINTANCE_RULES = ['talk', 'party', 'heard_of', 'quest'];
-    public const FACT_RULES = ['crime', 'death', 'downed', 'rumor'];
+    public const FACT_RULES = ['crime', 'death', 'downed', 'rumor', 'happening'];
 
     /** A read-only management page from the sole active playthrough. */
     public static function inspect(string $view, int $limit, int $offset): array

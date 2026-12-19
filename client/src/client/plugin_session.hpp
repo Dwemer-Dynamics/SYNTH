@@ -1719,6 +1719,8 @@ public:
         narrator_.pump(generation);
         if (rechat_.pump_prefetched()) return;
         if (runtime_paused_.load(std::memory_order_acquire) || player_voice_active()) return;
+        // A combat order decided before the reply (action.before_reply.v1) starts now, while its reply streams or plays.
+        (void)actions_.pump(runtime, true);
         // Only the completed response's final currently playing line may authorize one speculative child.
         if (rechat_.promote_playing_parent()) return;
         if (!speech_.playback_idle() || speech_.jobs_active() ||
@@ -2571,7 +2573,10 @@ private:
             if (!ended_turn_.same_owner(owner)) { ended_turn_ = owner; ended_speakers_.clear(); }
             if (ended_speakers_.size() < 16) ended_speakers_.push_back(actor_key(action->actor));
         }
-        actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner));
+        // Only the combat actions CombatDecideFirst may choose use the early lane; anything else waits as before.
+        const bool early = line.before_reply && action->capability == "action." + action->name &&
+            (action->name == "attack" || action->name == "surrender" || action->name == "consume" || action->name == "equip_item");
+        actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner), early ? line.request_id : std::string{});
     }
 
     // Continuations retain the same rollback owner without reading the latest selected actor.

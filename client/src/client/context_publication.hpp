@@ -343,6 +343,10 @@ public:
         // activation.v1, so only a server that took 256 capabilities sees it; VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.perk.v1");
+        // A combat order decided before the reply (COMBAT_DECIDE_FIRST) starts while the reply streams: only after the
+        // server's action_before_reply grant. Flat and VR. Listed only once the server took 256 capabilities.
+        if (capabilities_max >= 256 && result.size() < capabilities_max)
+            result.push_back("action.before_reply.v1");
         // Background place looks ([PipVision] BackgroundPlaces): the server grants place_vision only while
         // VISION_BACKGROUND_PLACES is on. Only for a server that took 256 capabilities, after perk.v1; VR never lists it.
         if (variant == core::RuntimeVariant::flat && background_places && capabilities_max >= 256 &&
