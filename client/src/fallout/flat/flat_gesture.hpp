@@ -90,7 +90,7 @@ class FlatGesture final {
 public:
     // The one-shot idle and optional per-frame mouth accent share the same live speaker checks.
     static Caption pump(const Caption& caption, std::uint64_t generation, bool enabled, bool paused,
-                        bool expressions, bool subtitles) {
+                        bool expressions, bool caption_accepted) {
         if (!enabled || generation_ != generation) {
             recent_.clear();
             generation_ = generation;
@@ -104,7 +104,7 @@ public:
             !reviewed(*caption->gesture) || menu_mode_active()) return {};
         const auto state = caption->delivery->load(std::memory_order_acquire);
         if (state != presentation::DialogueDelivery::playing &&
-            !(subtitles && state == presentation::DialogueDelivery::reading)) return {};
+            !(caption_accepted && state == presentation::DialogueDelivery::reading)) return {};
         const bool first = !std::exchange(caption->gesture_attempted, true);
         auto* actor = resolve(*caption);
         if (!actor) return {};

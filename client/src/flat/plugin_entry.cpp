@@ -1007,7 +1007,7 @@ void pump_runtime_impl() {
         const auto playback_frame = session->playback_frame();
         const auto caption = session->subtitle_frame(
             runtime->generation().value(), playback_frame, runtime_paused || menu_mode, now);
-        dialogue_subtitles.present(configuration.behavior.show_subtitles ? caption : nullptr);
+        const bool caption_accepted = dialogue_subtitles.present(configuration.behavior.show_subtitles ? caption : nullptr);
         if (caption && configuration.behavior.show_subtitles && caption->recent_npc_pending &&
             !caption->cancellation.is_cancelled() && !caption->scene_rejected()) {
             caption->recent_npc_pending = false;
@@ -1022,13 +1022,13 @@ void pump_runtime_impl() {
         }
         const auto accent = synth::adapters::commonlib::FlatGesture::pump(caption, runtime->generation().value(),
             configuration.audio.speech_gestures, menu_mode || runtime_paused,
-            configuration.audio.gesture_expressions, configuration.behavior.show_subtitles);
+            configuration.audio.gesture_expressions, caption_accepted);
         synth::adapters::commonlib::FlatDrunkStumble::pump(caption, runtime->generation().value(),
             configuration.audio.drunk_stumbles, menu_mode || runtime_paused, playback_frame.has_value());
         face_animation.pump(playback_frame,
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,
-                            now, *runtime, accent);
+                            now, *runtime, playback_frame || caption_accepted ? accent : nullptr);
         pump_speech_exchange(facing_request, configuration, menu_mode || runtime_paused, now);
         session->drain_notifications(present_notification);
         if (session->halt_complete()) {

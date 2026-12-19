@@ -15,20 +15,21 @@ namespace synth::adapters {
 // engine priority-array edits, actor pointers, or arbitrary event callbacks are needed.
 class FlatDialogueSubtitles final {
 public:
-    void present(const presentation::DialogueCaptions::Caption& caption) {
-        if (!caption && !owned_) return;
+    // Report acceptance for this frame only. Previous ownership cannot establish current HUD access.
+    bool present(const presentation::DialogueCaptions::Caption& caption) {
+        if (!caption && !owned_) return false;
         static const bool supported = REX::FModule::GetExecutingModule().GetFileVersion().pack() ==
                                       REL::Version{1, 11, 240, 0}.pack();
-        if (!supported) return;
+        if (!supported) return false;
         auto* ui = RE::UI::GetSingleton();
-        if (!ui) return;
+        if (!ui) return false;
         commonlib::TryReadLock menus{RE::UI::GetMenuMapRWLock()};
-        if (!menus.owns_lock()) return;
+        if (!menus.owns_lock()) return false;
         const auto entry = ui->menuMap.find(RE::BSFixedString{RE::HUDMenu::MENU_NAME});
-        if (entry == ui->menuMap.end() || !entry->second.menu) return;
+        if (entry == ui->menuMap.end() || !entry->second.menu) return false;
         auto* hud = static_cast<RE::HUDMenu*>(entry->second.menu.get());
         if (*reinterpret_cast<const std::uintptr_t*>(hud) != RE::HUDMenu::VTABLE[0].address() ||
-            hud->hudObjects.size() > 128) return;
+            hud->hudObjects.size() > 128) return false;
         for (const auto& component : hud->hudObjects) {
             auto* object = component.get();
             if (!object || *reinterpret_cast<const std::uintptr_t*>(object) !=
@@ -37,14 +38,14 @@ public:
             static_assert(sizeof(Sink) == 0x30);
             auto* sink = reinterpret_cast<Sink*>(reinterpret_cast<std::byte*>(object) + 0x258);
             if (*reinterpret_cast<const std::uintptr_t*>(sink) !=
-                RE::VTABLE::BSTValueEventSink_HUDSubtitleDisplayEvent_[0].address()) return;
+                RE::VTABLE::BSTValueEventSink_HUDSubtitleDisplayEvent_[0].address()) return false;
             commonlib::TrySpinLock data{sink->dataLock};
-            if (!data.owns_lock()) return;
+            if (!data.owns_lock()) return false;
             auto& current = sink->eventDataStruct.optionalValue;
             const auto ours = current && owned_ &&
                 current->speakerName == owned_->speaker.c_str() && current->subtitleText == owned_->text.c_str();
             // A native line or another mod has priority. Never clear someone else's text.
-            if (current && !ours) { owned_.reset(); return; }
+            if (current && !ours) { owned_.reset(); return false; }
             if (caption) {
                 if (!ours || owned_ != caption) {
                     current = RE::HUDSubtitleDisplayData{
@@ -60,8 +61,10 @@ public:
                 }
                 owned_.reset();
             }
-            return;
+            return caption && owned_ == caption && current && current->speakerName == caption->speaker.c_str() &&
+                current->subtitleText == caption->text.c_str();
         }
+        return false;
     }
 
 private:
