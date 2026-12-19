@@ -866,7 +866,9 @@ const std::map<std::string, Encoder>& encoders() {
          }},
         {"input_audio", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");
-             return pn::encode_input_audio(c, media(req(p, "media")), control_selection(p));
+             const auto* candidates = opt(p, "name_candidates");
+             return pn::encode_input_audio(c, media(req(p, "media")), control_selection(p),
+                                           candidates ? identities(*candidates) : std::vector<pn::Identity>{});
          }},
         {"control", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");
@@ -1131,6 +1133,9 @@ json::Value describe(const pn::Payload& payload) {
             if (p.event_comments) description.emplace_back("event_comments", true);
             // Only an init that granted readable notes records it; every older status golden stays as it was.
             if (p.readable_notes) description.emplace_back("readable_notes", true);
+            // Only a voice name-addressing answer records its retarget; every older status golden stays as it was.
+            if (p.speech_retarget) description.emplace_back("speech_retarget", json::Value{pn::object({
+                {"target", describe(p.speech_retarget->target)}, {"transcript", p.speech_retarget->transcript}})});
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};

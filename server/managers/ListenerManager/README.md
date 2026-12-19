@@ -7,8 +7,23 @@ same rules as legacy `parseDialogueListenerNames()` in `lib/chat_helper_function
 the listener of line N (rotation clamped to the last name, as `SCRIPTLINE_LISTENER_CYCLE` does).
 
 It is pure and not yet called: the legacy functions stay the live path (they also read `PLAYER_NAME` and narrator
-globals) and become thin hooks over this class when the reply pipeline moves. Chevo's name matching against present
-actors, per-sentence segmentation and player aliases are not implemented because SYNTH has no such behaviour today.
+globals) and become thin hooks over this class when the reply pipeline moves. Per-sentence segmentation and player
+aliases are not implemented because SYNTH has no such behaviour today.
+
+## Name addressing
+
+`ListenerRouter::addressed()` finds an exact opening address: the line starts with a full name, or its first word of at
+least three letters, ASCII case-insensitive, followed by `,` `:` `!` `?` or the end of the line. Non-ASCII names never
+match. It is the server half of the client's `[Dialogue] NameAddressing` and matches the client's typed check.
+
+For voice, a flat client granted `speech.name_targeting.v1` (init status `name_targeting`, only while
+`SPEECH_NAME_TARGETING` is on, off by default) sends `name_candidates` with an `input_audio` whose target came from the
+nearest-NPC fallback. After speech-to-text, `TurnAdmission` matches the transcript against those candidates only. If
+exactly one candidate other than the bound target matches, it answers the terminal status `speech_retarget` with that
+candidate and the transcript and the dialogue does not run. No match, two or more matches (two NPCs named Nick) or a
+match on the bound target continue the turn unchanged. There is no model call. The client re-sends the transcript as a
+text turn, so speech-to-text never runs twice. The crosshair, a chosen recipient, Everyone and untargeted modes never
+send candidates.
 
 ## Turn admission
 

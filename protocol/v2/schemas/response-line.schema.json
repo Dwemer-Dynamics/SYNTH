@@ -113,6 +113,12 @@
         "speech_gesture": {
           "type": "boolean"
         },
+        "name_targeting": {
+          "type": "boolean"
+        },
+        "retarget": {
+          "$ref": "status.schema.json#/$defs/retarget"
+        },
         "gesture": {
           "$ref": "#/$defs/gesture"
         }
