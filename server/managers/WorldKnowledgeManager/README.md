@@ -72,8 +72,18 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   10 (`RumorSeverity::HARD_KILL_LEVELS`, the combat-over remark's rule) above the player's: "{{player}} killed a legendary
   <foe> at <place>." or "{{player}} killed <foe>, a far stronger foe, at <place>." for the same audience, spread from
   the place (base `feat` 2). The player counts as a profiled subject (+2), so either is notable at least. Nobody present
-  and no companion means no fact. Other unregistered deaths teach nothing. The "Legendary" match is English-only. A
-  group-deaths rumor (CHIM 4's groupDeaths) is not built: it needs a death-count store.
+  and no companion means no fact. Other unregistered deaths teach nothing on their own. The "Legendary" match is
+  English-only.
+- **Group deaths.** CHIM 4's groupDeaths (`happening` facts about a place). Every `death` record but the player's,
+  registered or not, at a known place (`world.location`) and game time is counted in `core_worldknowledge_death_tally`
+  (migration `Version20270107100000`; one row per batch record, so a retry counts nothing; rows older than 30 game days
+  before a new death at that place are dropped). When `WORLDKNOWLEDGE_GROUP_DEATHS_MIN` (3, 2 to 50) deaths happened
+  there within `WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS` (24, 1 to 168) game hours: "{{player}} killed <n> people at
+  <place>." when the player killed every one, else "<n> people were killed at <place>.", for the audience present and
+  the companions, spread from the place (base `group` 2, plus 1 for each death past the first). A later death there
+  renews it (renew key `group:<place>`); a group fact learned in the window and no longer told is not written again.
+  Nobody present and no companion means no fact. Deaths without a place or game time are not counted. Loading an
+  earlier save drops the deaths tallied after it.
 - **Returns from the dead.** A `resurrected` record (flat, `context.actor_events.resurrected.v1`) of a registered NPC
   ends its death facts learned before (and a witnessed murder it folded into): they are no longer told, spread or
   renewed, and a later death adds a new fact. The history line "<name> has returned from the dead." is written at
@@ -128,7 +138,7 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   severities are not built.
 - **Repeats (renewals).** A witnessed crime other than murder, a downed NPC, a death, a party change and a happening carry
   a renew key (`crime:<kind>:<place>`, `downed:<victim>:<place>`, `death:<victim>:<killer>`, `party:<companion>:<joined|left>`,
-  `cleared:<place>`, `feat:<foe>:<place>`; migration
+  `cleared:<place>`, `feat:<foe>:<place>`, `group:<place>`; migration
   `Version20270101110000`). A repeat while a fact with its key is still told and not judged `none` renews that fact
   instead of adding one: `renewed_gamets` is set, it is told for its own severity's lifetime from the repeat (10 game
   days for `downed` and `party`, which then get an `expires_gamets`) and the repeat's audience joins its audience (at most

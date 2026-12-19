@@ -24,7 +24,14 @@
  *   RumorSeverity::HARD_KILL_LEVELS above the player's: "{{player}} killed a legendary <foe> at <place>." or "{{player}}
  *   killed <foe>, a far stronger foe, at <place>.". Both are rated by RumorSeverity (cleared and feat, the player counting
  *   as a profiled subject) and spread from the cleared place or the place of the kill. Other unregistered deaths teach
- *   nothing; a group-deaths rumor (CHIM 4's groupDeaths) is not ported, as it needs a death-count store.
+ *   nothing on their own.
+ * - Group deaths (happening, CHIM 4's groupDeaths): every death record but the player's, registered or not, at a known place
+ *   (world.location) and game time is counted in core_worldknowledge_death_tally (once per batch record, so a retry counts
+ *   nothing). When WORLDKNOWLEDGE_GROUP_DEATHS_MIN (3) deaths happened there within WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS
+ *   (24) game hours, the place gets one fact, "{{player}} killed <n> people at <place>." when the player killed every one,
+ *   else "<n> people were killed at <place>.", for the audience present and the companions, spread from the place (base
+ *   group 2, plus RumorSeverity::EXTRA_DEATH for each death past the first). A death without a place or game time is not
+ *   counted.
  * - Returns from the dead (context.actor_events kind resurrected): a registered NPC alive again ends its death facts
  *   learned before, so they are no longer told, spread or renewed. A later death adds a new fact.
  * - Rumors of the day (rumor): written by the daily rumor scan (workers/RumorScan) through rumor(), off by default.
@@ -34,10 +41,11 @@
  *   and the companions present, heard in the place after a game day.
  * - Repeats (renewals): a crime other than murder, a downed NPC, a death or a party change carries a renew key (crime:
  *   <kind>:<place>, downed:<victim>:<place>, death:<victim>:<killer>, party:<companion>:<joined|left>, cleared:<place>,
- *   feat:<foe>:<place>). A repeat while a fact with
+ *   feat:<foe>:<place>, group:<place>). A repeat while a fact with
  *   its key is still told (and not judged none) renews that fact instead of adding one: it is told for its own severity's
  *   lifetime (MAX_AGE_DAYS without one) from the repeat and the repeat's audience hears it, once per fact and game day.
  *   A witnessed murder names no victim, so murders never renew. A party fact never renews past a newer opposite change.
+ *   A group fact is written once a window: one learned in the window that is no longer told (judged none) is not written again.
  * - Hand-written rumors (plantRumor, extendRumor): written from the World Knowledge playthrough page for a place or
  *   everywhere (every region tag), heard at once, never judged and never spread; Extend renews any live fact.
  * - A player kill and the witnessed murder of it arrive in separate contexts, in either order. Whichever comes second
@@ -55,6 +63,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\WorldKnowledgeManager;
 
+use Synth\Core\DbManager\Dao\WorldKnowledgeDeathTallyDao;
 use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\WorldKnowledgeGameplay;
@@ -83,6 +92,8 @@ final class GameplayLearning
     private const MANUAL_SUBJECT = ['word_of_mouth', 'Word of mouth'];
     public const MANUAL_DAYS = 7;
     public const MAX_MANUAL_DAYS = 365;
+    /** The most deaths a group-deaths count reads (CHIM 4's GROUP_MAX_DEATHS). */
+    private const GROUP_MAX_DEATHS = 200;
 
     /** After an NPC answered a v2 player turn on the legacy pipeline (TurnPostRequest). Never throws. */
     public static function afterReply(TurnContext $turn): void
@@ -272,6 +283,7 @@ final class GameplayLearning
      * Facts from the deaths in a newly admitted actor_events batch (death records, killer in other_actor): a registered
      * NPC killed or dead is a fact for itself, its registered killer and the audience present, spread by its severity
      * (RumorSeverity); an unregistered legendary or far stronger foe the player killed is a happening about the player.
+     * Every death at a known place is tallied, and enough deaths there in the group window are a happening about the place.
      * Runs inside context admission, after worldEvents, only for a new batch. A player kill folds into a held witnessed murder fact instead (see the class comment).
      *
      * @param array<string, mixed> $event The admitted v2 context event.
@@ -310,10 +322,21 @@ final class GameplayLearning
             ? ($names[strtoupper(strval($actor['form_id'] ?? '')) . '|' . strtolower(strval($actor['origin_plugin'] ?? ''))] ?? '') : '';
         $registered = null;
         $companions = null;
+        $tallied = null;
         foreach ((array) ($batch['events'] ?? []) as $index => $record) {
             $kind = is_array($record) ? ($record['kind'] ?? '') : '';
             if ($kind !== 'death' && $kind !== 'resurrected') {
                 continue;
+            }
+            // Every death but the player's at a known place and game time counts toward a group of deaths there.
+            $tallyKey = strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
+                . strval($batch['batch_id'] ?? '') . ':' . $index;
+            if ($kind === 'death' && $place !== '' && $gamets > 0 && strlen($tallyKey) <= 190
+                && strtoupper(strval($record['actor']['form_id'] ?? '')) !== '0X00000014'
+                && WorldKnowledgeDeathTallyDao::current($db)->record($playthrough, $place, $gamets,
+                    strtoupper(strval($record['other_actor']['form_id'] ?? '')) === '0X00000014', $tallyKey,
+                    GameplayKnowledge::GAMETS_PER_DAY)) {
+                $tallied = $tallyKey;
             }
             $victim = $nameOf($record['actor'] ?? null);
             $victimTag = GameplayKnowledge::tag($victim);
@@ -388,6 +411,24 @@ final class GameplayLearning
             self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $rating['spread'],
                 $key, $gamets, $rating, 'death:' . $victimTag . ':' . ($byPlayer ? 'player' : ($killerTag === '' ? 'none' : $killerTag)));
         }
+        if ($tallied === null) {
+            return;
+        }
+        // Enough deaths at this place within the group window: one happening about the place, renewed by later deaths.
+        $from = max(1, $gamets - intdiv(self::setting('WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', 24, 1, 168)
+            * GameplayKnowledge::GAMETS_PER_DAY, 24));
+        $deaths = WorldKnowledgeDeathTallyDao::current($db)->countSince($playthrough, $place, $from, $gamets, self::GROUP_MAX_DEATHS);
+        if ($deaths['count'] < self::setting('WORLDKNOWLEDGE_GROUP_DEATHS_MIN', 3, 2, 50)) {
+            return;
+        }
+        $companions ??= self::companions($payload, $playerTag);
+        $audience = array_values(array_unique(array_merge($present, $companions)));
+        $settlement ??= self::inSettlement($db, $payload);
+        $rating = RumorSeverity::rate(RumorSeverity::score('group', false, false, $settlement, count($audience))
+            + ($deaths['count'] - 1) * RumorSeverity::EXTRA_DEATH, $gamets, $place, $regions);
+        self::fact($db, $playthrough, $place, substr($at, 4), 'happening', ($deaths['by_player']
+            ? GameplayKnowledge::PLAYER . ' killed ' . $deaths['count'] . ' people' : $deaths['count'] . ' people were killed') . $at . '.',
+            $audience, $rating['spread'], 'group:' . $tallied, $gamets, $rating, 'group:' . $place, null, $from);
     }
 
     /**
@@ -438,9 +479,10 @@ final class GameplayLearning
     /**
      * Forgets the facts an earlier save never reached: the facts of the playthrough learned after the game time of the
      * first context of a session generation (a load or reconnect) are removed, and so are the quest steps its companions
-     * witnessed after it (core_quest_witness). Runs inside context admission, before the
-     * producers, whether or not WORLDKNOWLEDGE_GAMEPLAY is on, and only for that first context: later contexts of one
-     * generation arrive out of game-time order, so their game time is never a reload signal.
+     * witnessed after it (core_quest_witness) and the deaths tallied after it (core_worldknowledge_death_tally). Runs
+     * inside context admission, before the producers, whether or not WORLDKNOWLEDGE_GAMEPLAY is on, and only for that
+     * first context: later contexts of one generation arrive out of game-time order, so their game time is never a reload
+     * signal.
      *
      * @param array<string, mixed> $event The admitted v2 context event.
      */
@@ -450,6 +492,8 @@ final class GameplayLearning
         $gamets = self::gamets($event['payload'] ?? []);
         if (is_string($playthrough) && $playthrough !== '' && $gamets > 0) {
             WorldKnowledgeGameplay::forgetFactsAfter($db, $playthrough, $gamets);
+            // The deaths the loaded save never reached no longer count toward a group of deaths.
+            WorldKnowledgeDeathTallyDao::current($db)->forgetAfter($playthrough, $gamets);
             // Companion quest memory forgets the steps the loaded save never reached too (QuestMilestones).
             \Synth\Core\Entities\System\QuestWitness::forgetAfter($db, $playthrough, $gamets);
         }
@@ -592,10 +636,11 @@ final class GameplayLearning
     }
 
     // A fact with a valid audience, within the table's bounds; skipped when nobody can read it. $rating is its severity, or null.
-    // With a $renewKey, a live fact of that key is renewed instead (unless a fact of the $supersededBy key is newer).
+    // With a $renewKey, a live fact of that key is renewed instead (unless a fact of the $supersededBy key is newer); with
+    // $heldSince too, no fact is added while one of that key learned from that game time on is held, told or not.
     private static function fact(?object $db, string $playthrough, string $subject, string $subjectName, string $rule, string $text,
         array $audience, array $spread, string $sourceKey, int $gamets, ?array $rating = null, ?string $renewKey = null,
-        ?string $supersededBy = null): void
+        ?string $supersededBy = null, ?int $heldSince = null): void
     {
         $audience = array_slice(array_values(array_unique($audience)), 0, 16);
         if ($audience === [] || $subjectName === '') {
@@ -604,6 +649,10 @@ final class GameplayLearning
         if ($renewKey !== null && $gamets > 0 && WorldKnowledgeGameplay::renewFact($db, $playthrough, $renewKey, $gamets, $audience,
             GameplayKnowledge::GAMETS_PER_DAY, GameplayKnowledge::MAX_AGE_DAYS, static fn (?string $severity): int
                 => $severity === null ? GameplayKnowledge::MAX_AGE_DAYS : RumorSeverity::lifetimeDays($severity), $supersededBy)) {
+            return;
+        }
+        if ($renewKey !== null && $heldSince !== null
+            && WorldKnowledgeDeathTallyDao::current($db)->hasFactSince($playthrough, $renewKey, $heldSince)) {
             return;
         }
         $spreadTags = 0;
@@ -736,6 +785,18 @@ final class GameplayLearning
         $name = trim(preg_replace('/\s+/u', ' ', preg_replace('/[\p{C}<>{}]+/u', ' ', $name) ?? '') ?? '');
 
         return mb_substr($name, 0, 60, 'UTF-8');
+    }
+
+    /** An integer setting within $min to $max; $default when it is unset or unreadable. */
+    private static function setting(string $key, int $default, int $min, int $max): int
+    {
+        try {
+            $value = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective($key);
+        } catch (Throwable) {
+            $value = null;
+        }
+
+        return max($min, min($max, is_int($value) ? $value : (is_numeric($value) ? (int) $value : $default)));
     }
 
     /** The captured game time of a context payload; 0 when it has none. */

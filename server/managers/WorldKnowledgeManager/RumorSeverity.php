@@ -2,13 +2,13 @@
 
 /**
  * Rumor severity for gameplay World Knowledge facts (CHIM 4's RumorSeverity, for Fallout 4): how far a death, a witnessed
- * crime, a cleared location, a notable kill or a rumor of the day spreads and how long it is told, from a score of the
- * stored fact alone. No model call.
+ * crime, a cleared location, a notable kill, a group of deaths or a rumor of the day spreads and how long it is told,
+ * from a score of the stored fact alone. No model call.
  *
- * - Score: the rule's base (death 2, murder 3, assault 2, other crime 1, downed 1, party 1, rumor 1, cleared 2, feat 2),
- *   +2 when the subject is a registered NPC (core_npc; a rumor of the day, a cleared location or a notable kill about the
- *   player counts too), +1 for a follower, +1 when the
- *   place is a settlement or a city (location catalog tags; an unknown place adds nothing), +1 for 3 or more witnesses.
+ * - Score: the rule's base (death 2, murder 3, assault 2, other crime 1, downed 1, party 1, rumor 1, cleared 2, feat 2,
+ *   group 2; a group of deaths adds EXTRA_DEATH for each death past the first), +2 when the subject is a registered NPC
+ *   (core_npc; a rumor of the day, a cleared location or a notable kill about the player counts too), +1 for a follower,
+ *   +1 when the place is a settlement or a city (location catalog tags; an unknown place adds nothing), +1 for 3 or more witnesses.
  *   A death and a witnessed murder score at least 6 (major), the place and region reach they always had.
  * - Severity: below 3 minor, 3 to 5 notable, 6 to 8 major, 9 and up legendary.
  * - Reach: minor stays with the witnesses; notable reaches the place after a game day; major the place after a day and
@@ -28,7 +28,9 @@ final class RumorSeverity
     // The region tags synthWorldKnowledgeNormalizeRegionTags() can give, for a legendary rumor's last step.
     public const ALL_REGIONS = ['commonwealth', 'far_harbor', 'nuka_world'];
     private const BASE = ['death' => 2, 'murder' => 3, 'assault' => 2, 'crime' => 1, 'downed' => 1, 'party' => 1, 'rumor' => 1,
-        'cleared' => 2, 'feat' => 2];
+        'cleared' => 2, 'feat' => 2, 'group' => 2];
+    /** Points a group-deaths rumor adds for each death past the first (CHIM 4's extra_death). */
+    public const EXTRA_DEATH = 1;
     /** Levels a victim must stand above the player for a kill to count as a far stronger foe (the combat-over remark too). */
     public const HARD_KILL_LEVELS = 10;
     private const LIFETIME_DAYS = ['minor' => 2, 'notable' => 7, 'major' => 30, 'legendary' => 90];
