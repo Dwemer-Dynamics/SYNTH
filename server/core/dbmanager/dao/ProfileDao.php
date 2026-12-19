@@ -16,6 +16,16 @@ final class ProfileDao
     use FailSoftQueries;
     use UsesEntityManager;
 
+    // A failed lookup must not send a targeted capture to a different provider.
+    public function routingRow(int $actorId): ?array {
+        $row = $this->connection()->fetchAssociative(
+            'SELECT p.metadata FROM public.core_npc n JOIN public.core_profiles p ON p.id = n.profile_id
+             WHERE n.actor_identity_id = ?',
+            [$actorId]
+        );
+        return $row === false ? null : $row;
+    }
+
     /** One row by id, or null. */
     public function find(int $id): ?AbstractProfile
     {

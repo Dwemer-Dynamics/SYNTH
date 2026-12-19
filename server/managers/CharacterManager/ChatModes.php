@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Managers\CharacterManager;
 
 use Synth\Core\Entities\System\LlmConnector;
+use Synth\Core\Entities\System\Profile;
 use Synth\Core\LlmDriver;
 use Synth\Drivers\Llm\LlmWrapper;
 use Synth\Managers\ConfigManager\ConfigManager;
@@ -47,8 +48,42 @@ final class ChatModes
         }
     }
 
+    // Supply only positive connector IDs to the mode join. Deleted modes cannot be selected.
+    private static function overrides(array $metadata): array {
+        $ids = [];
+        foreach ($metadata as $field => $value) {
+            if (str_starts_with((string) $field, 'CHAT_MODE_CONNECTOR_') && (is_string($value) || is_int($value))
+                && filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]])) {
+                $ids[substr($field, strlen('CHAT_MODE_CONNECTOR_'))] = (int) $value;
+            }
+        }
+        return $ids;
+    }
+
+    /** Recheck the effective connector for each speaker who inherits a rotated mode. */
+    private static function eligible(array $mode, ?LlmDriver $native): bool
+    {
+        if (empty($mode['connector_id'])) {
+            return false;
+        }
+        $decisions = parse_url(\Synth\Drivers\Llm\Drivers\JevDecisionsDriver::ENDPOINT);
+        $url = trim((string) $mode['url']);
+        if (!\Synth\Core\DbManager\Connectors\LLMConnector::validEndpoint($url)) {
+            return false;
+        }
+        $parts = parse_url($url);
+        $model = strtolower(trim((string) $mode['model']));
+        if ($model === '' || str_starts_with(ltrim($model, '~'), 'typesafe/jev-')
+            || (strtolower($parts['host']) === $decisions['host'] && ($parts['path'] ?? '') === $decisions['path'])) {
+            return false;
+        }
+        return $native !== null
+            ? $native->supports($mode)
+            : LlmWrapper::hasLegacyConnector((string) $mode['driver']);
+    }
+
     /** Pick once for the exchange. Rechat inherits the key, never a model-supplied connector id. */
-    public static function exchange(array $event, ?object $db = null, ?LlmDriver $native = null): ?array
+    public static function exchange(array $event, ?object $db = null, ?LlmDriver $native = null, ?array $profile = null): ?array
     {
         $control = $event['payload']['control'] ?? [];
         $key = $control['model_mode'] ?? null;
@@ -70,26 +105,13 @@ final class ChatModes
             return $cached['choice'];
         }
         $eligible = [];
-        $decisions = parse_url(\Synth\Drivers\Llm\Drivers\JevDecisionsDriver::ENDPOINT);
-        foreach (LlmConnector::chatModes($db) as $mode) {
+        $metadata = $profile === null ? Profile::targetMetadata() : Profile::routingMetadata($profile);
+        foreach (LlmConnector::chatModes($db, self::overrides($metadata)) as $mode) {
             $id = (int) $mode['connector_id'];
-            if (!$id || isset($eligible[$id]) || !$mode['in_rotation']) {
+            if (!$id || isset($eligible[$id])) {
                 continue;
             }
-            $url = trim((string) $mode['url']);
-            if (!\Synth\Core\DbManager\Connectors\LLMConnector::validEndpoint($url)) {
-                continue;
-            }
-            $parts = parse_url($url);
-            $model = strtolower(trim((string) $mode['model']));
-            if ($model === '' || str_starts_with(ltrim($model, '~'), 'typesafe/jev-')
-                || (strtolower($parts['host']) === $decisions['host'] && ($parts['path'] ?? '') === $decisions['path'])) {
-                continue;
-            }
-            $supported = $native !== null
-                ? $native->supports($mode)
-                : LlmWrapper::hasLegacyConnector((string) $mode['driver']);
-            if ($supported) {
+            if ($mode['in_rotation'] && self::eligible($mode, $native)) {
                 $eligible[$id] = $mode['mode_key'];
             }
         }
@@ -102,19 +124,28 @@ final class ChatModes
     }
 
     /** Respect each speaker's rotation opt-in. Standard inherits this profile's primary until explicitly assigned. */
-    public static function connector(array $profile, array $choice, ?object $db = null): ?int
+    public static function connector(array $profile, array $choice, ?object $db = null, ?LlmDriver $native = null): ?int
     {
-        $modes = LlmConnector::chatModes($db);
+        $metadata = Profile::routingMetadata($profile);
+        $modes = LlmConnector::chatModes($db, self::overrides($metadata));
         $key = $choice['key'];
         if ($choice['rotated']) {
-            $metadata = $profile['metadata'] ?? [];
-            if (is_string($metadata)) {
-                $metadata = json_decode($metadata, true);
+            if (!empty($modes[$key]['in_rotation'])
+                && filter_var($metadata['LLM_RANDOMIZER_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                && self::eligible($modes[$key], $native)) {
+                return (int) $modes[$key]['connector_id'];
             }
-            if (empty($modes[$key]['in_rotation'])
-                || !filter_var($metadata['LLM_RANDOMIZER_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
-                $key = 'standard';
+            // Standard need not participate in rotation, but neither fallback may be a decision model.
+            if (self::eligible($modes['standard'] ?? [], $native)) {
+                return (int) $modes['standard']['connector_id'];
             }
+            $primary = (int) ($profile['llm_primary_id'] ?? 0);
+            if ($primary <= 0) {
+                return null;
+            }
+            $fallback = LlmConnector::chatModes($db, ['standard' => $primary])['standard'] ?? [];
+            return (int) ($fallback['connector_id'] ?? 0) === $primary && self::eligible($fallback, $native)
+                ? $primary : null;
         }
         $id = $modes[$key]['connector_id'] ?? $modes['standard']['connector_id'] ?? $profile['llm_primary_id'] ?? null;
         return $id === null ? null : (int) $id;

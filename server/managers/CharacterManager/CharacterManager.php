@@ -49,11 +49,11 @@ final class CharacterManager
         // turn's copy; prompt head, biography, voice and connector stay base. A failed read is a backend failure.
         $saved = $this->characters->savedProfile($request->event, intval($row['identity_id']));
         if ($saved !== null) $npc = array_replace($npc, \synth_profile_fields($saved['fields']));
-        // Legacy /talk keeps the registered primary. Only negotiated input can name a global model.
+        // Legacy /talk keeps the registered primary. Only negotiated input can name a chat mode.
         $activeConnector = $row;
-        $choice = ChatModes::exchange($request->event, $this->db, $this->llm);
+        $choice = ChatModes::exchange($request->event, $this->db, $this->llm, $profile);
         if ($choice !== null) {
-            $id = ChatModes::connector($profile, $choice, $this->db);
+            $id = ChatModes::connector($profile, $choice, $this->db, $this->llm);
             // ChatModes already applied Standard inheritance. Even a matching primary may have disappeared.
             $activeConnector = $id === null ? null : $this->characters->connector($id);
             if ($activeConnector === null) throw new TurnRejected('llm_connector_unavailable');

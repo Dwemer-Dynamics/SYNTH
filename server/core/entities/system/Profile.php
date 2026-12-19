@@ -15,6 +15,67 @@ final class Profile extends AbstractProfile
 {
     use CopiesMappedEntity;
 
+    // Use the bound actor, never a name or an ID supplied by the model.
+    public static function actorMetadata(int $actorId, object $db): array {
+        if ($actorId < 1) {
+            return [];
+        }
+        $row = \Synth\Core\DbManager\Dao\ProfileDao::current($db)->routingRow($actorId);
+        return self::routingMetadata($row ?? []);
+    }
+
+    // Legacy profile reads return JSON text while other loaders return decoded metadata.
+    public static function routingMetadata(array $profile): array {
+        $data = $profile['metadata'] ?? [];
+        if (is_string($data)) {
+            $data = json_decode($data, true);
+        }
+        return is_array($data) ? $data : [];
+    }
+
+    /** The gallery uses the selected NPC, even when the picture originally showed someone else. */
+    public static function npcMetadata(array $npc): array
+    {
+        if (empty($npc['profile_id'])) {
+            return [];
+        }
+        $row = \Synth\Core\DbManager\Dao\ProfileDao::current()->rowById((int) $npc['profile_id']);
+        if ($row === null) {
+            throw new \InvalidArgumentException('The selected profile is missing.');
+        }
+        return self::routingMetadata($row);
+    }
+
+    /** Only an absent override permits the image to go to the global connector. */
+    public static function visionOverride(array $metadata): ?array
+    {
+        if (!array_key_exists('PROFILE_ITT_ID', $metadata)) {
+            return null;
+        }
+        $id = $metadata['PROFILE_ITT_ID'];
+        if ((is_int($id) || is_string($id)) && filter_var($id, FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 2147483647]])) {
+            $row = (new \Synth\Core\DbManager\Connectors\ITTConnector())->getById((int) $id);
+            if ($row) {
+                return $row;
+            }
+        }
+        throw new \InvalidArgumentException('The profile vision connector is missing.');
+    }
+
+    // Rotation and action offers can run before the legacy profile loader.
+    public static function targetMetadata(): array {
+        $target = \Synth\Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY');
+        if (empty($target['form_id']) || empty($target['playthrough_id']) || !isset($target['origin_plugin'])) {
+            return [];
+        }
+        $db = \Synth\Bootstrap::db();
+        $actor = \Synth\Core\DbManager\Dao\ActorIdentityDao::current($db)->idByIdentity(
+            $target['form_id'], $target['origin_plugin'], $target['playthrough_id']
+        );
+        return self::actorMetadata($actor ?? 0, $db);
+    }
+
     /** Return only the names and IDs available to dashboard search. */
     public static function searchNames(string $query): array {
         return NameLookup::search('profile', $query);

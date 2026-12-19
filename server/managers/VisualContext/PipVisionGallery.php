@@ -17,6 +17,7 @@ declare(strict_types=1);
 namespace Synth\Managers\VisualContext;
 
 use InvalidArgumentException;
+use Synth\Core\Entities\System\Profile;
 use Synth\Core\Entities\System\VisualContext;
 
 final class PipVisionGallery
@@ -177,7 +178,7 @@ final class PipVisionGallery
             'worn' => $worn === '' ? [] : [$name => $worn],
             'instruction' => strtr(\Synth\Managers\PromptManager\PromptDefaults::effective('vision_npc_appearance'), ['{name}' => $name])
                 . ' Ignore interface text, subtitles and the HUD. If ' . $name . ' cannot be seen, answer UNSEEN.',
-        ]);
+        ], Profile::visionOverride(Profile::npcMetadata($npc)));
         $description = trim((string) $result['description']);
         if ($description === '' || strcasecmp(trim($description, " .\t\n"), 'UNSEEN') === 0) {
             throw new InvalidArgumentException($name . ' could not be seen in this capture.');
