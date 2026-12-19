@@ -1,4 +1,4 @@
-adc2bdaecd05d48f8135b0e3222c3763d8c5f6cdcc7692c5dd768ea98dbea3d7  README.md
+c582db3371dd1e0febeafa40e2bc5f24785499f056882d0c01ffd058cf8ce228  README.md
 306795f54f836ce43405361371caa3352d5667e11eadbd9a172031b4d1d6d367  fixtures/chat/invalid/history-delete-empty.json
 10583adf0a7a7b5e4b9e23fb24c1517c0a99f9cecd68f9510c6096b9ff277ff8  fixtures/chat/invalid/history-delete-repeated.json
 76bc361a8e23f713e709312131e8071310662c2470e53c261e78d7c88a888eac  fixtures/chat/invalid/history-deleted-unknown-reason.json
