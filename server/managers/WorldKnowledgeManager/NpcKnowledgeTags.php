@@ -60,7 +60,7 @@ final class NpcKnowledgeTags
         foreach (explode(',', $stored) as $raw) {
             $tag = \synthWorldKnowledgeNormalizeAccessTag($raw);
             if (str_starts_with($tag, '!')) {
-                $removed[] = substr($tag, 1);
+                $removed[] = \synthWorldKnowledgeNormalizeAccessTag(substr($tag, 1));
             }
         }
 
@@ -75,7 +75,8 @@ final class NpcKnowledgeTags
         foreach ([...explode(',', $stored), ...$automatic] as $value) {
             $tag = \synthWorldKnowledgeNormalizeAccessTag($value);
             if (!str_starts_with($tag, '!')) {
-                $tags[] = $tag;
+                // A namespace can resolve to a plain alias such as person:Brotherhood.
+                $tags[] = \synthWorldKnowledgeNormalizeAccessTag($tag);
             }
         }
 

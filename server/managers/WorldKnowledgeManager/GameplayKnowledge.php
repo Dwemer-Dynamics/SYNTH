@@ -235,7 +235,10 @@ final class GameplayKnowledge
             }
             $tags = array_values(array_unique(array_filter(array_merge([$readerTag], $readerTags),
                 static fn (string $tag): bool => preg_match('/^[a-z0-9_]{1,64}$/D', $tag) === 1)));
-            $tags = array_values(array_diff($tags, NpcKnowledgeTags::exclusions($storedTags)));
+            // Compare the same plain aliases as the editor while retaining the original stored audience keys.
+            $removed = NpcKnowledgeTags::exclusions($storedTags);
+            $tags = array_values(array_filter($tags, static fn (string $tag): bool =>
+                !in_array(\synthWorldKnowledgeNormalizeAccessTag($tag), $removed, true)));
             // A fact with a rumor lifetime (RumorSeverity) is told until it expires, one without for MAX_AGE_DAYS.
             $since = $gamets > 0 ? max(0, $gamets - self::MAX_AGE_DAYS * self::GAMETS_PER_DAY) : 0;
             $oldest = $gamets > 0 ? max(0, $gamets - self::MAX_LIFETIME_DAYS * self::GAMETS_PER_DAY) : 0;

@@ -349,7 +349,7 @@ SynthUi.page('npcs', ctx => {
             'faction:brotherhood': 'brotherhood_of_steel', 'faction:brotherhood_of_steelf': 'brotherhood_of_steel',
             'faction:raiders': 'raider', 'race:supermutant': 'super_mutant', 'place:the_island': 'far_harbor'};
         return aliases[prefix + ':' + label] ??
-            (['person', 'region', 'community', 'place', 'faction', 'role', 'domain', 'race'].includes(prefix) ? label : key);
+            (['person', 'region', 'community', 'place', 'faction', 'role', 'domain', 'race'].includes(prefix) ? knowledgeTag(label) : knowledgeTag(key));
     };
 
     // Only the original field participates in PATCH, exports and the save-in-flight comparison.
