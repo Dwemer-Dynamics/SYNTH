@@ -891,6 +891,7 @@ public:
     [[nodiscard]] bool world_event_capture_ready() const noexcept { return observations_.world_event_capture_ready(); }
     [[nodiscard]] bool detail_events_ready() const noexcept { return client_.detail_events_ready(); }
     [[nodiscard]] bool detail_events_v2_ready() const noexcept { return client_.detail_events_v2_ready(); }
+    [[nodiscard]] bool detail_events_v3_ready() const noexcept { return client_.detail_events_v3_ready(); }
     [[nodiscard]] std::uint64_t dropped_world_events() const noexcept { return observations_.dropped_world_events(); }
     [[nodiscard]] std::uint64_t next_world_event_serial() noexcept { return observations_.next_world_event_serial(); }
     [[nodiscard]] bool observe_world_events(Snapshot scene, std::vector<core::WorldEvent> events) {

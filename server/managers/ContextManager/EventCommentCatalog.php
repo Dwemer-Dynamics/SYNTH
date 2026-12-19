@@ -122,6 +122,11 @@ final class EventCommentCatalog
             'label' => 'Sole Survivor harvests plants', 'rank' => 19, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} gather {gathered}.',
         ],
+        // The player getting addicted (context.world_events.detail.v3): also in no default RPG_COMMENTS list.
+        'player_addicted' => [
+            'label' => 'Sole Survivor gets addicted', 'rank' => 20, 'cooldown' => 3600, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just noticed that {player} is now addicted to {addiction}.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
@@ -150,6 +155,7 @@ final class EventCommentCatalog
         'station' => 'a workbench',
         'settlement' => 'the settlement',
         'gathered' => 'some plants',
+        'addiction' => 'a chem',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */
