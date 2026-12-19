@@ -182,7 +182,7 @@ final class CaptureProcessor
             $result = synthIttDescribe($media['path'], [
                 'worldspace' => $world['worldspace'],
                 'location' => $world['location'],
-                'instruction' => VisionLooks::PLACE_INSTRUCTION,
+                'instruction' => \Synth\Managers\PromptManager\PromptDefaults::effective('vision_place_background') . VisionLooks::PLACE_RULES,
             ]);
             synth_visual_validate_runtime($db, $request);
             $description = $result['description'];

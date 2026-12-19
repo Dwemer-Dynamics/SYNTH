@@ -84,10 +84,7 @@ function synth_memory_summary_prompt(array $input, array $context, string $memor
         throw new InvalidArgumentException('Invalid prior native memory input');
     }
     if (trim($memoryPrompt)==='') {
-        $memoryPrompt = "{PLAYER_NAME} is the player.\n{COMPANIONS_LINE}\n"
-            ."Write a memory summary from the narrator's point of view. Focus on character behavior, feelings, "
-            ."relationships, decisions, dialogue and locations. Ignore game engine mechanics, menus and stats.\n"
-            ."Additional instructions: {SUMMARY_PROMPT}";
+        $memoryPrompt = \Synth\Managers\PromptManager\PromptDefaults::effective('memory_subsystem_summary');
     }
     $instructions = str_replace(['{PLAYER_NAME}','{COMPANIONS_LINE}','{SUMMARY_PROMPT}'],
         [strval($context['player']['display_name'] ?? 'Player'),'',$summaryPrompt],$memoryPrompt);
@@ -114,7 +111,7 @@ function synth_memory_summary_prompt(array $input, array $context, string $memor
     }
     $prompt[] = ['role'=>'user','content'=>"#CHAT HISTORY#\n".json_encode($input['events'],
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n#END OF CHAT HISTORY#"];
-    $prompt[] = ['role'=>'user','content'=>"Write an extensive memory record of these events and conversations. Use this format:\n"
+    $prompt[] = ['role'=>'user','content'=>\Synth\Managers\PromptManager\PromptDefaults::effective('memory_record')." Use this format:\n"
         ."#Summary: {summary of events and dialogues}\n\n#Tags: {relevant hashtags for characters, locations and factions}"];
     return $prompt;
 }
