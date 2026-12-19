@@ -1,5 +1,12 @@
 # SYNTH developer handoff
 
+## Speech mix and music restoration
+
+See [game audio and speech](NPC-SPEECH-OWNERSHIP.md#game-audio-and-speech).
+Only the runtime adapter reads sound categories and actor state. Playback reports audible
+foreground state after the game-thread pump. Verify attenuation units, slider response,
+collision and restoration independently on flat and VR.
+
 ## Chat reading position
 
 Flat chat follows new captions when fewer than 24 pixels remain below the viewport.

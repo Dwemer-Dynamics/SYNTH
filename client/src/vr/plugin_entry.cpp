@@ -326,12 +326,14 @@ void pump_runtime_impl() {
         return;
     }
     apply_lifecycle(deferred_lifecycle.take());
+    if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->restore_music_safely();
     if (lifecycle.state() != synth::adapters::LifecycleState::ready) {
         synth::integration::external_requests.set_available(false);
         return;
     }
     const auto now = synth::core::SnapshotClock::now();
     if (now < runtime_ready_after || !synth::adapters::commonlib::world_ready_for_capture()) {
+        runtime->restore_music_safely();
         synth::integration::external_requests.set_available(false);
         return;
     }
@@ -620,9 +622,11 @@ void pump_runtime() noexcept {
     try {
         pump_runtime_impl();
     } catch (const std::exception& error) {
+        if (runtime) runtime->restore_music_safely();
         spdlog::warn("SYNTHVR runtime pump failed: {}", error.what());
         synth::integration::external_requests.set_available(false);
     } catch (...) {
+        if (runtime) runtime->restore_music_safely();
         spdlog::warn("SYNTHVR runtime pump failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }
@@ -826,7 +830,12 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     runtime = std::make_unique<synth::adapters::VrFalloutRuntime>(
         capture_values, present_notification, execute_runtime_action);
     runtime->set_actor_detail_pump(synth::adapters::commonlib::selected_actor_details);
-    runtime->set_speech_spatial_pump(synth::adapters::commonlib::speech_spatial_snapshot);
+    synth::adapters::commonlib::check_vr_speech_support();
+    if (synth::adapters::commonlib::vr_speech_categories)
+        runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
+    runtime->set_speech_spatial_pump([](const auto& owner) {
+        return synth::adapters::commonlib::speech_spatial_snapshot(owner, session && session->configuration().audio.muffle);
+    });
     runtime->set_requested_actor_pump(synth::adapters::commonlib::requested_actor_snapshot);
     runtime->set_conversation_actor_pump(synth::adapters::commonlib::conversation_actor_presence);
     runtime->set_facing_pump(synth::adapters::commonlib::face_speech_listener);

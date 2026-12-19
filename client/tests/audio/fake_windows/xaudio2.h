@@ -32,14 +32,20 @@ inline void reset() {
     volume = 0.0F;
 }
 }
+inline constexpr UINT32 XAUDIO2_VOICE_USEFILTER = 8;
+enum XAUDIO2_FILTER_TYPE { LowPassFilter };
+struct XAUDIO2_FILTER_PARAMETERS { XAUDIO2_FILTER_TYPE Type; float Frequency, OneOverQ; };
 class IXAudio2MasteringVoice {
 public:
+    HRESULT SetVolume(float) { return S_OK; }
     void GetVoiceDetails(XAUDIO2_VOICE_DETAILS* value) { *value = {fake_xaudio::destination_channels}; }
     HRESULT GetChannelMask(DWORD* value) { *value = fake_xaudio::destination_mask; return S_OK; }
     void DestroyVoice() { delete this; }
 };
 class IXAudio2SourceVoice {
 public:
+    void GetVolume(float* value) { *value = fake_xaudio::volume; }
+    HRESULT SetFilterParameters(const XAUDIO2_FILTER_PARAMETERS*) { return S_OK; }
     HRESULT SetVolume(float value) {
         if (fake_xaudio::fail_volume) return E_FAIL;
         fake_xaudio::volume = value; return S_OK;
@@ -73,7 +79,7 @@ public:
 class IXAudio2 {
 public:
     HRESULT CreateMasteringVoice(IXAudio2MasteringVoice** value) { *value = new IXAudio2MasteringVoice; return S_OK; }
-    HRESULT CreateSourceVoice(IXAudio2SourceVoice** value, const WAVEFORMATEX* format) {
+    HRESULT CreateSourceVoice(IXAudio2SourceVoice** value, const WAVEFORMATEX* format, UINT32 = 0) {
         fake_xaudio::events.push_back("create");
         if (fake_xaudio::fail_create) return E_FAIL;
         fake_xaudio::source_channels = format->nChannels;

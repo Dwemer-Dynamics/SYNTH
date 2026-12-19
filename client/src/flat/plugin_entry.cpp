@@ -324,7 +324,10 @@ void bind_runtime_to_game_thread() {
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatWaitPackage::explicit_wait_observation;
     runtime->set_speech_pump(synth::adapters::FlatSpeechAnimation::update);
     runtime->set_speech_owner_pump(synth::adapters::FlatSpeechExclusion::update);
-    runtime->set_speech_spatial_pump(synth::adapters::commonlib::speech_spatial_snapshot);
+    runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
+    runtime->set_speech_spatial_pump([](const auto& owner) {
+        return synth::adapters::commonlib::speech_spatial_snapshot(owner, session && session->configuration().audio.muffle);
+    });
     runtime->set_radio_probe_pumps(synth::adapters::commonlib::FlatRadioProbe::capture,
                                   synth::adapters::commonlib::FlatRadioProbe::execute);
     runtime->set_location_catalog_pumps(synth::adapters::commonlib::FlatLocationCatalog::list,
@@ -712,6 +715,7 @@ void pump_runtime_impl() {
     synth::adapters::NativeFaultRecorder::phase("apply deferred lifecycle");
     bind_runtime_to_game_thread();
     apply_lifecycle(deferred_lifecycle.take());
+    if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->restore_music_safely();
     if (pip_vision_pending) {
         if (lifecycle.state() != synth::adapters::LifecycleState::ready || !runtime || session.get() != pip_vision_pending->owner ||
             runtime->generation().value() != pip_vision_pending->generation || synth::adapters::commonlib::menu_mode_active() ||
@@ -775,6 +779,7 @@ void pump_runtime_impl() {
         !synth::ui::ControlMenu::is_open());
 #endif
     if (now < runtime_ready_after || !world_ready) {
+        runtime->restore_music_safely();
         flat_menu::close();
         dialogue_subtitles.present({});
         synth::adapters::FlatInventoryChanges::invalidate();
@@ -1954,9 +1959,11 @@ void pump_runtime() noexcept {
     try {
         pump_runtime_impl();
     } catch (const std::exception& error) {
+        if (runtime) runtime->restore_music_safely();
         REX::WARN("SYNTH runtime callback failed: {}", error.what());
         synth::integration::external_requests.set_available(false);
     } catch (...) {
+        if (runtime) runtime->restore_music_safely();
         REX::WARN("SYNTH runtime callback failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }

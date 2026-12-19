@@ -208,6 +208,10 @@ inline constexpr Setting sound_page[] = {
      "Audio", "HeadVoiceVolume", SettingKind::integer, 0, 200, 5},
     {"Enable 3D Audio Playback", "Control player-heard spatial voice playback.",
      "Audio", "Enable3DPlayback", SettingKind::toggle},
+    {"Lower Music During Speech", "Lower music during audible speech without changing the music slider.",
+     "Audio", "DuckMusic", SettingKind::toggle},
+    {"Muffle NPC Speech", "Soften 3D NPC voices behind obstacles and underwater.",
+     "Audio", "Muffle", SettingKind::toggle},
     {"Pause Dialogue in Menus",
      "Pause active AI dialogue audio while menus or the Pip-Boy are open.",
      "Behavior", "PauseDialogueOnMenu", SettingKind::toggle},
@@ -442,6 +446,8 @@ inline constexpr std::array<Page, 6> pages{{
     } else if (section == "Audio") {
         if (key == "VoiceVolume") return configuration.audio.voice_volume_percent;
         if (key == "HeadVoiceVolume") return configuration.audio.head_voice_volume_percent;
+        if (key == "DuckMusic") return boolean(configuration.audio.duck_music);
+        if (key == "Muffle") return boolean(configuration.audio.muffle);
         if (key == "Enable3DPlayback") return boolean(configuration.audio.spatial_playback);
         if (key == "DistanceScale") return configuration.audio.distance_scale;
         if (key == "PlaybackDropoffInteriorPercent")
