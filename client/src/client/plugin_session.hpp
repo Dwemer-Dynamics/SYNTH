@@ -185,7 +185,8 @@ public:
                           reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
                           configuration_.server.message_queue, true, actions::confirm::prompt().installed(), world_events_available,
                           readable_notes_available, !PluginActions::get().declarations().empty(), transport_.supports_direct_menu(),
-                          FillerAdmission::available(variant), configuration_.audio.speech_gestures),
+                          FillerAdmission::available(variant), configuration_.audio.speech_gestures,
+                          configuration_.behavior.name_addressing),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -1786,13 +1787,58 @@ public:
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
         if (current && !current()) return false;
-        if (!requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, voice->turn))
+        {
+            std::scoped_lock lock{speech_retarget_mutex_};
+            speech_retarget_.reset();
+            if (voice->name_candidates.empty()) speech_retarget_offer_.reset();
+            else speech_retarget_offer_ = SpeechRetarget{voice->turn, controls, target, voice->name_candidates, {}, {}};
+        }
+        if (!requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, voice->turn,
+                                    std::move(voice->name_candidates)))
             return false;
         if (voice->target) dialogue_.watch_autochat(*admitted, target, controls, voice->turn);
         dialogue_.own_external_work(actor_key(target));
         if (voice->target && controls.audience == protocol_native::AudienceIntent::normal)
             last_addressed_ = editor_identity(*voice->target);
         mark_activity();
+        return true;
+    }
+
+    // speech.name_targeting.v1, game thread: the retarget the server answered for the current voice turn, once.
+    [[nodiscard]] std::optional<std::uint32_t> take_speech_retarget_form() {
+        std::scoped_lock lock{speech_retarget_mutex_};
+        if (!speech_retarget_ || speech_retarget_->turn.is_cancelled()) {
+            speech_retarget_.reset();
+            return std::nullopt;
+        }
+        std::uint32_t form{};
+        const auto& id = speech_retarget_->named.form_id;
+        std::from_chars(id.data() + 2, id.data() + id.size(), form, 16);
+        return form;
+    }
+
+    // Re-sends the transcript as a text turn to the named NPC after rechecking it in this scene; when it can no longer
+    // hear, the original listener keeps the line. STT is never run again.
+    bool submit_speech_retarget(Snapshot snapshot) {
+        std::optional<SpeechRetarget> retarget;
+        {
+            std::scoped_lock lock{speech_retarget_mutex_};
+            retarget = std::exchange(speech_retarget_, std::nullopt);
+        }
+        if (!retarget || !snapshot || retarget->turn.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+            runtime_paused_.load(std::memory_order_acquire) || snapshot->generation() != cancellation_.token().generation())
+            return false;
+        bool kept{};
+        const auto listener = dialogue_.retarget_listener(*snapshot, retarget->controls, retarget->named, retarget->original, kept);
+        if (!listener) {
+            push_notification("SYNTH: " + retarget->named.display_name + " can no longer hear you; nothing was sent");
+            return false;
+        }
+        push_notification(kept ? "SYNTH: " + retarget->named.display_name + " can no longer hear you; speaking to " + listener->name()
+                               : "Speaking to " + listener->name());
+        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), identity(*listener), retarget->controls))
+            return false;
+        if (retarget->controls.audience == protocol_native::AudienceIntent::normal) last_addressed_ = editor_identity(*listener);
         return true;
     }
 
@@ -2324,6 +2370,27 @@ private:
             push_notification("SYNTH did not recognize speech; try again.");
             return;
         }
+        if (const auto* status = std::get_if<protocol_native::Status>(&line.payload); status && status->speech_retarget) {
+            // Only the voice turn that offered candidates may be answered, and only with another offered candidate.
+            {
+                std::scoped_lock lock{speech_retarget_mutex_};
+                const auto& named = status->speech_retarget->target;
+                const bool offered = speech_retarget_offer_ && (owner.same_owner(speech_retarget_offer_->turn) ||
+                    owner.child_of(speech_retarget_offer_->turn)) && actor_key(named) != actor_key(speech_retarget_offer_->original) &&
+                    std::ranges::any_of(speech_retarget_offer_->candidates, [&](const auto& candidate) {
+                        return actor_key(candidate) == actor_key(named);
+                    });
+                if (offered) {
+                    auto retarget = *std::exchange(speech_retarget_offer_, std::nullopt);
+                    retarget.named = named;
+                    retarget.transcript = status->speech_retarget->transcript;
+                    speech_retarget_ = std::move(retarget);
+                    return;
+                }
+            }
+            push_notification("SYNTH ignored a voice retarget it did not offer; nothing was sent");
+            return;
+        }
         if (const auto* status = std::get_if<protocol_native::Status>(&line.payload);
             status && status->code == "combat_identification_complete") {
             rechat_.drop_combat_parent(line);
@@ -2510,6 +2577,19 @@ private:
     // network and speech lanes before this owner is destroyed.
     PrivateNarrator narrator_;
     std::optional<std::uint64_t> private_voice_state_;
+    // speech.name_targeting.v1: the voice turn that offered name candidates (submission), then the server's answer for
+    // it (network worker) until the game thread takes it. Guarded by the mutex.
+    struct SpeechRetarget final {
+        core::CancellationToken turn;
+        protocol_native::ControlSelection controls;
+        protocol_native::Identity original;
+        std::vector<protocol_native::Identity> candidates;
+        protocol_native::Identity named;
+        std::string transcript;
+    };
+    std::mutex speech_retarget_mutex_;
+    std::optional<SpeechRetarget> speech_retarget_offer_;
+    std::optional<SpeechRetarget> speech_retarget_;
     // Paces the private narrator's automatic cues for this session; game thread and note hook share it under the mutex.
     std::mutex narrator_triggers_mutex_;
     NarratorTriggers narrator_triggers_{std::chrono::seconds{configuration_.behavior.bored_event_seconds}, NarratorTriggers::Clock::now()};

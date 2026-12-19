@@ -929,6 +929,15 @@ void pump_runtime_impl() {
             if (session.get()!=owner || runtime->generation()!=generation) return;
             session->submit_rechat_capture(std::move(snapshot),*target);
         }
+        // A voice line that opened with another nearby NPC's name: recheck that NPC and re-send the transcript as text.
+        if (const auto form=session->take_speech_retarget_form()) {
+            const auto* owner=session.get();
+            const auto generation=runtime->generation();
+            auto snapshot=runtime->capture_actor_snapshot(now,*form);
+            if (!snapshot) snapshot=runtime->capture_snapshot(now);
+            if (session.get()!=owner || runtime->generation()!=generation) return;
+            (void)session->submit_speech_retarget(std::move(snapshot));
+        }
         if (const auto probe=session->autochat_departure_probe(now)) {
             const auto* owner=session.get();
             const auto generation=runtime->generation();

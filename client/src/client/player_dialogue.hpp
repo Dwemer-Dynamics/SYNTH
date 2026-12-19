@@ -72,6 +72,8 @@ public:
         protocol_native::ControlSelection controls;
         std::optional<context::TargetContext> target; // Empty only for untargeted modes.
         core::CancellationToken turn;
+        // Two to eight named nearby listeners when the target came from the nearest fallback; empty otherwise.
+        std::vector<protocol_native::Identity> name_candidates;
     };
 
     struct OpenMicrophonePump final {
@@ -380,7 +382,15 @@ public:
                 notify_("SYNTH voice input needs an eligible target");
             return std::nullopt;
         }
-        return VoiceTurn{std::move(*wave), controls, untargeted ? std::nullopt : selected, turn};
+        VoiceTurn result{std::move(*wave), controls, untargeted ? std::nullopt : selected, turn, {}};
+        if (result.target && retained->nearest_fallback && controls.audience == protocol_native::AudienceIntent::normal &&
+            configuration_.behavior.name_addressing && client_.name_targeting_ready()) {
+            auto candidates = name_candidates(*snapshot, controls, 8);
+            if (candidates.size() >= 2) {
+                for (const auto& candidate : candidates) result.name_candidates.push_back(identity(candidate));
+            }
+        }
+        return result;
     }
 
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
@@ -686,6 +696,27 @@ public:
     [[nodiscard]] std::optional<context::TargetContext> revalidate_target(const core::RuntimeSnapshot& snapshot,
         const protocol_native::ControlSelection& controls, const integration::PromptTarget& retained) {
         return conversation_target(snapshot, controls, &retained, nullptr);
+    }
+
+    // Voice retarget follow-up under the voice turn's frozen controls: the named NPC if it still passes the nearest
+    // fallback's checks, otherwise the original listener (`kept`); empty when neither can hear.
+    [[nodiscard]] std::optional<context::TargetContext> retarget_listener(const core::RuntimeSnapshot& snapshot,
+        const protocol_native::ControlSelection& controls, const protocol_native::Identity& named,
+        const protocol_native::Identity& original, bool& kept) {
+        if (snapshot.generation() != session_.generation()) return {};
+        const auto listener = [&](const protocol_native::Identity& wanted) -> std::optional<context::TargetContext> {
+            const auto key = actor_key(wanted);
+            for (const auto& actor : snapshot.actors()) {
+                if (actor.name().empty() || actor_key(identity(actor)) != key) continue;
+                const integration::PromptTarget candidate{session_, actor.form_id(), actor.base_form_id(), actor.origin_plugin(),
+                    actor.base_origin_plugin(), actor.playthrough_id(), actor.name(), true, controls.mode, controls.model_slot, true};
+                return conversation_target(snapshot, controls, &candidate, nullptr);
+            }
+            return {};
+        };
+        auto result = listener(named);
+        kept = !result;
+        return result ? result : listener(original);
     }
 
     // Pointed subject for diary and portrait commands: availability only, no cooldown or range policy.
