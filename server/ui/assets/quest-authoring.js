@@ -2,6 +2,7 @@
  * AI Quest Manager (templates/roleplay-quests.twig), over /api/v1/edit/quests/{pt}:
  *   GET  .../quests/{pt}                     the playthroughs, the chosen one's NPCs and quests, and the two switches;
  *   POST .../quests/{pt}/save                a new revision ({definition, quest_id?, expected_revision?});
+ *   POST .../quests/{pt}/generate            a model draft ({idea, character_ids}); nothing is stored;
  *   POST .../quests/{pt}/prepare-stop-all    verify the displayed activations against the live game;
  *   POST .../quests/{pt}/stop-all            recheck the game and stop the confirmed activations;
  *   POST .../quests/{pt}/{quest_id}/{op}     activate {revision}, complete, restart, stop or delete.
@@ -19,6 +20,10 @@ SynthUi.page('questgen', ctx => {
     const topics = $('[data-topics]');
     const ptSelect = $('[data-playthrough]');
     const stopAll = $('[data-stop-all]');
+    const draftForm = $('[data-draft]');
+    const draftLine = $('[data-draft-status]');
+    const generate = $('[data-generate]');
+    let draftsReady = false;
     const params = new URLSearchParams(window.location.search);
     let pt = '';
     let activationFingerprint = null;
@@ -40,6 +45,7 @@ SynthUi.page('questgen', ctx => {
         ptSelect.disabled = $('[data-new]').disabled = blocked;
         stopAll.disabled = blocked || !activationFingerprint;
         $('[data-editor]').inert = blocked;
+        generate.disabled = blocked || !draftsReady;
         retry.hidden = !recovery;
         retry.disabled = busy;
     };
@@ -94,10 +100,11 @@ SynthUi.page('questgen', ctx => {
         $('[data-revision]').textContent = quest ? 'Revision ' + quest.revision + ' · ' + activation : 'Not saved yet';
         list.querySelectorAll('button').forEach(button => button.setAttribute('aria-current', button.dataset.id === quest?.quest_id ? 'true' : 'false'));
     };
-    const fill = quest => {
+    // A generated draft fills the editor as a new, unsaved quest.
+    const fill = (quest, draft = null) => {
         open = quest;
         review = false;
-        const definition = quest?.definition ?? {title: '', briefing: '', steps: [{id: 'step_1'}], cast: [], topics: []};
+        const definition = draft ?? quest?.definition ?? {title: '', briefing: '', steps: [{id: 'step_1'}], cast: [], topics: []};
         form.elements.title.value = definition.title;
         form.elements.briefing.value = definition.briefing;
         form.elements.cast.replaceChildren(...characters.map(row => h('option', {value: String(row.id), text: row.name || '#' + row.id})));
@@ -108,11 +115,11 @@ SynthUi.page('questgen', ctx => {
         definition.steps.forEach(addStep);
         syncSteps();
         (definition.topics ?? []).forEach(addTopic);
-        $('[data-form-title]').textContent = quest ? definition.title : 'New quest';
+        $('[data-form-title]').textContent = quest ? definition.title : draft ? 'New quest (generated draft)' : 'New quest';
         showRevision(quest);
         root.querySelectorAll('[data-op]').forEach(button => { button.disabled = !quest; });
-        status(notice, '');
-        dirty = false;
+        status(notice, draft ? 'Generated draft, not saved. Check every step, add any rewards yourself, then Save revision.' : '');
+        dirty = !!draft;
     };
     const definition = () => {
         const intOf = value => (value.trim() === '' ? null : Number(value));
@@ -184,6 +191,14 @@ SynthUi.page('questgen', ctx => {
         ptSelect.value = pt;
         characters = body.characters;
         quests = body.quests;
+        const npcs = draftForm.elements.npcs;
+        const picked = new Set(Array.from(npcs.selectedOptions, option => option.value));
+        npcs.replaceChildren(...characters.map(row => h('option', {value: String(row.id), text: row.name || '#' + row.id})));
+        Array.from(npcs.options).forEach(option => { option.selected = picked.has(option.value); });
+        draftsReady = body.drafts_enabled === true && body.drafts_connector_ready === true;
+        $('[data-draft-switch]').textContent = draftsReady ? 'one model call per click'
+            : body.drafts_enabled === true ? 'needs a JSON chat connector (AI Quest Drafts Connector or Summaries)'
+                : 'off (AI Quest Drafts, in Global Settings)';
         activationFingerprint = pt === body.loaded_playthrough_id ? body.activation_fingerprint : null;
         stopAll.title = pt !== body.loaded_playthrough_id ? 'Only available for the loaded playthrough.'
             : activationFingerprint ? 'Verify the loaded game before confirming.' : 'No active AI quests in this playthrough.';
@@ -252,6 +267,44 @@ Type STOP ALL to confirm.`);
         } finally {
             lock(false);
             focusBack(recovery ? retry : stopAll);
+        }
+    });
+
+    const DRAFT_ERRORS = {
+        creation_disabled: 'Quest drafts are off. Turn on AI Quest Drafts in Global Settings.',
+        no_connector: 'Quest drafts need a JSON chat connector. Choose AI Quest Drafts Connector or Summaries.',
+        generation_in_progress: 'Another draft is being written. Try again in a moment.',
+        invalid_generated_definition: 'The model did not write a usable quest. Try again or reword the idea.',
+    };
+    draftForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (pending || recovery || !pt || !draftsReady) return;
+        const idea = draftForm.elements.idea.value.trim();
+        const ids = Array.from(draftForm.elements.npcs.selectedOptions, option => Number(option.value));
+        if (!idea || ids.length < 1 || ids.length > maxSteps) {
+            status(draftLine, 'Write an idea and choose 1 to ' + maxSteps + ' NPCs.', 'error');
+            return;
+        }
+        if (dirty && !window.confirm('Replace the unsaved changes with a generated draft?')) return;
+        const owner = pt;
+        lock(true);
+        generate.textContent = 'Writing draft…';
+        status(draftLine, 'Writing a draft. This can take a minute.');
+        try {
+            const result = await api.json(base() + '/generate', {method: 'POST', purpose: api.EDIT, signal,
+                body: {idea, character_ids: ids}});
+            if (signal.aborted) return;
+            if (owner !== pt || result.ok !== true || !Array.isArray(result.definition?.steps)) throw new Error('The server sent an answer this page cannot read.');
+            fill(null, result.definition);
+            address(null);
+            status(draftLine, 'Draft ready below. Nothing was saved.');
+            form.elements.title.focus();
+        } catch (error) {
+            if (signal.aborted) return;
+            status(draftLine, (DRAFT_ERRORS[error.code] || error.message || 'The draft could not be written.') + ' Nothing was saved.', 'error');
+        } finally {
+            generate.textContent = 'Generate draft';
+            lock(false);
         }
     });
 
