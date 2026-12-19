@@ -1,4 +1,4 @@
-# Companion orders: Follow, Stop Following and Take a Seat
+# Companion orders: Follow, Stop Following, Take a Seat and Set Pace
 
 Source and off-game tests only. Nothing here was run in the game. The flat adapter exists but is off by
 default: the capabilities are advertised only with `[Actions] CompanionOrders=true` and the updated
@@ -65,17 +65,36 @@ Paired server change: `server/docs/COMPANION-ORDERS.md`.
     `SetCompanion` and never touches the vanilla Followers quest.
   - A new session or a load forgets every order and clears all order aliases first, so a save made mid-order
     does not keep the order. This reset runs even with the setting off.
+- **Set Pace** (A82-5, CHIM 4 `SetPaceAction` / `FollowPace`). `set_pace` carries exactly `{"pace"}`: `walk`,
+  `jog`, `run` or `default`.
+  - Records: per slot three more Follow packages, `SYNTH_OrderFollowWalk<n>` (`0xC30+n`), `SYNTH_OrderFollowJog<n>`
+    (`0xC34+n`) and `SYNTH_OrderFollowRun<n>` (`0xC38+n`), each a copy of `SYNTH_OrderFollow<n>` with only the
+    preferred speed set. Aliases 12-23 (`OrderFollowWalk<n>`, `OrderFollowJog<n>`, `OrderFollowRun<n>`) hold them.
+  - PKDT byte 6 is the preferred speed (CommonLibF4 `PACKAGE_DATA::maxSpeed`). Fallout4.esm uses 0 walk, 1 jog and
+    2 run (for example `RECampLC01JulesPostSandboxWalk` 0, `REObjectKMK02TravelAndGuardObjectJog` 1,
+    `RECampLC01JulesPostSandboxRun` 2). The general flag `0x2000` (Preferred Speed) makes the engine use it, as in
+    those records; without it 2310 master packages carry 2 and still move at their own speed.
+  - Papyrus mode 3 (`seatId` carries the pace: 0 default, 1 walk, 2 jog, 3 run) moves the NPC from the slot's
+    follow alias to that pace's alias, only while this slot's Follow order holds the NPC, and never touches another
+    slot. If the pace alias refuses the NPC, the plain follow alias takes it back. Follow, Sit and release clear
+    every pace alias, so a pace never outlives its order. `ResetOrdersByFormId` clears all 24 aliases.
+  - Native: only a confirmed Follow order in the NPC's own slot takes a pace. Detail prefixes: `no_follow_order`
+    (no confirmed Follow), `unchanged` (already at that pace), `records_missing` (old `SYNTH.esp`). Success
+    (`pace_set`) is the slot's pace package running; the receipt adds `pace`. A refused, expired or cancelled pace
+    change puts the Follow order back at the default pace rather than ending it.
 - **Gating**: `FlatFalloutRuntime::orders_ready()` is true only when `SYNTH.esp` has the quest and every slot's
-  packages and the natives are bound; the session adds `[Actions] CompanionOrders` (default `false`). VR keeps
+  packages (including the pace packages) and the natives are bound; the session adds `[Actions] CompanionOrders` (default `false`). VR keeps
   `unsupported_runtime` and never advertises the orders.
 
 ## Not done
 
 1. In-game acceptance: Follow through load doors and combat, Stop, a Sit and a stood-up Sit, save/load mid-order,
-   workshop settlers, and foreign followers.
-2. VR: no adapter, no capability.
+   workshop settlers, and foreign followers; Set Pace walk, jog, run and default on a held Follow order.
+2. `SYNTHWait.pex` must be rebuilt for mode 3 and the 24-alias reset (it already needs a rebuild after #516 and
+   #518). `SYNTH.esp` must be regenerated for the pace packages.
+3. VR: no adapter, no capability.
 
 ## Tests
 
 `tests/actions` (`order_action_cases.hpp`): capability gating, reply binding, preparation refusals, receipts,
-seat cooldown and the ground and wait fallback. `scripts/verify_protocol.py` covers the new schema and fixtures.
+seat cooldown and the ground and wait fallback. The flat capability list now includes `action.set_pace`. `scripts/verify_protocol.py` covers the new schema and fixtures.

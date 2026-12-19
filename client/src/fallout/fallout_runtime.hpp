@@ -49,6 +49,8 @@ enum class RuntimeActionName : unsigned char {
     follow_player,
     stop_following,
     take_a_seat,
+    // Set the pace of a held SYNTH Follow order (pace: 0 default, 1 walk, 2 jog, 3 run); flat only.
+    set_pace,
     // Player-confirmed actions (action.player_confirm), run only after the player's Yes; flat only.
     spawn_caps,
     spawn_item,
@@ -146,6 +148,8 @@ struct RuntimeActionRequest final {
     // Go_To_Place and a routine's sleep: the place's BGSLocation, with the plugin that must define it.
     std::uint32_t form{};
     std::string form_plugin;
+    // set_pace only: 0 default, 1 walk, 2 jog, 3 run.
+    std::uint8_t pace{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.
@@ -235,9 +239,11 @@ struct RuntimeOrderObservation final {
     // Game-owned AI state read after the order was applied; the server never supplies any of it.
     bool follows_player{}, seated{}, released{};
     std::uint32_t owned_package{}, seat_form{};
+    // set_pace only: the pace the slot's running follow package now has (0 default, 1 walk, 2 jog, 3 run).
+    std::uint8_t pace{};
     [[nodiscard]] static bool order_name(RuntimeActionName value) noexcept {
         return value==RuntimeActionName::follow_player || value==RuntimeActionName::stop_following ||
-            value==RuntimeActionName::take_a_seat;
+            value==RuntimeActionName::take_a_seat || value==RuntimeActionName::set_pace;
     }
     [[nodiscard]] bool valid_for(const RuntimeActionRequest& request) const noexcept;
     [[nodiscard]] bool confirms_success(const RuntimeActionRequest& request) const noexcept;
@@ -276,11 +282,12 @@ inline bool RuntimeOrderObservation::valid_for(const RuntimeActionRequest& reque
         !actor.playthrough_id.empty() && actor.playthrough_id==request.actor.playthrough_id;
 }
 
-// Follow and Sit succeed only on an owned game package; Stop only once no owned package remains.
+// Follow, Set Pace and Sit succeed only on an owned game package; Stop only once no owned package remains.
 inline bool RuntimeOrderObservation::confirms_success(const RuntimeActionRequest& request) const noexcept {
     if(!valid_for(request)) return false;
     switch(name) {
     case RuntimeActionName::follow_player: return follows_player && !seated && !released && owned_package!=0;
+    case RuntimeActionName::set_pace: return follows_player && !seated && !released && owned_package!=0 && seat_form==0 && pace==request.pace;
     case RuntimeActionName::take_a_seat: return seated && !follows_player && !released && owned_package!=0 && seat_form!=0;
     case RuntimeActionName::stop_following: return released && !follows_player && !seated && owned_package==0 && seat_form==0;
     default: return false;

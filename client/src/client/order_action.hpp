@@ -1,12 +1,13 @@
 #pragma once
 
-// Follow, Stop Following and Take a Seat orders. The server only names the order; the game applies it
-// through the runtime adapter, and the order is bound to the exact reply line it rode on. Nothing here
-// touches an actor: validation and receipts are engine-free, the adapter owns the physical order.
+// Follow, Stop Following, Take a Seat and Set Pace orders. The server only names the order (and, for Set Pace, one
+// closed pace word); the game applies it through the runtime adapter, and the order is bound to the exact reply line it
+// rode on. Nothing here touches an actor: validation and receipts are engine-free, the adapter owns the physical order.
 
 #include "protocol/v1_codec.hpp"
 #include "fallout/fallout_runtime.hpp"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdio>
 #include <deque>
@@ -18,8 +19,11 @@
 namespace synth::client {
 
 [[nodiscard]] inline bool is_order_action(std::string_view name) noexcept {
-    return name == "follow_player" || name == "stop_following" || name == "take_a_seat";
+    return name == "follow_player" || name == "stop_following" || name == "take_a_seat" || name == "set_pace";
 }
+
+// Set Pace's closed argument: default (the Follow package as authored), walk, jog or run.
+inline constexpr std::array<std::string_view, 4> kOrderPaces{"default", "walk", "jog", "run"};
 
 // Advertised only by a flat runtime whose adapter applies and observes the orders (orders_ready()).
 inline void append_order_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant, bool orders_ready) {
@@ -27,6 +31,7 @@ inline void append_order_capabilities(std::vector<std::string>& capabilities, co
         capabilities.push_back("action.follow_player");
         capabilities.push_back("action.stop_following");
         capabilities.push_back("action.take_a_seat");
+        capabilities.push_back("action.set_pace");
         capabilities.push_back("action.order_verified");
     }
 }
@@ -95,18 +100,23 @@ private:
     char package[11]{}, seat[11]{};
     std::snprintf(package, sizeof(package), "0x%08X", observed.owned_package);
     std::snprintf(seat, sizeof(seat), "0x%08X", observed.seat_form);
-    auto encoded = json::write(json::Value{protocol_native::object({
+    json::Value::Object receipt{
         {"schema", "synth.action.order.result.v1"}, {"action_id", action.action_id}, {"action", action.name},
         {"actor", protocol_native::identity_value(action.actor)}, {"reply_line_id", action.reply_line_id},
         {"following", observed.follows_player}, {"seated", observed.seated}, {"released", observed.released},
-        {"owned_package", package}, {"seat", seat}, {"reload_policy", "release_owned_order"}
-    })});
+        {"owned_package", package}, {"seat", seat}, {"reload_policy", "release_owned_order"}};
+    // Set Pace alone reports the pace the running follow package now has.
+    if (action.name == "set_pace") {
+        if (observed.pace >= kOrderPaces.size()) throw std::invalid_argument{"order result pace is unknown"};
+        receipt.emplace_back("pace", std::string{kOrderPaces[observed.pace]});
+    }
+    auto encoded = json::write(json::Value{std::move(receipt)});
     if (encoded.size() > 1024) throw std::invalid_argument{"order physical receipt exceeds detail budget"};
     return encoded;
 }
 
-// The NPC must be the addressed, live, non-player actor of this playthrough; the order carries no target
-// or arguments and the game decides where and how it is applied.
+// The NPC must be the addressed, live, non-player actor of this playthrough; the order carries no target and no
+// arguments, except Set Pace's one closed pace, and the game decides where and how it is applied.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_order_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn, core::SnapshotClock::time_point deadline) {
     if (snapshot.game() != core::Game::fallout4 || snapshot.variant() != core::RuntimeVariant::flat ||
@@ -114,8 +124,16 @@ private:
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||
         !is_order_action(action.name) || action.capability != "action." + action.name ||
         action.action_id.empty() || action.action_id.size() > 128 || action.reply_line_id.empty() ||
-        action.reply_line_id.size() > 128 || action.target || !action.arguments.is_object() || !action.arguments.as_object().empty())
+        action.reply_line_id.size() > 128 || action.target || !action.arguments.is_object() ||
+        action.arguments.as_object().size() != (action.name == "set_pace" ? 1U : 0U))
         throw std::invalid_argument{"invalid order owner, deadline, reply binding or arguments"};
+    std::uint8_t pace{};
+    if (action.name == "set_pace") {
+        const auto* word = action.arguments.find("pace");
+        const auto found = word && word->is_string() ? std::ranges::find(kOrderPaces, word->as_string()) : kOrderPaces.end();
+        if (found == kOrderPaces.end()) throw std::invalid_argument{"set_pace requires one pace: walk, jog, run or default"};
+        pace = static_cast<std::uint8_t>(found - kOrderPaces.begin());
+    }
     (void)protocol_native::identity(protocol_native::identity_value(action.actor));
     std::uint32_t form_id{};
     if (action.actor.form_id.size() != 10 || !action.actor.form_id.starts_with("0x"))
@@ -137,8 +155,12 @@ private:
     if (performer->in_combat() || performer->hostile_to_player())
         throw std::invalid_argument{"order actor is in combat or hostile"};
     const auto name = action.name == "follow_player" ? runtime::RuntimeActionName::follow_player
-        : action.name == "stop_following" ? runtime::RuntimeActionName::stop_following : runtime::RuntimeActionName::take_a_seat;
-    return {name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn, deadline, action.action_id};
+        : action.name == "stop_following" ? runtime::RuntimeActionName::stop_following
+        : action.name == "set_pace" ? runtime::RuntimeActionName::set_pace : runtime::RuntimeActionName::take_a_seat;
+    runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn, deadline,
+        action.action_id};
+    request.pace = pace;
+    return request;
 }
 
 }  // namespace synth::client

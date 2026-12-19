@@ -697,8 +697,10 @@ Function GestureByFormIds(Int actorId, Int idleId) Global
 EndFunction
 
 ; Companion orders (SYNTH_OrderOwnership, SYNTH.esp 0xC00). Per slot: alias slot follows the player, alias 4 + slot sits
-; on the seat in alias 8 + slot. Mode 0 follow, 1 sit, 2 release. Only this quest's aliases change; a native follower
-; role is never touched. The native side reads the game's state before it reports a result.
+; on the seat in alias 8 + slot, and aliases 12/16/20 + slot follow at walk/jog/run. Mode 0 follow, 1 sit, 2 release,
+; 3 set pace (seatId carries the pace: 0 default, 1 walk, 2 jog, 3 run; only while this slot's Follow order holds the NPC).
+; Follow, sit and release clear the pace. Only this quest's aliases change; a native follower role is never touched.
+; The native side reads the game's state before it reports a result.
 Bool Function CurrentOrder(String ticket) Global Native
 Function FinishedOrder(String ticket, Bool success) Global Native
 Function ObservedOrder(String ticket, Int activePackageId, Bool aliasOwned, Int sitState) Global Native
@@ -708,15 +710,28 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
     Quest owner = Game.GetFormFromFile(0x00000C00, "SYNTH.esp") as Quest
     Actor subject = Game.GetForm(actorId) as Actor
     ObjectReference seat = Game.GetForm(seatId) as ObjectReference
-    If CurrentOrder(ticket) && owner && slot >= 0 && slot < 4 && mode >= 0 && mode <= 2
+    If CurrentOrder(ticket) && owner && slot >= 0 && slot < 4 && mode >= 0 && mode <= 3 && (mode < 3 || (seatId >= 0 && seatId <= 3))
         If !owner.IsRunning()
             owner.Start()
         EndIf
         ReferenceAlias followAlias = owner.GetAlias(slot) as ReferenceAlias
         ReferenceAlias sitAlias = owner.GetAlias(4 + slot) as ReferenceAlias
         ReferenceAlias seatAlias = owner.GetAlias(8 + slot) as ReferenceAlias
-        If owner.IsRunning() && followAlias && sitAlias && seatAlias && CurrentOrder(ticket)
+        ReferenceAlias walkAlias = owner.GetAlias(12 + slot) as ReferenceAlias
+        ReferenceAlias jogAlias = owner.GetAlias(16 + slot) as ReferenceAlias
+        ReferenceAlias runAlias = owner.GetAlias(20 + slot) as ReferenceAlias
+        If owner.IsRunning() && followAlias && sitAlias && seatAlias && walkAlias && jogAlias && runAlias && CurrentOrder(ticket)
             ObjectReference previous = followAlias.GetReference()
+            ObjectReference pacing = walkAlias.GetReference()
+            If !pacing
+                pacing = jogAlias.GetReference()
+            EndIf
+            If !pacing
+                pacing = runAlias.GetReference()
+            EndIf
+            If !previous
+                previous = pacing
+            EndIf
             If !previous
                 previous = sitAlias.GetReference()
             EndIf
@@ -726,14 +741,46 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
                     followAlias.Clear()
                     sitAlias.Clear()
                     seatAlias.Clear()
+                    walkAlias.Clear()
+                    jogAlias.Clear()
+                    runAlias.Clear()
                     success = mode == 2
+                ElseIf mode == 3
+                    ; Set pace only while this slot's Follow order (at any pace) holds this NPC; never a sit order.
+                    If previous && previous == subject && !sitAlias.GetReference()
+                        ReferenceAlias wanted = followAlias
+                        If seatId == 1
+                            wanted = walkAlias
+                        ElseIf seatId == 2
+                            wanted = jogAlias
+                        ElseIf seatId == 3
+                            wanted = runAlias
+                        EndIf
+                        If wanted.GetReference() != subject
+                            followAlias.Clear()
+                            walkAlias.Clear()
+                            jogAlias.Clear()
+                            runAlias.Clear()
+                            wanted.ForceRefTo(subject)
+                            If wanted.GetReference() != subject
+                                followAlias.ForceRefTo(subject) ; Keep the Follow order at its default pace.
+                            EndIf
+                        EndIf
+                        success = wanted.GetReference() == subject
+                    EndIf
                 ElseIf mode == 0
                     sitAlias.Clear()
                     seatAlias.Clear()
+                    walkAlias.Clear()
+                    jogAlias.Clear()
+                    runAlias.Clear()
                     followAlias.ForceRefTo(subject)
                     success = followAlias.GetReference() == subject
                 ElseIf seat && !seat.IsDisabled() && (seatAlias.GetReference() == seat || !seat.IsFurnitureInUse(False))
                     followAlias.Clear()
+                    walkAlias.Clear()
+                    jogAlias.Clear()
+                    runAlias.Clear()
                     seatAlias.ForceRefTo(seat)
                     sitAlias.ForceRefTo(subject)
                     success = sitAlias.GetReference() == subject && seatAlias.GetReference() == seat
@@ -742,7 +789,7 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
                     subject.EvaluatePackage(True)
                 EndIf
                 If success && mode == 2
-                    success = followAlias.GetReference() == None && sitAlias.GetReference() == None && seatAlias.GetReference() == None
+                    success = followAlias.GetReference() == None && sitAlias.GetReference() == None && seatAlias.GetReference() == None && walkAlias.GetReference() == None && jogAlias.GetReference() == None && runAlias.GetReference() == None
                 EndIf
             EndIf
             If subject && CurrentOrder(ticket)
@@ -751,7 +798,8 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
                 If active
                     activeId = active.GetFormID()
                 EndIf
-                ObservedOrder(ticket, activeId, followAlias.GetReference() == subject || sitAlias.GetReference() == subject, subject.GetSitState())
+                Bool held = followAlias.GetReference() == subject || sitAlias.GetReference() == subject || walkAlias.GetReference() == subject || jogAlias.GetReference() == subject || runAlias.GetReference() == subject
+                ObservedOrder(ticket, activeId, held, subject.GetSitState())
             EndIf
         EndIf
     EndIf
@@ -768,7 +816,7 @@ Function ResetOrdersByFormId(String ticket) Global
         EndIf
         Int alias = 0
         success = owner.IsRunning()
-        While success && alias < 12 && CurrentOrder(ticket)
+        While success && alias < 24 && CurrentOrder(ticket)
             ReferenceAlias held = owner.GetAlias(alias) as ReferenceAlias
             Actor previous = None
             If held
@@ -781,7 +829,7 @@ Function ResetOrdersByFormId(String ticket) Global
             success = held && held.GetReference() == None
             alias += 1
         EndWhile
-        success = success && alias == 12 && CurrentOrder(ticket)
+        success = success && alias == 24 && CurrentOrder(ticket)
     EndIf
     FinishedOrder(ticket, success)
 EndFunction

@@ -465,7 +465,7 @@ function synthActionCodeIsNegotiated(string $codeName): bool
         require_once __DIR__.'/synth_attack_actions.php';
         if (!synth_attack_supported($event)) return false;
     }
-    if (($event['protocol_version'] ?? 1)===2 && in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat'],true)) {
+    if (($event['protocol_version'] ?? 1)===2 && in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat','SetPace'],true)) {
         if (!\Synth\Managers\ActionsManager\CompanionOrders::supported($event,$codeName)) return false;
     }
     if ($codeName==='ReadQuests' && !synth_protocol_player_journal_action_allowed()) return false;
@@ -1182,7 +1182,7 @@ function findFunctionByName($name)
         && ($event['payload']['kind'] ?? '')==='rechat'
         && !synth_rechat_action_code_allowed(strval(getFunctionCodeName($name) ?: $name))) return null;
     if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2
-        && in_array(getFunctionCodeName($name), ['GiveCapsTo', 'TakeCapsFromPlayer', 'TakeItemFromPlayer', 'OpenInventory', 'Inspect', 'CheckInventory', 'WaitHere', 'ReleaseWait', 'FollowPlayer', 'StopFollowing', 'TakeASeat'], true)) {
+        && in_array(getFunctionCodeName($name), ['GiveCapsTo', 'TakeCapsFromPlayer', 'TakeItemFromPlayer', 'OpenInventory', 'Inspect', 'CheckInventory', 'WaitHere', 'ReleaseWait', 'FollowPlayer', 'StopFollowing', 'TakeASeat', 'SetPace'], true)) {
         // Native contracts use the negotiated runtime definition; a legacy row
         // cannot restore caps fallbacks, broaden observation tools or add wait arguments.
         foreach (\Synth\Bootstrap::config('FUNCTIONS') ?? [] as $function)
@@ -1423,6 +1423,15 @@ foreach (\Synth\Bootstrap::config("FUNCTIONS") as $n => $v) {
         \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
     }
     
+    if ($codeName==='SetPace' && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
+        // Offered only while you follow on a SYNTH order (CompanionOrders::supported); the pace is a closed word.
+        \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'parameters'], ['type'=>'object','additionalProperties'=>false,
+            'properties'=>['target'=>['type'=>'string','enum'=>\Synth\Managers\ActionsManager\CompanionOrders::PACES]],'required'=>['target']]);
+        \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'description'], 'Only when the player asks you to slow down, speed up, keep up or run while you follow them on an order, and you agree. Put one pace in target: walk, jog, run, or default for your usual pace. The game applies it.');
+        \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
+        \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
+    }
+
     if (in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
         \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'parameters'], ['type'=>'object','additionalProperties'=>false,'properties'=>(object)[],'required'=>[]]);
         \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'description'], match($codeName) {

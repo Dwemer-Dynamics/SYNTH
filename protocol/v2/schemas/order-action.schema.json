@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://synth.local/protocol/v2/schemas/order-action.schema.json",
-  "title": "Owned flat NPC Follow, Stop Following or Take a Seat order bound to its reply line",
+  "title": "Owned flat NPC Follow, Stop Following, Take a Seat or Set Pace order bound to its reply line",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -31,14 +31,16 @@
       "enum": [
         "follow_player",
         "stop_following",
-        "take_a_seat"
+        "take_a_seat",
+        "set_pace"
       ]
     },
     "capability": {
       "enum": [
         "action.follow_player",
         "action.stop_following",
-        "action.take_a_seat"
+        "action.take_a_seat",
+        "action.set_pace"
       ]
     },
     "actor": {
@@ -63,7 +65,16 @@
     "arguments": {
       "type": "object",
       "additionalProperties": false,
-      "maxProperties": 0
+      "properties": {
+        "pace": {
+          "enum": [
+            "walk",
+            "jog",
+            "run",
+            "default"
+          ]
+        }
+      }
     },
     "deadline_ms": {
       "type": "integer",
@@ -107,10 +118,53 @@
           }
         },
         "else": {
-          "properties": {
-            "capability": {
-              "const": "action.take_a_seat"
+          "if": {
+            "properties": {
+              "name": {
+                "const": "set_pace"
+              }
             }
+          },
+          "then": {
+            "properties": {
+              "capability": {
+                "const": "action.set_pace"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "capability": {
+                "const": "action.take_a_seat"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "Set Pace carries exactly one closed pace; every other order has an empty arguments object.",
+      "if": {
+        "properties": {
+          "name": {
+            "const": "set_pace"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "arguments": {
+            "required": [
+              "pace"
+            ],
+            "maxProperties": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "arguments": {
+            "maxProperties": 0
           }
         }
       }

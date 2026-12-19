@@ -834,7 +834,8 @@ inline Line decode_line(std::string_view wire) {
         const auto& arguments=required(a,"arguments");
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
-                                  "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin"});
+                                  "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin",
+                                  "pace"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -856,6 +857,8 @@ inline Line decode_line(std::string_view wire) {
         } else if (confirmation) {
             throw std::invalid_argument{"confirmation on an action that is not player-confirmed"};
         }
+        // Set Pace alone carries a pace; the order adapter checks the closed word.
+        if (arguments.find("pace") && decoded.name != "set_pace") throw std::invalid_argument{"pace argument on another action"};
         // A plugin action (action.plugin) names only the registered id and its one text argument; no other action may.
         const bool plugin = decoded.name == "plugin_action";
         if (plugin != (arguments.find("plugin_action") != nullptr) || (!plugin && arguments.find("argument")))

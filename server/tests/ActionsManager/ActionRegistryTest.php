@@ -117,7 +117,7 @@ final class ActionRegistryTest extends TestCase
             self::assertSame($base['action_name'], $kept['action_name']);
         }
         $rows = ActionRegistry::rows(['GiveCapsTo' => $custom]);
-        self::assertCount(45, $rows);
+        self::assertCount(46, $rows);
         self::assertSame('Hand_Over_Caps', $rows['GiveCapsTo']['action_name']);
         self::assertSame(ActionRegistry::find('Follow')->row(), $rows['Follow']);
     }

@@ -220,7 +220,8 @@
                     "enum": [
                       "follow_player",
                       "stop_following",
-                      "take_a_seat"
+                      "take_a_seat",
+                      "set_pace"
                     ]
                   }
                 }
