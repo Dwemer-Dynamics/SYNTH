@@ -51,6 +51,21 @@ final class VisionLookDao
     }
 
     /**
+     * The keys of place looks with described or authored text or a lock, most recently changed first, at most $limit,
+     * each at most $maxBytes bytes. @return list<string>
+     */
+    public function knownPlaceKeys(int $limit, int $maxBytes): array
+    {
+        return array_map('strval', $this->connection()->fetchFirstColumn(
+            "SELECT subject_key FROM public.core_vision_look
+              WHERE subject_kind = 'location' AND playthrough_id = '' AND octet_length(subject_key) <= ?
+                AND (locked OR description <> '' OR COALESCE(authored, '') <> '')
+              ORDER BY updated_at DESC, id DESC LIMIT " . max(1, $limit),
+            [$maxBytes]
+        ));
+    }
+
+    /**
      * Stores a description made from a capture, creating the look when missing. A locked look keeps its text: false then.
      * The authored text is never changed.
      */

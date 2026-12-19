@@ -2301,8 +2301,10 @@ public:
 
     // Game thread, from the periodic background snapshot: feeds the place settle timers.
     void observe_place(const Snapshot& snapshot, core::SnapshotClock::time_point now) {
-        if (snapshot && snapshot->generation() == cancellation_.token().generation() && place_vision_ready())
-            places_.observe(*snapshot, now);
+        if (!snapshot || snapshot->generation() != cancellation_.token().generation() || !place_vision_ready()) return;
+        // The init's places that already have a look are never captured.
+        if (auto known = client_.take_place_vision_known()) places_.seed(*known);
+        places_.observe(*snapshot, now);
     }
 
     // Game thread: true once when a new place settled while no dialogue, reply, recording, action or capture is going

@@ -132,6 +132,9 @@
         "place_vision": {
           "const": true
         },
+        "place_vision_known": {
+          "$ref": "status.schema.json#/properties/place_vision_known"
+        },
         "capabilities_max": {
           "const": 256
         },

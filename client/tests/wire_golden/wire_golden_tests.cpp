@@ -1133,6 +1133,13 @@ json::Value describe(const pn::Payload& payload) {
             if (p.action_before_reply) description.emplace_back("action_before_reply", true);
             // Only an init that granted /place records it; every older status golden stays as it was.
             if (p.place_names) description.emplace_back("place_names", true);
+            // Only an init that granted background place looks records them; every older status golden stays as it was.
+            if (p.place_vision) description.emplace_back("place_vision", true);
+            if (p.place_vision_known) {
+                json::Value::Array keys;
+                for (const auto& key : *p.place_vision_known) keys.emplace_back(key);
+                description.emplace_back("place_vision_known", json::Value{std::move(keys)});
+            }
             if (p.spectator) description.emplace_back("spectator", json::Value{pn::object({{"epoch", p.spectator->epoch},
                 {"revision", p.spectator->revision}, {"enabled", p.spectator->enabled}, {"binding", p.spectator->binding}})});
             if (p.npc_schedules) {
