@@ -308,6 +308,14 @@ public:
     [[nodiscard]] bool npc_hypnosis_ready() const noexcept {
         return npc_hypnosis_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Object NPCs (npc.object.v1): flat v2 only, granted by an init acknowledgement that carried object_npcs.
+    [[nodiscard]] bool uses_object_npc_contract() const noexcept {
+        return options_.protocol_version == 2 && options_.runtime_variant == "flat" &&
+            std::ranges::find(options_.capabilities, "npc.object.v1") != options_.capabilities.end();
+    }
+    [[nodiscard]] bool object_npcs_ready() const noexcept {
+        return object_npcs_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Voice name addressing (speech.name_targeting.v1): flat v2 only, granted by an init that carried name_targeting.
     [[nodiscard]] bool name_targeting_ready() const noexcept {
         return name_targeting_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -551,6 +559,7 @@ public:
             everyone_negotiated_.store(false, std::memory_order_release);
             readable_notes_negotiated_.store(false, std::memory_order_release);
             npc_hypnosis_negotiated_.store(false, std::memory_order_release);
+            object_npcs_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
@@ -650,6 +659,9 @@ public:
                 std::memory_order_release);
             npc_hypnosis_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->npc_hypnosis && uses_npc_hypnosis_contract(),
+                std::memory_order_release);
+            object_npcs_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->object_npcs && uses_object_npc_contract(),
                 std::memory_order_release);
             name_targeting_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->name_targeting &&
@@ -1140,6 +1152,24 @@ public:
             if (auto result = protocol_native::runtime_actor_result(*status)) results.push_back(std::move(*result));
         }
         return results;
+    }
+
+    // Network worker: one object NPC event (npc.object.v1), registration or listing. Unbound, its own lock, and never retried
+    // here: a lost registration answer leaves the outcome unknown, and registering again is refused as object_npc_exists.
+    [[nodiscard]] RequestOutcome send_npc_add(const std::function<std::string(const protocol_native::EventContext&)>& encode) {
+        std::scoped_lock npc_lock{object_npc_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!object_npcs_ready()) throw std::invalid_argument{"object npcs are not negotiated"};
+            request_id = next_id("npc-add");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = encode(context(request_id, turn_id));
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
     }
 
     // Network worker: tells the server the game finished writing a save of this playthrough. Unbound and never retried: a
@@ -2852,6 +2882,8 @@ private:
     std::atomic_bool everyone_negotiated_{};
     std::atomic_bool readable_notes_negotiated_{};
     std::atomic_bool npc_hypnosis_negotiated_{};
+    std::atomic_bool object_npcs_negotiated_{};
+    std::mutex object_npc_mutex_;
     std::atomic_bool name_targeting_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;

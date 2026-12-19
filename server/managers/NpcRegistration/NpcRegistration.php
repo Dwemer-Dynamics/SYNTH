@@ -137,6 +137,39 @@ final class NpcRegistration
     }
 
     /**
+     * Object NPCs (npc.object.v1, ObjectNpcWire): makes one exact world item a public NPC of the playthrough. $actor is the item's
+     * wire identity (its full form id, its plugin and the chosen name as display_name) and $binding its normalized talking-object
+     * binding; both must name the same plugin reference. Runtime-created (0xFF) items are refused: their identity has no plugin
+     * to link. The name is locked: it is stored here and the client always sends it. Nothing is stored on a refusal.
+     *
+     * @param array<string, mixed> $actor @param array{ref_plugin: ?string, ref_id: string, base_plugin: string, base_id: string} $binding
+     */
+    public function registerObject(string $playthroughId, array $actor, array $binding, string $bio, string $voice, ?int $profileId): RegistrationResult
+    {
+        if ($binding['ref_plugin'] === null) return RegistrationResult::rejected('runtime_reference');
+        $name = $this->cleanName($actor['display_name'] ?? null);
+        $form = strtoupper(preg_replace('/^0x/i', '', (string) ($actor['form_id'] ?? '')) ?? '');
+        $plugin = strtolower((string) $binding['ref_plugin']);
+        $local = hexdec(substr((string) $binding['ref_id'], 4));
+        if ($name === null || mb_strlen($name) > ObjectNpcWire::MAX_NAME || preg_match('/^[0-9A-F]{8}$/D', $form) !== 1
+            || str_starts_with($form, 'FF') || strtolower((string) ($actor['origin_plugin'] ?? '')) !== $plugin) {
+            return RegistrationResult::rejected('invalid_identity');
+        }
+        // The load-order prefix is the client's; the plugin-local part must be the binding's (light plugins keep 12 bits).
+        $full = hexdec($form);
+        $light = str_starts_with($form, 'FE');
+        if (($light ? ($full & 0xFFF) !== ($local & 0xFFF) || $local > 0xFFF : ($full & 0xFFFFFF) !== $local)) {
+            return RegistrationResult::rejected('invalid_identity');
+        }
+        $stored = $this->characters->registerObjectNpc($playthroughId, '0x'.$form, $plugin, str_pad(strtolower(dechex($local)), 6, '0', STR_PAD_LEFT),
+            ['ref_plugin' => $binding['ref_plugin'], 'ref_id' => $binding['ref_id'], 'base_plugin' => $binding['base_plugin'], 'base_id' => $binding['base_id']],
+            $name, $bio, $voice, $profileId, ObjectNpcWire::MAX_PER_PLAYTHROUGH);
+
+        return isset($stored['id']) ? RegistrationResult::accepted(RegistrationResult::REGISTERED, $stored['id'])
+            : RegistrationResult::rejected($stored['reason']);
+    }
+
+    /**
      * Registers up to MAX_BATCH actors of one playthrough (the post-load re-announcement); each gets its own result.
      *
      * @param list<mixed> $actors
