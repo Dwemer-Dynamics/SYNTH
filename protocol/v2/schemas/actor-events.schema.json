@@ -125,7 +125,19 @@
             "then": {
               "properties": {
                 "item": {
-                  "type": "null"
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/item",
+                      "properties": {
+                        "form_type": {
+                          "const": 43
+                        }
+                      }
+                    }
+                  ]
                 },
                 "original_reference": {
                   "type": "null"

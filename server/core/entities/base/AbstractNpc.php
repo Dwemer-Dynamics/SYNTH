@@ -77,6 +77,12 @@ class AbstractNpc
     #[ORM\Column(name: 'prompt_head', type: 'text', nullable: true)]
     protected ?string $promptHead = null;
 
+    #[ORM\Column(name: 'public_appearance', type: 'string', nullable: true, length: 480)]
+    protected ?string $publicAppearance = null;
+
+    #[ORM\Column(name: 'public_summary', type: 'string', nullable: true, length: 240)]
+    protected ?string $publicSummary = null;
+
     #[ORM\Column(type: 'text', nullable: true)]
     protected ?string $race = null;
 
@@ -129,6 +135,8 @@ class AbstractNpc
             'personality' => $this->personality,
             'profile_id' => $this->profileId,
             'prompt_head' => $this->promptHead,
+            'public_appearance' => $this->publicAppearance,
+            'public_summary' => $this->publicSummary,
             'race' => $this->race,
             'refid' => $this->refid,
             'relationships' => $this->relationships,

@@ -160,6 +160,9 @@ final class TurnPromptBuilder
         $nearbySections .= \Synth\Managers\ContextManager\NpcPerception::forCurrentRequest(
             $targetIdentity, pending: $turn->pendingPerception);
         $turn->pendingPerception = null;
+        // What everyone knows about the saved NPCs standing nearby (authored public profiles, ordinary NPC answers only).
+        $nearbySections .= \Synth\Managers\ContextManager\NearbyPublicProfiles::forCurrentRequest(
+            $targetIdentity, $playerIdentity, $turnActorStates);
         // The quest steps the playthrough reached, for the narrator only.
         $nearbySections .= \Synth\Managers\QuestManager\QuestMilestones::narratorSection($playerIdentity);
         // The quest steps the responding companion witnessed, and its tracked quest while a teammate (off by default).

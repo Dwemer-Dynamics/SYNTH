@@ -56,7 +56,8 @@
         "note_read",
         "note_share",
         "npc_hypnosis",
-        "npc_add"
+        "npc_add",
+        "place_name"
       ]
     },
     "session_id": {
@@ -2723,6 +2724,31 @@
           },
           "runtime_variant": {
             "const": "flat"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "/place <name>: names the spot the player stands on. It needs game RPC to read the position, so it rides rpc.game (the capability list is full) and is sent only after an init status that carried place_names.",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "place_name"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "rpc.game"
+            }
+          },
+          "payload": {
+            "$ref": "place-name.schema.json"
           }
         }
       }

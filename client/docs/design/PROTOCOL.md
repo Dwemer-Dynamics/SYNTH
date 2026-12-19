@@ -185,7 +185,13 @@ Each event carries kind (death/equipped/unequipped), canonical actor identity,
 original secondary FormID, optional resolved secondary identity, optional base
 item metadata, original reference, uint16 unique ID, capture delay and explicit
 player knowledge. An unresolved nonzero killer ID stays nonzero with null identity.
-Death carries no item/reference/unique ID. Equipment carries no secondary actor;
+Death carries no reference or unique ID. Its item is null, or the weapon of the
+killer's last hit (form_type 43, WEAP) when the flat client remembered that hit
+from the killer within 10 s; a hit with no weapon source, another attacker's
+last hit or an unresolved form gives null, and VR always sends null. The item rides
+`context.actor_events` (the v2 capability list is full), so client and server ship
+together: an older server refuses a death item, and the flat client then resends that
+batch once without death items and sends none for the rest of the session. Equipment carries no secondary actor;
 base item labels do not establish stack counts, consumption or instance identity.
 
 Admission resolves every named identity against exactly one enabled actor state
@@ -295,6 +301,16 @@ and an explicitly negotiated init_quest_reactions_accepted or init_player_events
 previous_context_sequence strictly older than the current owned context. No client prose
 or visual binding is accepted; the server recomputes the change and speaker eligibility.
 v1 and VR do not enable it. See QUEST-REACTIONS.md and protocol/v2 for the full contract.
+
+## Named places from the chat (2026-12-18)
+
+`/place <name>` or `/place <name> | <short description>` in the SYNTH chat sends a v2 `place_name` event
+(place-name.schema.json; client/named_place_command.hpp): the trimmed text split on the first " | ", a name of 1 to 80 and a
+description of up to 1000 characters without control characters. `/place` alone or a bad name shows the help. It rides
+rpc.game because the v2 manifest is full: the client sends it only after an init status that carried place_names (the server
+grants it with the RPC token) and otherwise says "Your server cannot name places". An older client rejects such an init
+status, so client and server ship together. The answer is one status, place_named (shown as "Named this place: <name>") or
+place_refused with the reason, shown as a chat notice. No engine read, so VR builds it; VR has no game RPC and is refused.
 
 ## Authored AI quest notices (2026-12-18)
 

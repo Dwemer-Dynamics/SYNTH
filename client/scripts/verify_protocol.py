@@ -330,6 +330,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.event.v2" and payload_type == "npc_add":
         catalog_path = PROTOCOL / "v2/schemas/npc-add.schema.json"
         payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "place_name":
+        catalog_path = PROTOCOL / "v2/schemas/place-name.schema.json"
+        payload_schema = load_json(catalog_path)
     narrator_payloads = {"narrator_command": "command", "narrator_turn": "turn", "narrator_receipt": "receipt",
                          "narrator_reply": "reply", "narrator_state": "state"}
     if value.get("schema") in {"synth.event.v2", "synth.response.line.v2"} and payload_type in narrator_payloads:
@@ -378,6 +381,10 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         validate(parse_json(payload.get("detail", "")),
                  {"$ref": "#/$defs/" + ("registered" if payload.get("code") == "object_npc_registered" else "listed")},
                  result_path, f"{path}:payload.detail")
+    # /place: a refusal names its reason in the status detail.
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "place_refused":
+        validate(payload.get("detail"), {"$ref": "#/$defs/refusal"}, PROTOCOL / "v2/schemas/place-name.schema.json",
+                 f"{path}:payload.detail")
     # A save rollback offer carries its counts as JSON in the status detail (session.save_rollback).
     if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "save_rollback_offered":
         offer_path = PROTOCOL / "v2/schemas/save-rollback.schema.json"

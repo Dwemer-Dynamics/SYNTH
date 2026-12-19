@@ -92,6 +92,18 @@ At most 16 actors are tracked. A look-at that cannot be queued (actor gone, diff
 not retried until the target changes. Source: `src/features/speech/HeadTracking.*`,
 `src/fallout/flat/FlatLookAt.*`, `papyrus/Source/SYNTHWait.psc`.
 
+### Player attention (A86-4, flat)
+
+With `HeadTracking=true`, a typed or spoken player line sent to exactly one NPC makes that NPC look at
+the player at once, before the reply exists. Everyone, the narrator modes and object NPCs are skipped.
+The client keeps one slot (`src/client/player_attention.hpp`): the NPC, the player and the turn. While
+no SYNTH line plays, the flat pump hands HeadTracking an exchange with the NPC as speaker and the
+player as listener; HeadTracking never turns the player, so only the NPC looks. The slot ends when
+the turn's first reply line starts (its facing pair keeps the same look, so the head does not move
+again), when the turn is cancelled or replaced, when the request fails, on Halt or load, or 20 s after
+Send with no reply. The NPC is then released `HeadTrackingReleaseSeconds` later. The same
+`FlatLookAt` checks apply. VR is unchanged. No new INI key. Not yet checked in game.
+
 ## Vanilla voice hold (flat)
 
 The audited flat stop ([NPC-SPEECH-OWNERSHIP.md](NPC-SPEECH-OWNERSHIP.md)) silenced only the speaker

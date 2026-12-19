@@ -723,7 +723,7 @@ void test_actor_event_reservations() {
     events.discard(abandoned);CHECK(!events.commit(abandoned,death));
     CHECK(events.commit(following,equip));events.discard(following);
     CHECK(events.take().size==1);
-    for (const auto invalid : {ActorEvent{},ActorEvent{ActorEventKind::death,1,0,1},
+    for (const auto invalid : {ActorEvent{},ActorEvent{ActorEventKind::death,1,0,0,1},
             ActorEvent{ActorEventKind::equipped,1},ActorEvent{ActorEventKind::equipped,1,2,3},
             ActorEvent{static_cast<ActorEventKind>(255),1},ActorEvent{ActorEventKind::death,UINT32_MAX}}) {
         CHECK(!events.commit(events.reserve(owner),invalid));

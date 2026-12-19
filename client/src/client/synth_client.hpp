@@ -316,6 +316,10 @@ public:
     [[nodiscard]] bool object_npcs_ready() const noexcept {
         return object_npcs_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // `/place` (rides rpc.game): granted by an init acknowledgement that carried place_names.
+    [[nodiscard]] bool place_names_ready() const noexcept {
+        return place_names_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Voice name addressing (speech.name_targeting.v1): flat v2 only, granted by an init that carried name_targeting.
     [[nodiscard]] bool name_targeting_ready() const noexcept {
         return name_targeting_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -560,6 +564,7 @@ public:
             readable_notes_negotiated_.store(false, std::memory_order_release);
             npc_hypnosis_negotiated_.store(false, std::memory_order_release);
             object_npcs_negotiated_.store(false, std::memory_order_release);
+            place_names_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
@@ -662,6 +667,11 @@ public:
                 std::memory_order_release);
             object_npcs_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->object_npcs && uses_object_npc_contract(),
+                std::memory_order_release);
+            // `/place` reads the position over game RPC, so the server grants it only with rpc.game listed (flat and VR).
+            place_names_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->place_names &&
+                std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
                 std::memory_order_release);
             name_targeting_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->name_targeting &&
@@ -1168,6 +1178,24 @@ public:
             turn_id = next_id("turn");
             generation = generation_;
             body = encode(context(request_id, turn_id));
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
+    }
+
+    // Network worker: one `/place` request. Unbound, its own lock, and never retried here: a lost answer leaves the outcome
+    // unknown, and naming the place again is refused as name_taken.
+    [[nodiscard]] RequestOutcome send_place_name(std::string_view name, std::string_view description) {
+        std::scoped_lock place_lock{place_name_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!place_names_ready()) throw std::invalid_argument{"place names are not negotiated"};
+            request_id = next_id("place-name");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = protocol_native::encode_place_name(context(request_id, turn_id), name, description);
         }
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
     }
@@ -2888,7 +2916,9 @@ private:
     std::atomic_bool readable_notes_negotiated_{};
     std::atomic_bool npc_hypnosis_negotiated_{};
     std::atomic_bool object_npcs_negotiated_{};
+    std::atomic_bool place_names_negotiated_{};
     std::mutex object_npc_mutex_;
+    std::mutex place_name_mutex_;
     std::atomic_bool name_targeting_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;

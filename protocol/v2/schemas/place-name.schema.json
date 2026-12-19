@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/place-name.schema.json",
+  "title": "SYNTH v2 /place: name the spot the player stands on (rides rpc.game, granted by status place_names)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\s\\u0000-\\u001F\\u007F][^\\u0000-\\u001F\\u007F]*$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+    }
+  },
+  "$defs": {
+    "refusal": {
+      "$comment": "The detail of a place_refused status. The detail of place_named is the stored place name.",
+      "enum": ["bad_body", "unavailable", "no_game", "no_position", "interior", "name_taken", "limit"]
+    }
+  }
+}
