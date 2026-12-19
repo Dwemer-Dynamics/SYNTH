@@ -14,5 +14,6 @@ claims the named action once before the provider call (`ActionsManager\UsePipVis
 `vision.place_background.v1` beside `visual_context.describe`. `CaptureProcessor` refuses it with
 `place_vision_disabled` while `VISION_BACKGROUND_PLACES` is off, answers `ok` with `code` `place_known` or
 `place_unnamed` before storing anything when the place already has a look (described, authored or locked) or no
-location, and otherwise describes the place alone (no people, no reaction) and keeps the text with
-`VisionLooks::recordPlace`. It is stored as `describe` in `core_visual_context`; its request keeps the real mode.
+location (then dropping the frame the game just uploaded while nothing refers to it), and otherwise describes
+the place alone (no people, no reaction) and keeps the text with `VisionLooks::recordPlace`.
+It is stored as `describe` in `core_visual_context`; its request keeps the real mode.

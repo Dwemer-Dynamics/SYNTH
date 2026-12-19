@@ -136,10 +136,12 @@ public:
         if (!frozen) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
-        const auto turn = frozen->interaction_mode == "describe"
-            ? std::forward<BeginTurn>(begin_turn)(frozen->subject ? actor_key(*frozen->subject) : std::string{}) : dialogue_.current_turn();
-        const auto claimed = frozen->subject;
         const auto place = frozen->interaction_mode == "place_describe";
+        // A background place look must not die on a turn an autochat departure or a failed reply already cancelled.
+        const auto turn = frozen->interaction_mode == "describe"
+            ? std::forward<BeginTurn>(begin_turn)(frozen->subject ? actor_key(*frozen->subject) : std::string{})
+            : place ? dialogue_.background_turn() : dialogue_.current_turn();
+        const auto claimed = frozen->subject;
         const auto accepted = network_.try_submit(
             "network", tasks::TaskClass::current_turn, deadline, turn,
             tasks::TaskLanes::track_activity(visual_tasks_,

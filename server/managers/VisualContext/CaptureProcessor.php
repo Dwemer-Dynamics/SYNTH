@@ -32,6 +32,21 @@ final class CaptureProcessor
             return self::replay($existing, $requestHash);
         }
 
+        // A background place look (place_describe) is described only while the setting is on and the place has none; a
+        // known or unnamed place is answered here, before anything is stored and without a vision call. The frame the game
+        // uploaded for it is then referenced by nothing, so it is dropped again (a replay of this request answers the same).
+        $placeDescribe = $request['interaction_mode'] === VisionLooks::PLACE_MODE;
+        if ($placeDescribe) {
+            if (!VisionLooks::backgroundPlacesEnabled()) {
+                throw new \SynthVisualRequestException(409, 'place_vision_disabled', 'Background place looks are off.');
+            }
+            $skip = VisionLooks::placeSkipReason($request['world']['worldspace'], $request['world']['location']);
+            if ($skip !== '') {
+                self::dropPlaceUpload($enginePath, $db, $request['media']);
+                return [200, true, ['code' => $skip]];
+            }
+        }
+
         $media = synth_media_resolve($enginePath, $request['media']['media_id'], [
             'image/jpeg', 'image/png', 'image/webp',
         ]);
@@ -55,19 +70,6 @@ final class CaptureProcessor
         if ($width < 1 || $height < 1 || $width > 8192 || $height > 8192
             || ($width * $height) > 32000000 || $detectedMime !== $media['content_type']) {
             throw new \SynthVisualRequestException(422, 'invalid_image', 'Published media is not a valid bounded image.');
-        }
-
-        // A background place look (place_describe) is described only while the setting is on and the place has none; a
-        // known or unnamed place is answered here, before anything is stored and without a vision call.
-        $placeDescribe = $request['interaction_mode'] === VisionLooks::PLACE_MODE;
-        if ($placeDescribe) {
-            if (!VisionLooks::backgroundPlacesEnabled()) {
-                throw new \SynthVisualRequestException(409, 'place_vision_disabled', 'Background place looks are off.');
-            }
-            $skip = VisionLooks::placeSkipReason($request['world']['worldspace'], $request['world']['location']);
-            if ($skip !== '') {
-                return [200, true, ['code' => $skip]];
-            }
         }
 
         $subject = is_array($request['subject'] ?? null) ? $request['subject'] : [];
@@ -310,6 +312,27 @@ final class CaptureProcessor
             is_array($stored['extra']) ? $stored['extra'] : [],
             ['replayed' => true]
         )];
+    }
+
+    /**
+     * Best effort: removes the frame the game just uploaded for a background place look that needed no description. Only
+     * a fresh, unclaimed image matching the request's reference goes; anything the registry or an NPC portrait refers to
+     * stays. A failure leaves the file, as before.
+     */
+    private static function dropPlaceUpload(string $enginePath, object $db, array $reference): void
+    {
+        try {
+            $media = synth_media_resolve($enginePath, strval($reference['media_id'] ?? ''), ['image/jpeg', 'image/png', 'image/webp']);
+            if (!hash_equals($media['sha256'], strval($reference['sha256'] ?? ''))
+                || $media['content_type'] !== ($reference['content_type'] ?? null) || $media['size'] !== ($reference['size'] ?? null)) {
+                return;
+            }
+            if (\Synth\Core\DbManager\Dao\MediaObjectDao::current($db)->dropUnclaimedImage(strval($media['media_id']))) {
+                @unlink($media['path']);
+                @unlink($media['path'] . '.json');
+            }
+        } catch (\Throwable) {
+        }
     }
 
     private static function storedResponse(array $row): ?array

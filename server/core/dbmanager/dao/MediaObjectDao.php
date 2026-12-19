@@ -49,6 +49,23 @@ class MediaObjectDao
         return true;
     }
 
+    /**
+     * Deletes one image uploaded in the last ten minutes that nothing claimed yet: no request correlation, no visual
+     * context and no NPC portrait refers to it. True when the row went, so the caller removes the stored file.
+     */
+    public function dropUnclaimedImage(string $mediaId): bool
+    {
+        return $this->connection()->executeStatement(
+            "DELETE FROM public.core_media_object m
+              WHERE m.media_id = ? AND m.state = 'ready' AND m.request_id IS NULL AND m.turn_id IS NULL
+                AND m.content_type = ANY (ARRAY['image/jpeg', 'image/png', 'image/webp'])
+                AND m.published_at > NOW() - INTERVAL '10 minutes'
+                AND NOT EXISTS (SELECT 1 FROM public.core_visual_context v WHERE v.media_id = m.media_id)
+                AND NOT EXISTS (SELECT 1 FROM public.core_npc n WHERE n.metadata->>'portrait_media_id' = m.media_id)",
+            [$mediaId]
+        ) > 0;
+    }
+
     /** Delivery facts of one media object (content_type, byte_length, sha256, state), or null when it is not registered. @return array<string, mixed>|null */
     public function delivery(string $mediaId): ?array
     {
