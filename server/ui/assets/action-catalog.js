@@ -412,7 +412,17 @@ SynthUi.page('action-catalog', ctx => {
         shown.textContent = (count === catalog.actions.length ? '' : count + ' of ') + catalog.actions.length + ' actions';
         root.querySelector('[data-actor]').textContent = npcView ? npcView.actor + ' as ' + SCOPES[npcView.scope] : state.npc ? npcStatus.textContent : '';
         status(line, count ? '' : 'No action matches these filters.');
+        fillChoosing(choosingNow());
         remember();
+    };
+
+    // Re-run the switched_off test of ActionCatalog::choosing on the current rows so the banner follows in-page edits.
+    // The connector part (skipped) reads settings, so it keeps the server's answer.
+    const choosingNow = () => {
+        const on = [...catalog.actions, ...(catalog.custom ?? [])]
+            .some(action => action.activated && Object.values(action.offers ?? {}).includes(true));
+        if (!on) return {ready: false, reason: 'switched_off', skipped: []};
+        return catalog.choosing?.reason === 'switched_off' ? {ready: true, reason: '', skipped: []} : catalog.choosing;
     };
 
     const fillCatalog = () => {
@@ -436,7 +446,6 @@ SynthUi.page('action-catalog', ctx => {
         customBox.hidden = catalog.custom.length === 0;
         gates.clear();
         for (const action of catalog.actions) if (Array.isArray(action.needs)) gates.set(action.code, action.needs);
-        fillChoosing(catalog.choosing);
     };
 
     // The banner from ActionCatalog::choosing: an error when no action can be chosen, a warning when a switched-on
