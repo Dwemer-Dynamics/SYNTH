@@ -17,7 +17,8 @@
  *
  * Fold keys come from structure: world events from the kind and forms stored with the row, speakers from their
  * identity. A folded line keeps the first row's ids and game time, so time headers and the prompt prefix stay stable;
- * FOLD_IDS lists every row it stands for. Rows of the rechat chain (utterance_id set) are never folded.
+ * FOLD_IDS lists every row it stands for. Rows of the rechat chain (utterance_id set) are never counted or listed;
+ * they join only as spoken lines whose speaker no delivery receipt or rechat route decides.
  */
 
 namespace Synth\Managers\ContextManager;
@@ -308,13 +309,18 @@ final class NativeHistoryFold
     {
         $speaker = intval($row['speaker_identity_id'] ?? 0);
         $text = trim(strval($row['data'] ?? ''));
-        if (!self::foldable($row) || !in_array($row['type'], self::SPOKEN_TYPES, true) || $speaker < 1
+        // Heard NPC replies carry an utterance_id; they join unless a route decides their speaker. The key pins every
+        // field data_history reads to pick the speaker's role, so a joined line reads as each of its rows would.
+        if (!in_array($row['type'], self::SPOKEN_TYPES, true) || $speaker < 1
             || isset($routed[intval($row['history_event_id'] ?? 0)])
             || preg_match('/\A([^:\r\n]{1,255}: )(.+?)((?: \((?:talking|whispering|shouting|speaking privately|speaking loudly) to [^()]+\))?)\z/su', $text, $match) !== 1) {
             return null;
         }
 
-        return ['key' => $row['type'] . "\n" . $speaker . "\n" . $match[1] . "\n" . mb_strtolower($match[3], 'UTF-8'),
+        $role = (self::foldable($row) ? '' : 'utterance') . "\n" . strval($row['response_role'] ?? '') . "\n"
+            . intval($row['response_actor_identity_id'] ?? 0);
+
+        return ['key' => $row['type'] . "\n" . $speaker . "\n" . $role . "\n" . $match[1] . "\n" . mb_strtolower($match[3], 'UTF-8'),
             'prefix' => $match[1], 'said' => $match[2], 'suffix' => $match[3]];
     }
 
@@ -343,7 +349,7 @@ final class NativeHistoryFold
         return ($row['type'] ?? '') === 'backgroundchat' && in_array($row['topic_kind'] ?? null, self::BARK_KINDS, true);
     }
 
-    // Rows of the rechat chain keep their own line.
+    // Rows of the rechat chain keep their own line, except as joinable speech (speechLine()).
     private static function foldable(array $row): bool
     {
         return !is_string($row['utterance_id'] ?? null) || $row['utterance_id'] === '';

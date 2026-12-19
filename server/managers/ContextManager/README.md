@@ -44,8 +44,9 @@ and equipment swaps leave after 1 game hour, item pickups and ambient barks afte
 one station) become one list of at most 8 stacks; back-to-back identical observations within 30 game minutes get
 "(N times)"; back-to-back lines of one speaker identity to the same listener within 10 game minutes are joined; and a
 bark repeated word for word keeps its newest copy. World event keys come from the stored `input_event`, never prose.
-Stored rows are never changed, rechat rows (`utterance_id`) are never folded, and diary requests read the history
-verbatim. Always on for v2; no setting, model call or schema change.
+Heard NPC replies (`utterance_id` set) join like other speech unless a delivery receipt or rechat route decides their
+speaker; they are never counted or listed. Stored rows are never changed, and diary requests read the history verbatim.
+Always on for v2; no setting, model call or schema change.
 
 ## NpcPerception
 
