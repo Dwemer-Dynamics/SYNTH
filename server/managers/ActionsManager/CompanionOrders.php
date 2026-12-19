@@ -233,10 +233,20 @@ final class CompanionOrders
         $release = [];
         $wait = $plan['code'] === 'FollowPlayer' ? synth_wait_group_plan($event, $transcript, $context) : null;
         if (($wait['code'] ?? null) === 'ReleaseWait' && in_array('ReleaseWait', $enabled, true)
-            && synthActionCodeIsNegotiated('ReleaseWait') && synth_wait_jev_capture_fresh($db, $event)) {
+            && synthActionCodeIsNegotiated('ReleaseWait') && synth_wait_jev_capture_fresh($db, $event)) $release = $wait['members'];
+        // A wait-held addressed NPC the group release does not cover keeps the deterministic single ReleaseWait handoff.
+        $targetKey = synth_wait_actor_key($context['target'] ?? null);
+        if ($plan['code'] === 'FollowPlayer') {
+            $held = false;
+            foreach ($context['payload']['actor_states'] ?? [] as $state)
+                if (is_array($state) && synth_wait_actor_key($state['actor'] ?? null) === $targetKey && ($state['wait_held'] ?? null) === true) $held = true;
+            $covered = false;
+            foreach ($release as $member) if (synth_wait_actor_key($member) === $targetKey) $covered = true;
+            if ($held && !$covered) return false;
+        }
+        if ($release !== []) {
             \Synth\Bootstrap::set('SYNTH_JEV_WAIT_HANDOFF', $owner);
-            \Synth\Bootstrap::set('SYNTH_WAIT_GROUP_PLAN', ['owner' => $owner, 'code' => 'ReleaseWait', 'members' => $wait['members'], 'queue' => $wait['members']]);
-            $release = $wait['members'];
+            \Synth\Bootstrap::set('SYNTH_WAIT_GROUP_PLAN', ['owner' => $owner, 'code' => 'ReleaseWait', 'members' => $release, 'queue' => $release]);
         }
         \Synth\Bootstrap::set('SYNTH_ORDER_GROUP_PLAN', ['owner' => $owner, 'code' => $plan['code'], 'speaker' => $context['target'],
             'members' => $plan['members'], 'release' => $release, 'emitted' => false]);
