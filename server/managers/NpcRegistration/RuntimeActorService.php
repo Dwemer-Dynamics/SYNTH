@@ -63,9 +63,18 @@ final class RuntimeActorService
             $actors = array_key_exists('actor', $payload) ? [$payload['actor']] : $payload['actors'];
             $results = [];
             foreach ($actors as $actor) {
-                $results[] = $refusal !== null
+                $result = $refusal !== null
                     ? self::result('register', 'rejected', $refusal, $actor['runtime_actor_id'])
                     : $this->transaction(fn (): array => $this->registerOne($playthrough, $actor));
+                $results[] = $result;
+                // Only a committed new character qualifies. Refresh, re-adoption and refusal never register a new NPC.
+                if ($result['status'] === RegistrationResult::REGISTERED) {
+                    \Synth\Managers\ExtensionManager\ExtensionManager::publish(
+                        \Synth\Managers\ExtensionManager\Hooks::NPC_REGISTERED,
+                        ['playthrough_id' => $playthrough, 'runtime_actor_id' => $result['runtime_actor_id'],
+                            'actor_ref' => $result['actor_ref']]
+                    );
+                }
             }
 
             return $results;
@@ -133,6 +142,11 @@ final class RuntimeActorService
         $registered = $this->registration->registerRuntime(['playthrough_id' => $playthrough] + $actor);
         if (!$registered->isAccepted()) {
             return self::result('register', 'rejected', (string) $registered->reason, $id);
+        }
+        // A concurrent upsert can keep another transaction's character. Roll back the losing creation.
+        if ($registered->status === RegistrationResult::REGISTERED
+            && !\Synth\Core\Entities\System\NpcRuntimeActor::ownsRegistration($this->runtimeActors, $playthrough, $id, $registered->characterId)) {
+            return self::result('register', 'rejected', 'rebind_required', $id);
         }
         $this->pending->resolveRuntimeActor($playthrough, $id);
 

@@ -548,6 +548,17 @@ class RuntimeContextDao
         );
     }
 
+    // Admission already holds the session lock. Serialize first captures across sessions for this playthrough.
+    public function firstCaptureInPlaythrough(string $playthroughId): bool {
+        $connection = $this->connection();
+        $connection->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['synth.playthrough.started', $playthroughId]);
+        // A separate statement sees the winner's committed snapshot after the lock wait at READ COMMITTED.
+        return $connection->fetchOne(
+            'SELECT 1 FROM public.core_runtime_context WHERE playthrough_id = ? LIMIT 1',
+            [$playthroughId]
+        ) === false;
+    }
+
     /**
      * Finishes a snapshot's history frontier: the newest id among the observation events this request captured for it (never lower
      * than the stored one). False when the statement fails.

@@ -76,6 +76,14 @@
 - [ ] Repair an invalid General value to zero. Check Inherit, stale edits, lost replies and draft retention
   across unrelated saves in both editors. Check copied profiles retain their explicit zero overrides.
 
+## Extension lifecycle
+
+- [ ] On an isolated database, race first captures from two sessions and retry a runtime registration.
+  Check one start, one new NPC, one event per stored observation and none after rollback or claim replay.
+- [ ] Compare inline and queued delivery, including the 50 ms log and 500 ms inline failure threshold.
+- [ ] Verify enabled uninstall refusal, default retention, explicit settings removal, stale settings rejection
+  and re-enable with two installed packages. Confirm other settings, tables and migration history survive.
+
 ## Slow extension handlers
 
 - [ ] Verify that a filter over 500 ms retains its valid result and counts once. Check a timely reset,

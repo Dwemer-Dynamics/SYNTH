@@ -342,7 +342,8 @@ function synth_protocol_history_rows_cte(bool $relationshipGraph=false, bool $re
         $readerFirstVisibility,$limitRelationshipSources);
 }
 
-function synth_protocol_persist_context($db, array $event, string $sessionId): void
+// Return whether admission will create the first snapshot. Publish only after the caller confirms COMMIT.
+function synth_protocol_persist_context($db, array $event, string $sessionId): bool
 {
     $payload = $event['payload'];
     $generation = intval($event['generation']);
@@ -367,6 +368,9 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         }
     }
 
+    // Session and generation changes alone do not start a playthrough.
+    $started = ($latest['latest'] ?? null) === null
+        && \Synth\Core\Entities\System\RuntimeContext::firstCaptureInPlaythrough($db, $playthroughId);
     $playerId = synth_protocol_actor_identity_id($db, $payload['player']);
     $targetId = array_key_exists('target', $payload)
         ? synth_protocol_actor_identity_id($db, $payload['target'])
@@ -437,6 +441,7 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         require_once dirname(__DIR__, 3).'/lib'.'/synth_private_narrator.php';
         synth_private_narrator_capture_context($db, $event, $sessionId);
     }
+    return $started;
 }
 
 // Convert runtime IDs to the established load-order-stable faction representation.
@@ -1363,7 +1368,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
         if ($event['type'] === 'control') {
             synth_control_apply($db, $event, $audienceConnection);
         } elseif ($event['type'] === 'context') {
-            synth_protocol_persist_context($db, $event, $sessionId);
+            $started = synth_protocol_persist_context($db, $event, $sessionId);
             // identity.runtime_actors: a session that binds another playthrough brings its init manifest along.
             if (\Synth\Managers\NpcRegistration\RuntimeActorWire::isSupported($event)
                 && strval($sessionRow['playthrough_id'] ?? '') !== strval($event['payload']['playthrough_id']))
@@ -1422,6 +1427,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
         // Extension event once the context is committed (no-op without enabled extensions; never throws).
         if ($event['type'] === 'context') {
             require_once dirname(__DIR__, 3).'/managers/ExtensionManager/ExtensionManager.php';
+            \Synth\Managers\ExtensionManager\ExtensionManager::committedContext($db, $event, $sessionId, $started);
             \Synth\Managers\ExtensionManager\ExtensionManager::publish(\Synth\Managers\ExtensionManager\Hooks::GAME_CONTEXT_RECEIVED,
                 ['session_id' => $sessionId, 'snapshot_sequence' => intval($event['payload']['snapshot_sequence'] ?? 0),
                  'world' => is_array($event['payload']['world'] ?? null) ? $event['payload']['world'] : []]);
@@ -1430,7 +1436,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
         if ($event['type'] === 'init') {
             require_once dirname(__DIR__, 3).'/managers/ExtensionManager/ExtensionManager.php';
             \Synth\Managers\ExtensionManager\ExtensionManager::publish(\Synth\Managers\ExtensionManager\Hooks::SAVE_LOADED,
-                ['session_id' => $sessionId, 'generation' => intval($event['json']['generation'] ?? 0)]);
+                ['session_id' => $sessionId, 'generation' => $generation]);
         }
         if($event['type']==='action_result' && is_array(\Synth\Bootstrap::config('SYNTH_WAIT_ADMITTED_OUTCOME')??null))
             synth_wait_trace_committed_result($event,\Synth\Bootstrap::config('SYNTH_WAIT_ADMITTED_OUTCOME'));

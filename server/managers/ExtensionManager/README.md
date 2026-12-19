@@ -56,11 +56,16 @@ counted as an extension failure, and the value continues unchanged. Events only 
 | `relationship.evaluation.context` (1.2) | filter | the relationship worker, when it builds an NPC interaction evaluation prompt (`synth_relationship_interaction_prompt()`), never while the game waits | `playthrough_id`, `source_character_id` (the speaking NPC), `target_character_id` (the addressed NPC), `gamets`, `lines`. May change `lines`: at most 8 different single-line texts of 1 to 500 characters about something both took part in. They are sent to the model as `context`, evidence that is not instructions, and are never stored: the frozen input, its hash and every stored row stay as they were. |
 | `save.created` (1.1) | event, inline | `SaveState::created` | `playthrough_id`, `session_id`, `generation`. |
 | `save.loaded` (1.1) | event, inline | after the `init` event is committed (the game announced a loaded save) | `session_id`, `generation`. |
-| `game.context.received` | event, deferrable | `synth_protocol_admit` after a `context` event is committed | `session_id`, `snapshot_sequence`, `world`. |
+| `game.context.received` | event, deferrable | `synth_protocol_claim_request` after a `context` event is committed | `session_id`, `snapshot_sequence`, `world`. |
 | `dialogue.reply.completed` | event, deferrable | `DialogueManager::run`, after the reply completed | `request_id`, `character_key`, `npc_name`, `player_name`, `lines`, `world`. |
+| `playthrough.started` | event, deferrable | first committed context for a playthrough across sessions and generations | `playthrough_id`, `gamets` (zero if unavailable) |
+| `game.event.recorded` | event, deferrable | each stored v2 observation in the admitted context, in history order | `event_id` (context event row), `playthrough_id`, `event_type`, `gamets`, `characters_present` (names), `payload` (`data`, `location`) |
+| `npc.registered` | event, deferrable | a runtime actor registration commits a new character | `playthrough_id`, `runtime_actor_id`, `actor_ref` |
 
-Only the 1.0 events can be deferred (`Hooks::DEFERRABLE`); the 1.1 events always run inline. chevo hooks SYNTH has no moment for
-(`game.event.recorded`, `npc.registered`, `playthrough.started`) are not offered.
+Only `Hooks::DEFERRABLE` events use the optional queue. The three observations above run after commit.
+Replays skip dispatch. The recorded hook covers the context observation types used to finish the history
+frontier, including observed dialogue. It excludes later turn writes and private metadata. An existing
+binding or re-adoption never announces a new NPC. Delivery is best effort, with no historical backfill.
 
 An extension lists every hook it uses in `hooks`; registering an unlisted hook stops it from loading.
 
@@ -70,6 +75,7 @@ An extension lists every hook it uses in `hooks`; registering an unlisted hook s
   they cost one `is_file()` check and return the input.
 - A handler that throws, or a filter returning an invalid value, is logged and skipped; the value continues
   unchanged and other extensions still run. A load failure disables only that extension (`failures()`).
+- Successful handlers over 50 ms log their duration, including queued handlers.
 - Each filter or inline event handler that takes more than 500 ms counts as one failure.
   The check runs after the callback returns. A valid result still applies, even on the fifth failure.
   A slow handler that throws or returns invalid data counts only once. Queued delivery is exempt.
@@ -78,7 +84,11 @@ An extension lists every hook it uses in `hooks`; registering an unlisted hook s
   in `conf/extensions.json` (`failures`). A timely success resets the count. At `FAILURE_LIMIT` (5) consecutive
   failures the extension is removed from `enabled` and recorded in `auto_disabled`; an explicit `enable` clears
   both. The state file is only written when a count changes.
-- Uninstall with data removal and extension distribution remain unavailable.
+- To uninstall, run `php bin/extensions.php disable <id>` and then `php bin/extensions.php uninstall <id>`.
+  This hides the package from discovery and clears its failure history. Settings stay unless you append
+  `--delete-settings` to uninstall. The host keeps package files, queued files, store, tables, migration
+  history and backups. No uninstall code runs. Explicit `enable <id>` restores discovery after validation.
+  Drain old queued events while disabled before enabling again if they should be discarded.
 
 ## Management
 

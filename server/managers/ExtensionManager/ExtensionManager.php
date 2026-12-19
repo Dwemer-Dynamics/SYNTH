@@ -24,6 +24,7 @@ final class ExtensionManager
     public const FAILURE_LIMIT = 5;
     public const ID_PATTERN = '/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/D';
 
+    private const SLOW_HANDLER_NS = 50_000_000;
     private const SYNC_BUDGET_NS = 500_000_000;
 
     private static ?self $shared = null;
@@ -86,6 +87,31 @@ final class ExtensionManager
     {
         try { self::instance()->emit($hook, $payload); }
         catch (\Throwable) {}
+    }
+
+    // Called only for a newly committed context. A projection failure must never turn admission into a retry.
+    public static function committedContext(object $db, array $event, string $session, bool $started): void {
+        $payload = $event['payload'];
+        $playthrough = (string) $payload['playthrough_id'];
+        if ($started) {
+            self::publish(Hooks::PLAYTHROUGH_STARTED, ['playthrough_id' => $playthrough,
+                'gamets' => (int) ($payload['world']['game_time_ticks'] ?? 0)]);
+        }
+        if (($event['protocol_version'] ?? 1) !== 2 || !self::wants(Hooks::GAME_EVENT_RECORDED)) return;
+
+        try {
+            $rows = \Synth\Core\Entities\System\RuntimeContext::recordedObservations($db, $session, $event);
+            foreach ($rows as $row) {
+                self::publish(Hooks::GAME_EVENT_RECORDED, [
+                    'event_id' => (int) $row['event_id'], 'playthrough_id' => $playthrough,
+                    'event_type' => $row['event_type'], 'gamets' => (int) $row['gamets'],
+                    'characters_present' => array_values(array_filter(explode('|', (string) $row['people']), 'strlen')),
+                    'payload' => ['data' => $row['data'], 'location' => $row['location']],
+                ]);
+            }
+        } catch (\Throwable) {
+            error_log('[SYNTH] Unable to read recorded extension events');
+        }
     }
 
     // Runs a 1.1 filter hook over a payload with that hook's result rule (HookResults); never throws, and returns the
@@ -166,6 +192,10 @@ final class ExtensionManager
     // false when the extension has no enabled handler for the hook (disabled or removed since the event was queued).
     public function deliver(string $extensionId, string $hook, array $payload): bool
     {
+        // The worker caches handlers across deliveries. Honor a disable between queued events.
+        if (!in_array($extensionId, $this->state->read()['enabled'], true)) {
+            return false;
+        }
         return $this->runEvent($extensionId, $hook, $payload, false);
     }
 
@@ -176,24 +206,30 @@ final class ExtensionManager
         foreach ($handlers as $handler) {
             if (!isset($this->handlers[$extensionId])) break; // switched off by an earlier failure of this event
             try {
-                $started = $inline ? hrtime(true) : 0;
+                $started = hrtime(true);
                 $handler($payload);
-                $this->finishHandler($extensionId, $hook, $inline ? hrtime(true) - $started : 0);
+                $this->finishHandler($extensionId, $hook, hrtime(true) - $started, $inline);
             } catch (\Throwable $error) { $this->fail($extensionId, $hook, $error->getMessage()); }
         }
         return $handlers !== [];
     }
 
     // A valid result stands even if the handler took too long. Only a timely return resets failures.
-    private function finishHandler(string $id, string $hook, int|float $elapsed): void
+    private function finishHandler(string $id, string $hook, int|float $elapsed, bool $inline = true): void
     {
         if (!isset($this->handlers[$id])) return; // A nested hook may have disabled this extension.
-        if ($elapsed > self::SYNC_BUDGET_NS) {
+        if ($inline && $elapsed > self::SYNC_BUDGET_NS) {
             $this->fail($id, $hook, sprintf(
                 'took %.6f ms (500 ms limit). Move blocking work to a deferred event or worker.',
                 $elapsed / 1e6
             ));
             return;
+        }
+        // Slow delivery is diagnostic only. A failed logger must never count against the extension.
+        if ($elapsed > self::SLOW_HANDLER_NS) {
+            try {
+                ($this->logger)(sprintf('[extensions] %s took %.1f ms at %s', $id, $elapsed / 1e6, $hook));
+            } catch (\Throwable) {}
         }
         $this->succeeded($id);
     }
@@ -201,12 +237,13 @@ final class ExtensionManager
     // ---- Discovery and state (used by bin/extensions.php) ----
 
     /** @return array<string, array{manifest: ?array, errors: list<string>, enabled: bool}> */
-    public function discover(): array
-    {
+    public function discover(bool $includeUninstalled = false): array {
         $found = [];
-        $enabled = $this->state->read()['enabled'];
+        $state = $this->state->read();
+        $enabled = $state['enabled'];
         foreach (glob($this->root.'/extensions/*/extension.json') ?: [] as $file) {
             $id = basename(dirname($file));
+            if (!$includeUninstalled && ($state['uninstalled'][$id] ?? false) === true) continue;
             $manifest = json_decode(strval(file_get_contents($file)), true);
             $errors = json_last_error() === JSON_ERROR_NONE ? ManifestValidator::validate($manifest, $id)
                 : ['extension.json is not valid JSON: '.json_last_error_msg()];
@@ -255,7 +292,7 @@ final class ExtensionManager
     public function enable(string $id, ?callable $bootDatabase = null): void
     {
         (new ExtensionMigrator($this->root))->withOperation($id, function (callable $apply) use ($id): void {
-            $found = $this->discover()[$id] ?? throw new \InvalidArgumentException("unknown_extension:{$id}");
+            $found = $this->discover(true)[$id] ?? throw new \InvalidArgumentException("unknown_extension:{$id}");
             if ($found['errors'] !== []) throw new \InvalidArgumentException('invalid_manifest: '.implode('; ', $found['errors']));
             // A failed publication leaves committed files available for retry.
             try {
@@ -273,6 +310,20 @@ final class ExtensionManager
     {
         (new ExtensionMigrator($this->root))->withOperation($id, function () use ($id): void {
             $this->state->setEnabled($id, false);
+            $this->booted = false;
+        }, $bootDatabase);
+    }
+
+    // Use the same operation lock as enable. No extension code, migration rollback or filesystem deletion runs here.
+    public function uninstall(string $id, bool $deleteSettings = false, ?callable $bootDatabase = null): void {
+        (new ExtensionMigrator($this->root))->withOperation($id, function () use ($id, $deleteSettings): void {
+            $dir = $this->root.'/extensions/'.$id;
+            if (is_link($dir) || is_link($dir.'/extension.json') || !is_file($dir.'/extension.json')) {
+                throw new \InvalidArgumentException('unknown_extension');
+            }
+            $found = $this->discover(true)[$id] ?? throw new \InvalidArgumentException('unknown_extension');
+            if ($found['errors'] !== []) throw new \InvalidArgumentException('invalid_manifest');
+            $this->state->uninstall($id, $deleteSettings);
             $this->booted = false;
         }, $bootDatabase);
     }

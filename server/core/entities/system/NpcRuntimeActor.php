@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Dao\NpcRuntimeActorDao;
 use Synth\Core\Entities\Base\AbstractNpcRuntimeActor;
 
 
@@ -14,6 +15,11 @@ use Synth\Core\Entities\Base\AbstractNpcRuntimeActor;
 final class NpcRuntimeActor extends AbstractNpcRuntimeActor
 {
     use CopiesMappedEntity;
+
+    // An upsert preserves the winning character even when two sessions register the same runtime ID.
+    public static function ownsRegistration(NpcRuntimeActorDao $actors, string $playthrough, string $id, int $characterId): bool {
+        return $actors->find($playthrough, $id)?->getCharacterId() === $characterId;
+    }
 
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractNpcRuntimeActor $mapped): self
