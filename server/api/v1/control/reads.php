@@ -10,7 +10,7 @@
  * - GET control/response-queue?limit=N             core_response_log totals and its newest lines (10..500, default 100).
  * - GET control/relationship-logs?kind=&limit=&offset=
  *                                                  relationship revisions, newest first (kind dialogue|npc).
- * - GET control/worldknowledge-play?view=world|people|facts|rumors&limit=&offset=
+ * - GET control/worldknowledge-play?view=world|people|facts|rumors&limit=&offset=&q=&state=&severity=&origin=
  * - GET control/worldknowledge-audit?status=&matched=1&limit=&offset=
  *                                                  World Knowledge retrieval decisions, newest first.
  * - GET control/cache                              the newest cached speech files and the gallery's item count.
@@ -50,7 +50,7 @@ if (!isset($route, $method)) {
         'control/cost-breakdown' => ['period', 'date'],
         'control/response-queue' => ['limit'],
         'control/relationship-logs' => ['kind', 'limit', 'offset'],
-        'control/worldknowledge-play' => ['view', 'limit', 'offset'],
+        'control/worldknowledge-play' => ['view', 'limit', 'offset', 'q', 'state', 'severity', 'origin'],
         'control/worldknowledge-audit' => ['status', 'matched', 'limit', 'offset'],
         'control/cache' => [],
     ][$route];
@@ -127,8 +127,14 @@ if (!isset($route, $method)) {
     $status = $_GET['status'] ?? '';
     $matched = $_GET['matched'] ?? '0';
     $view = $_GET['view'] ?? 'world';
-    if ($route === 'control/worldknowledge-play' && !in_array($view, GameplayKnowledge::VIEWS, true)) {
-        synthApiRefuse(400, 'Unknown knowledge view.', 'invalid');
+    $filters = ['q' => trim($_GET['q'] ?? ''), 'state' => $_GET['state'] ?? '',
+        'severity' => $_GET['severity'] ?? '', 'origin' => $_GET['origin'] ?? ''];
+    if ($route === 'control/worldknowledge-play' && (!in_array($view, GameplayKnowledge::VIEWS, true)
+        || !preg_match('/\A[^\x00]{0,120}\z/us', $filters['q'])
+        || !in_array($filters['state'], ['', 'live', 'expired'], true)
+        || !in_array($filters['severity'], ['', 'minor', 'notable', 'major', 'legendary'], true)
+        || !in_array($filters['origin'], ['', 'manual', 'gameplay'], true))) {
+        synthApiRefuse(400, 'Unknown knowledge view or filter.', 'invalid');
         return;
     }
     if ($limit === null || $offset === null || !in_array($kind, ['', 'dialogue', 'npc'], true)
@@ -146,7 +152,7 @@ if (!isset($route, $method)) {
                 'end_exclusive' => $end->format('Y-m-d'), 'timezone' => 'UTC'] + LlmRequestLog::costBreakdown($start, $end),
             'control/response-queue' => ResponseLog::queueView($limit),
             'control/relationship-logs' => RelationshipRevision::changeLog($kind, $limit, $offset),
-            'control/worldknowledge-play' => GameplayKnowledge::inspect($view, $limit, $offset),
+            'control/worldknowledge-play' => GameplayKnowledge::inspect($view, $limit, $offset, $filters),
             'control/worldknowledge-audit' => WorldknowledgeAudit::page($limit, $offset, $matched === '1', $status),
         };
     } catch (\Throwable $error) {

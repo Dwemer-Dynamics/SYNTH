@@ -1,6 +1,14 @@
 <nav class="wk-views" aria-label="World Knowledge views">
-    {% for key, label in {articles: 'Articles', world: 'World', people: 'Acquaintances', facts: 'Facts', rumors: 'Rumors', audit: 'Retrieval audit'} %}
-        <a class="wk-tab"{% if knowledge_view == key %} aria-current="page"{% endif %}
+    {% for key, label in {articles: 'Articles', world: 'World', facts: 'Dynamic Knowledge', audit: 'Retrieval audit'} %}
+        <a class="wk-tab"{% if knowledge_view == key or (key == 'facts' and knowledge_view in ['people', 'rumors']) %} aria-current="page"{% endif %}
             href="{{ ui_base_path }}{% if key == 'audit' %}/?section=control&amp;tab=worldknowledgeaudit{% else %}/configuration?tab=worldknowledge{% if key != 'articles' %}&amp;view={{ key }}{% endif %}{% endif %}">{{ label }}</a>
     {% endfor %}
 </nav>
+{% if knowledge_view in ['facts', 'people', 'rumors'] %}
+<nav class="wk-views" aria-label="Dynamic Knowledge">
+    {% for key, label in {facts: 'Facts', people: 'Acquaintances', rumors: 'Rumors'} %}
+        <a class="wk-tab"{% if knowledge_view == key %} aria-current="page"{% endif %}
+            href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view={{ key }}">{{ label }}</a>
+    {% endfor %}
+</nav>
+{% endif %}

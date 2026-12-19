@@ -2,6 +2,10 @@
 .knowledge-play .synth-card .synth-toolbar, .knowledge-play label { margin: 0; }
 .knowledge-play [data-scope] { color: var(--synth-accent); margin-right: auto; }
 .knowledge-play label, .knowledge-play input { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.knowledge-play [data-switches] { gap: 12px; padding-bottom: 10px; }
+.knowledge-play [data-switches] a, .knowledge-play [data-settings] a { color: var(--synth-accent); }
+.knowledge-play [data-settings] { grid-template-columns: minmax(0, 18em) auto; }
+.knowledge-play [data-filters] { flex-wrap: wrap; }
 .knowledge-play details { border-top: 1px solid var(--synth-border); padding: 12px 0; }
 .knowledge-play summary { cursor: pointer; }
 .knowledge-play summary strong { color: var(--synth-accent); margin-right: 12px; }

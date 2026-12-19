@@ -195,7 +195,10 @@ per-NPC learn and track switches, and learning on the native turn (it runs no po
 
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors
 (facts with a spread schedule, and hand-written rumors), with each fact's severity, expiry, latest renewal and judge
-verdict. The management read `control/worldknowledge-play` accepts view, limit and offset.
+verdict. The management read `control/worldknowledge-play` accepts view, limit, offset and literal search (q). Facts and rumors also
+accept state (live or expired), origin (manual or gameplay) and severity. Dynamic Knowledge shows global
+learning and rumor settings, the last scanned game day and entry counts, with links to their editors. Both writes accept an optional playthrough
+that must match the active load when supplied.
 Only one active session with a matching current-generation snapshot provides a scope. The newest snapshot sequence
 sets the time ceiling. This is stored history, including expired facts, not a prediction of prompt selection.
 The inspector never edits articles; its only gameplay writes are Add rumor and Extend, each on a click. It omits meeting totals that can include later visits.

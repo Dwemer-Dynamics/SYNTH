@@ -8,8 +8,18 @@
 {% set page = {key: 'worldknowledge-play', class: 'knowledge-play', title: 'World Knowledge', note: notes[knowledge_view]} %}
 {% block page_attrs %} data-view="{{ knowledge_view }}"{% endblock %}
 {% block page_tabs %}{% include 'worldknowledge-tabs.twig' %}{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-play.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-play.css?v=dynamic-1">{% endblock %}
 {% block page_body %}
+{% if knowledge_view != 'world' %}
+<section class="synth-card" aria-label="Dynamic Knowledge settings">
+    <div class="synth-toolbar" data-switches></div>
+    <details>
+        <summary>Gameplay settings · Open a value in Global Settings</summary>
+        <dl data-settings></dl>
+    </details>
+    <small class="synth-muted">Stored history can outlast a setting change. NPCs only hear eligible facts that reach them.</small>
+</section>
+{% endif %}
 {% if knowledge_view == 'rumors' %}
 <section class="synth-card" aria-label="Add rumor">
     <form class="synth-toolbar" data-add-rumor>
@@ -17,21 +27,29 @@
         <label>Where <input name="where" required maxlength="120" placeholder="Diamond City or everywhere"></label>
         <label class="knowledge-rumor-text">Rumor <input name="text" required maxlength="300" placeholder="Word is the Gunners took Quincy"></label>
         <label>Game days <input name="days" type="number" required min="1" max="365" value="7"></label>
-        <button type="submit">Add rumor</button>
+        <button type="submit" disabled>Add rumor</button>
     </form>
     <p class="synth-muted">NPCs in that place (or every region) hear it at once and repeat it for the days set. It is never judged and never spreads further.</p>
 </section>
 {% endif %}
 <section class="synth-card" aria-label="Playthrough records">
-    <div class="synth-toolbar">
+    <form class="synth-toolbar" data-filters>
         <strong data-scope></strong>
         <button type="button" data-refresh>Refresh</button>
-        <label>Find on this page <input type="search" data-find maxlength="120"></label>
+        <label>Search all records <input type="search" name="q" maxlength="120"></label>
+        {% if knowledge_view in ['facts', 'rumors'] %}
+        <label>State <select name="state"><option value="">All</option><option value="live">Live</option><option value="expired">Expired</option></select></label>
+        <label>Source <select name="origin"><option value="">All</option><option value="gameplay">Gameplay</option><option value="manual">Hand-written</option></select></label>
+        <label>Severity <select name="severity"><option value="">All</option>
+            {% for level in ['minor', 'notable', 'major', 'legendary'] %}<option value="{{ level }}">{{ level|capitalize }}</option>{% endfor %}
+        </select></label>
+        {% endif %}
+        <button type="submit">Apply</button>
         <button type="button" data-prev disabled>Newer</button>
         <button type="button" data-next disabled>Older</button>
-    </div>
+    </form>
     <p class="synth-status" data-status role="status"></p>
     <div data-records></div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-play.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-play.js?v=dynamic-1" defer></script>{% endblock %}

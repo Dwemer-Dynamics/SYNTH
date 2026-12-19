@@ -17,9 +17,9 @@ final class WorldKnowledgeGameplay
     public const FACT_RULES = ['crime', 'death', 'downed', 'rumor', 'happening'];
 
     /** A read-only management page from the sole active playthrough. */
-    public static function inspect(string $view, int $limit, int $offset): array
+    public static function inspect(string $view, int $limit, int $offset, array $filters = []): array
     {
-        return WorldKnowledgeGameplayDao::shared()->inspect($view, $limit, $offset);
+        return WorldKnowledgeGameplayDao::shared()->inspect($view, $limit, $offset, $filters);
     }
 
     /** Adds an acquaintance unless it is held already; returns whether it was new. */
