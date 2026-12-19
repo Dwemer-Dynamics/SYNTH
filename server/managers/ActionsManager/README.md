@@ -215,10 +215,13 @@ with no model call when it applies. Moved unchanged from `main_synth_pipeline.ph
     first; repeated names are dropped), Surrender while the NPC fights the player, Consume of a stimpak the NPC carries,
     Equip Item of an unequipped weapon it carries, or none. A choice goes out through the ordinary legacy builder as a
     `synth.action.v1` line ahead of every reply line; the reply gets a one-sentence `<combat_decision>` note so its
-    words match, the Jev single-emission latch refuses any second action and two-step skips the turn. Timing is
-    unchanged: the client holds actions until the response completes and runs them once speech is idle, so the action
-    still starts after the NPC speaks (starting it earlier needs client work). Failure, timeout, low confidence or a refused action means no action and the ordinary
-    reply path. Port of CHIM 4 `CombatDecision`.
+    words match, the Jev single-emission latch refuses any second action and two-step skips the turn. When the turn
+    listed `action.before_reply.v1` (granted at init as `action_before_reply`), the action line carries
+    `"delivery": "before_reply"`: the client starts it as soon as it arrives, while the reply is still generated or
+    spoken, posts its action result only after the response completed, and the note says the NPC is doing it now.
+    Without the capability the client holds the action until the response completes and runs it once speech is idle.
+    Failure, timeout, low confidence or a refused action means no action and the ordinary reply path. Port of CHIM 4
+    `CombatDecision`.
 - `TurnCombatIdentification::reply()`: an exact combat identification question gets a direct NPC reply
   (`Native/synth_combat_target.php`).
 - `ReadingManager\TurnCompanionReading::reply()` runs next (see `managers/ReadingManager/README.md`).

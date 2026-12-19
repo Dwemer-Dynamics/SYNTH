@@ -1126,6 +1126,7 @@ json::Value describe(const pn::Payload& payload) {
                 {"notify_wake_port", std::uint64_t{p.notify_wake_port}}, {"rpc_game_token", p.rpc_game_token},
                 {"runtime_actors", p.runtime_actors}, {"runtime_actor_result", runtime_actor_result_value(p)}});
             if (p.plugin_actions) description.emplace_back("plugin_actions", true);
+            if (p.action_before_reply) description.emplace_back("action_before_reply", true);
             // Only an init that granted /place records it; every older status golden stays as it was.
             if (p.place_names) description.emplace_back("place_names", true);
             if (p.spectator) description.emplace_back("spectator", json::Value{pn::object({{"epoch", p.spectator->epoch},
@@ -1210,9 +1211,12 @@ json::Value describe(const pn::Payload& payload) {
     }, payload);
 }
 json::Value describe(const pn::Line& line) {
-    return json::Value{pn::object({{"line_id", line.line_id}, {"request_id", line.request_id}, {"turn_id", line.turn_id},
+    auto fields = pn::object({{"line_id", line.line_id}, {"request_id", line.request_id}, {"turn_id", line.turn_id},
         {"runtime_variant", line.runtime_variant}, {"generation", line.generation}, {"protocol_version", line.protocol_version},
-        {"context_sequence", line.context_sequence}, {"payload", describe(line.payload)}})};
+        {"context_sequence", line.context_sequence}, {"payload", describe(line.payload)}});
+    // Only an action.before_reply.v1 line carries it, so every other decoded golden stays unchanged.
+    if (line.before_reply) fields.emplace_back("before_reply", true);
+    return json::Value{std::move(fields)};
 }
 json::Value describe(const pn::TtsStatus& v) {
     return json::Value{pn::object({{"cache_key", v.cache_key}, {"status", v.status}, {"error_code", v.error_code}, {"media", describe(v.media)}})};

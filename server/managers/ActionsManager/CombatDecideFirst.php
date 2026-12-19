@@ -10,10 +10,12 @@
  * or none. A confident choice goes out as a synth.action.v1 line through the ordinary legacy builder
  * (synth_protocol_action_from_legacy_line validates actor, target, capability and arguments), ahead of every reply
  * line in the stream. The reply is then told what was decided, so its words match the action, and the turn's other
- * action routes (Jev narrowing, the dialogue model, two-step) cannot pick a second action. Timing is unchanged: the
- * client holds action lines until the response completes and runs them once speech is idle, so the game still starts
- * the action after the NPC's line is spoken; starting it earlier would need client work. Any failure, timeout or low
- * confidence means no action and the normal reply path runs unchanged. Streamed replies only.
+ * action routes (Jev narrowing, the dialogue model, two-step) cannot pick a second action. When the turn listed
+ * action.before_reply.v1 (granted at init as action_before_reply), the line carries "delivery": "before_reply" and the
+ * client starts the action as soon as it arrives, while the reply is still generated or spoken; its action result waits
+ * for the response to complete. Without that capability the client holds the action until the response completes and
+ * runs it once speech is idle, as before. Any failure, timeout or low confidence means no action and the normal reply
+ * path runs unchanged. Streamed replies only.
  */
 
 declare(strict_types=1);
@@ -29,6 +31,9 @@ final class CombatDecideFirst
 {
     /** The decision purpose; its request-log rows are decision.action.combat_first. */
     public const PURPOSE = 'action.combat_first';
+
+    /** The capability that lets the decided action start while the reply streams (flat and VR). */
+    public const BEFORE_REPLY_CAPABILITY = 'action.before_reply.v1';
 
     /** Lowest decision confidence accepted. The action runs without asking, so this sits above the default. */
     public const CONFIDENCE_FLOOR = 0.55;
@@ -67,6 +72,17 @@ final class CombatDecideFirst
         $value = \Synth\Bootstrap::config('COMBAT_DECIDE_FIRST') ?? false;
         return $value === true || $value === 1 || (is_string($value)
             && in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'on'], true));
+    }
+
+    /**
+     * Tells whether a v2 flat or VR event listed BEFORE_REPLY_CAPABILITY. The init grant and each turn read it.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isBeforeReplyOffered(array $event): bool
+    {
+        return ($event['protocol_version'] ?? 1) === 2 && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
+            && in_array(self::BEFORE_REPLY_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**
@@ -368,7 +384,14 @@ final class CombatDecideFirst
         // The single-emission latch: this code may go out once; after it, every other model action is refused.
         \Synth\Bootstrap::set('SYNTH_JEV_ACTION_POLICY', ['owner' => $owner, 'code' => $chosen['code'],
             'selected_code' => $chosen['code'], 'confidence' => null, 'emitted' => false, 'combat_first' => true]);
-        \synth_buffer_command_response_line(strval($npc['display_name'] ?? ''), \synthEncodeCommandAction($chosen['code'], $chosen['args']));
+        // A turn that listed action.before_reply.v1 marks this one action line, so the client starts it while the reply streams.
+        $early = self::isBeforeReplyOffered($event);
+        \Synth\Bootstrap::set('SYNTH_ACTION_BEFORE_REPLY', $early);
+        try {
+            \synth_buffer_command_response_line(strval($npc['display_name'] ?? ''), \synthEncodeCommandAction($chosen['code'], $chosen['args']));
+        } finally {
+            \Synth\Bootstrap::forget('SYNTH_ACTION_BEFORE_REPLY');
+        }
         if (empty(\synth_jev_action_policy()['emitted'])) {
             if (is_array($previous)) {
                 \Synth\Bootstrap::set('SYNTH_JEV_ACTION_POLICY', $previous);
@@ -384,7 +407,7 @@ final class CombatDecideFirst
         // A reply with an action never carries a speech gesture (GestureCatalog's first-line latch).
         \Synth\Bootstrap::set('SYNTH_GESTURE_FIRST_LINE_DECIDED', true);
         \Synth\Bootstrap::set('SYNTH_COMBAT_FIRST', ['owner' => $owner, 'speaker' => strval($npc['display_name'] ?? ''),
-            'note' => $chosen['note']]);
+            'note' => $chosen['note'], 'early' => $early]);
 
         return true;
     }
@@ -403,6 +426,8 @@ final class CombatDecideFirst
             return '';
         }
 
-        return "\n\n<combat_decision>\nYou have decided to {$state['note']} and will do it right after you speak; reply in character, matching that action.\n</combat_decision>";
+        $timing = empty($state['early']) ? 'and will do it right after you speak' : 'and are doing it now';
+
+        return "\n\n<combat_decision>\nYou have decided to {$state['note']} {$timing}; reply in character, matching that action.\n</combat_decision>";
     }
 }

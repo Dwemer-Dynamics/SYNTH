@@ -342,6 +342,10 @@ public:
         // activation.v1, so only a server that took 256 capabilities sees it; VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.perk.v1");
+        // A combat order decided before the reply (COMBAT_DECIDE_FIRST) starts while the reply streams: only after the
+        // server's action_before_reply grant. Flat and VR. Listed only once the server took 256 capabilities.
+        if (capabilities_max >= 256 && result.size() < capabilities_max)
+            result.push_back("action.before_reply.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
