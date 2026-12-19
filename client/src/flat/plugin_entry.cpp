@@ -1020,14 +1020,15 @@ void pump_runtime_impl() {
             REX::INFO("SYNTH facing: request={} utterance={} speaker={:08X} listener={:08X}: {}",
                 facing.request_id, facing.utterance_id, facing.speaker.form_id, facing.listener.form_id, result->detail);
         }
-        synth::adapters::commonlib::FlatGesture::pump(caption, runtime->generation().value(),
-                                                      configuration.audio.speech_gestures, menu_mode || runtime_paused);
+        const auto accent = synth::adapters::commonlib::FlatGesture::pump(caption, runtime->generation().value(),
+            configuration.audio.speech_gestures, menu_mode || runtime_paused,
+            configuration.audio.gesture_expressions, configuration.behavior.show_subtitles);
         synth::adapters::commonlib::FlatDrunkStumble::pump(caption, runtime->generation().value(),
             configuration.audio.drunk_stumbles, menu_mode || runtime_paused, playback_frame.has_value());
         face_animation.pump(playback_frame,
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,
-                            now, *runtime);
+                            now, *runtime, accent);
         pump_speech_exchange(facing_request, configuration, menu_mode || runtime_paused, now);
         session->drain_notifications(present_notification);
         if (session->halt_complete()) {

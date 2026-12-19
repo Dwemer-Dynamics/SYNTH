@@ -148,6 +148,10 @@ and VR builds. Ordinary flat tracking uses `actors.positions`. No snapshot data 
 `DesktopInput` owns keyboard edges and checks focus. `PlayerDialogue` owns the recording.
 Retirement closes the device before remote cleanup. See [desktop input](SPEECH-POLISH.md#desktop-input).
 
+## Dialogue gesture cues and mouth accents
+
+Flat gesture playback now uses the game-thread idle API. See [Speech polish](SPEECH-POLISH.md) for optional gesture expressions and silent caption timing. Native results remain unverified.
+
 ## Speech polish candidate (P49)
 
 Microphone picker, open mic barge-in ducking and calibration on both lanes (the picker and calibration

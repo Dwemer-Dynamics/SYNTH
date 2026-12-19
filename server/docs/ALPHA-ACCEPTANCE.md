@@ -900,6 +900,10 @@ with client `f34da88`; see [HANDOFF.md](HANDOFF.md#current-cleanup-source) for c
 branches. HTTP tests, PHPUnit and the release audit are prerequisites. They are not game
 evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/design/ALPHA-ACCEPTANCE.md`.
 
+## Dialogue gesture cues and mouth accents
+
+Check sardonic, mocking and smirking replies for shrug, firm for pointing, grateful and gratitude for nod, amusement for laugh, disappointed and offended for head shake. Verify the first eligible line only, with no gesture on actions, VR or disabled sessions.
+
 ## Current dialogue return fixes
 
 - [ ] Optional Jev actions: separately configure and compare off/on behaviour

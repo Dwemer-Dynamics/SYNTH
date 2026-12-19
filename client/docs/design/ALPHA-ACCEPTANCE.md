@@ -185,6 +185,10 @@
 - [ ] Choose same-name actors by form ID, switch tabs, load more history and verify a letter containing only `0` remains visible.
       Change loads during a read and check that the stale page never appears.
 
+## Dialogue gesture cues and mouth accents
+
+Check all eight gesture pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
+
 ## Speech polish
 
 See [SPEECH-POLISH.md](SPEECH-POLISH.md).
