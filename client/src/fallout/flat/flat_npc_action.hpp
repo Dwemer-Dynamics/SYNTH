@@ -11,7 +11,7 @@
 #include <random>
 
 namespace synth::adapters::commonlib {
-// Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place: one owned SYNTHWait Papyrus
+// Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item, Take Held Item and Go To Place: one owned SYNTHWait Papyrus
 // call each (Go To Place reuses Return Home's walk to a marker). The daily routine (NpcScheduleBook) sends sleep and
 // Go To Place through here too, with action ids starting "schedule:". A routine meeting ("schedule:meet:") whose NPC
 // and place are both unloaded is moved to the place's marker once instead (MeetArriveByFormIds); a loaded NPC only walks.
@@ -29,6 +29,12 @@ class FlatNpcAction final {
     static constexpr double kPlaceRadius = 1024.0;
     // Move To reaches only an NPC this close to the mover, as the client checked in the captured scene.
     static constexpr double kMoveToRadius = 1024.0;
+    // Take Held Item: how long the player has to let go of the item, and how near the player the released item must lie.
+    // No engine call forces a release (no confirmed address); the action only waits.
+    static constexpr auto kReleaseWait = std::chrono::seconds{8};
+    static constexpr double kHeldItemRange = 512.0;
+    // The Take Held Item action still waiting for the release, and when its wait ends.
+    inline static std::optional<std::pair<std::string,core::SnapshotClock::time_point>> release_;
 
     static bool current(std::monostate,std::string_view ticket) {
         std::scoped_lock lock{mutex_};
@@ -151,6 +157,11 @@ class FlatNpcAction final {
             if (!item || item->IsDeleted() || !item->GetParentCell()) return "the item left the world for the NPC's inventory";
             return std::nullopt;
         }
+        case runtime::RuntimeActionName::take_held_item: {
+            auto* item=RE::TESForm::GetFormByID<RE::TESObjectREFR>(request.form);
+            if (!item || item->IsDeleted() || !item->GetParentCell()) return "item_transferred: the item left the world for the NPC's inventory";
+            return std::nullopt;
+        }
         default:
             return std::nullopt;
         }
@@ -224,7 +235,8 @@ public:
         const bool fighting=actor.IsInCombat() || actor.GetHostileToActor(player);
         if (request.name==Name::surrender ? !actor.IsInCombat() : fighting)
             return {Status::rejected,request.name==Name::surrender ? "the NPC is not fighting" : "the NPC is in combat or hostile"};
-        if (request.name!=Name::surrender && request.name!=Name::pickup_item && FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
+        if (request.name!=Name::surrender && request.name!=Name::pickup_item && request.name!=Name::take_held_item &&
+            FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
             return {Status::rejected,"the NPC is waiting for the player; release the wait first"};
         // A daily routine (NpcScheduleBook) never pulls a companion away from the player.
         if (request.action_id.starts_with("schedule:") && teammate(actor))
@@ -294,6 +306,31 @@ public:
                 return {Status::unavailable,"the item is no longer in the world"};
             if (!same_area(actor,*item) || distance(actor,*item)>2048.0)
                 return {Status::unavailable,"the item is out of the NPC's reach"};
+            function="PickupByFormIds";object=item->GetFormID();
+            break;
+        }
+        case Name::take_held_item: {
+            // Only the reference captured for this turn. While the player still holds it, wait for the release.
+            auto* item=RE::TESForm::GetFormByID<RE::TESObjectREFR>(request.form);
+            if (!item || item->IsDeleted() || item->IsDisabled() || !item->GetParentCell() || !item->GetObjectReference())
+                return {Status::rejected,"rejected: the item is no longer in the world"};
+            const auto grabbed=player->grabbedObject.get();
+            if (grabbed && grabbed.get()==item) {
+                const auto now=core::SnapshotClock::now();
+                std::scoped_lock lock{mutex_};
+                if (!release_ || release_->first!=request.action_id) release_.emplace(request.action_id,now+kReleaseWait);
+                if (now>=release_->second) { release_.reset();return {Status::rejected,"not_released: the player kept holding the item"}; }
+                return {Status::unavailable,"waiting for the player to let go of the item",{},{},true};
+            }
+            {
+                std::scoped_lock lock{mutex_};
+                if (release_ && release_->first==request.action_id) release_.reset();
+            }
+            if (item->IsCrimeToActivate()) return {Status::rejected,"rejected: the item belongs to someone"};
+            if (!same_area(*player,*item) || distance(*player,*item)>kHeldItemRange)
+                return {Status::rejected,"too_far: the item is not near the player"};
+            if (!same_area(actor,*item) || distance(actor,*item)>2048.0)
+                return {Status::rejected,"too_far: the item is out of the NPC's reach"};
             function="PickupByFormIds";object=item->GetFormID();
             break;
         }

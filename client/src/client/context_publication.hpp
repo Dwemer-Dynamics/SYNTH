@@ -326,6 +326,10 @@ public:
         // lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.detail.v2");
+        // Take Held Item: the NPC takes the item the player holds with the grab key, through the flat pickup adapter. The
+        // server action is off by default. Listed after the 256-only entries, so a 128 manifest drops it; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("action.take_held_item");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
