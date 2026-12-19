@@ -269,7 +269,9 @@ not delay anyone else. Only the aimed actor can request a missing check against 
 scene. Checks expire after eight seconds with up to three attempts per registration. The session
 retains at most 256 entries and forgets actors unseen for a minute. An automatic shot waits at
 least 15 seconds after any portrait. Manual PipVision cancels automatic work and bypasses both timers.
-Disabling cancels queued work. A server write already committed stays in place.
+The first admitted press reserves manual capture through the double-tap interval. Automatic
+readback requires the same foreground game window before and after copying pixels, even when
+another window shares the process. Disabling cancels queued work. A committed write stays in place.
 
 ## Background place looks candidate
 

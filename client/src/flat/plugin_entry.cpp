@@ -1821,7 +1821,8 @@ void pump_runtime_impl() {
                                   menu_kind(MenuKind::vision_describe) ? "describe" : nullptr;
         const auto pip_vision = desktop_input.pip_vision(hotkeys.pip_vision, regular_dialogue_blocked);
         // Manual gestures win even on the last frame of automatic preparation.
-        const bool manual_vision = menu_vision || pip_vision != synth::input::PressGestureEvent::none;
+        const bool manual_vision = menu_vision || desktop_input.pip_vision_pending() ||
+                                   pip_vision != synth::input::PressGestureEvent::none;
         const bool background_view = !regular_dialogue_blocked && !menu_mode && !player_in_combat && !captured &&
                                      !chat_composing() && desktop_input.current();
         if (manual_vision || !background_view) {
@@ -1855,7 +1856,7 @@ void pump_runtime_impl() {
             } else {
                 pip_vision_mode = mode;
             }
-        } else if (!pip_vision_pending && !regular_dialogue_blocked && !menu_mode && !player_in_combat && !captured &&
+        } else if (!pip_vision_pending && !manual_vision && !regular_dialogue_blocked && !menu_mode && !player_in_combat && !captured &&
                    !chat_composing() && session->place_capture_due(now)) {
             // A background place look always hides the HUD first, then takes the picture two frames later.
             if (pip_vision_presentation.begin(true, 0)) {
@@ -1867,7 +1868,9 @@ void pump_runtime_impl() {
         }
         if (!pip_vision_mode && !pip_vision_pending && background_view && !manual_vision && session->portrait_due(now)) {
             // Only the guarded flat presentation adapter can hide the HUD for an automatic photo.
-            if (pip_vision_presentation.begin(true, session->configuration().behavior.pip_vision_portrait_fov)) {
+            if (const auto window = synth::adapters::FlatCapturePresentation::game_window();
+                window && window == GetForegroundWindow() &&
+                pip_vision_presentation.begin(true, session->configuration().behavior.pip_vision_portrait_fov)) {
                 pip_vision_pending = PendingPipVision{"npc_portrait", std::nullopt, session.get(),
                     runtime->generation().value(), 2, now + std::chrono::seconds{2}, true};
             } else {
@@ -1888,7 +1891,7 @@ void pump_runtime_impl() {
             }
             // The pixels are frozen inside submit, so the screen is restored right after it.
             if (automatic_portrait) {
-                session->capture_auto_portrait(std::move(snapshot));
+                session->capture_auto_portrait(std::move(snapshot), synth::adapters::FlatCapturePresentation::game_window);
             } else {
                 (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode,
                     pip_vision_retained ? &*pip_vision_retained : nullptr);

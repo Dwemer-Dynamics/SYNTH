@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fallout/commonlib_capture.hpp"
+#include <RE/M/Main.h>
 #include <RE/P/PlayerCamera.h>
 
 namespace synth::adapters {
@@ -12,6 +13,13 @@ namespace synth::adapters {
 // effect is checked in game yet, so both settings are off by default.
 class FlatCapturePresentation final {
 public:
+    // Resolve the game window on the pump, independently of whichever process window has focus.
+    [[nodiscard]] static HWND game_window() noexcept {
+        if (REX::FModule::GetExecutingModule().GetFileVersion().pack() != REL::Version{1, 11, 240, 0}.pack()) return nullptr;
+        const auto* engine = RE::Main::GetSingleton();
+        return engine ? reinterpret_cast<HWND>(engine->hwnd) : nullptr;
+    }
+
     // Applies the requested changes. True when anything changed, so the capture must wait for new frames.
     bool begin(bool hide_hud, std::uint32_t field_of_view) noexcept {
         end();

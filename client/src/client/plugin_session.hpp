@@ -2385,7 +2385,7 @@ public:
     }
 
     // Freeze only after rechecking the exact target on a fresh game-thread snapshot.
-    void capture_auto_portrait(Snapshot snapshot) {
+    void capture_auto_portrait(Snapshot snapshot, media_capture::WindowReader read_window) {
         const auto now = core::SnapshotClock::now();
         const auto target = snapshot ? PlayerDialogue::pointed_subject(*snapshot) : std::nullopt;
         if (!target || !portrait_due(now) || !portraits_.matches(*snapshot, now)) {
@@ -2396,7 +2396,7 @@ public:
         portraits_.captured(now);
         (void)vision_.submit(std::move(snapshot), "npc_portrait",
             [&target](const core::RuntimeSnapshot&) { return std::optional{identity(*target)}; },
-            [](std::string) { return core::CancellationToken{}; }, token);
+            [](std::string) { return core::CancellationToken{}; }, token, read_window);
     }
 
     // Background place looks (flat): [PipVision] BackgroundPlaces and the init's place_vision grant.

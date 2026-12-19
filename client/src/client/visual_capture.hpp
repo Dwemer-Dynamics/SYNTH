@@ -103,9 +103,9 @@ public:
     // player turn for "describe". Each is invoked at most once, during this call.
     template <class Pointed, class BeginTurn>
     [[nodiscard]] bool submit(Snapshot snapshot, std::string interaction_mode, Pointed&& pointed, BeginTurn&& begin_turn,
-                              core::CancellationToken automatic = {}) {
+                              core::CancellationToken automatic = {}, media_capture::WindowReader read_window = nullptr) {
         const bool background_portrait = automatic.generation().valid();
-        if (background_portrait && (interaction_mode != "npc_portrait" || !automatic.child_of(session_) ||
+        if (background_portrait && (!read_window || interaction_mode != "npc_portrait" || !automatic.child_of(session_) ||
             automatic.is_cancelled() || !snapshot || snapshot->variant() != core::RuntimeVariant::flat || active())) return false;
         if (!snapshot || snapshot->generation() != session_.generation() || !client_.ready() ||
             terminal_.load(std::memory_order_acquire) ||
@@ -136,7 +136,8 @@ public:
             return false;
         }
 
-        auto frozen = freeze(std::move(snapshot), std::move(interaction_mode), std::move(subject), background_portrait);
+        auto frozen = freeze(std::move(snapshot), std::move(interaction_mode), std::move(subject),
+                             background_portrait ? read_window : nullptr);
         if (!frozen) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
@@ -261,7 +262,7 @@ private:
     // Game thread: copy the nearby audience and world and freeze the pixels. Empty when the subject cannot be enriched.
     [[nodiscard]] std::optional<Frozen> freeze(Snapshot snapshot, std::string interaction_mode,
                                                std::optional<protocol_native::Identity> subject,
-                                               bool background_portrait = false) {
+                                               media_capture::WindowReader read_window = nullptr) {
         if (subject && !observations_.enrich_selected_actor(snapshot, *subject)) return std::nullopt;
         std::vector<protocol_native::Identity> nearby;
         const auto hearing_distance = snapshot->world() && snapshot->world()->interior
@@ -270,7 +271,7 @@ private:
         nearby.reserve(std::min<std::size_t>(snapshot->actors().size(), 16));
         for (const auto& actor : snapshot->actors()) {
             // The automatic image belongs solely to its checked subject, regardless of crowd ordering.
-            if (background_portrait || nearby.size() == 16) break;
+            if (read_window || nearby.size() == 16) break;
             if (((subject && actor_key(identity(actor)) == actor_key(*subject)) ||
                  targeting::distance(snapshot->player_pose().position(), actor.position()) <= hearing_distance) &&
                 targeting::dialogue_actor_available(actor)) {
@@ -286,7 +287,7 @@ private:
         }
         // Share one immutable buffer through std::function copies, not many 128 MB pixel copies.
         auto pixels = std::make_shared<const media_capture::CapturedPixels>(
-            media_capture::capture_game_window_pixels(background_portrait));
+            media_capture::capture_game_window_pixels(read_window));
         const auto perspective = snapshot->variant() == core::RuntimeVariant::vr ? "hmd" : "first_person";
         return Frozen{std::move(snapshot), std::move(interaction_mode), std::move(pixels), std::move(world),
                       std::move(subject), std::move(nearby), perspective};

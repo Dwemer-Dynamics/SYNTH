@@ -380,6 +380,8 @@ Both settings are off by default and only act on Fallout 4 1.11.240. No gameplay
   Test manual replacement during preparation and with the toggle off. Check background place looks.
 - [ ] Change targets, open a menu, start combat, lose focus, disable or reload a save during capture.
   Check HUD and field of view restoration, cancellation and no wrong NPC or dialogue.
+- [ ] Focus a secondary window in the same process during preparation. Confirm no upload.
+      Start a manual double tap on the last preparation frame. Only the manual shot should run.
 - [ ] VR and unsupported flat builds never take an automatic picture. Verify manual capture separately.
 
 ## Background place looks

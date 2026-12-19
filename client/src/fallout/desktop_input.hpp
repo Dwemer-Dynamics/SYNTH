@@ -57,6 +57,8 @@ public:
         return pip_vision_.update(pip_held_, last_poll_);
     }
 
+    [[nodiscard]] bool pip_vision_pending() const noexcept { return pip_vision_.pending(); }
+
     // Call even on a skipped or failed game update. A missed input pass must never look like a release.
     void finish_frame(Session* session) noexcept {
         const auto processed = std::exchange(processed_, false);
