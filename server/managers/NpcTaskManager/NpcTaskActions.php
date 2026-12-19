@@ -559,48 +559,80 @@ final class NpcTaskActions
             return NpcSchedule::clear($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], null) > 0
                 ? null : 'the NPC has no routine to clear';
         }
-        $meet = $activity === NpcSchedule::MEET && NpcSchedules::meetingsEnabled();
-        if (!$meet && !in_array($activity, NpcSchedule::ACTIVITIES, true)) {
-            return 'the activity must be sleep, work or clear' . (NpcSchedules::meetingsEnabled() ? ' (or meet)' : '');
+        $entry = self::scheduleEntry($db, $owner, $activity, $args['from_hour'] ?? null, $args['to_hour'] ?? null, $placeName,
+            $args['day'] ?? 'today');
+        if (is_string($entry)) {
+            return match ($entry) {
+                'bad_activity', 'meetings_disabled' => 'the activity must be sleep, work or clear'
+                    . (NpcSchedules::meetingsEnabled() ? ' (or meet)' : ''),
+                'bad_hours' => 'the hours must be two different whole hours from 0 to 23',
+                'unknown_place' => 'the NPC remembers no place by that name',
+                'no_place' => $activity . ' needs a remembered place',
+                'bad_day' => 'the day must be today or tomorrow',
+                'no_clock' => 'the game clock is unknown',
+                default => 'the meeting window has already passed',
+            };
         }
-        $from = $args['from_hour'] ?? null;
-        $to = $args['to_hour'] ?? null;
+        if (NpcSchedule::set($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'],
+            $activity, $entry['start'], $entry['end'], $entry['place'], $overlap, $entry['once_day'])) {
+            return null;
+        }
+
+        return $overlap !== null ? "the hours overlap the NPC's $overlap hours" : 'the routine slot belongs to another NPC';
+    }
+
+    /**
+     * Checks one sleep, work or meet entry for $owner the same way for Set_Schedule and the NPC editor (ScheduleEditor):
+     * two different whole hours 0..23; a remembered place by name (work and meet need one); meet only while
+     * NPC_MEETINGS_ENABLED is on, on today's or tomorrow's game day counted from $owner['gamets'], and not already over.
+     * Sleep and work overlap is checked by NpcSchedule::set under its lock.
+     *
+     * @param array{playthrough: string, form_id: string, plugin: string, gamets: int} $owner
+     * @return array{start: int, end: int, place: ?array, once_day: ?int}|string the entry, else a refusal code: bad_activity,
+     *     meetings_disabled, bad_hours, unknown_place, no_place, bad_day, no_clock or meeting_passed
+     */
+    public static function scheduleEntry(?object $db, array $owner, string $activity, mixed $from, mixed $to, string $placeName,
+        mixed $day): array|string
+    {
+        $meet = $activity === NpcSchedule::MEET;
+        if ($meet && !NpcSchedules::meetingsEnabled()) {
+            return 'meetings_disabled';
+        }
+        if (!$meet && !in_array($activity, NpcSchedule::ACTIVITIES, true)) {
+            return 'bad_activity';
+        }
         if (!is_numeric($from) || !is_numeric($to) || intval($from) < 0 || intval($from) > 23 || intval($to) < 0
             || intval($to) > 23 || intval($from) === intval($to)) {
-            return 'the hours must be two different whole hours from 0 to 23';
+            return 'bad_hours';
         }
         $place = null;
         if ($placeName !== '') {
             $place = NpcPlace::named($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $placeName);
             if ($place === null) {
-                return 'the NPC remembers no place by that name';
+                return 'unknown_place';
             }
         } elseif ($activity !== 'sleep') {
-            return $activity . ' needs a remembered place';
+            return 'no_place';
         }
         $start = intval($from) * 60;
         $end = intval($to) * 60;
         $onceDay = null;
         if ($meet) {
-            // A meeting is one window on today's or tomorrow's game day, counted from this request's game time.
-            $day = strtolower(trim(strval($args['day'] ?? 'today')));
+            // A meeting is one window on today's or tomorrow's game day, counted from the owner's game time.
+            $day = strtolower(trim(strval($day)));
             if (!in_array($day, ['today', 'tomorrow'], true)) {
-                return 'the day must be today or tomorrow';
+                return 'bad_day';
             }
             if ($owner['gamets'] <= 0) {
-                return 'the game clock is unknown';
+                return 'no_clock';
             }
             $onceDay = intdiv($owner['gamets'], NpcSchedule::GAMETS_PER_DAY) + ($day === 'tomorrow' ? 1 : 0);
             if (NpcSchedule::meetingWindow($onceDay, $start, $end)[1] <= $owner['gamets']) {
-                return 'the meeting window has already passed';
+                return 'meeting_passed';
             }
         }
-        if (NpcSchedule::set($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'],
-            $activity, $start, $end, $place, $overlap, $onceDay)) {
-            return null;
-        }
 
-        return $overlap !== null ? "the hours overlap the NPC's $overlap hours" : 'the routine slot belongs to another NPC';
+        return ['start' => $start, 'end' => $end, 'place' => $place, 'once_day' => $onceDay];
     }
 
     // One receipt per chosen action, so the NPC's next prompt says whether it took effect (ContextManager/NpcActionOutcomes).
