@@ -12,8 +12,11 @@
 #include <RE/E/ENUM_COMPARISON_CONDITION.h>
 #include <RE/S/SCRIPT_OUTPUT.h>
 #include <RE/T/TESConditionItem.h>
+#include <RE/T/TESTopic.h>
 #include <RE/T/TESTopicInfo.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -35,11 +38,14 @@ using namespace std::literals;
 //
 // - note() runs once per new eligible NPC line from FlatVanillaDialogue and reads that INFO's own condition list. One
 //   success or failure condition (AND, a literal value) makes one event naming the speaker; anything else is ignored.
-//   A failure reply with no condition (the fallback line) is not a reliable failure and sends nothing.
+// - A reply with no conditions at all is a failure only when it is the topic's lone fallback: every other INFO in its
+//   topic is a success reply, the topic holds at most 16 INFOs and the reply borrows no shared response. Five
+//   Fallout4.esm replies that also answer a non-challenge choice are skipped by ID; the rest of the pattern is a
+//   failure line in 170 vanilla topics.
 // - Lines for settle after a reset or a loading screen are dropped, and one INFO sends at most once per game hour.
 // - poll() drains what waits into the world event batch as it has room.
 //
-// Engine reads are plain member reads of one INFO; no address IDs, hooks or writes. Never compiled for VR.
+// Engine reads are plain member reads of one INFO and its topic; no address IDs, hooks or writes. Never compiled for VR.
 class FlatSpeechChallengeEvents final {
 public:
     // Not granted, turned off, a new save or session retirement: forget the settle, dedupe and anything waiting.
@@ -69,7 +75,8 @@ public:
         if (!settled_ || now < settle_until_ || pending_.size() >= core::world_event_capacity) return;
         auto* info = RE::TESForm::GetFormByID<RE::TESTopicInfo>(line.topic_info_form_id);
         if (!info || info->GetFormType() != RE::ENUM_FORM_ID::kINFO) return;
-        const auto outcome = result(*info);
+        auto outcome = result(*info);
+        if (!outcome && fallback_failure(*info)) outcome = core::WorldSpeechOutcome::failed;
         if (!outcome) return;
         const auto* calendar = RE::Calendar::GetSingleton();
         const double hours = calendar ? static_cast<double>(calendar->GetHoursPassed()) : 0.0;
@@ -101,6 +108,7 @@ private:
     static constexpr auto settle = 10s;
     static constexpr double quiet_hours = 1.0;
     static constexpr std::size_t condition_limit = 64;
+    static constexpr std::uint32_t topic_info_limit = 16;
 
     // The INFO's own GetSpeechChallengeSuccessLevel conditions, read as one result; none, OR-joined, global-valued or
     // contradicting ones give nothing.
@@ -129,6 +137,35 @@ private:
             found = this_one;
         }
         return found;
+    }
+
+    // True when an INFO with no conditions is its topic's lone fallback after success replies (see the class note).
+    // An unloaded sibling, a listed or shared reply, or any other kind of sibling gives false.
+    [[nodiscard]] static bool fallback_failure(const RE::TESTopicInfo& info) {
+        static_assert(offsetof(RE::TESTopicInfo, parentTopic) == 0x20 && offsetof(RE::TESTopicInfo, dataInfo) == 0x30);
+        static_assert(offsetof(RE::TESTopic, topicInfos) == 0x50 && offsetof(RE::TESTopic, numTopicInfos) == 0x60);
+        // Fallout4.esm fallbacks that also answer a non-challenge player choice in the same topic.
+        static constexpr std::array<std::uint32_t, 5> shared_replies{
+            0x00078798, 0x0008EA2C, 0x0008EA66, 0x00091B7C, 0x001655CA};
+        if (info.objConditions.head || info.dataInfo) return false;
+        if (std::ranges::find(shared_replies, info.GetFormID()) != shared_replies.end()) return false;
+        const auto* topic = info.parentTopic;
+        if (!topic || topic->GetFormType() != RE::ENUM_FORM_ID::kDIAL || !topic->topicInfos ||
+            topic->numTopicInfos < 2 || topic->numTopicInfos > topic_info_limit)
+            return false;
+        bool self = false;
+        for (std::uint32_t i = 0; i < topic->numTopicInfos; ++i) {
+            const auto* sibling = topic->topicInfos[i];
+            if (!sibling) return false;
+            if (sibling == &info) {
+                self = true;
+                continue;
+            }
+            if (sibling->GetFormType() != RE::ENUM_FORM_ID::kINFO ||
+                result(*sibling) != core::WorldSpeechOutcome::succeeded)
+                return false;
+        }
+        return self;
     }
 
     static inline std::deque<core::WorldEvent> pending_;
