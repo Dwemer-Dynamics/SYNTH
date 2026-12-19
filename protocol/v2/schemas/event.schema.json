@@ -2505,7 +2505,7 @@
     {
       "$comment": "narrator-address-capability",
       "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"required": ["addressed"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.address.v1"}}}}
+      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.roster.v1"}}}}
     },
     {
       "$comment": "narrator-roster-capability",
@@ -2570,7 +2570,7 @@
           "capabilities": {
             "anyOf": [
               {"contains": {"const": "narrator.object.v1"}},
-              {"contains": {"const": "narrator.address.v1"}}
+              {"contains": {"const": "narrator.roster.v1"}}
             ]
           }
         }

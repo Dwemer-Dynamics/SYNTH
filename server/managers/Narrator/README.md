@@ -68,7 +68,7 @@ and guests refuse them.
 - `narrator_state` adds `object_definitions` and `objects` for a client with the grant. Init grants `narrator_object`
   with `private_narrator` when the client lists `narrator.object.v1`; the storage check covers the object columns.
 
-## Addressed roster narrator (`narrator.address.v1`)
+## Addressed roster narrator (`/narrator talk`, on `narrator.roster.v1`)
 
 `/narrator talk <name>`: a `typed`, `voice` or `scene` turn with `addressed: true` goes to an applied,
 unselected roster narrator (`addressedTurn()`). It copies the object turn: the definition must be in the state at
@@ -77,8 +77,8 @@ its own profile, voice and `persona_heads[definition_id]` chain, the input is re
 chain only on its completed-audio receipt. The selection and the shared transcript head stay; no guests, conversation
 settings or action offer. The receipt tells it apart from a selected turn because its input is not the shared head.
 `transcript` with that `definition_id` pages its chain, and the answering `narrator_state` carries `addressed_id`.
-Init grants `narrator_address` with `private_narrator` when the client lists the capability; without it a turn is
-refused with `narrator_address_unavailable`.
+It has no capability or init grant of its own, because the flat v2 manifest is full: it rides on the private narrator
+grant and `narrator.roster.v1`. A turn from a client without the roster is refused with `narrator_address_unavailable`.
 
 ## TurnNarratorInit
 

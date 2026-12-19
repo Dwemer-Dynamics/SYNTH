@@ -234,9 +234,6 @@
     "narrator_object": {
       "type": "boolean"
     },
-    "narrator_address": {
-      "type": "boolean"
-    },
     "reading_events": {
       "type": "boolean"
     },

@@ -301,7 +301,7 @@ public:
         return submit_command(std::move(snapshot), protocol_native::NarratorAction::retire, found->definition_id, true);
     }
 
-    // `/narrator talk <number or name>` (narrator.address.v1): typed chat, push-to-talk and scene commentary go privately
+    // `/narrator talk <number or name>` (on narrator.roster.v1): typed chat, push-to-talk and scene commentary go privately
     // to a roster narrator that is not selected, for this session only. The selection stays and keeps its automatic
     // lines; naming the selected narrator simply talks to it. Selecting, retiring that narrator or `/narrator npcs` ends it.
     bool talk_named(Snapshot snapshot, std::string_view argument) {
@@ -577,7 +577,7 @@ private:
         protocol_native::NarratorObjectRef wire;
         std::string display_name;
     };
-    // An unselected roster narrator spoken to privately (narrator.address.v1); never together with an object address.
+    // An unselected roster narrator spoken to privately (`/narrator talk`); never together with an object address.
     struct NarratorAddress final {
         std::string definition_id;
         std::string display_name;

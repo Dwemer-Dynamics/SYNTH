@@ -1128,8 +1128,6 @@ json::Value describe(const pn::Payload& payload) {
             if (p.event_comments) description.emplace_back("event_comments", true);
             // Only an init that granted readable notes records it; every older status golden stays as it was.
             if (p.readable_notes) description.emplace_back("readable_notes", true);
-            // Only an init that granted narrator_address records it; every older status golden stays as it was.
-            if (p.narrator_address) description.emplace_back("narrator_address", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};

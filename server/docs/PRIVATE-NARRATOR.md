@@ -58,7 +58,7 @@ keeps its automatic lines, reading and Smart Wait. `/narrator transcript` shows 
 - Selecting a narrator, retiring the addressed one or loading a save ends the address. It lasts for this game
   session only, like talking to an object.
 - Nothing runs until the player talks. Each turn is one model and voice request. No guests join and no game action
-  is offered. The game needs a server that grants `narrator.address.v1`.
+  is offered. It works on flat and VR with a server that has the private narrator and its roster.
 
 ## Smart Wait (flat)
 

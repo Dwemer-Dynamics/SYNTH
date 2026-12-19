@@ -259,13 +259,11 @@ public:
     [[nodiscard]] bool private_narrator_object_ready() const noexcept {
         return private_narrator_object_negotiated_.load(std::memory_order_acquire) && private_narrator_ready();
     }
-    // `/narrator talk <name>` (narrator.address.v1) is an additional grant on top of the private narrator.
-    [[nodiscard]] bool uses_private_narrator_address_contract() const noexcept {
-        return uses_private_narrator_contract() &&
-            std::ranges::find(options_.capabilities, "narrator.address.v1") != options_.capabilities.end();
-    }
+    // `/narrator talk <name>` rides on the private narrator and narrator.roster.v1 with no manifest entry of its own (the
+    // v2 manifest is full), on flat and VR alike.
     [[nodiscard]] bool private_narrator_address_ready() const noexcept {
-        return private_narrator_address_negotiated_.load(std::memory_order_acquire) && private_narrator_ready();
+        return private_narrator_ready() &&
+            std::ranges::find(options_.capabilities, "narrator.roster.v1") != options_.capabilities.end();
     }
     // `/narrator read` rides on the private narrator with no manifest entry of its own (the v2 manifest is full). It is
     // offered only where the server can have stored a readable: flat reading capture or note sharing. VR has neither.
@@ -539,7 +537,6 @@ public:
             actor_condition_negotiated_.store(false, std::memory_order_release);
             private_narrator_negotiated_.store(false, std::memory_order_release);
             private_narrator_object_negotiated_.store(false, std::memory_order_release);
-            private_narrator_address_negotiated_.store(false, std::memory_order_release);
             player_mood_negotiated_.store(false, std::memory_order_release);
             everyone_negotiated_.store(false, std::memory_order_release);
             readable_notes_negotiated_.store(false, std::memory_order_release);
@@ -630,9 +627,6 @@ public:
             private_narrator_object_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->private_narrator && status->narrator_object &&
                 uses_private_narrator_object_contract(), std::memory_order_release);
-            private_narrator_address_negotiated_.store(framed_init && status->code.starts_with("init_") &&
-                status->code.ends_with("_accepted") && status->private_narrator && status->narrator_address &&
-                uses_private_narrator_address_contract(), std::memory_order_release);
             player_mood_negotiated_.store(framed_init && status->player_mood && (supported_init || status->code == "init_accepted") &&
                 std::ranges::find(options_.capabilities, "control.menu") != options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities, "control.player_mood") != options_.capabilities.end(),
@@ -2836,7 +2830,6 @@ private:
     std::atomic_bool actor_condition_negotiated_{};
     std::atomic_bool private_narrator_negotiated_{};
     std::atomic_bool private_narrator_object_negotiated_{};
-    std::atomic_bool private_narrator_address_negotiated_{};
     std::atomic_bool player_mood_negotiated_{};
     std::atomic_bool everyone_negotiated_{};
     std::atomic_bool readable_notes_negotiated_{};

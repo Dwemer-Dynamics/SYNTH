@@ -33,7 +33,7 @@ final class PrivateNarratorManager
     private bool $conversation = false;
     // The client negotiated narrator.object.v1 (talking objects, docs/TALKING-OBJECTS.md).
     private bool $objects = false;
-    // The client negotiated narrator.address.v1 (`/narrator talk <name>`: an unselected roster narrator, privately).
+    // The client negotiated narrator.roster.v1, which carries `/narrator talk <name>` (an unselected roster narrator, privately).
     private bool $address = false;
 
     /**
@@ -50,7 +50,7 @@ final class PrivateNarratorManager
             $this->conversation = in_array(PrivateNarratorProtocol::CONVERSATION_CAPABILITY, $event['capabilities'] ?? [], true);
             $this->offers = in_array(PrivateNarratorProtocol::OFFERS_CAPABILITY, $event['capabilities'] ?? [], true);
             $this->objects = in_array(NarratorObjectIdentity::CAPABILITY, $event['capabilities'] ?? [], true);
-            $this->address = in_array(PrivateNarratorProtocol::ADDRESS_CAPABILITY, $event['capabilities'] ?? [], true);
+            $this->address = in_array(PrivateNarratorProtocol::ROSTER_CAPABILITY, $event['capabilities'] ?? [], true);
             if (in_array(PrivateNarratorProtocol::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true)) {
                 $this->settings = NarratorSettings::read();
                 $this->triggers = PrivateNarratorTriggers::enabled($this->settings,
@@ -69,7 +69,7 @@ final class PrivateNarratorManager
     private function command(array $payload): void
     {
         // Talking objects (docs/TALKING-OBJECTS.md): binding and an object's own transcript need the narrator.object.v1 grant.
-        // A transcript with any other definition_id pages an addressed roster narrator's own chain (narrator.address.v1).
+        // A transcript with any other definition_id pages an addressed roster narrator's own chain (`/narrator talk`, on narrator.roster.v1).
         $ownTranscript = $payload['action'] === 'transcript' ? ($payload['definition_id'] ?? null) : null;
         $addressed = null;
         if ($payload['action'] === 'bind_object' && !$this->objects) throw new NarratorRejected('narrator_object_unavailable');

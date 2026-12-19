@@ -271,7 +271,7 @@ struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Iden
 // The NPC of a meeting entry reached its place on that day (context.schema.json schedule_arrival; flat npc.schedules).
 struct ScheduleArrival { std::string schedule_id; std::uint64_t revision{}; std::uint32_t day{}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, narrator_address{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
@@ -307,7 +307,7 @@ struct NarratorState {
     std::optional<NarratorOffer> offer;
     std::string guest_id;
     std::optional<NarratorReading> reading;
-    // The unselected roster narrator an addressed turn or transcript answered for (narrator.address.v1).
+    // The unselected roster narrator an addressed turn or transcript answered for (`/narrator talk`).
     std::string addressed_id;
 };
 using Payload = std::variant<Start, Dialogue, Action, Status, End, SocialTaskOffer, NarratorReply, NarratorState>;
@@ -899,7 +899,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "narrator_address", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -972,8 +972,6 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).conversation = boolean(payload, "conversation");
         if (payload.find("narrator_object"))
             std::get<Status>(line.payload).narrator_object = boolean(payload, "narrator_object");
-        if (payload.find("narrator_address"))
-            std::get<Status>(line.payload).narrator_address = boolean(payload, "narrator_address");
         if (payload.find("actor_condition"))
             std::get<Status>(line.payload).actor_condition = boolean(payload, "actor_condition");
         if (payload.find("trade_confirmation"))
@@ -1845,7 +1843,7 @@ struct NarratorTurn {
     std::optional<NarratorObjectRef> object;
     std::string object_name;
     std::optional<NarratorTrigger> trigger;
-    // narrator.address.v1: definition_id is an unselected roster narrator spoken to privately. Typed, voice or scene only.
+    // `/narrator talk` (on narrator.roster.v1): definition_id is an unselected roster narrator spoken to privately. Typed, voice or scene only.
     bool addressed{};
 };
 enum class NarratorReceiptOutcome { audio_completed, interrupted, failed };
@@ -1886,8 +1884,8 @@ inline std::string encode_narrator_command(const EventContext& context, Narrator
     if (binds) require_private_narrator_object(context);
     // A transcript with a definition_id pages an addressed roster narrator's own chain.
     const auto pages = action == NarratorAction::transcript && !definition_id.empty();
-    if (pages && std::ranges::find(context.capabilities, "narrator.address.v1") == context.capabilities.end())
-        throw std::invalid_argument{"a narrator's own transcript requires the negotiated narrator.address.v1 capability"};
+    if (pages && std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
+        throw std::invalid_argument{"a narrator's own transcript requires the negotiated narrator.roster.v1 capability"};
     if (retires && std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
         throw std::invalid_argument{"retiring a narrator requires the negotiated narrator.roster.v1 capability"};
     const auto answers = action == NarratorAction::accept_offer || action == NarratorAction::decline_offer;
@@ -1929,8 +1927,8 @@ inline std::string encode_narrator_turn(const EventContext& context, const Narra
     if (typed) payload.emplace_back("text", json::Value{turn.text});
     if (voice) payload.emplace_back("media", media_value(*turn.media));
     if (turn.addressed) {
-        if (std::ranges::find(context.capabilities, "narrator.address.v1") == context.capabilities.end())
-            throw std::invalid_argument{"talking to another narrator requires the negotiated narrator.address.v1 capability"};
+        if (std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
+            throw std::invalid_argument{"talking to another narrator requires the negotiated narrator.roster.v1 capability"};
         if (cue || guest || turn.object) throw std::invalid_argument{"invalid addressed narrator turn"};
         payload.emplace_back("addressed", json::Value{true});
     }
