@@ -734,6 +734,8 @@ function synth_protocol_persist_quest_events($db, array $event): void
         $gamets > 0 ? $gamets : intval($payload['snapshot_sequence']));
     // Quest memory: each step once per playthrough (QuestManager).
     \Synth\Managers\QuestManager\QuestMilestones::recordEvents($db, $event, $grounded);
+    // Companion quest memory: the teammates beside the player witnessed these steps (QUEST_COMPANION_MEMORY).
+    \Synth\Managers\QuestManager\QuestMilestones::recordWitnesses($db, $event, $grounded);
     \Synth\Managers\WorldKnowledgeManager\GameplayLearning::questSteps($db, $event, $grounded);
 }
 
