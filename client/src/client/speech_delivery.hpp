@@ -313,6 +313,7 @@ public:
             &failed_playback_caption_)) {
             notify_("SYNTH voice playback failed; dialogue remains available as text");
         }
+        if (playback_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
         refresh_active_speech_spatial(generation, runtime);
         captions_.enqueue_failed(failed_playback_caption_);
         flush_speech_receipts(generation);
@@ -655,25 +656,21 @@ private:
             }
         }
         if (stopped(cancellation)) return;
-        // Another mod holds this NPC's mouth (an animation scene): wait on this worker, never the game thread, then skip
-        // the line if it is still held. A halt or a newer turn cancels the wait.
-        if (speech_owner && MouthBusy::get().is_busy(speech_owner->speaker.form_id, line.generation)) {
-            const auto wait_until = tasks::TaskLanes::Clock::now() + std::chrono::seconds{audio_.mouth_busy_wait_seconds};
-            while (MouthBusy::get().is_busy(speech_owner->speaker.form_id, line.generation)) {
-                if (stopped(cancellation) || session_.is_cancelled()) return;
-                if (tasks::TaskLanes::Clock::now() >= wait_until) {
-                    if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
-                    notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
-                    return;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds{100});
-            }
-        }
         if (tasks::TaskLanes::Clock::now() >= deadline) {
             notify_("SYNTH voice deadline reached; delivering text only");
             captions_.enqueue(caption);
             return;
         }
+        // Another mod holds this NPC's mouth (an animation scene): the clip waits at the head of the playback queue,
+        // never on this worker, so voice preparation for later lines continues. Playback is one ordered queue, so
+        // clips behind it (any speaker) wait too, at most until the mark is MouthBusyWaitSeconds old.
+        std::function<audio::PlaybackHold()> hold;
+        if (speech_owner) hold = [form_id = speech_owner->speaker.form_id, generation = line.generation,
+                                  wait = std::chrono::seconds{audio_.mouth_busy_wait_seconds}] {
+            const auto since = MouthBusy::get().marked_since(form_id, generation);
+            if (!since) return audio::PlaybackHold::none;
+            return MouthBusy::Clock::now() - *since < wait ? audio::PlaybackHold::wait : audio::PlaybackHold::skip;
+        };
         auto facing = bind_speech_facing(line, dialogue, *snapshot, cancellation);
         // The flat adapter may also silence the addressed NPC's vanilla voice ([Audio] MuteListenerVoice).
         if (speech_owner && facing && facing->listener.form_id != 0x14) speech_owner->listener = facing->listener;
@@ -683,7 +680,8 @@ private:
                                                  audio_.pre_clip_ms,
                                                  audio_.post_clip_ms, cancellation,
                                                  std::move(facing),
-                                                 caption, {}, std::move(speech_owner), std::move(spatial_settings)})) {
+                                                 caption, {}, std::move(speech_owner), std::move(spatial_settings),
+                                                 std::move(hold)})) {
             throw std::runtime_error{"native playback queue rejected speech"};
         }
         trace_->record(diagnostics::ConversationStage::audio_queued,line.generation,line.context_sequence,line.request_id,line.line_id);

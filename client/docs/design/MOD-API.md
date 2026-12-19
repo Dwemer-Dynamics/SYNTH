@@ -20,8 +20,8 @@ Version 2 keeps the V1 request functions and adds two features.
 Version 3 adds one more.
 
 - **Mouth busy.** An animation mod (a kiss, an eating scene) marks an NPC's mouth busy. SYNTH holds
-  that NPC's lines until the mark clears, then skips the line if it is still busy. Native plugins
-  and Papyrus scripts can both mark one.
+  that NPC's next line, and the playback queue behind it, until the mark clears or gets too old,
+  then skips that NPC's lines. Native plugins and Papyrus scripts can both mark one.
 
 | Surface | Where |
 | --- | --- |
@@ -108,12 +108,16 @@ Bool busy = SYNTHNative.IsMouthBusy(akActor.GetFormID())
 ```
 
 - Any thread. Mark the NPC when your animation starts using its mouth and clear it when it ends.
-- While the NPC is marked, its next SYNTH line waits up to `[Audio] MouthBusyWaitSeconds` (default
-  20, 0 to 120; 0 skips at once) on SYNTH's speech worker, never the game thread. If the mark is
-  still there, SYNTH skips the line and shows a notification. A halt or a newer turn ends the wait.
-- The check runs when the line's voice is ready, before it joins the playback queue. A mark made
-  after that does not stop a line already queued.
-- A mark lasts until you clear it or the next load, so one you forget is bounded by the wait.
+- While the NPC is marked, its line waits at the front of the playback queue until the mark clears.
+  Voice preparation for other lines keeps going.
+- Playback is one ordered queue for every speaker, so lines behind the held line (any NPC) wait too.
+  This keeps the conversation in order.
+- Once the mark is `[Audio] MouthBusyWaitSeconds` old (default 20, 0 to 120; 0 skips at once),
+  SYNTH skips that NPC's lines while the mark stays, with a notification. So one mark holds all
+  SYNTH speech for at most that long. A halt or a newer turn ends the wait.
+- The check runs when the line reaches the front of the playback queue. A mark made after the line
+  starts does not stop it. Marking an NPC that is already marked keeps the first mark's age.
+- A mark lasts until you clear it or the next load.
 - `set_mouth_busy` returns 0 accepted, 1 invalid (0 or the player), 2 unavailable (before a session
   starts) or 4 busy (256 NPCs marked). Papyrus `SetMouthBusy` returns true when accepted.
 - `is_mouth_busy` returns 1 while the NPC is marked in this load, else 0.

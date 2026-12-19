@@ -145,7 +145,7 @@ struct AudioConfig {
     bool speech_gestures{};
     std::uint32_t pre_clip_ms{100};
     std::uint32_t post_clip_ms{100};
-    // Seconds an NPC line waits while another mod marks the speaker's mouth busy; 0 skips the line at once.
+    // Age in seconds after which a mouth busy mark skips the marked NPC's lines instead of holding playback; 0 skips at once.
     std::uint32_t mouth_busy_wait_seconds{20};
     std::uint32_t lip_animation_resolution{500};
     double lip_animation_intensity{1.0};

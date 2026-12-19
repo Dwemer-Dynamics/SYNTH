@@ -81,7 +81,7 @@ transport. It exposes nine global functions. The first six use the existing nati
 | `Ask` | Int actor FormID, String question | Int admission status. |
 | `OpenPrompt` | Int actor FormID | Int admission status; flat presenter only, VR execution rejected. |
 | `SendContextEvent` | String source, String name, String text | Int admission status: 0 queued, 1 invalid, 2 unavailable, 4 busy. Flat world events only. |
-| `SetMouthBusy` | Int actor FormID, Bool busy | Bool: true when accepted. Holds that NPC's lines while marked. |
+| `SetMouthBusy` | Int actor FormID, Bool busy | Bool: true when accepted. Holds that NPC's lines, and SYNTH speech queued behind them, while marked; see [MOD-API.md](MOD-API.md). |
 | `IsMouthBusy` | Int actor FormID | Bool: true while marked in the current load. |
 
 Statuses match the native API: 0 queued, 1 invalid, 2 unavailable, 3 stale epoch,

@@ -1,21 +1,26 @@
 // Actors whose mouth another mod is using now, such as an animation framework during a kiss or an eating scene.
-// Their SYNTH lines wait (up to [Audio] MouthBusyWaitSeconds) before they play, so the voice and lip sync do not
-// play over the animation. Mods mark and clear an actor through SYNTH_GetExternalAPI version 3 or the Papyrus
+// Their SYNTH lines wait at the head of the playback queue until the mark clears, so the voice and lip sync do not
+// play over the animation. Once a mark is [Audio] MouthBusyWaitSeconds old, that actor's lines are skipped at once,
+// so one long mark holds the shared playback queue (every speaker) for at most that long. Mods mark and clear an
+// actor through SYNTH_GetExternalAPI version 3 or the Papyrus
 // SYNTHNative.SetMouthBusy. A mark belongs to the runtime generation it was made in, so a later load starts clean
 // and a mark a mod never cleared is dropped.
 
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
 namespace synth::client {
 
 class MouthBusy final {
 public:
+    using Clock = std::chrono::steady_clock;
     // Results; the values are the SYNTH_EXTERNAL_* status codes of the public header.
     static constexpr std::uint32_t accepted = 0;
     static constexpr std::uint32_t invalid = 1;
@@ -41,13 +46,16 @@ public:
         if (form_id == 0 || form_id == 0x14) return invalid;
         if (generation == 0) return unavailable;
         std::scoped_lock lock{mutex_};
-        std::erase_if(marks_, [generation](const auto& mark) { return mark.second < generation; });
+        std::erase_if(marks_, [generation](const auto& mark) { return mark.second.generation < generation; });
         if (!is_busy) {
             marks_.erase(form_id);
             return accepted;
         }
-        if (!marks_.contains(form_id) && marks_.size() >= capacity) return busy;
-        marks_.insert_or_assign(form_id, generation);
+        const auto found = marks_.find(form_id);
+        // Marking an actor already marked in this generation keeps the mark's original start.
+        if (found != marks_.end() && found->second.generation == generation) return accepted;
+        if (found == marks_.end() && marks_.size() >= capacity) return busy;
+        marks_.insert_or_assign(form_id, Mark{generation, Clock::now()});
         return accepted;
     }
 
@@ -58,14 +66,19 @@ public:
 
     // True while the actor is marked in this generation; a mark of an older generation is dropped.
     [[nodiscard]] bool is_busy(std::uint32_t form_id, std::uint64_t generation) {
-        if (generation == 0) return false;
+        return marked_since(form_id, generation).has_value();
+    }
+
+    // When the actor's mark in this generation was made, or nullopt when it is not marked.
+    [[nodiscard]] std::optional<Clock::time_point> marked_since(std::uint32_t form_id, std::uint64_t generation) {
+        if (generation == 0) return std::nullopt;
         std::scoped_lock lock{mutex_};
         const auto found = marks_.find(form_id);
-        if (found == marks_.end()) return false;
-        if (found->second == generation) return true;
+        if (found == marks_.end()) return std::nullopt;
+        if (found->second.generation == generation) return found->second.since;
         // Generations only grow, so an older mark is stale; a newer one stays for its own lines.
-        if (found->second < generation) marks_.erase(found);
-        return false;
+        if (found->second.generation < generation) marks_.erase(found);
+        return std::nullopt;
     }
 
 private:
@@ -73,8 +86,11 @@ private:
 
     std::atomic_uint64_t generation_{};
     std::mutex mutex_;
-    // Actor form ID => runtime generation the mark was made in.
-    std::unordered_map<std::uint32_t, std::uint64_t> marks_;
+    struct Mark {
+        std::uint64_t generation{};  // Runtime generation the mark was made in.
+        Clock::time_point since;
+    };
+    std::unordered_map<std::uint32_t, Mark> marks_;
 };
 
 }  // namespace synth::client

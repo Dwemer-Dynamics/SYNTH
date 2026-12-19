@@ -17,7 +17,8 @@ Int Function OpenPrompt(Int aiActorFormID) Global Native
 Int Function SendContextEvent(String asSource, String asName, String asText) Global Native
 
 ; Marks an NPC's mouth busy while your animation uses it (a kiss, an eating scene); clear it when done. While marked,
-; SYNTH holds that NPC's lines up to [Audio] MouthBusyWaitSeconds, then skips them. A mark ends at the next load.
+; SYNTH holds that NPC's line (and all SYNTH speech queued behind it) until the mark clears; once the mark is
+; [Audio] MouthBusyWaitSeconds old, that NPC's lines are skipped. A mark ends at the next load.
 ; Returns true when accepted; false for 0, the player, no session yet or 256 NPCs already marked.
 Bool Function SetMouthBusy(Int aiActorFormID, Bool abBusy) Global Native
 ; True while the NPC is marked in the current load.
