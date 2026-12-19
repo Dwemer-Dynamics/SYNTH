@@ -695,6 +695,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $detailEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isDetailOffered($event);
     // Settlement work and gathering (settlement_built, items_harvested): only for a client that listed detail.v2.
     $detailEventsV2=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isDetailV2Offered($event);
+    // The player getting addicted (player_addicted): only for a client that listed detail.v3.
+    $detailEventsV3=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isDetailV3Offered($event);
     // Actions other mods registered with the client (PluginActions): any v2 lane that listed the capability.
     $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
     // Server-picked event comment speakers and world reactions are flat-only.
@@ -807,6 +809,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($worldEvents) $statusPayload['world_events'] = true;
     if ($detailEvents) $statusPayload['detail_events'] = true;
     if ($detailEventsV2) $statusPayload['detail_events_v2'] = true;
+    if ($detailEventsV3) $statusPayload['detail_events_v3'] = true;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
     if ($partyReactions) $statusPayload['party_reactions'] = true;

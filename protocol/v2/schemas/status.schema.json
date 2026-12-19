@@ -255,6 +255,10 @@
       "$comment": "context.world_events.detail.v2 (flat): settlement_built and items_harvested world events",
       "type": "boolean"
     },
+    "detail_events_v3": {
+      "$comment": "context.world_events.detail.v3 (flat): player_addicted world events",
+      "type": "boolean"
+    },
     "event_comments": {
       "type": "boolean"
     },

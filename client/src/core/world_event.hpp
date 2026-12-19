@@ -18,7 +18,10 @@ enum class WorldEventKind : std::uint8_t {
     // Small deeds (context.world_events.detail.v1): sent only once the server granted detail_events.
     lock_picked, terminal_hacked, items_crafted, location_cleared,
     // Settlement work and gathering (context.world_events.detail.v2): sent only once the server granted detail_events_v2.
-    settlement_built, items_harvested
+    settlement_built, items_harvested,
+    // The player got hooked on a chem or drink (context.world_events.detail.v3): sent only once the server granted
+    // detail_events_v3.
+    player_addicted
 };
 enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 
@@ -37,6 +40,7 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
         case WorldEventKind::location_cleared: return "location_cleared";
         case WorldEventKind::settlement_built: return "settlement_built";
         case WorldEventKind::items_harvested: return "items_harvested";
+        case WorldEventKind::player_addicted: return "player_addicted";
     }
     return {};
 }
@@ -50,6 +54,11 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 // The kinds listed only under context.world_events.detail.v2 and its detail_events_v2 grant.
 [[nodiscard]] constexpr bool world_event_detail_v2_kind(WorldEventKind kind) noexcept {
     return kind == WorldEventKind::settlement_built || kind == WorldEventKind::items_harvested;
+}
+
+// The kinds listed only under context.world_events.detail.v3 and its detail_events_v3 grant.
+[[nodiscard]] constexpr bool world_event_detail_v3_kind(WorldEventKind kind) noexcept {
+    return kind == WorldEventKind::player_addicted;
 }
 
 // The kinds that carry an items list: what one station visit made, one workshop visit built or one gathering picked.
@@ -122,7 +131,7 @@ struct WorldEvent final {
     std::optional<WorldForm> actor;   // furniture_used, container_exchange (the partner), downed
     // furniture_used (the furniture), item_picked_up (the item), lock_picked (the locked thing, optional), terminal_hacked
     // (the terminal, optional), items_crafted (the station, optional), location_cleared (the location), settlement_built
-    // (the settlement, optional)
+    // (the settlement, optional), player_addicted (the addiction)
     std::optional<WorldForm> object;
     std::uint32_t count{};            // item_picked_up
     std::vector<WorldStack> given, taken;
@@ -180,6 +189,7 @@ struct WorldEvent final {
                 return !actor && !object && count == 0 && given.empty() && taken.empty() && !items.empty() && !crime &&
                     witnesses.empty() && no_travel;
             case WorldEventKind::location_cleared:
+            case WorldEventKind::player_addicted:
                 return object && !actor && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
         }
         return false;
