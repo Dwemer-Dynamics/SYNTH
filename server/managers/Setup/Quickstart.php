@@ -52,6 +52,11 @@ final class Quickstart
         'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => ['recommended' => true, 'reduced' => true, 'simple' => false],
         'WORLDKNOWLEDGE_AMOUNT' => ['recommended' => '1', 'reduced' => '1', 'simple' => '1'],
         'WORLDKNOWLEDGE_RESULT_LIMIT' => ['recommended' => 3, 'reduced' => 2, 'simple' => 1],
+        // Small events NPCs do not remember, in conf_schema order. Reduced drops the noisiest kinds; Simple keeps only crimes,
+        // fast travel, downed, mod events, lock picks, terminal hacks and cleared locations.
+        'WORLD_EVENTS_IGNORED' => ['recommended' => [], 'reduced' => ['furniture_used', 'items_harvested'],
+            'simple' => ['furniture_used', 'item_picked_up', 'container_exchange', 'items_crafted', 'settlement_built', 'items_harvested']],
+        'PLAYER_CONSUME_HISTORY' => ['recommended' => true, 'reduced' => false, 'simple' => false],
     ];
     // PROMPT_CONTEXT_OPTIONS toggles each size switches off. Recommended switches them all on; other toggles never change.
     private const PROMPT_SECTIONS_OFF = [
@@ -68,7 +73,8 @@ final class Quickstart
     ];
     private const PROMPT_LABELS = ['CONTEXT_HISTORY' => 'Context history', 'COMPACT_NPC_CONTEXT_HISTORY' => 'Compact NPC history',
         'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => 'Memory summary in compact history', 'WORLDKNOWLEDGE_AMOUNT' => 'World Knowledge topics',
-        'WORLDKNOWLEDGE_RESULT_LIMIT' => 'World Knowledge articles', 'PROMPT_CONTEXT_OPTIONS' => 'Prompt sections'];
+        'WORLDKNOWLEDGE_RESULT_LIMIT' => 'World Knowledge articles', 'PROMPT_CONTEXT_OPTIONS' => 'Prompt sections',
+        'WORLD_EVENTS_IGNORED' => 'Small events NPCs do not remember', 'PLAYER_CONSUME_HISTORY' => 'Companions notice chems and food'];
 
     public function __construct(private readonly string $root)
     {

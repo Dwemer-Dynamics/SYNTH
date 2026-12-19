@@ -89,6 +89,18 @@ per NPC is the declaration's cooldown, so the catalog stops listing it. The game
 action or one past its deadline. The NPC then answers in an `external_reaction` bound to that capture. No new table.
 Ported from CHIM 4 `use_soulgaze`. Not checked with a live model or in game.
 
+### Take Held Item
+
+TakeHeldItem (`action.take_held_item`, `Take_Held_Item`) lets the answering NPC take the object the player holds with
+the grab key ("Nick, take this."). It is **off by default** (declared `activated: false`; switch it on in the Action
+Editor) because it moves a world item into the NPC's inventory. It is offered only on owned flat player text or audio,
+only to a game that lists the capability (VR never does) and only while the turn's captured `nearby_items` hold exactly
+one item with `held: true` (`TakeHeldItem::offered`). It carries no target and no argument: the game takes the item it
+captured for that turn. The game waits up to 8 s for the player to let go, refuses an owned item or one that lies more
+than 512 units from the player, and reports `succeeded` (detail `item_transferred: ...`) or `rejected` (detail
+`not_released: ...`, `too_far: ...` or `rejected: ...`). The server never moves an item. Ported from CHIM 4
+`TakeHeldItemAction`. Not checked with a live model or in game.
+
 ### Tasks, places and routine
 
 CreateTask, ResolveTask, RememberPlace and SetSchedule are `server_action`s of `NpcTaskManager\NpcTaskActions`:

@@ -19,6 +19,7 @@ use DomainException;
 
 final class WorldEvent
 {
+    // conf_schema.json WORLD_EVENTS_IGNORED.values must list every kind here, or players cannot switch a new kind off.
     public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
         'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::DETAIL_V3_KINDS];
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.

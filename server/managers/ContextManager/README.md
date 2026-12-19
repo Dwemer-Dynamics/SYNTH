@@ -48,6 +48,12 @@ Heard NPC replies (`utterance_id` set) join like other speech unless a delivery 
 speaker; they are never counted or listed. Stored rows are never changed, and diary requests read the history verbatim.
 Always on for v2; no setting, model call or schema change.
 
+After the fold, `buildHistoricContext` caps the v2 history by tokens (after CHIM 4 #627): walking from the newest row,
+each row costs `ceil(strlen(data)/4) + 8` (only the text the prompt shows; a folded line counts once), and rows stop
+before the one that would pass `CONTEXT_HISTORY_MAX_TOKENS` (default 10,000; 0 = no cap). The newest 2 rows always stay,
+order is kept, and private thoughts are noted only on the kept rows. Diary requests and the legacy (v1) path are not
+capped. It only drops the oldest rows; no model call or schema change.
+
 ## NpcPerception
 
 What the responding NPC can see from where it stands, as `<in_sight>` in its prompt (chevo's `VisionManager/NpcPerception`,
