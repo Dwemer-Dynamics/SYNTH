@@ -322,6 +322,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'VISUAL_CONTEXT_PROMPT_MAX_CHARS' => 'PipVision Prompt Limit',
             'PIPVISION_IMAGE_QUALITY' => 'PipVision Image Quality',
             'PIPVISION_REQUEST_TIMEOUT_SECONDS' => 'PipVision Request Timeout',
+            'PLAYER_CONSUME_HISTORY' => 'Companions Notice Chems and Food',
         ];
         if (isset($customLabels[$flatName])) {
             return $customLabels[$flatName];

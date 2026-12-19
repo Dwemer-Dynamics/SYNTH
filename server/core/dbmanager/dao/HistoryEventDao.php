@@ -491,6 +491,29 @@ class HistoryEventDao
     }
 
     /**
+     * The items ("FORM_ID|origin_plugin", form id upper-cased, plugin lower-cased) of this playthrough's player_consume rows
+     * recorded in the last $seconds real seconds; false when the read failed.
+     *
+     * @return list<string>|false
+     */
+    public function recentPlayerConsumeItems(string $playthroughId, int $seconds): array|false
+    {
+        try {
+            return $this->connection()->fetchFirstColumn(
+                "SELECT DISTINCT upper(item->>'form_id')||'|'||lower(item->>'origin_plugin')
+                 FROM (SELECT event_payload FROM public.core_history_event
+                        WHERE playthrough_id = :playthrough AND event_payload->>'type' = 'player_consume'
+                          AND recorded_at > clock_timestamp() - make_interval(secs => :seconds)
+                        ORDER BY id DESC LIMIT 16) h,
+                      jsonb_array_elements((h.event_payload->>'party')::jsonb->'items') item",
+                ['playthrough' => $playthroughId, 'seconds' => $seconds]
+            );
+        } catch (\Doctrine\DBAL\Exception) {
+            return false;
+        }
+    }
+
+    /**
      * Publishes a native wait consequence in one statement: an emitted infoaction context event and the history event that wraps
      * it together with the consequence document. Throws when the statement fails.
      */

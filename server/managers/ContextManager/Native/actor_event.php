@@ -111,6 +111,7 @@ function synthPersistActorEvents($db,array $event): bool
         strval($event['request_id']),json_encode($player,JSON_THROW_ON_ERROR),json_encode($input,JSON_THROW_ON_ERROR),intval($batch['age_ms'])))
         throw new RuntimeException('actor_event_batch_insert_failed');
     synthPersistActorResurrections($db,$event,$batch);
+    $known=synthPersistPlayerConsumption($db,$event,$batch,$known);
     if (!$known) return true;
     $descriptions=[];
     foreach ($known as $record) $descriptions[]=$record['subject_name'].' '.$record['event']['kind'].' '.$record['event']['item']['display_name'];
@@ -149,4 +150,45 @@ function synthPersistActorResurrections($db,array $event,array $batch): void
     synth_protocol_persist_observation_history($db,$event,'actor_resurrection',$text,$people,strval($payload['world']['location']??''),
         ['schema'=>'synth.actor.resurrection.v1','batch_id'=>$batch['batch_id'],'actors'=>$returned,'snapshot_sequence'=>$payload['snapshot_sequence']],
         intval($payload['world']['game_time_ticks']??0)>0 ? intval($payload['world']['game_time_ticks']) : intval($payload['snapshot_sequence']));
+}
+
+// Aid use (Fallout 4 reports chems, food and Stimpaks as an equip of an ALCH form, type 48) becomes one 'player_consume'
+// history line for the player and everyone present ("Sole Survivor uses Jet."); returns the other known records, which
+// keep the player-only actor_equipment line. An ALCH unequip (the engine sends one after use) is dropped. Gated by
+// PLAYER_CONSUME_HISTORY (default on); off leaves every record on the actor_equipment line as before.
+function synthPersistPlayerConsumption($db,array $event,array $batch,array $known): array
+{
+    $enabled=\Synth\Bootstrap::config('PLAYER_CONSUME_HISTORY');
+    if (!$known || ($enabled!==null && !filter_var($enabled,FILTER_VALIDATE_BOOLEAN))) return $known;
+    $payload=$event['payload'];
+    $rest=[];
+    $items=[];
+    foreach ($known as $record) {
+        $item=$record['event']['item'];
+        if ($item['form_type']!==48) { $rest[]=$record; continue; }
+        if ($record['event']['kind']!=='equipped') continue;
+        $key=strtoupper($item['form_id']).'|'.strtolower($item['origin_plugin']);
+        $items[$key]??=['form_id'=>$item['form_id'],'origin_plugin'=>$item['origin_plugin'],
+            'display_name'=>str_replace('|',' ',trim($item['display_name'])),'count'=>0];
+        $items[$key]['count']++;
+    }
+    if (!$items) return $rest;
+    // Repeat window: an item already told for this playthrough in the last 30 real seconds is not told again.
+    $recent=\Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->recentPlayerConsumeItems(strval($payload['playthrough_id']),30);
+    if ($recent===false) throw new RuntimeException('player_consume_history_read_failed');
+    $items=array_values(array_diff_key($items,array_flip($recent)));
+    if (!$items) return $rest;
+    $player=str_replace('|',' ',trim(strval($payload['player']['display_name']??'')));
+    $present=[$player];
+    foreach ($payload['audience']??[] as $member) $present[]=str_replace('|',' ',trim(strval($member['display_name']??'')));
+    $people='|'.implode('|',array_values(array_unique(array_filter($present,static fn(string $n): bool => $n!=='')))).'|';
+    if (count($items)===1) {
+        $used=$items[0]['display_name'].($items[0]['count']>1 ? ' ('.$items[0]['count'].' times)' : '');
+    } else {
+        $used=implode(', ',array_map(static fn(array $i): string => $i['display_name'].($i['count']>1 ? ' x'.$i['count'] : ''),$items));
+    }
+    synth_protocol_persist_observation_history($db,$event,'player_consume',($player!==''?$player:'Player').' uses '.$used.'.',$people,
+        strval($payload['world']['location']??''),['schema'=>'synth.player.consume.v1','batch_id'=>$batch['batch_id'],'items'=>$items,
+        'capture_age_ms'=>$batch['age_ms'],'snapshot_sequence'=>$payload['snapshot_sequence']],intval($payload['world']['game_time_ticks']));
+    return $rest;
 }
