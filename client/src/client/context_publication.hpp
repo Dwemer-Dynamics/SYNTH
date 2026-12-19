@@ -346,8 +346,12 @@ public:
         // server's action_before_reply grant. Flat and VR. Listed only once the server took 256 capabilities.
         if (capabilities_max >= 256 && result.size() < capabilities_max)
             result.push_back("action.before_reply.v1");
+        // A survival illness the player came down with (player_illness): sent only after the server's illness_events grant.
+        // Listed after action.before_reply.v1, so only a server that took 256 capabilities sees it; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
+            result.push_back("context.world_events.illness.v1");
         // A perk magazine the player read for the first time (player_magazine_read): sent only after the server's
-        // magazine_events grant. Listed after perk.v1, so only a server that took 256 capabilities sees it; VR never lists it.
+        // magazine_events grant. Listed after illness.v1, so only a server that took 256 capabilities sees it; VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.magazine.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).

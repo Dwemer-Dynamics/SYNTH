@@ -399,6 +399,10 @@ public:
     [[nodiscard]] bool perk_events_ready() const noexcept {
         return perk_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // Survival illnesses (player_illness): world events plus the illness_events grant.
+    [[nodiscard]] bool illness_events_ready() const noexcept {
+        return illness_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
+    }
     // action.before_reply.v1: v2, listed in init and granted as action_before_reply. An action line marked
     // "delivery": "before_reply" then reaches the line callback as soon as it arrives.
     [[nodiscard]] bool action_before_reply_ready() const noexcept {
@@ -634,6 +638,7 @@ public:
             detail_events_v3_negotiated_.store(false, std::memory_order_release);
             activation_events_negotiated_.store(false, std::memory_order_release);
             perk_events_negotiated_.store(false, std::memory_order_release);
+            illness_events_negotiated_.store(false, std::memory_order_release);
             magazine_events_negotiated_.store(false, std::memory_order_release);
             plugin_actions_negotiated_.store(false, std::memory_order_release);
             action_before_reply_negotiated_.store(false, std::memory_order_release);
@@ -794,6 +799,8 @@ public:
             perk_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->perk_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.perk.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
+            illness_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->illness_events &&
+                std::ranges::find(options_.capabilities,"context.world_events.illness.v1")!=options_.capabilities.end(),
             magazine_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->magazine_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.magazine.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
@@ -1013,6 +1020,9 @@ public:
             if (!perk_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_perk_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge perk world event support"};
+            if (!illness_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
+                    return core::world_event_illness_kind(value.event.kind); }))
+                throw std::invalid_argument{"server did not acknowledge illness world event support"};
             if (!magazine_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_magazine_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge magazine world event support"};
@@ -2950,6 +2960,7 @@ private:
     std::atomic_bool detail_events_v3_negotiated_{};
     std::atomic_bool activation_events_negotiated_{};
     std::atomic_bool perk_events_negotiated_{};
+    std::atomic_bool illness_events_negotiated_{};
     std::atomic_bool magazine_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool action_before_reply_negotiated_{};

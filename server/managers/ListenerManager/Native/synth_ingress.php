@@ -1407,6 +1407,10 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
         && \Synth\Managers\ContextManager\WorldEvent::needsPerk($event['payload']['world_events'],$event))
         synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_perk_required']]);
+    // A survival illness (player_illness) needs context.world_events.illness.v1 (illness_events grant).
+    if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
+        && \Synth\Managers\ContextManager\WorldEvent::needsIllness($event['payload']['world_events'],$event))
+        synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_illness_required']]);
     // A perk magazine the player read (player_magazine_read) needs context.world_events.magazine.v1 (magazine_events grant).
     if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
         && \Synth\Managers\ContextManager\WorldEvent::needsMagazine($event['payload']['world_events'],$event))

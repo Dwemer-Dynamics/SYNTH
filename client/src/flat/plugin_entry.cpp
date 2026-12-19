@@ -1106,7 +1106,20 @@ void pump_runtime_impl() {
                     resurrections.poll(std::chrono::steady_clock::now(),[](std::uint32_t actor) {
                         return synth::adapters::FlatActorEvents::post_resurrected(actor);
                     });
-                const auto events=synth::adapters::FlatActorEvents::take();
+                auto events=synth::adapters::FlatActorEvents::take();
+                // Survival mode gives an illness by equipping its ALCH on the player; that is not the player using an aid
+                // item, so it never reaches the equipment or player_consume history.
+                {
+                    std::size_t kept=0;
+                    for (std::size_t i=0;i<events.size;++i) {
+                        const auto& event=events.events[i];
+                        if (event.actor==0x14 && (event.kind==synth::core::ActorEventKind::equipped ||
+                            event.kind==synth::core::ActorEventKind::unequipped) &&
+                            synth::adapters::FlatDetailEvents::illness_item(event.base_object)) continue;
+                        events.events[kept++]=event;
+                    }
+                    events.size=kept;
+                }
                 if (events.size) {
                     const auto* owner_session=session.get();const auto generation=runtime->generation();
                     const auto capture_started=synth::core::SnapshotClock::now();
@@ -1234,11 +1247,12 @@ void pump_runtime_impl() {
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
             auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes,session->configuration().behavior.pickup_min_value);
             // Small deeds only after the server's detail_events grant (settlement work and gathering after detail_events_v2,
-            // addiction after detail_events_v3): an older server refuses the whole list over them.
+            // addiction after detail_events_v3, survival illness after illness_events): an older server refuses the whole
+            // list over them.
             const bool detail=session->detail_events_ready(), detail_v2=session->detail_events_v2_ready(),
-                detail_v3=session->detail_events_v3_ready();
-            if ((detail || detail_v2 || detail_v3) && session->configuration().behavior.detail_events)
-                synth::adapters::FlatDetailEvents::poll(now,polled.events,detail,detail_v2,detail_v3);
+                detail_v3=session->detail_events_v3_ready(), illness=session->illness_events_ready();
+            if ((detail || detail_v2 || detail_v3 || illness) && session->configuration().behavior.detail_events)
+                synth::adapters::FlatDetailEvents::poll(now,polled.events,detail,detail_v2,detail_v3,illness);
             else synth::adapters::FlatDetailEvents::reset();
             // Switches, buttons and levers only after the server's activation_events grant; [RpgEvents] DetailEvents covers them.
             if (session->activation_events_ready() && session->configuration().behavior.detail_events)
