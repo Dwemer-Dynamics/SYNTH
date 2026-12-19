@@ -189,6 +189,8 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .npcs-page .npcs-subhead { margin: var(--synth-space-3) 0 var(--synth-space-2); font-size: 1rem; }
 .npcs-page .npcs-pairs { width: 100%; margin: var(--synth-space-2) 0; }
 .npcs-page .npcs-pairs td { overflow-wrap: anywhere; }
+.npcs-page .npcs-schedule-table { overflow-x: auto; }
+.npcs-page .npcs-schedule-table td, .npcs-page .npcs-schedule-table th { white-space: nowrap; }
 .npcs-page .npcs-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--synth-space-2); margin: var(--synth-space-3) 0; }
 .npcs-page .npcs-pick label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; }
 .npcs-page .npcs-pick-results { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; }

@@ -5,8 +5,8 @@
  * prefix[npc_name] (the letter row); First, Previous, a ten-number window, Next and Last. The view lives in the address
  * (q, profile, favorite, locked, letter, page, npc) so a reload or a shared link opens the same list and NPC.
  *
- * Editor (a dialog, also ?npc=<id> or ?npc=new): chevo's tabs General, Roleplay, Relationships, Background Life, History
- * and Info. Save sends only the changed columns with PATCH /edit/npc/{id} ({purpose: EDIT}); a new NPC is POST /edit/npc.
+ * Editor (a dialog, also ?npc=<id> or ?npc=new): chevo's tabs General, Roleplay, Relationships, Schedule, Background Life,
+ * History and Info. Save sends only the changed columns with PATCH /edit/npc/{id} ({purpose: EDIT}); a new NPC is POST /edit/npc.
  * The per-NPC overrides are stored where the server reads them:
  * - Private thoughts (P11): extended_data.PRIVATE_THOUGHTS_ENABLED (true, false or absent for Inherit);
  * - Dynamic profile: the dynamic_profile column (1, 0 or null) and metadata.DYNAMIC_PROFILE_FIELDS (absent: the profile's);
@@ -284,6 +284,7 @@ SynthUi.page('npcs', ctx => {
         {key: 'general', icon: '🧭', label: 'General'},
         {key: 'roleplay', icon: '📖', label: 'Roleplay'},
         {key: 'relationships', icon: '🤝', label: 'Relationships'},
+        {key: 'schedule', icon: '🕰', label: 'Schedule'},
         {key: 'life', icon: '🌍', label: 'Background Life'},
         {key: 'history', icon: '📜', label: 'History'},
         {key: 'info', icon: '🛠', label: 'Info'},
@@ -702,6 +703,7 @@ SynthUi.page('npcs', ctx => {
         }
         if (key === 'history') loadHistory();
         if (key === 'relationships') loadRelationships();
+        if (key === 'schedule') loadSchedule();
     };
 
     const buildEditor = () => {
@@ -737,6 +739,7 @@ SynthUi.page('npcs', ctx => {
         const identity = h('div', {class: 'npcs-column'}, ...panels.general.children);
         panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node));
         panels.relationships.append(h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''}));
+        panels.schedule.append(h('div', {class: 'npcs-section is-wide', 'data-schedule': ''}));
         panels.life.append(h('div', {class: 'synth-callout is-wide'},
             h('h3', {class: 'npcs-subhead', text: 'Availability'}),
             h('p', {text: 'Background Life (enrollment, auto actions, letters, home and requests) is not in SYNTH yet. It arrives with the Background Life work; nothing here changes it.'})));
@@ -1893,6 +1896,128 @@ SynthUi.page('npcs', ctx => {
         });
         box.replaceChildren(pairForm);
         el.relation_detail.focus();
+    };
+
+    // ---- Schedule (CHIM 4 ScheduleEditor parity) ----
+
+    // Sleep, work and a one-time meeting set by hand: GET, PUT /{activity} and DELETE /{activity|all} of
+    // /edit/npc-schedules/{playthrough}/{npc id}; Add place remembers a discovered catalog location (POST /places).
+    const SCHEDULE = [
+        {key: 'sleep', label: 'Sleep', from: 22, to: 6},
+        {key: 'work', label: 'Work', from: 8, to: 16},
+        {key: 'meet', label: 'Meeting', from: 12, to: 14},
+    ];
+
+    const scheduleBase = () => url.edit('/npc-schedules/' + encodeURIComponent(editor.settings.relationships.playthrough_id) + '/' + editor.id);
+
+    const loadSchedule = async () => {
+        if (!editor) return;
+        const box = editor.panels.schedule.querySelector('[data-schedule]');
+        const head = h('h3', {class: 'npcs-subhead', text: 'Daily routine'});
+        if (editor.id === null || !editor.settings || !editor.settings.relationships) {
+            box.replaceChildren(head, h('p', {class: 'synth-muted', text: editor.id === null || editor.settings
+                ? 'A schedule needs the NPC\'s game identity. It opens here once the game has registered this NPC in a playthrough.'
+                : 'The schedule could not be read.'}));
+            return;
+        }
+        const id = editor.id;
+        const playthrough = editor.settings.relationships.playthrough_id;
+        box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'Loading…'}));
+        let data;
+        try {
+            data = await api.json(scheduleBase(), {signal});
+        } catch (error) {
+            if (error?.name === 'AbortError' || !editor || editor.id !== id) return;
+            box.replaceChildren(head, h('p', {class: 'synth-callout', role: 'alert', text: error?.status === 404
+                ? 'This NPC has no schedule: it is not a placed NPC of its playthrough.'
+                : 'The schedule could not be read: ' + failure(error, 'unknown error.')}));
+            return;
+        }
+        if (!editor || editor.id !== id) return;
+        const note = h('p', {class: 'synth-muted npcs-pair-status', role: 'status'});
+        const places = Array.isArray(data.places) ? data.places : [];
+        const entries = Object.fromEntries((Array.isArray(data.entries) ? data.entries : []).map(entry => [entry.activity, entry]));
+        // One write; on success the tab reads the schedule again, a refusal stays in the status line.
+        const write = async (path, options, done) => {
+            status(note, 'Saving…');
+            const answer = await api.send(scheduleBase() + path, {...options, purpose: api.EDIT, signal}).catch(error => ({error}));
+            if (answer.error) { if (answer.error.name !== 'AbortError') status(note, answer.error.message, 'error'); return; }
+            if (answer.ok && answer.data?.ok) { toast(done); loadSchedule(); return; }
+            status(note, answer.data?.error || 'The schedule could not be saved.', 'error');
+        };
+        const hourSelect = (label, value) => {
+            const select = h('select', {'aria-label': label}, Array.from({length: 24}, (_, hour) =>
+                h('option', {value: String(hour), text: String(hour).padStart(2, '0') + ':00'})));
+            select.value = String(value);
+            return select;
+        };
+        const rows = SCHEDULE.map(activity => {
+            const entry = entries[activity.key];
+            const meet = activity.key === 'meet';
+            const off = meet && !data.meetings_enabled;
+            const from = hourSelect(activity.label + ' from', entry?.from_hour ?? activity.from);
+            const to = hourSelect(activity.label + ' to', entry?.to_hour ?? activity.to);
+            const place = h('select', {'aria-label': activity.label + ' place'},
+                h('option', {value: '', text: activity.key === 'sleep' ? 'No place' : 'Choose a place'}),
+                places.map(item => h('option', {value: item.name,
+                    text: item.name + (item.location_name && item.location_name !== item.name ? ' (' + item.location_name + ')' : '')})));
+            place.value = entry?.place ?? '';
+            const day = meet ? h('select', {'aria-label': 'Meeting day'},
+                h('option', {value: 'today', text: 'Today'}), h('option', {value: 'tomorrow', text: 'Tomorrow'})) : null;
+            const save = h('button', {type: 'button', class: 'btn-sm', text: 'Save', disabled: off,
+                title: off ? 'Meetings are off (Global Settings: NPC_MEETINGS_ENABLED).' : ''});
+            const clearOne = h('button', {type: 'button', class: 'btn-sm', text: 'Clear', disabled: !entry});
+            save.addEventListener('click', () => {
+                const body = {from_hour: Number(from.value), to_hour: Number(to.value)};
+                if (place.value) body.place = place.value;
+                if (day) body.day = day.value;
+                write('/' + activity.key, {method: 'PUT', body}, activity.label + ' saved.');
+            });
+            clearOne.addEventListener('click', () => write('/' + activity.key, {method: 'DELETE'}, activity.label + ' cleared.'));
+            const detail = meet && entry ? ' · day ' + entry.once_day + (entry.meeting_outcome ? ' · ' + String(entry.meeting_outcome).replace('_', ' ') : '') : '';
+            return h('tr', {}, h('th', {scope: 'row', text: activity.label + detail}), h('td', {}, from), h('td', {}, to), h('td', {}, place),
+                h('td', {}, day ?? '—'), h('td', {}, save, ' ', clearOne));
+        });
+        const table = h('table', {class: 'npcs-pairs'},
+            h('thead', {}, h('tr', {}, ['Activity', 'From', 'To', 'Place', 'Day', ''].map(text => h('th', {scope: 'col', text})))),
+            h('tbody', {}, rows));
+        const clearAll = h('button', {type: 'button', class: 'btn-sm', text: 'Clear all', disabled: !Object.keys(entries).length});
+        clearAll.addEventListener('click', () => {
+            if (window.confirm('Remove this NPC\'s sleep, work and meeting entries?')) write('/all', {method: 'DELETE'}, 'Schedule cleared.');
+        });
+
+        // Add place: a location this playthrough discovered, from the catalog, under a name the user chooses.
+        const pick = h('form', {class: 'npcs-pick', role: 'search'},
+            h('label', {}, h('span', {text: 'Add place'}), h('input', {type: 'search', name: 'q', maxlength: 128, placeholder: 'A discovered location', autocomplete: 'off'})),
+            h('button', {type: 'submit', class: 'btn-sm', text: 'Find'}), h('div', {class: 'npcs-pick-results', 'data-results': ''}));
+        pick.addEventListener('submit', async event => {
+            event.preventDefault();
+            const results = pick.querySelector('[data-results]');
+            const q = pick.elements.q.value.trim();
+            if (!q) return;
+            try {
+                const found = await api.json(url.root('/locations/catalog?' + new URLSearchParams({q: q.slice(0, 128), state: 'discovered',
+                    playthrough, limit: '20'})), {signal});
+                const items = Array.isArray(found.items) ? found.items : [];
+                results.replaceChildren(...(items.length ? items.map(item => {
+                    const choose = h('button', {type: 'button', class: 'btn-sm', text: item.name});
+                    choose.addEventListener('click', () => {
+                        const name = window.prompt('Name this place for the NPC (1 to 60 characters):', String(item.name).slice(0, 60));
+                        if (name === null || !name.trim()) return;
+                        results.replaceChildren();
+                        write('/places', {method: 'POST', body: {name: name.trim().slice(0, 60), location_id: Number(item.location_id)}}, 'Place remembered.');
+                    });
+                    return choose;
+                }) : [h('span', {class: 'synth-muted', text: 'No discovered location matches.'})]));
+            } catch (error) {
+                if (error?.name !== 'AbortError') results.replaceChildren(h('span', {class: 'synth-muted', text: failure(error, 'The search failed.')}));
+            }
+        });
+        box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'When ' + (data.npc?.name || 'this NPC') + ' sleeps and works, and one meeting with '
+            + 'the player, in playthrough ' + playthrough + '. Sleep and work may not overlap; work and meetings need a remembered place. '
+            + 'The flat game applies the schedule on its own clock while the NPC is loaded.'
+            + (data.meetings_enabled ? '' : ' Meetings are off (Global Settings: NPC_MEETINGS_ENABLED).')}),
+            h('div', {class: 'npcs-schedule-table'}, table), h('div', {class: 'npcs-pair-actions'}, clearAll), note, pick);
     };
 
     // ---- Open, save, close ----
