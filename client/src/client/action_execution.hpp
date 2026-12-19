@@ -354,8 +354,10 @@ private:
                             status = "timed_out";
                             detail = "action expired before conversation control";
                         } else {
+                            // The status stays succeeded; the outcome word rides in the free-text detail only.
                             status = "succeeded";
-                            detail = "SYNTH conversation ended and reactivation cooldown applied";
+                            detail = "SYNTH conversation ended and reactivation cooldown applied; " +
+                                resume_after_conversation(action.actor, cancellation);
                         }
                     }
                 } else if (is_use_pipvision(action)) {
@@ -909,6 +911,29 @@ private:
         while (future.wait_for(std::chrono::milliseconds{10}) != std::future_status::ready) {
             if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
                 std::chrono::steady_clock::now() >= limit) return nullptr;
+        }
+        return future.get();
+    }
+
+    // Worker thread. A87-1: after end_conversation released SYNTH's hold, lets the NPC's own AI choose its package
+    // again on the game thread (flat only; other runtimes touch nothing). Returns the receipt outcome word.
+    [[nodiscard]] std::string resume_after_conversation(const protocol_native::Identity& actor,
+                                                        const core::CancellationToken& cancellation) {
+        const auto form = confirm::detail::parse_form_id(actor.form_id);
+        if (!form) return "conversation_ended";
+        auto promise = std::make_shared<std::promise<std::string>>();
+        auto future = promise->get_future();
+        const auto dispatch = dispatcher_.try_enqueue(cancellation.generation(),
+            [promise, who = runtime::RuntimeActorIdentity{*form, actor.origin_plugin, actor.playthrough_id}](
+                runtime::IFalloutRuntime& fallout) {
+                try { promise->set_value(fallout.resume_after_conversation(who)); }
+                catch (...) { promise->set_value("conversation_ended"); }
+            });
+        if (dispatch != runtime::DispatchResult::accepted) return "conversation_ended";
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        while (future.wait_for(std::chrono::milliseconds{10}) != std::future_status::ready) {
+            if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+                std::chrono::steady_clock::now() >= limit) return "conversation_ended";
         }
         return future.get();
     }

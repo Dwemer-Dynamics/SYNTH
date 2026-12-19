@@ -38,6 +38,14 @@ public:
         slot_.reset();
     }
 
+    // Any thread: A87-1 end_conversation. Ends the slot only when that NPC owns it.
+    void release(const runtime::RuntimeActorIdentity& npc) noexcept {
+        std::scoped_lock lock{mutex_};
+        if (slot_ && slot_->pair.npc.form_id == npc.form_id && slot_->pair.npc.origin_plugin == npc.origin_plugin &&
+            slot_->pair.npc.playthrough_id == npc.playthrough_id)
+            slot_.reset();
+    }
+
     // Game thread, once per frame. `playing` is the turn owning the SYNTH line playing now, if any: once that is this
     // slot's turn the reply has started and the slot ends. Returns the pair to look while the slot is live.
     [[nodiscard]] std::optional<Pair> pump(const core::CancellationToken* playing, std::uint64_t generation,

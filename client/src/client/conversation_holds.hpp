@@ -30,6 +30,13 @@ public:
             }
         if (entries_.size()<16) entries_.push_back({{std::move(actor),token,approach_player},now+std::chrono::seconds{90}});
     }
+    // A87-1: an NPC that ended the conversation leaves it at once; the other participants keep their holds.
+    // Erasing an entry that is already gone does nothing, so a second end is harmless.
+    void release(const runtime::RuntimeActorIdentity& actor) {
+        std::scoped_lock lock{mutex_};
+        std::erase_if(entries_,[&](const auto& entry){ return entry.hold.actor.form_id==actor.form_id &&
+            entry.hold.actor.origin_plugin==actor.origin_plugin && entry.hold.actor.playthrough_id==actor.playthrough_id; });
+    }
     [[nodiscard]] std::vector<runtime::RuntimeConversationHold> frame(bool busy, core::RuntimeGeneration generation,
             core::SnapshotClock::time_point now=core::SnapshotClock::now()) {
         std::scoped_lock lock{mutex_};
