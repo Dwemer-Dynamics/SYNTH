@@ -21,8 +21,8 @@ final class WorldEventHistory
     private const RETRY_WINDOW = 256;
 
     /**
-     * Stores every world event carried by a context event; a retry of the same event is a no-op. Returns the IDs of the
-     * events this context recorded for the first time.
+     * Stores every world event carried by a context event, except the kinds in WORLD_EVENTS_IGNORED; a retry of the same
+     * event is a no-op. Returns the IDs of the events this context recorded for the first time.
      *
      * @param object $db The request's database connection.
      * @param array<string, mixed> $event The validated context event.
@@ -40,6 +40,13 @@ final class WorldEventHistory
             throw new DomainException('world_events_capability_required');
         }
         $events = WorldEvent::validate($payload['world_events']);
+        // Kinds the player chose not to remember (WORLD_EVENTS_IGNORED) are dropped here, after validation: never stored,
+        // so never commented on (WorldEventComment) nor turned into facts (GameplayLearning). The context is still admitted.
+        $ignored = (array) (\Synth\Bootstrap::config('WORLD_EVENTS_IGNORED') ?? []);
+        $events = array_values(array_filter($events, static fn (array $world): bool => !in_array($world['kind'], $ignored, true)));
+        if ($events === []) {
+            return [];
+        }
         $player = array_intersect_key($payload['player'], array_flip(['form_id', 'origin_plugin', 'playthrough_id']));
         $playerName = self::clean($payload['player']['display_name']);
         // Everyone present may recall it: the player, the published audience and the actors the events name.

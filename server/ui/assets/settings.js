@@ -68,7 +68,7 @@ const synthSettingsLayout = (() => {
         ],
         'world': [
             ['Filters & Blacklists', 'Places, items and event types NPCs never hear about. One value per comma.', ['LOCATION_BLACKLIST',
-                'ITEM_BLACKLIST', 'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER']],
+                'ITEM_BLACKLIST', 'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER', 'WORLD_EVENTS_IGNORED']],
             ['Background Life', 'NPCs that live their own day while you are elsewhere. The roster is on the Background Life page.', [
                 'BGL_ENABLED', 'BGL_MAP_REVEAL_ALL', 'BGL_AUTO_ENROLL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200}], ['BGL_ROSTER_MAX', {min: 1, max: 50}],
                 ['BGL_TRACK_MINUTES', {min: 1, max: 60}]]],
@@ -476,6 +476,18 @@ SynthUi.page('settings', ctx => {
                 write: value => { box.checked = value === true || value === 'true' || value === 1 || value === '1'; }};
         }
         const values = extra.values || (Array.isArray(definition.options) ? definition.options.map(String) : null);
+        // A list setting: one tick per allowed value; read() gives the ticked values in the declared order.
+        if (type === 'selectmultiple' && values) {
+            const boxes = values.map(value => h('input', {type: 'checkbox', value, disabled}));
+            const control = h('div', {id, class: 'st-context-group'},
+                ...boxes.map(box => h('label', {class: 'st-context-option'}, box, h('code', {text: box.value}))));
+            return {control, wide: true, read: () => boxes.filter(box => box.checked).map(box => box.value), write: value => {
+                let list = value;
+                try { list = typeof value === 'string' && value.trim() ? JSON.parse(value) : value; } catch { list = []; }
+                const on = Array.isArray(list) ? list.map(String) : [];
+                for (const box of boxes) box.checked = on.includes(box.value);
+            }};
+        }
         if (type.startsWith('foreign:') || values) {
             const choices = type.startsWith('foreign:core_profiles:')
                 ? [['0', '— None —'], ...profiles.map(item => [String(item.id), item.label || 'Profile #' + item.id])]
