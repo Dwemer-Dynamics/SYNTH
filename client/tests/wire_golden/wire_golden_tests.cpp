@@ -1072,6 +1072,10 @@ json::Value describe(const pn::Payload& payload) {
                 {"native_turn", p.native_turn}, {"receipt_required", p.receipt_required}});
             // Only a player-directed Spectator line has a revision; every older golden stays as it was.
             if (p.spectator_revision) description.emplace_back("spectator_revision", *p.spectator_revision);
+            // Only a line whose gesture decoded shows one; a malformed gesture is dropped and the line still delivers.
+            if (p.gesture)
+                description.emplace_back("gesture", json::Value{pn::object({{"cue", p.gesture->cue},
+                    {"idle_form_id", std::uint64_t{p.gesture->idle_form_id}}})});
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::Action>) {
             auto description = pn::object({{"kind", "action"}, {"action_id", p.action_id}, {"idempotency_key", p.idempotency_key},
