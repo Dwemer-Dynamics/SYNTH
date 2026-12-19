@@ -4,13 +4,20 @@
   Far Harbor and Nuka-World locations the game exported, with search, map, region, type and playthrough-state filters,
   the catalog's sync state, and a record dialog. ui/assets/locations.js fills it from /api/v1/locations/catalog.
 
-  Read only. chevo edits a game location's overrides and custom locations here; SYNTH's catalog has neither (the edit
-  API's location entities are read-only and custom locations are a later feature), so a resync is the only change.
+  The catalog is read only: chevo also edits a game location's overrides here, which SYNTH does not store, so a resync is
+  its only change. The Custom places view (?view=places) lists the places the player named (core_location_place,
+  managers/LocationManager/LocationPlaces): name the spot the player stands on, rename it, change its radius or description,
+  or delete it, through /api/v1/edit/locations/places.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations and their discovered and cleared states by playthrough'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=playthrough-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=places-1">{% endblock %}
 {% block page_body %}
+<nav class="wk-views" aria-label="Location views">
+    <a class="wk-tab" data-view-link="catalog" aria-current="page">All locations</a>
+    <a class="wk-tab" data-view-link="places">Custom places</a>
+</nav>
+<div data-view="catalog">
 <section class="locations-sync" aria-label="Location sync" data-sync>
     <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
     <p class="synth-callout is-warning" data-sync-warning hidden></p>
@@ -43,6 +50,44 @@
 <nav class="locations-pager" aria-label="Location pages" data-pager hidden>
     <a class="button" data-previous>&laquo; Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next &raquo;</a>
 </nav>
+</div>
+<div data-view="places" hidden>
+<h2 class="locations-heading">Custom places</h2>
+<p class="synth-muted locations-places-note">Name the spot where the player stands, such as a camp or a home. NPCs are told when the player is at a named place, and nearby named places are listed with the discovered ones. Outdoors only, with flat Fallout 4 running this playthrough. A place belongs to the playthrough, not to one save.</p>
+<form class="locations-toolbar" data-place-form aria-label="Name the spot where I stand">
+    <div class="locations-filters">
+        <label>Playthrough: <select name="playthrough"></select></label>
+        <label>Name: <input name="name" maxlength="80" required autocomplete="off" placeholder="Red Rocket Camp"></label>
+        <label>Radius: <input type="number" name="radius" min="256" max="20000" step="1" value="2048" aria-describedby="place-radius-note"></label>
+        <span class="synth-muted" id="place-radius-note">game units (70 per metre)</span>
+    </div>
+    <div class="locations-actions">
+        <label class="locations-place-description">Description: <input name="description" maxlength="1000" autocomplete="off" placeholder="Optional, told to NPCs with the name"></label>
+        <button type="submit">Name the spot where I stand</button>
+    </div>
+</form>
+<p class="synth-status" data-place-status role="status" tabindex="-1">Loading custom places…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Custom places" data-place-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col">Name</th><th scope="col">Map</th><th scope="col">Centre</th><th scope="col">Radius</th><th scope="col">Description</th><th scope="col">Actions</th></tr></thead>
+        <tbody data-place-rows></tbody>
+    </table>
+</div>
+</div>
+<dialog class="control-dialog" data-place-dialog aria-labelledby="place-edit-title">
+    <form method="dialog" data-place-edit>
+        <div class="control-dialog-head">
+            <h2 id="place-edit-title" class="control-dialog-title">Edit place</h2>
+            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-place-cancel>Cancel</button></div>
+        </div>
+        <p class="synth-status" data-place-edit-status role="status"></p>
+        <div class="locations-place-fields">
+            <label>Name <input name="name" maxlength="80" required autocomplete="off"></label>
+            <label>Radius (game units) <input type="number" name="radius" min="256" max="20000" step="1" required></label>
+            <label>Description <textarea name="description" maxlength="1000" rows="4"></textarea></label>
+        </div>
+    </form>
+</dialog>
 <dialog class="control-dialog" data-dialog aria-labelledby="location-title">
     <div class="control-dialog-head">
         <h2 id="location-title" class="control-dialog-title" data-dialog-title tabindex="-1">Location</h2>
@@ -64,4 +109,4 @@
     </div>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=playthrough-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=places-1" defer></script>{% endblock %}

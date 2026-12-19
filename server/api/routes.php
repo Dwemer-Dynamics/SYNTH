@@ -123,6 +123,12 @@ if (preg_match('#^locations/catalog/[^/]+$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['GET', 'HEAD'], 'locations/catalog.php'];
 }
 
+// The Locations page's Custom places tab (managers/LocationManager/LocationPlaces): places the player named; own gates.
+if (preg_match('#^edit/locations/places/[^/]+(?:/[^/]+)?$#D', $route) === 1) {
+    require __DIR__ . '/v1/editing/location-places.php';
+    return;
+}
+
 if (preg_match('#^tts/pronunciations/[^/]+$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['PATCH', 'DELETE'], 'tts/pronunciations.php'];
 }
