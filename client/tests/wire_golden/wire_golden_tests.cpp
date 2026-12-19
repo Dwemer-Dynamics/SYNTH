@@ -505,6 +505,7 @@ std::vector<pn::NativeWorldEvent> world_events(const json::Value& list) {
                        core::WorldEventKind::mod_event, core::WorldEventKind::lock_picked, core::WorldEventKind::terminal_hacked,
                        core::WorldEventKind::items_crafted, core::WorldEventKind::location_cleared,
                        core::WorldEventKind::settlement_built, core::WorldEventKind::items_harvested,
+                       core::WorldEventKind::player_addicted,
                        core::WorldEventKind::object_activated})
             if (core::world_event_kind_name(k) == kind) e.kind = k;
         if (const auto* a = opt(v, "actor")) e.actor = named(*a);

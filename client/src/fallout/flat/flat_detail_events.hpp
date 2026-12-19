@@ -6,11 +6,18 @@
 #include "core/world_event.hpp"
 
 #include <F4SE/F4SE.h>
+#include <RE/A/AlchemyItem.h>
 #include <RE/B/BSTEvent.h>
+#include <RE/C/Calendar.h>
+#include <RE/E/EffectItem.h>
+#include <RE/E/EffectSetting.h>
 #include <RE/I/ItemCrafted.h>
 #include <RE/L/LocksPicked.h>
+#include <RE/S/SpellItem.h>
+#include <RE/T/TESDataHandler.h>
 #include <RE/T/TESHarvestEvent.h>
 #include <RE/T/TESLocationClearedEvent.h>
+#include <RE/T/TESMagicEffectApplyEvent.h>
 #include <RE/T/TerminalHacked.h>
 #include <RE/W/Workshop.h>
 
@@ -46,6 +53,10 @@ using namespace std::literals;
 //   flushed once the workshop menu is closed and nothing was placed for craft_quiet. Scrapping is not reported.
 // - items_harvested (detail.v2): TESHarvestEvent, kept only when the player harvested. Harvests within harvest_window of
 //   the first one become one event of up to 8 stacks.
+// - player_addicted (detail.v3): TESMagicEffectApplyEvent on the player whose effect belongs to an addiction spell named by
+//   some ALCH's addictionItem (the map is read from TESDataHandler; no FormIDs are hard-coded). At most once per addiction
+//   per addiction_quiet_hours of game time. Effects applied while loading, and for addiction_settle after, are dropped,
+//   since a load may re-apply the addictions the player already has. Survival illnesses are not included.
 class FlatDetailEvents final {
 public:
     // Idempotent. Each source is optional; a missing one only leaves its kind silent.
@@ -58,7 +69,8 @@ public:
         RE::ItemCrafted::RegisterSink(&craft_sink_);
         RE::Workshop::RegisterForItemPlaced(&placed_sink_);
         if (auto* harvest = RE::TESHarvestEvent::ItemHarvested::GetEventSource()) harvest->RegisterSink(&harvest_sink_);
-        REX::INFO("SYNTH detail events: lock, terminal, crafting, cleared-location, workshop and harvest sinks installed");
+        if (auto* effects = RE::TESMagicEffectApplyEvent::GetEventSource()) effects->RegisterSink(&affliction_sink_);
+        REX::INFO("SYNTH detail events: lock, terminal, crafting, cleared-location, workshop, harvest and addiction sinks installed");
     }
 
     // Not granted, turned off, a new save or session retirement: forget everything observed.
@@ -72,11 +84,14 @@ public:
         harvest_ = {};
         workshop_open_ = false;
         cleared_.clear();
+        addicted_.clear();
+        settled_ = false;
     }
 
-    // Game pump only. Appends at most the free room of the batch. `detail` and `detail_v2` are the server's grants; a kind
-    // without its grant is dropped as observed.
-    static void poll(core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out, bool detail, bool detail_v2) {
+    // Game pump only. Appends at most the free room of the batch. `detail`, `detail_v2` and `detail_v3` are the server's
+    // grants; a kind without its grant is dropped as observed.
+    static void poll(core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out, bool detail, bool detail_v2,
+                     bool detail_v3) {
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!installed_ || !ui || !player) return;
@@ -93,10 +108,16 @@ public:
         const bool workshop_open = ui->GetMenuOpen("WorkshopMenu"sv);
         const bool building = workshop_open || workshop_open_;
         workshop_open_ = workshop_open;
+        // Addiction effects count only once the game has run addiction_settle past a reset or a loading screen.
+        if (!settled_ || ui->GetMenuOpen("LoadingMenu"sv)) {
+            settled_ = true;
+            settle_until_ = now + addiction_settle;
+        }
         for (std::size_t i = 0; i < count; ++i) {
             const auto& entry = raw[i];
             const bool v2 = entry.kind == RawKind::placed || entry.kind == RawKind::harvested;
-            if (v2 ? !detail_v2 : !detail) continue;
+            const bool granted = entry.kind == RawKind::afflicted ? detail_v3 : v2 ? detail_v2 : detail;
+            if (!granted) continue;
             switch (entry.kind) {
                 case RawKind::lock:
                     keep(base_event(core::WorldEventKind::lock_picked, now), out);
@@ -137,6 +158,9 @@ public:
                     gathered = std::min(gathered + 1, core::world_count_limit);
                     break;
                 }
+                case RawKind::afflicted:
+                    if (now >= settle_until_) addicted(entry.first, now, out);
+                    break;
             }
         }
         if (!detail_v2) {
@@ -151,10 +175,11 @@ public:
     }
 
 private:
-    enum class RawKind : std::uint8_t { lock, terminal, crafted, cleared, placed, harvested };
+    enum class RawKind : std::uint8_t { lock, terminal, crafted, cleared, placed, harvested, afflicted };
     struct Raw final {
         RawKind kind{};
-        // crafted: station base, recipe; cleared: location; placed: workshop reference, placed base; harvested: -, item
+        // crafted: station base, recipe; cleared: location; placed: workshop reference, placed base; harvested: -, item;
+        // afflicted: magic effect
         std::uint32_t first{}, second{};
         RE::ObjectRefHandle terminal{};
     };
@@ -172,6 +197,12 @@ private:
     static constexpr std::size_t raw_capacity = 32;
     static constexpr auto craft_quiet = 3s;
     static constexpr auto harvest_window = 30s;
+    static constexpr auto addiction_settle = 10s;
+    static constexpr double addiction_quiet_hours = 10.0 / 60.0;
+    // An addiction spell's magic effect: the spell (the event's object) and the ALCH that names it.
+    struct Addiction final {
+        std::uint32_t spell{}, item{};
+    };
 
     static void record(const Raw& entry) noexcept {
         std::unique_lock lock{mutex_, std::try_to_lock};
@@ -228,6 +259,64 @@ private:
             return RE::BSEventNotifyControl::kContinue;
         }
     };
+
+    class AfflictionSink final : public RE::BSTEventSink<RE::TESMagicEffectApplyEvent> {
+    public:
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESMagicEffectApplyEvent& event,
+                                              RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*) override {
+            const auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || event.target.get() != player || event.magicEffectFormID == 0) return RE::BSEventNotifyControl::kContinue;
+            // Once the map is built, effects of no addiction never take a ring slot.
+            if (const auto* known = addiction_effects_.load(std::memory_order_acquire);
+                known && !std::ranges::binary_search(*known, event.magicEffectFormID))
+                return RE::BSEventNotifyControl::kContinue;
+            record({RawKind::afflicted, event.magicEffectFormID});
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+
+    // Game thread, once per process: every magic effect of an ALCH's addiction spell. Forms are fixed after data load.
+    static const std::map<std::uint32_t, Addiction>& addictions() {
+        if (addictions_built_) return addictions_;
+        addictions_built_ = true;
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        if (!handler) return addictions_;
+        for (const auto* item : handler->GetFormArray<RE::AlchemyItem>()) {
+            const auto* spell = item ? item->data.addictionItem : nullptr;
+            if (!spell) continue;
+            for (const auto* effect : spell->listOfEffects)
+                if (effect && effect->effectSetting)
+                    addictions_.try_emplace(effect->effectSetting->GetFormID(), Addiction{spell->GetFormID(), item->GetFormID()});
+        }
+        // Published once and kept for the process (sorted, from the map's order), so the sink can read it on any thread.
+        auto* effects = new std::vector<std::uint32_t>;
+        for (const auto& entry : addictions_) effects->push_back(entry.first);
+        addiction_effects_.store(effects, std::memory_order_release);
+        REX::INFO("SYNTH detail events: {} addiction effects mapped", effects->size());
+        return addictions_;
+    }
+
+    // One addiction effect on the player: a player_addicted event naming the addiction, unless it was sent lately.
+    static void addicted(std::uint32_t effect, core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out) {
+        const auto& map = addictions();
+        const auto found = map.find(effect);
+        if (found == map.end()) return;
+        const auto* spell = RE::TESForm::GetFormByID<RE::SpellItem>(found->second.spell);
+        const auto* item = RE::TESForm::GetFormByID<RE::AlchemyItem>(found->second.item);
+        if (!spell) return;
+        // An addiction spell has several effects; one is enough, then quiet for addiction_quiet_hours of game time.
+        const auto* calendar = RE::Calendar::GetSingleton();
+        const double hours = calendar ? static_cast<double>(calendar->GetHoursPassed()) : 0.0;
+        if (const auto last = addicted_.find(found->second.spell);
+            last != addicted_.end() && hours >= last->second && hours - last->second < addiction_quiet_hours)
+            return;
+        addicted_[found->second.spell] = hours;
+        std::string_view name = item ? std::string_view{item->data.addictionName} : std::string_view{};
+        if (core::bound_reading_title(name).empty()) name = RE::TESFullName::GetFullName(*spell);
+        auto event = base_event(core::WorldEventKind::player_addicted, now);
+        event.object = named(*spell, name);
+        keep(std::move(event), out);
+    }
 
     // A name the wire accepts, or nothing.
     static std::optional<core::WorldForm> named(const RE::TESForm& form, std::string_view name) {
@@ -314,6 +403,7 @@ private:
     static inline ClearedSink cleared_sink_;
     static inline PlacedSink placed_sink_;
     static inline HarvestSink harvest_sink_;
+    static inline AfflictionSink affliction_sink_;
     static inline std::atomic_bool installed_{};
     static inline std::mutex mutex_;
     static inline std::array<Raw, raw_capacity> raw_{};
@@ -323,6 +413,12 @@ private:
     static inline Batch harvest_{};
     static inline bool workshop_open_{};
     static inline std::set<std::uint32_t> cleared_;
+    static inline std::map<std::uint32_t, Addiction> addictions_;
+    static inline bool addictions_built_{};
+    static inline std::atomic<const std::vector<std::uint32_t>*> addiction_effects_{};
+    static inline std::map<std::uint32_t, double> addicted_;
+    static inline bool settled_{};
+    static inline core::SnapshotClock::time_point settle_until_{};
 };
 
 }  // namespace synth::adapters

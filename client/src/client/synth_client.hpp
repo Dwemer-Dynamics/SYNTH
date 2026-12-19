@@ -387,6 +387,10 @@ public:
     [[nodiscard]] bool detail_events_v2_ready() const noexcept {
         return detail_events_v2_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // The player getting addicted (player_addicted): world events plus the detail_events_v3 grant.
+    [[nodiscard]] bool detail_events_v3_ready() const noexcept {
+        return detail_events_v3_negotiated_.load(std::memory_order_acquire) && world_events_ready();
+    }
     // Activator use (object_activated): world events plus the activation_events grant.
     [[nodiscard]] bool activation_events_ready() const noexcept {
         return activation_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
@@ -605,6 +609,7 @@ public:
             world_events_negotiated_.store(false, std::memory_order_release);
             detail_events_negotiated_.store(false, std::memory_order_release);
             detail_events_v2_negotiated_.store(false, std::memory_order_release);
+            detail_events_v3_negotiated_.store(false, std::memory_order_release);
             activation_events_negotiated_.store(false, std::memory_order_release);
             plugin_actions_negotiated_.store(false, std::memory_order_release);
             event_comments_negotiated_.store(false, std::memory_order_release);
@@ -754,6 +759,9 @@ public:
                 std::memory_order_release);
             detail_events_v2_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->detail_events_v2 &&
                 std::ranges::find(options_.capabilities,"context.world_events.detail.v2")!=options_.capabilities.end(),
+                std::memory_order_release);
+            detail_events_v3_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->detail_events_v3 &&
+                std::ranges::find(options_.capabilities,"context.world_events.detail.v3")!=options_.capabilities.end(),
                 std::memory_order_release);
             activation_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->activation_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.activation.v1")!=options_.capabilities.end(),
@@ -961,6 +969,9 @@ public:
             if (!detail_events_v2_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_detail_v2_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge settlement and harvest world event support"};
+            if (!detail_events_v3_ready() && std::ranges::any_of(world_events, [](const auto& value) {
+                    return core::world_event_detail_v3_kind(value.event.kind); }))
+                throw std::invalid_argument{"server did not acknowledge addiction world event support"};
             if (!activation_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_activation_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge activator world event support"};
@@ -2843,6 +2854,7 @@ private:
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool detail_events_negotiated_{};
     std::atomic_bool detail_events_v2_negotiated_{};
+    std::atomic_bool detail_events_v3_negotiated_{};
     std::atomic_bool activation_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool event_comments_negotiated_{};

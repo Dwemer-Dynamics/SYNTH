@@ -398,6 +398,11 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
   - `settlement_built`: `items` (1 to 8 stacks placed in one workshop menu visit), `truncated`, optional `object` (the
     settlement's location). Scrapping is not reported.
   - `items_harvested`: `items` (1 to 8 stacks the player harvested within 30 s), `truncated`; no `object`.
+- The player getting addicted (2026-12-19), only with capability `context.world_events.detail.v3` (listed in the guarded
+  tail right after `context.world_events.detail.v2`, so only a server that advertised 256 capabilities sees it) and an init
+  status carrying `detail_events_v3: true`.
+  - `player_addicted`: `object` (the addiction spell, named by the chem's addiction name, for example `Jet`); no `actor`,
+    `items` or `count`. At most once per addiction per 10 game minutes. Survival illnesses are not reported.
 - Activator use (2026-12-19), only with capability `context.world_events.activation.v1` (listed in the guarded tail after
   `context.world_events.detail.v2`, so only a server that advertised 256 capabilities sees it) and an init status carrying
   `activation_events: true`.

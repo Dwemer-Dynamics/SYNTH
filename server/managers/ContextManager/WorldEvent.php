@@ -5,8 +5,9 @@
  * furniture used, an item picked up, an exchange with a companion, someone going down), mod_event: a line another
  * mod reported through SYNTH's public mod API, and the small deeds of context.world_events.detail.v1 (a lock picked, a
  * terminal hacked, items crafted at a station, a location cleared) and the settlement work and gathering of
- * context.world_events.detail.v2 (items built in one workshop visit, plants harvested), and an activator the player used
- * (a switch, button or lever) under context.world_events.activation.v1.
+ * context.world_events.detail.v2 (items built in one workshop visit, plants harvested), the player getting addicted
+ * (context.world_events.detail.v3), and an activator the player used (a switch, button or lever) under
+ * context.world_events.activation.v1.
  *
  * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
  * quoted for the prompt.
@@ -21,13 +22,16 @@ final class WorldEvent
 {
     // conf_schema.json WORLD_EVENTS_IGNORED.values must list every kind here, or players cannot switch a new kind off.
     public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
-        'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::ACTIVATION_KINDS];
+        'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::DETAIL_V3_KINDS, ...self::ACTIVATION_KINDS];
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
     // Kinds only a client that listed DETAIL_V2_CAPABILITY may send; the init grants them as detail_events_v2.
     public const DETAIL_V2_KINDS = ['settlement_built', 'items_harvested'];
     public const DETAIL_V2_CAPABILITY = 'context.world_events.detail.v2';
+    // Kinds only a client that listed DETAIL_V3_CAPABILITY may send; the init grants them as detail_events_v3.
+    public const DETAIL_V3_KINDS = ['player_addicted'];
+    public const DETAIL_V3_CAPABILITY = 'context.world_events.detail.v3';
     // Kinds only a client that listed ACTIVATION_CAPABILITY may send; the init grants them as activation_events.
     public const ACTIVATION_KINDS = ['object_activated'];
     public const ACTIVATION_CAPABILITY = 'context.world_events.activation.v1';
@@ -54,6 +58,7 @@ final class WorldEvent
         'location_cleared' => [['object'], []],
         'settlement_built' => [['items', 'truncated'], ['object']],
         'items_harvested' => [['items', 'truncated'], []],
+        'player_addicted' => [['object'], []],
         'object_activated' => [['object'], []],
     ];
     private const MAX_WIRE_INTEGER = 9007199254740991;
@@ -166,6 +171,28 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether an init asks for the player getting addicted on a lane that may have world events.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isDetailV3Offered(array $event): bool
+    {
+        return self::isOffered($event) && in_array(self::DETAIL_V3_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Tells whether a validated list carries an addiction its event did not list DETAIL_V3_CAPABILITY for.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @param array<string, mixed> $event The decoded wire event that carries them.
+     */
+    public static function needsDetailV3(array $events, array $event): bool
+    {
+        return !in_array(self::DETAIL_V3_CAPABILITY, $event['capabilities'] ?? [], true)
+            && array_intersect(array_column($events, 'kind'), self::DETAIL_V3_KINDS) !== [];
+    }
+
+    /**
      * Tells whether an init asks for activator use on a lane that may have world events.
      *
      * @param array<string, mixed> $event The decoded wire event.
@@ -236,6 +263,8 @@ final class WorldEvent
                     . (isset($event['object']) ? ' at ' . $name($event['object']) : '') . '.';
             case 'items_harvested':
                 return $playerName . ' gathers ' . self::stacks($event['items']) . ($event['truncated'] ? ' and more' : '') . '.';
+            case 'player_addicted':
+                return $playerName . ' is now addicted to ' . $name($event['object']) . '.';
             case 'object_activated':
                 // "uses" rather than guessing whether the activator is a switch, a button or a lever.
                 return $playerName . ' uses the ' . $name($event['object']) . '.';
@@ -296,7 +325,7 @@ final class WorldEvent
             'lock_picked', 'terminal_hacked' => !array_key_exists('object', $event) || self::validForm($event['object']),
             'items_crafted', 'settlement_built' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated'])
                 && (!array_key_exists('object', $event) || self::validForm($event['object'])),
-            'location_cleared', 'object_activated' => self::validForm($event['object']),
+            'location_cleared', 'player_addicted', 'object_activated' => self::validForm($event['object']),
             'items_harvested' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated']),
         };
         if (!$valid) {

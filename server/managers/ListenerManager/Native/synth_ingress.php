@@ -1395,6 +1395,10 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
         && \Synth\Managers\ContextManager\WorldEvent::needsDetailV2($event['payload']['world_events'],$event))
         synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_detail_v2_required']]);
+    // The player getting addicted needs context.world_events.detail.v3 (detail_events_v3 grant).
+    if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
+        && \Synth\Managers\ContextManager\WorldEvent::needsDetailV3($event['payload']['world_events'],$event))
+        synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_detail_v3_required']]);
     // Activator use (object_activated) needs context.world_events.activation.v1 (activation_events grant).
     if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
         && \Synth\Managers\ContextManager\WorldEvent::needsActivation($event['payload']['world_events'],$event))

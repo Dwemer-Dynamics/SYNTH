@@ -24,13 +24,16 @@ schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORL
 | `location_cleared` | same | pinned `TESLocationClearedEvent` source; only while the player stands in that location, once per location per load |
 | `settlement_built` | sent after `detail_events_v2` (same setting) | `Workshop::RegisterForItemPlaced`, kept only while `WorkshopMenu` is open; one event per workshop visit (up to 8 stacks, the workshop's location as `object`), sent once the menu is closed for 3 seconds; scrapping is not reported |
 | `items_harvested` | same | `TESHarvestEvent::ItemHarvested` source, kept only when the player harvested; harvests within 30 seconds of the first become one event (up to 8 stacks) |
+| `player_addicted` | sent after `detail_events_v3` (same setting) | `TESMagicEffectApplyEvent` on the player whose effect belongs to an ALCH's `addictionItem` spell (map read from `TESDataHandler`, no hard-coded FormIDs); `object` is the addiction spell named by the ALCH's `addictionName`; once per addiction per 10 game minutes; effects during a load and for 10 seconds after are dropped. Not checked in game yet |
 | `object_activated` | sent after `activation_events` (same setting) | a second `TESActivateEvent` sink (`src/fallout/flat/flat_activation_events.hpp`), kept only when the player activated a base form of type ACTI with a name; terminals, doors, containers and furniture have other form types; skipped while `WorkshopMenu` is open; one event per object per 30 seconds |
 
-The last six live in `src/fallout/flat/flat_detail_events.hpp` and need capability `context.world_events.detail.v1` plus
+The last eight live in `src/fallout/flat/flat_detail_events.hpp` and need capability `context.world_events.detail.v1` plus
 the server's `status.detail_events: true`, because an older server refuses the whole list over one unknown kind. They
 only add history rows; a remark needs its key ticked in the server's `RPG_COMMENTS`, which no default list does.
 `settlement_built` and `items_harvested` need `context.world_events.detail.v2` and `status.detail_events_v2: true`; the
 capability is listed after `context.nearby_equipment.v1`, so only a server that took 256 capabilities sees it.
+`player_addicted` needs `context.world_events.detail.v3` and `status.detail_events_v3: true`, listed right after
+`context.world_events.detail.v2` in the same guarded tail.
 `object_activated` needs `context.world_events.activation.v1` (listed after detail.v2) and `status.activation_events: true`.
 
 `current_package.procedure` is not added: see "Package procedure" below.
