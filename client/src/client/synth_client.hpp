@@ -801,6 +801,7 @@ public:
                 std::memory_order_release);
             illness_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->illness_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.illness.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
             magazine_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->magazine_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.magazine.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
