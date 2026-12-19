@@ -561,7 +561,7 @@ class RuntimeContextDao
                      WHERE h.session_id=c.session_id AND h.generation=c.generation
                        AND h.playthrough_id=c.playthrough_id AND h.context_sequence=c.snapshot_sequence
                        AND h.request_id = ?
-                       AND h.event_payload->>'type' IN ('world_context','nearby_items','points_of_interest','quest_observation','quest_events','player_event','reading_event','world_event','actor_equipment','actor_resurrection','backgroundchat')
+                       AND h.event_payload->>'type' IN ('world_context','nearby_items','points_of_interest','quest_observation','quest_events','player_event','reading_event','world_event','actor_equipment','actor_resurrection','player_consume','backgroundchat')
                 ),0))
                 WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ? AND c.playthrough_id = ?",
             [$requestId, $sessionId, $generation, $sequence, $playthroughId]
