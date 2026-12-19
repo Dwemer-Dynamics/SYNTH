@@ -674,8 +674,8 @@ final class GameplayLearning
      */
     public static function plantRumor(array $body): array
     {
-        if (array_diff(array_keys($body), ['where', 'text', 'lifetime_days']) !== []) {
-            throw EditError::invalid('Send only where, text and lifetime_days.', 'bad_body');
+        if (array_diff(array_keys($body), ['where', 'text', 'lifetime_days', 'playthrough']) !== []) {
+            throw EditError::invalid('Send only where, text, lifetime_days and an optional playthrough.', 'bad_body');
         }
         $where = is_string($body['where'] ?? null) ? trim($body['where']) : '';
         $place = mb_strtolower($where, 'UTF-8') === 'everywhere' ? '' : GameplayKnowledge::tag($where);
@@ -691,7 +691,7 @@ final class GameplayLearning
         if (!is_int($days) || $days < 1 || $days > self::MAX_MANUAL_DAYS) {
             throw EditError::invalid('A rumor is told for 1 to 365 game days.', 'invalid_days');
         }
-        $load = self::editableLoad();
+        $load = self::editableLoad($body);
         $audience = $place === '' ? RumorSeverity::ALL_REGIONS : [$place];
         $id = WorldKnowledgeGameplay::addManualRumor($load, self::MANUAL_SUBJECT[0], self::MANUAL_SUBJECT[1], $text, $audience,
             'manual:' . bin2hex(random_bytes(8)), $days, GameplayKnowledge::GAMETS_PER_DAY);
@@ -713,10 +713,10 @@ final class GameplayLearning
     public static function extendRumor(int $factId, array $body): array
     {
         $days = $body['days'] ?? null;
-        if (array_keys($body) !== ['days'] || !is_int($days) || $days < 1 || $days > self::MAX_MANUAL_DAYS) {
+        if (array_diff(array_keys($body), ['days', 'playthrough']) !== [] || !is_int($days) || $days < 1 || $days > self::MAX_MANUAL_DAYS) {
             throw EditError::invalid('Send days: 1 to 365.', 'invalid_days');
         }
-        $result = WorldKnowledgeGameplay::extendFact(self::editableLoad(), $factId, $days, GameplayKnowledge::GAMETS_PER_DAY,
+        $result = WorldKnowledgeGameplay::extendFact(self::editableLoad($body), $factId, $days, GameplayKnowledge::GAMETS_PER_DAY,
             GameplayKnowledge::MAX_AGE_DAYS, self::MAX_MANUAL_DAYS);
 
         return match (true) {
@@ -728,7 +728,7 @@ final class GameplayLearning
     }
 
     // The sole active load a hand-written rumor or an Extend applies to; refused while the layer is off or nothing is loaded.
-    private static function editableLoad(): array
+    private static function editableLoad(array $body): array
     {
         if (!GameplayKnowledge::enabled()) {
             throw EditError::conflict('Gameplay World Knowledge is off.', 'disabled');
@@ -738,6 +738,9 @@ final class GameplayLearning
             throw EditError::conflict('One active playthrough with a game clock is required. Load a save first.', 'no_load');
         }
 
+        if (array_key_exists('playthrough', $body) && $body['playthrough'] !== $load['playthrough_id']) {
+            throw EditError::conflict('The playthrough changed. Refresh before writing.', 'load_changed');
+        }
         return $load;
     }
 

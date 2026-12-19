@@ -388,6 +388,13 @@ dialogue-only, not physical-perception proof. A source review found no wrong-gra
 model-answer review, migration or game run. VR is unavailable. See
 [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md).
 
+## Dynamic Knowledge dashboard
+
+World Knowledge → Dynamic Knowledge opens Facts. Acquaintances and Rumors share the playthrough inspector.
+Search and state, source and severity filters run before pagination. Settings links open the global editor.
+Add rumor and Extend send the displayed playthrough and reject a different load owner. Article access,
+prompt selection and worker behavior are unchanged.
+
 ## NPC World Knowledge tags
 
 General shows inherited and custom tags together for one NPC. Removing inherited access saves

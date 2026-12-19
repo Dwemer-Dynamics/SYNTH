@@ -7,10 +7,27 @@ SynthUi.page('worldknowledge-play', ctx => {
     'use strict';
     const {root, data, h, api, signal, url, status} = ctx;
     const get = key => root.querySelector('[data-' + key + ']');
-    const records = get('records'), line = get('status'), find = get('find');
+    const records = get('records'), line = get('status'), filters = get('filters');
     const next = get('next'), prev = get('prev'), refresh = get('refresh'), scope = get('scope');
     const limit = 25, adder = root.querySelector('[data-add-rumor]');
-    let offset = 0, lastScope = '';
+    let offset = 0, lastScope = '', playthrough = '', writable = false;
+    let applied = {};
+    // Link to the owning editor, including when a setting has moved to Common.
+    function settings(values) {
+        const names = {INFINIUM: 'World Knowledge', GAMEPLAY: 'Gameplay learning', RUMOR_SCANNER: 'Daily scan',
+            RUMOR_JUDGE: 'Rumor judge', RUMOR_SCAN_MAX_CHARS: 'Characters per scan', RUMOR_SCAN_MAX_PER_DAY: 'Rumors per day',
+            GROUP_DEATHS_MIN: 'Deaths per group', GROUP_DEATHS_WINDOW_HOURS: 'Grouping window (hours)',
+            RUMOR_RETIRE_AFTER_DAYS: 'Delete after expiry (days, 0 keeps)'};
+        for (const [key, value] of Object.entries(values)) {
+            const label = names[key] || key.replace('RUMOR_LIFETIME_', '').toLowerCase() + ' lifetime (days)';
+            const href = url.ui('/configuration?tab=settings') + '#setting-global-WORLDKNOWLEDGE_' + key;
+            if (typeof value === 'boolean') {
+                get('switches').append(h('a', {href, text: label + ' · ' + (value ? 'On' : 'Off')}));
+            } else {
+                get('settings').append(h('dt', {text: label}), h('dd', {}, h('a', {href, text: String(value)})));
+            }
+        }
+    }
     const ticks = value => 'Day ' + (Math.floor(value / 10000000) + 1) + ' · ' + String(value) + ' ticks';
     const entry = item => {
         const fields = h('dl');
@@ -45,9 +62,11 @@ SynthUi.page('worldknowledge-play', ctx => {
             if (item.judge) field('Rumor judge', item.judge === 'none' ? 'Would not spread: witnesses only' : 'Would spread');
             if (!item.spread.length) field('Spread', item.source === 'manual' ? 'Never spreads' : 'Witnesses only');
             for (const step of item.spread) {
-                field(step.reached ? 'Reached' : 'Scheduled', ticks(step.after) + ' · ' + step.tags.join(', '));
+                const label = item.judge === 'none' ? 'Blocked by judge' : step.reached ? 'Reached'
+                    : step.expired_before_spread ? 'Expired before spreading' : 'Scheduled';
+                field(label, ticks(step.after) + ' · ' + step.tags.join(', '));
             }
-            if (!item.expired) {
+            if (writable && !item.expired) {
                 const days = h('input', {type: 'number', min: 1, max: 365, value: 7, required: true, 'aria-label': 'Game days'});
                 const form = h('form', {class: 'synth-toolbar', 'data-extend': true}, days, h('button', {type: 'submit', text: 'Extend'}));
                 form.addEventListener('submit', event => {
@@ -61,67 +80,76 @@ SynthUi.page('worldknowledge-play', ctx => {
         return h('details', {}, h('summary', {}, h('strong', {text: title}), note,
             h('small', {class: 'synth-muted', text: ticks(item.gamets)})), fields);
     };
-    function filter() {
-        const query = find.value.trim().toLowerCase();
-        let visible = 0;
-        for (const row of records.children) {
-            row.hidden = !row.textContent.toLowerCase().includes(query);
-            if (!row.hidden) visible++;
-        }
-        const count = records.childElementCount;
-        status(line, count ? 'Records ' + (offset + 1) + '–' + (offset + count) + (query ? ' · ' + visible + ' matching' : '')
-            : 'No records in this view at the loaded game time.');
-    }
-    async function load(start) {
+    // Pager requests keep the last submitted filters, even while the next search is being typed.
+    async function load(start, notice = '') {
         const opener = document.activeElement;
-        next.disabled = prev.disabled = refresh.disabled = find.disabled = true;
+        filters.inert = true;
+        next.disabled = prev.disabled = refresh.disabled = true;
+        writable = false;
+        if (adder) adder.querySelector('button').disabled = true;
         records.replaceChildren();
-        scope.textContent = find.value = '';
+        get('switches')?.replaceChildren();
+        get('settings')?.replaceChildren();
+        scope.textContent = '';
         status(line, 'Reading playthrough…');
         try {
-            const query = new URLSearchParams({view: data.view, limit, offset: start});
+            const query = new URLSearchParams({view: data.view, limit, offset: start, ...applied});
             const result = await api.json(url.root('/control/worldknowledge-play?' + query), {signal});
+            if (result.settings) settings(result.settings);
             if (!result.scope) {
-                status(line, 'One active playthrough with a game clock is required. Load a save and refresh.');
+                status(line, notice + 'One active playthrough with a game clock is required. Load a save and refresh.');
                 return;
             }
-            const {playthrough, variant, ticks: now} = result.scope;
+            playthrough = result.scope.playthrough;
+            const {variant, ticks: now} = result.scope;
             const current = JSON.stringify([playthrough, variant]);
             if (start && lastScope !== current) {
-                status(line, 'The active playthrough changed. Refresh to start again.');
+                status(line, notice + 'The active playthrough changed. Refresh to start again.');
                 return;
             }
+            if (adder && lastScope && lastScope !== current) adder.reset();
             lastScope = current;
+            if (result.counts) {
+                const {facts, people, rumors, last_scan: scanned} = result.counts;
+                get('switches').append(h('small', {class: 'synth-muted', text: scanned == null
+                    ? 'No scanned day recorded' : 'Last scanned · ' + ticks(scanned).split(' · ')[0]}));
+                get('switches').prepend(h('strong', {text: facts + ' facts · ' + people + ' acquaintances · ' + rumors + ' rumors'}));
+            }
+            writable = result.settings?.GAMEPLAY === true;
+            if (adder) adder.querySelector('button').disabled = !writable;
             offset = start;
             scope.textContent = playthrough + ' · ' + variant + ' · ' + ticks(now);
             records.replaceChildren(...result.items.map(entry));
             prev.disabled = !offset;
             next.disabled = !result.has_more;
-            find.disabled = !result.items.length;
-            filter();
+            const count = result.items.length;
+            status(line, notice + (count ? 'Records ' + (offset + 1) + '–' + (offset + count) + ' of ' + result.total
+                : offset ? 'No more records. Return to newer entries.' : 'No matching records at the loaded game time.'));
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, 'Playthrough records could not be read. Try refreshing.', 'error');
+            if (error?.name !== 'AbortError') status(line, notice + 'Playthrough records could not be read. Try refreshing.', 'error');
         } finally {
+            filters.inert = false;
             refresh.disabled = false;
-            if (!signal.aborted && document.activeElement === document.body && [refresh, prev, next].includes(opener)) {
+            if (!signal.aborted && document.activeElement === document.body && filters.contains(opener)) {
                 (opener.disabled ? refresh : opener).focus();
             }
         }
     }
     // One click-only write, then the current page is read again; resolves whether it was stored.
     async function write(form, path, body, done) {
-        const buttons = [...form.querySelectorAll('button')];
-        buttons.forEach(button => { button.disabled = true; });
+        if (!writable || filters.inert) return false;
+        filters.inert = records.inert = true;
+        if (adder) adder.inert = true;
         try {
-            await api.json(url.edit(path), {method: 'POST', body, purpose: api.EDIT, signal});
-            await load(offset);
-            status(line, done);
+            await api.json(url.edit(path), {method: 'POST', body: {...body, playthrough}, purpose: api.EDIT, signal});
+            await load(form === adder ? 0 : offset, done + ' ');
             return true;
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message, 'error');
             return false;
         } finally {
-            buttons.forEach(button => { button.disabled = false; });
+            filters.inert = records.inert = false;
+            if (adder) adder.inert = false;
         }
     }
     adder?.addEventListener('submit', event => {
@@ -132,7 +160,11 @@ SynthUi.page('worldknowledge-play', ctx => {
             if (stored) fields.text.value = '';
         });
     });
-    find.addEventListener('input', filter);
+    filters.addEventListener('submit', event => {
+        event.preventDefault();
+        applied = Object.fromEntries(new FormData(filters));
+        load(0);
+    });
     refresh.addEventListener('click', () => load(0));
     prev.addEventListener('click', () => load(offset - limit));
     next.addEventListener('click', () => load(offset + limit));

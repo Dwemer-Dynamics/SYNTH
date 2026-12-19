@@ -66,6 +66,18 @@ const synthSettingsLayout = (() => {
                 ['WORLDKNOWLEDGE_AMOUNT', {values: ['1', '2', '3']}], ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}],
                 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE', 'WORLDKNOWLEDGE_EXTRACTOR_FALLBACK',
                 ['WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', {min: 250, max: 3000}]]],
+            ['Dynamic Knowledge', 'Gameplay learning, daily scans and rumor judgment.', [
+                'WORLDKNOWLEDGE_GAMEPLAY', 'WORLDKNOWLEDGE_RUMOR_SCANNER', 'WORLDKNOWLEDGE_RUMOR_JUDGE',
+                ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS', {min: 1000, max: 20000}],
+                ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY', {min: 1, max: 5}],
+                ['WORLDKNOWLEDGE_GROUP_DEATHS_MIN', {min: 2, max: 50}],
+                ['WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', {min: 1, max: 168}]]],
+            ['Rumor lifetimes', 'How long rumors are told and retained, in game days.', [
+                ['WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR', {min: 1, max: 365}],
+                ['WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE', {min: 1, max: 365}],
+                ['WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR', {min: 1, max: 365}],
+                ['WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY', {min: 1, max: 365}],
+                ['WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS', {min: 0, max: 365}]]],
         ],
         'world': [
             ['Filters & Blacklists', 'Places, items and event types NPCs never hear about. One value per comma.', ['LOCATION_BLACKLIST',

@@ -35,21 +35,37 @@ final class GameplayKnowledge
     public const VIEWS = ['world', 'people', 'facts', 'rumors'];
 
     /** Show stored evidence, independent of prompt selection. Only expose the expected spread fields. */
-    public static function inspect(string $view, int $limit, int $offset): array
+    public static function inspect(string $view, int $limit, int $offset, array $filters = []): array
     {
-        $page = WorldKnowledgeGameplay::inspect($view, $limit, $offset);
+        $filters['window'] = self::MAX_AGE_DAYS * self::GAMETS_PER_DAY;
+        $page = WorldKnowledgeGameplay::inspect($view, $limit, $offset, $filters);
+        if ($view !== 'world') {
+            // Only expose these global switches and numeric limits. No connector or profile data.
+            $config = \Synth\Managers\ConfigManager\ConfigManager::shared();
+            $keys = ['INFINIUM', 'GAMEPLAY', 'RUMOR_SCANNER', 'RUMOR_JUDGE', 'RUMOR_SCAN_MAX_CHARS',
+                'RUMOR_SCAN_MAX_PER_DAY', 'RUMOR_LIFETIME_MINOR', 'RUMOR_LIFETIME_NOTABLE', 'RUMOR_LIFETIME_MAJOR',
+                'RUMOR_LIFETIME_LEGENDARY', 'GROUP_DEATHS_MIN', 'GROUP_DEATHS_WINDOW_HOURS', 'RUMOR_RETIRE_AFTER_DAYS'];
+            $names = array_map(static fn (string $key): string => 'WORLDKNOWLEDGE_' . $key, $keys);
+            $stored = $config->getMany($config::EDITABLE_SCOPE, $names);
+            foreach ($names as $i => $name) {
+                $definition = $config->definition($name);
+                $page['settings'][$keys[$i]] = isset($stored[$name])
+                    ? \synthSettingsNormalizeScalar($stored[$name], $definition) : $definition['default'];
+            }
+        }
         foreach ($page['items'] as &$item) {
             if (!isset($item['fact_text'])) {
                 continue;
             }
             $now = $page['scope']['ticks'];
             $item['fact_text'] = str_replace(self::PLAYER, 'The Sole Survivor', $item['fact_text']);
-            $item['expired'] = $item['expires_gamets'] !== null ? $item['expires_gamets'] < $now
-                : $now - (int) $item['gamets'] > self::MAX_AGE_DAYS * self::GAMETS_PER_DAY;
+            $expires = $item['expires_gamets'] ?? ((int) $item['gamets'] + self::MAX_AGE_DAYS * self::GAMETS_PER_DAY);
+            $item['expired'] = $expires < $now;
             $steps = [];
             foreach ($item['spread'] as $step) {
                 if (is_int($step['after'] ?? null) && is_array($step['tags'] ?? null)) {
-                    $steps[] = ['after' => $step['after'], 'reached' => $step['after'] <= $now,
+                    $steps[] = ['after' => $step['after'], 'reached' => $item['judge'] !== 'none' && $step['after'] <= min($now, $expires),
+                        'expired_before_spread' => $item['expired'] && $step['after'] > $expires,
                         'tags' => array_values(array_filter($step['tags'], 'is_string'))];
                 }
             }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 /**
  * Serves the hand-written rumors of the World Knowledge playthrough page (control/worldknowledge-play, rumors view;
  * managers/WorldKnowledgeManager/GameplayLearning) for the sole active load.
+ * Both bodies accept an optional playthrough string to reject a stale dashboard write.
  *
  * - POST edit/worldknowledge/rumor                 plants one. Body: where (a place name or tag, or "everywhere"), text (at
  *        most 300 characters), lifetime_days (1 to 365, default 7). Heard at once by that place or every region, never judged

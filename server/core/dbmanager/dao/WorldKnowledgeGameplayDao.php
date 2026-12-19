@@ -19,7 +19,7 @@ final class WorldKnowledgeGameplayDao
     use UsesEntityManager;
 
     /** Resolve one current load and its page in one snapshot. Never fall back to the newest historical save. */
-    public function inspect(string $view, int $limit, int $offset): array
+    public function inspect(string $view, int $limit, int $offset, array $filters = []): array
     {
         [$table, $fields] = match ($view) {
             'world' => ['core_quest_milestone', 'quest_plugin, quest_form_id, quest_name, kind, stage, failed, source'],
@@ -29,6 +29,40 @@ final class WorldKnowledgeGameplayDao
                  expires_gamets, judge, source, renewed_gamets'],
         };
         $filter = $view === 'rumors' ? " AND (jsonb_array_length(spread) > 0 OR source = 'manual')" : '';
+        // Match literal text before paging. Keep all identifiers fixed and bind every search value.
+        $params = [];
+        if (($filters['q'] ?? '') !== '') {
+            $search = match ($view) {
+                'world' => 'quest_name, quest_plugin, quest_form_id, kind, stage, source',
+                'people' => 'subject_tag, subject_name, reader_tag, level, rule',
+                default => "subject_tag, subject_name, rule, replace(fact_text, '{{player}}', 'The Sole Survivor'),
+                            array_to_string(audience_tags, ' '), spread::text, severity, source, judge",
+            };
+            $filter .= " AND strpos(lower(concat_ws(' ', {$search})), lower(CAST(? AS text))) > 0";
+            $params[] = $filters['q'];
+        }
+        if (in_array($view, ['facts', 'rumors'], true)) {
+            if (($filters['state'] ?? '') !== '') {
+                $filter .= ' AND COALESCE(expires_gamets, gamets + ?) ' . ($filters['state'] === 'live' ? '>=' : '<') . ' s.ticks';
+                $params[] = $filters['window'];
+            }
+            if (($filters['severity'] ?? '') !== '') {
+                $filter .= ' AND severity = ?';
+                $params[] = $filters['severity'];
+            }
+            if (($filters['origin'] ?? '') !== '') {
+                $filter .= $filters['origin'] === 'manual' ? " AND source = 'manual'" : " AND source IS DISTINCT FROM 'manual'";
+            }
+        }
+        // Count stored entries against the very same snapshot and time ceiling as the page.
+        $summary = $view === 'world' ? 'NULL AS counts' : "(SELECT json_build_object(
+            'last_scan', (SELECT max(gamets) FROM public.core_worldknowledge_rumor_scan
+                           WHERE playthrough_id = s.playthrough_id AND gamets BETWEEN 0 AND s.ticks),
+            'facts', count(*), 'rumors', count(*) FILTER (WHERE jsonb_array_length(spread) > 0 OR source = 'manual'),
+            'people', (SELECT count(*) FROM public.core_worldknowledge_acquaintance
+                        WHERE playthrough_id = s.playthrough_id AND gamets BETWEEN 0 AND s.ticks))
+            FROM public.core_worldknowledge_fact
+            WHERE playthrough_id = s.playthrough_id AND gamets BETWEEN 0 AND s.ticks) AS counts";
         $rows = $this->connection()->fetchAllAssociative(
             "WITH current_load AS (
                 SELECT r.playthrough_id, r.runtime_variant,
@@ -43,10 +77,12 @@ final class WorldKnowledgeGameplayDao
                  WHERE r.session_id = (SELECT min(session_id) FROM public.core_runtime_session
                                         WHERE state = 'active' HAVING count(*) = 1)
                  ORDER BY c.snapshot_sequence DESC LIMIT 1
+             ), overview AS MATERIALIZED (
+                SELECT s.*, {$summary} FROM current_load s
              )
-             SELECT s.playthrough_id, s.runtime_variant, s.ticks, page.*
-               FROM current_load s LEFT JOIN LATERAL (
-                   SELECT gamets, {$fields}, id
+             SELECT s.*, page.*
+               FROM overview s LEFT JOIN LATERAL (
+                   SELECT gamets, {$fields}, id, count(*) OVER () AS matches
                      FROM public.{$table}
                     WHERE playthrough_id = s.playthrough_id
                       AND gamets BETWEEN 0 AND s.ticks
@@ -54,7 +90,7 @@ final class WorldKnowledgeGameplayDao
                     ORDER BY gamets DESC, id DESC LIMIT ? OFFSET ?
                ) page ON true
               ORDER BY page.gamets DESC, page.id DESC",
-            [$limit + 1, $offset]
+            [...$params, $limit + 1, $offset]
         );
         $head = $rows[0] ?? null;
         if (!$head || $head['ticks'] === null || $head['playthrough_id'] === '') {
@@ -68,7 +104,7 @@ final class WorldKnowledgeGameplayDao
             if (array_key_exists('fact_text', $row)) {
                 $row['fact_id'] = (int) $row['id'];
             }
-            unset($row['id'], $row['playthrough_id'], $row['runtime_variant'], $row['ticks']);
+            unset($row['counts'], $row['matches'], $row['id'], $row['playthrough_id'], $row['runtime_variant'], $row['ticks']);
             if (isset($row['failed'])) {
                 $row['failed'] = in_array($row['failed'], [true, 't', '1', 1], true);
             }
@@ -83,7 +119,10 @@ final class WorldKnowledgeGameplayDao
         }
 
         return ['scope' => ['playthrough' => $head['playthrough_id'], 'variant' => $head['runtime_variant'],
-            'ticks' => (int) $head['ticks']], 'items' => $items, 'has_more' => count($rows) > $limit];
+            'ticks' => (int) $head['ticks']],
+            'counts' => $head['counts'] === null ? null : json_decode($head['counts'], true, 4, JSON_THROW_ON_ERROR),
+            'items' => $items, 'total' => $head['matches'] === null && $offset > 0 ? null : (int) $head['matches'],
+            'has_more' => count($rows) > $limit];
     }
 
     /** Adds an acquaintance unless it is held already; returns whether it was new. */
