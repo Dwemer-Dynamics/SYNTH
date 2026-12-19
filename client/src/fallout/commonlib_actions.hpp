@@ -620,6 +620,7 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::sleep:
     case runtime::RuntimeActionName::make_follower:
     case runtime::RuntimeActionName::pickup_item:
+    case runtime::RuntimeActionName::take_held_item:
     case runtime::RuntimeActionName::go_to_place:
     case runtime::RuntimeActionName::move_to:
 #if defined(SYNTH_WITH_F4SEVR)

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The 48 built-in SYNTH actions, one declaration each, grouped by family.
+ * The 49 built-in SYNTH actions, one declaration each, grouped by family.
  *
  * This file is the single source for every built-in action: synthCanonicalActionCodes(), the prompt rows, the
  * Action Editor's base rows, the resolver and the receipts all read it through ActionRegistry. Prompt names, scopes,
@@ -138,8 +138,8 @@ final class ActionDefinitions
         if ($confirming !== $expected) {
             throw new LogicException('Exactly ' . implode(', ', self::PLAYER_CONFIRM_CODES) . ' need the player to confirm.');
         }
-        if (count($seen) !== 48) {
-            throw new LogicException('SYNTH declares 48 built-in actions, found ' . count($seen) . '.');
+        if (count($seen) !== 49) {
+            throw new LogicException('SYNTH declares 49 built-in actions, found ' . count($seen) . '.');
         }
     }
 
@@ -857,6 +857,33 @@ final class ActionDefinitions
                         ],
                     ],
                     'required' => ['item'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'plugin_command',
+            ),
+            // Off by default (it moves a world item into the NPC's inventory). Offered only on a direct flat player line while
+            // the player holds exactly one item with the grab key (TakeHeldItem); the game captured that item, so there is
+            // no argument and the server never moves an item.
+            new ActionDeclaration(
+                code: 'TakeHeldItem',
+                family: 'gear',
+                capability: 'action.take_held_item',
+                promptName: 'Take_Held_Item',
+                description: 'Take the item #PLAYER_NAME# is holding in their hands right now. Use it when #PLAYER_NAME# offers or hands it to you, or asks you to take it, and you accept. You walk to #PLAYER_NAME# if needed and take it. It takes no target, item or amount.',
+                returnMessage: '#SYNTH_NAME# takes the item #PLAYER_NAME# is holding.',
+                scopes: ['npc', 'follower'],
+                activated: false,
+                parameters: [
+                    'type' => 'object',
+                    'required' => [],
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'Keep blank.',
+                        ],
+                    ],
                 ],
                 receipt: 'action_result',
                 confirmation: ActionDeclaration::CONFIRM_NONE,

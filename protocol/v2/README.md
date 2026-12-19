@@ -231,6 +231,17 @@ another actor or another load is refused. After the capture is described the gam
 picture without replacing the player's turn. Busy, missing or changed actors are `rejected` with detail
 `refused: ...`. VR never advertises the capability.
 
+## Take Held Item (2026-12-19)
+
+`action.take_held_item` is an optional flat-only capability. The client lists it last, after
+`context.world_events.detail.v2`, so only a server that advertised `capabilities_max` 256 sees it; VR never lists it.
+The server action is off by default. When it is switched on, the server offers it only on owned player text or audio
+whose captured `nearby_items` hold exactly one item with `held: true`. The action is `take_held_item` with empty
+arguments and no target; the game takes the held reference it captured for that turn. It waits up to 8 s for the player
+to let go (it never forces a release), then requires the item to be unowned and within 512 units of the player, and
+runs the existing flat pickup. One action result follows: `succeeded` with detail `item_transferred: ...`, or
+`rejected` with detail `not_released: ...`, `too_far: ...` or `rejected: ...`.
+
 ## In-game Hypnosis (2026-12-18)
 
 `npc.hypnosis.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. The client lists it only when it

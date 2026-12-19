@@ -326,6 +326,10 @@ public:
         // lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.detail.v2");
+        // Take Held Item: the NPC takes the item the player holds with the grab key, through the flat pickup adapter. The
+        // server action is off by default. Listed after the 256-only entries, so a 128 manifest drops it; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("action.take_held_item");
         // A switch, button or lever the player used (object_activated): sent only after the server's activation_events grant.
         // Listed after detail.v2, so only a server that took 256 capabilities sees it; VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
