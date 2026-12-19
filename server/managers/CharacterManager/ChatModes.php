@@ -63,7 +63,7 @@ final class ChatModes
     /** Recheck the effective connector for each speaker who inherits a rotated mode. */
     private static function eligible(array $mode, ?LlmDriver $native): bool
     {
-        if (empty($mode['in_rotation']) || empty($mode['connector_id'])) {
+        if (empty($mode['connector_id'])) {
             return false;
         }
         $decisions = parse_url(\Synth\Drivers\Llm\Drivers\JevDecisionsDriver::ENDPOINT);
@@ -111,7 +111,7 @@ final class ChatModes
             if (!$id || isset($eligible[$id])) {
                 continue;
             }
-            if (self::eligible($mode, $native)) {
+            if ($mode['in_rotation'] && self::eligible($mode, $native)) {
                 $eligible[$id] = $mode['mode_key'];
             }
         }
@@ -130,10 +130,22 @@ final class ChatModes
         $modes = LlmConnector::chatModes($db, self::overrides($metadata));
         $key = $choice['key'];
         if ($choice['rotated']) {
-            if (!self::eligible($modes[$key] ?? [], $native)
-                || !filter_var($metadata['LLM_RANDOMIZER_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
-                $key = 'standard';
+            if (!empty($modes[$key]['in_rotation'])
+                && filter_var($metadata['LLM_RANDOMIZER_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                && self::eligible($modes[$key], $native)) {
+                return (int) $modes[$key]['connector_id'];
             }
+            // Standard need not participate in rotation, but neither fallback may be a decision model.
+            if (self::eligible($modes['standard'] ?? [], $native)) {
+                return (int) $modes['standard']['connector_id'];
+            }
+            $primary = (int) ($profile['llm_primary_id'] ?? 0);
+            if ($primary <= 0) {
+                return null;
+            }
+            $fallback = LlmConnector::chatModes($db, ['standard' => $primary])['standard'] ?? [];
+            return (int) ($fallback['connector_id'] ?? 0) === $primary && self::eligible($fallback, $native)
+                ? $primary : null;
         }
         $id = $modes[$key]['connector_id'] ?? $modes['standard']['connector_id'] ?? $profile['llm_primary_id'] ?? null;
         return $id === null ? null : (int) $id;
