@@ -272,8 +272,9 @@ final class NpcTaskActions
     }
 
     /**
-     * An active teammate's follow package would fight the walk, so it goes to a catalog place only while it already waits,
-     * or when this response already told it to stop following or wait. An NPC the scene did not capture is not held back.
+     * An NPC held in SYNTH Wait (`wait_held`) is refused: the client rejects Go_To_Place until the wait is released. An
+     * active teammate's follow package would fight the walk, so it goes to a catalog place only when this response already
+     * told it to stop following. An NPC the scene did not capture is not held back.
      *
      * @param array<string, mixed> $actor The acting NPC's wire identity.
      */
@@ -286,13 +287,16 @@ final class NpcTaskActions
             if (!is_array($state) || !self::isOwner($state['actor'] ?? null, $owner)) {
                 continue;
             }
-            if (($state['teammate'] ?? null) !== true || ($state['wait_held'] ?? null) === true) {
+            if (($state['wait_held'] ?? null) === true) {
+                return false;
+            }
+            if (($state['teammate'] ?? null) !== true) {
                 return true;
             }
             foreach (explode("\n", strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '')) as $wire) {
                 $line = json_decode($wire, true);
                 $issued = is_array($line) && ($line['type'] ?? '') === 'action' ? ($line['payload']['action'] ?? null) : null;
-                if (is_array($issued) && in_array($issued['capability'] ?? '', ['action.stop_following', 'action.wait_here'], true)
+                if (is_array($issued) && ($issued['capability'] ?? '') === 'action.stop_following'
                     && self::isOwner($issued['actor'] ?? null, $owner)) {
                     return true;
                 }

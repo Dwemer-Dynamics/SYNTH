@@ -54,9 +54,10 @@ client contract is unchanged.
   remembered place of the same name is left out: it is in `<npc_tasks>`).
 - **Choice:** `wireArguments()` takes a remembered place first, else an exact case-insensitive match against the list
   this request froze. Any other name gives no action, so the model can never send an NPC to a place the line did not offer.
-- **Teammates:** an active teammate (`teammate` in its captured actor state) is refused a discovered place unless it
-  already waits (`wait_held`) or the same response told it to Stop Following or Wait first; otherwise its follow package
-  fights the walk. Remembered places are not gated (as before).
+- **Teammates:** an active teammate (`teammate` in its captured actor state) is refused a discovered place unless the
+  same response told it to Stop Following first; otherwise its follow package fights the walk. An NPC held in SYNTH Wait
+  (`wait_held`) is refused too, because the client rejects Go_To_Place until the wait is released. Remembered places are
+  not gated (as before).
 - **Limits:** a long walk across unloaded cells is the same unproven off-screen path as meetings (register R2160, held).
   Arrival is not reported for an NPC whose area is not loaded.
 
