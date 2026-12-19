@@ -142,6 +142,11 @@ final class EventCommentCatalog
             'label' => 'Sole Survivor falls ill', 'rank' => 23, 'cooldown' => 3600, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just noticed that {player} has come down with {illness}.',
         ],
+        // A perk magazine the player read (context.world_events.magazine.v1): also in no default RPG_COMMENTS list.
+        'player_magazine_read' => [
+            'label' => 'Sole Survivor reads a perk magazine', 'rank' => 24, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} read {magazine}.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
@@ -174,6 +179,7 @@ final class EventCommentCatalog
         'used' => 'a switch',
         'perk' => 'a new perk',
         'illness' => 'an illness',
+        'magazine' => 'a magazine',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */

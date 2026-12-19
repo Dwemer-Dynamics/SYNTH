@@ -707,6 +707,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $perkEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isPerkOffered($event);
     // A survival illness (player_illness): only for a client that listed illness.v1.
     $illnessEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isIllnessOffered($event);
+    // A perk magazine the player read (player_magazine_read): only for a client that listed magazine.v1.
+    $magazineEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isMagazineOffered($event);
     // Actions other mods registered with the client (PluginActions): any v2 lane that listed the capability.
     $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
     // Combat orders decided first may start while the reply streams: only for a client that listed action.before_reply.v1.
@@ -827,6 +829,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($activationEvents) $statusPayload['activation_events'] = true;
     if ($perkEvents) $statusPayload['perk_events'] = true;
     if ($illnessEvents) $statusPayload['illness_events'] = true;
+    if ($magazineEvents) $statusPayload['magazine_events'] = true;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($actionBeforeReply) $statusPayload['action_before_reply'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;

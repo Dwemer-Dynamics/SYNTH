@@ -275,6 +275,10 @@
       "$comment": "action.before_reply.v1 (flat and VR): an action line marked delivery before_reply may start while its reply still streams",
       "type": "boolean"
     },
+    "magazine_events": {
+      "$comment": "context.world_events.magazine.v1 (flat): player_magazine_read world events",
+      "type": "boolean"
+    },
     "event_comments": {
       "type": "boolean"
     },
