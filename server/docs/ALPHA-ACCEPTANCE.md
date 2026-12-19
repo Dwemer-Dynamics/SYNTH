@@ -322,6 +322,9 @@ See `managers/BglManager/README.md`, "Letters".
 
 ## Background Life encounters and conversations
 
+- [ ] Compare a current meeting with a rolled-back one and an old client. Only the current, matched vendor gets
+  chest stacks. Verify base values stay separate from recorded whole-cap unit prices and no trade runs.
+
 See `managers/BglManager/README.md`, "Encounters" and "Conversations between NPCs".
 
 - [ ] Automated: `SchemaMigrationOwnerTest` passes with `Version20261217100000`; `schema-check.php` finds no drift.

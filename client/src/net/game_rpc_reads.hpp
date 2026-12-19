@@ -180,7 +180,11 @@ using PositionsReader = std::function<PositionsOutcome(std::vector<BglPositions:
                std::vector<BglPositions::Target> targets, std::chrono::milliseconds deadline) -> PositionsOutcome {
         auto [status, read] = game_rpc_detail::run_on_game_thread<std::optional<BglPositions::Read>>(
             dispatcher, generation(), stopping, deadline, [targets = std::move(targets)](runtime::IFalloutRuntime& fallout) {
-                return fallout.read_actor_positions(targets);
+                const auto expected = targets.empty() ? 0 : targets.front().merchantGeneration;
+                if (expected && fallout.generation().value() != expected) return std::optional<BglPositions::Read>{};
+                auto result = fallout.read_actor_positions(targets);
+                if (expected && fallout.generation().value() != expected) result.reset();
+                return result;
             });
         if (status != GameReadStatus::ok) return {status, std::nullopt};
         if (!read) return {GameReadStatus::failed, std::nullopt};
@@ -501,6 +505,15 @@ template <class Make>
         add_form(row, "cell", sample.cell);
         add_form(row, "worldspace", sample.worldspace);
         add_form(row, "location", sample.location);
+        if (!sample.merchantStacks.empty()) {
+            json::Value::Array stacks;
+            for (const auto& stack : sample.merchantStacks) {
+                json::Value::Object item{{"name", stack.name}, {"count", static_cast<std::uint64_t>(stack.count)}};
+                if (stack.value > 0) item.emplace_back("base_value", static_cast<std::uint64_t>(stack.value));
+                stacks.emplace_back(std::move(item));
+            }
+            row.emplace_back("merchant_stacks", std::move(stacks));
+        }
         rows.emplace_back(std::move(row));
     }
     json::Value::Array missing;
@@ -673,14 +686,23 @@ namespace game_rpc_detail {
         });
     }
     if (reads.positions) {
-        table.add("actors.positions", [read_positions = reads.positions](const json::Value& params, std::chrono::milliseconds deadline) {
-            if (!only_keys(params, {"actors", "playthrough_id", "request_id"})) return RpcResult::failure("invalid_params");
+        table.add("actors.positions", [read_positions = reads.positions, session = reads.session_id](const json::Value& params, std::chrono::milliseconds deadline) {
+            if (!only_keys(params, {"actors", "playthrough_id", "request_id", "merchant_generation", "session_id"})) return RpcResult::failure("invalid_params");
             const auto* actors = params.find("actors");
             const auto* playthrough = params.find("playthrough_id");
             const auto* request = params.find("request_id");
             if (!actors || !actors->is_array() || actors->as_array().empty() || actors->as_array().size() > BglPositions::MAX_ACTORS ||
                 !playthrough || !valid_scoped_id(*playthrough) || (request && !valid_scoped_id(*request)))
                 return RpcResult::failure("invalid_params");
+            const auto* generation = params.find("merchant_generation");
+            const auto* owner = params.find("session_id");
+            if (generation || owner) {
+                if (!generation || !owner || !valid_scoped_id(*owner) || owner->as_string() != session || !request ||
+                    !std::holds_alternative<std::uint64_t>(generation->storage()) || !generation->as_uint64() ||
+                    generation->as_uint64() > core::RuntimeGeneration::maximum_wire_value || actors->as_array().size() > 2 ||
+                    playthrough->as_string() == "unknown" || playthrough->as_string().starts_with("unbound:"))
+                    return RpcResult::failure("invalid_params");
+            }
             std::vector<BglPositions::Target> targets;
             for (const auto& actor : actors->as_array()) {
                 if (!actor.is_object() || actor.as_object().size() != 2) return RpcResult::failure("invalid_params");
@@ -690,12 +712,22 @@ namespace game_rpc_detail {
                     return RpcResult::failure("invalid_params");
                 const auto form_id = parse_hex_form(form->as_string());
                 if (!form_id) return RpcResult::failure("invalid_params");
-                targets.push_back({*form_id, plugin->as_string()});
+                if (generation && (!*form_id || *form_id == 0x14 || *form_id >= 0xFF000000 ||
+                    (!targets.empty() && targets.front().formId == *form_id))) return RpcResult::failure("invalid_params");
+                targets.push_back({*form_id, plugin->as_string(), generation ? generation->as_uint64() : 0});
             }
             const auto read = read_positions(std::move(targets), deadline);
             if (read.status != GameReadStatus::ok) return read_failure(read.status);
             if (read.read->playthroughId != playthrough->as_string()) return RpcResult::failure("failed");
-            return RpcResult::success(actor_positions_result(*read.read, request_id(params)));
+            auto result = actor_positions_result(*read.read, request_id(params));
+            if (generation) {
+                auto object = result.as_object();
+                object.emplace_back("merchant_generation", generation->as_uint64());
+                object.emplace_back("session_id", session);
+                result = json::Value{std::move(object)};
+                if (json::write(result).size() > result_budget) return RpcResult::failure("failed");
+            }
+            return RpcResult::success(std::move(result));
         });
     }
     if (reads.letters) {

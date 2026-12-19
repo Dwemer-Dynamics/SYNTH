@@ -614,6 +614,43 @@
           },
           "request_id": {
             "$ref": "#/$defs/scoped_id"
+          },
+          "merchant_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        },
+        "dependentRequired": {
+          "merchant_generation": [
+            "request_id",
+            "session_id"
+          ],
+          "session_id": [
+            "merchant_generation"
+          ]
+        },
+        "if": {
+          "required": [
+            "merchant_generation"
+          ]
+        },
+        "then": {
+          "properties": {
+            "actors": {
+              "maxItems": 2,
+              "uniqueItems": true,
+              "items": {
+                "properties": {
+                  "form_id": {
+                    "$ref": "#/$defs/snapshot_reference"
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -1218,6 +1255,49 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "merchant_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        },
+        "dependentRequired": {
+          "merchant_generation": [
+            "request_id",
+            "session_id"
+          ],
+          "session_id": [
+            "merchant_generation"
+          ]
+        },
+        "if": {
+          "required": [
+            "merchant_generation"
+          ]
+        },
+        "then": {
+          "properties": {
+            "positions": {
+              "maxItems": 2,
+              "uniqueItems": true
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "positions": {
+              "items": {
+                "not": {
+                  "required": [
+                    "merchant_stacks"
+                  ]
+                }
+              }
+            }
           }
         }
       },
@@ -1319,7 +1399,12 @@
                     }
                   }
                 }
-              ]
+              ],
+              "not": {
+                "required": [
+                  "merchant_stacks"
+                ]
+              }
             }
           },
           "missing": {
@@ -1598,6 +1683,36 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 80
+        },
+        "merchant_stacks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "count"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 96
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "base_value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              }
+            }
+          }
         }
       },
       "allOf": [
@@ -1725,7 +1840,19 @@
             }
           }
         }
-      ]
+      ],
+      "dependentSchemas": {
+        "merchant_stacks": {
+          "properties": {
+            "loaded": {
+              "const": true
+            },
+            "dead": {
+              "const": false
+            }
+          }
+        }
+      }
     },
     "snapshot_id": {
       "type": "string",

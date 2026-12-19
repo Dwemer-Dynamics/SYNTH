@@ -326,6 +326,9 @@ See [NPC-TASKS.md](NPC-TASKS.md). No gameplay or deployment proof.
 
 ## Background Life positions
 
+- [ ] Compare a loaded vendor with a nonvendor. Check chest counts separately from carried gear and barter prices.
+- [ ] Repeat during menu mode and after load. Verify unavailable samples are omitted and ordinary reads stay unchanged.
+
 - [ ] Automated: both DLLs built; protocol fixtures and the wire goldens for `actors.positions` match.
 - [ ] Flat in game: `actors.positions` answers for a loaded and an unloaded roster NPC within its deadline; a deleted or
   foreign actor is listed in `missing`; another playthrough id is `failed`.

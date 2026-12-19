@@ -93,6 +93,19 @@ final class RpcBridge
             $frame['result'] = is_object($wire->result ?? null) ? (array) $wire->result : ($wire->result ?? null);
         }
         if (is_int($frame['id'] ?? null)
+            && ($this->pending[$frame['id']]['method'] ?? null) === GameRpcMethods::ACTORS_POSITIONS
+            && isset($frame['result']['merchant_generation'])) {
+            $wire = json_decode($text);
+            if (!is_array($wire->result->positions ?? null) || !is_array($wire->result->missing ?? null)) {
+                return false;
+            }
+            foreach ($wire->result->positions as $position) {
+                if (isset($position->merchant_stacks) && !is_array($position->merchant_stacks)) {
+                    return false;
+                }
+            }
+        }
+        if (is_int($frame['id'] ?? null)
             && ($this->pending[$frame['id']]['method'] ?? null) === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT
             && ($frame['ok'] ?? null) === true) {
             // Associative decoding would accept objects with sequential numeric keys as lists.
@@ -177,7 +190,8 @@ final class RpcBridge
         $method = is_string($body['method'] ?? null) ? $body['method'] : '';
         $params = is_array($body['params'] ?? null) ? $body['params'] : [];
         $clean = GameRpcMethods::cleanParams($method, $params);
-        if (($method === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT && ($clean['session_id'] ?? null) !== $session)
+        $merchant = $method === GameRpcMethods::ACTORS_POSITIONS && isset($clean['merchant_generation']);
+        if ((($merchant || $method === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT) && ($clean['session_id'] ?? null) !== $session)
             || $clean === null || !is_int($body['timeout_ms'] ?? null)) {
             return [400, ['ok' => false, 'error' => 'invalid']];
         }
@@ -193,7 +207,7 @@ final class RpcBridge
         $this->nextId = $this->nextId >= self::MAX_REQUEST_ID ? 1 : $this->nextId + 1;
         $frame = self::encodeRequest($id, $method, $clean, $timeout);
         // The flat notify receiver caps the complete fragmented request at 1024 bytes.
-        if ($method === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT && strlen($frame) > self::SNAPSHOT_FRAME_BYTES) {
+        if (($merchant || $method === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT) && strlen($frame) > self::SNAPSHOT_FRAME_BYTES) {
             return [400, ['ok' => false, 'error' => 'invalid']];
         }
         if (!($this->send)($client, $frame)) {
@@ -276,7 +290,8 @@ final class RpcBridge
         if ($call === null) {
             return;
         }
-        if ($call['method'] === GameRpcMethods::QUESTS_ACTIVE) {
+        if ($call['method'] === GameRpcMethods::QUESTS_ACTIVE
+            || ($call['method'] === GameRpcMethods::ACTORS_POSITIONS && isset($body['result']['merchant_generation']))) {
             // Partial encoding can turn non-finite numbers into zero. Fail closed and preserve floating-point types.
             $json = json_encode($body, JSON_PRESERVE_ZERO_FRACTION);
             if ($json === false) {

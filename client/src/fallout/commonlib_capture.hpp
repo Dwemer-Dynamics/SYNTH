@@ -997,7 +997,7 @@ struct InventoryStatistics final {
 // A nonzero equipped_limit keeps only equipped weapons and armor, at most that many, and is always partial.
 template <class Clock = core::SnapshotClock>
 [[nodiscard]] inline std::pair<std::vector<core::InventoryItemSnapshot>, std::string> inventory_snapshot(
-    RE::Actor& actor, [[maybe_unused]] typename Clock::time_point deadline = Clock::time_point::max(),
+    RE::TESObjectREFR& actor, [[maybe_unused]] typename Clock::time_point deadline = Clock::time_point::max(),
     std::size_t equipped_limit = 0) {
     if (actor.inventoryList == nullptr) return {{}, "unavailable"};
 #if !defined(SYNTH_WITH_F4SEVR)

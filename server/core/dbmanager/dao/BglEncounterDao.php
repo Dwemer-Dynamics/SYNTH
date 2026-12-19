@@ -91,13 +91,19 @@ final class BglEncounterDao
      * $since, or null.
      *
      * @param array{session_id: string, generation: int, sequence: int} $load
-     * @return array{id: int, npc_form_id: string, npc_name: string, other_form_id: string, other_name: string, place_name: string, gamets: int}|null
+     * @return array{id: int, npc_form_id: string, npc_name: string, other_form_id: string, other_name: string, place_name: string,
+     *     gamets: int, session_id: string, generation: int, sequence: int, npc_plugin: ?string, other_plugin: ?string}|null
      */
     public function pendingConversation(string $playthroughId, array $load, int $since): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            BglLifeDao::lineage() . " SELECT c.id, c.npc_form_id, c.npc_name, c.other_form_id, c.other_name, c.place_name, c.gamets
+            BglLifeDao::lineage() . " SELECT c.id, c.npc_form_id, c.npc_name, c.other_form_id, c.other_name, c.place_name, c.gamets,
+                    c.session_id, c.generation, c.context_sequence, a.npc_plugin, b.npc_plugin AS other_plugin
                FROM public.core_bgl_encounter c
+               LEFT JOIN public.core_bgl_enrollment a ON a.playthrough_id = c.playthrough_id
+                    AND a.npc_form_id = c.npc_form_id AND a.state = 'enrolled'
+               LEFT JOIN public.core_bgl_enrollment b ON b.playthrough_id = c.playthrough_id
+                    AND b.npc_form_id = c.other_form_id AND b.state = 'enrolled'
               WHERE c.playthrough_id = :playthrough AND c.conversation = 'pending' AND c.other_form_id IS NOT NULL
                 AND c.gamets >= :since AND " . BglLifeDao::visible('c') . '
               ORDER BY c.gamets, c.id LIMIT 1',
@@ -105,7 +111,9 @@ final class BglEncounterDao
             ['since' => ParameterType::INTEGER]
         );
 
-        return is_array($row) ? ['id' => (int) $row['id'], 'npc_form_id' => (string) $row['npc_form_id'],
+        return is_array($row) ? ['id' => (int) $row['id'], 'session_id' => (string) $row['session_id'],
+            'generation' => (int) $row['generation'], 'sequence' => (int) $row['context_sequence'],
+            'npc_plugin' => $row['npc_plugin'], 'other_plugin' => $row['other_plugin'], 'npc_form_id' => (string) $row['npc_form_id'],
             'npc_name' => (string) $row['npc_name'], 'other_form_id' => (string) $row['other_form_id'],
             'other_name' => (string) $row['other_name'], 'place_name' => (string) $row['place_name'], 'gamets' => (int) $row['gamets']]
             : null;

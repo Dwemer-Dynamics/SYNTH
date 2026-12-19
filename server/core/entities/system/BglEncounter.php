@@ -31,7 +31,8 @@ final class BglEncounter
 
     /**
      * @param array{session_id: string, generation: int, sequence: int} $load
-     * @return array{id: int, npc_form_id: string, npc_name: string, other_form_id: string, other_name: string, place_name: string, gamets: int}|null
+     * @return array{id: int, npc_form_id: string, npc_name: string, other_form_id: string, other_name: string, place_name: string,
+     *     gamets: int, session_id: string, generation: int, sequence: int, npc_plugin: ?string, other_plugin: ?string}|null
      */
     public static function pendingConversation(?object $db, string $playthroughId, array $load, int $since): ?array
     {
