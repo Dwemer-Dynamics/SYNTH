@@ -19,7 +19,7 @@ final class WorldEventComment
 {
     // The world_events kinds that get a comment; each is a row of EventCommentCatalog.
     public const KINDS = ['downed', 'fast_travel', 'container_exchange', 'item_picked_up', 'furniture_used', 'location_cleared',
-        'terminal_hacked', 'lock_picked', 'items_crafted'];
+        'terminal_hacked', 'lock_picked', 'items_crafted', 'settlement_built', 'items_harvested'];
     public const FRESH_MS = 60000;
 
     /**
@@ -122,6 +122,8 @@ final class WorldEventComment
             'location' => $input['object']['display_name'] ?? '',
             'station' => isset($input['object']) ? 'the ' . $input['object']['display_name'] : '',
             'crafted' => $stacks($input['items'] ?? []) . (($input['truncated'] ?? false) && isset($input['items']) ? ' and more' : ''),
+            'settlement' => $input['object']['display_name'] ?? '',
+            'gathered' => $stacks($input['items'] ?? []) . (($input['truncated'] ?? false) && isset($input['items']) ? ' and more' : ''),
             'hours' => isset($input['game_hours']) ? self::hours((float) $input['game_hours']) : '',
         ];
     }

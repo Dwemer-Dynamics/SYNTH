@@ -383,6 +383,10 @@ public:
     [[nodiscard]] bool detail_events_ready() const noexcept {
         return detail_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // Settlement work and gathering (settlement_built, items_harvested): world events plus the detail_events_v2 grant.
+    [[nodiscard]] bool detail_events_v2_ready() const noexcept {
+        return detail_events_v2_negotiated_.load(std::memory_order_acquire) && world_events_ready();
+    }
     // Actions other plugins registered: v2, listed in init and granted by the server.
     [[nodiscard]] bool plugin_actions_ready() const noexcept {
         return plugin_actions_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -596,6 +600,7 @@ public:
             reading_events_negotiated_.store(false, std::memory_order_release);
             world_events_negotiated_.store(false, std::memory_order_release);
             detail_events_negotiated_.store(false, std::memory_order_release);
+            detail_events_v2_negotiated_.store(false, std::memory_order_release);
             plugin_actions_negotiated_.store(false, std::memory_order_release);
             event_comments_negotiated_.store(false, std::memory_order_release);
             overheard_reactions_negotiated_.store(false, std::memory_order_release);
@@ -741,6 +746,9 @@ public:
             // Older servers refuse an unknown kind for the whole list, so the small deeds wait for their own grant.
             detail_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->detail_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.detail.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
+            detail_events_v2_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->detail_events_v2 &&
+                std::ranges::find(options_.capabilities,"context.world_events.detail.v2")!=options_.capabilities.end(),
                 std::memory_order_release);
             plugin_actions_negotiated_.store(supported_init && options_.protocol_version == 2 &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->plugin_actions &&
@@ -942,6 +950,9 @@ public:
             if (!detail_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_detail_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge detail world event support"};
+            if (!detail_events_v2_ready() && std::ranges::any_of(world_events, [](const auto& value) {
+                    return core::world_event_detail_v2_kind(value.event.kind); }))
+                throw std::invalid_argument{"server did not acknowledge settlement and harvest world event support"};
             if (cancellation.generation().valid() && cancellation.generation().value() != generation_)
                 throw std::invalid_argument{"context owner belongs to another runtime generation"};
             if (sequence == 0) sequence = publication_sequence_ + 1;
@@ -2820,6 +2831,7 @@ private:
     std::atomic_bool reading_events_negotiated_{};
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool detail_events_negotiated_{};
+    std::atomic_bool detail_events_v2_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool event_comments_negotiated_{};
     std::atomic_bool overheard_reactions_negotiated_{};

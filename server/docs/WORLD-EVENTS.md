@@ -38,10 +38,13 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
     without the listing they are refused with HTTP 422): `<Player> picks the lock of something locked.`, `<Player> hacks
     the terminal <Terminal>.`, `<Player> crafts <Item> x2 and <Item> at the <Station>.`, `<Player> and party cleared
     <Location>.`
+  - Settlement work and gathering, only from a client that listed `context.world_events.detail.v2` (granted as
+    `status.detail_events_v2: true`; otherwise refused with HTTP 422): `<Player> builds <Item> x3, <Item> and <Item> at
+    <Settlement>.`, `<Player> gathers <Item> x2 and <Item>.`
 
 A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
-`location_cleared`, `terminal_hacked`, `lock_picked` and `items_crafted` (the last four only when ticked in `RPG_COMMENTS`;
-no default list has them) through a
+`location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built` and `items_harvested` (the last
+six only when ticked in `RPG_COMMENTS`; no default list has them) through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
 
 The flat client infers `fast_travel` from a game-time jump and a move to a far exterior cell (the client

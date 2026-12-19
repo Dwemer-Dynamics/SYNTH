@@ -381,6 +381,12 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
   - `terminal_hacked`: optional `object` (the terminal's base form).
   - `items_crafted`: `items` (1 to 8 stacks made in one station visit), `truncated`, optional `object` (the station).
   - `location_cleared`: `object` (the location).
+- Settlement work and gathering (2026-12-19), only with capability `context.world_events.detail.v2` (listed in the guarded
+  tail after `context.nearby_equipment.v1`, so only a server that advertised 256 capabilities sees it) and an init status
+  carrying `detail_events_v2: true`. The player is the one acting, so neither carries `actor`.
+  - `settlement_built`: `items` (1 to 8 stacks placed in one workshop menu visit), `truncated`, optional `object` (the
+    settlement's location). Scrapping is not reported.
+  - `items_harvested`: `items` (1 to 8 stacks the player harvested within 30 s), `truncated`; no `object`.
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per

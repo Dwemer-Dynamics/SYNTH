@@ -1391,6 +1391,10 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
         && \Synth\Managers\ContextManager\WorldEvent::needsDetail($event['payload']['world_events'],$event))
         synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_detail_required']]);
+    // Settlement built and items harvested need context.world_events.detail.v2 (detail_events_v2 grant).
+    if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
+        && \Synth\Managers\ContextManager\WorldEvent::needsDetailV2($event['payload']['world_events'],$event))
+        synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_detail_v2_required']]);
     if ($event['type']==='init' && array_key_exists('plugin_actions',$event['payload'])
         && !\Synth\Managers\ActionsManager\PluginActions::isAllowedOn($event))
         synth_protocol_fail('invalid_plugin_actions',422,[['field'=>'capabilities','issue'=>'plugin_actions_capability_required']]);
