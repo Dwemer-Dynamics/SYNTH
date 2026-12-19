@@ -1367,9 +1367,15 @@ public:
         const auto previous = runtime_paused_.exchange(paused, std::memory_order_acq_rel);
         speech_.set_paused(paused || composing_.load(std::memory_order_acquire));
         if (previous == paused) return;
-        // Menu pause drops any in-flight capture; resuming needs no additional work.
+        // Menu pause drops any in-flight capture; resuming moves the bored clock past the paused span.
+        const auto now = core::SnapshotClock::now();
         if (paused) {
+            runtime_paused_since_.store(now.time_since_epoch().count(), std::memory_order_release);
             cancel_voice_capture();
+        } else {
+            const core::SnapshotClock::time_point since{
+                core::SnapshotClock::duration{runtime_paused_since_.load(std::memory_order_acquire)}};
+            activation_.extend_activity(now - since);
         }
     }
 
@@ -2643,6 +2649,8 @@ private:
     // Game thread only: a Continue Speaking from the chat window, as (generation, target form id), until the window closes.
     std::optional<std::pair<std::uint64_t, std::uint32_t>> continue_pending_;
     std::atomic_bool runtime_paused_{};
+    // Steady-clock tick count of the last pause start; read on resume to extend the bored clock.
+    std::atomic<core::SnapshotClock::rep> runtime_paused_since_{};
     std::atomic_bool composing_{};
     std::atomic_bool halting_{};
     std::atomic_size_t halt_requests_{};
