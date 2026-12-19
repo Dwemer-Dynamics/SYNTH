@@ -95,14 +95,18 @@ draft acknowledgement confirms host retention only. No local message grants serv
 A v2 event may list up to 256 capabilities (`event.schema.json` `maxItems`). v1 keeps 128.
 Older servers refuse a v2 list longer than 128, so a client must not send one until the server says it can.
 
-- **Ask.** The client lists `protocol.capabilities_max.v1` (flat and VR). It sits early in the list,
-  so a 128-entry list always keeps it.
+- **Ask.** The client lists `protocol.capabilities_max.v1` (flat and VR). It sits before the optional
+  tail (Auto Chat order, filler, Smart Wait, Hypnosis and the other size-guarded entries), so at 128 it
+  takes the slot of the last optional entry that would otherwise fit. The first session of a game launch,
+  and every session against an older server, loses that one entry (for example `dialogue.autochat_ordered.v1`
+  or `dialogue.filler.v1`) until the limit is 256. It never displaces an unconditional entry: when those
+  alone fill 128, the client drops the opt-in instead and the limit stays 128.
 - **Advertise.** An accepted v2 init that listed it gets `capabilities_max: 256` in its status. The key is
   only on an `init_*_accepted` status. Older clients never list the capability, so they never receive the
   key they would refuse.
 - **Use.** The client keeps the advertised limit for that server URL for the rest of the game launch. The
   next session's init (the next save load) may then list up to 256. Until then, and against any server that
-  did not advertise it, the client lists at most 128 and drops the lowest-priority (last) entries.
+  did not advertise it, the client lists at most 128.
 - **Fall back.** An accepted init without the key, or a failed init that listed more than 128, resets the
   limit to 128 for the next session.
 

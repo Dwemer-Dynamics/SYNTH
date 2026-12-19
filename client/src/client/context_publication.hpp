@@ -161,7 +161,8 @@ public:
             "action.sheathe_weapon", "narrator.private.v1", "narrator.object.v1", "narrator.triggers.v1", "narrator.roster.v1", "narrator.offers.v1",
             // narrator.conversation.v1 also carries `/narrator chorus` (group turns); the full manifest has no room for its own entry.
             "narrator.conversation.v1",
-            // Asks the server to advertise capabilities_max; listed early so a 128-entry list always keeps it.
+            // Asks the server to advertise capabilities_max. Listed early so the optional tail below makes room for it; the
+            // final clamp drops it before any other entry.
             "protocol.capabilities_max.v1"};
         append_wait_capabilities(result, variant);
         append_order_capabilities(result, variant, orders_available);
@@ -305,7 +306,12 @@ public:
         if (variant == core::RuntimeVariant::flat && use_pipvision && result.size() < capabilities_max)
             result.push_back("action.use_pipvision");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
-        if (result.size() > capabilities_max) result.resize(capabilities_max);
+        // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
+        // manifest keeps every capability it listed before the opt-in existed.
+        if (result.size() > capabilities_max) {
+            std::erase(result, "protocol.capabilities_max.v1");
+            if (result.size() > capabilities_max) result.resize(capabilities_max);
+        }
         return result;
     }
 
