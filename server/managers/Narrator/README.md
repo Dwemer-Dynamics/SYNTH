@@ -33,6 +33,10 @@ narrator reads, word for word in its own voice and with no model call, the reada
 player already shared has stored text in `core_readable`; a magazine or holotape is refused (`reading_kind_unsupported`),
 and private note reads never qualify. The text never comes from the request.
 
+The player does not need to address anyone. While the private narrator is granted, a terminal entry or mod book the
+player reads alone (no context target) is still stored, with an empty people token that no NPC or player-side reader
+matches, so `/narrator read` finds it and no companion recalls it (ReadingManager README, "Who can recall it").
+
 - Passages are `CompanionReading::lines()` and `passage()` (600 characters, 8 lines); the first opens with the title.
 - `core_narrator_reading` (migration `Version20261230110000`) keeps one position per playthrough and session: the load,
   narrator, readable, text SHA-256, next line and `reading`, `finished` or `stopped`. A changed text restarts it.

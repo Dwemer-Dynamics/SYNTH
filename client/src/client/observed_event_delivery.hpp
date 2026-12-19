@@ -318,9 +318,10 @@ public:
                 try {
                     capture = reading_events_.prepare();
                     if (!capture) return;
-                    // Recorded for the addressed actor only; with nobody addressed there is no one who may recall it.
+                    // Recorded for the addressed actor only. With nobody addressed it is sent only for the private
+                    // narrator's /narrator read (the server stores it so no NPC recalls it); otherwise nobody may use it.
                     const auto target = context_.reading_target(*capture->scene);
-                    if (!target) {
+                    if (!target && !client_.private_narrator_ready()) {
                         (void)reading_events_.finish(capture, false);
                         return;
                     }

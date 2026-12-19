@@ -489,8 +489,9 @@ public:
             social_pair || observed_dialogue || reading))
             throw std::invalid_argument{"world event context does not own this scene"};
         // A reading owns its scene and shares the publication with nothing else. It is recorded for the one
-        // addressed actor only, so a context without that actor is refused here and never sent.
-        if (reading && (reading->scene != owned_snapshot || !target || quest_events || player_event || actor_events ||
+        // addressed actor only; a context without that actor is sent only for the granted private narrator.
+        if (reading && (reading->scene != owned_snapshot || (!target && !client_.private_narrator_ready()) ||
+            quest_events || player_event || actor_events ||
             social_pair || observed_dialogue))
             throw std::invalid_argument{"reading context does not own this scene"};
         if (observed_dialogue && (observed_dialogue->scene != owned_snapshot || target || quest_events || player_event ||

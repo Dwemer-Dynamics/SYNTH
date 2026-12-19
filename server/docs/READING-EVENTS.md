@@ -14,7 +14,9 @@ and `managers/MessageHandler/Native/response.php` (`status.reading_events` grant
 
 - **Target only.** The row is recorded so only the context's `target` (the addressed NPC) can recall it:
   its people token is the target's name alone. A non-target NPC in the audience, the player-side reader and
-  every other NPC's diary inputs never see it. A reading without a target is refused (nothing stored).
+  every other NPC's diary inputs never see it. A reading without a target is refused (nothing stored),
+  except while the private narrator is granted: then it is stored with an empty people token that nobody
+  recalls, only for `/narrator read`.
 - **Paper notes are not captured.** The `note` kind does not exist in the schema or the allowlist; notes stay
   private under the readable-notes design (shared only on explicit request). Terminal entries, magazines,
   holotape titles and mod books only. Terminal entries are recorded automatically for the target, a
