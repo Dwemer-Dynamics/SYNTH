@@ -15,7 +15,9 @@ class FlatDrunkStumble final {
         Clock::time_point next;
     };
     inline static std::vector<Entry> entries_;
-    inline static std::weak_ptr<const presentation::DialogueCaption> last_;
+    // Keep sequence ownership after a sober reply retires its timer. Eviction drops no stale-write guard.
+    inline static std::vector<std::pair<std::uint32_t, std::uint64_t>> latest_;
+    inline static std::uint64_t retired_through_{};
     inline static std::uint64_t generation_{}, last_ticks_{};
     inline static Clock::time_point poll_{};
 
@@ -32,6 +34,20 @@ class FlatDrunkStumble final {
         const auto& speaker = line.admission->actors.front();
         if (!speaker.form_id || speaker.form_id == 0x14 || speaker.form_id >= 0xFF000000 ||
             !speaker.base_form_id || speaker.origin_plugin.empty() || speaker.base_origin_plugin.empty()) return;
+        const auto sequence = line.context_sequence;
+        auto recent = std::ranges::find_if(latest_, [&](const auto& item) { return item.first == speaker.form_id; });
+        if (recent != latest_.end()) {
+            if (sequence < recent->second) return;
+            recent->second = sequence;
+        } else {
+            if (sequence <= retired_through_) return;
+            if (latest_.size() >= 64) {
+                const auto oldest = std::ranges::min_element(latest_, {}, [](const auto& item) { return item.second; });
+                retired_through_ = std::max(retired_through_, oldest->second);
+                latest_.erase(oldest);
+            }
+            latest_.emplace_back(speaker.form_id, sequence);
+        }
         const auto found = std::ranges::find_if(entries_, [&](const auto& entry) {
             return entry.speaker.form_id == speaker.form_id;
         });
@@ -80,13 +96,14 @@ public:
                      bool enabled, bool paused, bool playing) {
         if (!enabled || generation_ != generation) {
             entries_.clear();
-            last_.reset();
+            latest_.clear();
+            retired_through_ = 0;
             generation_ = generation;
             last_ticks_ = 0;
         }
         if (!enabled || paused || !generation) return;
         const auto now = Clock::now();
-        const bool fresh = caption && caption->drunk_until_ticks && caption != last_.lock() &&
+        const bool fresh = caption && caption->drunk_until_ticks && !caption->stumble_observed &&
             caption->generation == generation && !caption->cancellation.is_cancelled() && !caption->scene_rejected();
         if (!fresh && (entries_.empty() || now < poll_)) return;
         const auto ticks = game_time_ticks();
@@ -96,7 +113,7 @@ public:
         if (fresh) {
             const auto state = caption->delivery->load(std::memory_order_acquire);
             if (state == presentation::DialogueDelivery::playing || state == presentation::DialogueDelivery::reading) {
-                last_ = caption;
+                caption->stumble_observed = true;
                 observe(*caption, now, ticks);
             }
         }

@@ -53,6 +53,7 @@ struct DialogueCaption final {
 
     // Consumed once by the flat game thread on presentation, even if a paused caption resumes later.
     mutable bool recent_npc_pending{};
+    mutable bool stumble_observed{};  // Game thread only. A text caption may resume after speech.
     std::weak_ptr<const DialogueCaption> preceding_player{};
     // speech.gesture.v1 (flat): the retained speaker and the Fallout4.esm idle it plays once as this line starts.
     struct Gesture { std::uint32_t speaker_form_id{}; std::string speaker_plugin, playthrough_id, cue; std::uint32_t idle_form_id{}; };
