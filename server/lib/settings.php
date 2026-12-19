@@ -291,6 +291,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'TWO_STEP_ACTIONS_ENABLED' => 'Two-Step Actions',
             'CORE_CONNECTOR_TWO_STEP' => 'Two-Step Action Connector',
             'TWO_STEP_ACTION_TIMEOUT_MS' => 'Two-Step Time Budget (ms)',
+            'COMBAT_DECIDE_FIRST' => 'Combat Orders First',
             'SCENE_CLASSIFIER_ENABLED' => 'Scene Classifier',
             'CONDITION_CONTEXT_ENABLED' => 'Condition Awareness',
             'CORE_CONNECTOR_PROFILES' => 'Dynamic Profile',

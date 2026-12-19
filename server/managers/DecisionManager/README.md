@@ -4,12 +4,13 @@
 option a probability, and always answer in time. It follows chevo's `managers/DecisionManager` API (`ChoiceQuestion`,
 `ChoiceResult`, `TypedChoice`) and its fallback reasons, so callers port between the two servers.
 
-Today it has two callers. Both keep their exact SYNTH behaviour through per-question knobs (see "SYNTH knobs").
+Today it has three action callers. Jev and two-step keep their exact SYNTH behaviour through per-question knobs (see "SYNTH knobs").
 
 | Purpose | Caller | Lane | Request-log purpose |
 | --- | --- | --- | --- |
 | `action.jev` | `synth_jev_prepare_actions()` (`managers/ActionsManager/Native/synth_jev_actions.php`) | Jev | `decision.action.jev` |
 | `action.two_step` | `TwoStepActions::resolve()` | chat, closed pick | `decision.action.two_step` |
+| `action.combat_first` | `CombatDecideFirst::prepare()` (`COMBAT_DECIDE_FIRST`) | Jev, confidence floor 0.55 | `decision.action.combat_first` |
 
 P06's action resolver builds on the same service.
 

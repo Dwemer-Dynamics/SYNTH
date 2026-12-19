@@ -291,7 +291,8 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
             }
             
             $jevPolicy = synth_jev_action_policy();
-            if ($jevPolicy !== null) {
+            // A combat action decided before the reply (CombatDecideFirst) has its own note in the prompt.
+            if ($jevPolicy !== null && empty($jevPolicy['combat_first'])) {
                 $selectedName = $jevPolicy['code'] === 'Talk' ? 'Talk' : getFunctionDisplayName($jevPolicy['code']);
                 \Synth\Bootstrap::set('PROMPT_ACTIONS_LIST', \Synth\Bootstrap::config('PROMPT_ACTIONS_LIST') . ("\nThe current player intent was classified as "
                     .json_encode($selectedName, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)

@@ -19,6 +19,9 @@ final class TurnFollowerCommand
         require_once dirname(__DIR__, 2).'/managers/ActionsManager/Native/synth_jev_actions.php';
         synth_jev_prepare_actions($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript);
         TwoStepActions::prepare(\Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript);
+        // COMBAT_DECIDE_FIRST: in a fight, one decision call may pick Attack, Surrender, Consume or Equip Item from the
+        // player's line and send it now, ahead of the reply; the reply is told, and no other route picks a second action.
+        if (CombatDecideFirst::prepare($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript)) return;
         // A group companion order ("You two, take a seat", GROUP_ORDER_COMMANDS) rides the ordinary reply instead of the
         // wait handoffs; a mixed "follow me" releases its wait-held members in that same reply. With GROUP_ORDER_WILLINGNESS
         // one bounded decision call first keeps only the members who accept; nobody left still skips the single path.
