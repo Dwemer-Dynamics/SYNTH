@@ -10,11 +10,12 @@ final class NarratorObjectIdentity
 
     // Validates one identity: a plugin reference by local ID, or a runtime (FF) reference with a null plugin. The base
     // always comes from a plugin. Every field is exact, upper-case and load-order free. Fails the request when invalid.
-    public static function validate(mixed $value): array
+    // $field names it in the failure (an object NPC's `npc_add` carries it as payload.binding).
+    public static function validate(mixed $value, string $field = 'payload.object'): array
     {
-        $invalid = static fn() => \synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.object', 'issue' => 'narrator_object_invalid']]);
+        $invalid = static fn() => \synth_protocol_fail('invalid_payload', 422, [['field' => $field, 'issue' => 'narrator_object_invalid']]);
         if (!is_array($value) || array_is_list($value)) $invalid();
-        \synth_protocol_expect_exact_keys($value, ['ref_plugin', 'ref_id', 'base_plugin', 'base_id'], [], 'payload.object');
+        \synth_protocol_expect_exact_keys($value, ['ref_plugin', 'ref_id', 'base_plugin', 'base_id'], [], $field);
         $runtime = $value['ref_plugin'] === null;
         if (!is_string($value['ref_id']) || !is_string($value['base_id']) || (!$runtime && !self::plugin($value['ref_plugin']))
             || !self::plugin($value['base_plugin'])

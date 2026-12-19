@@ -38,6 +38,8 @@ Rules (enforced by the server schema and again by the client before any request)
   two identical radios stay two objects.
 - Actors are refused (robots, see [section 6](#6-fo4-specifics)), as are stacks (`count > 1`), objects whose base is
   created at runtime, and objects that already have a definition bound to them.
+- An item that is an object NPC of the playthrough (`npc.object.v1`, `managers/NpcRegistration/README.md`) is refused
+  with `narrator_object_bound`; an object NPC registration refuses a bound talking object the same way.
 - A binding is written once. A definition already bound is never rebound, and an object never gets a second
   definition in the same state. A different object needs a different definition.
 - `object` carries no name. A copied `display_name` (at most 64 characters, untrusted) travels beside it in a turn only

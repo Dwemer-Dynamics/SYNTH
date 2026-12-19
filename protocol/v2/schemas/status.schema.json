@@ -261,6 +261,9 @@
     "npc_hypnosis": {
       "type": "boolean"
     },
+    "object_npcs": {
+      "type": "boolean"
+    },
     "speech_gesture": {
       "type": "boolean"
     },

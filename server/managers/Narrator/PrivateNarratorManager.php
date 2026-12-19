@@ -77,6 +77,10 @@ final class PrivateNarratorManager
         $ownTranscript = $payload['action'] === 'transcript' ? ($payload['definition_id'] ?? null) : null;
         $addressed = null;
         if ($payload['action'] === 'bind_object' && !$this->objects) throw new NarratorRejected('narrator_object_unavailable');
+        // An item that is an object NPC of this playthrough (NpcRegistration\ObjectNpcWire) never becomes a talking object.
+        if ($payload['action'] === 'bind_object' && \Synth\Core\DbManager\Dao\NpcDao::current()->objectNpcBound($this->lane()['playthrough_id'],
+            json_encode(PrivateNarratorDao::objectIdentity($payload['object']), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)))
+            throw new NarratorRejected('narrator_object_bound');
         if ($ownTranscript !== null) {
             if (!$this->objects && !$this->address) throw new NarratorRejected('narrator_object_unavailable');
             $lane = $this->lane();
