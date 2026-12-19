@@ -291,8 +291,11 @@ final class GameplayLearning
             if ($killerTag !== '' && $killerTag !== $victimTag && in_array($killerTag, $registered, true)) {
                 $audience[] = $killerTag;
             }
+            // A death item is the killing blow's weapon, validated as a weapon at admission.
+            $weapon = is_array($record['item'] ?? null) ? self::name(strval($record['item']['display_name'] ?? '')) : '';
             $text = $killer === '' || $killerTag === $victimTag
-                ? $victim . ' died' . $at . '.' : $victim . ' was killed by ' . $killer . $at . '.';
+                ? $victim . ' died' . $at . '.'
+                : $victim . ' was killed by ' . $killer . ($weapon !== '' ? ' with ' . $weapon : '') . $at . '.';
             // The victim is a registered NPC, so it scores as a profiled subject.
             $settlement ??= self::inSettlement($db, $payload);
             $rating = RumorSeverity::rate(RumorSeverity::score('death', true, isset($followers[$victimTag]),

@@ -4,6 +4,9 @@
 #include "core/flat_event_identity_scope.hpp"
 #include <F4SE/F4SE.h>
 #include <RE/B/BSTEvent.h>
+#include <RE/T/TESHitEvent.h>
+#include <RE/T/TESObjectREFR.h>
+#include <array>
 #include <cstring>
 
 namespace synth::adapters {
@@ -33,6 +36,9 @@ public:
         death.write_vfunc(1,death_event);
         equipment.write_vfunc(1,equipment_event);
         installed_=true;
+        // Kill weapons are optional detail; without the hit source every death keeps a null item.
+        if (auto* hits=RE::TESHitEvent::GetEventSource()) hits->RegisterSink(&hit_sink_);
+        else REX::WARN("SYNTH actor events: hit source unavailable; deaths carry no kill weapon");
         REX::INFO("SYNTH actor events: exact flat death/equipment/scalar identity observers installed");
         return true;
     }
@@ -82,7 +88,8 @@ private:
         const auto result=original_death_(self,event,source);
         if (pending.ticket && mailbox_.is_current(owner)) {
             if (const auto ids=identities.result(owner))
-                (void)mailbox_.commit(pending.ticket,{core::ActorEventKind::death,ids->actor,ids->other,0,0,0,observed_at});
+                (void)mailbox_.commit(pending.ticket,{core::ActorEventKind::death,ids->actor,ids->other,
+                    kill_weapon(ids->actor,ids->other,observed_at),0,0,observed_at});
             else ++unresolved_;
         }
         return result;
@@ -114,6 +121,49 @@ private:
         }
         return result;
     }
+    // The newest hit on one target, as form IDs only. A cause is never kept as a pointer or dereferenced later.
+    struct Hit final {
+        std::uint32_t target{},cause{},source{};
+        std::chrono::steady_clock::time_point at{};
+    };
+    static constexpr auto hit_lifetime=std::chrono::seconds{10};
+    class HitSink final : public RE::BSTEventSink<RE::TESHitEvent> {
+    public:
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent& event,RE::BSTEventSource<RE::TESHitEvent>*) override {
+            const auto* target=event.target.get();
+            const auto* cause=event.cause.get();
+            if (!target || !cause || !mailbox_.is_current(mailbox_.stamp())) return RE::BSEventNotifyControl::kContinue;
+            remember({target->GetFormID(),cause->GetFormID(),event.sourceFormID,std::chrono::steady_clock::now()});
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+    // Replace the target's entry, else an expired or the oldest one. A contended gate drops the hit.
+    static void remember(const Hit& hit) noexcept {
+        if (!hit.target || !hit.cause || hits_gate_.test_and_set(std::memory_order_acquire)) return;
+        auto* slot=&hits_[0];
+        for (auto& entry:hits_) {
+            if (entry.target==hit.target) { slot=&entry;break; }
+            if (entry.at<slot->at) slot=&entry;
+        }
+        *slot=hit;
+        hits_gate_.clear(std::memory_order_release);
+    }
+    // The weapon of the target's last remembered hit when the killer dealt it within the lifetime, else 0.
+    static std::uint32_t kill_weapon(std::uint32_t victim,std::uint32_t killer,std::chrono::steady_clock::time_point now) noexcept {
+        if (!victim || !killer || hits_gate_.test_and_set(std::memory_order_acquire)) return 0;
+        std::uint32_t weapon{};
+        for (auto& entry:hits_) {
+            if (entry.target!=victim) continue;
+            if (entry.cause==killer && now>=entry.at && now-entry.at<=hit_lifetime && entry.source!=UINT32_MAX) weapon=entry.source;
+            entry={};
+            break;
+        }
+        hits_gate_.clear(std::memory_order_release);
+        return weapon;
+    }
+    static inline HitSink hit_sink_;
+    static inline std::array<Hit,64> hits_{};
+    static inline std::atomic_flag hits_gate_{};
     static inline core::ActorEventMailbox mailbox_;
     static inline Handler original_death_{},original_equipment_{};
     static inline Policy original_policy_{};
