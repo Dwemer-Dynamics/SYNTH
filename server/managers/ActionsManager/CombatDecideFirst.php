@@ -7,12 +7,13 @@
  * asked of the decision model first, before history and the dialogue call. The options come only from the turn's
  * negotiated catalogue (enabled, advertised by the client, Jev-permitted): Attack on each captured visible hostile,
  * Surrender while the NPC fights the player, Consume of a stimpak the NPC carries, Equip Item of a weapon it carries,
- * or none. A confident choice goes out at once as a synth.action.v1 line through the ordinary legacy builder
+ * or none. A confident choice goes out as a synth.action.v1 line through the ordinary legacy builder
  * (synth_protocol_action_from_legacy_line validates actor, target, capability and arguments), ahead of every reply
- * line, so the game starts it now. The reply is then told what was decided, and the turn's other action routes
- * (Jev narrowing, the dialogue model, two-step) cannot pick a second action. Any failure, timeout or low confidence
- * means no action and the normal reply path runs unchanged. Streamed replies only: a buffered reply reaches the game
- * all at once after the dialogue call, so deciding first would add a call without starting anything sooner.
+ * line in the stream. The reply is then told what was decided, so its words match the action, and the turn's other
+ * action routes (Jev narrowing, the dialogue model, two-step) cannot pick a second action. Timing is unchanged: the
+ * client holds action lines until the response completes and runs them once speech is idle, so the game still starts
+ * the action after the NPC's line is spoken; starting it earlier would need client work. Any failure, timeout or low
+ * confidence means no action and the normal reply path runs unchanged. Streamed replies only.
  */
 
 declare(strict_types=1);
@@ -353,7 +354,7 @@ final class CombatDecideFirst
     }
 
     /**
-     * Sends the chosen action now, through the ordinary legacy builder and stream writer, and latches the turn so no
+     * Queues the chosen action ahead of the reply lines, through the ordinary legacy builder and stream writer, and latches the turn so no
      * other route sends a second action. Restores the previous Jev policy when the builder refuses it.
      *
      * @param array<string, mixed> $event
@@ -402,6 +403,6 @@ final class CombatDecideFirst
             return '';
         }
 
-        return "\n\n<combat_decision>\nYou have already started to {$state['note']}; reply in character as you do it.\n</combat_decision>";
+        return "\n\n<combat_decision>\nYou have decided to {$state['note']} and will do it right after you speak; reply in character, matching that action.\n</combat_decision>";
     }
 }
