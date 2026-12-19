@@ -22,11 +22,21 @@ and map position, cleared/discovered state per playthrough). Design: [`docs/LOCA
 - `LocationBrowser`: the Locations page's reads (`api/v1/locations/catalog`): one filtered page with the filter choices
   and the sync state (`sync()`, using `LocationStore::syncStatusNow()` against the latest init's plugins), and one location
   with its markers and children. Read only.
-- `LocationVicinity`: the prompt's place note (appended to the ancestry line) and the `nearby` line of discovered places,
-  both limited to the current map worldspace; setting `location.vicinity` (`LOCATION_VICINITY`, on by default).
+- `LocationVicinity`: the prompt's place note (appended to the ancestry line), the `nearby` line of discovered and named
+  places and, outdoors, the `named_place` line for the named place the anchor stands in, all limited to the current map
+  worldspace; setting `location.vicinity` (`LOCATION_VICINITY`, on by default).
+- `LocationPlaces`: places the player named (`core_location_place`, design section 9). Checks the name (1 to 80 characters,
+  no control characters), radius (256 to 20000 game units, default 2048) and description (at most 1000 characters). `here()`
+  asks the running flat game bound to the playthrough where the player is (`BglTracker::player`, one call, never stored) and
+  refuses `no_game`, `no_position`, `interior`, `name_taken` or `limit` (64 per playthrough); `update()` needs the
+  `updated_at` it read. A place belongs to the playthrough, not to a save. Routes: `api/v1/editing/location-places.php`.
+
+Limit: the context carries no exact player position, so the "player is at" test uses the nearby line's anchor: the current
+place's catalog position, or outdoors the nearest observed actor within 2000 units. With no actor that close outdoors, the
+named line is left out.
 
 ## Hooks elsewhere
 
 `api/v2/Dispatcher.php` (the event), `managers/MessageHandler/Native/response.php` (`location_sync` in the init
 acknowledgement), `managers/ContextManager/ContextManager.php` (the situation lines), `managers/Notification/NotifyHint.php`
-(the hint topic).
+(the hint topic), `api/routes.php` (the named-place routes) and the Locations page (`ui/assets/locations.js`, Custom places).

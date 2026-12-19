@@ -4,6 +4,10 @@
  * catalog's sync state above it. The filters, page and open record live in the address (?location=), so a reload or a
  * shared link shows the same view. A row's Details dialog reads GET /api/v1/locations/catalog/{id}: parent, region,
  * keywords, tags, map position, markers and the places inside. Read-only; the game's export is the only writer.
+ *
+ * The Custom places view (?view=places) lists the places the player named in one playthrough from
+ * GET /api/v1/edit/locations/places/{pt}. "Name the spot where I stand" POSTs .../{pt}/here (the server asks the running game
+ * where the player is); Edit PATCHes .../{pt}/{id} with the updated_at it read, and Delete removes one after a confirm.
  */
 SynthUi.page('locations', ctx => {
     'use strict';
@@ -33,8 +37,15 @@ SynthUi.page('locations', ctx => {
         playthrough: /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(params.get('playthrough') ?? '') ? params.get('playthrough') : '',
         offset: offset <= MAX_OFFSET ? offset : 0,
     };
+    const view = params.get('view') === 'places' ? 'places' : 'catalog';
     const filtered = Boolean(state.q || state.worldspace || state.region || state.tag || state.state);
     const pageUrl = (changes = {}) => url.ui('/configuration', {tab: 'locations', ...state, offset: state.offset || '', ...changes});
+
+    for (const link of root.querySelectorAll('[data-view-link]')) {
+        link.href = url.ui('/configuration', {tab: 'locations', playthrough: state.playthrough, view: link.dataset.viewLink === 'places' ? 'places' : ''});
+        if (link.dataset.viewLink === view) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+    }
+    for (const panel of root.querySelectorAll('[data-view]')) panel.hidden = panel.dataset.view !== view;
 
     for (const name of ['q', 'state']) form.elements[name].value = state[name];
     const clear = root.querySelector('[data-clear]');
@@ -239,5 +250,157 @@ SynthUi.page('locations', ctx => {
         refresh.hidden = false;
         refresh.addEventListener('click', load);
     }
-    load();
+
+    // ---- Custom places ----
+    const places = () => {
+        const placeForm = root.querySelector('[data-place-form]');
+        const placeLine = root.querySelector('[data-place-status]');
+        const region = root.querySelector('[data-place-region]');
+        const rows = root.querySelector('[data-place-rows]');
+        const editDialog = root.querySelector('[data-place-dialog]');
+        const editForm = editDialog.querySelector('[data-place-edit]');
+        const editLine = editDialog.querySelector('[data-place-edit-status]');
+        const select = placeForm.elements.playthrough;
+        const submit = placeForm.querySelector('button[type="submit"]');
+        let chosen = state.playthrough || 'current';
+        let byId = new Map();
+        let editing = null;
+        let busy = false;
+        const base = pt => url.edit('/locations/places/' + encodeURIComponent(pt));
+        const failure = (reply, fallback) => (typeof reply?.data?.error === 'string' ? reply.data.error : fallback);
+        const metres = units => Math.round(Number(units) / 70).toLocaleString() + ' m';
+
+        const paint = (list, data) => {
+            byId = new Map(list.map(place => [String(place.place_id), place]));
+            rows.replaceChildren(...list.map(place => h('tr', {},
+                h('td', {text: place.name}),
+                h('td', {text: place.worldspace || 'Map ' + place.map_worldspace_id}),
+                h('td', {class: 'synth-mono control-nowrap', text: coordinate(place.x) + ', ' + coordinate(place.y)}),
+                h('td', {class: 'control-nowrap', text: coordinate(place.radius) + ' (about ' + metres(place.radius) + ')'}),
+                h('td', {text: place.description || '—'}),
+                h('td', {},
+                    h('button', {type: 'button', 'data-place-change': place.place_id, 'aria-label': 'Edit ' + place.name, text: 'Edit'}),
+                    h('button', {type: 'button', 'data-place-delete': place.place_id, 'aria-label': 'Delete ' + place.name, text: 'Delete'})))));
+            region.hidden = list.length === 0;
+            const limit = Number(data.limit ?? 64);
+            status(placeLine, !data.playthrough_id ? 'No playthrough yet. Play with SYNTH first.'
+                : list.length ? list.length + ' of ' + limit + ' places in ' + data.playthrough_id + '.' : 'No custom places in ' + data.playthrough_id + ' yet.');
+        };
+        const read = async () => {
+            try {
+                const data = await api.json(base(chosen), {signal});
+                if (signal.aborted) return;
+                const pairs = (data.playthroughs ?? []).map(p => [p.playthrough_id,
+                    p.playthrough_id + (p.playthrough_id === data.loaded_playthrough_id ? ' (loaded)' : '')]);
+                select.replaceChildren(...pairs.map(([value, label]) => h('option', {value, text: label})));
+                chosen = data.playthrough_id ?? 'current';
+                select.value = data.playthrough_id ?? '';
+                select.disabled = pairs.length === 0;
+                submit.disabled = !data.playthrough_id;
+                paint(Array.isArray(data.places) ? data.places : [], data);
+            } catch (error) {
+                if (signal.aborted || error?.name === 'AbortError') return;
+                status(placeLine, error.message || 'The custom places could not be read.', 'error');
+            }
+        };
+
+        select.addEventListener('change', () => { chosen = select.value || 'current'; status(placeLine, 'Loading custom places…'); read(); });
+        placeForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (busy || !select.value) return;
+            const name = placeForm.elements.name.value.trim();
+            const radius = Number(placeForm.elements.radius.value);
+            const description = placeForm.elements.description.value.trim();
+            if (!name) { status(placeLine, 'Give the place a name.', 'error'); placeForm.elements.name.focus(); return; }
+            const body = {name, ...(Number.isFinite(radius) && placeForm.elements.radius.value !== '' ? {radius} : {}), ...(description ? {description} : {})};
+            busy = true;
+            submit.disabled = true;
+            status(placeLine, 'Asking the game where the player stands…');
+            try {
+                const reply = await api.send(base(select.value) + '/here', {method: 'POST', body, purpose: api.EDIT, signal});
+                if (signal.aborted) return;
+                if (!reply.ok) { status(placeLine, failure(reply, 'The place could not be saved.'), 'error'); return; }
+                placeForm.elements.name.value = '';
+                placeForm.elements.description.value = '';
+                await read();
+                status(placeLine, 'Named "' + (reply.data?.place?.name ?? name) + '".', 'ok');
+            } catch (error) {
+                if (signal.aborted || error?.name === 'AbortError') return;
+                status(placeLine, error.message || 'The place could not be saved.', 'error');
+            } finally {
+                busy = false;
+                submit.disabled = !select.value;
+            }
+        });
+
+        rows.addEventListener('click', async event => {
+            const change = event.target.closest('[data-place-change]');
+            const remove = event.target.closest('[data-place-delete]');
+            const place = byId.get((change ?? remove)?.dataset.placeChange ?? (change ?? remove)?.dataset.placeDelete ?? '');
+            if (!place || busy) return;
+            if (change) {
+                editing = {place, opener: change};
+                editForm.elements.name.value = place.name;
+                editForm.elements.radius.value = String(Math.round(place.radius));
+                editForm.elements.description.value = place.description ?? '';
+                status(editLine, '');
+                editDialog.showModal();
+                editForm.elements.name.focus();
+                return;
+            }
+            if (!window.confirm('Delete "' + place.name + '"? NPCs will no longer know it.')) return;
+            busy = true;
+            try {
+                const reply = await api.send(base(select.value) + '/' + place.place_id, {method: 'DELETE', purpose: api.EDIT, signal});
+                if (signal.aborted) return;
+                if (!reply.ok && reply.status !== 404) { status(placeLine, failure(reply, 'The place could not be deleted.'), 'error'); return; }
+                await read();
+                status(placeLine, 'Deleted "' + place.name + '".', 'ok');
+            } catch (error) {
+                if (signal.aborted || error?.name === 'AbortError') return;
+                status(placeLine, error.message || 'The place could not be deleted.', 'error');
+            } finally {
+                busy = false;
+            }
+        });
+
+        const closeEdit = () => {
+            editDialog.close();
+            (editing?.opener?.isConnected ? editing.opener : select).focus();
+            editing = null;
+        };
+        editDialog.querySelector('[data-place-cancel]').addEventListener('click', closeEdit);
+        editDialog.addEventListener('cancel', event => { event.preventDefault(); closeEdit(); });
+        editForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!editing || busy) return;
+            const {place} = editing;
+            const body = {expected_updated_at: place.updated_at};
+            const name = editForm.elements.name.value.trim();
+            const radius = Number(editForm.elements.radius.value);
+            const description = editForm.elements.description.value.trim();
+            if (name !== place.name) body.name = name;
+            if (radius !== Math.round(place.radius)) body.radius = radius;
+            if (description !== (place.description ?? '')) body.description = description || null;
+            if (Object.keys(body).length === 1) { closeEdit(); return; }
+            busy = true;
+            status(editLine, 'Saving…');
+            try {
+                const reply = await api.send(base(select.value) + '/' + place.place_id, {method: 'PATCH', body, purpose: api.EDIT, signal});
+                if (signal.aborted) return;
+                if (!reply.ok) { status(editLine, failure(reply, 'The place could not be saved.'), 'error'); return; }
+                closeEdit();
+                await read();
+                status(placeLine, 'Saved "' + (reply.data?.place?.name ?? name) + '".', 'ok');
+            } catch (error) {
+                if (signal.aborted || error?.name === 'AbortError') return;
+                status(editLine, error.message || 'The place could not be saved.', 'error');
+            } finally {
+                busy = false;
+            }
+        });
+        read();
+    };
+
+    if (view === 'places') places(); else load();
 });

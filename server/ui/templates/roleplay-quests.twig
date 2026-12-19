@@ -5,7 +5,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'questgen', class: 'control-view questgen-page', title: 'AI Quest Manager', note: 'Quests NPCs carry through conversation: steps, the NPCs who know them, topics and rewards.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/quest-authoring.css?v=f3db9bc7">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/quest-authoring.css?v=a85c5e10">{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <form class="control-filters" data-pick aria-label="Choose the playthrough">
@@ -20,6 +20,15 @@
         <p class="questgen-notice"><strong>Save revision</strong> stores your changes. Use <strong>Activate this revision</strong> separately to start it in this playthrough.</p>
         <h2 data-form-title>New quest</h2>
         <p class="synth-status" data-notice role="status"></p>
+        <form class="questgen-draft" data-draft aria-label="Generate a quest draft">
+            <h3>Generate draft <span class="synth-muted" data-draft-switch></span></h3>
+            <div class="pf-rule-grid">
+                <label class="pf-rule-wide">Idea<textarea name="idea" maxlength="2000" rows="3" required placeholder="A Diamond City trader lost a shipment of purified water near the Bunker Hill caravan route."></textarea></label>
+                <label class="pf-rule-wide">NPCs the steps may name (1 to 8)<select name="npcs" multiple size="4" required></select></label>
+            </div>
+            <div class="synth-toolbar"><button type="submit" data-generate>Generate draft</button><span class="synth-muted">Fills the editor below. Review it, then save. Drafts never include rewards.</span></div>
+            <p class="synth-status" data-draft-status role="status"></p>
+        </form>
         <form data-form>
             <div class="synth-toolbar">
                 <button type="submit" class="btn-save">Save revision</button>
@@ -75,4 +84,4 @@
 </template>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/quest-authoring.js?v=f3e8eb68" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/quest-authoring.js?v=a85d7a3c" defer></script>{% endblock %}
