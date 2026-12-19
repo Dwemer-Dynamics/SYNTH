@@ -13,11 +13,15 @@ declare(strict_types=1);
 
 namespace Synth\Managers\ActionsManager;
 
+use Closure;
 use Synth\Core\Entities\System\Action;
 use Synth\Core\Entities\System\ActionCustom;
 use Synth\Core\Entities\System\ActionIssued;
 use Synth\Core\Entities\System\ActionReceiptLog;
 use Synth\Core\Entities\System\ContextEvent;
+use Synth\Managers\NpcTaskManager\NpcSchedules;
+use Synth\Managers\NpcTaskManager\NpcTaskActions;
+use Throwable;
 
 final class ActionCatalog
 {
@@ -72,6 +76,111 @@ final class ActionCatalog
     public static function read(): array
     {
         return self::build(ActionCustom::catalogRows(), Action::catalogRows());
+    }
+
+    /**
+     * The Action Catalog page's read (GET edit/action-catalog): read(), each built-in action's needs() and choosing().
+     * Settings and connector rows are read; no connector is called and nothing is written.
+     *
+     * @return array<string, mixed> read() plus actions[*].needs and choosing.
+     */
+    public static function page(): array
+    {
+        $catalog = self::read();
+        foreach ($catalog['actions'] as $index => $action) {
+            $catalog['actions'][$index]['needs'] = self::needs($action['code']);
+        }
+        $catalog['choosing'] = self::choosing($catalog['actions'], $catalog['custom']);
+
+        return $catalog;
+    }
+
+    /**
+     * The settings outside the Action Editor that an action also needs before it is offered, each read with the
+     * predicate the offer path uses. ready is false while the setting is off, true once it is on, and null for a game
+     * setting (SYNTH.ini) the server cannot read, or a setting that cannot be read. part is '' when the setting holds
+     * back the whole action, or names the part it holds back (the rest is offered without it). href is relative to the
+     * UI base, '' when no page sets it.
+     *
+     * @return list<array{text: string, href: string, link: string, ready: ?bool, part: string}>
+     */
+    public static function needs(string $code): array
+    {
+        $settings = static fn (string $key): string => '/configuration?tab=settings#setting-global-' . $key;
+        $read = static function (Closure $check): ?bool {
+            try {
+                return $check();
+            } catch (Throwable) {
+                return null;
+            }
+        };
+        $need = static fn (string $text, string $href, string $link, ?bool $ready, string $part = ''): array =>
+            ['text' => $text, 'href' => $href, 'link' => $link, 'ready' => $ready, 'part' => $part];
+        // The game lists these capabilities only with [Actions] CompanionOrders=true (client order_action.hpp).
+        $orders = $need('SYNTH.ini [Actions] CompanionOrders=true in the game (flat only).', '', '', null);
+        $groupOrders = $need('Group companion orders turned on (GROUP_ORDER_COMMANDS). No page sets it yet.', '', '',
+            $read(static fn (): bool => CompanionOrders::groupEnabled()), 'Group orders ("Both of you, follow me")');
+
+        return match ($code) {
+            UsePipVision::CODE => [
+                $need('Use PipVision turned on (ACTION_USE_PIPVISION).', $settings(UsePipVision::SETTING), 'Settings',
+                    $read(static fn (): bool => UsePipVision::enabled())),
+                $need('A PipVision connector.', '/configuration?tab=pipvision', 'ITT/PipVision',
+                    $read(static fn (): bool => UsePipVision::connectorReady())),
+                $need('SYNTH.ini [Actions] UsePipVision=true in the game (flat only).', '', '', null),
+            ],
+            'Follow', 'SetPace' => [$orders],
+            'FollowPlayer', 'StopFollowing', 'TakeASeat' => [$orders, $groupOrders],
+            'WaitHere', 'ReleaseWait' => [$need('Group wait orders turned on (WAIT_GROUP_COMMANDS). No page sets it yet.', '', '',
+                $read(static function (): bool {
+                    require_once __DIR__ . '/Native/synth_wait_actions.php';
+
+                    return \synth_wait_group_commands_enabled();
+                }), 'Group orders ("Everyone, wait here")')],
+            'GoToPlace' => [$need('Discovered places turned on (NPC_GO_TO_DISCOVERED).', $settings(NpcTaskActions::GO_TO_DISCOVERED_SETTING),
+                'Settings', $read(static fn (): bool => NpcTaskActions::goToDiscoveredEnabled()), 'Places discovered on the map')],
+            'SetSchedule' => [$need('Meetings turned on (NPC_MEETINGS_ENABLED).', $settings(NpcSchedules::MEETINGS_SETTING),
+                'Settings', $read(static fn (): bool => NpcSchedules::meetingsEnabled()), 'Meetings with the player')],
+            default => [],
+        };
+    }
+
+    /**
+     * Whether any action can be chosen, from stored settings and connector rows only; no connector is called.
+     *
+     * The NPC's own dialogue model names actions in its reply, so an action can be chosen while any action is switched
+     * on and offered in a scope. Decision Actions (JEV_ACTIONS_ENABLED) and Two-Step Actions (TWO_STEP_ACTIONS_ENABLED)
+     * are optional choosers on top of it: switched on without a usable connector they are skipped, and skipped names
+     * them. ready is false with reason switched_off when no action is on, true with reason no_connector when a
+     * switched-on chooser is skipped, and null with reason unreadable when the chooser settings cannot be read.
+     *
+     * @param list<array<string, mixed>> $actions build()['actions'].
+     * @param list<array<string, mixed>> $custom build()['custom'].
+     * @return array{ready: ?bool, reason: string, skipped: list<string>}
+     */
+    public static function choosing(array $actions, array $custom): array
+    {
+        $on = array_filter([...$actions, ...$custom],
+            static fn (array $action): bool => $action['activated'] && in_array(true, $action['offers'], true));
+        if ($on === []) {
+            return ['ready' => false, 'reason' => 'switched_off', 'skipped' => []];
+        }
+        try {
+            require_once __DIR__ . '/Native/synth_jev_actions.php';
+            $skipped = [];
+            // The decision lane's own connector read (JevDecisionsDriver::connector: a usable Jev row, never called).
+            if (\synth_jev_action_enabled() && \synth_jev_action_connector() === null) {
+                $skipped[] = 'decision';
+            }
+            // TwoStepActions refuses with not_configured on the same test.
+            if (TwoStepActions::enabled() && intval(\Synth\Bootstrap::config('CORE_CONNECTOR_TWO_STEP') ?? 0) <= 0) {
+                $skipped[] = 'two_step';
+            }
+        } catch (Throwable) {
+            return ['ready' => null, 'reason' => 'unreadable', 'skipped' => []];
+        }
+
+        return ['ready' => true, 'reason' => $skipped === [] ? '' : 'no_connector', 'skipped' => $skipped];
     }
 
     /**

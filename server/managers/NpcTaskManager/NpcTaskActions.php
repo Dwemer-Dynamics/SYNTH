@@ -172,6 +172,12 @@ final class NpcTaskActions
         return null;
     }
 
+    /** Whether NPC_GO_TO_DISCOVERED is on (destinations(), and the Action Catalog's "Also needs" line). Throws when unreadable. */
+    public static function goToDiscoveredEnabled(): bool
+    {
+        return \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::GO_TO_DISCOVERED_SETTING) === true;
+    }
+
     /**
      * Go_To_Place's catalog places on this request while NPC_GO_TO_DISCOVERED is on (else none): at most MAX_DESTINATIONS
      * locations this playthrough discovered on the scene's map, nearest the captured NPC's place first, one per name, never
@@ -187,7 +193,7 @@ final class NpcTaskActions
         }
         $places = [];
         try {
-            if ($db !== null && \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::GO_TO_DISCOVERED_SETTING) === true) {
+            if ($db !== null && self::goToDiscoveredEnabled()) {
                 $places = self::discoveredDestinations($db);
             }
         } catch (Throwable $exception) {

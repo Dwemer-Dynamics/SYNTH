@@ -157,6 +157,11 @@
     white-space: nowrap;
 }
 .action-catalog-page .ac-badge-changed { border-color: rgba(var(--synth-accent-rgb), 0.45); background: rgba(var(--synth-accent-rgb), .13); color: var(--synth-accent); }
+.action-catalog-page .ac-badge-warn { border-color: rgba(216, 165, 76, 0.45); background: rgba(98, 73, 27, 0.3); color: #f0cf8a; }
+/* "Also needs" under a row: the other setting a switched-on action waits on (ActionCatalog::needs). */
+.action-catalog-page .ac-row-needs { grid-column: 2 / -1; margin: -3px 0 4px; color: #c8b48a; font-size: 0.82em; line-height: 1.35; overflow-wrap: anywhere; }
+.action-catalog-page .ac-row-needs a, .action-catalog-page .ac-choosing a { color: var(--synth-accent); }
+.action-catalog-page .ac-choosing p { margin: 0; }
 @media (max-width: 760px) {
     .action-catalog-page .ac-toolbar { position: static; }
     .action-catalog-page .ac-search { flex: 1 1 100%; }
