@@ -1,6 +1,7 @@
 <?php
 
-// Waiting changes only the addressed NPC. It is never an autonomous or narrator action.
+// Waiting changes the addressed NPC, or with WAIT_GROUP_COMMANDS the addressed NPC's eligible teammates on an explicit
+// group command ("Both of you, wait here"). It is never an autonomous or narrator action.
 function synth_wait_action_supported(array $event, string $code): bool
 {
     $name=match ($code) {'WaitHere'=>'wait_here','ReleaseWait'=>'release_wait',default=>null};
@@ -57,8 +58,13 @@ function synth_wait_action_validate($db, array $event, array $action): void
         && !synth_wait_jev_capture_fresh($db,$event))throw new DomainException('wait_handoff_capture_stale');
     $context=synth_protocol_current_context($db,$event);
     $actor=$context ? synth_protocol_response_actor_identity($db,$event,$context) : null;
-    if (!is_array($actor) || strcasecmp($actor['form_id'] ?? '','0x00000014')===0
-        || synth_protocol_canonical_json($action['actor'])!==synth_protocol_canonical_json($actor)) throw new DomainException('wait_actor_not_owned');
+    if (!is_array($actor) || strcasecmp($actor['form_id'] ?? '','0x00000014')===0) throw new DomainException('wait_actor_not_owned');
+    if (synth_protocol_canonical_json($action['actor'])===synth_protocol_canonical_json($actor)) return;
+    // Another teammate only as a member of this request's group order.
+    $plan=synth_wait_group_active_plan($event);
+    $members=array_map('synth_protocol_canonical_json',$plan['members']??[]);
+    if ($plan===null || $plan['code']!==$code || !in_array(synth_protocol_canonical_json($action['actor']),$members,true))
+        throw new DomainException('wait_actor_not_owned');
 }
 
 // Existing databases predate ReleaseWait. Add only its missing runtime definition; explicit rows always win.
@@ -134,7 +140,8 @@ function synth_wait_result_context($db,array $event): array
     $actor=null;$key=synth_wait_actor_key(['form_id'=>$row['full_form_id'],'origin_plugin'=>$row['origin_plugin'],'playthrough_id'=>$row['playthrough_id']]);
     foreach(array_merge([$payload['target']??null],$payload['audience']??[]) as $candidate)
         if(synth_wait_actor_key($candidate)===$key)$actor=$candidate;
-    if($actor===null || synth_wait_actor_key($payload['target']??null)!==$key)throw new DomainException('wait_result_owner_mismatch');
+    // A group order's member is a captured audience teammate; emission validation already bound it to the order.
+    if($actor===null)throw new DomainException('wait_result_owner_mismatch');
     if(in_array('action.wait_verified',$event['capabilities']??[],true)!==in_array('action.wait_verified',$origin['capabilities']??[],true))throw new DomainException('wait_result_capability_mismatch');
     $proof=synth_wait_result_observation($event,$name,$actor);
     if($proof!==null) {
@@ -148,7 +155,8 @@ function synth_wait_result_context($db,array $event): array
 
 // A deliberately small spoken/typed companion-command shortcut. This does not
 // parse diary prose, promises, quoted examples, multiple actions or arbitrary targets.
-function synth_wait_explicit_directive(string $text,string $actorName=''): ?string
+// With $allowGroup, a leading group word ("Both of you, wait here") returns ['code'=>..., 'group'=>true].
+function synth_wait_explicit_directive(string $text,string $actorName='',bool $allowGroup=false): string|array|null
 {
     if(strlen($text)>255 || str_contains($text,"\0") || preg_match('//u',$text)!==1)return null;
     $text=trim($text);
@@ -158,7 +166,85 @@ function synth_wait_explicit_directive(string $text,string $actorName=''): ?stri
     $suffix='(?:\s+please)?[.!?]?';
     if(preg_match('/^'.$prefix.'(?:wait here|stay here|hold position)'.$suffix.'$/Diu',$text)===1)return 'WaitHere';
     if(preg_match('/^'.$prefix.'(?:stop waiting(?: now)?|release wait|resume following)'.$suffix.'$/Diu',$text)===1)return 'ReleaseWait';
+    $group='(?:both of you|you two|all of you|everyone|everybody)\s*[,;:]?\s*';
+    if($allowGroup && preg_match('/^'.$group.$prefix.'(?:wait here|stay here|hold position)'.$suffix.'$/Diu',$text)===1)
+        return ['code'=>'WaitHere','group'=>true];
+    if($allowGroup && preg_match('/^'.$group.$prefix.'(?:stop waiting(?: now)?|resume following|follow me)'.$suffix.'$/Diu',$text)===1)
+        return ['code'=>'ReleaseWait','group'=>true];
     return null;
+}
+
+function synth_wait_group_commands_enabled(): bool
+{
+    return filter_var(\Synth\Bootstrap::config('WAIT_GROUP_COMMANDS') ?? false, FILTER_VALIDATE_BOOLEAN);
+}
+
+// Pure group plan over the authenticated immutable context: the addressed NPC first, then each captured
+// actor_states teammate that passes the single shortcut's eligibility, capped at 5. Members already in the
+// requested state are left out. Null (the single path runs) with fewer than 2 eligible members.
+function synth_wait_group_plan(array $event,?string $transcript,array $context): ?array
+{
+    if(!synth_wait_group_commands_enabled() || ($event['protocol_version']??1)!==2 || ($event['runtime_variant']??'')!=='flat'
+        || !in_array($event['type']??'',['input_text','input_audio'],true)
+        || ($event['payload']['control']['mode']??'STANDARD')!=='STANDARD'
+        || !is_int($event['generation']??null) || $event['generation']<1
+        || !is_int($event['context_sequence']??null) || $event['context_sequence']<1
+        || count(array_diff(['action.wait_verified','context.wait_state'], $event['capabilities']??[]))!==0)return null;
+    $text=$event['type']==='input_text'?($event['payload']['text']??null):$transcript;
+    $target=$context['target']??null;$targetKey=synth_wait_actor_key($target);
+    $states=$context['payload']['actor_states']??[];$audience=$context['payload']['audience']??[];
+    if(!is_string($text) || $targetKey===null || !is_array($states) || !array_is_list($states) || count($states)>16
+        || !is_array($audience))return null;
+    $directive=synth_wait_explicit_directive($text,strval($target['display_name']??''),true);
+    if(!is_array($directive) || !synth_wait_action_supported($event,$directive['code']))return null;
+    // A member must be one unambiguous captured identity with exactly one captured state.
+    $identities=[];
+    foreach(array_merge([$target],$audience) as $candidate) {
+        $key=synth_wait_actor_key($candidate);
+        if($key===null)continue;
+        $known=$identities[$key]??null;
+        $identities[$key]=$known===null||synth_protocol_canonical_json($known)===synth_protocol_canonical_json($candidate)?$candidate:false;
+    }
+    $byKey=[];
+    foreach($states as $state) {
+        $key=is_array($state)?synth_wait_actor_key($state['actor']??null):null;
+        if($key!==null)$byKey[$key][]=$state;
+    }
+    $eligible=[];
+    foreach(array_unique(array_merge([$targetKey],array_keys($byKey))) as $key) {
+        $state=count($byKey[$key]??[])===1?$byKey[$key][0]:null;
+        if(!is_array($identities[$key]??null) || $state===null
+            || ($state['teammate']??null)!==true || ($state['alive']??null)!==true
+            || ($state['disabled']??null)!==false || ($state['in_combat']??null)!==false
+            || ($state['hostile_to_player']??null)!==false || ($state['life_state']??'unknown')!=='alive'
+            || ($state['line_of_sight']??'unavailable')==='blocked' || !is_bool($state['wait_held']??null))continue;
+        $eligible[]=['actor'=>$identities[$key],'wait_held'=>$state['wait_held']];
+        if(count($eligible)===5)break;
+    }
+    if(count($eligible)<2)return null;
+    // Only a known transition is ordered; a member already waiting (or already released) is skipped.
+    $members=array_values(array_map(static fn($member)=>$member['actor'],array_filter($eligible,
+        static fn($member)=>$member['wait_held']===($directive['code']==='ReleaseWait'))));
+    return $members===[]?null:['code'=>$directive['code'],'members'=>$members];
+}
+
+// This request's group order, or null. Request-local and bound to the exact claimed event.
+function synth_wait_group_active_plan(array $event): ?array
+{
+    $plan=\Synth\Bootstrap::config('SYNTH_WAIT_GROUP_PLAN')??null;
+    return is_array($plan) && is_string($plan['owner']??null) && function_exists('synth_jev_action_owner')
+        && hash_equals($plan['owner'],synth_jev_action_owner($event)) ? $plan : null;
+}
+
+// The builder's actor for one buffered group-order line: the next planned member, in emission order. Without an
+// active order the speaker-resolved actor is kept. A line naming a different member is refused (null).
+function synth_wait_group_line_actor(array $event,string $code,string $speaker,?array $actor): ?array
+{
+    $plan=synth_wait_group_active_plan($event);
+    if($plan===null)return $actor;
+    $queue=$plan['queue'];$next=array_shift($queue);
+    \Synth\Bootstrap::setAt('SYNTH_WAIT_GROUP_PLAN','queue',$queue);
+    return $plan['code']===$code && is_array($next) && strcasecmp(trim(strval($next['display_name']??'')),trim($speaker))===0 ? $next : null;
 }
 
 // Pure policy over the already authenticated immutable context. JEV confidence
@@ -186,7 +272,8 @@ function synth_wait_jev_handoff_plan(array $event,?string $transcript,?array $po
     if(!is_string($text)||!is_array($actor)||synth_wait_actor_key($actor)===null
         || synth_wait_actor_key($actor)!==synth_wait_actor_key($policy['actor']??null)
         || !is_string($policy['utterance_sha256']??null) || !hash_equals($policy['utterance_sha256'],hash('sha256',$text))
-        || synth_wait_explicit_directive($text,strval($actor['display_name']??''))!==$policy['code'])return null;
+        || !in_array(synth_wait_explicit_directive($text,strval($actor['display_name']??''),synth_wait_group_commands_enabled()),
+            [$policy['code'],['code'=>$policy['code'],'group'=>true]],true))return null;
     $state=synth_jev_action_actor_state($event,$context,$actor);
     if($state!==($policy['actor_state']??null) || ($state['captured']??false)!==true
         || ($state['teammate']??null)!==true || ($state['alive']??null)!==true
@@ -234,6 +321,46 @@ function synth_wait_try_jev_handoff($db,array $event,?string $transcript=null): 
     synth_buffer_command_response_line(strval($plan['actor']['display_name']??''),synthEncodeCommandAction($plan['code']));
     synth_emit_buffered_json_response();
     return true;
+}
+
+// The group form of the handoff above: one wait_here or release_wait per planned member through the same builder,
+// validation and persisted intent, each with its own action_id and idempotency key. Fewer than 2 eligible
+// members, a stale capture or an unnegotiated code returns false and the single path runs unchanged.
+function synth_wait_try_group_handoff($db,array $event,?string $transcript=null): bool
+{
+    if(!synth_wait_group_commands_enabled() || empty(\Synth\Bootstrap::claimedRequest()))return false;
+    $context=synth_protocol_current_context($db,$event);
+    $plan=is_array($context)?synth_wait_group_plan($event,$transcript,$context):null;
+    if($plan===null || !synth_wait_jev_capture_fresh($db,$event))return false;
+    if(!in_array($plan['code'],\Synth\Bootstrap::config('ENABLED_FUNCTIONS')??[],true)
+        || !synthActionCodeIsNegotiated($plan['code']))return false;
+    // The explicit group phrase outranks JEV's single classified code, but never follows an action already emitted.
+    $policy=synth_jev_action_policy();
+    if($policy!==null && !empty($policy['emitted']))return false;
+    synth_protocol_assert_request_active();
+    $owner=synth_jev_action_owner($event);
+    // Wait validation then re-checks capture freshness for every member while the intent transaction holds the lock.
+    \Synth\Bootstrap::set('SYNTH_JEV_WAIT_HANDOFF', $owner);
+    \Synth\Bootstrap::set('SYNTH_WAIT_GROUP_PLAN', ['owner'=>$owner,'code'=>$plan['code'],'members'=>$plan['members'],'queue'=>$plan['members']]);
+    foreach($plan['members'] as $member)
+        synth_buffer_command_response_line(strval($member['display_name']??''),synthEncodeCommandAction($plan['code']));
+    synth_emit_buffered_json_response();
+    return true;
+}
+
+// Only one NPC answers a group order: the addressed NPC when it was ordered, otherwise the member with the lowest
+// action_id. The others keep their receipt and result message but get no follow-up line.
+function synth_wait_result_answers($db,array $event,array $outcome): bool
+{
+    $targetKey=synth_wait_actor_key($outcome['context']['target']??null);
+    if(synth_wait_actor_key($outcome['actor'])===$targetKey)return true;
+    $actionId=strval($event['payload']['result']['action_id']??'');
+    $lead=null;
+    foreach(\Synth\Core\DbManager\Dao\ActionIntentDao::current($db)->waitRequestActors($actionId,strval($event['session_id']),intval($event['generation'])) as $row) {
+        if(synth_wait_actor_key(['form_id'=>$row['full_form_id'],'origin_plugin'=>$row['origin_plugin'],'playthrough_id'=>$row['playthrough_id']])===$targetKey)return false;
+        if($lead===null || strcmp($row['action_id'],$lead)<0)$lead=$row['action_id'];
+    }
+    return $lead===$actionId;
 }
 
 // Called only after action-result admission has committed. This is receipt

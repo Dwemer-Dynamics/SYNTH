@@ -4,6 +4,12 @@
 The run-once/recovery implementations recorded below are superseded. Local form 800 is retained
 only to recognize and clear the old run-once package during migration.
 
+**Group orders (server only):** with the server setting `WAIT_GROUP_COMMANDS`, "Both of you, wait here" or
+"Everyone, follow me" sends one ordinary `wait_here` / `release_wait` action per eligible teammate (at most 5) in one
+response. The client needs no change: each action has its own `action_id` and idempotency key, so the replay guard
+admits each once; the action queue dispatches them in order; and the wait package gives each actor its own lease
+and runs one script call at a time. Each action reports its own receipt. Not yet run in game.
+
 Source: SYNTH, `codex/response-flow-parity`. No server change or release bump.
 
 The old implementation only wrote `waitingForPlayer` on companions, and rejected combat and

@@ -110,7 +110,12 @@ function synth_jev_action_policy(): ?array
 function synth_jev_action_code_allowed(string $code): bool
 {
     $policy = synth_jev_action_policy();
-    return $policy === null || ($code === $policy['code'] && empty($policy['emitted']));
+    if ($policy === null || ($code === $policy['code'] && empty($policy['emitted']))) return true;
+    // A group wait order (synth_wait_try_group_handoff) emits one action per planned member under its own plan,
+    // so its members are exempt from the single-emission latch while the plan still has members queued.
+    $plan = \Synth\Bootstrap::config('SYNTH_WAIT_GROUP_PLAN') ?? null;
+    return is_array($plan) && ($plan['code'] ?? null) === $code && !empty($plan['queue'])
+        && hash_equals(strval($plan['owner'] ?? ''), synth_jev_action_owner(\Synth\Bootstrap::requestEvent()['json'] ?? []));
 }
 
 // Read a dedicated connector/key without setOldGlobals(): choosing Jev must never

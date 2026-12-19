@@ -26,8 +26,10 @@ final class TurnEvents
 
         $MUST_END=false;
 
-        // A private narrator's confirmed action: its receipt is recorded at admission and no model line follows.
-        if (($gameRequest[0] ?? '') === 'funcret' && \Synth\Bootstrap::config('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT') === true) {
+        // A private narrator's confirmed action, or a group wait member that does not answer for the group: its receipt
+        // is recorded at admission and no model line follows.
+        if (($gameRequest[0] ?? '') === 'funcret' && (\Synth\Bootstrap::config('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT') === true
+            || \Synth\Bootstrap::config('SYNTH_WAIT_MEMBER_ACTION_RESULT') === true)) {
             return true;
         }
 
