@@ -9,6 +9,7 @@
   R13b ported the classic page's rest: Export and Import (the classic JSON file, export_version 1.0), the NPC profile
   rules (edit API entity npc-profile-rule) and the profile's whole metadata as JSON. The rules show as a ladder in check
   order with live counts, Up/Down, a preview and Apply to existing NPCs with Undo (/api/v1/edit/npc-profile-rule/*).
+  Starter profiles previews, creates and removes the shipped Followers profile (/api/v1/edit/profile-starters/*).
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'profiles', class: 'profiles-page', title: 'Profiles'} %}
@@ -67,6 +68,7 @@
         <div class="pf-tools">
             <button type="button" class="btn-save" data-pf-create aria-expanded="false" aria-controls="pf-create">New</button>
             <button type="button" data-pf-rules>Assignment rules</button>
+            <button type="button" data-pf-starters>Starter profiles</button>
             <button type="button" data-pf-export>Export</button>
             <button type="button" data-pf-import>Import</button>
             <input type="file" accept=".json,application/json" hidden data-pf-import-file>
@@ -117,6 +119,12 @@
         <div class="synth-toolbar"><button type="submit" class="btn-save">Save rule</button><button type="button" data-pf-rule-cancel>Cancel</button></div>
     </form>
 </dialog>
+<dialog class="st-dialog pf-dialog" data-pf-starters-dialog aria-labelledby="pf-starters-title">
+    <div class="st-dialog-head"><h2 id="pf-starters-title">Starter profiles</h2><button type="button" data-close>Close</button></div>
+    <p class="synth-muted">Ready-made profiles. Nothing is created until you press Create. Remove deletes a starter again when nothing uses it.</p>
+    <p class="synth-status" data-pf-starters-status role="status"></p>
+    <div data-pf-starters-list aria-live="polite"></div>
+</dialog>
 <dialog class="st-dialog" data-pf-test-dialog aria-labelledby="pf-test-title">
     <div class="st-dialog-head"><h2 id="pf-test-title" data-pf-test-title>Connector test</h2><button type="button" data-close>Close</button></div>
     <p class="synth-status" data-pf-test-status role="status"></p>
@@ -132,4 +140,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=profile-rules-ladder-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=profile-starters-1" defer></script>{% endblock %}

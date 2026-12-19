@@ -35,6 +35,14 @@ declare(strict_types=1);
  *                                        the NPCs Apply would change (at most 500), never locked ones.
  * - POST   /edit/npc-profile-rule/apply  {"items": [{"id", "profile_id", "expected_profile_id"}]}: sets each profile
  *                                        through the NPC save path unless locked or changed since; undo posts it back.
+ * - POST   /edit/profile-starters/preview {}: each starter profile (status missing, current, upgradable or edited) with
+ *                                        its changes, the default NPC profile it copies, the follower profile and the
+ *                                        revision create and remove need (ProfileStarters).
+ * - POST   /edit/profile-starters/create {"expected_revision"}: creates the missing starters, upgrades unedited older ones
+ *                                        and sets FOLLOWER_PROFILE_ID to the Followers starter when it is None, in one
+ *                                        transaction (409 stale_revision when anything changed since the preview).
+ * - POST   /edit/profile-starters/remove {"expected_revision"}: deletes the starters (409 reference when an NPC, rule or
+ *                                        the Narrator uses one) and sets FOLLOWER_PROFILE_ID back to None if it pointed there.
  * - GET    /edit/npc/{id}/profile-revisions
  *                                        the NPC's recorded profile changes, newest first (at most 30), the witness
  *                                        `revision`, the current profile, `locked` and the Update now state (`refresh`).
@@ -115,6 +123,42 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
     };
 
     try {
+        // Starter profiles (ProfileStarters): POST preview reads; create and remove write in one transaction. All three
+        // take the same write gate as every other edit API write. profile-starters is not an entity, so it shadows none.
+        if ($entityName === 'profile-starters') {
+            if (count($key) !== 1 || !in_array($key[0], ['preview', 'create', 'remove'], true)) {
+                throw EditError::notFound('Route not found');
+            }
+            if (!$answerMethods(['POST'])) {
+                return;
+            }
+            if (PHP_SAPI !== 'cli' && (
+                !\Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+                || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null
+                || ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api'
+            )) {
+                synthApiRefuse(403, 'Request not allowed', 'forbidden');
+                return;
+            }
+            if ($_GET !== []) {
+                throw EditError::invalid('This route accepts no query parameters.', 'unknown_parameter');
+            }
+            $values = synthEditReadBody();
+            if ($values === null) {
+                return;
+            }
+            synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
+            \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+            $starters = new \Synth\Managers\NpcRegistration\ProfileStarters(\Synth\Core\DbManager\Database::getEntityManager()->getConnection());
+            header('Cache-Control: no-store');
+            synthApiSend(200, ['ok' => true] + match ($key[0]) {
+                'preview' => $starters->preview($values),
+                'create' => $starters->create($values),
+                'remove' => $starters->remove($values),
+            });
+            return;
+        }
+
         if (!EntityCatalog::has($entityName)) {
             throw EditError::notFound('Unknown entity', 'unknown_entity');
         }

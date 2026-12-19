@@ -16,7 +16,8 @@
  * the edit API creates the profile and connectors together. Choose key bindings on the connector pages. Rules edits the
  * npc-profile-rule entity as a ladder in check order (live counts, on/off, Up/Down through /npc-profile-rule/order, a
  * preview of the NPCs a rule catches) with Apply to existing NPCs and its Undo; Metadata JSON replaces the open profile's
- * metadata whole.
+ * metadata whole. Starter profiles previews, creates and removes the shipped Followers starter
+ * (/api/v1/edit/profile-starters/{preview,create,remove}); a new rule starts above every existing rule.
  */
 SynthUi.page('profiles', ctx => {
     'use strict';
@@ -1153,7 +1154,8 @@ SynthUi.page('profiles', ctx => {
         fields.profile.replaceChildren(h('option', {value: '', text: '— None —'}), ...profiles.map(item => h('option', {value: String(item.id), text: item.label || '#' + item.id})));
         fields.profile.value = rule?.profile ? String(rule.profile) : '';
         fields.description.value = rule?.description ?? '';
-        fields.priority.value = String(rule?.priority ?? 0);
+        // A new rule starts above every rule so it wins until moved (the ladder checks the highest priority first).
+        fields.priority.value = String(rule ? (rule.priority ?? 0) : Math.max(0, ...ladder.map(item => item.priority ?? 0)) + 10);
         fields.enabled.checked = rule ? Boolean(rule.enabled) : true;
         MATCHES.forEach(key => { fields[key].value = rule?.[key] ?? ''; });
         fields.action.value = rule?.action === null || rule?.action === undefined ? '' : JSON.stringify(rule.action, null, 2);
@@ -1189,6 +1191,85 @@ SynthUi.page('profiles', ctx => {
         rulesDialog.showModal();
         loadRules();
     });
+
+    // Starter profiles: preview what Create or Remove would do, then send that preview's revision back.
+    const startersDialog = $('[data-pf-starters-dialog]');
+    const startersBox = startersDialog.querySelector('[data-pf-starters-list]');
+    const startersStatus = startersDialog.querySelector('[data-pf-starters-status]');
+    const STARTER_STATUS = {
+        missing: 'Not created yet.',
+        current: 'Created and unchanged.',
+        upgradable: 'Created from an older version you have not edited. Create updates it.',
+        edited: 'Created and edited by you. Create leaves it as it is.',
+    };
+    const refreshProfiles = async () => {
+        const data = await api.json(url.edit('/profile') + '?limit=500&order=id', {signal});
+        if (!Array.isArray(data.items)) throw new Error('The profile list could not be read. Reload the page.');
+        profiles = data.items;
+        unloaded = data.total - data.items.length;
+        if (current && !profiles.some(item => item.id === current.profile.id)) {
+            current = null;
+            open((profiles.find(isNpcDefaults) || profiles[0])?.id);
+        } else {
+            drawList();
+        }
+    };
+    const showStarters = preview => {
+        const follower = preview.follower;
+        const followerText = follower.status === 'empty' ? 'The follower profile is None, so Create also makes Followers the follower profile.'
+            : follower.status === 'starter' ? 'The follower profile is this starter. Remove sets it back to None.'
+                : `The follower profile is “${follower.label ?? '#' + follower.profile_id}”, so Create leaves it.`;
+        const canCreate = follower.status === 'empty' || preview.profiles.some(item => item.status === 'missing' || item.status === 'upgradable');
+        const canRemove = preview.profiles.some(item => item.id !== null);
+        const createButton = h('button', {type: 'button', class: 'btn-save', text: 'Create', disabled: !canCreate});
+        const removeButton = h('button', {type: 'button', class: 'danger', text: 'Remove', disabled: !canRemove});
+        const send = async action => {
+            if (action === 'remove' && current && preview.profiles.some(item => item.id === current.profile.id) && !leaveCurrent()) return;
+            createButton.disabled = removeButton.disabled = true;
+            status(startersStatus, action === 'create' ? 'Creating…' : 'Removing…');
+            try {
+                const answer = await api.json(url.edit('/profile-starters/' + action), {method: 'POST', body: {expected_revision: preview.revision}, purpose: api.EDIT, signal});
+                showStarters(answer.preview);
+                status(startersStatus, action === 'create'
+                    ? `Created ${answer.created.length}, updated ${answer.updated.length}.` + (answer.follower_profile_id ? ' Followers is now the follower profile.' : '')
+                    : `Removed ${answer.removed.length}.` + (answer.follower_cleared ? ' The follower profile is None again.' : ''));
+                await refreshProfiles();
+            } catch (error) {
+                if (error?.name === 'AbortError') return;
+                createButton.disabled = !canCreate;
+                removeButton.disabled = !canRemove;
+                status(startersStatus, error.message || 'The starter profiles could not be changed.', 'error');
+            }
+        };
+        createButton.addEventListener('click', () => send('create'));
+        removeButton.addEventListener('click', () => {
+            if (window.confirm('Remove the starter profiles? A starter that an NPC, a rule or the Narrator uses is refused.')) send('remove');
+        });
+        startersBox.replaceChildren(
+            ...preview.profiles.map(item => h('section', {class: 'pf-starter'},
+                h('h3', {}, h('bdi', {text: item.label ?? item.name}), ` (version ${item.version})`),
+                h('p', {text: item.summary}),
+                h('p', {class: 'synth-muted', text: STARTER_STATUS[item.status] ?? item.status}),
+                h('ul', {}, item.changes.map(text => h('li', {text}))))),
+            h('p', {class: 'synth-muted', text: preview.copy_of
+                ? `A new starter starts as a copy of your default NPC profile “${preview.copy_of.label || '#' + preview.copy_of.id}” (connectors, voice, prompt and settings), with the changes above.`
+                : 'There is no default NPC profile, so a new starter has no connectors. Choose them before you use it.'}),
+            h('p', {class: 'synth-muted', text: followerText + ' Existing NPCs keep their profile; use Apply to existing NPCs in Assignment rules to move them.'}),
+            h('div', {class: 'synth-toolbar'}, createButton, removeButton),
+            h('p', {class: 'synth-muted', text: 'Preview revision ' + preview.revision.slice(0, 12)}));
+    };
+    $('[data-pf-starters]').addEventListener('click', async () => {
+        startersDialog.showModal();
+        startersBox.replaceChildren();
+        status(startersStatus, 'Reading the starter profiles…');
+        try {
+            showStarters(await api.json(url.edit('/profile-starters/preview'), {method: 'POST', body: {}, purpose: api.EDIT, signal}));
+            status(startersStatus, '');
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(startersStatus, error.message || 'The starter profiles could not be read.', 'error');
+        }
+    });
+    startersDialog.querySelector('[data-close]').addEventListener('click', () => startersDialog.close());
 
     newForm.addEventListener('submit', async event => {
         event.preventDefault();
