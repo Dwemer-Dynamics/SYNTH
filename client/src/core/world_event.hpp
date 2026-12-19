@@ -16,7 +16,9 @@ namespace synth::core {
 enum class WorldEventKind : std::uint8_t {
     crime_witnessed, fast_travel, furniture_used, item_picked_up, container_exchange, downed, mod_event,
     // Small deeds (context.world_events.detail.v1): sent only once the server granted detail_events.
-    lock_picked, terminal_hacked, items_crafted, location_cleared
+    lock_picked, terminal_hacked, items_crafted, location_cleared,
+    // Settlement work and gathering (context.world_events.detail.v2): sent only once the server granted detail_events_v2.
+    settlement_built, items_harvested
 };
 enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 
@@ -33,6 +35,8 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
         case WorldEventKind::terminal_hacked: return "terminal_hacked";
         case WorldEventKind::items_crafted: return "items_crafted";
         case WorldEventKind::location_cleared: return "location_cleared";
+        case WorldEventKind::settlement_built: return "settlement_built";
+        case WorldEventKind::items_harvested: return "items_harvested";
     }
     return {};
 }
@@ -41,6 +45,17 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 [[nodiscard]] constexpr bool world_event_detail_kind(WorldEventKind kind) noexcept {
     return kind == WorldEventKind::lock_picked || kind == WorldEventKind::terminal_hacked ||
         kind == WorldEventKind::items_crafted || kind == WorldEventKind::location_cleared;
+}
+
+// The kinds listed only under context.world_events.detail.v2 and its detail_events_v2 grant.
+[[nodiscard]] constexpr bool world_event_detail_v2_kind(WorldEventKind kind) noexcept {
+    return kind == WorldEventKind::settlement_built || kind == WorldEventKind::items_harvested;
+}
+
+// The kinds that carry an items list: what one station visit made, one workshop visit built or one gathering picked.
+[[nodiscard]] constexpr bool world_event_items_kind(WorldEventKind kind) noexcept {
+    return kind == WorldEventKind::items_crafted || kind == WorldEventKind::settlement_built ||
+        kind == WorldEventKind::items_harvested;
 }
 
 [[nodiscard]] constexpr std::string_view world_crime_name(WorldCrimeKind kind) noexcept {
@@ -106,12 +121,13 @@ struct WorldEvent final {
     WorldEventKind kind{};
     std::optional<WorldForm> actor;   // furniture_used, container_exchange (the partner), downed
     // furniture_used (the furniture), item_picked_up (the item), lock_picked (the locked thing, optional), terminal_hacked
-    // (the terminal, optional), items_crafted (the station, optional), location_cleared (the location)
+    // (the terminal, optional), items_crafted (the station, optional), location_cleared (the location), settlement_built
+    // (the settlement, optional)
     std::optional<WorldForm> object;
     std::uint32_t count{};            // item_picked_up
     std::vector<WorldStack> given, taken;
-    std::vector<WorldStack> items;    // items_crafted: what one station visit made
-    bool truncated{};                 // container_exchange, items_crafted
+    std::vector<WorldStack> items;    // items_crafted, settlement_built, items_harvested
+    bool truncated{};                 // container_exchange and the items kinds
     std::optional<WorldCrimeKind> crime;
     std::vector<WorldForm> witnesses;
     double game_hours{};              // fast_travel
@@ -131,7 +147,7 @@ struct WorldEvent final {
         if (!stacks_valid(given) || !stacks_valid(taken) || !stacks_valid(items) || witnesses.size() > world_witness_capacity)
             return false;
         for (const auto& witness : witnesses) if (!witness.valid()) return false;
-        if (kind != WorldEventKind::items_crafted && !items.empty()) return false;
+        if (!world_event_items_kind(kind) && !items.empty()) return false;
         const bool no_items = given.empty() && taken.empty() && !truncated;
         const bool no_travel = game_hours == 0 && destination.empty();
         const bool no_mod = source.empty() && name.empty() && text.empty();
@@ -157,8 +173,12 @@ struct WorldEvent final {
             case WorldEventKind::terminal_hacked:
                 return !actor && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
             case WorldEventKind::items_crafted:
+            case WorldEventKind::settlement_built:
                 return !actor && count == 0 && given.empty() && taken.empty() && !items.empty() && !crime && witnesses.empty() &&
                     no_travel;
+            case WorldEventKind::items_harvested:
+                return !actor && !object && count == 0 && given.empty() && taken.empty() && !items.empty() && !crime &&
+                    witnesses.empty() && no_travel;
             case WorldEventKind::location_cleared:
                 return object && !actor && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
         }

@@ -503,7 +503,8 @@ std::vector<pn::NativeWorldEvent> world_events(const json::Value& list) {
         for (auto k : {core::WorldEventKind::crime_witnessed, core::WorldEventKind::fast_travel, core::WorldEventKind::furniture_used,
                        core::WorldEventKind::item_picked_up, core::WorldEventKind::container_exchange, core::WorldEventKind::downed,
                        core::WorldEventKind::mod_event, core::WorldEventKind::lock_picked, core::WorldEventKind::terminal_hacked,
-                       core::WorldEventKind::items_crafted, core::WorldEventKind::location_cleared})
+                       core::WorldEventKind::items_crafted, core::WorldEventKind::location_cleared,
+                       core::WorldEventKind::settlement_built, core::WorldEventKind::items_harvested})
             if (core::world_event_kind_name(k) == kind) e.kind = k;
         if (const auto* a = opt(v, "actor")) e.actor = named(*a);
         if (const auto* o = opt(v, "object")) e.object = named(*o);

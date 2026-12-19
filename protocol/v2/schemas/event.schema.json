@@ -1005,6 +1005,47 @@
       }
     },
     {
+      "$comment": "detail-events-v2: settlement_built and items_harvested need context.world_events.detail.v2",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world_events"
+            ],
+            "properties": {
+              "world_events": {
+                "contains": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "settlement_built",
+                        "items_harvested"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "context.world_events.detail.v2"
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {
