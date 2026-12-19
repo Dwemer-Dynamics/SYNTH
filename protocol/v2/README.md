@@ -415,6 +415,12 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
   - `player_perk_gained`: `object` (the perk's form: the highest rank the player holds in its rank chain) and `rank` (1 to
     255, the ranks now held in that chain); no `actor`. `rank` is refused on every other kind. The flat client checks
     when the level-up menu closes, so one perk taken is one event.
+- Perk magazines read (2026-12-19), only with capability `context.world_events.magazine.v1` (listed in the guarded tail
+  after `context.world_events.perk.v1`, so only a server that advertised 256 capabilities sees it) and an init status
+  carrying `magazine_events: true`.
+  - `player_magazine_read`: `object` (the magazine's BOOK form); no `actor`, `count` or `rank`. The flat client sends one
+    when a perk a BOOK adds rises for the player, so a copy already read sends nothing; the read replaces that BOOK's
+    `item_picked_up` from the same pickup.
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per

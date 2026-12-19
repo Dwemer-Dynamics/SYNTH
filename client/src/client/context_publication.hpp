@@ -342,6 +342,10 @@ public:
         // activation.v1, so only a server that took 256 capabilities sees it; VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.perk.v1");
+        // A perk magazine the player read for the first time (player_magazine_read): sent only after the server's
+        // magazine_events grant. Listed after perk.v1, so only a server that took 256 capabilities sees it; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
+            result.push_back("context.world_events.magazine.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

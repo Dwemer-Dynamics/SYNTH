@@ -399,6 +399,10 @@ public:
     [[nodiscard]] bool perk_events_ready() const noexcept {
         return perk_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // Perk magazines read (player_magazine_read): world events plus the magazine_events grant.
+    [[nodiscard]] bool magazine_events_ready() const noexcept {
+        return magazine_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
+    }
     // Actions other plugins registered: v2, listed in init and granted by the server.
     [[nodiscard]] bool plugin_actions_ready() const noexcept {
         return plugin_actions_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -616,6 +620,7 @@ public:
             detail_events_v3_negotiated_.store(false, std::memory_order_release);
             activation_events_negotiated_.store(false, std::memory_order_release);
             perk_events_negotiated_.store(false, std::memory_order_release);
+            magazine_events_negotiated_.store(false, std::memory_order_release);
             plugin_actions_negotiated_.store(false, std::memory_order_release);
             event_comments_negotiated_.store(false, std::memory_order_release);
             overheard_reactions_negotiated_.store(false, std::memory_order_release);
@@ -773,6 +778,9 @@ public:
                 std::memory_order_release);
             perk_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->perk_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.perk.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
+            magazine_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->magazine_events &&
+                std::ranges::find(options_.capabilities,"context.world_events.magazine.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
             plugin_actions_negotiated_.store(supported_init && options_.protocol_version == 2 &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->plugin_actions &&
@@ -986,6 +994,9 @@ public:
             if (!perk_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_perk_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge perk world event support"};
+            if (!magazine_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
+                    return core::world_event_magazine_kind(value.event.kind); }))
+                throw std::invalid_argument{"server did not acknowledge magazine world event support"};
             if (cancellation.generation().valid() && cancellation.generation().value() != generation_)
                 throw std::invalid_argument{"context owner belongs to another runtime generation"};
             if (sequence == 0) sequence = publication_sequence_ + 1;
@@ -2868,6 +2879,7 @@ private:
     std::atomic_bool detail_events_v3_negotiated_{};
     std::atomic_bool activation_events_negotiated_{};
     std::atomic_bool perk_events_negotiated_{};
+    std::atomic_bool magazine_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool event_comments_negotiated_{};
     std::atomic_bool overheard_reactions_negotiated_{};

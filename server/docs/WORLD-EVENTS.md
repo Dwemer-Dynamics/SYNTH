@@ -49,10 +49,14 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
   - A perk the player took, only from a client that listed `context.world_events.perk.v1` (granted as
     `status.perk_events: true`; otherwise refused with HTTP 422): `<Player> took <Perk> (rank 2).` (no rank for rank 1).
     Quickstart's Reduced and Simple prompt sizes tick it in `WORLD_EVENTS_IGNORED`, as CHIM's Reduced drops skill_increase.
+  - A perk magazine the player read for the first time, only from a client that listed `context.world_events.magazine.v1`
+    (granted as `status.magazine_events: true`; otherwise refused with HTTP 422): `<Player> reads <Magazine>.` The client
+    replaces that magazine's pickup with the read, so history does not say both. Quickstart's Reduced and Simple tick it
+    in `WORLD_EVENTS_IGNORED` too.
 
 A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
 `location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built`, `items_harvested`,
-`player_addicted`, `object_activated` and `player_perk_gained` (the last nine only when ticked in `RPG_COMMENTS`; no default list has them) through a
+`player_addicted`, `object_activated`, `player_perk_gained` and `player_magazine_read` (the last ten only when ticked in `RPG_COMMENTS`; no default list has them) through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
 
 The flat client infers `fast_travel` from a game-time jump and a move to a far exterior cell (the client

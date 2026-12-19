@@ -25,6 +25,7 @@
 #include "fallout/flat/flat_detail_events.hpp"
 #include "fallout/flat/flat_activation_events.hpp"
 #include "fallout/flat/flat_perk_events.hpp"
+#include "fallout/flat/flat_magazine_events.hpp"
 #include "fallout/flat/flat_location_catalog.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
@@ -1225,6 +1226,7 @@ void pump_runtime_impl() {
             synth::adapters::FlatDetailEvents::reset();
             synth::adapters::FlatActivationEvents::reset();
             synth::adapters::FlatPerkEvents::reset();
+            synth::adapters::FlatMagazineEvents::reset();
             synth::ModEvents::get().open(0);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
@@ -1246,6 +1248,11 @@ void pump_runtime_impl() {
             if (session->perk_events_ready() && session->configuration().behavior.detail_events)
                 synth::adapters::FlatPerkEvents::poll(now,polled.events);
             else synth::adapters::FlatPerkEvents::reset();
+            // Perk magazines read only after the server's magazine_events grant; [RpgEvents] DetailEvents covers them. After
+            // the pickup observer, so a magazine's pickup can become its read.
+            if (session->magazine_events_ready() && session->configuration().behavior.detail_events)
+                synth::adapters::FlatMagazineEvents::poll(now,polled.events);
+            else synth::adapters::FlatMagazineEvents::reset();
             // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
             auto& mod_events=synth::ModEvents::get();
             mod_events.open(runtime->generation().value());
@@ -2080,6 +2087,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::adapters::FlatDetailEvents::reset();
         synth::adapters::FlatActivationEvents::reset();
         synth::adapters::FlatPerkEvents::reset();
+        synth::adapters::FlatMagazineEvents::reset();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
     case F4SE::MessagingInterface::kPostLoadGame: {
@@ -2108,6 +2116,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::adapters::FlatDetailEvents::reset();
         synth::adapters::FlatActivationEvents::reset();
         synth::adapters::FlatPerkEvents::reset();
+        synth::adapters::FlatMagazineEvents::reset();
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};

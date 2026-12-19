@@ -27,6 +27,7 @@ schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORL
 | `player_addicted` | sent after `detail_events_v3` (same setting) | `TESMagicEffectApplyEvent` on the player whose effect belongs to an ALCH's `addictionItem` spell (map read from `TESDataHandler`, no hard-coded FormIDs); `object` is the addiction spell named by the ALCH's `addictionName`; once per addiction per 10 game minutes; effects during a load and for 10 seconds after are dropped. Not checked in game yet |
 | `object_activated` | sent after `activation_events` (same setting) | a second `TESActivateEvent` sink (`src/fallout/flat/flat_activation_events.hpp`), kept only when the player activated a base form of type ACTI with a name; terminals, doors, containers and furniture have other form types; skipped while `WorkshopMenu` is open; one event per object per 30 seconds |
 | `player_perk_gained` | sent after `perk_events` (same setting) | the game's PerkAdded event has no reachable source, so `src/fallout/flat/flat_perk_events.hpp` diffs: 10 seconds after a load it reads every playable, visible `BGSPerk` rank chain (`nextPerk`) from `TESDataHandler` and sums `Actor::GetPerkRank` for the player; when `LevelUpMenu` closes it reads again and sends one event per chain whose rank rose (`object` is the highest held rank's perk, `rank` the new total), at most 8. Console or quest perks show up at the next `LevelUpMenu` close. Not checked in game yet |
+| `player_magazine_read` | sent after `magazine_events` (same setting) | `BooksRead` has no reachable source, so `src/fallout/flat/flat_magazine_events.hpp` diffs perk ranks: once per process it maps every `TESObjectBOOK` whose `data.flags` has 0x10 (adds a perk) to `data.teaches.perk` (about 100 on vanilla; the log says how many); 10 seconds after a load it reads `Actor::GetPerkRank` for each mapped perk, then every 2 seconds and at once when a pickup of a mapped BOOK arrives; a rank that rose is one event whose `object` is the BOOK. The pickup of that BOOK is held up to 3 seconds and replaced by the read, so history does not say both; a copy already read raises no rank, so its pickup goes out unchanged. A magazine perk added from the console counts as a read. The cost of one full read is logged once. Not checked in game yet |
 
 The last eight live in `src/fallout/flat/flat_detail_events.hpp` and need capability `context.world_events.detail.v1` plus
 the server's `status.detail_events: true`, because an older server refuses the whole list over one unknown kind. They
@@ -37,6 +38,7 @@ capability is listed after `context.nearby_equipment.v1`, so only a server that 
 `action.take_held_item` in the same guarded tail.
 `object_activated` needs `context.world_events.activation.v1` (listed after detail.v3) and `status.activation_events: true`.
 `player_perk_gained` needs `context.world_events.perk.v1` (listed after activation.v1) and `status.perk_events: true`.
+`player_magazine_read` needs `context.world_events.magazine.v1` (listed after perk.v1) and `status.magazine_events: true`.
 
 `current_package.procedure` is not added: see "Package procedure" below.
 
