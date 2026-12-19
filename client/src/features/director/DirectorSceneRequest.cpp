@@ -41,7 +41,7 @@ std::string eventBytes(const Selection& argSelection) {
         !runtime::social_id(ctx.session_id) || !runtime::social_id(ctx.request_id) || !runtime::social_id(ctx.turn_id) ||
         (ctx.runtime_variant != "flat" && ctx.runtime_variant != "vr") ||
         ctx.client_version.empty() || ctx.client_version.size() > 64 || ctx.runtime_version.empty() ||
-        ctx.runtime_version.size() > 64 || ctx.capabilities.size() > 128 ||
+        ctx.runtime_version.size() > 64 || ctx.capabilities.size() > 256 ||
         argSelection.cast.size() < 2 || argSelection.cast.size() > 6)
         throw std::invalid_argument{"invalid Director selection"};
 

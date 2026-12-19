@@ -779,6 +779,11 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
             if ($rpcToken !== null) $statusPayload['place_names'] = true;
         }
     }
+    // The 256-entry capability list: advertised only to a v2 init that listed protocol.capabilities_max.v1, because older
+    // clients refuse an unknown status key. The client then sends up to 256 capabilities from its next init.
+    if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && in_array('protocol.capabilities_max.v1', $event['capabilities'] ?? [], true)) $statusPayload['capabilities_max'] = 256;
     // Queued replies (ResponseOutbox): only to a v2 init that asked, while the server's queue is on.
     if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && \Synth\Managers\MessageHandler\ResponseOutbox::negotiated($event)) $statusPayload['message_outbox'] = true;

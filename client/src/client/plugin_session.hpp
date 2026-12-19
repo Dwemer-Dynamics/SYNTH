@@ -190,7 +190,8 @@ public:
                           readable_notes_available, !PluginActions::get().declarations().empty(), transport_.supports_direct_menu(),
                           FillerAdmission::available(variant), configuration_.audio.speech_gestures,
                           configuration_.behavior.use_pipvision,
-                          configuration_.behavior.name_addressing),
+                          configuration_.behavior.name_addressing,
+                          ContextPublication::capabilities_max_for(configuration_.server.base_url)),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -198,6 +199,9 @@ public:
                       .rpc_game_changed = [this](const std::string& token) { on_rpc_game(token); },
                       .spectator_changed = [this](std::uint64_t generation, std::optional<protocol_native::SpectatorGrant> grant) {
                           spectator_.grant(generation, std::move(grant));
+                      },
+                      .capabilities_max_changed = [this](std::size_t limit) {
+                          ContextPublication::remember_capabilities_max(configuration_.server.base_url, limit);
                       },
                       .begin_reply = [this](const core::CancellationToken& owner) { return spectator_.begin_reply(owner); },
                       .submit_filler = [this](std::shared_ptr<FillerTurn> turn) {

@@ -98,7 +98,7 @@
     },
     "capabilities": {
       "type": "array",
-      "maxItems": 128,
+      "maxItems": 256,
       "uniqueItems": true,
       "items": {
         "type": "string",

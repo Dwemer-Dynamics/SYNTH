@@ -54,6 +54,9 @@ struct SessionOptions final {
     std::function<void(const std::string&)> rpc_game_changed;
     // Publish the init grant or revoke it on failed init, reconnect and retirement.
     std::function<void(std::uint64_t, std::optional<protocol_native::SpectatorGrant>)> spectator_changed;
+    // Called after an init with the capability limit the server advertised (256) or 128 when it did not, so the next session
+    // lists no more than this server accepts. Not called for a short list that never reached the server.
+    std::function<void(std::size_t)> capabilities_max_changed;
     std::function<ReplyObserver(const core::CancellationToken&)> begin_reply;
     std::function<void(std::shared_ptr<FillerTurn>)> submit_filler{};
 };
@@ -826,6 +829,11 @@ public:
                     std::ranges::find(options_.capabilities, "dialogue.spectator.v1") != options_.capabilities.end();
                 options_.spectator_changed(generation, bound ? status->spectator : std::nullopt);
             }
+            // protocol.capabilities_max.v1: any framed answer, or a failed init that listed more than 128, decides the limit.
+            if (options_.capabilities_max_changed && (framed_init || options_.capabilities.size() > 128))
+                options_.capabilities_max_changed(framed_init && status->code.starts_with("init_") &&
+                    status->code.ends_with("_accepted") && status->capabilities_max == 256 &&
+                    std::ranges::find(options_.capabilities, "protocol.capabilities_max.v1") != options_.capabilities.end() ? 256U : 128U);
             // Publish only after all mandatory init checks, including the continuation contract.
             if (supported_init && status->paired_menu_routes && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && (!uses_rechat_scene_contract() || rechat_scene_ready()) &&

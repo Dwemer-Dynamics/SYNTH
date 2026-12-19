@@ -283,7 +283,9 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
     // speech.name_targeting.v1 (flat): the init grant, and the terminal `speech_retarget` answer to a voice turn.
-    bool name_targeting{}; std::optional<SpeechRetarget> speech_retarget; };
+    bool name_targeting{}; std::optional<SpeechRetarget> speech_retarget;
+    // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
+    std::uint16_t capabilities_max{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -937,7 +939,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget", "capabilities_max"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1050,6 +1052,12 @@ inline Line decode_line(std::string_view wire) {
             if (parsed.target.display_name.empty() || parsed.transcript.empty() || parsed.transcript.size() > 4096)
                 throw std::invalid_argument{"invalid speech retarget"};
             std::get<Status>(line.payload).speech_retarget = std::move(parsed);
+        }
+        if (payload.find("capabilities_max")) {
+            const auto& code = std::get<Status>(line.payload).code;
+            if (integer(payload, "capabilities_max") != 256 || !code.starts_with("init_") || !code.ends_with("_accepted"))
+                throw std::invalid_argument{"invalid capabilities_max"};
+            std::get<Status>(line.payload).capabilities_max = 256;
         }
         if (payload.find("plugin_actions"))
             std::get<Status>(line.payload).plugin_actions = boolean(payload, "plugin_actions");

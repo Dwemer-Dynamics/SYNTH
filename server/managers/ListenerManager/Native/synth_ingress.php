@@ -1135,7 +1135,9 @@ function synth_protocol_validate_event(array $event): array
             synth_protocol_fail('invalid_context_binding', 422, [['field' => 'context_sequence', 'issue' => 'invalid']]);
         }
     }
-    if (!is_array($event['capabilities']) || !array_is_list($event['capabilities']) || count($event['capabilities']) > 128) {
+    // v2 accepts up to 256 capabilities (advertised as capabilities_max); v1 keeps 128.
+    if (!is_array($event['capabilities']) || !array_is_list($event['capabilities'])
+        || count($event['capabilities']) > ($version === 2 ? 256 : 128)) {
         synth_protocol_fail('invalid_capabilities', 422, [['field' => 'event.capabilities', 'issue' => 'invalid']]);
     }
     $seen = [];

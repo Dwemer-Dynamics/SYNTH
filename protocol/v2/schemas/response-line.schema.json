@@ -122,6 +122,9 @@
         "name_targeting": {
           "type": "boolean"
         },
+        "capabilities_max": {
+          "const": 256
+        },
         "retarget": {
           "$ref": "status.schema.json#/$defs/retarget"
         },
