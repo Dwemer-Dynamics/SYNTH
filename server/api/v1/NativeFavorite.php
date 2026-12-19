@@ -1,6 +1,6 @@
 <?php
 
-// Private CLI fixture for one native Common membership operation.
+// Direct native Common read or single membership change.
 declare(strict_types=1);
 
 namespace Synth\Api\V1;
@@ -10,12 +10,9 @@ use Synth\Lib\RequestBody;
 use Synth\Lib\SameOriginRequest;
 use Synth\Managers\ConfigManager\NativeGlobals;
 
-final class FavoriteFixture {
-    /** Dispatch a direct test request without registering an HTTP endpoint. */
+final class NativeFavorite {
+    /** Guard the native caller before loading any runtime services. */
     public static function dispatch(): void {
-        if (PHP_SAPI !== 'cli') {
-            return;
-        }
         ini_set('display_errors', '0');
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
@@ -38,6 +35,8 @@ final class FavoriteFixture {
             synthApiSend(200, NativeGlobals::favorite($body, $_SERVER));
         } catch (\InvalidArgumentException | \JsonException) {
             synthApiRefuse(400, 'Invalid settings request');
+        } catch (\LengthException) {
+            synthApiRefuse(422, 'Common is full');
         } catch (\DomainException) {
             synthApiRefuse(409, 'Global settings unavailable for this load');
         } catch (\Throwable) {

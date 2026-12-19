@@ -77,7 +77,7 @@ $synthApiBodyLimits = [
     'bgl/page' => 1024,
     'settings/favorites' => 512,
     'settings/globals' => 1024,
-    ...(PHP_SAPI === 'cli' ? ['settings/star' => 1024] : []),
+    'settings/star' => 1024,
     'settings/profiles' => 1024,
     'settings/known' => 1024,
     'dialogue/profile' => 20480,
@@ -127,7 +127,7 @@ if ($route === 'edit/factions' || str_starts_with($route, 'edit/factions/')) {
 }
 
 // Keep deletion tickets, private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
-if (PHP_SAPI === 'cli' && $route === 'settings/star') {
+if ($route === 'settings/star') {
     require __DIR__ . '/routes.php';
     return;
 }

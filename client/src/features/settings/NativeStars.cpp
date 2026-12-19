@@ -1,3 +1,4 @@
+// Validate one Common membership operation against the displayed order.
 #include "NativeStars.h"
 
 namespace synth::client {

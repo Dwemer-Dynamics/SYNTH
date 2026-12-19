@@ -491,6 +491,25 @@ class NpcDao
         return $row === false ? null : $row;
     }
 
+    /** Resolve the same six-digit placement as Known NPCs. A light plugin contributes three digits. */
+    public function linkedToPlacement(string $local, string $plugin, string $playthrough): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            "SELECT n.id FROM public.core_actor_identity a
+             LEFT JOIN public.core_npc n ON n.actor_identity_id = a.id AND upper(n.refid) = upper(a.full_form_id)
+               AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)
+               AND NOT jsonb_exists(a.metadata, 'runtime_actor_id')
+               AND coalesce(a.metadata->>'reference_kind', 'placed') = 'placed'
+             WHERE a.game = 'fo4' AND a.playthrough_id = ? AND lower(a.origin_plugin) = lower(?)
+               AND a.full_form_id ~* '^0x[0-9a-f]{8}$' AND upper(left(a.full_form_id, 4)) <> '0XFF'
+               AND upper(a.full_form_id) <> '0X00000014'
+               AND lpad(lower(right(a.full_form_id, CASE WHEN upper(left(a.full_form_id, 4)) = '0XFE'
+                   THEN 3 ELSE 6 END)), 6, '0') = ?
+             LIMIT 2",
+            [$playthrough, $plugin, $local]
+        );
+    }
+
     /**
      * Up to two characters linked to the Fallout 4 actor identity with this form id (case-insensitive), origin plugin
      * (case-insensitive) and playthrough, ordered by id; two rows mean the link is ambiguous.

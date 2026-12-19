@@ -34,24 +34,15 @@ try {
     require_once $root . '/lib/runtime_bootstrap.php';
     synthRuntimeBootstrap($root, ['run_db_updates' => false, 'rotate_logs' => false, 'load_stt_connector' => false,
         'throw_db_connection_errors' => true]);
-    $result = $save ? NativeGlobals::save($input) : NativeGlobals::read(
-        $input, $edit, ($_SERVER['HTTP_X_SYNTH_GLOBALS_FAVORITES'] ?? '') === 'positions-v1'
-    );
-    // After the read commits, check storage only for a CLI harness attesting a drained,
-    // compatible worker set. Never infer readiness from the edit or positions.
-    if (PHP_SAPI === 'cli' && !$save && $edit && isset($result['edit'], $result['favorites'])
-        && ($_SERVER['QUERY_STRING'] ?? '') === ''
+    // Only a compatible direct reader may request an offer. Both star operations
+    // pin storage again inside their transactions, even after a successful probe.
+    $positions = ($_SERVER['HTTP_X_SYNTH_GLOBALS_FAVORITES'] ?? '') === 'positions-v1';
+    $stars = !$save && $edit && $positions && ($_SERVER['QUERY_STRING'] ?? '') === ''
         && ($_SERVER['HTTP_X_SYNTH_GLOBALS_STARS'] ?? '') === 'independent-v1'
-        && ($synthApiRoutes['settings/star'] ?? null) === [['POST'], 'FavoriteFixture.php']
-        && is_file(dirname(__DIR__) . '/FavoriteFixture.php')) {
-        try {
-            if (NativeGlobals::favoriteFixtureReady() && RuntimeContext::favoriteStorageReady()) {
-                $result['stars'] = 'independent-v1';
-            }
-        } catch (\Throwable) {
-            // Mixed versions can lack either optional method. Preserve the committed Globals reply.
-        }
-    }
+        && ($synthApiRoutes['settings/star'] ?? null) === [['POST'], 'NativeFavorite.php']
+        && is_file(dirname(__DIR__) . '/NativeFavorite.php')
+        && method_exists(RuntimeContext::class, 'favoriteStorageReady') && RuntimeContext::favoriteStorageReady();
+    $result = $save ? NativeGlobals::save($input) : NativeGlobals::read($input, $edit, $positions, $stars);
     synthApiSend(200, $result);
 } catch (\InvalidArgumentException | \JsonException) {
     synthApiRefuse(400, 'Invalid settings request');

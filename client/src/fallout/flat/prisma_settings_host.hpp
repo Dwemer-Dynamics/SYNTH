@@ -48,6 +48,12 @@ inline void revoke() noexcept {
     wake();
 }
 
+// Only the game thread can submit new edits. Leave an unread reply with its owner.
+inline bool ready_for_web(Page page) {
+    std::scoped_lock lock{mutex};
+    return page == focused && !session.is_cancelled() && !busy && !pending && !reply;
+}
+
 // Navigation consumes one idle editor. It cannot race a write or take an unread reply.
 inline bool leave_for_utilities(Page page, std::uint64_t revision, std::string_view command) {
     if (!revision || command != R"({"type":"settings.utilities.v1","opening":")" + std::to_string(page.opening) +

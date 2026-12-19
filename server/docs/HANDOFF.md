@@ -48,6 +48,10 @@ Automatic PipVision requests reuse the portrait crop, media registry and complet
 The locked NPC check preserves a selection made after preflight. Manual portrait replacement,
 scene descriptions and background place looks retain their existing routes.
 
+## Settings browser shortcuts
+
+The guarded NPC editor also accepts actor=local- followed by six lowercase hex digits with plugin and playthrough from Known NPCs. Only a unique linked placement redirects to the numeric editor.
+
 ## Known NPCs in flat Settings
 
 The NPC picker opens on Wheel group. A compatible flat wheel can also offer Known NPCs for the
@@ -109,10 +113,10 @@ Direct flat Globals reads with `X-SYNTH-Globals-Favorites: positions-v1` may ret
 switch positions. Omit them for older clients, invalid preferences and save replies. The web
 revision stays on the server during native reads. Switch grants and revisions remain separate.
 
-Native star changes remain disabled. The private CLI fixture requires a compatible worker set
-and the exact migration 59 ledger. Withdrawing readiness or removing the route leaves issued
-receipts valid. Follow [receipt revocation](../managers/ConfigManager/README.md#receipt-revocation)
-on rollback, after restore and before any fixture restart. Keep production admission closed.
+The flat menu negotiates star changes separately from switch edits. Drain incompatible
+workers before enabling the route. Check the exact installed migration ledger and receipt
+storage. Withdrawing the route alone can leave receipts valid. Follow [receipt revocation](../managers/ConfigManager/README.md#receipt-revocation)
+on rollback, after restore and before reopening the route.
 
 ## Home dialogue words
 
@@ -152,7 +156,10 @@ Downgrade refuses populated evidence and retains empty columns for replay.
 The [paired settings routes](../managers/ConfigManager/README.md#flat-global-settings) require
 a direct flat game request and a current completed context. Globals reads eight Background Life
 switches and can save changed values after edit negotiation. Profiles inspects the published
-target's assignment or default and slotted choices. It accepts no actor selection. Writes remain fixture-only.
+target's assignment or default and slotted choices. It accepts no actor selection.
+Assigned memory writes remain fixture-only. [Model selection](PROTOCOL.md#flat-model-selection)
+uses separate request types, the same flat publication and migration 56. It edits saved
+configuration independently of the targeted NPC.
 
 Apply migration 54 before enabling Globals saves. Drain outstanding requests before switching versions
 or restoring a database. Refresh existing drafts after upgrade. Downgrade revokes session edit grants and retains the empty table.

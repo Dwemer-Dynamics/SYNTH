@@ -100,7 +100,10 @@ final class Npc extends AbstractNpc
 
             return $actor->status() === 'active' && $actor->lastFormId() === substr($form, 2) ? $actor->characterId() : null;
         }
-        $rows = NpcDao::current($db)->linkedToActor($form, $plugin, $playthrough);
+        $dao = NpcDao::current($db);
+        $rows = str_starts_with($form, 'local-')
+            ? $dao->linkedToPlacement(substr($form, 6), $plugin, $playthrough)
+            : $dao->linkedToActor($form, $plugin, $playthrough);
 
         return count($rows) === 1 ? (int) $rows[0]['id'] : null;
     }

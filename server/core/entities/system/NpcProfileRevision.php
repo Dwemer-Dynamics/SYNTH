@@ -148,6 +148,11 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
         return NpcProfileRevisionDao::current()->chatProfile($request);
     }
 
+    /** Keep comparison, one selection and its confirmed readback on the same session. */
+    public static function modelSelection(array $owner, \Closure $project): array {
+        return NpcProfileRevisionDao::current()->modelSelection($owner, $project);
+    }
+
     /** Resolve the settings target inside the acknowledged scene. */
     public static function inspectProfiles(array $request): array
     {

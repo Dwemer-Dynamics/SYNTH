@@ -124,6 +124,9 @@ bool StarBridge::receive(const json::Value& argMessage, std::string_view argBody
 }
 
 std::optional<std::string> StarBridge::pump() {
+    // Idle frames must not revoke a draft during a transient context lock. Every
+    // incoming command and outstanding completion checks the publication again.
+    if (!busy()) return {};
     auto view = host.pump();
     auto live = host.sample();
     live.edit = host.owner.edit;
@@ -151,6 +154,8 @@ std::optional<std::string> StarBridge::pump() {
         json::Value::Object result{{"type", "settings.common.result.v1"}, {"opening", std::to_string(opening)},
             {"generation", std::to_string(generation)}, {"base", host.view.base}, {"ticket", number},
             {"ok", view.has_value()}};
+        if (!view && operation == Operation::change && host.atCapacity)
+            result.emplace_back("capacity", true);
         if (!view && operation == Operation::stars && host.current(opening) && !host.fenced())
             result.emplace_back("switchesOnly", true);
         if (view) {
@@ -167,9 +172,7 @@ std::optional<std::string> StarBridge::pump() {
     auto result = projection.owner();
     result.emplace_back("ok", true);
     result.emplace_back("editable", view->editable);
-    // The old DOM checks the revision shape only. Use a local label, never the server revision.
-    auto label = std::to_string(number);
-    result.emplace_back("revision", label + 'a' + std::string(63 - label.size(), '0'));
+    result.emplace_back("revision", host.revision);
     json::Value::Object values;
     std::size_t index = 0;
     for (auto key : {"BGL_ENABLED", "BGL_AUTO_ENROLL", "BGL_ENCOUNTERS", "BGL_LIFE_ENABLED",
