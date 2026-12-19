@@ -267,6 +267,10 @@
       "$comment": "context.world_events.perk.v1 (flat): player_perk_gained world events",
       "type": "boolean"
     },
+    "illness_events": {
+      "$comment": "context.world_events.illness.v1 (flat): player_illness world events",
+      "type": "boolean"
+    },
     "action_before_reply": {
       "$comment": "action.before_reply.v1 (flat and VR): an action line marked delivery before_reply may start while its reply still streams",
       "type": "boolean"
