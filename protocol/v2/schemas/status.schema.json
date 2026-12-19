@@ -263,6 +263,10 @@
       "$comment": "context.world_events.activation.v1 (flat): object_activated world events",
       "type": "boolean"
     },
+    "perk_events": {
+      "$comment": "context.world_events.perk.v1 (flat): player_perk_gained world events",
+      "type": "boolean"
+    },
     "event_comments": {
       "type": "boolean"
     },

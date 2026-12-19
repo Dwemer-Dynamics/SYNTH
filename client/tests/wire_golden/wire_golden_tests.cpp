@@ -506,11 +506,12 @@ std::vector<pn::NativeWorldEvent> world_events(const json::Value& list) {
                        core::WorldEventKind::items_crafted, core::WorldEventKind::location_cleared,
                        core::WorldEventKind::settlement_built, core::WorldEventKind::items_harvested,
                        core::WorldEventKind::player_addicted,
-                       core::WorldEventKind::object_activated})
+                       core::WorldEventKind::object_activated, core::WorldEventKind::player_perk_gained})
             if (core::world_event_kind_name(k) == kind) e.kind = k;
         if (const auto* a = opt(v, "actor")) e.actor = named(*a);
         if (const auto* o = opt(v, "object")) e.object = named(*o);
         if (opt(v, "count")) e.count = static_cast<std::uint32_t>(u64(v, "count"));
+        if (opt(v, "rank")) e.rank = static_cast<std::uint32_t>(u64(v, "rank"));
         if (const auto* g = opt(v, "given")) e.given = stacks(*g);
         if (const auto* t = opt(v, "taken")) e.taken = stacks(*t);
         if (const auto* i = opt(v, "items")) e.items = stacks(*i);

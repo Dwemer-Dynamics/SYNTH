@@ -6,8 +6,8 @@
  * mod reported through SYNTH's public mod API, and the small deeds of context.world_events.detail.v1 (a lock picked, a
  * terminal hacked, items crafted at a station, a location cleared) and the settlement work and gathering of
  * context.world_events.detail.v2 (items built in one workshop visit, plants harvested), the player getting addicted
- * (context.world_events.detail.v3), and an activator the player used (a switch, button or lever) under
- * context.world_events.activation.v1.
+ * (context.world_events.detail.v3), an activator the player used (a switch, button or lever) under
+ * context.world_events.activation.v1, and a perk the player took (with its rank) under context.world_events.perk.v1.
  *
  * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
  * quoted for the prompt.
@@ -22,7 +22,8 @@ final class WorldEvent
 {
     // conf_schema.json WORLD_EVENTS_IGNORED.values must list every kind here, or players cannot switch a new kind off.
     public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
-        'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::DETAIL_V3_KINDS, ...self::ACTIVATION_KINDS];
+        'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::DETAIL_V3_KINDS, ...self::ACTIVATION_KINDS,
+        ...self::PERK_KINDS];
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
@@ -35,6 +36,11 @@ final class WorldEvent
     // Kinds only a client that listed ACTIVATION_CAPABILITY may send; the init grants them as activation_events.
     public const ACTIVATION_KINDS = ['object_activated'];
     public const ACTIVATION_CAPABILITY = 'context.world_events.activation.v1';
+    // Kinds only a client that listed PERK_CAPABILITY may send; the init grants them as perk_events.
+    public const PERK_KINDS = ['player_perk_gained'];
+    public const PERK_CAPABILITY = 'context.world_events.perk.v1';
+    // A perk rank; the client sums the ranks held along one perk's rank chain.
+    public const RANK_LIMIT = 255;
     public const CRIMES = ['murder', 'assault', 'theft', 'pickpocket'];
     // Events per context, stacks per exchange side, witnesses per crime; the client bounds them the same way.
     public const EVENT_LIMIT = 8;
@@ -60,6 +66,7 @@ final class WorldEvent
         'items_harvested' => [['items', 'truncated'], []],
         'player_addicted' => [['object'], []],
         'object_activated' => [['object'], []],
+        'player_perk_gained' => [['object', 'rank'], []],
     ];
     private const MAX_WIRE_INTEGER = 9007199254740991;
 
@@ -215,6 +222,28 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether an init asks for perks taken on a lane that may have world events.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isPerkOffered(array $event): bool
+    {
+        return self::isOffered($event) && in_array(self::PERK_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Tells whether a validated list carries a perk taken its event did not list PERK_CAPABILITY for.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @param array<string, mixed> $event The decoded wire event that carries them.
+     */
+    public static function needsPerk(array $events, array $event): bool
+    {
+        return !in_array(self::PERK_CAPABILITY, $event['capabilities'] ?? [], true)
+            && array_intersect(array_column($events, 'kind'), self::PERK_KINDS) !== [];
+    }
+
+    /**
      * Writes the sentence the prompt history shows for one validated event.
      *
      * @param array<string, mixed> $event A validated world event.
@@ -268,6 +297,9 @@ final class WorldEvent
             case 'object_activated':
                 // "uses" rather than guessing whether the activator is a switch, a button or a lever.
                 return $playerName . ' uses the ' . $name($event['object']) . '.';
+            case 'player_perk_gained':
+                // Past tense like CHIM's skill_increase line; a first rank says no rank.
+                return $playerName . ' took ' . $name($event['object']) . ($event['rank'] > 1 ? ' (rank ' . $event['rank'] . ')' : '') . '.';
             default:
                 return $name($event['actor']) . ' falls to the ground, badly hurt.';
         }
@@ -327,6 +359,8 @@ final class WorldEvent
                 && (!array_key_exists('object', $event) || self::validForm($event['object'])),
             'location_cleared', 'player_addicted', 'object_activated' => self::validForm($event['object']),
             'items_harvested' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated']),
+            'player_perk_gained' => self::validForm($event['object']) && is_int($event['rank']) && $event['rank'] >= 1
+                && $event['rank'] <= self::RANK_LIMIT,
         };
         if (!$valid) {
             throw new DomainException('invalid_world_events');
