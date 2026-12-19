@@ -569,7 +569,9 @@ final class PrivateNarratorManager
             $key = 'm'.(count($ids) + 1);
             $ids[$key] = strval($id);
             $about = trim(strval($revision['personality'] ?? ''));
-            $options[] = ['id' => $key, 'description' => mb_substr(trim($revision['name']).($about === '' ? '' : ': '.$about), 0, 300)];
+            // ChoiceQuestion rejects multi-line descriptions; Personality is a free textarea.
+            $description = preg_replace('/\s+/u', ' ', trim($revision['name']).($about === '' ? '' : ': '.$about)) ?? '';
+            $options[] = ['id' => $key, 'description' => trim(mb_substr($description, 0, 300))];
         }
         if ($everyone) $options[] = ['id' => 'everyone', 'description' => $none];
         try {
