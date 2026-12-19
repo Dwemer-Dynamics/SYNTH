@@ -1576,7 +1576,8 @@ struct NearbyReferenceSnapshots final {
                                                         const std::string& playthrough,
                                                         RE::PlayerCharacter* player,
                                                         bool include_inventory = false,
-                                                        bool include_details = true) {
+                                                        bool include_details = true,
+                                                        [[maybe_unused]] std::uint32_t observation_handle = 0) {
     const auto* display = const_cast<RE::Actor&>(actor).GetDisplayFullName();
     const auto name = display == nullptr || *display == '\0' ? std::string{"Unnamed actor"}
                                                               : std::string{display};
@@ -1592,6 +1593,10 @@ struct NearbyReferenceSnapshots final {
     auto* npc = actor.GetNPC();
     const auto base_form_id = npc == nullptr ? actor.GetFormID() : npc->GetFormID();
     auto base_plugin = npc == nullptr ? plugin : origin_plugin(*npc);
+#if defined(SYNTH_WITH_F4SEVR)
+    // Ordinary snapshots can use reference defaults. A return needs the actual base and its plugin.
+    if (!npc || !base_form_id || base_plugin.empty()) observation_handle = 0;
+#endif
     if (base_plugin.empty()) base_plugin = plugin;
     std::string sex;
     std::string voice_type;
@@ -1671,7 +1676,9 @@ struct NearbyReferenceSnapshots final {
         }
     }
     auto with_stats = std::move(captured).with_actor_stats(std::move(stats));
-#if !defined(SYNTH_WITH_F4SEVR)
+#if defined(SYNTH_WITH_F4SEVR)
+    if (observation_handle) with_stats = std::move(with_stats).with_observation_handle(observation_handle);
+#else
     with_stats = std::move(with_stats).with_companion_faction(current_companion_faction(actor, npc));
 #endif
     // Deep capture only; one bounded read set per selected actor, never in the shallow discovery scan.
@@ -1924,10 +1931,8 @@ struct NearbyActorDiscovery final {
         try {
             result.push_back(actor_snapshot(*candidate.reference, playthrough,
                                             const_cast<RE::PlayerCharacter*>(&player),
-                                            false, false));
-#if defined(SYNTH_WITH_F4SEVR)
-            result.back() = std::move(result.back()).with_observation_handle(candidate.handle);
-#else
+                                            false, false, candidate.handle));
+#if !defined(SYNTH_WITH_F4SEVR)
             if (discovery) discovery->handles[discovery->count++] = candidate.handle;
 #endif
         } catch (const std::invalid_argument&) {
