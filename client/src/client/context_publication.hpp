@@ -156,6 +156,7 @@ public:
             "action.inspect_actor", "action.inspect_surroundings",
             "action.check_inventory", "action.read_quests", "action.end_conversation",
             "action.sheathe_weapon", "narrator.private.v1", "narrator.object.v1", "narrator.triggers.v1", "narrator.roster.v1", "narrator.offers.v1",
+            // narrator.conversation.v1 also carries `/narrator chorus` (group turns); the full manifest has no room for its own entry.
             "narrator.conversation.v1"};
         append_wait_capabilities(result, variant);
         append_order_capabilities(result, variant, orders_available);

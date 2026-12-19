@@ -324,14 +324,15 @@ class PrivateNarratorDao
      * head and this request's pending reply, whose parent checkpoint is that new state. A talking-object turn ($object)
      * needs that exact binding in the state instead of the selection; an addressed turn ($addressed) needs an applied,
      * unselected roster narrator at this revision. Either input starts from that definition's own chain and leaves the
-     * shared transcript head and the selection unchanged.
+     * shared transcript head and the selection unchanged. A chorus turn ($group, with $preferences) may name any chorus
+     * member (the selected narrator or an included one); its input joins the shared transcript and the selection stays.
      * @return int the new state ID
      */
     public function recordInput(int $expectedState, string $definitionId, int $revisionId, string $kind, string $speaker, string $text,
-        int $editGeneration, ?array $preferences, ?array $object = null, bool $addressed = false): int
+        int $editGeneration, ?array $preferences, ?array $object = null, bool $addressed = false, bool $group = false): int
     {
         return $this->locked(function ($connection, array $event, array $head) use (
-            $expectedState, $definitionId, $revisionId, $kind, $speaker, $text, $editGeneration, $preferences, $object, $addressed
+            $expectedState, $definitionId, $revisionId, $kind, $speaker, $text, $editGeneration, $preferences, $object, $addressed, $group
         ): int {
             $definition = $this->lockedOne($connection, 'SELECT edit_generation,scope FROM public.core_narrator_definition WHERE definition_id=$1 FOR SHARE', [$definitionId]);
             if ($definition === null || intval($definition['edit_generation']) !== $editGeneration)
@@ -362,7 +363,9 @@ class PrivateNarratorDao
                 $this->insertPending($connection, $event, $head, $definitionId, $revisionId, $stateId, (int) $entry['entry_id'], $editGeneration);
                 return $stateId;
             }
-            if ($state['selected'] !== $definitionId || ($state['applied'][$definitionId] ?? null) !== $revisionId)
+            $members = $group && $preferences !== null && $state['selected'] !== null ? [$state['selected'], ...$preferences['included']] : [];
+            if (($group ? !in_array($definitionId, $members, true) : $state['selected'] !== $definitionId)
+                || ($state['applied'][$definitionId] ?? null) !== $revisionId)
                 throw new NarratorRejected('narrator_selection_changed');
             // A voice transcription can outlive the player's consent. Refuse before writing input or sharing history.
             if ($preferences !== null && !$this->canShare($connection, $event, $head, $preferences, null))
@@ -374,7 +377,8 @@ class PrivateNarratorDao
                 [$state['transcript_head'], $head['playthrough_id'], $kind, $definitionId, $revisionId, $speaker, $text,
                     $event['session_id'], $event['generation'], $event['request_id'], $state['persona_heads'][$definitionId] ?? null]);
             if ($entry === null) throw new \RuntimeException('Unable to record private narrator input');
-            $stateId = $this->insertState($connection, $event, $head, $state['applied'], $definitionId, intval($entry['entry_id']), 'input');
+            $stateId = $this->insertState($connection, $event, $head, $state['applied'], $group ? $state['selected'] : $definitionId,
+                intval($entry['entry_id']), 'input', $definitionId);
             $this->insertPending($connection, $event, $head, $definitionId, $revisionId, $stateId, (int) $entry['entry_id'], $editGeneration);
             return $stateId;
         });
@@ -414,7 +418,8 @@ class PrivateNarratorDao
             ORDER BY d.definition_id FOR SHARE OF c, d",
             [$head['playthrough_id'], $preferences['revision'], json_encode($included, JSON_THROW_ON_ERROR)]);
         if (!$members) throw new \RuntimeException('Unable to verify narrator conversation');
-        if (!$included || pg_num_rows($members) !== count($included)) return false;
+        // Only a receipt arming the lead voice of a chorus chain checks an empty set: its invitation is still verified below.
+        if ((!$included && $invite === null) || pg_num_rows($members) !== count($included)) return false;
         if ($invite === null) return true;
 
         // Request-only cancellation leaves the active turn intact. For a second guest both the selected
@@ -439,8 +444,10 @@ class PrivateNarratorDao
             if ($head['state_id'] !== $state['state_id'] || ($invite['state'] ?? null) !== $state['state_id']
                 || $invite['turn'] !== $event['turn_id'] || $invite['sequence'] !== $event['context_sequence']
                 || $invite['revision'] !== $preferences['revision'] || $invite['guests'][0] !== $id
-                || !isset($invite['request'], $invite['origin']) || !in_array($id, $preferences['included'], true)
-                || $id === $state['selected'] || ($state['applied'][$id] ?? null) !== (int) $revision['revision_id']) {
+                || !isset($invite['request'], $invite['origin'])
+                // In a chorus chain the lead voice (the selected narrator) may add a line too; otherwise only included narrators.
+                || !($id === $state['selected'] ? ($invite['group'] ?? false) === true : in_array($id, $preferences['included'], true))
+                || ($state['applied'][$id] ?? null) !== (int) $revision['revision_id']) {
                 throw new NarratorRejected('narrator_invitation_stale');
             }
             $current = $this->lockedOne($connection, 'SELECT 1 FROM public.core_narrator_definition
@@ -586,7 +593,8 @@ class PrivateNarratorDao
             if (($invite['request'] ?? null) === $row['request_id']) {
                 $next = null;
                 if ($stored === 'spoken' && isset($invite['origin']) && $this->canShare($connection, $event, $head,
-                    ['included' => [$invite['guests'][0]], 'revision' => $invite['revision']], $invite)) {
+                    ['included' => array_values(array_diff([$invite['guests'][0]], ($invite['group'] ?? false) === true
+                        ? [$this->state($head['state_id'])['selected']] : [])), 'revision' => $invite['revision']], $invite)) {
                     $invite['state'] = $child;
                     $guest = $invite['guests'][0];
                     $next = json_encode($invite, JSON_THROW_ON_ERROR);

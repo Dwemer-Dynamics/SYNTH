@@ -80,6 +80,24 @@ settings or action offer. The receipt tells it apart from a selected turn becaus
 It has no capability or init grant of its own, because the flat v2 manifest is full: it rides on the private narrator
 grant and `narrator.roster.v1`. A turn from a client without the roster is refused with `narrator_address_unavailable`.
 
+## Chorus (`/narrator chorus`, on `narrator.conversation.v1`)
+
+A `typed` or `voice` turn with `group: true` names the selected narrator (the lead voice) and needs the conversation
+grant and a conversation with at least one included narrator (`narrator_chorus_unavailable` otherwise). After
+transcription, `route()` picks the answering member before anything is recorded: the one member whose name, or one
+capitalised word of three or more letters of it, opens the line followed by `,`, `:` or the end (`named`; a form two
+members share names nobody); else, with `NARRATOR_CHORUS_DECISIONS` and a usable Jev `CORE_CONNECTOR_DECISION`, one
+`narrator.chorus_route` decision among numbered members with an `everyone` option (`decided`); else the lead (`lead`).
+The input joins the shared transcript under that member (`recordInput(..., group: true)`), the selection stays, and
+the turn's `narrator_state` alone adds `chorus` (lead first), `routed_id` and `via`, so older clients never meet them.
+Only the lead voice may offer an action.
+
+Guests: without the switch the chance roll draws them at random up front, as before (`guestCandidates()`: in a chorus
+chain any other member, the lead voice too). With the switch, every line rolls the chance on its own and a passed roll
+asks one `narrator.next_speaker` decision (who of the others speaks next, or nobody), up to the conversation's limit
+(1 to 3). The invitation carries `group` (so `claimGuest()` admits the lead) and, with the switch, `spoken`. Decisions
+run outside every transaction, are bounded at 5 s, never fall back to a chat model and log no lines.
+
 ## TurnNarratorInit
 
 `TurnNarratorInit::init()` readies the Narrator for a legacy turn, formerly `processor/narrator_init.php`. A Narrator
