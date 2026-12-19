@@ -23,7 +23,8 @@ final class NarratorObjectIdentity
         return $value;
     }
 
-    // True when the event is a narrator request that uses talking objects but did not negotiate the grant.
+    // True when the event is a narrator request that uses talking objects but did not negotiate the grant. A transcript with a
+    // definition_id may instead page an addressed roster narrator (narrator.address.v1).
     public static function grantMissing(array $event): bool
     {
         $payload = $event['payload'] ?? null;
@@ -31,7 +32,8 @@ final class NarratorObjectIdentity
             || in_array(self::CAPABILITY, $event['capabilities'] ?? [], true)) return false;
         $action = $payload['action'] ?? '';
         return array_key_exists('object', $payload) || $action === 'bind_object'
-            || ($action === 'transcript' && array_key_exists('definition_id', $payload));
+            || ($action === 'transcript' && array_key_exists('definition_id', $payload)
+                && !in_array(PrivateNarratorProtocol::ADDRESS_CAPABILITY, $event['capabilities'] ?? [], true));
     }
 
     // A loaded plugin file name: bounded, printable, with a plugin extension (any letter case).

@@ -68,6 +68,18 @@ and guests refuse them.
 - `narrator_state` adds `object_definitions` and `objects` for a client with the grant. Init grants `narrator_object`
   with `private_narrator` when the client lists `narrator.object.v1`; the storage check covers the object columns.
 
+## Addressed roster narrator (`narrator.address.v1`)
+
+`/narrator talk <name>`: a `typed`, `voice` or `scene` turn with `addressed: true` goes to an applied,
+unselected roster narrator (`addressedTurn()`). It copies the object turn: the definition must be in the state at
+narrator scope and not selected (`narrator_address_invalid`; not applied is `narrator_definition_unknown`), it uses
+its own profile, voice and `persona_heads[definition_id]` chain, the input is recorded first and the reply joins the
+chain only on its completed-audio receipt. The selection and the shared transcript head stay; no guests, conversation
+settings or action offer. The receipt tells it apart from a selected turn because its input is not the shared head.
+`transcript` with that `definition_id` pages its chain, and the answering `narrator_state` carries `addressed_id`.
+Init grants `narrator_address` with `private_narrator` when the client lists the capability; without it a turn is
+refused with `narrator_address_unavailable`.
+
 ## TurnNarratorInit
 
 `TurnNarratorInit::init()` readies the Narrator for a legacy turn, formerly `processor/narrator_init.php`. A Narrator

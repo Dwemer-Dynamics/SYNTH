@@ -11,6 +11,7 @@ Open SYNTH chat and type `/narrator` for help:
 - `/narrator retire <number or name>` removes a narrator from this save's roster.
 - `/narrator accept` / `/narrator decline` answers an update sent from the Narration page.
 - `/narrator talk` directs typed chat and push-to-talk to the selected private narrator.
+- `/narrator talk <number or name>` talks privately to another narrator in this save's roster; see below.
 - `/narrator npcs` returns to ordinary NPC input.
 - `/narrator scene` requests private commentary on the captured scene.
 - `/narrator transcript` opens the latest transcript page in chat; `/narrator older` opens the previous page.
@@ -45,6 +46,19 @@ each kind on; all are off by default:
 A line goes only to the narrator the save selected, never while a narrator reply is playing or the player is talking
 to an object. A refused cue records nothing and shows nothing. An admitted cue records a short label such as
 "(The game was loaded.)" as the player's side of the transcript, like scene commentary.
+
+## Talking to another roster narrator
+
+With two or more narrators in the save's roster, `/narrator talk <number or name>` speaks privately to one that is
+not selected. The game says "Speaking privately to <name>". Typed chat, push-to-talk and `/narrator scene` then go
+to that narrator, in its own voice and profile and with its own history. The selected narrator stays selected and
+keeps its automatic lines, reading and Smart Wait. `/narrator transcript` shows the addressed narrator's own lines.
+
+- `/narrator talk` with no name returns to the selected narrator; `/narrator npcs` returns to NPCs.
+- Selecting a narrator, retiring the addressed one or loading a save ends the address. It lasts for this game
+  session only, like talking to an object.
+- Nothing runs until the player talks. Each turn is one model and voice request. No guests join and no game action
+  is offered. The game needs a server that grants `narrator.address.v1`.
 
 ## Smart Wait (flat)
 

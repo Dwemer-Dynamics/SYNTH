@@ -122,20 +122,23 @@ public:
             {"older", Command::older},
             {"cancel", Command::cancel}, {"retire", Command::retire}, {"accept", Command::accept}, {"decline", Command::decline},
             {"wait", Command::wait}};
+        // `/narrator talk` alone returns to the selected narrator; `/narrator talk <number or name>` addresses another one.
         for (const auto& [name, command] : words)
-            if (word == name && (command == Command::select || command == Command::retire || command == Command::wait) == !argument.empty())
+            if (word == name && (command == Command::talk ||
+                (command == Command::select || command == Command::retire || command == Command::wait) == !argument.empty()))
                 return TextCommand{command, std::string{argument}};
         return TextCommand{Command::help, {}};
     }
 
     [[nodiscard]] static constexpr std::string_view help_text() noexcept {
         return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator retire <number or name>, "
-               "/narrator talk, /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object, "
+               "/narrator talk [number or name], /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object, "
                "/narrator accept, /narrator decline, /narrator wait <what happens while you wait>, /narrator read [next | stop]";
     }
 
     [[nodiscard]] bool ready() const noexcept { return client_.private_narrator_ready() && !terminal_.load(std::memory_order_acquire); }
-    // Typed chat and push-to-talk go to the private lane: the selected narrator, or one addressed object.
+    // Typed chat and push-to-talk go to the private lane: the selected narrator, one addressed roster narrator (who sets
+    // talking_) or one addressed object.
     [[nodiscard]] bool talking() const noexcept {
         return ready() && (talking_.load(std::memory_order_acquire) || address().has_value());
     }
@@ -173,13 +176,17 @@ public:
         case Command::help: notify_(std::string{help_text()}); (void)refresh(std::move(snapshot)); break;
         case Command::list: (void)refresh(std::move(snapshot), true); break;
         case Command::select: (void)select_named(std::move(snapshot), parsed->argument); break;
-        case Command::talk: (void)set_talking(true); break;
+        case Command::talk:
+            if (parsed->argument.empty()) (void)set_talking(true);
+            else (void)talk_named(std::move(snapshot), parsed->argument);
+            break;
         case Command::npcs: (void)set_talking(false); break;
         case Command::scene: (void)scene(std::move(snapshot)); break;
-        case Command::transcript: (void)submit_command(std::move(snapshot), protocol_native::NarratorAction::transcript, {}, false); break;
+        // While a roster narrator is addressed, the transcript pages that narrator's own chain.
+        case Command::transcript: (void)submit_command(std::move(snapshot), protocol_native::NarratorAction::transcript, addressed_narrator_id(), false); break;
         case Command::older:
             if (const auto cursor = view().state.next_cursor; !cursor.empty())
-                (void)submit_command(std::move(snapshot), protocol_native::NarratorAction::transcript, {}, false, cursor);
+                (void)submit_command(std::move(snapshot), protocol_native::NarratorAction::transcript, addressed_narrator_id(), false, cursor);
             else notify_("No older transcript page; use /narrator transcript to start again");
             break;
         case Command::cancel: (void)cancel(std::move(snapshot)); break;
@@ -231,6 +238,7 @@ public:
             {
                 std::scoped_lock lock{mutex_};
                 address_ = Address{bound->definition_id, object.identity, wire, object.display_name};
+                narrator_address_.reset();
             }
             talking_.store(false, std::memory_order_release);
             notify_("SYNTH is talking privately to " + object.display_name + "; /narrator npcs to stop");
@@ -246,6 +254,11 @@ public:
     [[nodiscard]] bool select(Snapshot snapshot, std::string definition_id) {
         if (!protocol_native::narrator_definition_id(definition_id)) return false;
         cancel_local();
+        {
+            // A new selection ends a private talk with another roster narrator.
+            std::scoped_lock lock{mutex_};
+            narrator_address_.reset();
+        }
         return submit_command(std::move(snapshot), protocol_native::NarratorAction::select, std::move(definition_id), true);
     }
 
@@ -279,28 +292,39 @@ public:
     [[nodiscard]] bool retire_named(Snapshot snapshot, std::string_view argument) {
         const auto state = view().state;
         if (!state.triggers_known) { notify_("SYNTH private narrator: this server cannot retire narrators from a save"); return false; }
-        const auto lower = [](std::string_view value) {
-            std::string out{value};
-            std::ranges::transform(out, out.begin(), [](unsigned char ch) { return static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch); });
-            return out;
-        };
-        std::optional<std::string> found;
-        std::size_t number{};
-        for (const auto ch : argument) {
-            if (ch < '0' || ch > '9' || number > 99) { number = 0; break; }
-            number = number * 10 + static_cast<std::size_t>(ch - '0');
-        }
-        if (number >= 1 && number <= state.available.size()) found = state.available[number - 1].definition_id;
-        // A save may still apply a narrator the library has since retired, so its own roster names count too.
-        for (const auto* names : {&state.available, &state.definitions})
-            for (const auto& definition : *names)
-                if (!found && lower(definition.display_name) == lower(argument)) found = definition.definition_id;
-        if (!found || std::ranges::none_of(state.definitions, [&](const auto& applied) { return applied.definition_id == *found; })) {
+        const auto found = roster_definition(state, argument);
+        if (!found) {
             notify_("SYNTH private narrator: that narrator is not in this save; use /narrator list");
             return false;
         }
         cancel_local();
-        return submit_command(std::move(snapshot), protocol_native::NarratorAction::retire, *found, true);
+        return submit_command(std::move(snapshot), protocol_native::NarratorAction::retire, found->definition_id, true);
+    }
+
+    // `/narrator talk <number or name>` (narrator.address.v1): typed chat, push-to-talk and scene commentary go privately
+    // to a roster narrator that is not selected, for this session only. The selection stays and keeps its automatic
+    // lines; naming the selected narrator simply talks to it. Selecting, retiring that narrator or `/narrator npcs` ends it.
+    bool talk_named(Snapshot snapshot, std::string_view argument) {
+        if (!client_.private_narrator_address_ready()) { notify_("SYNTH: talking to another narrator is unavailable on this server"); return false; }
+        const auto current = view();
+        if (!current.loaded) {
+            notify_("SYNTH private narrator: state not loaded yet; try /narrator list");
+            (void)refresh(std::move(snapshot));
+            return false;
+        }
+        const auto found = roster_definition(current.state, argument);
+        if (!found) { notify_("SYNTH private narrator: that narrator is not in this save; use /narrator list"); return false; }
+        if (current.state.selected && current.state.selected->definition_id == found->definition_id) return set_talking(true);
+        cancel_local();
+        {
+            std::scoped_lock lock{mutex_};
+            address_.reset();
+            narrator_address_ = NarratorAddress{found->definition_id, found->display_name};
+        }
+        // Clearing the address falls back to the selected narrator, not to NPCs.
+        talking_.store(true, std::memory_order_release);
+        notify_("Speaking privately to " + found->display_name + "; /narrator talk returns to the selected narrator");
+        return true;
     }
 
     // `/narrator accept` or `/narrator decline`: the player's answer to the Narration page update this state shows.
@@ -553,14 +577,48 @@ private:
         protocol_native::NarratorObjectRef wire;
         std::string display_name;
     };
+    // An unselected roster narrator spoken to privately (narrator.address.v1); never together with an object address.
+    struct NarratorAddress final {
+        std::string definition_id;
+        std::string display_name;
+    };
 
     [[nodiscard]] std::optional<Address> address() const {
         std::scoped_lock lock{mutex_};
         return address_;
     }
+    [[nodiscard]] std::string addressed_narrator_id() const {
+        std::scoped_lock lock{mutex_};
+        return narrator_address_ ? narrator_address_->definition_id : std::string{};
+    }
     void clear_address() {
         std::scoped_lock lock{mutex_};
         address_.reset();
+        narrator_address_.reset();
+    }
+
+    // A narrator this save applied: a 1-based number from the last list, else a case-insensitive name. A save may still
+    // apply a narrator the library has since retired, so its own roster names count too.
+    [[nodiscard]] static std::optional<protocol_native::NarratorRef> roster_definition(const protocol_native::NarratorState& state,
+                                                                                    std::string_view argument) {
+        const auto lower = [](std::string_view value) {
+            std::string out{value};
+            std::ranges::transform(out, out.begin(), [](unsigned char ch) { return static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch); });
+            return out;
+        };
+        std::optional<std::string> found;
+        std::size_t number{};
+        for (const auto ch : argument) {
+            if (ch < '0' || ch > '9' || number > 99) { number = 0; break; }
+            number = number * 10 + static_cast<std::size_t>(ch - '0');
+        }
+        if (number >= 1 && number <= state.available.size()) found = state.available[number - 1].definition_id;
+        for (const auto* names : {&state.available, &state.definitions})
+            for (const auto& definition : *names)
+                if (!found && lower(definition.display_name) == lower(argument)) found = definition.definition_id;
+        const auto applied = std::ranges::find_if(state.definitions, [&](const auto& ref) { return found && ref.definition_id == *found; });
+        if (applied == state.definitions.end()) return std::nullopt;
+        return *applied;
     }
 
     [[nodiscard]] static protocol_native::NarratorObjectRef to_wire(const core::TalkingObjectIdentity& identity) {
@@ -682,7 +740,15 @@ private:
             }
         } else {
             std::scoped_lock lock{mutex_};
-            if (!known_ || !state_.selected) {
+            if (narrator_address_ && !automatic && known_) {
+                // An addressed roster narrator takes typed, push-to-talk and scene turns; automatic lines stay the selected one's.
+                turn.definition_id = narrator_address_->definition_id;
+                turn.state_id = state_.state_id;
+                turn.addressed = true;
+                if (turn_) turn_->cancel();
+                turn_.emplace(session_);
+                owner = turn_->token();
+            } else if (!known_ || !state_.selected) {
                 // Selection belongs to the save; never guess one.
             } else {
                 turn.definition_id = state_.selected->definition_id;
@@ -782,6 +848,12 @@ private:
             if (!joining && turn.kind != protocol_native::NarratorTurnKind::trigger) notify_("SYNTH private narrator: " + failure(outcome));
             if (failure_code(outcome) == "narrator_state_changed" || failure_code(outcome) == "narrator_selection_changed")
                 resync(binding, cancellation);
+            // A narrator retired, selected or no longer addressable ends the private talk; the next line goes to the selection.
+            if (const auto code = failure_code(outcome); turn.addressed && (code == "narrator_definition_unknown" ||
+                code == "narrator_address_invalid" || code == "narrator_address_unavailable")) {
+                std::scoped_lock lock{mutex_};
+                if (narrator_address_ && narrator_address_->definition_id == turn.definition_id) narrator_address_.reset();
+            }
             return;
         }
         const auto& reply = std::get<protocol_native::NarratorReply>(reply_line->payload);
@@ -799,7 +871,7 @@ private:
         line.payload = dialogue;
         PendingReceipt pending{line.generation, ContextBinding{line.generation, line.context_sequence, {}, outcome.turn_id},
                                {line.request_id, reply.narrator, reply.parent_state_id, {}},
-                               !turn.object && (joining || turn.kind == protocol_native::NarratorTurnKind::typed ||
+                               !turn.object && !turn.addressed && (joining || turn.kind == protocol_native::NarratorTurnKind::typed ||
                                    turn.kind == protocol_native::NarratorTurnKind::voice) ? snapshot : Snapshot{},
                                cancellation, std::move(guests)};
         present_(line, dialogue, snapshot, cancellation,
@@ -883,6 +955,7 @@ private:
         if (!latest || generation != session_.generation().value() || stopped(cancellation)) return latest != nullptr;
         bool changed{};
         std::optional<protocol_native::NarratorOffer> fresh_offer;
+        std::string unaddressed;
         {
             std::scoped_lock lock{mutex_};
             // A refresh can replace the selected revision while a previous speaker is still playing.
@@ -897,12 +970,19 @@ private:
             changed = mutating && (!known_ || *known_ != latest->state_id);
             known_ = latest->state_id;
             state_ = *latest;
+            // The addressed roster narrator left the roster or became the selection: talk to the selection again.
+            if (narrator_address_ && ((latest->selected && latest->selected->definition_id == narrator_address_->definition_id) ||
+                std::ranges::none_of(latest->definitions, [&](const auto& ref) { return ref.definition_id == narrator_address_->definition_id; }))) {
+                unaddressed = narrator_address_->display_name;
+                narrator_address_.reset();
+            }
             if (changed) {
                 ++changed_serial_;
                 next_checkpoint_ = tasks::TaskLanes::Clock::now();
             }
         }
         if (changed) changed_(generation, cancellation);
+        if (!unaddressed.empty()) notify_("SYNTH is no longer speaking privately to " + unaddressed);
         if (fresh_offer)
             notify_(std::string{fresh_offer->switch_selection ? "SYNTH: switch to " : "SYNTH: update "} +
                     fresh_offer->narrator.display_name + " revision " +
@@ -953,6 +1033,9 @@ private:
         if (code == "narrator_object_mismatch") return "that is not the object this narrator belongs to";
         if (code == "narrator_object_bound") return "that narrator or object is already bound";
         if (code == "narrator_not_applied") return "that narrator is not in this save";
+        if (code == "narrator_definition_unknown") return "that narrator is no longer in this save";
+        if (code == "narrator_address_invalid") return "that narrator cannot be spoken to privately; /narrator talk returns to the selected narrator";
+        if (code == "narrator_address_unavailable") return "talking to another narrator is not available on this server";
         if (code == "reading_unavailable") return "open a terminal entry or mod book, or share a note, first";
         if (code == "reading_kind_unsupported") return "magazines and holotapes are not read aloud";
         if (code == "reading_none") return "nothing is being read; use /narrator read";
@@ -975,6 +1058,7 @@ private:
     const std::uint64_t transcript_lease_;
     std::atomic_bool talking_{};
     std::optional<Address> address_;
+    std::optional<NarratorAddress> narrator_address_;
     // One held Smart Wait description; this object lives for one runtime generation, so a load drops it.
     struct HeldWait final { std::string text; std::chrono::steady_clock::time_point expires; };
     std::optional<HeldWait> smart_wait_;

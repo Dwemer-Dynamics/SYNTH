@@ -227,9 +227,17 @@
         },
         "trigger": {
           "$ref": "#/$defs/trigger"
+        },
+        "addressed": {
+          "$comment": "narrator.address.v1: definition_id names an unselected roster narrator the player talks to privately; the selection stays.",
+          "const": true
         }
       },
       "allOf": [
+        {
+          "if": {"required": ["addressed"]},
+          "then": {"properties": {"kind": {"enum": ["typed", "voice", "scene"]}}, "not": {"required": ["object"]}}
+        },
         {
           "if": {
             "properties": {
@@ -547,6 +555,7 @@
           }
         },
         "guest_id": {"$ref": "#/$defs/definition_id"},
+        "addressed_id": {"$ref": "#/$defs/definition_id"},
         "offer": {
           "$ref": "#/$defs/offer"
         },

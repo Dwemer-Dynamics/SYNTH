@@ -762,6 +762,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // Talking objects ride on the private narrator grant, whose storage check covers the object columns.
     if ($privateNarrator && in_array(\Synth\Managers\Narrator\NarratorObjectIdentity::CAPABILITY, $event['capabilities'] ?? [], true))
         $statusPayload['narrator_object'] = true;
+    // `/narrator talk <name>` (an unselected roster narrator, privately) rides on the same grant and storage.
+    if ($privateNarrator && in_array(\Synth\Managers\Narrator\PrivateNarratorProtocol::ADDRESS_CAPABILITY, $event['capabilities'] ?? [], true))
+        $statusPayload['narrator_address'] = true;
     if ($companionComments) $statusPayload['companion_combat_comments'] = true;
     if ($combatTargets) $statusPayload['combat_targets'] = true;
     if ($combatTargets && synth_combat_contacts_supported($event)) $statusPayload['combat_contacts'] = true;

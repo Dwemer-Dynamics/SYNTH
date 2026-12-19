@@ -104,6 +104,9 @@
         "narrator_object": {
           "type": "boolean"
         },
+        "narrator_address": {
+          "type": "boolean"
+        },
         "readable_notes": {
           "type": "boolean"
         },

@@ -283,6 +283,8 @@ public:
         // on. VR never lists them.
         if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < 128)
             result.push_back("speech.gesture.v1");
+        // `/narrator talk <name>` (flat and VR). Listed last so a full manifest drops it instead of an existing capability.
+        if (result.size() < 128) result.push_back("narrator.address.v1");
         return result;
     }
 

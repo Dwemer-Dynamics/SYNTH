@@ -33,6 +33,8 @@ final class PrivateNarratorManager
     private bool $conversation = false;
     // The client negotiated narrator.object.v1 (talking objects, docs/TALKING-OBJECTS.md).
     private bool $objects = false;
+    // The client negotiated narrator.address.v1 (`/narrator talk <name>`: an unselected roster narrator, privately).
+    private bool $address = false;
 
     /**
      * @param \Closure(array):string $transcribe uploaded push-to-talk media to text through the configured STT
@@ -48,6 +50,7 @@ final class PrivateNarratorManager
             $this->conversation = in_array(PrivateNarratorProtocol::CONVERSATION_CAPABILITY, $event['capabilities'] ?? [], true);
             $this->offers = in_array(PrivateNarratorProtocol::OFFERS_CAPABILITY, $event['capabilities'] ?? [], true);
             $this->objects = in_array(NarratorObjectIdentity::CAPABILITY, $event['capabilities'] ?? [], true);
+            $this->address = in_array(PrivateNarratorProtocol::ADDRESS_CAPABILITY, $event['capabilities'] ?? [], true);
             if (in_array(PrivateNarratorProtocol::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true)) {
                 $this->settings = NarratorSettings::read();
                 $this->triggers = PrivateNarratorTriggers::enabled($this->settings,
@@ -66,13 +69,21 @@ final class PrivateNarratorManager
     private function command(array $payload): void
     {
         // Talking objects (docs/TALKING-OBJECTS.md): binding and an object's own transcript need the narrator.object.v1 grant.
-        $objectTranscript = $payload['action'] === 'transcript' ? ($payload['definition_id'] ?? null) : null;
-        if (($payload['action'] === 'bind_object' || $objectTranscript !== null) && !$this->objects)
-            throw new NarratorRejected('narrator_object_unavailable');
-        if ($objectTranscript !== null) {
+        // A transcript with any other definition_id pages an addressed roster narrator's own chain (narrator.address.v1).
+        $ownTranscript = $payload['action'] === 'transcript' ? ($payload['definition_id'] ?? null) : null;
+        $addressed = null;
+        if ($payload['action'] === 'bind_object' && !$this->objects) throw new NarratorRejected('narrator_object_unavailable');
+        if ($ownTranscript !== null) {
             $lane = $this->lane();
-            if (!isset($this->narrators->state($lane['state_id'])['objects'][$objectTranscript]))
-                throw new NarratorRejected('narrator_object_unbound');
+            $state = $this->narrators->state($lane['state_id']);
+            if (isset($state['objects'][$ownTranscript])) {
+                if (!$this->objects) throw new NarratorRejected('narrator_object_unavailable');
+            } elseif ($this->address) {
+                $this->addressedRevision($state, $ownTranscript);
+                $addressed = $ownTranscript;
+            } else {
+                throw new NarratorRejected($this->objects ? 'narrator_object_unbound' : 'narrator_object_unavailable');
+            }
         }
         $stateId = match ($payload['action']) {
             'select' => $this->narrators->select($payload['definition_id']),
@@ -83,7 +94,7 @@ final class PrivateNarratorManager
             'cancel' => $this->narrators->cancelLane(),
             default => ($lane ?? $this->lane())['state_id'],
         };
-        $this->emitState($stateId, $payload['cursor'] ?? null, transcriptOf: $objectTranscript);
+        $this->emitState($stateId, $payload['cursor'] ?? null, transcriptOf: $ownTranscript, addressed: $addressed);
         $this->output->complete();
     }
 
@@ -182,6 +193,10 @@ final class PrivateNarratorManager
         $payload = $event['payload'];
         if (array_key_exists('object', $payload)) {
             $this->objectTurn($event);
+            return;
+        }
+        if (array_key_exists('addressed', $payload)) {
+            $this->addressedTurn($event);
             return;
         }
         $lane = $this->lane();
@@ -344,6 +359,72 @@ final class PrivateNarratorManager
         $this->output->complete();
     }
 
+    // `/narrator talk <name>`: a typed, push-to-talk or scene turn addressed to an unselected roster narrator. Like an object
+    // turn, the selection is only checked to be someone else: the narrator speaks with its own profile, voice and chain
+    // (persona head), the input is recorded first and the reply joins that chain only on its completed-audio receipt. The
+    // selection and the shared transcript head stay; no guests, conversation settings or game action offer take part.
+    private function addressedTurn(array $event): void
+    {
+        $payload = $event['payload'];
+        if (!$this->address) throw new NarratorRejected('narrator_address_unavailable');
+        $lane = $this->lane();
+        if (intval($lane['state_id'] ?? 0) !== $payload['state_id']) throw new NarratorRejected('narrator_state_changed');
+        $state = $this->narrators->state($lane['state_id']);
+        $speaker = $payload['definition_id'];
+        $revision = $this->addressedRevision($state, $speaker);
+        $source = $this->narrators->profile($revision['profile_id'] === null ? null : intval($revision['profile_id']));
+        if ($source === null || !$this->llm->supports($source['connector'])) throw new NarratorRejected('narrator_provider_unsupported');
+        $name = trim($revision['name']);
+        $speech = $this->speech->settings(['npc_name' => $name, 'voiceid' => trim($revision['voice'])], $source['profile']);
+        if ($speech === null) throw new NarratorRejected('narrator_speech_unavailable');
+        $context = ($this->context)();
+        $player = trim(strval($context['player']['display_name'] ?? '')) ?: 'Player';
+        $scene = $payload['kind'] === 'voice' ? [] : self::sceneFacts($context);
+        if ($payload['kind'] === 'scene' && $scene === []) throw new NarratorRejected('narrator_scene_unavailable');
+        $text = match ($payload['kind']) {
+            'typed' => trim($payload['text']),
+            'voice' => $this->transcribe($payload['media']),
+            'scene' => 'Comment on the current scene.',
+        };
+        $this->output->assertActive();
+        $stateId = $this->narrators->recordInput($payload['state_id'], $speaker, intval($revision['revision_id']), $payload['kind'],
+            mb_substr($player, 0, 64), mb_substr($text, 0, 4096), intval($revision['edit_generation']), null, addressed: true);
+        $this->emitState($stateId, addressed: $speaker);
+        try {
+            $history = $this->narrators->transcript($state['persona_heads'][$speaker] ?? null, self::PROMPT_HISTORY, $speaker);
+            $messages = $this->messages($revision, $player, $scene, $history, $text, $payload['kind'], strval($speech['LLM_LANG'] ?? ''));
+            $reply = $this->generate($source['connector'], $messages);
+            $this->output->assertActive();
+            $lineId = $event['request_id'].':narrator';
+            $voiced = $this->speech->synthesize($name, $lineId, $reply, $speech, ['request_id' => $event['request_id'],
+                'turn_id' => $event['turn_id'], 'utterance_id' => $lineId, 'generation' => $event['generation']]);
+            $this->output->assertActive();
+            $this->narrators->recordGenerated($reply, null);
+        } catch (\SYNTHProtocolCancelled $error) { throw $error; }
+        catch (\Throwable $error) {
+            $this->narrators->failPending();
+            $code = in_array($error->getMessage(), ['provider_output_oversized', 'provider_empty', 'speech_unavailable',
+                'provider_stream_incomplete', 'provider_stream_malformed'], true) ? $error->getMessage() : 'provider_failed';
+            $this->output->fail('narrator_failed', $code);
+            return;
+        }
+        $this->output->emit('narrator_reply', 'narrator', ['narrator' => ['definition_id' => $speaker,
+            'revision_id' => intval($revision['revision_id']), 'display_name' => mb_substr($name, 0, 64)],
+            'parent_state_id' => $stateId, 'text' => $reply, 'speech' => $voiced]);
+        $this->output->complete();
+    }
+
+    // The applied revision of a roster narrator the player may address: in this state, narrator scope, not the selected
+    // one. A narrator retired from the save (or a revision gone) is unknown, so the client drops its address.
+    private function addressedRevision(array $state, string $definitionId): array
+    {
+        $revisionId = $state['applied'][$definitionId] ?? null;
+        $revision = $revisionId === null ? null : $this->narrators->revision($revisionId);
+        if ($revision === null) throw new NarratorRejected('narrator_definition_unknown');
+        if ($definitionId === $state['selected'] || $revision['scope'] !== 'narrator') throw new NarratorRejected('narrator_address_invalid');
+        return $revision;
+    }
+
     // After the reply, one closed choice may add a player-confirmed action line (PrivateNarratorActions). Any failure
     // leaves the heard reply alone and offers nothing.
     private function offerAction(array $event, array $context, string $player, string $said, string $reply, array $connector): void
@@ -468,9 +549,10 @@ final class PrivateNarratorManager
         return isset($facts['location']) || isset($facts['cell']) ? $facts : [];
     }
 
-    // $transcriptOf pages one bound talking object's own transcript instead of the shared one.
+    // $transcriptOf pages one bound talking object's or addressed narrator's own transcript instead of the shared one;
+    // $addressed names the addressed roster narrator a turn or transcript answered for.
     private function emitState(?int $stateId, ?string $cursor = null, ?string $guest = null, ?array $reading = null,
-        ?string $transcriptOf = null): void
+        ?string $transcriptOf = null, ?string $addressed = null): void
     {
         $state = $this->narrators->state($stateId);
         $reference = static fn($row) => ['definition_id' => $row['definition_id'],
@@ -494,6 +576,7 @@ final class PrivateNarratorManager
                 $payload['objects'][] = ['definition_id' => $definitionId, 'object' => $object];
         }
         if ($guest !== null) $payload['guest_id'] = $guest;
+        if ($addressed !== null) $payload['addressed_id'] = $addressed;
         if ($reading !== null) $payload['reading'] = $reading;
         if ($nextCursor !== null) $payload['next_cursor'] = $nextCursor;
         if ($this->triggers !== null) $payload['triggers'] = $this->triggers;

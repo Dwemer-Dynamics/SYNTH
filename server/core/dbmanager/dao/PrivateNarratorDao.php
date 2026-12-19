@@ -322,26 +322,33 @@ class PrivateNarratorDao
     /**
      * Player input is committed before any provider call: a transcript entry, a new state naming it, the moved lane
      * head and this request's pending reply, whose parent checkpoint is that new state. A talking-object turn ($object)
-     * needs that exact binding in the state instead of the selection; its input starts from the object's own chain and
-     * leaves the shared transcript head and the selection unchanged.
+     * needs that exact binding in the state instead of the selection; an addressed turn ($addressed) needs an applied,
+     * unselected roster narrator at this revision. Either input starts from that definition's own chain and leaves the
+     * shared transcript head and the selection unchanged.
      * @return int the new state ID
      */
     public function recordInput(int $expectedState, string $definitionId, int $revisionId, string $kind, string $speaker, string $text,
-        int $editGeneration, ?array $preferences, ?array $object = null): int
+        int $editGeneration, ?array $preferences, ?array $object = null, bool $addressed = false): int
     {
         return $this->locked(function ($connection, array $event, array $head) use (
-            $expectedState, $definitionId, $revisionId, $kind, $speaker, $text, $editGeneration, $preferences, $object
+            $expectedState, $definitionId, $revisionId, $kind, $speaker, $text, $editGeneration, $preferences, $object, $addressed
         ): int {
             $definition = $this->lockedOne($connection, 'SELECT edit_generation,scope FROM public.core_narrator_definition WHERE definition_id=$1 FOR SHARE', [$definitionId]);
             if ($definition === null || intval($definition['edit_generation']) !== $editGeneration)
                 throw new NarratorRejected('narrator_definition_changed');
             if (intval($head['state_id'] ?? 0) !== $expectedState) throw new NarratorRejected('narrator_state_changed');
             $state = $this->state($head['state_id']);
-            if ($object !== null) {
-                if ($definition['scope'] !== 'object') throw new NarratorRejected('narrator_object_invalid');
-                if (!isset($state['objects'][$definitionId]) || ($state['applied'][$definitionId] ?? null) !== $revisionId)
-                    throw new NarratorRejected('narrator_object_unbound');
-                if ($state['objects'][$definitionId] !== self::objectIdentity($object)) throw new NarratorRejected('narrator_object_mismatch');
+            if ($object !== null || $addressed) {
+                if ($addressed) {
+                    if (($state['applied'][$definitionId] ?? null) !== $revisionId) throw new NarratorRejected('narrator_definition_unknown');
+                    if ($definition['scope'] !== 'narrator' || $state['selected'] === $definitionId)
+                        throw new NarratorRejected('narrator_address_invalid');
+                } else {
+                    if ($definition['scope'] !== 'object') throw new NarratorRejected('narrator_object_invalid');
+                    if (!isset($state['objects'][$definitionId]) || ($state['applied'][$definitionId] ?? null) !== $revisionId)
+                        throw new NarratorRejected('narrator_object_unbound');
+                    if ($state['objects'][$definitionId] !== self::objectIdentity($object)) throw new NarratorRejected('narrator_object_mismatch');
+                }
                 self::retireLane($connection, $event, $head);
                 $chain = $state['persona_heads'][$definitionId] ?? null;
                 $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
@@ -349,7 +356,7 @@ class PrivateNarratorDao
                     VALUES($1,$2,'player',$3,$4,$5,$6,$7,$8,$9,$10,$1) RETURNING entry_id",
                     [$chain, $head['playthrough_id'], $kind, $definitionId, $revisionId, $speaker, $text,
                         $event['session_id'], $event['generation'], $event['request_id']]);
-                if ($entry === null) throw new \RuntimeException('Unable to record talking-object input');
+                if ($entry === null) throw new \RuntimeException('Unable to record private narrator input');
                 $stateId = $this->insertState($connection, $event, $head, $state['applied'], $state['selected'], $state['transcript_head'],
                     'input', $definitionId, personaEntry: intval($entry['entry_id']));
                 $this->insertPending($connection, $event, $head, $definitionId, $revisionId, $stateId, (int) $entry['entry_id'], $editGeneration);
@@ -539,18 +546,21 @@ class PrivateNarratorDao
                         [$event['session_id'], $row['request_id'], $event['generation'], $event['turn_id'], $origin['state']]);
                     if (!$retired || pg_affected_rows($retired) !== 1) throw new \RuntimeException('Unable to retire narrator reply');
                 }
-            } elseif ($definition['scope'] === 'object') {
-                // A talking object's reply extends only its own chain; the shared transcript and the selection stay.
+            } elseif ($definition['scope'] === 'object'
+                || $this->state($head['state_id'])['transcript_head'] !== intval($row['input_entry_id'])) {
+                // A talking object's or an addressed narrator's reply (its input is off the shared transcript) extends only
+                // its own chain; the shared transcript and the selection stay.
                 $state = $this->state($head['state_id']);
                 $revision = $this->revision(intval($row['revision_id']));
                 $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
                     (parent_entry_id,playthrough_id,role,kind,definition_id,revision_id,speaker_name,text,session_id,generation,request_id,parent_persona_entry_id)
                     VALUES($1,$2,'narrator','reply',$3,$4,$5,$6,$7,$8,$9,$1) RETURNING entry_id",
                     [$row['input_entry_id'], $row['playthrough_id'], $row['definition_id'], $row['revision_id'],
-                        mb_substr(trim(strval($revision['name'] ?? '')), 0, 64) ?: 'Object', $row['text'], $event['session_id'],
+                        mb_substr(trim(strval($revision['name'] ?? '')), 0, 64) ?: ($definition['scope'] === 'object' ? 'Object' : 'Narrator'),
+                        $row['text'], $event['session_id'],
                         $event['generation'], $row['request_id']]);
                 if ($entry === null || ($state['persona_heads'][$row['definition_id']] ?? null) !== intval($row['input_entry_id']))
-                    throw new \RuntimeException('Talking-object transcript branch mismatch');
+                    throw new \RuntimeException('Private narrator chain branch mismatch');
                 $child = $this->insertState($connection, $event, $head, $state['applied'], $state['selected'],
                     $state['transcript_head'], 'reply', $row['definition_id'], personaEntry: intval($entry['entry_id']));
             } else {
