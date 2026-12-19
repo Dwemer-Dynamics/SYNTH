@@ -2,13 +2,14 @@
 #include "integration/external_requests.hpp"
 #include "features/plugins/ModEvents.h"
 #include "features/plugins/PluginActions.h"
+#include "client/mouth_busy.hpp"
 
 namespace synth::integration {
 inline ExternalRequests external_requests;
 }
 
 // Stable C export; callable by native mods only while this module remains loaded. Version 1 keeps its original table;
-// version 2 extends it with mod context events and plugin actions.
+// version 2 extends it with mod context events and plugin actions; version 3 adds mouth busy marks.
 extern "C" __declspec(dllexport) const SynthExternalAPIV1* SYNTH_GetExternalAPI(std::uint32_t version) noexcept {
     static constexpr auto get_epoch = []() -> std::uint64_t { return synth::integration::external_requests.get_epoch(); };
     static constexpr auto submit = [](const SynthExternalRequestV1* request) -> std::uint32_t {
@@ -40,6 +41,18 @@ extern "C" __declspec(dllexport) const SynthExternalAPIV1* SYNTH_GetExternalAPI(
             try { return synth::PluginActions::get().complete(request_id, outcome, detail); }
             catch (...) { return SYNTH_EXTERNAL_INVALID; }
         }};
+    static const SynthExternalAPIV3 api_v3{
+        sizeof(SynthExternalAPIV3),SYNTH_EXTERNAL_API_VERSION_3,get_epoch,submit,
+        api_v2.send_context_event,api_v2.register_action,api_v2.complete_action,
+        [](std::uint32_t actor_form_id, std::uint32_t busy) noexcept -> std::uint32_t {
+            try { return synth::client::MouthBusy::get().set(actor_form_id, busy != 0); }
+            catch (...) { return SYNTH_EXTERNAL_BUSY; }
+        },
+        [](std::uint32_t actor_form_id) noexcept -> std::uint32_t {
+            try { return synth::client::MouthBusy::get().is_busy(actor_form_id) ? 1u : 0u; }
+            catch (...) { return 0u; }
+        }};
     if (version==SYNTH_EXTERNAL_API_VERSION_1) return &api;
-    return version==SYNTH_EXTERNAL_API_VERSION_2 ? reinterpret_cast<const SynthExternalAPIV1*>(&api_v2) : nullptr;
+    if (version==SYNTH_EXTERNAL_API_VERSION_2) return reinterpret_cast<const SynthExternalAPIV1*>(&api_v2);
+    return version==SYNTH_EXTERNAL_API_VERSION_3 ? reinterpret_cast<const SynthExternalAPIV1*>(&api_v3) : nullptr;
 }

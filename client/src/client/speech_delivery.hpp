@@ -4,6 +4,7 @@
 #include "audio/native_playback.hpp"
 #include "audio/wave_silence.hpp"
 #include "client/conversation_holds.hpp"
+#include "client/mouth_busy.hpp"
 #include "client/rechat_prefetch.hpp"
 #include "client/speech_facing_binding.hpp"
 #include "client/speech_receipts.hpp"
@@ -305,12 +306,14 @@ public:
     // Game-thread presentation pump: start/retire clips, surface failed audio as text, refresh the
     // active spatial frame and trigger one bounded receipt drain.
     void pump(std::uint64_t generation, runtime::IFalloutRuntime& runtime) {
+        MouthBusy::get().open(generation);
         captions_.enqueue_failed(failed_playback_caption_);
         if (!failed_playback_caption_ && !playback_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
             &failed_playback_caption_)) {
             notify_("SYNTH voice playback failed; dialogue remains available as text");
         }
+        if (playback_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
         refresh_active_speech_spatial(generation, runtime);
         captions_.enqueue_failed(failed_playback_caption_);
         flush_speech_receipts(generation);
@@ -658,6 +661,16 @@ private:
             captions_.enqueue(caption);
             return;
         }
+        // Another mod holds this NPC's mouth (an animation scene): the clip waits at the head of the playback queue,
+        // never on this worker, so voice preparation for later lines continues. Playback is one ordered queue, so
+        // clips behind it (any speaker) wait too, at most until the mark is MouthBusyWaitSeconds old.
+        std::function<audio::PlaybackHold()> hold;
+        if (speech_owner) hold = [form_id = speech_owner->speaker.form_id, generation = line.generation,
+                                  wait = std::chrono::seconds{audio_.mouth_busy_wait_seconds}] {
+            const auto since = MouthBusy::get().marked_since(form_id, generation);
+            if (!since) return audio::PlaybackHold::none;
+            return MouthBusy::Clock::now() - *since < wait ? audio::PlaybackHold::wait : audio::PlaybackHold::skip;
+        };
         auto facing = bind_speech_facing(line, dialogue, *snapshot, cancellation);
         // The flat adapter may also silence the addressed NPC's vanilla voice ([Audio] MuteListenerVoice).
         if (speech_owner && facing && facing->listener.form_id != 0x14) speech_owner->listener = facing->listener;
@@ -667,7 +680,8 @@ private:
                                                  audio_.pre_clip_ms,
                                                  audio_.post_clip_ms, cancellation,
                                                  std::move(facing),
-                                                 caption, {}, std::move(speech_owner), std::move(spatial_settings)})) {
+                                                 caption, {}, std::move(speech_owner), std::move(spatial_settings),
+                                                 std::move(hold)})) {
             throw std::runtime_error{"native playback queue rejected speech"};
         }
         trace_->record(diagnostics::ConversationStage::audio_queued,line.generation,line.context_sequence,line.request_id,line.line_id);

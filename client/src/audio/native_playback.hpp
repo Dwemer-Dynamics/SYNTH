@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -39,6 +40,9 @@
 #include <vector>
 
 namespace synth::audio {
+
+// Playback admission for a queued clip whose speaker another mod holds (see client/mouth_busy.hpp).
+enum class PlaybackHold : unsigned char { none, wait, skip };
 
 struct NativeClip final {
     std::uint64_t generation{};
@@ -57,6 +61,9 @@ struct NativeClip final {
     std::shared_ptr<const SpeechAnimation> lip_animation;
     std::optional<runtime::RuntimeSpeechOwner> speech_owner;
     std::optional<SpatialPlaybackSettings> spatial;
+    // Asked on the game thread while the clip heads the queue: wait keeps it (and the clips behind it) queued,
+    // skip discards it. Empty means always none.
+    std::function<PlaybackHold()> hold;
 };
 
 struct PlaybackFrame final {
@@ -185,7 +192,15 @@ public:
                     }
                     if (active_) playing = active_->clip;
                     else if (!paused_ && !queued_.empty() && (!queued_.front().caption ||
-                        queued_.front().caption->scene_ready(core::SnapshotClock::now()))) pending = queued_.front();
+                        queued_.front().caption->scene_ready(core::SnapshotClock::now()))) {
+                        const auto hold = queued_.front().hold ? queued_.front().hold() : PlaybackHold::none;
+                        if (hold == PlaybackHold::skip) {
+                            if (queued_.front().caption)
+                                queued_.front().caption->mark_delivery(presentation::DialogueDelivery::discarded);
+                            queued_.pop_front();
+                            hold_skipped_ = true;
+                        } else if (hold == PlaybackHold::none) pending = queued_.front();
+                    }
                 }
             }
             // Actor access is outside the playback mutex, and always precedes audio start/resume.
@@ -328,6 +343,12 @@ public:
         if (factor < 1.0F) filler_.clear();
         duck_ = factor;
         if (active_ && !active_->clip.spatial) (void)active_->voice->SetVolume(std::clamp(active_->clip.volume, 0.0F, 2.0F) * duck_);
+    }
+
+    // True once after pump skipped a held clip, for the host's notification.
+    [[nodiscard]] bool take_hold_skipped() noexcept {
+        std::scoped_lock lock{mutex_};
+        return std::exchange(hold_skipped_, false);
     }
 
     [[nodiscard]] bool paused() const noexcept {
@@ -814,6 +835,7 @@ private:
     EngineState engine_state_{EngineState::idle};
     bool engine_failure_reported_{};
     bool paused_{};
+    bool hold_skipped_{};
     float duck_{1.0F};
     bool terminal_{};
     SpeechLease speech_lease_; // Game-thread only; never observed by speech/engine workers.

@@ -145,6 +145,8 @@ struct AudioConfig {
     bool speech_gestures{};
     std::uint32_t pre_clip_ms{100};
     std::uint32_t post_clip_ms{100};
+    // Age in seconds after which a mouth busy mark skips the marked NPC's lines instead of holding playback; 0 skips at once.
+    std::uint32_t mouth_busy_wait_seconds{20};
     std::uint32_t lip_animation_resolution{500};
     double lip_animation_intensity{1.0};
 };
@@ -483,6 +485,8 @@ inline void apply(Config& config,
         config.audio.pre_clip_ms = parse_range(value, 0, 1000, qualified);
     else if (section == "Audio" && key == "PostClipMs")
         config.audio.post_clip_ms = parse_range(value, 0, 1000, qualified);
+    else if (section == "Audio" && key == "MouthBusyWaitSeconds")
+        config.audio.mouth_busy_wait_seconds = parse_range(value, 0, 120, qualified);
     else if (section == "Audio" && key == "AnimationResolution")
         config.audio.lip_animation_resolution = parse_range(value, 50, 1500, qualified);
     else if (section == "Audio" && key == "AnimationIntensity")

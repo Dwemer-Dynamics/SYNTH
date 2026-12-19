@@ -6,10 +6,12 @@
  * or SYNTHVR.dll. No game pointers, URLs or engine commands cross it.
  * Version 1 returns SynthExternalAPIV1. Version 2 returns SynthExternalAPIV2, whose
  * first fields are the version 1 table; it adds mod context events and plugin actions.
+ * Version 3 returns SynthExternalAPIV3, whose first fields are the version 2 table; it adds mouth busy marks.
  * Spec: docs/design/NATIVE-EVENT-API.md. */
 #define SYNTH_EXTERNAL_API_VERSION_1 1u
 #define SYNTH_EXTERNAL_API_VERSION_2 2u
-#define SYNTH_EXTERNAL_API_VERSION SYNTH_EXTERNAL_API_VERSION_2
+#define SYNTH_EXTERNAL_API_VERSION_3 3u
+#define SYNTH_EXTERNAL_API_VERSION SYNTH_EXTERNAL_API_VERSION_3
 #define SYNTH_EXTERNAL_SPEAK_EXACT 1u
 #define SYNTH_EXTERNAL_COMMENT 2u
 #define SYNTH_EXTERNAL_REACT 3u
@@ -93,6 +95,23 @@ typedef struct SynthExternalAPIV2 {
     uint32_t (*complete_action)(const char* request_id, uint32_t outcome, const char* detail);
 } SynthExternalAPIV2;
 
-/* For version 2, cast the result to const SynthExternalAPIV2* after checking size. */
+typedef struct SynthExternalAPIV3 {
+    uint32_t size;
+    uint32_t version;
+    uint64_t (*get_epoch)(void);
+    uint32_t (*submit)(const SynthExternalRequestV1* request);
+    uint32_t (*send_context_event)(const SynthContextEventV2* event);
+    uint32_t (*register_action)(const SynthPluginActionV2* action);
+    uint32_t (*complete_action)(const char* request_id, uint32_t outcome, const char* detail);
+    /* Any thread. Mark an NPC busy (busy nonzero) while your animation uses its mouth, such as a kiss or an eating
+     * scene, and clear it when done. While marked, SYNTH holds that NPC's lines up to [Audio] MouthBusyWaitSeconds,
+     * then skips them. A mark lasts until cleared or the next load. Invalid for 0 or the player, unavailable before
+     * a session starts, busy when 256 NPCs are marked. */
+    uint32_t (*set_mouth_busy)(uint32_t actor_form_id, uint32_t busy);
+    /* Any thread. 1 while the NPC is marked in the current load, else 0. */
+    uint32_t (*is_mouth_busy)(uint32_t actor_form_id);
+} SynthExternalAPIV3;
+
+/* For version 2 or 3, cast the result to const SynthExternalAPIV2* or const SynthExternalAPIV3* after checking size. */
 typedef const SynthExternalAPIV1* (*SynthGetExternalAPIFn)(uint32_t version);
 #endif

@@ -27,7 +27,7 @@ def verify_bundle(pex: bytes, manifest: bytes, source: bytes, flags: bytes) -> N
     record = json.loads(manifest, object_pairs_hook=unique_pairs)
     expected = {'schema': 'synth.papyrus.build.v1', 'compiler_release': COMPILER_RELEASE,
                 'compiler_sha256': COMPILER_SHA256, 'game': 'fallout4', 'pex_version': '3.9',
-                'native_functions': 6, 'isolated_compiles': 2, 'gameplay_verified': False,
+                'native_functions': 9, 'isolated_compiles': 2, 'gameplay_verified': False,
                 'source_sha256': hashlib.sha256(source).hexdigest(),
                 'flags_sha256': hashlib.sha256(flags).hexdigest(),
                 'pex_sha256': hashlib.sha256(pex).hexdigest()}
@@ -155,7 +155,7 @@ def main() -> None:
             raise ValueError('normalization must not replace the compiler output')
         args.normalize_output.parent.mkdir(parents=True, exist_ok=True)
         args.normalize_output.write_bytes(canonical)
-    print('Native PEX contract passed: Fallout 4 3.9; seven global natives; no executable instructions. Gameplay unverified.')
+    print('Native PEX contract passed: Fallout 4 3.9; nine global natives; no executable instructions. Gameplay unverified.')
 
 
 if __name__ == '__main__':

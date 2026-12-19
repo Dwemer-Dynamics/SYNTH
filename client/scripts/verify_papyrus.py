@@ -18,7 +18,7 @@ def verify(source: str, native: str) -> int:
             raise ValueError(f"unsupported or duplicate native declaration: {line}")
         arguments = []
         for argument in match[3].split(",") if match[3] else []:
-            parameter = re.fullmatch(r"\s*(Int|String) \w+\s*", argument)
+            parameter = re.fullmatch(r"\s*(Int|String|Bool) \w+\s*", argument)
             if not parameter:
                 raise ValueError(f"invalid native argument: {argument}")
             arguments.append(parameter[1])
@@ -34,7 +34,8 @@ def verify(source: str, native: str) -> int:
     if len(bindings) != len(dict(bindings)):
         raise ValueError("duplicate native registration")
     registered = {name: callbacks[callback] for name, callback in bindings}
-    expected = {"IsAvailable", "SpeakExact", "Comment", "React", "Ask", "OpenPrompt", "SendContextEvent"}
+    expected = {"IsAvailable", "SpeakExact", "Comment", "React", "Ask", "OpenPrompt", "SendContextEvent",
+                "SetMouthBusy", "IsMouthBusy"}
     if set(declared) != expected or declared != registered:
         raise ValueError(f"Papyrus/native contract mismatch: {declared} != {registered}")
     return len(declared)
