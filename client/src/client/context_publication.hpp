@@ -144,7 +144,8 @@ public:
                                                              bool filler_ready = false,
                                                              bool speech_gestures = false,
                                                              bool use_pipvision = false,
-                                                             bool name_targeting = false) {
+                                                             bool name_targeting = false,
+                                                             std::size_t capabilities_max = 128) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -159,7 +160,9 @@ public:
             "action.check_inventory", "action.read_quests", "action.end_conversation",
             "action.sheathe_weapon", "narrator.private.v1", "narrator.object.v1", "narrator.triggers.v1", "narrator.roster.v1", "narrator.offers.v1",
             // narrator.conversation.v1 also carries `/narrator chorus` (group turns); the full manifest has no room for its own entry.
-            "narrator.conversation.v1"};
+            "narrator.conversation.v1",
+            // Asks the server to advertise capabilities_max; listed early so a 128-entry list always keeps it.
+            "protocol.capabilities_max.v1"};
         append_wait_capabilities(result, variant);
         append_order_capabilities(result, variant, orders_available);
         append_npc_action_capabilities(result, variant);
@@ -267,41 +270,56 @@ public:
             result.push_back("diary.automatic.wait");
         }
         // Keep existing capabilities when the v2 manifest is full. The server then voices Auto Chat synchronously.
-        if (message_queue && result.size() < 128) result.push_back("dialogue.autochat_ordered.v1");
-        if (filler_ready && result.size() < 128) result.push_back("dialogue.filler.v1");
+        if (message_queue && result.size() < capabilities_max) result.push_back("dialogue.autochat_ordered.v1");
+        if (filler_ready && result.size() < capabilities_max) result.push_back("dialogue.filler.v1");
         // Keep the unfiltered directory when the manifest is full.
-        if (variant == core::RuntimeVariant::flat && paired_menu_routes && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && paired_menu_routes && result.size() < capabilities_max)
             result.push_back("menu.known_profiles.v2");
         // Smart Wait tells a wait only the exact flat rest observation can see.
-        if (variant == core::RuntimeVariant::flat && rest_events_available && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && rest_events_available && result.size() < capabilities_max)
             result.push_back("narrator.smart_wait.v1");
         // In-game Hypnosis asks the player in the confirmation box first, so it needs that presenter; VR never lists it.
-        if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
             result.push_back("npc.hypnosis.v1");
         // Object NPCs (`/npc make`) are a flat chat command; VR never lists them.
-        if (variant == core::RuntimeVariant::flat && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("npc.object.v1");
         // A follower's remark on two overheard lines; the server grants it only while its chance is above 0. Listed last
         // so a full manifest drops it instead of an existing capability.
-        if (variant == core::RuntimeVariant::flat && observed_dialogue_available && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && observed_dialogue_available && result.size() < capabilities_max)
             result.push_back("dialogue.overheard_reactions");
         // Gesture idles on a reply's first line ([Speech] Gestures); the server grants them only while DIALOGUE_GESTURES is
         // on. VR never lists them.
-        if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < capabilities_max)
             result.push_back("speech.gesture.v1");
         // Voice name addressing ([Dialogue] NameAddressing); the server grants it only while SPEECH_NAME_TARGETING is on.
         // VR never lists it.
-        if (variant == core::RuntimeVariant::flat && name_targeting && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && name_targeting && result.size() < capabilities_max)
             result.push_back("speech.name_targeting.v1");
         // Follow a named nearby actor, a fifth companion order ([Actions] CompanionOrders and the order adapter). Listed
         // last so a full manifest drops it instead of an existing capability; VR never lists it.
-        if (variant == core::RuntimeVariant::flat && orders_available && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && orders_available && result.size() < capabilities_max)
             result.push_back("action.follow");
         // Use PipVision ([Actions] UsePipVision): an NPC may choose one PipVision look on a direct player line. VR never
         // lists it (no proven headset capture for this path). Listed last so a full manifest drops it.
-        if (variant == core::RuntimeVariant::flat && use_pipvision && result.size() < 128)
+        if (variant == core::RuntimeVariant::flat && use_pipvision && result.size() < capabilities_max)
             result.push_back("action.use_pipvision");
+        // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
+        if (result.size() > capabilities_max) result.resize(capabilities_max);
         return result;
+    }
+
+    // The capability limit the server at `base_url` advertised in its latest init this game launch; 128 until it says 256.
+    // Process-wide because each save load builds a new session, and the first one must fit an older server.
+    [[nodiscard]] static std::size_t capabilities_max_for(const std::string& base_url) {
+        std::scoped_lock lock{capabilities_max_mutex()};
+        const auto& [url, limit] = capabilities_max_state();
+        return url == base_url ? limit : 128;
+    }
+
+    static void remember_capabilities_max(const std::string& base_url, std::size_t limit) {
+        std::scoped_lock lock{capabilities_max_mutex()};
+        capabilities_max_state() = {base_url, limit >= 256 ? 256 : 128};
     }
 
     [[nodiscard]] bool initialize(Snapshot snapshot) {
@@ -834,6 +852,12 @@ public:
     [[nodiscard]] NpcScheduleBook& schedules() noexcept { return schedules_; }
 
 private:
+    static std::mutex& capabilities_max_mutex() { static std::mutex mutex; return mutex; }
+    static std::pair<std::string, std::size_t>& capabilities_max_state() {
+        static std::pair<std::string, std::size_t> state{{}, 128};
+        return state;
+    }
+
     // Retries keep the original capture, so the age grows; a backwards clock is a validation failure.
     [[nodiscard]] static std::uint64_t observation_age_ms(const core::RuntimeSnapshot& scene) {
         const auto now = core::SnapshotClock::now();

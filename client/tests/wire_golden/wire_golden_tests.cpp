@@ -1153,6 +1153,8 @@ json::Value describe(const pn::Payload& payload) {
             if (p.event_comments) description.emplace_back("event_comments", true);
             // Only an init that granted readable notes records it; every older status golden stays as it was.
             if (p.readable_notes) description.emplace_back("readable_notes", true);
+            // Only an init that advertised the 256-entry capability list records it; every older status golden stays as it was.
+            if (p.capabilities_max) description.emplace_back("capabilities_max", std::uint64_t{p.capabilities_max});
             // Only a voice name-addressing answer records its retarget; every older status golden stays as it was.
             if (p.speech_retarget) description.emplace_back("speech_retarget", json::Value{pn::object({
                 {"target", describe(p.speech_retarget->target)}, {"transcript", p.speech_retarget->transcript}})});

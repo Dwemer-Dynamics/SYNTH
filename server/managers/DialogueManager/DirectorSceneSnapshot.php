@@ -122,7 +122,7 @@ final class DirectorSceneSnapshot
             || ($capture['client_version'] ?? null) !== $proof['client_version']
             || ($capture['runtime_version'] ?? null) !== $proof['runtime_version']
             || !is_array($capture['payload'] ?? null) || !is_array($capture['capabilities'] ?? null)
-            || !array_is_list($capture['capabilities']) || count($capture['capabilities']) > 128) return false;
+            || !array_is_list($capture['capabilities']) || count($capture['capabilities']) > 256) return false;
 
         foreach (['session_id','generation','runtime_variant'] as $field) {
             if (($capture[$field] ?? null) !== $owner[$field]) return false;
