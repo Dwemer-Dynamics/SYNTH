@@ -66,6 +66,9 @@ enum class RuntimeActionName : unsigned char {
     sleep,
     make_follower,
     pickup_item,
+    // Take Held Item (form = the world reference the player held when the turn was captured): waits for the player to
+    // let go, then runs the same Papyrus pickup; flat only.
+    take_held_item,
     // A remembered place (form = its BGSLocation, form_plugin its plugin): Go_To_Place and the daily routine; flat only.
     go_to_place,
     // Walk to one named nearby NPC (form = that actor's FormID); flat only.

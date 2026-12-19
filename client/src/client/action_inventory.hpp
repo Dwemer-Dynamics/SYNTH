@@ -44,6 +44,18 @@ namespace synth::client {
         cancellation, deadline, snapshot.captured_at(), snapshot.frame(), action.action_id};
 }
 
+// Take Held Item: the one world item the player held with the grab key in this turn's captured scene, never a model
+// selector. Unowned only in v1 (taking an owned item would count as theft). The adapter waits for the release.
+[[nodiscard]] inline std::uint32_t held_item_reference(const core::RuntimeSnapshot& snapshot) {
+    const auto& nearby = snapshot.nearby_items();
+    const auto held = std::ranges::count_if(nearby, &core::NearbyItemSnapshot::held);
+    const auto item = std::ranges::find_if(nearby, &core::NearbyItemSnapshot::held);
+    if (held != 1 || !item->valid() || item->count > 2147483647U)
+        throw std::invalid_argument{"rejected: the player is not holding exactly one item"};
+    if (item->stealing) throw std::invalid_argument{"rejected: the held item belongs to someone"};
+    return item->reference_id;
+}
+
 struct ActionInventoryContinuation final {
     std::shared_ptr<const core::RuntimeSnapshot> snapshot;
     protocol_native::ActionInventoryObservation inventory;

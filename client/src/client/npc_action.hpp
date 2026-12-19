@@ -18,10 +18,11 @@ namespace synth::client {
 
 [[nodiscard]] inline bool is_npc_action(std::string_view name) noexcept {
     return name == "come_closer" || name == "move_to" || name == "surrender" || name == "return_home" || name == "sleep" ||
-        name == "make_follower" || name == "pickup_item" || name == "go_to_place";
+        name == "make_follower" || name == "pickup_item" || name == "go_to_place" || name == "take_held_item";
 }
 
-// Flat only: VR has no audited adapter for these yet, so it never lists them and the server never sends them.
+// Flat only: VR has no audited adapter for these yet, so it never lists them and the server never sends them. Take Held
+// Item is listed on its own at the end of the manifest (ContextPublication::capabilities).
 inline void append_npc_action_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant) {
     if (variant != core::RuntimeVariant::flat) return;
     for (const auto* name : {"come_closer", "move_to", "surrender", "return_home", "sleep", "make_follower", "pickup_item", "go_to_place"})
@@ -55,7 +56,8 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
 }
 
 // The NPC must be the addressed, live, non-player actor of this playthrough. Pick Up Item names one exact observed world
-// item; Move To names one captured NPC as its target; every other action carries no target and no argument.
+// item; Move To names one captured NPC as its target; every other action carries no target and no argument. Take Held
+// Item takes the one item the player held in this turn's captured scene.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_npc_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn, core::SnapshotClock::time_point deadline) {
     if (action.name == "pickup_item") {
@@ -122,10 +124,12 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         : action.name == "surrender" ? runtime::RuntimeActionName::surrender
         : action.name == "return_home" ? runtime::RuntimeActionName::return_home
         : action.name == "sleep" ? runtime::RuntimeActionName::sleep
-        : action.name == "go_to_place" ? runtime::RuntimeActionName::go_to_place : runtime::RuntimeActionName::make_follower;
+        : action.name == "go_to_place" ? runtime::RuntimeActionName::go_to_place
+        : action.name == "take_held_item" ? runtime::RuntimeActionName::take_held_item : runtime::RuntimeActionName::make_follower;
     runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn,
         deadline, action.action_id};
     if (destination) request.form = destination->form_id();
+    if (action.name == "take_held_item") request.form = held_item_reference(snapshot);
     if (const auto place = action.name == "go_to_place" ? go_to_place_arguments(action.arguments) : std::nullopt) {
         request.form = place->first;
         request.form_plugin = place->second;
