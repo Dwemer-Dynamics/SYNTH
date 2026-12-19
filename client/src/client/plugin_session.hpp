@@ -1719,7 +1719,7 @@ public:
         runtime.update_conversation_holds(conversation_holds_.frame(holding,runtime.generation()));
         // The Spectator barrier: a newer policy revision withdraws stale replies before speech and actions run this frame.
         spectator_.pump();
-        speech_.pump(generation, runtime);
+        speech_.pump(generation, runtime, menu_open_.load(std::memory_order_acquire));
         narrator_.pump(generation);
         if (rechat_.pump_prefetched()) return;
         if (runtime_paused_.load(std::memory_order_acquire) || player_voice_active()) return;

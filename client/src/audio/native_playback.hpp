@@ -127,6 +127,28 @@ public:
         return true;
     }
 
+    // One mastering voice covers NPCs, head voices and fillers without changing their relative mix.
+    void set_game_mix(float gain, bool menu_open, bool muffle) noexcept {
+        std::scoped_lock lock{mutex_};
+        menu_open_ = menu_open;
+        muffle_ = muffle;
+        if (gain == game_gain_ || !std::isfinite(gain) || gain < 0.0F || gain > 1.0F) return;
+        if (!mastering_ || SUCCEEDED(mastering_->SetVolume(gain))) game_gain_ = gain;
+    }
+
+    // Filler playback never owns music. Check the live voice after admission and pose updates.
+    [[nodiscard]] bool audible_foreground(std::uint64_t generation) const noexcept {
+        std::scoped_lock lock{mutex_};
+        if (!active_ || !active_->running || paused_ || terminal_ || active_->mix_failed ||
+            active_->clip.generation != generation || active_->clip.cancellation.is_cancelled() ||
+            game_gain_ <= 0.0F || duck_ <= 0.0F) return false;
+        float volume{};
+        active_->voice->GetVolume(&volume);
+        XAUDIO2_VOICE_STATE state{};
+        active_->voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+        return state.BuffersQueued && volume > 0.0F;
+    }
+
     // Called on the game thread to retire completed voices and begin the next clip.
     [[nodiscard]] bool pump(std::uint64_t current_generation, const SpeechOwnerPump& owner_pump,
                             presentation::DialogueCaptions::Caption* failed_caption = nullptr,
@@ -174,7 +196,7 @@ public:
                         }
                     }
                     if (active_ && active_->awaiting_pose) {
-                        if (!paused_ && !active_->scene_paused && now > active_->wait_sample)
+                        if (!paused_ && !menu_open_ && !active_->scene_paused && now > active_->wait_sample)
                             active_->pose_wait_elapsed += now - active_->wait_sample;
                         active_->wait_sample = now;
                         if (active_->pose_wait_elapsed >= std::chrono::seconds{2}) {
@@ -191,8 +213,8 @@ public:
                         queued_.pop_front();
                     }
                     if (active_) playing = active_->clip;
-                    else if (!paused_ && !queued_.empty() && (!queued_.front().caption ||
-                        queued_.front().caption->scene_ready(core::SnapshotClock::now()))) {
+                    else if (!paused_ && !queued_.empty() && !(menu_open_ && queued_.front().spatial) &&
+                             (!queued_.front().caption || queued_.front().caption->scene_ready(core::SnapshotClock::now()))) {
                         const auto hold = queued_.front().hold ? queued_.front().hold() : PlaybackHold::none;
                         if (hold == PlaybackHold::skip) {
                             if (queued_.front().caption)
@@ -334,15 +356,17 @@ public:
         if (active_->awaiting_pose) active_->wait_sample = now;
     }
 
-    // Open mic barge-in duck: scales every line's volume (0 to 1, 1 = unchanged). A plain line changes at
-    // once; a spatial line on its next mix update.
+    // Apply barge-in immediately, including when a menu holds the last spatial mix.
     void set_duck(float factor) noexcept {
         std::scoped_lock lock{mutex_};
         factor = std::clamp(factor, 0.0F, 1.0F);
         if (terminal_ || factor == duck_) return;
         if (factor < 1.0F) filler_.clear();
         duck_ = factor;
-        if (active_ && !active_->clip.spatial) (void)active_->voice->SetVolume(std::clamp(active_->clip.volume, 0.0F, 2.0F) * duck_);
+        if (active_) {
+            const auto volume = active_->clip.spatial ? active_->spatial_volume : std::clamp(active_->clip.volume, 0.0F, 2.0F);
+            (void)active_->voice->SetVolume(volume * duck_);
+        }
     }
 
     // True once after pump skipped a held clip, for the host's notification.
@@ -431,7 +455,20 @@ public:
                 begin_spatial_wait(now);
                 return true;
             }
-            const auto next = *mix;
+            auto next = *mix;
+            if (active_->filter && active_->muffle != next.muffle) {
+                const float step = std::max(0.0F, std::chrono::duration<float>(now - active_->filter_time).count()) / 0.08F;
+                const float amount = active_->muffle + std::clamp(next.muffle - active_->muffle, -step, step);
+                const float rate = static_cast<float>(active_->signal.sample_rate);
+                const float cutoff = amount <= 0.5F ? std::lerp(rate / 6.0F, 2400.0F, amount * 2.0F)
+                                                    : std::lerp(2400.0F, 650.0F, amount * 2.0F - 1.0F);
+                // XAudio2 normalizes cutoff to 2 sin(pi f / rate), capped at the transparent setting.
+                const float frequency = cutoff >= rate / 6.0F ? 1.0F : 2.0F * std::sin(3.14159265F * cutoff / rate);
+                const XAUDIO2_FILTER_PARAMETERS filter{LowPassFilter, frequency, 1.0F};
+                if (SUCCEEDED(active_->voice->SetFilterParameters(&filter))) active_->muffle = amount;
+            }
+            active_->filter_time = now;
+            next.volume *= 1.0F - 0.292F * std::min(1.0F, 2.0F * active_->muffle);
             const auto matrix = point_source_matrix(active_->signal.channels, destination_channels_,
                                                     destination_channel_mask_, next.pan);
             if (!matrix || FAILED(active_->voice->SetOutputMatrix(mastering_, active_->signal.channels,
@@ -441,6 +478,7 @@ public:
                 active_->mix_failed = true; // pump retires ownership and enqueues truthful text fallback.
                 return false;
             }
+            active_->spatial_volume = next.volume;
             if (!active_->running) {
                 if (active_->clip.cancellation.is_cancelled()) {
                     destroy_active();
@@ -539,6 +577,9 @@ private:
         bool running{}, ever_started{}, awaiting_pose{}, mix_failed{};
         core::SnapshotClock::time_point wait_sample{};
         core::SnapshotClock::duration pose_wait_elapsed{};
+        bool filter{};
+        float muffle{}, spatial_volume{};
+        core::SnapshotClock::time_point filter_time{};
     };
 
     // Owns COM and the XAudio2 engine for their complete lifetimes. Session
@@ -577,6 +618,7 @@ private:
             if (!terminal_) {
                 engine_ = engine;
                 mastering_ = mastering;
+                if (FAILED(mastering_->SetVolume(game_gain_))) game_gain_ = 1.0F;
                 destination_channels_ = destination_channels;
                 destination_channel_mask_ = destination_channel_mask;
                 engine_state_ = EngineState::ready;
@@ -727,7 +769,10 @@ private:
         auto wave = parse_wave(*clip.bytes);
         auto* format = reinterpret_cast<const WAVEFORMATEX*>(wave.format.data());
         IXAudio2SourceVoice* voice{};
-        if (FAILED(engine_->CreateSourceVoice(&voice, format)) || voice == nullptr)
+        // Optional filtering must never cost a line on devices that reject the flag.
+        const bool filter = clip.spatial && muffle_ &&
+            SUCCEEDED(engine_->CreateSourceVoice(&voice, format, XAUDIO2_VOICE_USEFILTER)) && voice;
+        if (!filter && (FAILED(engine_->CreateSourceVoice(&voice, format)) || !voice))
             throw std::runtime_error{"XAudio2 source voice creation failed"};
         const auto destroy_voice = [](IXAudio2SourceVoice* owned) { if (owned) owned->DestroyVoice(); };
         std::unique_ptr<IXAudio2SourceVoice, decltype(destroy_voice)> voice_guard{voice, destroy_voice};
@@ -798,6 +843,8 @@ private:
             throw std::runtime_error{"XAudio2 playback submit failed"};
         if (!active->clip.spatial && FAILED(voice->Start()))
             throw std::runtime_error{"XAudio2 playback start failed"};
+        active->filter = filter;
+        active->filter_time = now - std::chrono::milliseconds{80}; // Set the initial filter before Start.
         active->running = !active->clip.spatial;
         active->ever_started = active->running;
         active->awaiting_pose = active->clip.spatial.has_value();
@@ -836,6 +883,8 @@ private:
     bool engine_failure_reported_{};
     bool paused_{};
     bool hold_skipped_{};
+    bool menu_open_{}, muffle_{};
+    float game_gain_{1.0F};
     float duck_{1.0F};
     bool terminal_{};
     SpeechLease speech_lease_; // Game-thread only; never observed by speech/engine workers.

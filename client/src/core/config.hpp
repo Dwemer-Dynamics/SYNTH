@@ -129,6 +129,8 @@ struct AudioConfig {
     std::uint32_t voice_volume_percent{75};
     std::uint32_t head_voice_volume_percent{100};
     bool spatial_playback{true};
+    bool duck_music{true};
+    bool muffle{true};
     bool camera_listener{};
     double distance_scale{2.0};
     std::uint32_t interior_dropoff_percent{70};
@@ -489,6 +491,10 @@ inline void apply(Config& config,
         config.audio.voice_volume_percent = parse_range(value, 0, 100, qualified);
     else if (section == "Audio" && key == "HeadVoiceVolume")
         config.audio.head_voice_volume_percent = parse_range(value, 0, 200, qualified);
+    else if (section == "Audio" && key == "DuckMusic")
+        config.audio.duck_music = parse_bool(value, qualified);
+    else if (section == "Audio" && key == "Muffle")
+        config.audio.muffle = parse_bool(value, qualified);
     else if (section == "Audio" && key == "Enable3DPlayback")
         config.audio.spatial_playback = parse_bool(value, qualified);
     else if (section == "Audio" && key == "CameraBasedAudio")
@@ -580,7 +586,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
             if (section != "Server" && section != "Runtime" && section != "Limits" &&
                 section != "Input" && section != "Hotkeys" && section != "AutoActivate" &&
                 section != "Distance" && section != "SpatialAudio" && section != "Behavior" &&
-                section != "PipVision" &&
+                section != "PipVision" && section != "Quests" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
                 section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools" &&

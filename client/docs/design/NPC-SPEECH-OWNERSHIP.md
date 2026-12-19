@@ -1,5 +1,27 @@
 # NPC speech ownership
 
+## Game audio and speech
+
+SYNTH applies Master and the dialogue category chain to its XAudio2 output, including
+player, narrator and filler speech. Missing categories contribute unity gain. Local
+voice levels and microphone ducking still apply. Voice & Audio exposes these defaults.
+
+- `[Audio] DuckMusic=true` adds temporary music attenuation only during audible foreground
+  playback. The game thread restores its own change when the line stops, pauses, goes
+  silent or loses ownership. A competing attenuation change wins. The music slider stays untouched.
+- `[Audio] Muffle=true` filters spatial NPC speech behind obstacles (2.4 kHz) or when either
+  actor is underwater (650 Hz). Transitions target 80 ms. A sight ray runs at most every
+  250 ms for the current speaker. This does not alter bystander hearing or nonspatial voices.
+- `[Behavior] PauseDialogueOnMenu=true` keeps the existing Fallout menu and Pip-Boy policy.
+  With it off, running spatial speech keeps its last mix in menus. New spatial starts wait
+  for a fresh pose. Composing and SYNTH's own pause controls still take priority.
+
+VR checks the installed address library for category and headset ray support separately.
+Missing ray support leaves underwater filtering available. Missing category support keeps
+local gain and leaves music alone. Failed filter creation falls back to ordinary playback.
+
+## Actor ownership
+
 SYNTH's generated audio uses XAudio2 independently of Fallout's actor voices.
 An admitted NPC clip now acquires copied speech ownership on the game thread
 before its audio starts. The flat adapter stops that actor's current native

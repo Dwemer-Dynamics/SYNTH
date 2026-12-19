@@ -349,6 +349,7 @@ struct RuntimeSpeechSpatial final {
     core::Vec3 speaker_position;
     core::WorldPose listener_pose;
     bool interior{};
+    float muffle{};
 };
 
 // Exact retained conversation actor. Unavailable (missing prerequisites, unresolved actor, identity mismatch,
@@ -406,6 +407,18 @@ public:
     [[nodiscard]] virtual bool set_speech_owner(const std::optional<RuntimeSpeechOwner>& owner, bool = false) {
         assert_game_thread();
         return !owner;
+    }
+    // Adapters without verified sound categories keep the local voice mix.
+    virtual float speech_gain() { assert_game_thread(); return 1.0F; }
+    virtual void duck_music(bool) { assert_game_thread(); }
+    // Music recovery must never interrupt session retirement or callback error handling.
+    void restore_music_safely() noexcept {
+        if (!is_game_thread()) return;
+        try {
+            duck_music(false);
+        } catch (...) {
+            // Leave restoration to the next game-thread update.
+        }
     }
     [[nodiscard]] virtual std::optional<RuntimeSpeechSpatial> capture_speech_spatial(const RuntimeSpeechOwner&) {
         assert_game_thread();
