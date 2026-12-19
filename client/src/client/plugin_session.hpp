@@ -869,6 +869,7 @@ public:
     void pump_actor_events() { observations_.pump_actor_events(); }
     [[nodiscard]] bool observed_dialogue_ready() const noexcept { return observations_.observed_dialogue_ready(); }
     [[nodiscard]] bool dialogue_topic_ready() const noexcept { return client_.dialogue_topic_ready(); }
+    [[nodiscard]] bool nearby_equipment_ready() const noexcept { return client_.nearby_equipment_ready(); }
     [[nodiscard]] bool observed_dialogue_capture_ready() const noexcept { return observations_.observed_dialogue_capture_ready(); }
     [[nodiscard]] std::uint64_t dropped_observed_dialogue() const noexcept { return observations_.dropped_observed_dialogue(); }
     [[nodiscard]] std::uint64_t next_observed_dialogue_serial() noexcept { return observations_.next_observed_dialogue_serial(); }

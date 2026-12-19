@@ -875,9 +875,11 @@ struct InventoryStatistics final {
 #endif
 
 // Copy bounded inventory structure under one try-lock, then resolve metadata without holding that engine lock.
+// A nonzero equipped_limit keeps only equipped weapons and armor, at most that many, and is always partial.
 template <class Clock = core::SnapshotClock>
 [[nodiscard]] inline std::pair<std::vector<core::InventoryItemSnapshot>, std::string> inventory_snapshot(
-    RE::Actor& actor, [[maybe_unused]] typename Clock::time_point deadline = Clock::time_point::max()) {
+    RE::Actor& actor, [[maybe_unused]] typename Clock::time_point deadline = Clock::time_point::max(),
+    std::size_t equipped_limit = 0) {
     if (actor.inventoryList == nullptr) return {{}, "unavailable"};
 #if !defined(SYNTH_WITH_F4SEVR)
     const auto started = Clock::now();
@@ -925,6 +927,8 @@ template <class Clock = core::SnapshotClock>
                 if (count==0) continue;
                 if (count>2147483647U) { observation="partial";continue; }
                 if (copies.size()==maximum_inventory_copies) { observation="partial";break; }
+                if (equipped_limit != 0 && (!stack->IsEquipped() ||
+                    !(item.object->Is(RE::ENUM_FORM_ID::kWEAP) || item.object->Is(RE::ENUM_FORM_ID::kARMO)))) continue;
                 auto observed=item;
                 // Metadata index zero now refers to this retained stack, not the original first stack.
                 observed.stackData=stack;
@@ -945,10 +949,13 @@ template <class Clock = core::SnapshotClock>
     }
     // Prioritize the actual equipped stacks before the wire cap, without calling metadata under the list lock.
     std::stable_sort(copies.begin(),copies.end(),[](const auto& left,const auto& right) {return left.equipped && !right.equipped;});
+    // An equipped-only sample keeps weapons ahead of armor pieces when its small cap is reached.
+    if (equipped_limit != 0)
+        std::ranges::stable_partition(copies,[](const auto& copy) {return copy.item.object->Is(RE::ENUM_FORM_ID::kWEAP);});
     std::vector<core::InventoryItemSnapshot> result;
     result.reserve(std::min(copies.size(), maximum_inventory_items));
     for (auto& copy : copies) {
-        if (result.size() == maximum_inventory_items) { observation = "partial"; break; }
+        if (result.size() == (equipped_limit != 0 ? equipped_limit : maximum_inventory_items)) { observation = "partial"; break; }
 #if !defined(SYNTH_WITH_F4SEVR)
         // Work-admission deadline, not preemption: finish an admitted bounded row, then stop.
         // Retained native copies live only in this call; never join rows captured in different frames.
@@ -992,6 +999,7 @@ template <class Clock = core::SnapshotClock>
         if (left.display_name != right.display_name) return left.display_name < right.display_name;
         return left.form_id < right.form_id;
     });
+    if (equipped_limit != 0 && observation == "complete") observation = "partial"; // Carried items were omitted.
     return {std::move(result), std::move(observation)};
 }
 
@@ -1634,6 +1642,47 @@ struct NearbyReferenceSnapshots final {
         observed.faction_completeness(), elapsed.count());
     return observed;
 }
+
+#if !defined(SYNTH_WITH_F4SEVR)
+// context.nearby_equipment.v1, game thread: the four nearest present NPCs other than the player and the selected actor
+// get an equipped-only inventory (at most six worn or wielded items) through the same try-locked read, all inside one
+// 2 ms budget. An actor that cannot be read, or shows no such gear, keeps its unavailable inventory.
+[[nodiscard]] inline core::RuntimeSnapshot with_nearby_equipment(const core::RuntimeSnapshot& scene, std::uint32_t selected_form_id) {
+    auto result = scene;
+    const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (manager == nullptr || manager->currentPlayerID == 0 || player == nullptr ||
+        scene.player().playthrough_id() != playthrough_id()) return result;
+    const auto& origin = scene.player_pose().position();
+    const auto distance_squared = [&](const core::ActorSnapshot* actor) {
+        const auto dx = actor->position().x - origin.x, dy = actor->position().y - origin.y, dz = actor->position().z - origin.z;
+        return dx * dx + dy * dy + dz * dz;
+    };
+    std::vector<const core::ActorSnapshot*> nearest;
+    for (const auto& actor : scene.actors()) {
+        if (actor.form_id() != selected_form_id && actor.form_id() != player->GetFormID() && actor.alive() && !actor.disabled() &&
+            actor.conversation_area_available() && actor.inventory_observation() == "unavailable") nearest.push_back(&actor);
+    }
+    const auto count = std::min<std::size_t>(nearest.size(), 4);
+    std::ranges::partial_sort(nearest, nearest.begin() + static_cast<std::ptrdiff_t>(count), {}, distance_squared);
+    const auto deadline = core::SnapshotClock::now() + std::chrono::milliseconds{2};
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto& selected = *nearest[index];
+        auto* actor = RE::TESForm::GetFormByID<RE::Actor>(selected.form_id());
+        if (actor == nullptr || actor == player || actor->IsDead(false) || actor->IsDisabled() || actor->IsDeleted() ||
+            !actor->Get3D() || origin_plugin(*actor) != selected.origin_plugin()) continue;
+        auto [items, observation] = inventory_snapshot(*actor, deadline, 6);
+        if (items.empty() || observation != "partial") continue;
+        try {
+            result = result.with_actor_inventory(selected.form_id(), selected.origin_plugin(), selected.playthrough_id(),
+                std::move(items), std::move(observation));
+        } catch (const std::invalid_argument&) {
+            continue; // An ambiguous or invalid sample is dropped whole.
+        }
+    }
+    return result;
+}
+#endif
 
 struct NearbyActorSnapshots final {
     std::vector<core::ActorSnapshot> actors;

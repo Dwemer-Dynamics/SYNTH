@@ -550,7 +550,12 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     }
     player_inventory_refresh.reset(runtime->generation().value(), now);
     session->set_actor_enricher([](const auto& snapshot, std::uint32_t form_id) {
-        return runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+        auto enriched = runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+        // Granted context.nearby_equipment.v1: the same capture also carries nearby NPCs' equipped gear.
+        if (enriched && session && session->nearby_equipment_ready())
+            enriched = std::make_shared<const synth::core::RuntimeSnapshot>(
+                synth::adapters::commonlib::with_nearby_equipment(*enriched, form_id));
+        return enriched;
     });
     next_profile_refresh = now +
         std::chrono::minutes{session->configuration().behavior.dynamic_profile_minutes};
