@@ -2362,18 +2362,6 @@ function filterHistoricContextForNarratorVisibility(array $contextDataHistoric, 
 
         return true;
     }));
-    // Internal provenance must not become an unsupported provider message field.
-    $cutOff = false;
-    foreach ($filtered as &$entry) {
-        if (!is_array($entry)) {
-            continue;
-        }
-        // Only the latest visible chat counts. A later delivered line supersedes an older interruption.
-        if (isset($entry['_synth_cut_off'])) {
-            $cutOff = $entry['_synth_cut_off'] === true;
-        }
-        unset($entry['_synth_cut_off'], $entry['_synth_history_speech'], $entry['_synth_history_listener']);
-    }
-    unset($entry);
+    $cutOff = \Synth\Managers\ContextManager\TurnHistoryLoader::stripReceiptMetadata($filtered);
     return $filtered;
 }

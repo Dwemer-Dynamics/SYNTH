@@ -82,18 +82,22 @@ final class PromptControls
         return strtr(self::custom($id . '__fixed') ?? $frame, $values) . $rules;
     }
 
-    // The catalog already excluded explicit overrides. Preserve nonstandard base metadata too.
-    public static function followUp(string $code, string $prompt): string
+    // Preserve explicit overrides, disabled replies and nonstandard base metadata.
+    public static function applyFollowUp(string $code, array &$config, array $custom): void
     {
+        if (empty($config['enabled']) || empty($config['prompt']) || array_key_exists('followup_prompt', $custom)) {
+            return;
+        }
+        $prompt = $config['prompt'];
         $id = match ($code) {
             'CheckInventory' => 'inventory_reply',
             'InspectSurroundings' => 'surroundings_reply',
             default => null,
         };
         if ($id === null || $prompt !== self::INSTRUCTIONS[$id][1] . self::FOLLOW_UP_RULE) {
-            return $prompt;
+            return;
         }
-        return self::instruction($id);
+        $config['prompt'] = self::instruction($id);
     }
 
     // Match narrower transport limits so saved values are never silently clamped.

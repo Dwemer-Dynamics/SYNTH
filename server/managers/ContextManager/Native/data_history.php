@@ -912,14 +912,10 @@ New setting: $currentLocation
             $lastTimeCategory = $currentTimeCategory;
         }
 
-        // Keep the receipt state only until the final visibility filter. Text alone cannot prove an interruption.
-        $chat = $nativeHistory && $row['type'] === 'chat';
-        $cutOff = $chat && ($row['delivery_state'] ?? '') === 'interrupted' && !empty($row['utterance_id']);
+        $receipt = \Synth\Managers\ContextManager\TurnHistoryLoader::chatReceipt($nativeHistory, $row);
         $row= array('role' => $lastSpeaker, 'content' => trim($rowData),'subtype'=>$row["subtype"]?:strtoupper($lastSpeaker),'type'=>$row["type"],
             '_g' => intval($row['gamets'] ?? 0));
-        if ($chat) {
-            $row['_synth_cut_off'] = $cutOff;
-        }
+        $row += $receipt;
         if ($nativeSpeechKind!==null) $row['_synth_history_speech']=$nativeSpeechKind;
         if ($nativeListenerKind!==null) $row['_synth_history_listener']=$nativeListenerKind;
         $lastDialogFull[] = $row;

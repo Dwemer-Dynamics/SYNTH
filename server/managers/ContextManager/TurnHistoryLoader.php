@@ -10,6 +10,32 @@ use Synth\Managers\DialogueManager\TurnContext;
 // No strict_types: the moved code calls legacy functions with the same loosely typed values as before.
 final class TurnHistoryLoader
 {
+    // Preserve receipt evidence only for native chat rows until the final visibility filter.
+    public static function chatReceipt(bool $nativeHistory, array $row): array
+    {
+        if (!$nativeHistory || $row['type'] !== 'chat') {
+            return [];
+        }
+        return ['_synth_cut_off' => ($row['delivery_state'] ?? '') === 'interrupted' && !empty($row['utterance_id'])];
+    }
+
+    // Only the latest visible chat counts. Remove internal fields before messages reach a provider.
+    public static function stripReceiptMetadata(array &$filtered): bool
+    {
+        $cutOff = false;
+        foreach ($filtered as &$entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            if (isset($entry['_synth_cut_off'])) {
+                $cutOff = $entry['_synth_cut_off'] === true;
+            }
+            unset($entry['_synth_cut_off'], $entry['_synth_history_speech'], $entry['_synth_history_listener']);
+        }
+        unset($entry);
+        return $cutOff;
+    }
+
     // $sqlfilter is the history type filter the pipeline built; $request is the pipeline's model request, from which an
     // unused memory statement is removed.
     public static function load(TurnContext $turn, $sqlfilter, &$request): TurnHistory
