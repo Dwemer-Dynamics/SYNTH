@@ -881,8 +881,9 @@ public:
         if (outcome.status == RequestStatus::complete && !cancellation.is_cancelled() && snapshot.generation() == session_.generation())
             for (const auto& line : outcome.lines)
                 if (const auto* status = std::get_if<protocol_native::Status>(&line.payload); status && status->code == "context_accepted") {
-                    if (arrival) schedules_.arrival_sent(*arrival);
-                    if (status->npc_schedules) schedules_.replace(*status->npc_schedules, snapshot.generation());
+                    if (arrival) schedules_.arrival_sent(*arrival, snapshot.generation(), snapshot.player().playthrough_id());
+                    if (status->npc_schedules) schedules_.replace(*status->npc_schedules, snapshot.generation(),
+                        snapshot.player().playthrough_id(), outcome.context_binding.sequence);
                     // Authored AI quest notices ([Quests] AiQuestNotices): each new id shows once, at most two per status. The
                     // first accepted context of a session, load or playthrough is a baseline that shows nothing.
                     if (!configuration_.behavior.ai_quest_notices) continue;

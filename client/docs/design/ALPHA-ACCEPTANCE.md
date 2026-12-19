@@ -307,6 +307,12 @@ See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
 ## NPC tasks, places and routines
 
+- [ ] Flat meetings with both references unloaded. Check near, far, mismatched plugin, disabled marker and a
+  loaded destination. Verify no teleport and one accepted arrival only for the correct day, revision and load.
+- [ ] Flat work across midnight. Check the log once at the end. Repeat with a missed minute, combat, Wait,
+  meeting override, departure and return, changed marker, cancellation during a walk and an older save.
+  No interrupted stay should complete. Check the next full window independently.
+
 - [ ] Automated: both DLLs built; the server lints; the migration bootstraps on a disposable database.
 - [ ] Model answers: an NPC takes on a promised task, sees it in `<npc_tasks>`, closes it, and an overdue task expires.
 - [ ] Flat in game: Remember Place then Go To Place walks the NPC back; a sleep routine puts it in a bed at night at its

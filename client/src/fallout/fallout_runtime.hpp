@@ -160,6 +160,8 @@ struct RuntimeActionRequest final {
     std::string form_plugin;
     // set_pace only: 0 default, 1 walk, 2 jog, 3 run.
     std::uint8_t pace{};
+    // Local schedule sample. Never issue movement for this request.
+    bool observe_place{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.
@@ -273,6 +275,8 @@ struct RuntimeActionResult final {
     std::optional<RuntimeOrderObservation> order{};
     // Go To Place only: the game saw the NPC at the place's marker (a routine meeting's arrival evidence).
     bool at_place{};
+    // Exact world marker resolved for a read-only schedule sample.
+    std::uint32_t observed_marker{};
     [[nodiscard]] bool verified_wait_for(const RuntimeActionRequest& request) const noexcept {
         return !pending && status==RuntimeActionStatus::succeeded && wait && wait->confirms_success(request);
     }

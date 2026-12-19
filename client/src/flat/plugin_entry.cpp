@@ -955,8 +955,10 @@ void pump_runtime_impl() {
                           shown ? "shown" : "not shown (no message box)");
             }
         } catch (...) {}
-        if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active())
-            session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
+        if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active()) {
+            const auto stays = session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
+            if (stays) REX::INFO("SYNTH schedules: {} work stays completed by position samples on day {} minute {}", stays, clock->first, clock->second);
+        }
         // In-game chat panel (P48): the status HUD line, then the chatbox's History, Delete, scene note and Continue orders.
         synth::ChatPanel::get().publishStatus(session->chat_status());
         session->pump_chat_panel(synth::adapters::commonlib::playthrough_id(), runtime->generation().value(),

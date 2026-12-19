@@ -61,7 +61,7 @@ client contract is unchanged.
   same response told it to Stop Following first; otherwise its follow package fights the walk. An NPC held in SYNTH Wait
   (`wait_held`) is refused too, because the client rejects Go_To_Place until the wait is released. Remembered places are
   not gated (as before).
-- **Limits:** a long walk across unloaded cells is the same unproven off-screen path as meetings (register R2160, held).
+- **Limits:** a long walk across unloaded cells is unproven. Only an actual position sample can establish arrival.
   Arrival is not reported for an NPC whose area is not loaded.
 
 ## Deadlines
@@ -112,7 +112,7 @@ bad hours, day, name or body.
 Gates: the management guard on every request; then path, then method; a write also needs `LocalAccess`, strict
 same-origin evidence and `X-Synth-Request: edit-api`; PUT and POST take a JSON object of at most 4 KiB. Answers are
 `no-store`. No model call. The flat game applies an edited routine with its next context, on its own clock, while the
-NPC is loaded; off-screen travel stays unproven (R2159, R2160).
+NPC is loaded; travel through unloaded cells remains unproven.
 
 ## Authored tasks
 
@@ -165,8 +165,8 @@ lines in the prompt. Meetups between NPCs are not part of it.
   get to {place} in time". Prompt only: no memory row, rumor or gossip.
 - **Loads:** the first context of a load clears outcomes and arrivals after the loaded game time
   (`NpcSchedules::rewind`, beside `GameplayLearning::rewind`), so the meeting is sent and decided again.
-- **Off-screen arrival** (register R2160, held) happens only while the setting is on; see the client doc for its
-  limits.
+- **Off-screen arrival** requires the flat client to resolve the NPC at the meeting marker. The server never
+  converts elapsed travel into a receipt. Work stay counts remain local to the game.
 
 ## Automations
 
