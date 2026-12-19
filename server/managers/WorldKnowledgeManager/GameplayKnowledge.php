@@ -59,12 +59,13 @@ final class GameplayKnowledge
             }
             $now = $page['scope']['ticks'];
             $item['fact_text'] = str_replace(self::PLAYER, 'The Sole Survivor', $item['fact_text']);
-            $item['expired'] = $item['expires_gamets'] !== null ? $item['expires_gamets'] < $now
-                : $now - (int) $item['gamets'] > self::MAX_AGE_DAYS * self::GAMETS_PER_DAY;
+            $expires = $item['expires_gamets'] ?? ((int) $item['gamets'] + self::MAX_AGE_DAYS * self::GAMETS_PER_DAY);
+            $item['expired'] = $expires < $now;
             $steps = [];
             foreach ($item['spread'] as $step) {
                 if (is_int($step['after'] ?? null) && is_array($step['tags'] ?? null)) {
-                    $steps[] = ['after' => $step['after'], 'reached' => $item['judge'] !== 'none' && $step['after'] <= $now,
+                    $steps[] = ['after' => $step['after'], 'reached' => $item['judge'] !== 'none' && $step['after'] <= min($now, $expires),
+                        'expired_before_spread' => $item['expired'] && $step['after'] > $expires,
                         'tags' => array_values(array_filter($step['tags'], 'is_string'))];
                 }
             }

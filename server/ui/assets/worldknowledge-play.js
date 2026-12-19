@@ -62,7 +62,9 @@ SynthUi.page('worldknowledge-play', ctx => {
             if (item.judge) field('Rumor judge', item.judge === 'none' ? 'Would not spread: witnesses only' : 'Would spread');
             if (!item.spread.length) field('Spread', item.source === 'manual' ? 'Never spreads' : 'Witnesses only');
             for (const step of item.spread) {
-                field(item.judge === 'none' ? 'Blocked by judge' : step.reached ? 'Reached' : 'Scheduled', ticks(step.after) + ' · ' + step.tags.join(', '));
+                const label = item.judge === 'none' ? 'Blocked by judge' : step.reached ? 'Reached'
+                    : step.expired_before_spread ? 'Expired before spreading' : 'Scheduled';
+                field(label, ticks(step.after) + ' · ' + step.tags.join(', '));
             }
             if (writable && !item.expired) {
                 const days = h('input', {type: 'number', min: 1, max: 365, value: 7, required: true, 'aria-label': 'Game days'});
@@ -128,7 +130,7 @@ SynthUi.page('worldknowledge-play', ctx => {
         } finally {
             filters.inert = false;
             refresh.disabled = false;
-            if (!signal.aborted && document.activeElement === document.body && [refresh, prev, next].includes(opener)) {
+            if (!signal.aborted && document.activeElement === document.body && filters.contains(opener)) {
                 (opener.disabled ? refresh : opener).focus();
             }
         }
