@@ -10,7 +10,8 @@ collision and restoration independently on flat and VR.
 ## Manual conversation groups
 
 Flat Prisma chat uses the session's copied Scene rows. Check up to six members, choose Talk for a
-direct line, use Auto for the nearest member or End group to clear the choices. With no members,
+direct listener for typing and push-to-talk until Auto clears it. End group clears membership
+without changing that listener. A stale listener cannot redirect an admitted recording. With no members,
 Auto uses the nearest eligible NPC. Aiming or addressing an NPC never adds it. An explicit opening
 name follows the existing Name Addressing setting. Whisper stays private and Everyone keeps its own
 public audience. Close still applies its short hearing range. Loading a save clears the group.

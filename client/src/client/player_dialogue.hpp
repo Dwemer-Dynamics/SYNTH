@@ -134,9 +134,27 @@ public:
     }
 
     // The game thread owns the six choices. Retirement may also clear them during a load.
-    void reset_group() {
+    void reset_group(bool clear_listener = true) {
         std::scoped_lock lock{group_mutex_};
         members_.clear();
+        if (clear_listener) listener_.reset();
+        client_.retire_group_turn();
+    }
+
+    // Talk pins one copied identity for subsequent chat and voice. Auto clears only that pin.
+    bool choose_listener(const core::RuntimeSnapshot& scene, const integration::PromptTarget* target,
+                         const protocol_native::ControlSelection& controls) {
+        if (!client_.manual_group_ready() || session_.is_cancelled() || scene.generation() != session_.generation()) return false;
+        if (target && (!target->session.same_owner(session_) || !conversation_target(scene, controls, target, nullptr))) return false;
+        std::scoped_lock lock{group_mutex_};
+        listener_.reset();
+        if (target) {
+            listener_ = *target;
+            listener_->nearest_fallback = false;
+            listener_->automatic = false;
+            listener_->joining = 0;
+        }
+        return true;
     }
 
     // Look up a joining by the complete copied identity, including the co-save ID for dynamic actors.
@@ -162,6 +180,7 @@ public:
         std::scoped_lock lock{group_mutex_};
         if (previous) {
             std::erase_if(members_, [&](const auto& value) { return value.joining == previous; });
+            client_.retire_group_turn();
             return true;
         }
         if (members_.size() >= 6 || session_.is_cancelled()) return false;
@@ -171,6 +190,7 @@ public:
         }
         target.joining = ++next_joining_;
         members_.push_back(std::move(target));
+        client_.retire_group_turn();
         return true;
     }
 
@@ -179,9 +199,9 @@ public:
         if (scene.variant() != core::RuntimeVariant::flat || !protocol_native::everyone_audience_mode(controls.mode) ||
             controls.audience != protocol_native::AudienceIntent::normal || scene.generation() != session_.generation()) return;
         std::scoped_lock lock{group_mutex_};
-        std::erase_if(members_, [&](const auto& member) {
+        if (std::erase_if(members_, [&](const auto& member) {
             return !conversation_target(scene, controls, &member, nullptr);
-        });
+        })) client_.retire_group_turn();
     }
 
     // The roster grants no hearing. The server intersects it with both captured audiences.
@@ -191,6 +211,7 @@ public:
         controls.direct = !fallback || controls.mode == "WHISPER";
         if (controls.direct || scene.variant() != core::RuntimeVariant::flat) return true;
         std::scoped_lock lock{group_mutex_};
+        if (client_.manual_group_ready()) controls.group_revision = client_.group_revision();
         if (members_.empty()) return !retained || !retained->joining;
         if (!client_.manual_group_ready()) return false;
         bool valid = !retained;
@@ -308,11 +329,11 @@ public:
     void end_conversation(const std::string& actor, core::SnapshotClock::time_point cooldown_until) {
         {
             std::scoped_lock lock{group_mutex_};
-            std::erase_if(members_, [&](const auto& member) {
+            if (std::erase_if(members_, [&](const auto& member) {
                 char form[11]{};
                 std::snprintf(form, sizeof(form), "0x%08X", member.form_id);
                 return actor_key({form, member.origin_plugin, member.playthrough_id, {}}) == actor;
-            });
+            })) client_.retire_group_turn();
         }
         std::scoped_lock lock{conversation_mutex_};
         external_owner_.end(actor);
@@ -446,7 +467,13 @@ public:
                 close_capture_ = voice_controls_.mode == "CLOSE";
         }
         voice_object_.reset();
-        if (const auto object = object_npc_target(*snapshot, voice_controls_, protocol_native::TextIntent::unmarked, nullptr)) {
+        bool pinned{};
+        {
+            std::scoped_lock lock{group_mutex_};
+            pinned = listener_.has_value() && client_.manual_group_ready();
+        }
+        if (const auto object = pinned ? std::nullopt :
+                object_npc_target(*snapshot, voice_controls_, protocol_native::TextIntent::unmarked, nullptr)) {
             voice_object_ = object->identity();
             return;
         }
@@ -718,6 +745,20 @@ public:
         if (!snapshot || snapshot->generation() != session_.generation()) return {};
         const auto controls = current_controls();
         bool nearby{};
+        if (controls.audience == protocol_native::AudienceIntent::normal && client_.manual_group_ready() &&
+            controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG") {
+            std::scoped_lock lock{group_mutex_};
+            if (listener_) {
+                if (!conversation_target(*snapshot, controls, &*listener_, nullptr)) {
+                    listener_.reset();
+                    return {};
+                }
+                auto selected = *listener_;
+                selected.conversation_mode = controls.mode;
+                selected.conversation_model_slot = controls.model_slot;
+                return selected;
+            }
+        }
         const auto selected = conversation_target(*snapshot, controls, nullptr, &nearby);
         if (!selected) return {};
         for (const auto& actor : snapshot->actors()) {
@@ -799,7 +840,8 @@ public:
             if (retained->session.is_cancelled() || retained->session.generation() != snapshot.generation() ||
                 snapshot.generation() != session_.generation()) return {};
             for (const auto& actor : snapshot.actors()) {
-                if (!retained->matches(actor) || !eligible(actor)) continue;
+                if (!retained->matches(actor) || !eligible(actor) ||
+                    (!retained->runtime_id.empty() && retained->runtime_id != core::runtime_actor_store().id_for(actor.form_id()))) continue;
                 const auto distance = targeting::distance(snapshot.player_pose().position(), actor.position());
                 if (distance > targeting::SelectionBounds{}.maximum_distance) return {};
                 return context::TargetContext{context::identity_of(actor), actor.name(), actor.position(),
@@ -1045,6 +1087,7 @@ private:
     const core::CancellationToken session_;
     mutable std::mutex group_mutex_;
     std::vector<integration::PromptTarget> members_;
+    std::optional<integration::PromptTarget> listener_;
     std::uint64_t next_joining_{};
     std::mutex turn_mutex_;
     core::CancellationSource turn_cancellation_;

@@ -82,6 +82,7 @@ public:
         std::optional<VoiceRequest> voice{};
         std::optional<BglAction> life{};
         std::optional<HudAction> hud{};
+        std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
         std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
     };
@@ -407,12 +408,15 @@ public:
             if (present || host == HostAction::vision_store || host == HostAction::vision_describe) event.host = host;
             return event;
         }
-        if (allowed_.manual_group && allowed_.send && (action == "groupToggle" || action == "groupEnd")) {
-            const auto member = action == "groupEnd" ? 0 : number(*data, "rid");
-            if (action == "groupEnd" ? count != 7 : count != 8 || !member || member > group_.size()) return {};
+        const bool choose = action == "groupTalk" || action == "groupAuto";
+        if (allowed_.manual_group && allowed_.send && (choose || action == "groupToggle" || action == "groupEnd")) {
+            const bool clear = action == "groupEnd" || action == "groupAuto";
+            const auto member = clear ? 0 : number(*data, "rid");
+            if (clear ? count != 7 : count != 8 || !member || member > group_.size()) return {};
             if (!bridge_.refresh(now, opening_, member ? static_cast<std::uint32_t>(member) : 1)) return revoke();
             Event event{};
-            event.toggle_member = static_cast<std::uint32_t>(member);
+            if (choose) event.choose_listener = static_cast<std::uint32_t>(member);
+            else event.toggle_member = static_cast<std::uint32_t>(member);
             return event;
         }
         const auto row = number(*data, "rid");
@@ -574,11 +578,14 @@ public:
     }
 
     // Publish only row numbers. The page never supplies an actor identity.
-    [[nodiscard]] std::string membership(const std::vector<std::uint32_t>& members, bool automatic, bool accepted) const {
+    [[nodiscard]] std::string membership(const std::vector<std::uint32_t>& members, bool automatic, bool accepted,
+                                         std::optional<std::uint32_t> listener = {}) const {
         if (!chat_ || !allowed_.manual_group) return {};
         Array ids;
         for (auto row : members) ids.emplace_back(Id{row});
-        return message("chatMembership", {{"members", std::move(ids)}, {"automatic", automatic}, {"accepted", accepted}});
+        Object fields{{"members", std::move(ids)}, {"automatic", automatic}, {"accepted", accepted}};
+        if (listener && accepted) fields.emplace_back("listener", Id{*listener});
+        return message("chatMembership", std::move(fields));
     }
 
     // Portrait messages never advance command counters or grant profile access.

@@ -202,9 +202,16 @@ public:
         return !id.empty() && blocked_turn_ == id;
     }
 
+    // Freeze the revision while the caller still holds the membership lock.
+    [[nodiscard]] std::uint64_t group_revision() {
+        std::scoped_lock lock{route_mutex_};
+        return group_revision_;
+    }
+
     // A membership edit retires the old roster without changing a separate ambient turn.
     void retire_group_turn() {
         std::scoped_lock lock{route_mutex_};
+        ++group_revision_;
         if (!group_turn_.empty()) blocked_turn_ = std::exchange(group_turn_, {});
     }
 
@@ -3151,14 +3158,20 @@ private:
     std::atomic_bool manual_group_{};
     std::mutex route_mutex_;
     std::string blocked_turn_, group_turn_;
+    std::uint64_t group_revision_{};
 
     // Text and voice freeze their route before the transport can publish any response.
     void bind_player_route(const std::string& turn, const protocol_native::ControlSelection& selection) {
         if (!selection.rechat_roster.empty() && !manual_group_ready())
             throw std::invalid_argument{"conversation group unavailable"};
         std::scoped_lock lock{route_mutex_};
+        // Context publication can outlive a membership edit, even before a turn ID exists.
+        if (selection.group_revision && *selection.group_revision != group_revision_) {
+            blocked_turn_ = turn;
+            throw std::invalid_argument{"conversation group changed before dispatch"};
+        }
         if (selection.direct) blocked_turn_ = turn;
-        group_turn_ = selection.rechat_roster.empty() ? std::string{} : turn;
+        group_turn_ = selection.group_revision ? turn : std::string{};
     }
 
     std::atomic_bool rechat_scene_negotiated_{};

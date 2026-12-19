@@ -1935,6 +1935,7 @@ public:
         const auto addressed = identity(*listener);
         retarget->controls.direct = true;
         retarget->controls.rechat_roster.clear();
+        retarget->controls.group_revision.reset();
         if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls))
             return false;
         attend_player(addressed, player, retarget->controls, current_turn_token());
@@ -1944,14 +1945,12 @@ public:
 
     [[nodiscard]] bool manual_group_ready() const { return client_.manual_group_ready(); }
     [[nodiscard]] bool group_member(const core::ActorSnapshot& actor) const { return dialogue_.joining(actor) != 0; }
-    void end_group() {
-        dialogue_.reset_group();
-        client_.retire_group_turn();
+    void end_group() { dialogue_.reset_group(false); }
+    bool choose_listener(const core::RuntimeSnapshot& scene, const integration::PromptTarget* target) {
+        return dialogue_.choose_listener(scene, target, current_controls()());
     }
     bool toggle_member(const core::RuntimeSnapshot& scene, const integration::PromptTarget& target) {
-        if (!dialogue_.toggle_member(scene, target, current_controls()())) return false;
-        client_.retire_group_turn();
-        return true;
+        return dialogue_.toggle_member(scene, target, current_controls()());
     }
 
     // Retain only identity before opening the pausing UI, never the old world snapshot.

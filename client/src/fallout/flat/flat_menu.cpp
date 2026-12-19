@@ -534,9 +534,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             (core::runtime_form_id(form) && found->runtime_id != core::runtime_actor_store().id_for(form))) return nullptr;
         return &*found;
     };
-    if (event.toggle_member || previous != codec.opening()) {
+    if (event.choose_listener || event.toggle_member || previous != codec.opening()) {
         bool accepted = true;
-        if (event.toggle_member) {
+        if (event.choose_listener) {
+            const auto* chosen = choice(*event.choose_listener);
+            accepted = (!*event.choose_listener || chosen) && owner->choose_listener(*scene, chosen);
+        } else if (event.toggle_member) {
             if (!*event.toggle_member) owner->end_group();
             else {
                 const auto* member = choice(*event.toggle_member);
@@ -550,7 +553,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 return candidate->matches(actor) && owner->group_member(actor);
             })) members.push_back(row);
         }
-        const auto reply = codec.membership(members, target.nearest_fallback, accepted);
+        const auto reply = codec.membership(members, target.nearest_fallback, accepted, event.choose_listener);
         if (!reply.empty() && !publish(epoch, reply)) return false;
     }
     if (previous != codec.opening()) {

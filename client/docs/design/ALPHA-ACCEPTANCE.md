@@ -17,6 +17,9 @@
       removal, End group, a new joining after removal, and reset on loading a save.
 - [ ] Aim, use Talk, and try a unique opening name with Name Addressing on. Verify one speaker and
       unchanged boxes. Return to Auto and verify only eligible members reply. Check text and voice.
+- [ ] Choose Talk, close Scene and record without aiming. Check the same actor answers until Auto.
+      Edit membership during context publication and recycle a runtime reference during prefetch.
+      Verify neither stale roster nor replacement actor gets a continuation.
 - [ ] Remove and rejoin a recorded listener before release. The old recording must fail. Test departure,
       Whisper, Close, Everyone, VR and an older peer. Verify hearing and history separately from replies.
 

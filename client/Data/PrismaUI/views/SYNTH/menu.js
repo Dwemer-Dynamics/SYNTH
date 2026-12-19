@@ -1254,7 +1254,7 @@
     }
 
     if (groupTools) {
-        byId('group-auto').onclick = () => { directRow = 0; drawMembership(); };
+        byId('group-auto').onclick = () => command('groupAuto');
         byId('group-end').onclick = () => command('groupEnd');
     }
 
@@ -1307,7 +1307,7 @@
                 direct.className = 'scene-direct';
                 direct.textContent = 'Talk';
                 direct.setAttribute('aria-label', 'Talk directly to ' + name + ' · ' + rid);
-                direct.onclick = () => { directRow = rid; drawMembership(); };
+                direct.onclick = () => command('groupTalk', {rid});
                 row.append(box, direct);
             }
             row.append(avatar, label, button);
@@ -1589,8 +1589,10 @@
             if (!groupTools || !can('manualGroup') || !sceneRows.length || !Array.isArray(data.members) ||
                 data.members.some(id => !Number.isInteger(id) || !sceneRows[id - 1])) return;
             groupRows = data.members;
-            if (directRow === undefined) directRow = data.automatic ? 0 : 1;
-            byId('group-hint').textContent = data.accepted ? 'Choose up to six. Talk addresses one NPC.' : 'Cannot add that NPC now.';
+            if (data.accepted && Number.isInteger(data.listener) && (data.listener === 0 || sceneRows[data.listener - 1])) {
+                directRow = data.listener;
+            } else if (directRow === undefined) directRow = data.automatic ? 0 : 1;
+            byId('group-hint').textContent = data.accepted ? 'Talk selects one NPC for text and voice until Auto.' : 'That choice is unavailable.';
             return drawMembership();
         case 'chatSetGroup':
             return showGroup(data.targets);

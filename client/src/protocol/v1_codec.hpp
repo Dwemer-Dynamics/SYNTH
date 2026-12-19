@@ -2356,6 +2356,7 @@ struct ControlSelection final {
     // Frozen only for player input. Direct routing stays local and never opens a continuation.
     bool direct{};
     std::vector<Identity> rechat_roster;
+    std::optional<std::uint64_t> group_revision; // Local admission only, never sent to the server.
 };
 
 // Restrict subsequent speakers independently of the published hearing audience.
