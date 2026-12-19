@@ -245,6 +245,13 @@ final class TurnPrompts
         $synthVisionPrompt = "Describe only what is present in the provided current-scene context.";
 
         $PROMPTS = &\Synth\Bootstrap::ref('PROMPTS');
+        // Flat and VR send this exact one-shot direction. Preserve arbitrary plugin and capture instructions.
+        $direction = (string)(\Synth\Bootstrap::config("SYNTH_EXTERNAL_REQUEST")["instruction"] ?? "");
+        if (($gameRequest[0] ?? '') === 'external_reaction' && $direction === PromptControls::CONTINUE_DIRECTION
+            && !isset(\Synth\Bootstrap::requestEvent()['json']['payload']['capture_id'])) {
+            $direction = PromptControls::instruction('continue_speaking');
+        }
+
         $PROMPTS=array(
             "narration"=>[
                 "cue"=>[""] // Empty cue - actual prompt loaded from database in main.php
@@ -529,8 +536,8 @@ final class TurnPrompts
                 "player_request"=>[("The Narrator: " . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a brief contextual observation about the current scene.")],
             ],
             "external_reaction"=>[
-                "cue"=>[("Follow this scene direction and write one brief, natural, in-character reaction from " . \Synth\Bootstrap::config('SYNTH_NAME') . ": ") . (string)(\Synth\Bootstrap::config("SYNTH_EXTERNAL_REQUEST")["instruction"] ?? "") . (" Output spoken dialogue only. Do not repeat or narrate the direction. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
-                "player_request"=>["The Narrator: " . (string)(\Synth\Bootstrap::config("SYNTH_EXTERNAL_REQUEST")["instruction"] ?? "")],
+                "cue"=>[("Follow this scene direction and write one brief, natural, in-character reaction from " . \Synth\Bootstrap::config('SYNTH_NAME') . ": ") . $direction . (" Output spoken dialogue only. Do not repeat or narrate the direction. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
+                "player_request"=>["The Narrator: " . $direction],
             ],
             "suggestion"=>[
                 "cue"=>[("Write " . \Synth\Bootstrap::config('SYNTH_NAME') . "'s dialogue lines. ")],

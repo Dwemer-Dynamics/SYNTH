@@ -19,6 +19,10 @@
 
 - On a disposable profile, save a memory frame containing `{{wording}}` once. Confirm the existing wording and evidence stay intact.
 - Reject missing or repeated placeholders, fractions, leading zeros and out-of-range tokens in the editor and CSV.
+- Save and clear Continue Speaking on flat and VR. Verify other directions and captured reactions remain unchanged.
+- Check the interruption cue only after a visible cut-off chat on an eligible player turn. Verify no extra reply or unheard text.
+- Check inventory and surroundings with default, custom and disabled action replies. Confirm the fixed question rule on defaults.
+- Import decision wording at the displayed limit and reject one extra character. Verify the same options, abstention and consent gates.
 - Set output tokens through one Background Life style, reopen through another and verify the shared value.
 - Export, clear and import the settings. Confirm defaults return on clear and automatic NPC diary grants remain unchanged.
 

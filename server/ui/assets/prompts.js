@@ -207,6 +207,8 @@ SynthUi.page('prompts', ctx => {
             return 'Enter a whole number from ' + min + ' to ' + max + ' without spaces or leading zeros.';
         }
         if (kind === 'fixed') {
+            const limit = item.control.maxCharacters;
+            if (limit && Array.from(value).length > limit) return 'Use at most ' + limit + ' characters.';
             let rest = value;
             for (const marker of item.default_prompt.match(/\{\{wording\}\}|\{[a-z]+\}/g) ?? []) {
                 if (value.split(marker).length !== 2) return 'Keep ' + marker + ' exactly once.';
@@ -278,7 +280,8 @@ SynthUi.page('prompts', ctx => {
             save.disabled = busy || !dirty || Boolean(error);
             discard.disabled = busy || !dirty;
             clear.disabled = busy || !isCustom(item);
-            size.textContent = `${draft.value.length.toLocaleString()} characters`;
+            const length = item.control?.maxCharacters ? Array.from(draft.value).length : draft.value.length;
+            size.textContent = length.toLocaleString() + ' characters';
             if (budget || fixed) {
                 size.textContent = error || (budget ? 'Allowed range ' + item.control.range.join('–') : size.textContent);
             } else {

@@ -6,6 +6,9 @@ namespace Synth\Managers\PromptManager;
 
 use InvalidArgumentException;
 use Synth\Bootstrap;
+use Synth\Managers\ActionsManager\CombatDecideFirst;
+use Synth\Managers\DecisionManager\ChoiceQuestion;
+use Synth\Managers\QuestManager\AuthoredQuestProgression;
 use Synth\Core\Entities\System\Prompt;
 
 /** One stored setting per request, even when several prompts contribute to it. */
@@ -49,6 +52,54 @@ final class PromptControls
         'rumor_judge' => ['Rumor judge', 300, 'For each one decide whether ordinary people would pass it on to others:', []],
     ];
 
+    // These cues share a dialogue budget or use a closed choice. Never offer a separate token override.
+    public const CONTINUE_DIRECTION = 'Keep talking. Carry on from your last line with your next thought, without repeating what you already said.';
+    private const FOLLOW_UP_RULE = ' Do not ask follow-up questions.';
+    private const INSTRUCTIONS = [
+        'continue_speaking' => ['Continue Speaking', self::CONTINUE_DIRECTION, ''],
+        'continue_dialogue' => ['Non-strict continuation', 'Dialogue turn for {name}. Continue the ongoing discussion. Build on what was just said.', ''],
+        'interrupted_reply' => ['Reply after a cut-off line (blank adds no direction)', '', ''],
+        'inventory_reply' => ['Check Inventory with default Action Editor wording',
+            'Reply with one short in-character line about the inventory result below.', self::FOLLOW_UP_RULE],
+        'surroundings_reply' => ['Inspect Surroundings with default Action Editor wording',
+            'Reply with one short in-character observation about the surroundings using the tool result below.', self::FOLLOW_UP_RULE],
+        'combat_decision' => ['Combat decision', CombatDecideFirst::FRAME, CombatDecideFirst::RULES],
+        'quest_progression' => ['Authored quest progression', AuthoredQuestProgression::FRAME, AuthoredQuestProgression::RULES],
+    ];
+
+    // Reserve room for the mandatory rules before a question reaches its constructor.
+    private static function instructionLimit(string $id): int
+    {
+        return in_array($id, ['combat_decision', 'quest_progression'], true)
+            ? ChoiceQuestion::MAX_INSTRUCTION_LENGTH - mb_strlen(self::INSTRUCTIONS[$id][2])
+            : 1024;
+    }
+
+    // Expand names only once. The mandatory suffix never comes from storage.
+    public static function instruction(string $id, array $values = []): string
+    {
+        [, $frame, $rules] = self::INSTRUCTIONS[$id];
+        return strtr(self::custom($id . '__fixed') ?? $frame, $values) . $rules;
+    }
+
+    // Preserve explicit overrides, disabled replies and nonstandard base metadata.
+    public static function applyFollowUp(string $code, array &$config, array $custom): void
+    {
+        if (empty($config['enabled']) || empty($config['prompt']) || array_key_exists('followup_prompt', $custom)) {
+            return;
+        }
+        $prompt = $config['prompt'];
+        $id = match ($code) {
+            'CheckInventory' => 'inventory_reply',
+            'InspectSurroundings' => 'surroundings_reply',
+            default => null,
+        };
+        if ($id === null || $prompt !== self::INSTRUCTIONS[$id][1] . self::FOLLOW_UP_RULE) {
+            return;
+        }
+        $config['prompt'] = self::instruction($id);
+    }
+
     // Match narrower transport limits so saved values are never silently clamped.
     private static function range(string $request): array
     {
@@ -71,6 +122,10 @@ final class PromptControls
                 $entries[$id . '__fixed'] = [$frame, "$label · Fixed instructions. Keep each placeholder exactly once."];
             }
         }
+        foreach (self::INSTRUCTIONS as $id => [$label, $frame]) {
+            $limit = self::instructionLimit($id);
+            $entries[$id . '__fixed'] = [$frame, "$label · Fixed instructions, up to $limit characters. Keep each placeholder exactly once."];
+        }
         return $entries;
     }
 
@@ -91,6 +146,12 @@ final class PromptControls
                         default => 'wording',
                     }];
             }
+        }
+        foreach (self::INSTRUCTIONS as $id => [$label]) {
+            $key = $id . '__fixed';
+            $limit = self::instructionLimit($id);
+            $links[$key] = ['request' => $label, 'related' => [$key], 'range' => [1, $limit],
+                'kind' => 'fixed', 'maxCharacters' => $limit];
         }
         foreach ($items as &$item) {
             $key = $item['prompt_key'];
@@ -115,8 +176,11 @@ final class PromptControls
             }
         }
         $id = substr($key, 0, -7);
-        $frame = self::REQUESTS[$id][2] ?? null;
+        $frame = self::REQUESTS[$id][2] ?? self::INSTRUCTIONS[$id][1] ?? null;
         if ($frame !== null && $key === $id . '__fixed') {
+            if (isset(self::INSTRUCTIONS[$id]) && mb_strlen($value) > self::instructionLimit($id)) {
+                throw new InvalidArgumentException('Use at most ' . self::instructionLimit($id) . ' characters.');
+            }
             preg_match_all('/\{\{wording\}\}|\{[a-z]+\}/', $frame, $matches);
             $rest = $value;
             foreach ($matches[0] as $marker) {

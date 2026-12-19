@@ -10,6 +10,32 @@ use Synth\Managers\DialogueManager\TurnContext;
 // No strict_types: the moved code calls legacy functions with the same loosely typed values as before.
 final class TurnHistoryLoader
 {
+    // Preserve receipt evidence only for native chat rows until the final visibility filter.
+    public static function chatReceipt(bool $nativeHistory, array $row): array
+    {
+        if (!$nativeHistory || $row['type'] !== 'chat') {
+            return [];
+        }
+        return ['_synth_cut_off' => ($row['delivery_state'] ?? '') === 'interrupted' && !empty($row['utterance_id'])];
+    }
+
+    // Only the latest visible chat counts. Remove internal fields before messages reach a provider.
+    public static function stripReceiptMetadata(array &$filtered): bool
+    {
+        $cutOff = false;
+        foreach ($filtered as &$entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            if (isset($entry['_synth_cut_off'])) {
+                $cutOff = $entry['_synth_cut_off'] === true;
+            }
+            unset($entry['_synth_cut_off'], $entry['_synth_history_speech'], $entry['_synth_history_listener']);
+        }
+        unset($entry);
+        return $cutOff;
+    }
+
     // $sqlfilter is the history type filter the pipeline built; $request is the pipeline's model request, from which an
     // unused memory statement is removed.
     public static function load(TurnContext $turn, $sqlfilter, &$request): TurnHistory
@@ -43,13 +69,20 @@ final class TurnHistoryLoader
             "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
             "limit" => $lastNDataForContext,
         ]);
-        if (synth_protocol_response_is_narrator())
-            $contextDataHistoric = DataLastDataExpandedFor("", $lastNDataForContext * -1,$sqlfilter);
-        else if (!\Synth\Bootstrap::config("IS_NPC"))
-            $contextDataHistoric = DataLastDataExpandedFor(((string)\Synth\Bootstrap::config('SYNTH_NAME')), $lastNDataForContext * -1,$sqlfilter);
-        else if (\Synth\Bootstrap::config("IS_NPC")) {
-            $contextDataHistoric = DataLastDataExpandedFor(((string)\Synth\Bootstrap::config('SYNTH_NAME')), $lastNDataForContext * -1,$sqlfilter);
-
+        $cutOff = false;
+        if (synth_protocol_response_is_narrator()) {
+            $contextDataHistoric = DataLastDataExpandedFor("", $lastNDataForContext * -1, $sqlfilter);
+        } else {
+            $contextDataHistoric = DataLastDataExpandedFor((string) \Synth\Bootstrap::config('SYNTH_NAME'),
+                -$lastNDataForContext, $sqlfilter, $cutOff);
+            // A receipt can qualify an existing player turn. It never starts a reply or supplies unheard words.
+            if ($cutOff && in_array($gameRequest[0], ['inputtext', 'inputtext_s'], true)
+                && in_array('dialogue.conversation', $turn->wireEvent['capabilities'] ?? [], true)) {
+                $cue = \Synth\Managers\PromptManager\PromptControls::instruction('interrupted_reply');
+                if ($cue !== '') {
+                    $request = $cue . ' Do not infer or quote any unheard words. ' . $request;
+                }
+            }
         }
 
         // Ensure contextDataHistoric is an array

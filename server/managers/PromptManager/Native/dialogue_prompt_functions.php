@@ -229,15 +229,10 @@ if (!function_exists('synthLoadManagedContinueCuePrompts')) {
             return synthLoadManagedRechatCuePrompts();
         }
 
-        $fallback = "Dialogue turn for {SYNTH_NAME}. Continue the ongoing discussion. Build on what was just said. {TEMPLATE_DIALOG}";
-
-        return [
-            strtr($fallback, [
-                "{SYNTH_NAME}" => synthGetPromptCharacterName(),
-                "{NARRATOR_NAME}" => synthGetNarratorRoleplayName(),
-                "{TEMPLATE_DIALOG}" => \Synth\Bootstrap::config("TEMPLATE_DIALOG"),
-            ]),
-        ];
+        // The dialogue template remains mandatory even when the cue is customized.
+        return [\Synth\Managers\PromptManager\PromptControls::instruction('continue_dialogue', [
+            '{name}' => synthGetPromptCharacterName(),
+        ]) . ' ' . \Synth\Bootstrap::config("TEMPLATE_DIALOG")];
     }
 }
 

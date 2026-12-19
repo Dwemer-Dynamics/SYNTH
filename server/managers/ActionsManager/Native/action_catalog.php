@@ -920,6 +920,7 @@ function synthActionCatalogGetResolvedFollowupConfig($codeName, $row = null)
         );
     }
 
+    \Synth\Managers\PromptManager\PromptControls::applyFollowUp($codeName, $resolvedConfig, $customConfig);
     return synthActionCatalogNormalizeFollowupConfig($resolvedConfig);
 }
 
