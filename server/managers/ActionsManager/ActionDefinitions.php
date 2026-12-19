@@ -499,6 +499,31 @@ final class ActionDefinitions
                 dispatch: 'plugin_command',
             ),
             new ActionDeclaration(
+                code: 'SetPace',
+                family: 'orders',
+                capability: 'action.set_pace',
+                promptName: 'Set_Pace',
+                description: '#SYNTH_NAME# walks, jogs or runs while following #PLAYER_NAME# on an order.',
+                returnMessage: '#SYNTH_NAME# changes pace.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'One pace: walk, jog, run or default.',
+                            'enum' => ['walk', 'jog', 'run', 'default'],
+                        ],
+                    ],
+                    'required' => ['target'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'plugin_command',
+            ),
+            new ActionDeclaration(
                 code: 'Relax',
                 family: 'orders',
                 capability: 'action.relax',

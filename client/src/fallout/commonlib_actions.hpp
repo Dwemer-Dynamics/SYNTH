@@ -603,6 +603,7 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::follow_player:
     case runtime::RuntimeActionName::stop_following:
     case runtime::RuntimeActionName::take_a_seat:
+    case runtime::RuntimeActionName::set_pace:
 #if defined(SYNTH_WITH_F4SEVR)
         // VR has no order adapter and never advertises the orders.
         return {runtime::RuntimeActionStatus::unsupported_runtime, "companion orders have no native adapter in this build"};

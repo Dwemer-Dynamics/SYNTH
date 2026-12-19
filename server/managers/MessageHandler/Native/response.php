@@ -292,9 +292,15 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_wait_actions.php';
         if (!synth_wait_action_supported($event,$serverCode) || !synth_wait_action_legacy_empty($line)) return null;
     }
-    $order = in_array($serverCode,['FollowPlayer','StopFollowing','TakeASeat'],true);
+    $order = in_array($serverCode,['FollowPlayer','StopFollowing','TakeASeat','SetPace'],true);
+    $pace = null;
     if ($order) {
-        if (!\Synth\Managers\ActionsManager\CompanionOrders::supported($event,$serverCode) || !synth_wait_action_legacy_empty($line)) return null;
+        if (!\Synth\Managers\ActionsManager\CompanionOrders::supported($event,$serverCode)) return null;
+        // Set Pace carries one closed pace word in its target slot and nothing else; the other orders carry nothing.
+        if ($serverCode==='SetPace') {
+            $pace = \Synth\Managers\ActionsManager\CompanionOrders::legacyPace($line);
+            if ($pace === null) return null;
+        } elseif (!synth_wait_action_legacy_empty($line)) return null;
     }
     if ($capability==='action.attack' && ($event['protocol_version'] ?? 1)===2 && !synth_attack_supported($event)) return null;
     if ($capability==='action.read_quests' && !synth_protocol_player_journal_action_allowed()) return null;
@@ -348,7 +354,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     $place = $capability === 'action.go_to_place'
         ? \Synth\Managers\NpcTaskManager\NpcTaskActions::wireArguments($db, $actor, $targetName) : null;
     if ($capability === 'action.go_to_place' && $place === null) return null;
-    if ($bare || $place !== null || $capability === 'action.pickup_item') $targetName = '';
+    if ($bare || $place !== null || $pace !== null || $capability === 'action.pickup_item') $targetName = '';
     $target = $targetName === '' || $nativeTarget
         ? null : synth_protocol_resolve_speaker_identity($db, $targetName);
     // CheckInventory's legacy target slot is an item filter, not an actor to resolve.
@@ -392,6 +398,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     }
     if ($bare) $arguments = [];
     if ($place !== null) $arguments = $place;
+    if ($pace !== null) $arguments = ['pace' => $pace];
     if ($capability === 'action.pickup_item') {
         if (!isset($arguments['item'])) return null;
         $arguments = ['item' => $arguments['item']];

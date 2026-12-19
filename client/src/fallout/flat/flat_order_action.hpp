@@ -13,16 +13,19 @@
 #include <unordered_map>
 
 namespace synth::adapters::commonlib {
-// Companion orders: Follow, Stop Following and Take a Seat (docs/design/COMPANION-ORDERS.md). Each order fills one slot of
-// SYNTH.esp's SYNTH_OrderOwnership quest through SYNTHWait.OrderByFormIds: a follow alias (Follow the player), or a sit
-// alias plus the seat it sits on. One script call is in flight at a time; the VM sees a random ticket and form IDs only.
+// Companion orders: Follow, Stop Following, Take a Seat and Set Pace (docs/design/COMPANION-ORDERS.md). Each order fills one
+// slot of SYNTH.esp's SYNTH_OrderOwnership quest through SYNTHWait.OrderByFormIds: a follow alias (Follow the player), or a
+// sit alias plus the seat it sits on. Set Pace moves a held Follow order to that slot's walk, jog or run follow alias (or
+// back to the default one); every new order and every release starts again at the default pace. One script call is in
+// flight at a time; the VM sees a random ticket and form IDs only.
 // Success is read from the game afterwards (active owned package, sit state), never from the script's answer alone.
 // Orders do not survive a load or a new session: the first tick of a new session clears every order alias.
 class FlatOrderAction final {
     using Status=runtime::RuntimeActionStatus;
     using Name=runtime::RuntimeActionName;
-    enum class Mode : unsigned char { none, follow, sit, release };
-    static constexpr std::uint32_t kQuest=0xC00, kFollowFirst=0xC10, kSitFirst=0xC20;
+    // pace is a job's mode only: a slot holding a Follow order keeps Mode::follow while its pace changes.
+    enum class Mode : unsigned char { none, follow, sit, release, pace };
+    static constexpr std::uint32_t kQuest=0xC00, kFollowFirst=0xC10, kSitFirst=0xC20, kPaceFirst=0xC30;
     static constexpr std::size_t kSlots=4;
     static constexpr float kSeatRadius=1500.0F;
     // Fallout4.esm furniture keywords: chair, bar stool and couch sit animations; sleep furniture is never a seat.
@@ -34,6 +37,9 @@ class FlatOrderAction final {
         runtime::RuntimeActorIdentity identity;
         Mode mode{Mode::none};
         bool dirty{},applied{};
+        // The Follow order's pace (0 default, 1 walk, 2 jog, 3 run); pace_change sends it as the next script call.
+        std::uint8_t pace{};
+        bool pace_change{};
         std::string command;
         runtime::SeatOrderWatch watch{};
     };
@@ -79,6 +85,11 @@ class FlatOrderAction final {
         const auto fold=[](unsigned char c){return c>='A'&&c<='Z'?c+('a'-'A'):c;};
         return std::ranges::equal(a,b,[&](unsigned char x,unsigned char y){return fold(x)==fold(y);});
     }
+    // The slot's own Follow package at a pace (0 default, 1 walk, 2 jog, 3 run), or 0 when SYNTH.esp lacks it.
+    static std::uint32_t follow_form(std::size_t index,std::uint8_t pace) {
+        const auto slot=static_cast<std::uint32_t>(index);
+        return form(pace==0 ? kFollowFirst+slot : kPaceFirst+(pace-1U)*static_cast<std::uint32_t>(kSlots)+slot);
+    }
     static double distance(const RE::TESObjectREFR& a,const RE::TESObjectREFR& b) {
         const auto p=point(a.GetPosition()),q=point(b.GetPosition());
         const auto dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
@@ -121,9 +132,11 @@ class FlatOrderAction final {
         if (it==commands_.end() || it->second.result) return;
         const auto& request=it->second.request;
         runtime::RuntimeActionResult result{status,std::move(detail)};
+        const bool follows=request.name==Name::follow_player || request.name==Name::set_pace;
         if (status==Status::succeeded) result.order=runtime::RuntimeOrderObservation{request.cancellation.generation(),request.actor,
-            request.action_id,request.name,request.name==Name::follow_player,request.name==Name::take_a_seat,
-            request.name==Name::stop_following,package,request.name==Name::take_a_seat?slot.seat:0};
+            request.action_id,request.name,follows,request.name==Name::take_a_seat,
+            request.name==Name::stop_following,package,request.name==Name::take_a_seat?slot.seat:0,
+            request.name==Name::set_pace?slot.pace:std::uint8_t{}};
         if (status==Status::succeeded && !result.order->confirms_success(request))
             result={Status::failed,"the order's game state was not observed for this request"};
         it->second.result=std::move(result);
@@ -147,6 +160,13 @@ class FlatOrderAction final {
         const auto& request=it->second.request;
         const bool expired=now>=request.deadline;
         if (!expired && !request.cancellation.is_cancelled()) return;
+        if (request.name==Name::set_pace) {
+            // The Follow order stays; it goes back to the default pace so its state is known.
+            complete(slot,expired?Status::timed_out:Status::unavailable,expired?"pace change expired; the NPC keeps following at the default pace"
+                : "pace change cancelled; the NPC keeps following at the default pace");
+            slot.pace=0;slot.pace_change=false;slot.dirty=true;slot.applied=false;
+            return;
+        }
         const bool releasing=slot.mode==Mode::release;
         complete(slot,expired?Status::timed_out:Status::unavailable,std::string{expired?"order expired":"order cancelled"}+
             (releasing?"; SYNTH's own order is still being released":"; SYNTH's own order is being released"));
@@ -160,6 +180,16 @@ class FlatOrderAction final {
             return;
         }
         auto& slot=slots_[job.slot];
+        if (job.mode==Mode::pace) {
+            // Only while this pace change is still the slot's waiting command; a newer order or an expiry replaced it.
+            const auto it=commands_.find(slot.command);
+            if (slot.mode!=Mode::follow || slot.pace_change || it==commands_.end() || it->second.request.name!=Name::set_pace) return;
+            if (job.success) { slot.applied=true;return; }
+            // Refused: put the Follow order back at the default pace rather than guess which alias holds the NPC.
+            complete(slot,Status::failed,"the game refused the pace; the NPC keeps following at the default pace");
+            slot.pace=0;slot.dirty=true;
+            return;
+        }
         if (job.mode!=slot.mode) return; // A newer order replaced this one; its own call follows.
         if (job.mode==Mode::release && !job.success) { slot.dirty=true;next_tick_=now+std::chrono::seconds{2};return; }
         if (job.success) { slot.applied=true;return; } // A release is confirmed by supervise() from the package.
@@ -179,7 +209,9 @@ class FlatOrderAction final {
             const auto package=actor && actor->currentProcess ? FlatWaitPackage::active_package_id(*actor) : std::optional<std::uint32_t>{0};
             if (!package) return;
             const auto index=static_cast<std::uint32_t>(&slot-slots_.data());
-            if (*package!=0 && (*package==form(kFollowFirst+index) || *package==form(kSitFirst+index))) { slot.dirty=true;return; }
+            bool owned=*package==form(kSitFirst+index);
+            for (std::uint8_t pace=0;pace<=3;++pace) owned=owned || *package==follow_form(index,pace);
+            if (*package!=0 && owned) { slot.dirty=true;return; }
             complete(slot,Status::succeeded,"SYNTH's own order was released; any native follower role is unchanged");
             slot={};
             return;
@@ -189,7 +221,7 @@ class FlatOrderAction final {
         const auto package=FlatWaitPackage::active_package_id(*actor);
         if (!package) return;
         if (slot.mode==Mode::follow) {
-            const auto expected=form(kFollowFirst+static_cast<std::uint32_t>(&slot-slots_.data()));
+            const auto expected=follow_form(static_cast<std::size_t>(&slot-slots_.data()),slot.pace);
             if (!slot.command.empty() && expected!=0 && *package==expected)
                 complete(slot,Status::succeeded,"the NPC is following the player under SYNTH's own package",*package);
             return;
@@ -230,7 +262,10 @@ public:
     // Game thread: the natives are bound and SYNTH.esp carries the order quest and every slot's packages.
     static bool ready() {
         if (!bound_ || form(kQuest)==0) return false;
-        for (std::uint32_t slot=0;slot<kSlots;++slot) if (form(kFollowFirst+slot)==0 || form(kSitFirst+slot)==0) return false;
+        for (std::uint32_t slot=0;slot<kSlots;++slot) {
+            if (form(kSitFirst+slot)==0) return false;
+            for (std::uint8_t pace=0;pace<=3;++pace) if (follow_form(slot,pace)==0) return false;
+        }
         return true;
     }
     // A new session or a load forgets every order; the next tick clears the saved aliases before admitting new ones.
@@ -242,7 +277,8 @@ public:
         const auto now=core::SnapshotClock::now();
         if (request.action_id.empty() || request.action_id.size()>128 || request.actor.form_id!=actor.GetFormID() ||
             request.actor.playthrough_id!=playthrough_id() || !same_plugin(origin_plugin(actor),request.actor.origin_plugin) ||
-            (request.name!=Name::follow_player && request.name!=Name::stop_following && request.name!=Name::take_a_seat))
+            (request.name!=Name::follow_player && request.name!=Name::stop_following && request.name!=Name::take_a_seat &&
+             (request.name!=Name::set_pace || request.pace>3)))
             return {Status::rejected,"an order requires its exact NPC and action ID"};
         if (const auto it=commands_.find(request.action_id);it!=commands_.end()) {
             if (it->second.result) return *it->second.result;
@@ -250,7 +286,9 @@ public:
         }
         std::erase_if(commands_,[&](const auto& entry){return entry.second.result && now>=entry.second.request.deadline;});
         if (request.cancellation.is_cancelled() || now>=request.deadline) return {Status::timed_out,"the order expired before it ran"};
-        if (!ready()) return {Status::unavailable,"enable the updated SYNTH.esp and SYNTHWait.pex for companion orders"};
+        if (!ready()) return {Status::unavailable,request.name==Name::set_pace
+            ? "records_missing: enable the updated SYNTH.esp and SYNTHWait.pex for the follow pace"
+            : "enable the updated SYNTH.esp and SYNTHWait.pex for companion orders"};
         if (menu_mode_active()) return pending("order paused by a menu");
         auto* player=RE::PlayerCharacter::GetSingleton();
         if (!player || &actor==player || !live(actor) || actor.lifeState!=0)
@@ -261,6 +299,15 @@ public:
         if (!initialized_) return pending("order aliases are being reset after load");
         if (commands_.size()>=64) return {Status::unavailable,"order receipt capacity reached"};
         auto slot=std::ranges::find_if(slots_,[&](const auto& value){return value.form==actor.GetFormID();});
+        if (request.name==Name::set_pace) {
+            // Only this slot's own confirmed Follow order; a sit, a release or a Follow still being applied has no pace.
+            if (slot==slots_.end() || slot->mode!=Mode::follow || !slot->applied || slot->dirty || !slot->command.empty())
+                return {Status::rejected,"no_follow_order: SYNTH holds no confirmed Follow order on this NPC"};
+            if (slot->pace==request.pace) return {Status::rejected,"unchanged: the NPC already follows at that pace"};
+            slot->pace=request.pace;slot->pace_change=true;slot->dirty=true;slot->applied=false;slot->command=request.action_id;
+            commands_.emplace(request.action_id,Command{request,{}});
+            return pending("pace queued; awaiting the game's state");
+        }
         if (request.name==Name::stop_following && slot==slots_.end()) {
             runtime::RuntimeActionResult result{Status::succeeded,"SYNTH holds no order on this NPC; any native follower role is unchanged"};
             result.order=runtime::RuntimeOrderObservation{request.cancellation.generation(),request.actor,request.action_id,request.name,
@@ -281,6 +328,7 @@ public:
         if (slot->form==0) { slot->form=actor.GetFormID();slot->identity=request.actor; }
         slot->mode=request.name==Name::follow_player?Mode::follow:request.name==Name::take_a_seat?Mode::sit:Mode::release;
         slot->seat=0;slot->dirty=true;slot->applied=false;slot->command=request.action_id;
+        slot->pace=0;slot->pace_change=false; // Every new order and every release starts at the default pace.
         if (seat) {
             slot->watch=runtime::SeatOrderWatch{};slot->watch.begin(steady);
             slot->watch.target(runtime::SeatKind::furniture,seat->GetFormID(),static_cast<float>(distance(actor,*seat)),steady);
@@ -318,13 +366,16 @@ public:
         const auto slot=std::ranges::find_if(slots_,[](const auto& value){return value.form!=0 && value.dirty;});
         if (slot==slots_.end()) return;
         slot->dirty=false;
-        const auto mode=slot->mode==Mode::follow?0:slot->mode==Mode::sit?1:2;
-        Job job{{},static_cast<std::size_t>(slot-slots_.begin()),slot->mode,false,false,false,now,{}};
+        const bool pace=slot->mode==Mode::follow && slot->pace_change;
+        slot->pace_change=false;
+        const auto mode=pace?3:slot->mode==Mode::follow?0:slot->mode==Mode::sit?1:2;
+        Job job{{},static_cast<std::size_t>(slot-slots_.begin()),pace?Mode::pace:slot->mode,false,false,false,now,{}};
         if (const auto it=commands_.find(slot->command);slot->mode!=Mode::release && it!=commands_.end() && !it->second.result) {
             job.owner=it->second.request.cancellation;job.deadline=it->second.request.deadline;
         }
+        // Mode 3 sends the pace in the seat argument.
         dispatch(std::move(job),mode,
-            std::bit_cast<std::int32_t>(slot->form),std::bit_cast<std::int32_t>(slot->seat));
+            std::bit_cast<std::int32_t>(slot->form),pace?static_cast<std::int32_t>(slot->pace):std::bit_cast<std::int32_t>(slot->seat));
     }
 };
 } // namespace synth::adapters::commonlib

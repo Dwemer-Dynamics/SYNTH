@@ -234,6 +234,14 @@ function synthEncodeActionLine(string $actor, string $action, $parameter = '', s
         $parameter=[];$parameterString='{}';
     }
 
+    if ($action==='SetPace' && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
+        // One closed pace word, only while the captured NPC holds a SYNTH Follow order; anything else sends nothing.
+        $pace = \Synth\Managers\ActionsManager\CompanionOrders::pace(is_array($parameter) ? ($parameter['target'] ?? null)
+            : ($parameter !== '' ? $parameter : $parameterString));
+        if ($pace === null || !\Synth\Managers\ActionsManager\CompanionOrders::supported(\Synth\Bootstrap::requestEvent()['json'],$action)) return '';
+        $parameter=$pace;$parameterString=$pace;
+    }
+
     if (in_array($action,['Barter','GiveItemTo','GiveCapsTo','TakeCapsFromPlayer','TakeItemFromPlayer'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
         if (!is_array($parameter) && $parameterString !== '') $parameter = json_decode($parameterString, true);
         if (!synthNativeTransferParametersValid($parameter,in_array($action,['GiveCapsTo','TakeCapsFromPlayer'],true))) return '';
