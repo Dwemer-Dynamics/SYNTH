@@ -39,8 +39,8 @@ try {
     $positions = ($_SERVER['HTTP_X_SYNTH_GLOBALS_FAVORITES'] ?? '') === 'positions-v1';
     $stars = !$save && $edit && $positions && ($_SERVER['QUERY_STRING'] ?? '') === ''
         && ($_SERVER['HTTP_X_SYNTH_GLOBALS_STARS'] ?? '') === 'independent-v1'
-        && ($synthApiRoutes['settings/star'] ?? null) === [['POST'], 'NativeFavorite.php']
-        && is_file(dirname(__DIR__) . '/NativeFavorite.php')
+        && ($synthApiRoutes['settings/star'] ?? null) === [['POST'], 'settings/star.php']
+        && is_file(__DIR__ . '/star.php')
         && method_exists(RuntimeContext::class, 'favoriteStorageReady') && RuntimeContext::favoriteStorageReady();
     $result = $save ? NativeGlobals::save($input) : NativeGlobals::read($input, $edit, $positions, $stars);
     synthApiSend(200, $result);

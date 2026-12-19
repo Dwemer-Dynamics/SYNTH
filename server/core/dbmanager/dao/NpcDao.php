@@ -514,12 +514,12 @@ class NpcDao
      * Up to two characters linked to the Fallout 4 actor identity with this form id (case-insensitive), origin plugin
      * (case-insensitive) and playthrough, ordered by id; two rows mean the link is ambiguous.
      *
-     * @return list<array<string, mixed>> id, actor_identity_id and npc_name
+     * @return list<array<string, mixed>> id, actor_identity_id, npc_name and scope_playthrough_id
      */
     public function linkedToActor(string $formId, string $originPlugin, string $playthroughId): array
     {
         return $this->connection()->fetchAllAssociative(
-            "SELECT n.id, n.actor_identity_id, n.npc_name FROM public.core_npc n
+            "SELECT n.id, n.actor_identity_id, n.npc_name, n.scope_playthrough_id FROM public.core_npc n
              JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
              WHERE a.game = 'fo4' AND upper(a.full_form_id) = upper(?) AND lower(a.origin_plugin) = lower(?) AND a.playthrough_id = ?
              ORDER BY n.id LIMIT 2",

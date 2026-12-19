@@ -899,7 +899,8 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         }
         // Browser activation can steal focus. Accept one canonical handoff, then retire this opening.
         if (event.command.starts_with(webPrefix)) {
-            const auto editor = commonView.lock();
+            // A reopened page may not have visited Globals yet. Check the retained session draft.
+            const auto editor = argOwner.commonEditor().lock();
             if (!settings_revision || settings_timeout != Clock::time_point{} || (editor && editor->bridge.blocksWeb()) || profileInspection ||
                 !sampleReady().value_or(false) || !foreground() || !available() || !views.IsValid(view) ||
                 !views.HasFocus(view) || !mcm::ready_for_web(page)) return true;

@@ -32,7 +32,7 @@ $synthApiRoutes = [
     'dialogue/scene-note' => [['POST'], 'dialogue/scene-note.php'],
     'diary/page' => [['POST'], 'diary/page.php'],
     'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],
-    ...(is_file(__DIR__ . '/v1/NativeFavorite.php') ? ['settings/star' => [['POST'], 'NativeFavorite.php']] : []),
+    ...(is_file(__DIR__ . '/v1/settings/star.php') ? ['settings/star' => [['POST'], 'settings/star.php']] : []),
     'settings/globals' => [['POST'], 'settings/globals.php'],
     'settings/profiles' => [['POST'], 'settings/profiles.php'],
     'settings/known' => [['POST'], 'settings/known.php'],
@@ -352,12 +352,6 @@ if (!isset($synthApiRoutes[$route])) {
 if (!in_array($method, $synthApiMethods, true)) {
     header('Allow: ' . implode(', ', $synthApiMethods));
     synthApiRefuse(405, 'Method not allowed');
-    return;
-}
-
-if ($route === 'settings/star') {
-    require_once __DIR__ . '/v1/NativeFavorite.php';
-    \Synth\Api\V1\NativeFavorite::dispatch();
     return;
 }
 

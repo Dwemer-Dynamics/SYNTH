@@ -105,7 +105,11 @@ final class Npc extends AbstractNpc
             ? $dao->linkedToPlacement(substr($form, 6), $plugin, $playthrough)
             : $dao->linkedToActor($form, $plugin, $playthrough);
 
-        return count($rows) === 1 ? (int) $rows[0]['id'] : null;
+        // Check scope after counting so an inconsistent second link still blocks the editor.
+        if (count($rows) !== 1 || ($rows[0]['scope_playthrough_id'] ?? $playthrough) !== $playthrough) {
+            return null;
+        }
+        return isset($rows[0]['id']) ? (int) $rows[0]['id'] : null;
     }
 
     /** The whole row of one NPC, or null. @return array<string, mixed>|null */
