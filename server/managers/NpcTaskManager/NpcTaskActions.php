@@ -475,6 +475,8 @@ final class NpcTaskActions
         }
 
         return self::ownedWrite($db, static function () use ($db, $owner, $kind, $text, $due): ?string {
+            // The same lock an author's assignment takes (NPC editor Tasks tab), so both share the open-task cap.
+            NpcTask::lockOwner($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']);
             $open = self::openTasks($db, $owner, self::MAX_OPEN_TASKS);
             if (count($open) >= self::MAX_OPEN_TASKS) {
                 return 'the NPC already carries ' . self::MAX_OPEN_TASKS . ' open tasks';

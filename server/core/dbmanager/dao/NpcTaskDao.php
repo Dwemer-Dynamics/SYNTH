@@ -1,6 +1,6 @@
 <?php
 
-// Reads and writes core_npc_task, the commitments NPCs took on in conversation (managers/NpcTaskManager).
+// Reads and writes core_npc_task, the commitments NPCs took on in conversation or an author gave them (managers/NpcTaskManager).
 
 declare(strict_types=1);
 
@@ -15,7 +15,7 @@ final class NpcTaskDao
 {
     use UsesEntityManager;
 
-    private const COLUMNS = 'id, kind, task_text, state, created_gamets, due_gamets, resolved_gamets';
+    private const COLUMNS = 'id, kind, task_text, state, source, created_gamets, due_gamets, resolved_gamets';
 
     private const OWNER = 'playthrough_id = ? AND npc_form_id = ? AND lower(npc_plugin) = lower(?)';
 
@@ -80,6 +80,83 @@ final class NpcTaskDao
     }
 
     /**
+     * The NPC editor's Tasks tab: every open task (oldest first) and the $closedLimit newest closed ones, whatever the game
+     * time, each with its row version (the edit API's revision). @return list<array<string, mixed>>
+     */
+    public function forEditor(string $playthroughId, string $npcFormId, string $npcPlugin, int $closedLimit): array
+    {
+        return array_merge(
+            $this->rows('SELECT ' . self::COLUMNS . ', xmin::text AS version FROM public.core_npc_task
+                 WHERE ' . self::OWNER . " AND state = 'open' ORDER BY id", [$playthroughId, $npcFormId, $npcPlugin]),
+            $this->rows('SELECT ' . self::COLUMNS . ', xmin::text AS version FROM public.core_npc_task
+                 WHERE ' . self::OWNER . " AND state <> 'open' ORDER BY resolved_at DESC, id DESC LIMIT " . max(1, $closedLimit),
+                [$playthroughId, $npcFormId, $npcPlugin])
+        );
+    }
+
+    /**
+     * Takes the placed NPC's task lock for the rest of the caller's transaction, so an author's assignment and the NPC's own
+     * Create_Task count the open tasks one at a time and share the cap.
+     */
+    public function lockOwner(string $playthroughId, string $npcFormId, string $npcPlugin): void
+    {
+        $this->connection()->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?))',
+            ['core_npc_task|' . $playthroughId . '|' . $npcFormId . '|' . strtolower($npcPlugin)]);
+    }
+
+    /**
+     * Adds an author's open task under the NPC's task lock unless it already carries $cap tasks open and not past their
+     * deadline at $gamets; returns the new id, or null when full. created_gamets is 0, so loading an earlier save of the
+     * playthrough keeps showing it (open() hides tasks created after the loaded game time).
+     */
+    public function assign(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $kind,
+        string $text, int $gamets, ?int $dueGamets, int $cap): ?int
+    {
+        return $this->inTransaction(function () use ($playthroughId, $npcFormId, $npcPlugin, $npcName, $kind, $text, $gamets,
+            $dueGamets, $cap): ?int {
+            $this->lockOwner($playthroughId, $npcFormId, $npcPlugin);
+            $open = (int) $this->connection()->fetchOne('SELECT count(*) FROM public.core_npc_task WHERE ' . self::OWNER
+                . " AND state = 'open' AND (due_gamets IS NULL OR due_gamets > ?)", [$playthroughId, $npcFormId, $npcPlugin, $gamets]);
+            if ($open >= $cap) {
+                return null;
+            }
+
+            return (int) $this->connection()->fetchOne(
+                "INSERT INTO public.core_npc_task
+                    (playthrough_id, npc_form_id, npc_plugin, npc_name, kind, task_text, source, created_gamets, due_gamets)
+                 VALUES (?, ?, ?, ?, ?, ?, 'author', 0, ?) RETURNING id",
+                [$playthroughId, $npcFormId, $npcPlugin, $npcName, $kind, $text, $dueGamets]
+            );
+        });
+    }
+
+    /**
+     * Rewrites the kind, text and deadline of exactly the open row at $version (its xmin). False when the row changed,
+     * closed, is another NPC's, or the deadline would not fall after its creation.
+     */
+    public function edit(string $playthroughId, string $npcFormId, string $npcPlugin, int $id, string $version, string $kind,
+        string $text, ?int $dueGamets): bool
+    {
+        return $this->connection()->executeStatement(
+            'UPDATE public.core_npc_task SET kind = ?, task_text = ?, due_gamets = ?
+             WHERE id = ? AND ' . self::OWNER . " AND state = 'open' AND xmin::text = ?
+               AND (?::bigint IS NULL OR ?::bigint > created_gamets)",
+            [$kind, $text, $dueGamets, $id, $playthroughId, $npcFormId, $npcPlugin, $version, $dueGamets, $dueGamets]
+        ) === 1;
+    }
+
+    /** An author closes exactly the open row at $version as $state (done or dropped) at $gamets; false when it changed. */
+    public function settle(string $playthroughId, string $npcFormId, string $npcPlugin, int $id, string $version, string $state,
+        int $gamets): bool
+    {
+        return $this->connection()->executeStatement(
+            'UPDATE public.core_npc_task SET state = ?, resolved_gamets = ?, resolved_at = now()
+             WHERE id = ? AND ' . self::OWNER . " AND state = 'open' AND xmin::text = ?",
+            [$state, $gamets, $id, $playthroughId, $npcFormId, $npcPlugin, $version]
+        ) === 1;
+    }
+
+    /**
      * Runs $work in one transaction (the caller's when one is open) after taking the session's advisory lock, the one claim,
      * cancellation, supersession and outcome share, so $work can recheck the request's owner and write before they move on.
      */
@@ -107,6 +184,7 @@ final class NpcTaskDao
             'kind' => (string) $row['kind'],
             'text' => (string) $row['task_text'],
             'state' => (string) $row['state'],
+            'source' => (string) $row['source'],
             'created_gamets' => (int) $row['created_gamets'],
             'due_gamets' => $row['due_gamets'] === null ? null : (int) $row['due_gamets'],
             'resolved_gamets' => $row['resolved_gamets'] === null ? null : (int) $row['resolved_gamets'],

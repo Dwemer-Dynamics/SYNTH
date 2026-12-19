@@ -84,7 +84,8 @@ final class NpcRoutinePrompt
         foreach ($open as $index => $task) {
             $due = $task['due_gamets'] === null ? ''
                 : '; due in about ' . max(1, (int) round(($task['due_gamets'] - $now) / NpcTaskActions::GAMETS_PER_HOUR)) . ' game hours';
-            $lines[] = ($index + 1) . '. ' . self::quoted($task['text']) . ' (' . $task['kind'] . $due . ')';
+            $lines[] = ($index + 1) . '. ' . self::quoted($task['text']) . ' (' . $task['kind']
+                . ($task['source'] === 'author' ? ', given to you' : '') . $due . ')';
         }
         $closed = [];
         foreach (NpcTask::recentlyClosed($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'],

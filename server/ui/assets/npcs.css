@@ -193,6 +193,7 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .npcs-page .npcs-schedule-table td, .npcs-page .npcs-schedule-table th { white-space: nowrap; }
 .npcs-page .npcs-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--synth-space-2); margin: var(--synth-space-3) 0; }
 .npcs-page .npcs-pick label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; }
+.npcs-page .npcs-pick .npcs-task-short { flex: 0 1 150px; }
 .npcs-page .npcs-pick-results { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; }
 .npcs-page .npcs-pair-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--synth-space-3); padding: var(--synth-space-4); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md, 8px); }
 .npcs-page .npcs-pair-form h4, .npcs-page .npcs-pair-status, .npcs-page .npcs-pair-actions { grid-column: 1 / -1; margin: 0; }

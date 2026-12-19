@@ -2,9 +2,9 @@
   World > Characters > SYNTH NPCs (/ui/configuration?tab=npc): chevo's NPC list and editor (abeiro/chevo app.twig with
   npc-editor.js) on the SYNTH page shell. The list pages the edit API's npc entity by name with search, the profile,
   Favorite and Locked filters and the name letters; a card opens the editor dialog (also ?npc=<id>), whose tabs follow
-  chevo's: General, Roleplay, Relationships, Schedule, Background Life, History and Info. ui/assets/npcs.js fills it from
+  chevo's: General, Roleplay, Relationships, Schedule, Tasks, Background Life, History and Info. ui/assets/npcs.js fills it from
   /api/v1/edit (npc, profile, npc-history) plus GET /edit/npc/{id}/settings, the authored relationships routes and
-  /edit/npc-schedules.
+  /edit/npc-schedules and /edit/npc-tasks.
 
   R13c added Import NPC (a classic export file, through the edit API), the bulk actions (POST /api/v1/npcs/bulk/{action},
   preview suffix, digest and typed word), and in the editor Export, Import into this NPC, Picture (POST /api/v1/npcs/{id}/picture from the image
@@ -13,7 +13,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'npcs', class: 'npcs-page', title: 'SYNTH NPCs', note: 'The characters SYNTH voices in the Commonwealth: biography, voice, profile and per-NPC overrides.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css?v=schedule-1">
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css?v=tasks-1">
 <style>
 .npcs-page .npcs-percent { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; font-size: 12px; align-items: center; gap: 5px; }
 .npcs-page .npcs-percent input { min-width: 0; width: 100%; margin: 0; }
@@ -151,4 +151,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/npcs.js?v=schedule-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/npcs.js?v=tasks-1" defer></script>{% endblock %}
