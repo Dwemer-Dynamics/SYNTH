@@ -254,7 +254,13 @@ Each event carries kind (death/equipped/unequipped), canonical actor identity,
 original secondary FormID, optional resolved secondary identity, optional base
 item metadata, original reference, uint16 unique ID, capture delay and explicit
 player knowledge. An unresolved nonzero killer ID stays nonzero with null identity.
-Death carries no item/reference/unique ID. Equipment carries no secondary actor;
+Death carries no reference or unique ID. Its item is null, or the weapon of the
+killer's last hit (form_type 43, WEAP) when the flat client remembered that hit
+from the killer within 10 s; a hit with no weapon source, another attacker's
+last hit or an unresolved form gives null, and VR always sends null. The item rides
+`context.actor_events` (the v2 capability list is full), so client and server ship
+together: an older server refuses a death item, and the flat client then resends that
+batch once without death items and sends none for the rest of the session. Equipment carries no secondary actor;
 base item labels do not establish stack counts, consumption or instance identity.
 
 Admission resolves every named identity against exactly one enabled actor state
@@ -842,6 +848,14 @@ server ("AI quest started|updated|completed: ..."), at most 120 bytes without co
 shows each new id once in the HUD, at most two per status, and treats the first accepted context of a session, load
 or playthrough as a baseline that shows nothing ([Quests] AiQuestNotices). A client older than the field rejects the
 status, so client and server ship together. VR never receives it. Notices are hints, never proof of game state.
+
+`/place` (A86-2): a v2 `place_name` event, payload {name: 1 to 80 characters, description?: at most 1000 characters, no
+control characters} (place-name.schema.json), context_sequence 0 and no request claim. It names the spot the player stands
+on through LocationPlaces::here() for the session's playthrough, reading the position over the session's game RPC. It rides
+rpc.game (the v2 capability list is full): the init status carries place_names: true exactly when it carries the rpc_game
+token, and the client sends the event only after that grant. The answer is one status line, place_named (detail: the stored
+name) or place_refused (detail: unavailable, bad_body, no_game, no_position, interior, name_taken or limit). A client older
+than the field rejects an init status that carries it, so client and server ship together. Nothing calls a model.
 
 Flat sessions that register context.reading_events receive status.reading_events and may send one
 optional context.reading_event: the bounded title and text of something the player read. The server

@@ -278,7 +278,7 @@ struct AuthoredQuestNotice { std::string id, text; };
 // speech.name_targeting.v1: the spoken line opened with another offered candidate's name; nothing else ran.
 struct SpeechRetarget { Identity target; std::string transcript; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
@@ -937,7 +937,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "retarget"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1036,6 +1036,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).npc_hypnosis = boolean(payload, "npc_hypnosis");
         if (payload.find("object_npcs"))
             std::get<Status>(line.payload).object_npcs = boolean(payload, "object_npcs");
+        if (payload.find("place_names"))
+            std::get<Status>(line.payload).place_names = boolean(payload, "place_names");
         if (payload.find("speech_gesture"))
             std::get<Status>(line.payload).speech_gesture = boolean(payload, "speech_gesture");
         if (payload.find("name_targeting"))
@@ -2160,6 +2162,17 @@ inline std::string encode_npc_add_list(const EventContext& context, std::string_
     return encode_event(context, "npc_add", json::Value{object({{"kind", "object"}, {"action", "list"},
         {"playthrough_id", std::string{playthrough_id}}})});
 }
+// `/place` (place-name.schema.json, rides rpc.game): name the spot the player stands on. The answer is one status,
+// place_named with the stored name or place_refused with the reason.
+inline std::string encode_place_name(const EventContext& context, std::string_view name, std::string_view description) {
+    if (context.protocol_version != 2 || context.context_sequence != 0 ||
+        std::ranges::find(context.capabilities, "rpc.game") == context.capabilities.end())
+        throw std::invalid_argument{"place names require a negotiated, unbound v2 context"};
+    if (name.empty() || name.size() > 320 || description.size() > 4000) throw std::invalid_argument{"invalid place name"};
+    auto payload = object({{"name", std::string{name}}});
+    if (!description.empty()) payload.emplace_back("description", std::string{description});
+    return encode_event(context, "place_name", json::Value{std::move(payload)});
+}
 // The JSON detail of status object_npc_registered or one object_npc_listed line: the item's binding and the NPC's locked
 // name. nullopt for any other status or a bad detail.
 struct ObjectNpcEntry { NarratorObjectRef binding; std::string name; };
@@ -2542,7 +2555,9 @@ inline json::Value actor_events_value(const NativeActorBatch& batch,const EventC
             (bound.player_knowledge!=client::ActorEventKnowledge::unavailable && bound.player_knowledge!=client::ActorEventKnowledge::player_equipment) ||
             (bound.player_knowledge==client::ActorEventKnowledge::player_equipment)!=self_equipment ||
             (bound.other && (bound.other->form().form_id()!=event.other_actor || bound.other->playthrough().value()!=owner.playthrough_id())) ||
-            (death ? bound.item.has_value() : (!bound.item || !bound.item->valid() || bound.item->form_id!=event.base_object)))
+            (death ? bound.item && (!bound.item->valid() || bound.item->form_id!=event.base_object ||
+                bound.item->form_type!=client::ActorEventItem::weapon_form_type)
+                : (!bound.item || !bound.item->valid() || bound.item->form_id!=event.base_object)))
             throw std::invalid_argument{"invalid bound actor event"};
         json::Value item{nullptr};
         if (bound.item) item=json::Value{object({{"form_id",form(bound.item->form_id)},

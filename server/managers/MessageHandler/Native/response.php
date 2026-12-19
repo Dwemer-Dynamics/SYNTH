@@ -775,6 +775,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         if ($notifyPort !== null && in_array('rpc.game', $event['capabilities'] ?? [], true) && is_string($event['session_id'] ?? null)) {
             $rpcToken = \Synth\Managers\GameRpc\RpcLoopback::mintSessionToken($event['session_id']);
             if ($rpcToken !== null) $statusPayload['rpc_game'] = ['token' => $rpcToken];
+            // `/place` reads the position over game RPC, so it is granted with the token (LocationManager\LocationPlaceWire).
+            if ($rpcToken !== null) $statusPayload['place_names'] = true;
         }
     }
     // Queued replies (ResponseOutbox): only to a v2 init that asked, while the server's queue is on.

@@ -1045,6 +1045,11 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         if (array_key_exists('actor',$payload)) $payload['actor']=synth_protocol_validate_identity($payload['actor'],'payload.actor');
         try {$payload=\Synth\Managers\NpcRegistration\ObjectNpcWire::validatePayload($payload);}
         catch (DomainException $error) {synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>$error->getMessage()]]);}
+    } elseif ($type === 'place_name') {
+        // `/place` from the game chat (managers/LocationManager/LocationPlaceWire): v2 only, a name and an optional description.
+        if ($version!==2) synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>'place_name_v2_required']]);
+        try {$payload=\Synth\Managers\LocationManager\LocationPlaceWire::validatePayload($payload);}
+        catch (DomainException $error) {synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>$error->getMessage()]]);}
     } elseif ($type === 'npc_hypnosis') {
         // In-game Hypnosis (managers/CharacterManager/NpcHypnosisWire): v2 only, a closed apply or undo payload.
         if ($version!==2) synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>'npc_hypnosis_v2_required']]);
@@ -1100,7 +1105,7 @@ function synth_protocol_validate_event(array $event): array
 
     $types = ['init', 'input_text', 'input_audio', 'context', 'activate', 'trigger', 'profile_refresh', 'diary_request', 'action_result', 'cancel', 'halt'];
     if ($version === 2) array_push($types,'control','social_task_request','social_task_progress','speech_receipt',
-        'narrator_command','narrator_turn','narrator_receipt','location_catalog','save_created','save_rollback','note_read','note_share','npc_hypnosis','npc_add',
+        'narrator_command','narrator_turn','narrator_receipt','location_catalog','save_created','save_rollback','note_read','note_share','npc_hypnosis','npc_add','place_name',
         ...\Synth\Managers\NpcRegistration\RuntimeActorWire::TYPES);
     $valid = in_array($version, [1, 2], true)
         && $event['schema'] === 'synth.event.v' . $version
@@ -1229,6 +1234,9 @@ function synth_protocol_validate_event(array $event): array
     if ((isset($seen[\Synth\Managers\NpcRegistration\ObjectNpcWire::CAPABILITY]) || $event['type']==='npc_add')
         && !\Synth\Managers\NpcRegistration\ObjectNpcWire::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_object_npc_capability_required']]);
+    // `/place` reads the position over game RPC, so it needs that capability.
+    if ($event['type']==='place_name' && !\Synth\Managers\LocationManager\LocationPlaceWire::supported($event))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'place_name_capability_required']]);
     // In-game Hypnosis is flat-only; a VR, v1 or undeclared use is refused rather than silently ignored.
     if ((isset($seen[\Synth\Managers\CharacterManager\NpcHypnosisWire::CAPABILITY]) || $event['type']==='npc_hypnosis')
         && !\Synth\Managers\CharacterManager\NpcHypnosisWire::supported($event))

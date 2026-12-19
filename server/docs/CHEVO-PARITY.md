@@ -144,7 +144,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | CharacterManager | `CharacterManager`, `NpcViewRead`, and `Native/` identity, biography and voice code. | parity (class); Native procedural |
 | ConfigManager | `ConfigManager` over `ConfigSettingDao` (five scopes, `setEditable()`, `explain()`) and `ConfigFile`. | parity |
 | Common favorites | [Dashboard stars](../managers/ConfigManager/README.md#common-favorites) and ordered flat positions. Independent native changes are confined to a private CLI fixture. | partial |
-| ContextManager | `ContextManager`, `ConditionProjector`, `ActorConditionValidator`, and `Native/` context builders (history, nearby, location, world state, reactions). SQL moved to DAOs in #211; `data_history.php` keeps one history query. | partial (procedural) |
+| ContextManager | `ContextManager`, `ConditionProjector`, `ActorConditionValidator`, and `Native/` context builders (history, nearby, location, world state, reactions). SQL moved to DAOs in #211; `data_history.php` keeps one history query. `NearbyPublicProfiles` (A86-1): authored public summary and appearance of nearby saved NPCs in the answering NPC's prompt (`core_npc.public_summary`, `public_appearance`); no per-playthrough player exclusion. | partial (procedural) |
 | ExtensionManager | API 1.1: manifest validation, enable and disable, failure state in `conf/extensions.json`, 15 hooks (10 filters, 5 events), isolation, auto-disable, deferred events, extension routes, workers, a key/value store and `ext_<id>_*` tables with checked migrations (#182). Handler time limits, uninstall with data removal and distribution are not built. | partial |
 | GameRpc | `rpc.game` over the notify-server socket (#178), on by default: bridge, loopback, seven methods and closed error codes. Callers check `session.info` `methods`: `GameStateGuard` (workers), `DialogueNearbyItems` (dialogue fallback) and `ActiveQuests` (`GET /api/v1/quests/active`). Untested in game. | partial |
 | ListenerManager | `ListenerRouter` plus `Native/` ingress, request and runtime code. | partial |
@@ -361,7 +361,7 @@ repository's `docs/design/FEATURE-PARITY-MATRIX.md`.
 | Action set | Caps, items, follow, wait, seat, move, equip, consume, barter, attack | partial | P15, P16 |
 | Decision service | One-off two-step call and Jev | partial | P05 |
 | Chat modes: Hypnosis, Smart Wait; Director scenes | Mode names and legacy Director only | partial | P18 |
-| Event comments, combat barks, bored lines, kill detail | `EventCommentCatalog` and `EventCommentSpeaker` admission for v2 level-up and post-combat comments; client-chosen speaker; combat barks and bored lines from the client; no kill detail or new events yet | partial | P14 |
+| Event comments, combat barks, bored lines, kill detail | `EventCommentCatalog` and `EventCommentSpeaker` admission for v2 level-up and post-combat comments; client-chosen speaker; combat barks and bored lines from the client; kill detail: flat deaths carry the killing blow's weapon, worded in the hard-kill comment and death facts (no spell, follower-credit or foe-strength detail); no new events yet | partial | P14 |
 | Gestures | `GestureCatalog`: mood to cue once per direct reply, `speech.gesture.v1`, flat only, off by default (`DIALOGUE_GESTURES`); 8 reviewed idles, no model-offered categories | partial | P49 |
 | Private thoughts | — | missing | P11 |
 | Memory workers and memory administration | `workers/Memory`; delete only | partial | P10 |

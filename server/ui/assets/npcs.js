@@ -312,6 +312,8 @@ SynthUi.page('npcs', ctx => {
             {name: 'occupation', label: 'Occupation', kind: 'textarea', rows: 2},
             {name: 'skills', label: 'Skills', kind: 'textarea', rows: 2},
             {name: 'goals', label: 'Goals', kind: 'textarea', rows: 3},
+            {group: 'Public profile', name: 'public_summary', label: 'Public summary', kind: 'textarea', rows: 2, maxlength: 240, help: 'What everyone knows about this NPC. Other NPCs nearby see it when the player talks to them. Leave empty to share nothing.'},
+            {name: 'public_appearance', label: 'Public appearance', kind: 'textarea', rows: 3, maxlength: 480, help: 'How this NPC looks to others. Other NPCs nearby see it when the player talks to them. Leave empty to share nothing.'},
             {group: 'Speech and expression', name: 'speechstyle', label: 'Speech style', kind: 'textarea', rows: 2},
             {name: 'emote_moods', label: 'Emote moods', kind: 'textarea', rows: 2},
         ],
@@ -336,7 +338,7 @@ SynthUi.page('npcs', ctx => {
             control = h('select', {id, name: field.name}, h('option', {value: '', text: 'No profile'}),
                 ...profiles.map(profileOption));
         } else if (field.kind === 'textarea') {
-            control = h('textarea', {id, name: field.name, rows: field.rows || 3, spellcheck: 'true'});
+            control = h('textarea', {id, name: field.name, rows: field.rows || 3, maxlength: field.maxlength || null, spellcheck: 'true'});
         } else {
             control = h('input', {type: 'text', id, name: field.name, maxlength: field.maxlength || null, required: Boolean(field.required), autocomplete: 'off', spellcheck: 'false'});
         }
@@ -355,6 +357,14 @@ SynthUi.page('npcs', ctx => {
             });
             name.prepend(tip);
             node.append(note);
+        }
+        if (field.kind === 'textarea' && field.maxlength) {
+            // A live character count; fillForm sends a non-bubbling input event after loading the saved text.
+            const count = h('small', {class: 'synth-muted', 'aria-live': 'polite'});
+            const showCount = () => { count.textContent = control.value.length + ' / ' + field.maxlength + ' characters'; };
+            control.addEventListener('input', showCount);
+            showCount();
+            node.append(count);
         }
         if (field.kind === 'profile') {
             const saved = h('small', {class: 'synth-muted'});
@@ -673,6 +683,7 @@ SynthUi.page('npcs', ctx => {
             if (field.kind === 'flag') control.checked = Number(record[field.name]) === 1;
             else if (field.kind === 'profile') selectProfile(control, record[field.name]);
             else control.value = record[field.name] === null || record[field.name] === undefined ? '' : String(record[field.name]);
+            if (field.maxlength && field.kind === 'textarea') control.dispatchEvent(new Event('input'));
         }
         editor.showSavedProfile(record.profile_id);
         if (!changed(overrides.thoughts)) overrides.thoughts.value = thoughtsValue(record);

@@ -16,6 +16,11 @@ function synthValidateActorEvents($batch): array
             && $plugin($value['origin_plugin']) && is_string($value['playthrough_id'])
             && preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D',$value['playthrough_id']);
     };
+    $item=static function($value)use($keys,$form,$plugin): bool {
+        return $keys($value,['form_id','origin_plugin','display_name','form_type']) && $form($value['form_id'])
+            && $plugin($value['origin_plugin']) && is_string($value['display_name']) && trim($value['display_name'])!==''
+            && strlen($value['display_name'])<=255 && is_int($value['form_type']) && $value['form_type']>=1 && $value['form_type']<=255;
+    };
     if (!$keys($batch,['batch_id','age_ms','events']) || !is_string($batch['batch_id'])
         || !preg_match('/^actor:[1-9][0-9]{0,15}$/D',$batch['batch_id']) || intval(substr($batch['batch_id'],6))>9007199254740991
         || !is_int($batch['age_ms']) || $batch['age_ms']<0 || $batch['age_ms']>9007199254740991
@@ -34,16 +39,12 @@ function synthValidateActorEvents($batch): array
             || !in_array($record['player_knowledge'],['unavailable','player_equipment'],true))
             throw new DomainException('invalid_actor_event');
         if ($record['kind']==='death') {
-            if ($record['item']!==null || $record['original_reference']!==null || $record['unique_id']!==0
+            // A death item is only the killing blow's weapon (form type 43, WEAP).
+            if (($record['item']!==null && (!$item($record['item']) || $record['item']['form_type']!==43))
+                || $record['original_reference']!==null || $record['unique_id']!==0
                 || $record['player_knowledge']!=='unavailable') throw new DomainException('invalid_actor_death');
-        } else {
-            $item=$record['item'];
-            if ($record['other_form_id']!==null || $record['other_actor']!==null
-                || !$keys($item,['form_id','origin_plugin','display_name','form_type']) || !$form($item['form_id'])
-                || !$plugin($item['origin_plugin']) || !is_string($item['display_name']) || trim($item['display_name'])===''
-                || strlen($item['display_name'])>255 || !is_int($item['form_type']) || $item['form_type']<1 || $item['form_type']>255)
-                throw new DomainException('invalid_actor_equipment');
-        }
+        } elseif ($record['other_form_id']!==null || $record['other_actor']!==null || !$item($record['item']))
+            throw new DomainException('invalid_actor_equipment');
     }
     return $batch;
 }

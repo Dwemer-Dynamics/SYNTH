@@ -60,12 +60,15 @@ function synthCombatHardKill($db, array $event, array $context, array $transitio
                 || !is_int($victim['level'] ?? null) || $victim['level']<$transition['after']['level']+SYNTH_HARD_KILL_LEVELS
                 || ($best!==null && $victim['level']<=$best['level'])) continue;
             $best=['level'=>$victim['level'],'victim'=>strval($victim['actor']['display_name'] ?? ''),
-                'killer'=>$killerKey===$player ? strval($context['player']['display_name']) : strval($killer['actor']['display_name'] ?? '')];
+                'killer'=>$killerKey===$player ? strval($context['player']['display_name']) : strval($killer['actor']['display_name'] ?? ''),
+                'weapon'=>is_array($record['item'] ?? null) ? trim(strval($record['item']['display_name'] ?? '')) : ''];
         }
     }
     if ($best===null || trim($best['killer'])==='' || trim($best['victim'])==='') return null;
-    return \Synth\Managers\ContextManager\EventCommentCatalog::slotted('{killer} just brought down {victim}.',
-        ['killer'=>str_replace('|',' ',$best['killer']),'victim'=>str_replace('|',' ',$best['victim'])]);
+    $slots=['killer'=>str_replace('|',' ',$best['killer']),'victim'=>str_replace('|',' ',$best['victim'])];
+    if ($best['weapon']!=='') return \Synth\Managers\ContextManager\EventCommentCatalog::slotted(
+        '{killer} just brought down {victim} with {weapon}.',$slots+['weapon'=>str_replace('|',' ',$best['weapon'])]);
+    return \Synth\Managers\ContextManager\EventCommentCatalog::slotted('{killer} just brought down {victim}.',$slots);
 }
 
 // Select only among the end's stored participant evidence; current teammate status alone never proves participation.

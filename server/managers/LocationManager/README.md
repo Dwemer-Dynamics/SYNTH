@@ -37,6 +37,11 @@ and map position, cleared/discovered state per playthrough). Design: [`docs/LOCA
   asks the running flat game bound to the playthrough where the player is (`BglTracker::player`, one call, never stored) and
   refuses `no_game`, `no_position`, `interior`, `name_taken` or `limit` (64 per playthrough); `update()` needs the
   `updated_at` it read. A place belongs to the playthrough, not to a save. Routes: `api/v1/editing/location-places.php`.
+- `LocationPlaceWire`: the in-game chat's `/place <name> | <description>` (wire event `place_name`). It rides `rpc.game` (the
+  v2 capability list is full) and is granted as `place_names` in the init status together with the RPC token. It checks the
+  session is active at the event's generation, calls `LocationPlaces::here()` for the session's playthrough with that
+  session's game, and answers one status: `place_named` with the stored name, or `place_refused` with `unavailable`,
+  `bad_body`, `no_game`, `no_position`, `interior`, `name_taken` or `limit`. No request claim; a repeat is `name_taken`.
 
 Limit: the context carries no exact player position, so the "player is at" test uses the nearby line's anchor: the current
 place's catalog position, or outdoors the nearest observed actor within 2000 units. With no actor that close outdoors, the
@@ -44,8 +49,9 @@ named line is left out.
 
 ## Hooks elsewhere
 
-`api/v2/Dispatcher.php` (the event), `managers/MessageHandler/Native/response.php` (`location_sync` in the init
-acknowledgement), `managers/ContextManager/ContextManager.php` (the situation lines), `managers/Notification/NotifyHint.php`
+`api/v2/Dispatcher.php` (the catalog and `place_name` events), `api/v2/WireRouter.php`,
+`managers/ListenerManager/Native/synth_ingress.php` (the `place_name` payload), `managers/MessageHandler/Native/response.php`
+(`location_sync` and `place_names` in the init acknowledgement), `managers/ContextManager/ContextManager.php` (the situation lines), `managers/Notification/NotifyHint.php`
 (the hint topic), `api/routes.php` (the named-place and override routes), `managers/ListenerManager/Native/synth_location.php`
 (shown names in the current-location line), `managers/ContextManager/Native/data_location.php` (the world location string)
 and the Locations page (`ui/assets/locations.js`, Custom places and the record dialog's Edit).

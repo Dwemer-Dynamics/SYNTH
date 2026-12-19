@@ -11,6 +11,7 @@ struct ActorEventItem final {
     std::uint32_t form_id{};
     std::string origin_plugin, name;
     std::uint16_t form_type{};
+    static constexpr std::uint16_t weapon_form_type=0x2B; // ENUM_FORM_ID::kWEAP, the only death item.
     [[nodiscard]] bool valid() const noexcept {
         return form_id && form_id!=UINT32_MAX && context::valid_plugin_name(origin_plugin) &&
             !name.empty() && name.size()<=255 && form_type>0 && form_type<256;
@@ -90,7 +91,8 @@ public:
                 event.observed_at<owner_->captured_at() || event.observed_at>snapshot.captured_at() ||
                 now-event.observed_at>maximum_capture_delay) { ++bound->rejected;continue; }
             std::optional<ActorEventItem> item;
-            if (event.kind!=core::ActorEventKind::death) {
+            const bool death=event.kind==core::ActorEventKind::death;
+            if (!death || event.base_object) {
                 const ActorEventItem* found{};
                 bool duplicate=false;
                 for (const auto& candidate:metadata.items) {
@@ -98,8 +100,10 @@ public:
                     if (found) { duplicate=true;break; }
                     found=&candidate;
                 }
-                if (!found || duplicate || !found->valid()) { ++bound->rejected;continue; }
-                item=*found;
+                const bool usable=found && !duplicate && found->valid() &&
+                    (!death || found->form_type==ActorEventItem::weapon_form_type);
+                if (usable) item=*found;
+                else if (!death) { ++bound->rejected;continue; } // An unresolved killing weapon leaves the death without an item.
             }
             std::optional<context::ActorIdentity> other;
             if (event.other_actor) if (const auto* actor=resolve(event.other_actor)) other=context::identity_of(*actor);
