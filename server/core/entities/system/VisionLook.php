@@ -34,6 +34,12 @@ final class VisionLook extends AbstractVisionLook
         return VisionLookDao::current()->listAll($limit);
     }
 
+    /** Whether a place already has a look: described or authored text, or a lock. */
+    public static function placeKnown(string $placeKey): bool
+    {
+        return VisionLookDao::current()->placeKnown($placeKey);
+    }
+
     /** Stores a capture's description of a subject unless its look is locked; false when locked. */
     public static function describe(string $kind, string $key, string $playthroughId, string $name, string $description, string $worn, ?int $captureId): bool
     {

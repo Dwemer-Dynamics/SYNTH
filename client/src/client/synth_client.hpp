@@ -331,6 +331,10 @@ public:
     [[nodiscard]] bool nearby_equipment_ready() const noexcept {
         return nearby_equipment_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Background place looks (vision.place_background.v1): flat v2 only, granted by an init that carried place_vision.
+    [[nodiscard]] bool place_vision_ready() const noexcept {
+        return place_vision_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool social_tasks_ready() const noexcept {
         return social_tasks_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -620,6 +624,7 @@ public:
             place_names_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
+            place_vision_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
@@ -743,6 +748,10 @@ public:
             nearby_equipment_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->nearby_equipment &&
                 std::ranges::find(options_.capabilities, "context.nearby_equipment.v1") != options_.capabilities.end(),
+                std::memory_order_release);
+            place_vision_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->place_vision &&
+                std::ranges::find(options_.capabilities, "vision.place_background.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             social_tasks_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->social_tasks &&
@@ -1970,8 +1979,13 @@ public:
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
             if (interaction_mode != "store_only" && interaction_mode != "describe" &&
-                interaction_mode != "npc_portrait" && interaction_mode != "action_describe") {
+                interaction_mode != "npc_portrait" && interaction_mode != "action_describe" &&
+                interaction_mode != "place_describe") {
                 throw std::invalid_argument{"invalid visual interaction mode"};
+            }
+            // A background place look names no subject and needs the init's place_vision grant (flat v2 only).
+            if (interaction_mode == "place_describe" && (subject || !place_vision_negotiated_.load(std::memory_order_acquire))) {
+                throw std::invalid_argument{"place_describe requires the place_vision grant and no subject"};
             }
             // Use PipVision names its action, on a v2 flat session only; no other mode names one.
             if ((interaction_mode == "action_describe") != !action_id.empty() ||
@@ -3112,6 +3126,7 @@ private:
     std::mutex place_name_mutex_;
     std::atomic_bool name_targeting_negotiated_{};
     std::atomic_bool nearby_equipment_negotiated_{};
+    std::atomic_bool place_vision_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;
     std::atomic_bool halted_{};

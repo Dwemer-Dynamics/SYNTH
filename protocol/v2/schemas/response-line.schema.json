@@ -129,6 +129,9 @@
         "nearby_equipment": {
           "type": "boolean"
         },
+        "place_vision": {
+          "const": true
+        },
         "capabilities_max": {
           "const": 256
         },

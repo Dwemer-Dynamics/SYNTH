@@ -150,6 +150,15 @@ public:
         return context_recovery_->token();
     }
 
+    // A background place look runs on the live player turn. When an autochat departure, a failed reply or an action
+    // error left none, it gets a session child that the next player turn still cancels (shared with observation_turn).
+    [[nodiscard]] core::CancellationToken background_turn() {
+        std::scoped_lock lock{turn_mutex_};
+        if (!turn_cancellation_.is_cancelled() || session_.is_cancelled()) return turn_cancellation_.token();
+        if (!context_recovery_) context_recovery_.emplace(session_);
+        return context_recovery_->token();
+    }
+
     [[nodiscard]] core::CancellationToken replace_turn(bool close_capture = false) {
         std::scoped_lock lock{turn_mutex_};
         if (context_recovery_) {

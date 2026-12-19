@@ -117,7 +117,7 @@ function synth_visual_validate_request(array $request): array
         || !in_array($request['protocol_version'] ?? null, [1, 2], true)
         || ($request['game'] ?? '') !== 'fo4'
         || !in_array($request['runtime_variant'] ?? '', ['flat', 'vr'], true)
-        || !in_array($request['interaction_mode'] ?? '', $native ? ['store_only', 'describe', 'npc_portrait', 'action_describe']
+        || !in_array($request['interaction_mode'] ?? '', $native ? ['store_only', 'describe', 'npc_portrait', 'action_describe', 'place_describe']
             : ['store_only', 'describe', 'npc_portrait'], true)
         || !in_array($request['perspective'] ?? '', ['first_person', 'third_person', 'hmd'], true)
         || ($request['runtime_variant'] === 'vr' && $request['perspective'] !== 'hmd')
@@ -144,6 +144,10 @@ function synth_visual_validate_request(array $request): array
     if (($request['interaction_mode'] === 'npc_portrait' || ($native && in_array($request['interaction_mode'], ['describe', 'action_describe'], true)))
         && !isset($request['subject'])) {
         throw new SynthVisualRequestException(422, 'invalid_actor_identity', 'This visual mode requires subject.');
+    }
+    // A background place look (place_describe) is flat only and names no subject.
+    if ($request['interaction_mode'] === 'place_describe' && (isset($request['subject']) || $request['runtime_variant'] !== 'flat')) {
+        throw new SynthVisualRequestException(422, 'invalid_visual_request', 'place_describe is flat only and has no subject.');
     }
     // Use PipVision (action_describe) names the issued action it answers, on flat only; no other mode names one.
     if (($request['interaction_mode'] === 'action_describe') !== array_key_exists('action_id', $request)
@@ -220,12 +224,15 @@ function synth_visual_validate_runtime($db, array $request): array
     }
     $modeCapability = $request['interaction_mode'] === 'npc_portrait'
         ? 'visual_context.portrait'
-        : (in_array($request['interaction_mode'], ['describe', 'action_describe'], true) ? 'visual_context.describe' : 'visual_context.capture');
+        : (in_array($request['interaction_mode'], ['describe', 'action_describe', 'place_describe'], true) ? 'visual_context.describe' : 'visual_context.capture');
     if (!in_array($modeCapability, $capabilities, true)) {
         throw new SynthVisualRequestException(409, 'capability_not_negotiated', "Runtime did not negotiate {$modeCapability}.");
     }
     if ($request['interaction_mode'] === 'action_describe' && !in_array('action.use_pipvision', $capabilities, true)) {
         throw new SynthVisualRequestException(409, 'capability_not_negotiated', 'Runtime did not negotiate action.use_pipvision.');
+    }
+    if ($request['interaction_mode'] === 'place_describe' && !in_array('vision.place_background.v1', $capabilities, true)) {
+        throw new SynthVisualRequestException(409, 'capability_not_negotiated', 'Runtime did not negotiate vision.place_background.v1.');
     }
     if (($request['protocol_version'] ?? 1) === 2) {
         require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol_state.php';

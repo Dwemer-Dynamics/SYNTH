@@ -38,6 +38,8 @@ namespace synth::client {
 // and advances the save frontier. visual_tasks_ admits one capture at a time. Use PipVision
 // (action.use_pipvision) shares the same freeze, upload and bound reaction: begin_action() freezes the
 // action actor's frame from the action pump and describe_action() runs on that action's worker.
+// A background place look ("place_describe", vision.place_background.v1) names no subject, shows no
+// notice on success and asks for no reaction; PlaceVision decides when the session submits one.
 //
 // The session keeps the flat/VR hotkey entry, selected-actor targeting, player turn replacement
 // (passed per call and invoked at most once, only for "describe") and response line routing. The
@@ -124,6 +126,8 @@ public:
                 notify_("SYNTH PipVision: no nearby NPC can describe the scene");
                 return false;
             }
+        } else if (interaction_mode == "place_describe") {
+            if (!client_.place_vision_ready()) return false;
         } else if (interaction_mode != "store_only") {
             return false;
         }
@@ -132,8 +136,11 @@ public:
         if (!frozen) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
+        const auto place = frozen->interaction_mode == "place_describe";
+        // A background place look must not die on a turn an autochat departure or a failed reply already cancelled.
         const auto turn = frozen->interaction_mode == "describe"
-            ? std::forward<BeginTurn>(begin_turn)(frozen->subject ? actor_key(*frozen->subject) : std::string{}) : dialogue_.current_turn();
+            ? std::forward<BeginTurn>(begin_turn)(frozen->subject ? actor_key(*frozen->subject) : std::string{})
+            : place ? dialogue_.background_turn() : dialogue_.current_turn();
         const auto claimed = frozen->subject;
         const auto accepted = network_.try_submit(
             "network", tasks::TaskClass::current_turn, deadline, turn,
@@ -148,6 +155,7 @@ public:
                     const auto described = describe(frozen, cancellation, deadline, context_turn);
                     if (!described) return;
                     if (frozen.interaction_mode == "describe" && frozen.subject && !react(frozen, *described, cancellation)) return;
+                    if (frozen.interaction_mode == "place_describe") return;
                     notify_(frozen.interaction_mode == "npc_portrait"
                                 ? "SYNTH PipVision NPC portrait updated"
                                 : frozen.interaction_mode == "describe"
@@ -161,9 +169,13 @@ public:
             notify_("SYNTH PipVision queue is full");
             return false;
         }
-        dialogue_.claim_external(claimed ? std::optional{actor_key(*claimed)} : std::nullopt);
+        // A background place look is no conversation work, so it leaves external asks alone.
+        if (!place) dialogue_.claim_external(claimed ? std::optional{actor_key(*claimed)} : std::nullopt);
         return true;
     }
+
+    // Game thread: whether a capture is still being taken, uploaded or described.
+    [[nodiscard]] bool active() const noexcept { return visual_tasks_.load(std::memory_order_acquire) != 0; }
 
 private:
     // Everything one capture's worker needs, copied and frozen on the game thread.

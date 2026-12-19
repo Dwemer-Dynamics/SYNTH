@@ -231,6 +231,18 @@ another actor or another load is refused. After the capture is described the gam
 picture without replacing the player's turn. Busy, missing or changed actors are `rejected` with detail
 `refused: ...`. VR never advertises the capability.
 
+## Background place looks (2026-12-19)
+
+`vision.place_background.v1` is an optional flat-only capability, listed only while the player sets `[PipVision]
+BackgroundPlaces`, in the guarded tail after `context.world_events.perk.v1` and only once the server advertised
+`capabilities_max` 256. An accepted flat v2 init carries `place_vision: true` only while the server's
+`VISION_BACKGROUND_PLACES` is on. The game then posts a v2 visual capture with `interaction_mode` `place_describe`, no
+`subject` and no `action_id`, once per location per session, a few seconds after the player settled there. The server
+answers `ok: true` with `code` `place_known` (the place already has a look) or `place_unnamed` (no location) without a
+provider call; otherwise it describes the place once and keeps the text as the place's look. No reaction follows. A
+capture without the negotiated capability is refused with `capability_not_negotiated`, and one after the setting was
+turned off with `place_vision_disabled`. VR never advertises the capability.
+
 ## Take Held Item (2026-12-19)
 
 `action.take_held_item` is an optional flat-only capability. The client lists it in the guarded tail after

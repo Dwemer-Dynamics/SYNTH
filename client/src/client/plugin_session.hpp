@@ -35,6 +35,7 @@
 #include "client/spectator_sync.hpp"
 #include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
+#include "client/place_vision.hpp"
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
@@ -191,6 +192,7 @@ public:
                           FillerAdmission::available(variant), configuration_.audio.speech_gestures,
                           configuration_.behavior.use_pipvision,
                           configuration_.behavior.name_addressing,
+                          configuration_.behavior.background_places,
                           ContextPublication::capabilities_max_for(configuration_.server.base_url)),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
@@ -2291,6 +2293,30 @@ public:
             [this](std::string actor) { return begin_player_turn(std::move(actor), false, actions::confirm::Interrupt::new_line); });
     }
 
+    // Background place looks (flat): [PipVision] BackgroundPlaces and the init's place_vision grant.
+    [[nodiscard]] bool place_vision_ready() const noexcept {
+        return configuration_.behavior.background_places && client_.place_vision_ready();
+    }
+
+    // Game thread, from the periodic background snapshot: feeds the place settle timers.
+    void observe_place(const Snapshot& snapshot, core::SnapshotClock::time_point now) {
+        if (snapshot && snapshot->generation() == cancellation_.token().generation() && place_vision_ready())
+            places_.observe(*snapshot, now);
+    }
+
+    // Game thread: true once when a new place settled while no dialogue, reply, recording, action or capture is going
+    // on; the location is then tried for this session and the caller takes the HUD-free place_describe picture. The
+    // caller checks menus and combat.
+    [[nodiscard]] bool place_capture_due(core::SnapshotClock::time_point now) {
+        if (!place_vision_ready() || !client_.ready() || runtime_paused() || terminal_.load(std::memory_order_acquire) ||
+            halting_.load(std::memory_order_acquire) || composing_.load(std::memory_order_acquire) ||
+            dialogue_.recording() || player_voice_active() || requests_.responses() != 0 || actions_.active() != 0 ||
+            speech_.jobs_active() || !speech_.playback_idle() || narrator_.talking() || vision_.active() ||
+            !places_.due(now)) return false;
+        places_.mark_tried();
+        return true;
+    }
+
     // Copy the pointed actor and snapshot on the game thread; admission runs only on the network lane.
     [[nodiscard]] bool request_npc_diary(Snapshot snapshot, const integration::PromptTarget* retained = nullptr) {
         return request_diary(std::move(snapshot), protocol_native::DiaryRole::npc, retained);
@@ -2787,6 +2813,8 @@ private:
     // Its line callback captures this session. Its network task captures it, and ~PluginSession
     // joins the network lane first, so no task or counter guard outlives it.
     VisualCapture vision_;
+    // Game thread: the locations this session has tried for a background place look.
+    PlaceVision places_;
     // Game thread: whether a game menu (the Pip-Boy included) was open last frame; Use PipVision never captures then.
     std::atomic_bool menu_open_{};
     // Game-thread-only postcombat remark: a child of the turn token, so input and load cancel it too.

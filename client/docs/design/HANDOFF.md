@@ -227,6 +227,14 @@ capture, two frames before the picture is frozen, and both are put back right af
 another session or after two seconds. Only the exact 1.11.240 runtime is touched. No protocol change; the server keeps
 the looks (SynthServer P26). Nothing is checked in game. See ALPHA-ACCEPTANCE.md.
 
+## Background place looks candidate
+
+Flat only and off by default: `[PipVision] BackgroundPlaces` lists `vision.place_background.v1` (guarded tail, 256 only).
+After the init's `place_vision` grant, `PlaceVision` (`client/place_vision.hpp`) watches the periodic snapshot's location;
+4 s after arriving and 10 s after the last cell change, with no menu, combat, dialogue, reply, recording or other capture,
+the flat pump hides the HUD and sends one `place_describe` capture through `VisualCapture`, once per location per
+session. The server describes it only while the place has no look. Nothing is checked in game. See ALPHA-ACCEPTANCE.md.
+
 ## NPC biography and SPECIAL candidate
 
 Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](../../../server/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../../protocol/v2/README.md).

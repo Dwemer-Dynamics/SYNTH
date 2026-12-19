@@ -39,6 +39,17 @@ final class VisionLookDao
         );
     }
 
+    /** Whether the place look $placeKey has described or authored text or is locked. */
+    public function placeKnown(string $placeKey): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_vision_look
+              WHERE subject_kind = 'location' AND subject_key = ? AND playthrough_id = ''
+                AND (locked OR description <> '' OR COALESCE(authored, '') <> '') LIMIT 1",
+            [$placeKey]
+        ) !== false;
+    }
+
     /**
      * Stores a description made from a capture, creating the look when missing. A locked look keeps its text: false then.
      * The authored text is never changed.
