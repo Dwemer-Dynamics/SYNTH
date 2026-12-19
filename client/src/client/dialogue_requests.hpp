@@ -143,14 +143,16 @@ public:
 
     // Uploads the recording, then publishes context and sends the opaque media reference. An empty
     // recognition result arrives as a `speech_not_recognized` status line; transport or server
-    // failures release the conversation hold and report separately.
+    // failures release the conversation hold and report separately. Name candidates ride along for the server's
+    // name-addressing check (speech.name_targeting.v1); a `speech_retarget` answer arrives as a status line.
     [[nodiscard]] bool submit_voice(Snapshot snapshot, std::vector<std::byte> wave, protocol_native::Identity target,
                                     protocol_native::ControlSelection controls, tasks::TaskLanes::Deadline deadline,
-                                    core::CancellationToken turn) {
+                                    core::CancellationToken turn, std::vector<protocol_native::Identity> name_candidates = {}) {
         const auto accepted = network_.try_submit(
             "network", tasks::TaskClass::current_turn, deadline, std::move(turn),
             tasks::TaskLanes::track_activity(responses_,
-            [this, wave = std::move(wave), snapshot = std::move(snapshot), target, controls](
+            [this, wave = std::move(wave), snapshot = std::move(snapshot), target, controls,
+             name_candidates = std::move(name_candidates)](
                 const core::CancellationToken& cancellation) mutable {
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
 
@@ -182,7 +184,7 @@ public:
                     const auto outcome = client_.send_audio(
                         media, [this, snapshot, cancellation](const protocol_native::Line& line) {
                             route_line_(line, snapshot, cancellation);
-                        }, context_outcome.context_binding, controls);
+                        }, context_outcome.context_binding, controls, name_candidates);
                     input_outcome_(outcome);
                     const bool social_rejected=social_input_(outcome);
                     if (outcome.status != RequestStatus::complete && outcome.status != RequestStatus::cancelled) {

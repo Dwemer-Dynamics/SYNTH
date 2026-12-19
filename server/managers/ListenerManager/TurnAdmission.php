@@ -13,6 +13,44 @@ use Synth\Managers\ActionsManager\SocialTaskEvents;
 // trigger, a social task directive, a refusal) answers and exits. Reached from api/v2 PipelineRouter.
 final class TurnAdmission
 {
+    // Voice name addressing: the flat client offers its nearby named listeners with a fallback-targeted voice turn.
+    public const NAME_TARGETING_CAPABILITY = 'speech.name_targeting.v1';
+    public const NAME_TARGETING_SETTING = 'SPEECH_NAME_TARGETING';
+
+    /** The flat v2 lane that listed name targeting; VR and v1 never may. */
+    public static function nameTargetingSupported(array $event): bool
+    {
+        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+            && in_array(self::NAME_TARGETING_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /** The init grant: a supported init while SPEECH_NAME_TARGETING is on. */
+    public static function nameTargetingOffered(array $event): bool
+    {
+        return ($event['type'] ?? '') === 'init' && self::nameTargetingSupported($event) && self::nameTargetingEnabled();
+    }
+
+    private static function nameTargetingEnabled(): bool
+    {
+        return filter_var(Bootstrap::config(self::NAME_TARGETING_SETTING) ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    // The one offered candidate other than the bound target that the transcript opens with, or null. No match, two or
+    // more matches (two NPCs named Nick) or a match on the bound target keep the turn. No model call.
+    private static function nameRetarget($db, array $event, string $transcript): ?array
+    {
+        $candidates = $event['payload']['name_candidates'] ?? null;
+        if (!is_array($candidates) || !self::nameTargetingSupported($event) || !self::nameTargetingEnabled()) return null;
+        $matches = ListenerRouter::addressed($transcript, array_map(static fn(array $candidate): string =>
+            strval($candidate['display_name'] ?? ''), $candidates));
+        if (count($matches) !== 1) return null;
+        $named = $candidates[$matches[0]];
+        $bound = synth_protocol_original_context($db, $event)['target'] ?? null;
+        $key = static fn(array $actor): string => strval($actor['playthrough_id'] ?? '').'|'
+            .strtolower(strval($actor['origin_plugin'] ?? '')).'|'.strtoupper(strval($actor['form_id'] ?? ''));
+        return is_array($bound) && $key($bound) === $key($named) ? null : $named;
+    }
+
     // Returns [transcript, inventory prompt text, Auto Chat selected] for the pipeline.
     public static function admit($db, array $event, array &$gameRequest): array
     {
@@ -34,6 +72,11 @@ final class TurnAdmission
                 exit;
             }
             synth_protocol_assert_request_active();
+            $retarget = self::nameRetarget($db, $event, $transcript);
+            if ($retarget !== null) {
+                synth_protocol_emit_ack('speech_retarget', ['retarget' => ['target' => $retarget, 'transcript' => $transcript]]);
+                exit;
+            }
         }
         if (in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)) {
             try {

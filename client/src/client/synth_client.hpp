@@ -308,6 +308,10 @@ public:
     [[nodiscard]] bool npc_hypnosis_ready() const noexcept {
         return npc_hypnosis_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Voice name addressing (speech.name_targeting.v1): flat v2 only, granted by an init that carried name_targeting.
+    [[nodiscard]] bool name_targeting_ready() const noexcept {
+        return name_targeting_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool social_tasks_ready() const noexcept {
         return social_tasks_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -547,6 +551,7 @@ public:
             everyone_negotiated_.store(false, std::memory_order_release);
             readable_notes_negotiated_.store(false, std::memory_order_release);
             npc_hypnosis_negotiated_.store(false, std::memory_order_release);
+            name_targeting_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
@@ -645,6 +650,10 @@ public:
                 std::memory_order_release);
             npc_hypnosis_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->npc_hypnosis && uses_npc_hypnosis_contract(),
+                std::memory_order_release);
+            name_targeting_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->name_targeting &&
+                std::ranges::find(options_.capabilities, "speech.name_targeting.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             social_tasks_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->social_tasks &&
@@ -1612,8 +1621,10 @@ public:
             command.kind==runtime::SocialTaskCommandKind::arrived);
     }
 
+    // Name candidates are dropped unless this session was granted speech.name_targeting.v1.
     [[nodiscard]] RequestOutcome send_audio(const protocol_native::Media& media,
-                                            LineCallback callback = {}, ContextBinding binding = {}, const protocol_native::ControlSelection& selection = {}) {
+                                            LineCallback callback = {}, ContextBinding binding = {}, const protocol_native::ControlSelection& selection = {},
+                                            const std::vector<protocol_native::Identity>& name_candidates = {}) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1629,7 +1640,8 @@ public:
             request_id = next_id("audio");
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
-            body = protocol_native::encode_input_audio(carrier_context(request_id, turn_id, binding), media, selection);
+            body = protocol_native::encode_input_audio(carrier_context(request_id, turn_id, binding), media, selection,
+                name_targeting_ready() ? name_candidates : std::vector<protocol_native::Identity>{});
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
     }
@@ -2845,6 +2857,7 @@ private:
     std::atomic_bool everyone_negotiated_{};
     std::atomic_bool readable_notes_negotiated_{};
     std::atomic_bool npc_hypnosis_negotiated_{};
+    std::atomic_bool name_targeting_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;
     std::atomic_bool halted_{};

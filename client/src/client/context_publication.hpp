@@ -143,7 +143,8 @@ public:
                                                              bool paired_menu_routes = false,
                                                              bool filler_ready = false,
                                                              bool speech_gestures = false,
-                                                             bool use_pipvision = false) {
+                                                             bool use_pipvision = false,
+                                                             bool name_targeting = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -285,6 +286,10 @@ public:
         // on. VR never lists them.
         if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < 128)
             result.push_back("speech.gesture.v1");
+        // Voice name addressing ([Dialogue] NameAddressing); the server grants it only while SPEECH_NAME_TARGETING is on.
+        // VR never lists it.
+        if (variant == core::RuntimeVariant::flat && name_targeting && result.size() < 128)
+            result.push_back("speech.name_targeting.v1");
         // Use PipVision ([Actions] UsePipVision): an NPC may choose one PipVision look on a direct player line. VR never
         // lists it (no proven headset capture for this path). Listed last so a full manifest drops it.
         if (variant == core::RuntimeVariant::flat && use_pipvision && result.size() < 128)

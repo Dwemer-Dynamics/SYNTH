@@ -44,6 +44,11 @@ final class BglInnerLife
     private const MAIL_READ = 3;
     // Longest profile text sent, in characters.
     private const MAX_PROFILE_TEXT = 600;
+    // A companion's recent history (CHIM 4 BglManager README "Companions: recent history"): at most this many lines, its own
+    // thoughts and diary entries included, and this many bytes; the oldest are cut first.
+    private const HISTORY_LINES = 20;
+    private const HISTORY_BYTES = 2400;
+    private const HISTORY_LINE_CHARS = 300;
     private const PROFILE = ['core' => 'Who they are', 'npc_static_bio' => 'Background', 'personality' => 'Personality',
         'occupation' => 'Occupation', 'goals' => 'Goals'];
 
@@ -297,15 +302,22 @@ final class BglInnerLife
                 $data .= $known . "\n";
             }
         }
-        $own = [];
-        foreach (array_reverse($recent) as $entry) {
-            if ($entry['kind'] !== 'letter') {
-                $own[] = '- ' . ($entry['kind'] === 'diary' ? 'Diary' : 'Thought') . ' (' . ($journal->dateTimeOf($entry['gamets']) ?? '?')
-                    . '): ' . self::clip($entry['body'], 600);
+        $history = $npc['reason'] === 'companion' ? self::history($playthroughId, $load, $npc, $recent, $journal) : [];
+        if ($history !== []) {
+            // With a history its own thoughts and diary entries are in it, so the separate list is left out (as CHIM 4).
+            $data .= "Recent history, what you lived through lately with {$player} and alone, oldest first:\n"
+                . implode("\n", $history) . "\n";
+        } else {
+            $own = [];
+            foreach (array_reverse($recent) as $entry) {
+                if ($entry['kind'] !== 'letter') {
+                    $own[] = '- ' . ($entry['kind'] === 'diary' ? 'Diary' : 'Thought') . ' ('
+                        . ($journal->dateTimeOf($entry['gamets']) ?? '?') . '): ' . self::clip($entry['body'], 600);
+                }
             }
-        }
-        if ($own !== []) {
-            $data .= "Your recent thoughts and diary, oldest first:\n" . implode("\n", array_slice($own, -4)) . "\n";
+            if ($own !== []) {
+                $data .= "Your recent thoughts and diary, oldest first:\n" . implode("\n", array_slice($own, -4)) . "\n";
+            }
         }
         $met = [];
         foreach (array_reverse(BglEncounter::forNpc(null, $playthroughId, (string) $npc['npc_form_id'], $load,
@@ -329,6 +341,58 @@ final class BglInnerLife
             ['role' => 'system', 'content' => trim($system)],
             ['role' => 'user', 'content' => trim($data)],
         ];
+    }
+
+    /**
+     * A companion's recent history lines, oldest first: its visible conversation history at the load (BglLife::recentHistory, the
+     * dialogue reader's lines and save ancestry) merged by game time with its own thoughts and diary entries, the newest
+     * HISTORY_LINES within HISTORY_BYTES. Empty when it has no visible history line, so the prompt keeps the thoughts list.
+     *
+     * @param array<string, mixed> $load
+     * @param array<string, mixed> $npc
+     * @param list<array{kind: string, title: ?string, body: string, gamets: int}> $recent newest first
+     * @return list<string>
+     */
+    private static function history(string $playthroughId, array $load, array $npc, array $recent, AdventureJournal $journal): array
+    {
+        try {
+            $rows = BglLife::recentHistory(null, $playthroughId, (string) $npc['npc_form_id'], (string) $npc['npc_plugin'], $load,
+                self::HISTORY_LINES);
+        } catch (\Doctrine\DBAL\Exception $error) {
+            // A history that cannot be read only loses the block; the run keeps its thoughts list.
+            \Logger::info('[bgl-life] recent history skipped (' . $error::class . ').');
+            $rows = [];
+        }
+        if ($rows === []) {
+            return [];
+        }
+        $line = static fn (string $text): string => self::clip(preg_replace('/\s+/u', ' ', $text) ?? '', self::HISTORY_LINE_CHARS);
+        $items = [];
+        $clock = 0;
+        foreach ($rows as $order => $row) {
+            // A line without a known game time keeps the time of the line before it.
+            $clock = $row['gamets'] ?? $clock;
+            $items[] = [$clock, 0, $order, ($row['gamets'] === null ? '' : '(' . ($journal->dateTimeOf($row['gamets']) ?? '?') . ') ')
+                . $line($row['data'])];
+        }
+        foreach (array_reverse($recent) as $order => $entry) {
+            if ($entry['kind'] !== 'letter') {
+                $items[] = [$entry['gamets'], 1, $order, '(' . ($journal->dateTimeOf($entry['gamets']) ?? '?') . ') '
+                    . ($entry['kind'] === 'diary' ? 'Your diary: ' : 'Your thought: ') . $line($entry['body'])];
+            }
+        }
+        usort($items, static fn (array $a, array $b): int => [$a[0], $a[1], $a[2]] <=> [$b[0], $b[1], $b[2]]);
+        $lines = [];
+        $bytes = 0;
+        foreach (array_reverse(array_slice($items, -self::HISTORY_LINES)) as $item) {
+            $bytes += strlen('- ' . $item[3]) + 1;
+            if ($bytes > self::HISTORY_BYTES) {
+                break;
+            }
+            $lines[] = '- ' . $item[3];
+        }
+
+        return array_reverse($lines);
     }
 
     /**

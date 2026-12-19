@@ -272,10 +272,14 @@ struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Iden
     std::optional<std::uint32_t> once_day; };
 // The NPC of a meeting entry reached its place on that day (context.schema.json schedule_arrival; flat npc.schedules).
 struct ScheduleArrival { std::string schedule_id; std::uint64_t revision{}; std::uint32_t day{}; };
+// speech.name_targeting.v1: the spoken line opened with another offered candidate's name; nothing else ran.
+struct SpeechRetarget { Identity target; std::string transcript; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
     std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
-    bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{}; };
+    bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
+    // speech.name_targeting.v1 (flat): the init grant, and the terminal `speech_retarget` answer to a voice turn.
+    bool name_targeting{}; std::optional<SpeechRetarget> speech_retarget; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -929,7 +933,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media", "name_targeting", "retarget"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1028,6 +1032,17 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).npc_hypnosis = boolean(payload, "npc_hypnosis");
         if (payload.find("speech_gesture"))
             std::get<Status>(line.payload).speech_gesture = boolean(payload, "speech_gesture");
+        if (payload.find("name_targeting"))
+            std::get<Status>(line.payload).name_targeting = boolean(payload, "name_targeting");
+        if (const auto* retarget = payload.find("retarget"); retarget || std::get<Status>(line.payload).code == "speech_retarget") {
+            if (!retarget || std::get<Status>(line.payload).code != "speech_retarget" || line.runtime_variant != "flat")
+                throw std::invalid_argument{"invalid speech retarget"};
+            closed_object(*retarget, {"target", "transcript"});
+            SpeechRetarget parsed{identity(required(*retarget, "target")), text(*retarget, "transcript")};
+            if (parsed.target.display_name.empty() || parsed.transcript.empty() || parsed.transcript.size() > 4096)
+                throw std::invalid_argument{"invalid speech retarget"};
+            std::get<Status>(line.payload).speech_retarget = std::move(parsed);
+        }
         if (payload.find("plugin_actions"))
             std::get<Status>(line.payload).plugin_actions = boolean(payload, "plugin_actions");
         if (payload.find("menu_portraits"))
@@ -2260,11 +2275,24 @@ inline std::string encode_input_text(const EventContext& context, std::string te
     }
     return encode_event(context,"input_text",json::Value{std::move(payload)});
 }
-inline std::string encode_input_audio(const EventContext& context, const Media& value, const ControlSelection& selection = {}) {
+// name_candidates (speech.name_targeting.v1, flat): two to eight named nearby listeners, sent only when the target came
+// from the nearest-NPC fallback, so the server may answer a line that opens with another one's name.
+inline std::string encode_input_audio(const EventContext& context, const Media& value, const ControlSelection& selection = {},
+                                      const std::vector<Identity>& name_candidates = {}) {
     auto encoded_media = media_value(value);
     auto payload = object({{"media",std::move(encoded_media)}});
     append_control_selection(payload, context, selection);
     append_conversation_id(payload, context);
+    if (!name_candidates.empty()) {
+        if (context.protocol_version != 2 || context.context_sequence == 0 || context.runtime_variant != "flat" ||
+            name_candidates.size() < 2 || name_candidates.size() > 8 ||
+            std::ranges::find(context.capabilities, "speech.name_targeting.v1") == context.capabilities.end() ||
+            std::ranges::any_of(name_candidates, [](const Identity& candidate) { return candidate.display_name.empty(); }))
+            throw std::invalid_argument{"invalid or unnegotiated name candidates"};
+        json::Value::Array candidates;
+        for (const auto& candidate : name_candidates) candidates.push_back(identity_value(candidate));
+        payload.emplace_back("name_candidates", json::Value{std::move(candidates)});
+    }
     return encode_event(context,"input_audio",json::Value{std::move(payload)});
 }
 

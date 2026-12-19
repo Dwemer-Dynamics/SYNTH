@@ -106,6 +106,9 @@ struct BehaviorConfig {
     // Flat [Actions] UsePipVision: offer action.use_pipvision so an NPC may look through PipVision when asked. Off by
     // default (each look is one extra vision model call); not checked in game yet.
     bool use_pipvision{};
+    // [Dialogue] NameAddressing: a line that opens with a nearby NPC's name goes to that NPC instead of the nearest
+    // one. Only replaces the nearest-NPC fallback; off by default because it changes the never-retarget rule.
+    bool name_addressing{};
 };
 
 struct AudioConfig {
@@ -439,6 +442,8 @@ inline void apply(Config& config,
         config.behavior.companion_orders = parse_bool(value, qualified);
     else if (section == "Actions" && key == "UsePipVision")
         config.behavior.use_pipvision = parse_bool(value, qualified);
+    else if (section == "Dialogue" && key == "NameAddressing")
+        config.behavior.name_addressing = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "HideHUD")
         config.behavior.pip_vision_hide_hud = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "PortraitFOV") {
@@ -549,7 +554,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
                 section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools" &&
-                section != "Actions") {
+                section != "Actions" && section != "Dialogue") {
                 throw ConfigError{"unknown configuration section at " + std::string{source} + ":" +
                                   std::to_string(line_number)};
             }

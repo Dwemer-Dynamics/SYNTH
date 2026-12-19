@@ -57,6 +57,16 @@ final class BglLife
         return BglLifeDao::current($db)->entries($playthroughId, $npcFormId, $load, $kinds, $limit);
     }
 
+    /**
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array{type: string, data: string, gamets: ?int}>
+     */
+    public static function recentHistory(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, array $load,
+        int $limit): array
+    {
+        return BglLifeDao::current($db)->recentHistory($playthroughId, $npcFormId, $npcPlugin, $load, $limit);
+    }
+
     /** @return array<string, string> */
     public static function profile(?object $db, string $playthroughId, string $npcFormId, string $npcName): array
     {
