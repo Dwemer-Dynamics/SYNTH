@@ -7,7 +7,9 @@
  * terminal hacked, items crafted at a station, a location cleared) and the settlement work and gathering of
  * context.world_events.detail.v2 (items built in one workshop visit, plants harvested), the player getting addicted
  * (context.world_events.detail.v3), an activator the player used (a switch, button or lever) under
- * context.world_events.activation.v1, and a perk the player took (with its rank) under context.world_events.perk.v1.
+ * context.world_events.activation.v1, a perk the player took (with its rank) under context.world_events.perk.v1, a
+ * survival illness the player came down with under context.world_events.illness.v1, and a perk magazine the player read
+ * for the first time under context.world_events.magazine.v1.
  *
  * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
  * quoted for the prompt.
@@ -23,7 +25,7 @@ final class WorldEvent
     // conf_schema.json WORLD_EVENTS_IGNORED.values must list every kind here, or players cannot switch a new kind off.
     public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
         'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::DETAIL_V3_KINDS, ...self::ACTIVATION_KINDS,
-        ...self::PERK_KINDS];
+        ...self::PERK_KINDS, ...self::ILLNESS_KINDS, ...self::MAGAZINE_KINDS];
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
@@ -39,6 +41,12 @@ final class WorldEvent
     // Kinds only a client that listed PERK_CAPABILITY may send; the init grants them as perk_events.
     public const PERK_KINDS = ['player_perk_gained'];
     public const PERK_CAPABILITY = 'context.world_events.perk.v1';
+    // Kinds only a client that listed ILLNESS_CAPABILITY may send; the init grants them as illness_events.
+    public const ILLNESS_KINDS = ['player_illness'];
+    public const ILLNESS_CAPABILITY = 'context.world_events.illness.v1';
+    // Kinds only a client that listed MAGAZINE_CAPABILITY may send; the init grants them as magazine_events.
+    public const MAGAZINE_KINDS = ['player_magazine_read'];
+    public const MAGAZINE_CAPABILITY = 'context.world_events.magazine.v1';
     // A perk rank; the client sums the ranks held along one perk's rank chain.
     public const RANK_LIMIT = 255;
     public const CRIMES = ['murder', 'assault', 'theft', 'pickpocket'];
@@ -67,6 +75,8 @@ final class WorldEvent
         'player_addicted' => [['object'], []],
         'object_activated' => [['object'], []],
         'player_perk_gained' => [['object', 'rank'], []],
+        'player_illness' => [['object'], []],
+        'player_magazine_read' => [['object'], []],
     ];
     private const MAX_WIRE_INTEGER = 9007199254740991;
 
@@ -244,6 +254,50 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether an init asks for perk magazines read on a lane that may have world events.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isMagazineOffered(array $event): bool
+    {
+        return self::isOffered($event) && in_array(self::MAGAZINE_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Tells whether a validated list carries a magazine read its event did not list MAGAZINE_CAPABILITY for.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @param array<string, mixed> $event The decoded wire event that carries them.
+     */
+    public static function needsMagazine(array $events, array $event): bool
+    {
+        return !in_array(self::MAGAZINE_CAPABILITY, $event['capabilities'] ?? [], true)
+            && array_intersect(array_column($events, 'kind'), self::MAGAZINE_KINDS) !== [];
+    }
+
+    /**
+     * Tells whether an init asks for survival illnesses on a lane that may have world events.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isIllnessOffered(array $event): bool
+    {
+        return self::isOffered($event) && in_array(self::ILLNESS_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Tells whether a validated list carries an illness its event did not list ILLNESS_CAPABILITY for.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @param array<string, mixed> $event The decoded wire event that carries them.
+     */
+    public static function needsIllness(array $events, array $event): bool
+    {
+        return !in_array(self::ILLNESS_CAPABILITY, $event['capabilities'] ?? [], true)
+            && array_intersect(array_column($events, 'kind'), self::ILLNESS_KINDS) !== [];
+    }
+
+    /**
      * Writes the sentence the prompt history shows for one validated event.
      *
      * @param array<string, mixed> $event A validated world event.
@@ -300,6 +354,10 @@ final class WorldEvent
             case 'player_perk_gained':
                 // Past tense like CHIM's skill_increase line; a first rank says no rank.
                 return $playerName . ' took ' . $name($event['object']) . ($event['rank'] > 1 ? ' (rank ' . $event['rank'] . ')' : '') . '.';
+            case 'player_illness':
+                return $playerName . ' has come down with ' . $name($event['object']) . '.';
+            case 'player_magazine_read':
+                return $playerName . ' reads ' . $name($event['object']) . '.';
             default:
                 return $name($event['actor']) . ' falls to the ground, badly hurt.';
         }
@@ -357,7 +415,7 @@ final class WorldEvent
             'lock_picked', 'terminal_hacked' => !array_key_exists('object', $event) || self::validForm($event['object']),
             'items_crafted', 'settlement_built' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated'])
                 && (!array_key_exists('object', $event) || self::validForm($event['object'])),
-            'location_cleared', 'player_addicted', 'object_activated' => self::validForm($event['object']),
+            'location_cleared', 'player_addicted', 'object_activated', 'player_illness', 'player_magazine_read' => self::validForm($event['object']),
             'items_harvested' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated']),
             'player_perk_gained' => self::validForm($event['object']) && is_int($event['rank']) && $event['rank'] >= 1
                 && $event['rank'] <= self::RANK_LIMIT,

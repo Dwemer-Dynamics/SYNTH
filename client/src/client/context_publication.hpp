@@ -347,8 +347,16 @@ public:
         // server's action_before_reply grant. Flat and VR. Listed only once the server took 256 capabilities.
         if (capabilities_max >= 256 && result.size() < capabilities_max)
             result.push_back("action.before_reply.v1");
+        // A survival illness the player came down with (player_illness): sent only after the server's illness_events grant.
+        // Listed after action.before_reply.v1, so only a server that took 256 capabilities sees it; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
+            result.push_back("context.world_events.illness.v1");
+        // A perk magazine the player read for the first time (player_magazine_read): sent only after the server's
+        // magazine_events grant. Listed after illness.v1, so only a server that took 256 capabilities sees it; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
+            result.push_back("context.world_events.magazine.v1");
         // Background place looks ([PipVision] BackgroundPlaces): the server grants place_vision only while
-        // VISION_BACKGROUND_PLACES is on. Only for a server that took 256 capabilities, after perk.v1; VR never lists it.
+        // VISION_BACKGROUND_PLACES is on. Only for a server that took 256 capabilities, after magazine.v1; VR never lists it.
         if (variant == core::RuntimeVariant::flat && background_places && capabilities_max >= 256 &&
             result.size() < capabilities_max)
             result.push_back("vision.place_background.v1");

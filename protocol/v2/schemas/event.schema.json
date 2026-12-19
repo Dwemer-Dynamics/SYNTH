@@ -1160,6 +1160,82 @@
       }
     },
     {
+      "$comment": "illness-events: player_illness needs context.world_events.illness.v1",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world_events"
+            ],
+            "properties": {
+              "world_events": {
+                "contains": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "player_illness"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "context.world_events.illness.v1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "magazine-events: player_magazine_read needs context.world_events.magazine.v1",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world_events"
+            ],
+            "properties": {
+              "world_events": {
+                "contains": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "player_magazine_read"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "context.world_events.magazine.v1"
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {

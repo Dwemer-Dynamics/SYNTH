@@ -56,7 +56,13 @@ using namespace std::literals;
 // - player_addicted (detail.v3): TESMagicEffectApplyEvent on the player whose effect belongs to an addiction spell named by
 //   some ALCH's addictionItem (the map is read from TESDataHandler; no FormIDs are hard-coded). At most once per addiction
 //   per addiction_quiet_hours of game time. Effects applied while loading, and for addiction_settle after, are dropped,
-//   since a load may re-apply the addictions the player already has. Survival illnesses are not included.
+//   since a load may re-apply the addictions the player already has.
+// - player_illness (illness.v1): the same TESMagicEffectApplyEvent, for an effect of a survival illness. Survival mode
+//   gives an illness by equipping its ALCH on the player, so the map is every effect of an ALCH carrying the
+//   HC_EffectType_Disease keyword (matched by EditorID, which keywords keep at runtime; no FormIDs are hard-coded), minus
+//   any effect an ALCH without that keyword also lists (antibiotics share the keyword on their effect). The event names
+//   the illness ALCH. Same load settle as addictions, then at most once per illness per illness_quiet_hours of game time.
+//   A cure is not reported.
 class FlatDetailEvents final {
 public:
     // Idempotent. Each source is optional; a missing one only leaves its kind silent.
@@ -70,7 +76,7 @@ public:
         RE::Workshop::RegisterForItemPlaced(&placed_sink_);
         if (auto* harvest = RE::TESHarvestEvent::ItemHarvested::GetEventSource()) harvest->RegisterSink(&harvest_sink_);
         if (auto* effects = RE::TESMagicEffectApplyEvent::GetEventSource()) effects->RegisterSink(&affliction_sink_);
-        REX::INFO("SYNTH detail events: lock, terminal, crafting, cleared-location, workshop, harvest and addiction sinks installed");
+        REX::INFO("SYNTH detail events: lock, terminal, crafting, cleared-location, workshop, harvest and addiction/illness sinks installed");
     }
 
     // Not granted, turned off, a new save or session retirement: forget everything observed.
@@ -85,13 +91,22 @@ public:
         workshop_open_ = false;
         cleared_.clear();
         addicted_.clear();
+        ill_.clear();
         settled_ = false;
+    }
+
+    // Game thread: whether a base form is a survival illness ALCH. Survival mode gives an illness by equipping it on the
+    // player, which is not the player using an aid item.
+    static bool illness_item(std::uint32_t form_id) {
+        (void)illnesses();
+        return illness_items_.contains(form_id);
     }
 
     // Game pump only. Appends at most the free room of the batch. `detail`, `detail_v2` and `detail_v3` are the server's
     // grants; a kind without its grant is dropped as observed.
+    // `illness` is the illness_events grant.
     static void poll(core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out, bool detail, bool detail_v2,
-                     bool detail_v3) {
+                     bool detail_v3, bool illness) {
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!installed_ || !ui || !player) return;
@@ -116,7 +131,7 @@ public:
         for (std::size_t i = 0; i < count; ++i) {
             const auto& entry = raw[i];
             const bool v2 = entry.kind == RawKind::placed || entry.kind == RawKind::harvested;
-            const bool granted = entry.kind == RawKind::afflicted ? detail_v3 : v2 ? detail_v2 : detail;
+            const bool granted = entry.kind == RawKind::afflicted ? detail_v3 || illness : v2 ? detail_v2 : detail;
             if (!granted) continue;
             switch (entry.kind) {
                 case RawKind::lock:
@@ -159,7 +174,13 @@ public:
                     break;
                 }
                 case RawKind::afflicted:
-                    if (now >= settle_until_) addicted(entry.first, now, out);
+                    if (now < settle_until_) break;
+                    (void)addictions();  // Both maps built publish the sink's filter.
+                    if (illnesses().contains(entry.first)) {
+                        if (illness) fell_ill(entry.first, now, out);
+                    } else if (detail_v3) {
+                        addicted(entry.first, now, out);
+                    }
                     break;
             }
         }
@@ -199,6 +220,7 @@ private:
     static constexpr auto harvest_window = 30s;
     static constexpr auto addiction_settle = 10s;
     static constexpr double addiction_quiet_hours = 10.0 / 60.0;
+    static constexpr double illness_quiet_hours = 1.0;
     // An addiction spell's magic effect: the spell (the event's object) and the ALCH that names it.
     struct Addiction final {
         std::uint32_t spell{}, item{};
@@ -266,8 +288,8 @@ private:
                                               RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*) override {
             const auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || event.target.get() != player || event.magicEffectFormID == 0) return RE::BSEventNotifyControl::kContinue;
-            // Once the map is built, effects of no addiction never take a ring slot.
-            if (const auto* known = addiction_effects_.load(std::memory_order_acquire);
+            // Once the maps are built, effects of no addiction or illness never take a ring slot.
+            if (const auto* known = known_effects_.load(std::memory_order_acquire);
                 known && !std::ranges::binary_search(*known, event.magicEffectFormID))
                 return RE::BSEventNotifyControl::kContinue;
             record({RawKind::afflicted, event.magicEffectFormID});
@@ -288,12 +310,62 @@ private:
                 if (effect && effect->effectSetting)
                     addictions_.try_emplace(effect->effectSetting->GetFormID(), Addiction{spell->GetFormID(), item->GetFormID()});
         }
-        // Published once and kept for the process (sorted, from the map's order), so the sink can read it on any thread.
+        REX::INFO("SYNTH detail events: {} addiction effects mapped", addictions_.size());
+        publish_known_effects();
+        return addictions_;
+    }
+
+    // Game thread, once per process: survival illness effects to their illness ALCH (see the class comment).
+    static const std::map<std::uint32_t, std::uint32_t>& illnesses() {
+        if (illnesses_built_) return illnesses_;
+        illnesses_built_ = true;
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        if (!handler) return illnesses_;
+        std::set<std::uint32_t> shared;
+        for (const auto* item : handler->GetFormArray<RE::AlchemyItem>()) {
+            if (!item) continue;
+            const bool disease = item->HasKeywordString("HC_EffectType_Disease"sv);
+            for (const auto* effect : item->listOfEffects) {
+                if (!effect || !effect->effectSetting) continue;
+                const auto id = effect->effectSetting->GetFormID();
+                if (disease) illnesses_.try_emplace(id, item->GetFormID());
+                else shared.insert(id);
+            }
+        }
+        for (const auto id : shared) illnesses_.erase(id);
+        for (const auto& entry : illnesses_) illness_items_.insert(entry.second);
+        REX::INFO("SYNTH detail events: {} illness effects mapped", illnesses_.size());
+        publish_known_effects();
+        return illnesses_;
+    }
+
+    // Once both maps are built: their effects, sorted, published once and kept for the process so the sink can read
+    // them on any thread.
+    static void publish_known_effects() {
+        if (!addictions_built_ || !illnesses_built_ || known_effects_.load(std::memory_order_acquire)) return;
         auto* effects = new std::vector<std::uint32_t>;
         for (const auto& entry : addictions_) effects->push_back(entry.first);
-        addiction_effects_.store(effects, std::memory_order_release);
-        REX::INFO("SYNTH detail events: {} addiction effects mapped", effects->size());
-        return addictions_;
+        for (const auto& entry : illnesses_) effects->push_back(entry.first);
+        std::ranges::sort(*effects);
+        known_effects_.store(effects, std::memory_order_release);
+    }
+
+    // One illness effect on the player: a player_illness event naming the illness ALCH, unless it was sent lately.
+    static void fell_ill(std::uint32_t effect, core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out) {
+        const auto& map = illnesses();
+        const auto found = map.find(effect);
+        if (found == map.end()) return;
+        const auto* item = RE::TESForm::GetFormByID<RE::AlchemyItem>(found->second);
+        if (!item) return;
+        const auto* calendar = RE::Calendar::GetSingleton();
+        const double hours = calendar ? static_cast<double>(calendar->GetHoursPassed()) : 0.0;
+        if (const auto last = ill_.find(found->second);
+            last != ill_.end() && hours >= last->second && hours - last->second < illness_quiet_hours)
+            return;
+        ill_[found->second] = hours;
+        auto event = base_event(core::WorldEventKind::player_illness, now);
+        event.object = named(*item, RE::TESFullName::GetFullName(*item));
+        keep(std::move(event), out);
     }
 
     // One addiction effect on the player: a player_addicted event naming the addiction, unless it was sent lately.
@@ -415,8 +487,12 @@ private:
     static inline std::set<std::uint32_t> cleared_;
     static inline std::map<std::uint32_t, Addiction> addictions_;
     static inline bool addictions_built_{};
-    static inline std::atomic<const std::vector<std::uint32_t>*> addiction_effects_{};
+    static inline std::map<std::uint32_t, std::uint32_t> illnesses_;
+    static inline std::set<std::uint32_t> illness_items_;
+    static inline bool illnesses_built_{};
+    static inline std::atomic<const std::vector<std::uint32_t>*> known_effects_{};
     static inline std::map<std::uint32_t, double> addicted_;
+    static inline std::map<std::uint32_t, double> ill_;
     static inline bool settled_{};
     static inline core::SnapshotClock::time_point settle_until_{};
 };
