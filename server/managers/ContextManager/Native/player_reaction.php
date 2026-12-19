@@ -5,6 +5,8 @@ require_once __DIR__.'/observation_reaction.php';
 
 // Levels a victim must stand above the Sole Survivor for a party kill to be named in the combat_end fact.
 const SYNTH_HARD_KILL_LEVELS=10;
+// Default NOTABLE_KILL_RACES: big creatures named after a party kill at any level (matched by race name or editor ID).
+const SYNTH_NOTABLE_KILL_RACES='Deathclaw, Super Mutant Behemoth, Mirelurk Queen, Sentry Bot, Fog Crawler, Mirelurk King, Yao Guai';
 
 // Resolve an ID to original acknowledged evidence, never client-provided prose or an inferred victory.
 function synthBindPlayerReaction($db, array $event, array $context): ?array
@@ -30,7 +32,9 @@ function synthBindPlayerReaction($db, array $event, array $context): ?array
 
 /**
  * "<killer> just brought down <victim>." when stored death evidence of this combat shows the Sole Survivor or a teammate
- * killing an actor at least SYNTH_HARD_KILL_LEVELS above the player's level; null otherwise, so the fact stays neutral.
+ * killing an actor at least SYNTH_HARD_KILL_LEVELS above the player's level, or a notable one at any level: a 'Legendary '
+ * enemy or a race listed in NOTABLE_KILL_RACES. Notable beats level-only, then the higher level wins. Null otherwise,
+ * so the fact stays neutral.
  * The combat is the two game hours before its end (six real minutes at the default time scale), recorded in the last
  * 15 real minutes and after the previous stored combat_end, so a kill from an earlier fight is never named again.
  * Names and levels come from the death batch's own capture context, never from client prose.
@@ -43,6 +47,9 @@ function synthCombatHardKill($db, array $event, array $context, array $transitio
     if ($rows===false) throw new RuntimeException('combat_death_read_failed');
     $key=static fn($identity)=>is_array($identity) ? \Synth\Managers\ContextManager\EventCommentSpeaker::key($identity) : null;
     $player=$key($context['player']);
+    // "Super Mutant Behemoth", "SuperMutantBehemothRace" and "supermutantbehemoth" all compare equal.
+    $race=static fn($name)=>preg_replace('/race$/','',preg_replace('/[^a-z0-9]+/','',strtolower(strval($name))));
+    $races=array_flip(array_filter(array_map($race,explode(',',strval(\Synth\Bootstrap::config('NOTABLE_KILL_RACES',SYNTH_NOTABLE_KILL_RACES) ?? '')))));
     $best=null;
     foreach ($rows as $row) {
         $states=[];
@@ -56,10 +63,13 @@ function synthCombatHardKill($db, array $event, array $context, array $transitio
             $victim=$states[$victimKey ?? ''] ?? null;
             $killer=$states[$killerKey ?? ''] ?? null;
             if (($record['kind'] ?? '')!=='death' || $victim===null || $killer===null || $killerKey===$victimKey
-                || ($killerKey!==$player && ($killer['teammate'] ?? false)!==true)
-                || !is_int($victim['level'] ?? null) || $victim['level']<$transition['after']['level']+SYNTH_HARD_KILL_LEVELS
-                || ($best!==null && $victim['level']<=$best['level'])) continue;
-            $best=['level'=>$victim['level'],'victim'=>strval($victim['actor']['display_name'] ?? ''),
+                || ($killerKey!==$player && ($killer['teammate'] ?? false)!==true)) continue;
+            $level=is_int($victim['level'] ?? null) ? $victim['level'] : null;
+            $notable=stripos(strval($victim['actor']['display_name'] ?? ''),'Legendary ')===0
+                || isset($races[$race($victim['race'] ?? '')]);
+            if ((!$notable && ($level===null || $level<$transition['after']['level']+SYNTH_HARD_KILL_LEVELS))
+                || ($best!==null && [$notable,$level ?? 0]<=[$best['notable'],$best['level']])) continue;
+            $best=['notable'=>$notable,'level'=>$level ?? 0,'victim'=>strval($victim['actor']['display_name'] ?? ''),
                 'killer'=>$killerKey===$player ? strval($context['player']['display_name']) : strval($killer['actor']['display_name'] ?? ''),
                 'weapon'=>is_array($record['item'] ?? null) ? trim(strval($record['item']['display_name'] ?? '')) : ''];
         }
