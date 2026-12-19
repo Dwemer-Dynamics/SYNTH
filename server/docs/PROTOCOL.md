@@ -843,6 +843,14 @@ shows each new id once in the HUD, at most two per status, and treats the first 
 or playthrough as a baseline that shows nothing ([Quests] AiQuestNotices). A client older than the field rejects the
 status, so client and server ship together. VR never receives it. Notices are hints, never proof of game state.
 
+`/place` (A86-2): a v2 `place_name` event, payload {name: 1 to 80 characters, description?: at most 1000 characters, no
+control characters} (place-name.schema.json), context_sequence 0 and no request claim. It names the spot the player stands
+on through LocationPlaces::here() for the session's playthrough, reading the position over the session's game RPC. It rides
+rpc.game (the v2 capability list is full): the init status carries place_names: true exactly when it carries the rpc_game
+token, and the client sends the event only after that grant. The answer is one status line, place_named (detail: the stored
+name) or place_refused (detail: unavailable, bad_body, no_game, no_position, interior, name_taken or limit). A client older
+than the field rejects an init status that carries it, so client and server ship together. Nothing calls a model.
+
 Flat sessions that register context.reading_events receive status.reading_events and may send one
 optional context.reading_event: the bounded title and text of something the player read. The server
 stores one history row for the target NPC only; paper notes are never sent; nothing is summarized, truncation is flagged, and VR is rejected. See

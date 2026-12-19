@@ -331,6 +331,13 @@ prompts then say the player is at, or near, that place. chevo's player-kind cust
   player is (one `actors.positions` call for the player, `BglTracker::player`, two-second timeout, never stored). It refuses with
   409 `no_game` (no game bound), `no_position` (no answer, or a worldspace the catalog does not know), `interior`, `name_taken`
   or `limit`. VR does not list `actors.positions`, so it answers `no_position`.
+- **In-game command (A86-2).** In the SYNTH chat, `/place Red Rocket Camp` or `/place Red Rocket Camp | a short description`
+  does the same through the wire event `place_name` (`LocationPlaceWire`, `place-name.schema.json`) with the default radius and
+  the session's own game. `/place` alone shows the help. The command rides `rpc.game` and is sent only after an init status
+  that carried `place_names` (granted with the RPC token); otherwise the game says "Your server cannot name places". The answer
+  is one status, `place_named` (detail: the stored name; the game shows "Named this place: <name>") or `place_refused`
+  (detail: `unavailable`, `bad_body`, `no_game`, `no_position`, `interior`, `name_taken` or `limit`), shown as a chat notice.
+  The game client reads nothing from the engine for it, so VR sends it too; VR has no game RPC yet and is refused.
 - **Changes.** `GET .../places/{pt}` lists them; `PATCH .../places/{pt}/{id}` changes the name, radius or description with the
   `expected_updated_at` it read (409 `stale` otherwise); `DELETE .../places/{pt}/{id}` removes one. All behind the edit API
   gates (management guard, `LocalAccess`, `X-Synth-Request: edit-api`, JSON bodies of at most 4 KiB, `no-store`).
