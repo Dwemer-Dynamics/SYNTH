@@ -1,0 +1,14 @@
+# Structure of Version20270104110000 (game location overrides). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_location_override|description|character varying|varchar|YES||1000
+column|public|core_location_override|hidden|boolean|bool|NO|false|
+column|public|core_location_override|location_id|bigint|int8|NO||
+column|public|core_location_override|revision|bigint|int8|NO||
+column|public|core_location_override|shown_name|character varying|varchar|YES||80
+column|public|core_location_override|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_location_override|core_location_override_description_check|c|t|CHECK (((description IS NULL) OR (length(btrim((description)::text)) >= 1)))
+constraint|public|core_location_override|core_location_override_location_fkey|f|t|FOREIGN KEY (location_id) REFERENCES core_location(location_id) ON DELETE CASCADE
+constraint|public|core_location_override|core_location_override_pkey|p|t|PRIMARY KEY (location_id)
+constraint|public|core_location_override|core_location_override_revision_check|c|t|CHECK ((revision >= 1))
+constraint|public|core_location_override|core_location_override_shown_name_check|c|t|CHECK (((shown_name IS NULL) OR ((length(btrim((shown_name)::text)) >= 1) AND ((shown_name)::text !~ '[[:cntrl:]]'::text))))
+index|public|core_location_override|core_location_override_pkey|CREATE UNIQUE INDEX core_location_override_pkey ON public.core_location_override USING btree (location_id)
+table|public|core_location_override|BASE TABLE

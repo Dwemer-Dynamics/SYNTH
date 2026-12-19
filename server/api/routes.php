@@ -128,6 +128,11 @@ if (preg_match('#^edit/locations/places/[^/]+(?:/[^/]+)?$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/location-places.php';
     return;
 }
+// The Locations page's game location overrides (A86-3): shown name, description and Hidden of one catalog location; own gates.
+if (preg_match('#^edit/locations/overrides/[^/]+$#D', $route) === 1) {
+    require __DIR__ . '/v1/editing/location-overrides.php';
+    return;
+}
 
 if (preg_match('#^tts/pronunciations/[^/]+$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['PATCH', 'DELETE'], 'tts/pronunciations.php'];

@@ -203,10 +203,14 @@ final class LocationDao
     {
         $row = $this->connection()->fetchAssociative(
             'SELECT l.location_id, l.name, l.tags, l.map_worldspace_id, l.map_x, l.map_y, l.position_source, r.location_id AS region_id,
-                    r.name AS region_name, r.tags AS region_tags, r.map_worldspace_id AS region_map_worldspace_id, s.discovered
+                    r.name AS region_name, r.tags AS region_tags, r.map_worldspace_id AS region_map_worldspace_id, s.discovered,
+                    o.shown_name, o.description, coalesce(o.hidden, false) AS hidden, ro.shown_name AS region_shown_name,
+                    coalesce(ro.hidden, false) AS region_hidden
                FROM public.core_location l
                LEFT JOIN public.core_location r ON r.location_id = l.region_location_id
                LEFT JOIN public.core_location_state s ON s.location_id = l.location_id AND s.playthrough_id = :playthrough
+               LEFT JOIN public.core_location_override o ON o.location_id = l.location_id
+               LEFT JOIN public.core_location_override ro ON ro.location_id = r.location_id
               WHERE l.plugin = :plugin AND l.baseid = :baseid',
             ['plugin' => strtolower($plugin), 'baseid' => $baseid, 'playthrough' => $playthroughId]
         );
@@ -222,12 +226,19 @@ final class LocationDao
             'region_tags' => $row['region_tags'] === null ? [] : self::jsonList($row['region_tags']),
             'region_map_worldspace_id' => $row['region_map_worldspace_id'] === null ? null : (int) $row['region_map_worldspace_id'],
             'position_source' => (string) $row['position_source'],
-            'discovered' => $row['discovered'] === null ? null : self::bool($row['discovered'])];
+            'discovered' => $row['discovered'] === null ? null : self::bool($row['discovered']),
+            // The player's override (core_location_override) of the place and of its region; the game's own name stays in name.
+            'shown_name' => $row['shown_name'] === null ? null : (string) $row['shown_name'],
+            'description' => $row['description'] === null ? null : (string) $row['description'],
+            'hidden' => self::bool($row['hidden']),
+            'region_shown_name' => $row['region_shown_name'] === null ? null : (string) $row['region_shown_name'],
+            'region_hidden' => self::bool($row['region_hidden'])];
     }
 
     /**
      * The nearest locations this playthrough has discovered on one map, nearest first, never from another map. Locations whose
-     * position only comes from a parent are left out (they would repeat the parent's point).
+     * position only comes from a parent are left out (they would repeat the parent's point), and so are locations the player
+     * hid; a shown name the player set replaces the game's name.
      *
      * @param list<int> $exclude location ids to leave out (the current place and its ancestors)
      * @return list<array{location_id: int, name: string, tags: list<string>, distance: float}>
@@ -237,10 +248,11 @@ final class LocationDao
         $limit = max(1, min($limit, 8));
         $exclude = array_values(array_map('intval', $exclude));
         $rows = $this->connection()->fetchAllAssociative(
-            "SELECT l.location_id, l.name, l.tags, sqrt(power(l.map_x - :x, 2) + power(l.map_y - :y, 2)) AS distance
+            "SELECT l.location_id, coalesce(o.shown_name, l.name) AS name, l.tags, sqrt(power(l.map_x - :x, 2) + power(l.map_y - :y, 2)) AS distance
                FROM public.core_location l
                JOIN public.core_location_state s ON s.location_id = l.location_id AND s.playthrough_id = :playthrough AND s.discovered
-              WHERE l.map_worldspace_id = :map AND l.map_x IS NOT NULL AND l.position_source <> 'parent'
+               LEFT JOIN public.core_location_override o ON o.location_id = l.location_id
+              WHERE l.map_worldspace_id = :map AND l.map_x IS NOT NULL AND l.position_source <> 'parent' AND NOT coalesce(o.hidden, false)
                 AND NOT (l.location_id = ANY(CAST(:exclude AS bigint[])))
               ORDER BY distance, l.location_id LIMIT ".$limit,
             ['x' => $x, 'y' => $y, 'playthrough' => $playthroughId, 'map' => $mapWorldspaceId, 'exclude' => '{'.implode(',', $exclude).'}']

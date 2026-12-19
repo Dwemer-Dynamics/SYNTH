@@ -24,7 +24,14 @@ and map position, cleared/discovered state per playthrough). Design: [`docs/LOCA
   with its markers and children. Read only.
 - `LocationVicinity`: the prompt's place note (appended to the ancestry line), the `nearby` line of discovered and named
   places and, outdoors, the `named_place` line for the named place the anchor stands in, all limited to the current map
-  worldspace; setting `location.vicinity` (`LOCATION_VICINITY`, on by default).
+  worldspace, and the `location_about` line (the current game location's description); setting `location.vicinity`
+  (`LOCATION_VICINITY`, on by default). The player's game location overrides apply to all of them, to the current-location
+  line (`names`) and to the world location string (`worldLocation()`, used by `data_location.php`).
+- Game location overrides (`core_location_override`, design section 10; `LocationOverride` and `LocationOverrideDao`): the
+  shown name, description and Hidden the player sets for a game location from the record dialog's Edit button. One global
+  row per location that no export touches; `PATCH` needs the `revision` it read (409 `stale`), a name equal to the game's is
+  stored as none, and "Use game values" writes the row empty, so the revision only grows. Routes:
+  `api/v1/editing/location-overrides.php`. Background Life still uses the game's names for now.
 - `LocationPlaces`: places the player named (`core_location_place`, design section 9). Checks the name (1 to 80 characters,
   no control characters), radius (256 to 20000 game units, default 2048) and description (at most 1000 characters). `here()`
   asks the running flat game bound to the playthrough where the player is (`BglTracker::player`, one call, never stored) and
@@ -45,4 +52,6 @@ named line is left out.
 `api/v2/Dispatcher.php` (the catalog and `place_name` events), `api/v2/WireRouter.php`,
 `managers/ListenerManager/Native/synth_ingress.php` (the `place_name` payload), `managers/MessageHandler/Native/response.php`
 (`location_sync` and `place_names` in the init acknowledgement), `managers/ContextManager/ContextManager.php` (the situation lines), `managers/Notification/NotifyHint.php`
-(the hint topic), `api/routes.php` (the named-place routes) and the Locations page (`ui/assets/locations.js`, Custom places).
+(the hint topic), `api/routes.php` (the named-place and override routes), `managers/ListenerManager/Native/synth_location.php`
+(shown names in the current-location line), `managers/ContextManager/Native/data_location.php` (the world location string)
+and the Locations page (`ui/assets/locations.js`, Custom places and the record dialog's Edit).

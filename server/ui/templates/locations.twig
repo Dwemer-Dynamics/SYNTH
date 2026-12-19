@@ -4,8 +4,9 @@
   Far Harbor and Nuka-World locations the game exported, with search, map, region, type and playthrough-state filters,
   the catalog's sync state, and a record dialog. ui/assets/locations.js fills it from /api/v1/locations/catalog.
 
-  The catalog is read only: chevo also edits a game location's overrides here, which SYNTH does not store, so a resync is
-  its only change. The Custom places view (?view=places) lists the places the player named (core_location_place,
+  The catalog rows are read only (a resync is their only change). The record dialog's Edit button sets a game location's
+  overrides (core_location_override, /api/v1/edit/locations/overrides/{id}): a shown name, a description and Hidden, which NPC
+  prompts read; "Use game values" clears them. The Custom places view (?view=places) lists the places the player named (core_location_place,
   managers/LocationManager/LocationPlaces): name the spot the player stands on, rename it, change its radius or description,
   or delete it, through /api/v1/edit/locations/places.
 #}
@@ -91,7 +92,7 @@
 <dialog class="control-dialog" data-dialog aria-labelledby="location-title">
     <div class="control-dialog-head">
         <h2 id="location-title" class="control-dialog-title" data-dialog-title tabindex="-1">Location</h2>
-        <div class="control-dialog-actions"><button type="button" data-close>Close</button></div>
+        <div class="control-dialog-actions"><button type="button" data-override-open hidden>Edit</button><button type="button" data-close>Close</button></div>
     </div>
     <p class="synth-status" data-dialog-status role="status"></p>
     <div data-dialog-body hidden>
@@ -105,8 +106,23 @@
         </div>
         <h3 class="locations-dialog-heading">Places inside</h3>
         <div class="control-chips" data-children></div>
-        <p class="synth-muted locations-dialog-note">The game's data is shown as it was last sent. Locations are changed only by a new export from the game.</p>
+        <p class="synth-muted locations-dialog-note">The game's data is shown as it was last sent. Locations are changed only by a new export from the game; Edit sets what NPCs are told instead, and survives a resync.</p>
     </div>
 </dialog>
+<dialog class="control-dialog" data-override-dialog aria-labelledby="override-title">
+    <form method="dialog" data-override-form>
+        <div class="control-dialog-head">
+            <h2 id="override-title" class="control-dialog-title" data-override-title>Edit location</h2>
+            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-override-reset>Use game values</button><button type="button" data-override-cancel>Cancel</button></div>
+        </div>
+        <p class="synth-status" data-override-status role="status"></p>
+        <p class="synth-muted">What NPCs are told about this location. Empty fields use the game's own values.</p>
+        <div class="locations-place-fields">
+            <label>Shown name <input name="shown_name" maxlength="80" autocomplete="off"></label>
+            <label>Description <textarea name="description" maxlength="1000" rows="4" placeholder="Optional, told to NPCs while the player is here"></textarea></label>
+            <label><input type="checkbox" name="hidden"> Hidden: NPCs are never told of this location</label>
+        </div>
+    </form>
+</dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=places-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=overrides-1" defer></script>{% endblock %}
