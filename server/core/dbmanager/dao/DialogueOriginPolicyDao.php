@@ -50,7 +50,10 @@ final class DialogueOriginPolicyDao
     /** Execution mode and audience intent of a root request in one exact turn and context. @return array<string, mixed>|null */
     public function rootMode(string $sessionId, string $requestId, int $generation, string $turnId, int $contextSequence): ?array
     {
-        return $this->rowOrNull("SELECT d.execution_mode,p.canonical_event#>>'{payload,audience_intent}' AS audience_intent
+        return $this->rowOrNull("SELECT d.execution_mode,p.canonical_event#>>'{payload,audience_intent}' AS audience_intent,
+            p.canonical_event#>'{payload,rechat_roster}' AS rechat_roster,
+            CASE WHEN p.event_type IN ('input_text','input_audio')
+                AND p.canonical_event->'capabilities' @> '[\"dialogue.manual_group.v1\"]'::jsonb THEN 1 ELSE 0 END AS manual_group
         FROM public.core_dialogue_origin_policy d
         JOIN public.core_protocol_event p USING(session_id,request_id)
         JOIN public.core_request_execution e USING(session_id,request_id)

@@ -293,7 +293,8 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     // vision.place_background.v1 (flat): the init grant for place_describe captures of a new location.
     bool place_vision{};
     // Beside place_vision: the lowercase worldspace|location keys of places that already have a look; none when unsaid.
-    std::optional<std::vector<std::string>> place_vision_known; };
+    std::optional<std::vector<std::string>> place_vision_known;
+    bool manual_group{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -963,7 +964,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1089,6 +1090,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).actor_resurrections = boolean(payload, "actor_resurrections");
         if (payload.find("nearby_equipment"))
             std::get<Status>(line.payload).nearby_equipment = boolean(payload, "nearby_equipment");
+        if (payload.find("manual_group"))
+            std::get<Status>(line.payload).manual_group = boolean(payload, "manual_group");
         if (payload.find("place_vision"))
             std::get<Status>(line.payload).place_vision = boolean(payload, "place_vision");
         if (const auto* known = payload.find("place_vision_known")) {
@@ -2350,7 +2353,23 @@ struct ControlSelection final {
     std::uint64_t audience_reset_epoch{};
     std::string model_mode{}; // Named chat mode key or "rotate" (control.chat_modes); empty keeps the model slot.
     PlayerMood mood{};
+    // Frozen only for player input. Direct routing stays local and never opens a continuation.
+    bool direct{};
+    std::vector<Identity> rechat_roster;
+    std::optional<std::uint64_t> group_revision; // Local admission only, never sent to the server.
 };
+
+// Restrict subsequent speakers independently of the published hearing audience.
+inline void append_rechat_roster(json::Value::Object& payload, const EventContext& context, const ControlSelection& selection) {
+    if (selection.rechat_roster.empty()) return;
+    if (selection.direct || selection.audience != AudienceIntent::normal || selection.mode == "WHISPER" ||
+        selection.rechat_roster.size() > 6 || context.protocol_version != 2 || context.runtime_variant != "flat" ||
+        !context.context_sequence || std::ranges::find(context.capabilities, "dialogue.manual_group.v1") == context.capabilities.end())
+        throw std::invalid_argument{"invalid conversation group"};
+    json::Value::Array roster;
+    for (const auto& member : selection.rechat_roster) roster.push_back(identity_value(member));
+    payload.emplace_back("rechat_roster", std::move(roster));
+}
 
 inline bool valid_control_mode(std::string_view mode) {
     constexpr std::string_view modes[]{"STANDARD", "WHISPER", "CLOSE", "SHOUT", "AUTOCHAT", "NARRATOR", "DIRECTOR", "INJECTION_LOG", "INJECTION_CHAT", "CHEATMODE"};
@@ -2420,6 +2439,7 @@ inline std::string encode_input_text(const EventContext& context, std::string te
                                      TextIntent intent = TextIntent::unmarked) {
     auto payload = object({{"text",std::move(text_value)}});
     append_control_selection(payload, context, selection);
+    append_rechat_roster(payload, context, selection);
     append_conversation_id(payload, context);
     if (intent == TextIntent::conversation) {
         // Auto Chat rewrites the player's line server-side; it never borrows the native /talk route.
@@ -2438,6 +2458,7 @@ inline std::string encode_input_audio(const EventContext& context, const Media& 
     auto encoded_media = media_value(value);
     auto payload = object({{"media",std::move(encoded_media)}});
     append_control_selection(payload, context, selection);
+    append_rechat_roster(payload, context, selection);
     append_conversation_id(payload, context);
     if (!name_candidates.empty()) {
         if (context.protocol_version != 2 || context.context_sequence == 0 || context.runtime_variant != "flat" ||

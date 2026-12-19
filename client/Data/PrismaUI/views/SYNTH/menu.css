@@ -410,6 +410,10 @@ aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing:
     background: radial-gradient(circle at 50% 40%, #e4dfce 24%, transparent 26%),
                 radial-gradient(circle at 50% 101%, #e4dfce 33%, transparent 35%), #39594c;
 }
+#group-tools button[aria-pressed="true"], .scene-direct[aria-pressed="true"] { background: var(--accent); color: #171e19; }
+.scene-row:has(.scene-direct) { flex-wrap: wrap; }
+.scene-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+.scene-row .scene-direct { padding: 3px 6px; }
 .scene-row:first-child { background: var(--wash); border: 1px dashed var(--accent); }
 #description-unavailable { margin: 0 0 8px; }
 .scene-row small { margin: 0; font-size: 13px; }

@@ -11,6 +11,22 @@
       Walk behind a wall, submerge each actor, emerge and clear the wall. Verify Muffle
       off and nonspatial voices stay clear. Check VR headset movement and missing mappings.
 
+## Manual conversation groups
+
+- [ ] In Scene, choose two same-name actors. Check the nearer bystander stays out. Verify six choices,
+      removal, End group, a new joining after removal, and reset on loading a save.
+- [ ] Aim, use Talk, and try a unique opening name with Name Addressing on. Verify one speaker and
+      unchanged boxes. Return to Auto and verify only eligible members reply. Check text and voice.
+- [ ] Delay Talk and Auto replies. Enter and Send must preserve the draft without submitting it.
+      Confirm an older reply cannot unlock Send and a refusal retains the previous recipient.
+- [ ] Aim at a nonmember with 18 actors nearby. Keep a distant member visible in the first 16 rows.
+      Check Auto stays disabled until membership arrives and End group works with unavailable members.
+- [ ] Choose Talk, close Scene and record without aiming. Check the same actor answers until Auto.
+      Edit membership during context publication and recycle a runtime reference during prefetch.
+      Verify neither stale roster nor replacement actor gets a continuation.
+- [ ] Remove and rejoin a recorded listener before release. The old recording must fail. Test departure,
+      Whisper, Close, Everyone, VR and an older peer. Verify hearing and history separately from replies.
+
 ## Chat reading position
 
 - [ ] Scroll back and wait for more captions. Verify the draft stays intact and New context

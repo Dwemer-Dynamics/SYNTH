@@ -68,6 +68,7 @@
         "combat_targets": {
           "type": "boolean"
         },
+        "manual_group": {"type": "boolean"},
         "rechat_scene": {
           "type": "boolean"
         },

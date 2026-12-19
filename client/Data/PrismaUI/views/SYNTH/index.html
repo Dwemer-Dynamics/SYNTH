@@ -5,13 +5,13 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH</title>
-    <link rel="stylesheet" href="menu.css">
+    <link rel="stylesheet" href="menu.css?group=1">
     <link rel="stylesheet" href="master_menu.css">
     <link rel="stylesheet" href="diaries.css">
     <script defer src="diaries.js"></script>
     <link rel="stylesheet" href="life.css">
     <script defer src="life.js"></script>
-    <script defer src="menu.js"></script>
+    <script defer src="menu.js?group=1"></script>
 </head>
 <body>
     <section hidden id="synth-diaries-panel" role="dialog" aria-modal="true" aria-labelledby="diaries-title">
@@ -172,6 +172,10 @@
                         <button id="description" aria-controls="notes">Description</button>
                     </div>
                     <small id="description-unavailable" role="status" hidden>Description unavailable. Showing NPCs.</small>
+                    <div id="group-tools" hidden>
+                        <div class="row"><button id="group-auto">Auto</button><button id="group-end">End group</button></div>
+                        <small id="group-hint" role="status"></small>
+                    </div>
                     <ul id="chat-target-list"></ul>
                     <section id="notes" hidden>
                         <label for="note">Scene description</label>

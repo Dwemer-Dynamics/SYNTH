@@ -45,6 +45,8 @@ final class TurnAdmission
             strval($candidate['display_name'] ?? ''), $candidates));
         if (count($matches) !== 1) return null;
         $named = $candidates[$matches[0]];
+        // Even the nearest listener becomes direct when explicitly named. Older clients reject a same-target retry.
+        if (in_array('dialogue.manual_group.v1', $event['capabilities'] ?? [], true)) return $named;
         $bound = synth_protocol_original_context($db, $event)['target'] ?? null;
         $key = static fn(array $actor): string => strval($actor['playthrough_id'] ?? '').'|'
             .strtolower(strval($actor['origin_plugin'] ?? '')).'|'.strtoupper(strval($actor['form_id'] ?? ''));

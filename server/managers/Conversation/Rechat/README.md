@@ -1,5 +1,14 @@
 # managers/Conversation/Rechat
 
+## Manual conversation groups
+
+A flat v2 init with fresh Rechat scenes and `dialogue.manual_group.v1` receives `manual_group`.
+Only normal text or audio input can carry `rechat_roster`, one to six distinct actor identities.
+The original request fixes the roster for its reply chain. The selector intersects those identities
+with original and current hearers. Without a roster an ordinary paired line uses the original hearers
+still present. Profile selection never grants hearing. The full hearing context remains available to
+history and prompts. Direct input opens no continuation. Older sessions keep their existing routing.
+
 Rechat admission, selection, history, preparation, emission and routes, plus auto chat, player rewrite and auto greeting, moved from lib/.
 
 Files: `auto_greeting.php` `synth_autochat.php` `synth_player_rewrite.php` `synth_rechat_admission.php` `synth_rechat_emission.php` `synth_rechat_history.php` `synth_rechat_prepare.php` `synth_rechat_profile.php` `synth_rechat_routes.php` `synth_rechat_selection.php` 

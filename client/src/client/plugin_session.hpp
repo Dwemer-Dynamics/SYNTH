@@ -766,6 +766,7 @@ public:
         terminal_.store(true, std::memory_order_release);
         speech_.cancel_filler();
         dialogue_.cancel_microphone();
+        dialogue_.reset_group();
         context_.stop_save_writer();
         cancellation_.cancel();
         social_.reset();
@@ -1862,7 +1863,19 @@ public:
             std::scoped_lock lock{speech_retarget_mutex_};
             speech_retarget_.reset();
             if (voice->name_candidates.empty()) speech_retarget_offer_.reset();
-            else speech_retarget_offer_ = SpeechRetarget{voice->turn, controls, target, voice->name_candidates, {}, {}};
+            else {
+                speech_retarget_offer_ = SpeechRetarget{voice->turn, controls, target, voice->name_candidates, {}, {}};
+                // Wire candidates have no base identity. Retain the actual offered actors through transcription.
+                for (const auto& actor : snapshot->actors()) {
+                    if (!std::ranges::any_of(voice->name_candidates, [&](const auto& candidate) {
+                        return actor_key(candidate) == actor_key(identity(actor));
+                    })) continue;
+                    integration::PromptTarget offered{voice->turn, actor.form_id(), actor.base_form_id(), actor.origin_plugin(),
+                        actor.base_origin_plugin(), actor.playthrough_id(), actor.name()};
+                    if (core::runtime_form_id(actor.form_id())) offered.runtime_id = core::runtime_actor_store().id_for(actor.form_id());
+                    speech_retarget_offer_->actors.push_back(std::move(offered));
+                }
+            }
         }
         if (!requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, voice->turn,
                                     std::move(voice->name_candidates)))
@@ -1900,9 +1913,19 @@ public:
         if (!retarget || !snapshot || retarget->turn.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
             runtime_paused_.load(std::memory_order_acquire) || snapshot->generation() != cancellation_.token().generation())
             return false;
+        if (client_.manual_group_ready() && !std::ranges::any_of(snapshot->actors(), [&](const auto& actor) {
+            return actor_key(identity(actor)) == actor_key(retarget->named) &&
+                std::ranges::any_of(retarget->actors, [&](const auto& offered) {
+                    return offered.matches(actor) && (!core::runtime_form_id(actor.form_id()) ||
+                        (!offered.runtime_id.empty() && offered.runtime_id == core::runtime_actor_store().id_for(actor.form_id())));
+                });
+        })) {
+            push_notification("SYNTH: the named listener is no longer present. Nothing was sent.");
+            return false;
+        }
         bool kept{};
         const auto listener = dialogue_.retarget_listener(*snapshot, retarget->controls, retarget->named, retarget->original, kept);
-        if (!listener) {
+        if (!listener || (kept && client_.manual_group_ready())) {
             push_notification("SYNTH: " + retarget->named.display_name + " can no longer hear you; nothing was sent");
             return false;
         }
@@ -1910,6 +1933,9 @@ public:
                                : "Speaking to " + listener->name());
         const auto player = snapshot->player();
         const auto addressed = identity(*listener);
+        retarget->controls.direct = true;
+        retarget->controls.rechat_roster.clear();
+        retarget->controls.group_revision.reset();
         if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls))
             return false;
         attend_player(addressed, player, retarget->controls, current_turn_token());
@@ -1917,8 +1943,20 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool manual_group_ready() const { return client_.manual_group_ready(); }
+    [[nodiscard]] bool group_member(const core::ActorSnapshot& actor) const { return dialogue_.joining(actor) != 0; }
+    [[nodiscard]] std::size_t group_size() const { return dialogue_.group_size(); }
+    void end_group() { dialogue_.reset_group(false); }
+    bool choose_listener(const core::RuntimeSnapshot& scene, const integration::PromptTarget* target) {
+        return dialogue_.choose_listener(scene, target, current_controls()());
+    }
+    bool toggle_member(const core::RuntimeSnapshot& scene, const integration::PromptTarget& target) {
+        return dialogue_.toggle_member(scene, target, current_controls()());
+    }
+
     // Retain only identity before opening the pausing UI, never the old world snapshot.
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_chat_target(const Snapshot& snapshot) {
+        if (snapshot) dialogue_.refresh_group(*snapshot, current_controls()());
         auto target = dialogue_.prepare_chat_target(snapshot, current_controls());
         if (target && snapshot) target->activation_confirmed = activation_.activation_confirmed(*snapshot, *target);
         return target;
@@ -2508,7 +2546,7 @@ private:
                 std::scoped_lock lock{speech_retarget_mutex_};
                 const auto& named = status->speech_retarget->target;
                 const bool offered = speech_retarget_offer_ && (owner.same_owner(speech_retarget_offer_->turn) ||
-                    owner.child_of(speech_retarget_offer_->turn)) && actor_key(named) != actor_key(speech_retarget_offer_->original) &&
+                    owner.child_of(speech_retarget_offer_->turn)) && (client_.manual_group_ready() || actor_key(named) != actor_key(speech_retarget_offer_->original)) &&
                     std::ranges::any_of(speech_retarget_offer_->candidates, [&](const auto& candidate) {
                         return actor_key(candidate) == actor_key(named);
                     });
@@ -2747,6 +2785,7 @@ private:
         std::vector<protocol_native::Identity> candidates;
         protocol_native::Identity named;
         std::string transcript;
+        std::vector<integration::PromptTarget> actors;
     };
     std::mutex speech_retarget_mutex_;
     std::optional<SpeechRetarget> speech_retarget_offer_;

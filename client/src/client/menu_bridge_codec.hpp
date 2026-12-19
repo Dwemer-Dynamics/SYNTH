@@ -28,7 +28,7 @@ public:
         bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
         Id voice_ticket{};
-        bool background_life{}, initial_utilities{}, hud_corners{};
+        bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -49,6 +49,7 @@ public:
     struct Row {
         std::uint32_t form{};
         std::string name, role;
+        bool profile{true};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
     enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, server_home, server_plugins, server_life, server_life_history };
@@ -81,6 +82,10 @@ public:
         std::optional<VoiceRequest> voice{};
         std::optional<BglAction> life{};
         std::optional<HudAction> hud{};
+        Id group_request{};
+        std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
+        std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
+        std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -156,7 +161,7 @@ public:
         for (const auto& row : rows) {
             if (!text(row.name, 4096)) return {};
             forms.push_back(row.form);
-            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}});
+            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}, {"profile", row.profile}});
         }
         auto wheel = bridge_.open(now, session, forms);
         if (!wheel) return {};
@@ -404,13 +409,31 @@ public:
             if (present || host == HostAction::vision_store || host == HostAction::vision_describe) event.host = host;
             return event;
         }
+        const bool choose = action == "groupTalk" || action == "groupAuto";
+        if (allowed_.manual_group && allowed_.send && (choose || action == "groupToggle" || action == "groupEnd")) {
+            const bool clear = action == "groupEnd" || action == "groupAuto";
+            const auto member = clear ? 0 : number(*data, "rid");
+            if (clear ? count != 7 : count != 8 || !member || member > group_.size()) return {};
+            if (!bridge_.refresh(now, opening_, member ? static_cast<std::uint32_t>(member) : 1)) return revoke();
+            Event event{};
+            event.group_request = request;
+            if (choose) event.choose_listener = static_cast<std::uint32_t>(member);
+            else event.toggle_member = static_cast<std::uint32_t>(member);
+            return event;
+        }
         const auto row = number(*data, "rid");
         if (!row || row > group_.size()) return {};
         Bridge::Command cmd{};
         cmd.opening = opening_;
         cmd.request = request;
         cmd.row = static_cast<std::uint32_t>(row);
-        if (action == "send" && allowed_.send && row == 1 && count == 9) {
+        std::optional<std::uint32_t> listener;
+        if (allowed_.manual_group && allowed_.send && count == 9 && (action == "sendDirect" || action == "sendAuto")) {
+            if (!bridge_.refresh(now, opening_, cmd.row)) return revoke();
+            listener = action == "sendDirect" ? cmd.row : 0;
+            cmd.row = 1; // Keep the existing single-send receipt on the opening.
+        }
+        if ((listener || (action == "send" && row == 1)) && allowed_.send && count == 9) {
             if (allowed_.controls && (!controls_ready_ || controls_.pending))
                 return {{}, {send_result(request, "refused")}};
             if (send_ && decision_.empty()) return {};
@@ -428,7 +451,7 @@ public:
             else return {};
             note_ = request;
             note_ready_ = false;
-        } else if (allowed_.read_profile) {
+        } else if (allowed_.read_profile && std::get<bool>(group_[row - 1].find("profile")->storage())) {
             if (action == "profileRefresh" && count == 8) cmd.action = Action::read_profile;
             else if (editable_) {
                 cmd.revision = field(*data, "revision");
@@ -463,7 +486,11 @@ public:
         } else return {};
 
         if (!bridge_.refresh(now, opening_, cmd.row)) return revoke();
-        if (auto ticket = bridge_.begin(now, cmd)) return {std::move(ticket), {}};
+        if (auto ticket = bridge_.begin(now, cmd)) {
+            Event event{std::move(ticket), {}};
+            event.listener = listener;
+            return event;
+        }
         if (request == note_) allowed_.read_note = false;
         if (request == send_) decision_ = send_result(request, "refused");
         return {{}, {request == send_ ? decision_ : failure(cmd)}};
@@ -550,6 +577,20 @@ public:
         if (!chat_ || token != token_ || !bridge_.refresh(now, opening, 1)) return {};
         return message("chatAddLine", {{"context", token_}, {"speaker", speaker}, {"text", body},
                                        {"kind", player ? "player" : "npc"}});
+    }
+
+    // Publish only row numbers. The page never supplies an actor identity.
+    [[nodiscard]] std::string membership(const std::vector<std::uint32_t>& members, bool automatic, bool accepted,
+                                         std::optional<std::uint32_t> listener = {},
+                                         std::optional<std::size_t> total = {}, Id request = {}) const {
+        if (!chat_ || !allowed_.manual_group) return {};
+        Array ids;
+        for (auto row : members) ids.emplace_back(Id{row});
+        Object fields{{"members", std::move(ids)}, {"automatic", automatic}, {"accepted", accepted}};
+        if (request) fields.emplace_back("request", request);
+        fields.emplace_back("memberCount", static_cast<int>(total.value_or(members.size())));
+        if (listener && accepted) fields.emplace_back("listener", Id{*listener});
+        return message("chatMembership", std::move(fields));
     }
 
     // Portrait messages never advance command counters or grant profile access.
@@ -679,6 +720,7 @@ private:
             if (allowed_.background_life) result.emplace_back("lifeDashboard");
             return result;
         }
+        if (allowed_.send && allowed_.manual_group) result.emplace_back("manualGroup");
         if (allowed_.send) result.emplace_back("send");
         if (allowed_.activate) result.emplace_back("npcActivate");
         if (allowed_.portrait) result.emplace_back("npcPortrait");

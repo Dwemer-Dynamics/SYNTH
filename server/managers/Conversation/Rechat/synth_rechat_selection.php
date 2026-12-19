@@ -87,6 +87,7 @@ function synth_rechat_load_candidates($connection, $db, array $event): array
     foreach (array_merge([$context['target']],$context['payload']['audience'] ?? []) as $actor) {
         if (!is_array($actor)) continue;
         $key=synth_rechat_actor_key($actor);
+        if (isset($context['group_speakers']) && !isset($context['group_speakers'][$key])) continue;
         if ($key!==null && $key!==$playerKey) $actors[$key] ??= $actor;
     }
     foreach ($context['payload']['actor_states'] ?? [] as $state) {

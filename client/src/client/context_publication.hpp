@@ -368,6 +368,9 @@ public:
             result.push_back("context.world_events.speech.v1");
         if (variant == core::RuntimeVariant::flat && drunk_stumbles && result.size() < capabilities_max)
             result.push_back("npc.drunk_stumble.v1");
+        // A full first handshake preserves existing features. The expanded handshake can then offer manual groups.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("dialogue.manual_group.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
