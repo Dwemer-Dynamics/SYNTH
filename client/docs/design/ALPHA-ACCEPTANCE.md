@@ -816,6 +816,7 @@ proximity for every continuation. This requires new flat gameplay acceptance:
 - [x] User observed followers keep moving while talking after the first combined update; this evidence does not accept ordinary-NPC approach.
 - [ ] Repeat follower walking conversation after the continuous Follow/errand update without a SYNTH wait restraint.
 - [ ] Ordinary eligible NPCs hear typed and voice input from behind the player within the configured radius.
+- [ ] NPCs in another interior cell or worldspace do not hear Standard or Shout speech; in a crowd the nearest 16 hear it.
 - [ ] A Handy/Protectron/Assaultron/Eyebot/Sentry Bot can open typed chat and hear voice behind the player without a crosshair pick; an explicit eligible pick still wins.
 - [ ] Rechat stops when the next NPC is more than 784 units from the previous speaker.
 - [ ] Explicit Wait Here retains ownership; speech, Stop and save/load do not release somebody else's hold.
