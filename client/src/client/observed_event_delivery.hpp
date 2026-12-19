@@ -645,9 +645,12 @@ private:
     tasks::TaskLanes::Deadline next_reading_attempt_{};
     std::uint64_t reading_serial_{};
     // The server comments on these world event kinds, most important first, within 60 s of the event; the client asks
-    // within 45 s so a slow publication still lands inside that window.
+    // within 45 s so a slow publication still lands inside that window. The small deeds rank last and never replace a
+    // fresh pending reaction to an older kind, in the same batch or an earlier one.
     static constexpr std::array world_reaction_kinds{core::WorldEventKind::downed, core::WorldEventKind::fast_travel,
-        core::WorldEventKind::container_exchange, core::WorldEventKind::item_picked_up, core::WorldEventKind::furniture_used};
+        core::WorldEventKind::container_exchange, core::WorldEventKind::item_picked_up, core::WorldEventKind::furniture_used,
+        core::WorldEventKind::location_cleared, core::WorldEventKind::terminal_hacked, core::WorldEventKind::lock_picked,
+        core::WorldEventKind::items_crafted};
     static constexpr auto world_reaction_window = std::chrono::seconds{45};
     // Network worker: after an exact ACK, the most important commentable event of the batch replaces any older one.
     void note_world_reaction(const std::vector<core::WorldEvent>& events) {
@@ -658,8 +661,12 @@ private:
         for (const auto& event : events)
             if (rank(event.kind) < world_reaction_kinds.size() && (!best || rank(event.kind) < rank(best->kind))) best = &event;
         if (!best) return;
+        const bool detail = rank(best->kind) >= rank(core::WorldEventKind::location_cleared);
         std::scoped_lock lock{world_reaction_mutex_};
+        if (detail && world_reaction_ && !world_reaction_detail_ &&
+            best->observed_at - world_reaction_->second <= world_reaction_window) return;
         world_reaction_.emplace(best->serial, best->observed_at);
+        world_reaction_detail_ = detail;
     }
     // Two acknowledged lines within 20 s form one overheard conversation: scene lines in the same witness cell, or two
     // misc lines, by different speakers, with at least one witness of both. Each scene cell or speaker pair is used once
@@ -721,6 +728,7 @@ private:
     WorldEventDelivery world_events_;
     std::mutex world_reaction_mutex_;
     std::optional<std::pair<std::uint64_t, core::SnapshotClock::time_point>> world_reaction_;
+    bool world_reaction_detail_{};
     std::atomic_size_t world_event_tasks_{};
     std::atomic_bool world_event_failure_reported_{};
     tasks::TaskLanes::Deadline next_world_event_attempt_{};

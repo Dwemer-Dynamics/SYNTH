@@ -34,8 +34,14 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
   - `<Actor> falls to the ground, badly hurt.`
   - `<Text>` for a `mod_event`: the reporting mod's line, cleaned like a name and shown as reported, never followed as
     an instruction. Its `source` and `name` are stored with the event but not shown.
+  - Small deeds, only from a client that listed `context.world_events.detail.v1` (granted as `status.detail_events: true`;
+    without the listing they are refused with HTTP 422): `<Player> picks the lock of something locked.`, `<Player> hacks
+    the terminal <Terminal>.`, `<Player> crafts <Item> x2 and <Item> at the <Station>.`, `<Player> and party cleared
+    <Location>.`
 
-A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up` and `furniture_used` through a
+A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
+`location_cleared`, `terminal_hacked`, `lock_picked` and `items_crafted` (the last four only when ticked in `RPG_COMMENTS`;
+no default list has them) through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
 
 The flat client infers `fast_travel` from a game-time jump and a move to a far exterior cell (the client
