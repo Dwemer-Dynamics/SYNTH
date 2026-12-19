@@ -30,7 +30,8 @@ using namespace std::literals;
 //
 // - furniture_used: the pinned TESFurnitureEvent source; the player or a teammate sits down or starts using furniture.
 // - item_picked_up, container_exchange: the pinned TESContainerChangedEvent source. A pickup is a move from no container
-//   into the player; an exchange is a move between the player and a teammate while the container menu is open.
+//   into the player ([RpgEvents] PickupMinValue skips low-value stacks); an exchange is a move between the player and
+//   a teammate while the container menu is open.
 // - downed: the exact 1.11.240 GameScript::BasicEventHandler TESEnterBleedoutEvent slot is a trigger only (its payload
 //   layout is not pinned, so it is never read); poll() then looks for the player or a teammate in bleedout.
 // - crime_witnessed (off unless [RpgEvents] CrimeEvents=true): the exact 1.11.240 misc-stat crime handlers are triggers only;
@@ -107,7 +108,7 @@ public:
     }
 
     // Game pump only. Every engine lookup happens here; the result is copied and bounded.
-    [[nodiscard]] static Polled poll(core::SnapshotClock::time_point now, bool crimes) {
+    [[nodiscard]] static Polled poll(core::SnapshotClock::time_point now, bool crimes, std::uint32_t min_value) {
         Polled result;
         if (!installed_) return result;
         auto* ui = RE::UI::GetSingleton();
@@ -138,7 +139,7 @@ public:
                 note_exchange(entry);
             }
         }
-        for (const auto& [base, picked] : pickups) item_picked_up(base, picked, now, result.events);
+        for (const auto& [base, picked] : pickups) item_picked_up(base, picked, min_value, now, result.events);
         if (!container_menu && exchange_.partner != 0) finish_exchange(now, result.events);
         menu_open_ = container_menu;
         if (bleedout_pending_.exchange(false, std::memory_order_acq_rel)) downed(*player, now, result.events);
@@ -288,8 +289,17 @@ private:
         keep(std::move(event), out);
     }
 
-    static void item_picked_up(std::uint32_t base, std::uint32_t count, core::SnapshotClock::time_point now,
-                               std::vector<core::WorldEvent>& out) {
+    // A stack worth less than min_value is junk and stays unreported. Keys and notes (quest pickups usually carry no
+    // value) and stacks whose value cannot be read are always kept.
+    static void item_picked_up(std::uint32_t base, std::uint32_t count, std::uint32_t min_value,
+                               core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out) {
+        if (min_value > 0) {
+            auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(base);
+            if (object && !object->Is(RE::ENUM_FORM_ID::kKEYM) && !object->Is(RE::ENUM_FORM_ID::kNOTE)) {
+                const auto statistics = commonlib::inventory_statistics(*object, nullptr);
+                if (statistics && static_cast<std::uint64_t>(statistics->value) * count < min_value) return;
+            }
+        }
         auto item = item_form(base);
         if (!item || !fresh("pickup:" + std::to_string(base), now, pickup_window)) return;
         auto event = base_event(core::WorldEventKind::item_picked_up, now);

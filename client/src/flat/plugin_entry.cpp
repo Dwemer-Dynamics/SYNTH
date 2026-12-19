@@ -1204,7 +1204,7 @@ void pump_runtime_impl() {
             const bool crimes=session->configuration().behavior.crime_events;
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
-            auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes);
+            auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes,session->configuration().behavior.pickup_min_value);
             // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
             auto& mod_events=synth::ModEvents::get();
             mod_events.open(runtime->generation().value());
