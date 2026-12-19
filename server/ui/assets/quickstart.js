@@ -7,6 +7,7 @@ SynthUi.page('quickstart', ctx => {
     const post = (path, body = {}) => api.json(url.root('/setup/' + path), {method: 'POST', purpose: api.EDIT, signal, body: {...body, csrf_token: csrf}});
     const ENDPOINT = '/v1/chat/completions';
     let state = null;
+    let savedSummary = false;
 
     const fillSelect = (select, service, otherLabel) => {
         const recommended = service.choices.filter(choice => choice.recommended);
@@ -42,6 +43,7 @@ SynthUi.page('quickstart', ctx => {
             nanogpt: 'Only connectors using the Nano-GPT preset will use this key.',
             local: 'Use Apply local model below to save routing immediately.',
         }[choice];
+        routerSlots();
     };
     providers.forEach(button => button.addEventListener('click', () => {
         provider.setAttribute('aria-pressed', 'false');
@@ -52,6 +54,23 @@ SynthUi.page('quickstart', ctx => {
     $('[data-tts]').addEventListener('change', summarize);
     $('[data-stt]').addEventListener('change', summarize);
     const deepgram = () => { $('[data-deepgram]').hidden = $('[data-stt]').value !== 'deepgram'; };
+
+    // "Use OpenRouter": offered only with a saved key or one being entered, and only while a slot is empty. Unticked by default.
+    const routerSlots = () => {
+        const input = form.elements.openrouter_api_key;
+        const entering = !$('[data-openrouter]').hidden && !input.disabled && input.value.trim() !== '';
+        const slots = state?.openrouter_slots || [];
+        $('[data-router-slots]').hidden = !(state?.keys?.openrouter || entering) || !slots.some(item => item.state === 'empty');
+        $('[data-router-slot-list]').replaceChildren(...slots.map(item => h('li', {}, h('strong', {text: item.name + ': '}),
+            {empty: 'empty, OpenRouter fills it', kept: 'kept (' + item.label + ')', off: 'stays off (no OpenRouter PipVision driver)'}[item.state])));
+    };
+    const ROUTER_NAMES = {decision: 'NPC action decisions', two_step: 'Two-step actions', vision: 'PipVision'};
+    const routerSummary = outcome => {
+        const names = state => Object.entries(outcome).filter(([, value]) => value === state).map(([slot]) => ROUTER_NAMES[slot] || slot);
+        const [filled, kept, off] = ['filled', 'kept', 'off'].map(names);
+        return 'Saved. OpenRouter now handles: ' + (filled.join(', ') || 'nothing new') + '.'
+            + (kept.length ? ' Kept your own: ' + kept.join(', ') + '.' : '') + (off.length ? ' Stays off: ' + off.join(', ') + '.' : '');
+    };
 
     // Inspect amplitude only. Release the microphone on navigation, backgrounding or timeout.
     const mic = $('[data-mic]');
@@ -272,6 +291,7 @@ SynthUi.page('quickstart', ctx => {
         const button = $('[data-save]');
         const line = $('[data-save-status]');
         if (button.disabled) return;
+        if (savedSummary) { window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue'; return; }
         const body = {player2_force_all_llm: $('[data-player2]').checked};
         for (const kind of ['tts', 'stt']) {
             const value = form.elements[kind].value;
@@ -289,12 +309,22 @@ SynthUi.page('quickstart', ctx => {
                 return;
             }
         }
+        if (!$('[data-router-slots]').hidden && $('[data-use-openrouter]').checked) body.use_openrouter = true;
         cancelMic?.();
         button.disabled = local.test.disabled = local.apply.disabled = true;
         status(line, 'Saving…');
         try {
-            await post('quickstart', body);
+            const result = await post('quickstart', body);
             form.reset();
+            if (result.openrouter) {
+                // Show which slots OpenRouter now handles before leaving; the button continues to Home.
+                savedSummary = true;
+                $('[data-router-slots]').hidden = true;
+                button.textContent = 'Continue →';
+                button.disabled = false;
+                status(line, routerSummary(result.openrouter), 'ok');
+                return;
+            }
             window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue';
         } catch (error) {
             button.disabled = local.test.disabled = false;
@@ -330,6 +360,7 @@ SynthUi.page('quickstart', ctx => {
         $('[data-player2]').checked = Boolean(state.player2_force_all_llm);
         player2Saved = Boolean(state.player2_force_all_llm);
         $('[data-player2]').addEventListener('change', player2);
+        form.elements.openrouter_api_key.addEventListener('input', routerSlots);
         player2();
         $('[data-local-player2]').hidden = !player2Saved;
         local.apply.disabled = player2Saved;

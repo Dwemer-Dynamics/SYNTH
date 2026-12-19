@@ -40,6 +40,11 @@
                 <small data-saved="openrouter" role="status"></small>
                 <div><a href="https://openrouter.ai/keys" target="_blank" rel="noopener">Get an OpenRouter key</a></div>
             </div>
+            <div data-router-slots hidden>
+                <label class="qs-check"><input type="checkbox" name="use_openrouter" data-use-openrouter> Use OpenRouter for empty decision, action and vision slots</label>
+                <small class="synth-muted">Adds model calls billed to your OpenRouter key. Slots that already have a connector stay as they are.</small>
+                <ul class="synth-muted" data-router-slot-list></ul>
+            </div>
             <div data-nanogpt hidden>
                 <p>Use your subscription or pay per request. Choose a Nano-GPT model in LLM connectors.</p>
                 <label>Nano-GPT API key<input type="password" name="nanogpt_api_key" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
@@ -130,7 +135,7 @@
     <footer>
         <div class="qs-checks"><span data-choice></span><span data-voice></span><span data-listen></span></div>
         <div class="qs-scope">
-            <p>Save changes to <a href="{{ ui_base_path }}/configuration?tab=keys">API Keys</a>, speech and Player2. Local routing requires Apply local model; the prompt size requires Apply prompt size.</p>
+            <p>Save changes to <a href="{{ ui_base_path }}/configuration?tab=keys">API Keys</a>, speech, Player2 and, when ticked, the OpenRouter slots. Local routing requires Apply local model; the prompt size requires Apply prompt size.</p>
             <p class="synth-status" data-save-status role="status"></p>
         </div>
         <button type="submit" class="qs-primary" data-save>Save and Continue →</button>
