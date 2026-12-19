@@ -129,6 +129,7 @@ SynthUi.page('playthroughs', ctx => {
     const lines = field('lines');
     const catalogue = new Map();
     let reviewed = null;
+    let unconfirmed = null;
     let reviewRevision = 0;
     let readRevision = 0;
     let reading = false;
@@ -165,10 +166,21 @@ SynthUi.page('playthroughs', ctx => {
             const data = await api.json(url.root('/control/timeline'), {
                 method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: csrf, ...body}
             });
-            if (ownsReply()) receive(data);
+            if (!ownsReply()) return;
+            if (body.action === 'commit' && ('SAVE ' + data.id !== body.confirm ||
+                !Number.isInteger(data.total) || data.total < 1)) {
+                throw new Error('Invalid archive receipt.');
+            }
+            receive(data);
         } catch (error) {
             if (ownsReply()) {
-                status(feedback, error.message || 'Refresh the archive list and try again.', 'error');
+                if (body.action === 'commit' && error.unknown !== false) {
+                    unconfirmed = body.confirm.slice(5);
+                    status(feedback, 'Save unconfirmed. Use Refresh archives and check for ' + unconfirmed +
+                        ' before creating another archive.', 'error');
+                } else {
+                    status(feedback, error.message || 'Refresh the archive list and try again.', 'error');
+                }
             }
         } finally {
             if (read && ownsReply()) {
@@ -197,7 +209,14 @@ SynthUi.page('playthroughs', ctx => {
             }
             field('more').hidden = !data.more;
             resetTimeline();
-            status(feedback, catalogue.size + ' archives loaded.');
+            let message = catalogue.size + ' archives loaded.';
+            if (unconfirmed && catalogue.has(unconfirmed)) {
+                message += ' Found saved archive ' + unconfirmed + '.';
+                unconfirmed = null;
+            } else if (unconfirmed) {
+                message += ' Save still unconfirmed for ' + unconfirmed + '.';
+            }
+            status(feedback, message);
         });
     }
 

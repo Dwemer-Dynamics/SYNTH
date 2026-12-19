@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 use Synth\Core\DbManager\Database;
-use Synth\Core\Entities\System\PlaythroughProfile;
+use Synth\Managers\SessionManager\TimelineArchive;
 use Synth\Lib\LocalAccess;
 
 if (!isset($route, $method) || $route !== 'control/timeline' || $method !== 'POST') {
@@ -65,13 +65,8 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
         return;
     }
 
-    // Keep one short-lived review per browser session. Never accept client-supplied content or destination IDs.
-    $review = $_SESSION['timeline_review'] ?? null;
-    if ($action === 'review' || $action === 'commit') {
-        unset($_SESSION['timeline_review']);
-    }
-    if ($action === 'commit' && (!$review || time() >= $review['expires']
-        || $body['confirm'] !== 'SAVE ' . $review['id'])) {
+    $review = TimelineArchive::consumeReview($_SESSION, $action, $body['confirm'] ?? null);
+    if ($action === 'commit' && $review === null) {
         synthApiRefuse(409, 'Review the timeline again before saving.', 'stale');
         return;
     }
@@ -85,25 +80,13 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
             'load_general_settings' => false, 'load_stt_connector' => false,
         ]);
         Database::boot(\Synth\Bootstrap::db());
-        if ($action === 'list') {
-            $rows = PlaythroughProfile::timelines($body['after']);
-            $result = ['rows' => array_slice($rows, 0, 50), 'more' => count($rows) > 50];
-        } elseif ($action === 'read') {
-            $result = ['entries' => PlaythroughProfile::timelineEntries($body['archive'], $body['offset'])];
-        } else {
-            $input = $action === 'review' ? $body : $review;
-            $result = PlaythroughProfile::timelineCapture($input['source'], $input['snapshot'], $input['label'],
-                $action === 'review' ? null : $review);
-            if ($result === null) {
-                synthApiRefuse(409, 'Source active, changed, empty or over the archive limit. Review again.', 'unavailable');
-                return;
-            }
-            if ($action === 'review') {
-                $_SESSION['timeline_review'] = $result + ['source' => $input['source'], 'snapshot' => $input['snapshot'],
-                    'label' => $input['label'], 'expires' => time() + 300];
-                session_write_close();
-                unset($result['digest']);
-            }
+        $result = TimelineArchive::process($body, $review, $_SESSION);
+        if ($action === 'review') {
+            session_write_close();
+        }
+        if ($result === null) {
+            synthApiRefuse(409, 'Source active, changed, empty or over the archive limit. Review again.', 'unavailable');
+            return;
         }
     } catch (\Throwable) {
         synthApiRefuse(503, 'Timeline unavailable. Refresh before retrying.', 'unavailable');
