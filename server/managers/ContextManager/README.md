@@ -59,6 +59,22 @@ match gets the terminal note. A loose item takes its stored description (`ItemDe
 cut to 100 characters. People, creatures and doors get no note, and any failure leaves the line as it was. Notes ride
 `NPC_PERCEPTION_ENABLED`; there is no separate setting and no model call.
 
+## NearbyPublicProfiles
+
+What everyone knows about the saved NPCs standing near the answering NPC, as `<nearby_public_profiles>` in its prompt
+(chevo's `ContextManager/NearbyPublicProfiles`). An author opts an NPC in by filling **Public summary** (at most 240
+characters) or **Public appearance** (at most 480) on the NPC editor's Roleplay tab (`core_npc.public_summary`,
+`public_appearance`, migration `Version20270104100000`). Empty fields mean no section, so nothing changes until an author
+writes text. No private field is read.
+
+Only the answering NPC's ordinary answer to the player (`inputtext`, `inputtext_s`, `input_audio`) gets it: never the
+narrator, a spectated NPC turn or a Background Life run. The first 16 rows of the turn's actor states are read and at most
+8 actors are resolved. A row is skipped when it is the player, the answering NPC, a disabled or runtime (`0xFF`) actor, or
+not of the answering NPC's playthrough. Each actor resolves by its exact form ID, plugin and playthrough
+(`NpcDao::publicProfilesByActor`), never by name; zero or several saved NPCs, or one NPC reached by two rows, leaves it out.
+Each row is `{name, summary?, appearance?}`, encoded with `json_encode`; a text longer than its column is left out, never
+cut, and the rows keep to 2400 characters in total. No setting, no model call, nothing stored.
+
 ## NpcActionOutcomes
 
 Reads the responding NPC's recent action receipts (`core_action_receipt`, see `managers/ActionsManager/README.md`) for

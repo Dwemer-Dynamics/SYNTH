@@ -613,6 +613,21 @@ class NpcDao
         return $row === false ? null : $row;
     }
 
+    /**
+     * Up to two rows {id, npc_name, public_summary, public_appearance} of the characters bound to this exact Fallout 4 actor
+     * identity (more than one means the binding is ambiguous). Read-only. @return list<array<string, mixed>>
+     */
+    public function publicProfilesByActor(string $formId, string $originPlugin, string $playthroughId): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            "SELECT n.id, n.npc_name, n.public_summary, n.public_appearance FROM public.core_npc n
+             JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
+             WHERE a.game = 'fo4' AND upper(a.full_form_id) = upper(?) AND lower(a.origin_plugin) = lower(?) AND a.playthrough_id = ?
+             LIMIT 2",
+            [$formId, $originPlugin, $playthroughId]
+        );
+    }
+
     /** Up to two profile rows of the characters bound to this actor identity (more than one means the binding is ambiguous). @return list<array<string, mixed>> */
     public function profileRowsByActor(int $actorIdentityId): array
     {
