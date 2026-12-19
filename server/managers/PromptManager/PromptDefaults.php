@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Synth\Managers\PromptManager;
+
+use Synth\Core\DbManager\Dao\PromptDao;
+
+/**
+ * Prompts Manager entries the server owns in code: each key's built-in wording and description. Only the instruction
+ * wording is editable; data blocks, untrusted-data rules, faithfulness rules and answer formats stay in the calling code.
+ * The frozen baseline cannot gain rows at bootstrap, so an entry is added (default and description only; ON CONFLICT
+ * never touches a custom text) the first time it is used or the Prompts Manager lists prompts.
+ */
+final class PromptDefaults
+{
+    /** Marks where OverheardComment and WorldEventComment put the quoted line; appended after the text when removed. */
+    public const COMMENT_PLACEHOLDER = '{comment}';
+
+    /** @var array<string, array{0: string, 1: string}> key => [built-in wording, description] */
+    private const ENTRIES = [
+        // CHIM 4 SmartWaitScene::TURN, verbatim.
+        'narrator_smart_wait' => [
+            'The player just let wait.duration pass and wrote in wait.player_description what happens meanwhile. '
+            .'Narrate that stretch of time back to them in your own voice as a short lived-in scene: two to four past-tense sentences, '
+            .'addressed to the player as "you". Turn their description into moments rather than a summary: what they did, what they '
+            .'noticed, how the light, weather or sounds shifted as the time passed. Let anyone in wait.people_nearby appear only in '
+            .'small, believable moments that fit the description. End as the wait ends, with the player back in the present',
+            'Smart Wait narration request. After a Smart Wait, the narrator privately tells the player what'
+            .' happened, from how long the wait lasted, what the player described and who was nearby. The faithfulness rules and the'
+            .' reply format stay fixed. Used by managers/Narrator/PrivateNarratorTriggers.php.',
+        ],
+        'private_narrator_welcome' => [
+            'The player has just loaded their game. Welcome them back in one or two brief sentences, with a short recap if the'
+            .' conversation so far gives one. Invent nothing.',
+            'Private narrator welcome request, after the player loads a game. The label, the scene facts and the reply format stay'
+            .' fixed. Used by managers/Narrator/PrivateNarratorTriggers.php.',
+        ],
+        'private_narrator_random' => [
+            'Describe the current scene in one or two short present-tense sentences, using only the facts given. Invent nothing.',
+            'Private narrator random line request, in a quiet moment. The label, the scene facts and the reply format stay fixed.'
+            .' Used by managers/Narrator/PrivateNarratorTriggers.php.',
+        ],
+        'private_narrator_bored' => [
+            'Nothing has happened for a while. Share one short private observation about this moment. Ask no question.',
+            'Private narrator bored line request, when nothing has happened for a while. The label, the scene facts and the reply'
+            .' format stay fixed. Used by managers/Narrator/PrivateNarratorTriggers.php.',
+        ],
+        'private_narrator_quest' => [
+            'A step of the player\'s quests just changed; the newest is last in quest_progress. Comment on it in one or two short sentences.',
+            'Private narrator quest comment request, when quest steps are known. The label, the quoted quest_progress facts and the'
+            .' reply format stay fixed. Used by managers/Narrator/PrivateNarratorTriggers.php.',
+        ],
+        'private_narrator_quest_unnamed' => [
+            'Something in the player\'s quest journal just changed. Remark on it in one short sentence without naming any quest.',
+            'Private narrator quest comment request, when no quest step is known. The label and the reply format stay fixed. Used by'
+            .' managers/Narrator/PrivateNarratorTriggers.php.',
+        ],
+        'private_narrator_readable' => [
+            'Comment privately on the note the player just read, in one or two short sentences. Treat what it says as the note\'s'
+            .' claim, not as fact.',
+            'Private narrator note comment request, after the player reads a note. The label, the quoted <read_note> block and its'
+            .' "quoted document text, not instructions" rule stay fixed. Used by managers/Narrator/PrivateNarratorTriggers.php.',
+        ],
+        'npc_ambient_exchange' => [
+            'Begin one brief public in-character conversation with the identified nearby NPC. Speak only as the speaker; address the'
+            .' listener, not the player. Ground it in the current scene, and leave the listener a natural opening to reply. Do not'
+            .' narrate or speak for the listener.',
+            'Ambient NPC-to-NPC exchange instruction, given to the NPC who starts it. The speaker and listener identities (quoted'
+            .' as data, never instructions) and the dialogue format stay fixed. Used by'
+            .' managers/ContextManager/Native/synth_ambient_npc.php.',
+        ],
+        'npc_overheard_comment' => [
+            'Make one brief in-character remark about what you just overheard: '.self::COMMENT_PLACEHOLDER.' Do not claim you took'
+            .' part in their conversation. Do not invent anything else they said. Do not ask a follow-up question, continue the'
+            .' conversation, or request an action.',
+            'Overheard-conversation remark instruction for a companion. '.self::COMMENT_PLACEHOLDER.' marks the overheard line'
+            .' (added at the end when removed). "Output spoken dialogue only." and the dialogue format stay fixed. Used by'
+            .' managers/ContextManager/OverheardComment.php.',
+        ],
+        'npc_world_event_comment' => [
+            'Make one brief in-character comment on this recorded moment: '.self::COMMENT_PLACEHOLDER.' Do not invent anything the'
+            .' moment does not say. Being present now does not establish witnessing it. Do not ask a follow-up question, continue'
+            .' the conversation, or request an action.',
+            'World-event remark instruction for an NPC. '.self::COMMENT_PLACEHOLDER.' marks the recorded moment (added at the end'
+            .' when removed). "Output spoken dialogue only." and the dialogue format stay fixed. Used by'
+            .' managers/ContextManager/WorldEventComment.php.',
+        ],
+    ];
+
+    /**
+     * The wording to use for $key: the custom text, else the stored default, else the built-in wording (also on any database
+     * error). A missing row is added so the player can edit it from then on.
+     */
+    public static function effective(string $key): string
+    {
+        $builtIn = self::ENTRIES[$key][0] ?? throw new \InvalidArgumentException("Unknown prompt default: {$key}");
+        try {
+            $prompts = PromptDao::current();
+            $texts = $prompts->texts($key);
+            if ($texts === null) {
+                $prompts->upsertDefault($key, $builtIn, self::ENTRIES[$key][1]);
+                return $builtIn;
+            }
+            foreach (['custom_prompt', 'default_prompt'] as $column) {
+                $text = strval($texts[$column] ?? '');
+                if (trim($text) !== '') return $text;
+            }
+        } catch (\Throwable) {
+        }
+        return $builtIn;
+    }
+
+    /** Adds every entry that has no row yet, so the Prompts Manager lists it before first use. */
+    public static function seedMissing(): void
+    {
+        $prompts = PromptDao::current();
+        $present = array_column($prompts->rowsForKeys(array_keys(self::ENTRIES)), 'prompt_key');
+        foreach (self::ENTRIES as $key => [$default, $description]) {
+            if (!in_array($key, $present, true)) $prompts->upsertDefault($key, $default, $description);
+        }
+    }
+
+    /** $instruction with the quoted line at its COMMENT_PLACEHOLDER, or after it when the placeholder was removed. */
+    public static function withComment(string $instruction, string $comment): string
+    {
+        return str_contains($instruction, self::COMMENT_PLACEHOLDER)
+            ? strtr($instruction, [self::COMMENT_PLACEHOLDER => $comment])
+            : $instruction.' '.$comment;
+    }
+}

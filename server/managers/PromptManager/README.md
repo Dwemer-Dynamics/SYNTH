@@ -18,6 +18,34 @@ wording, and `setCustom()` stores or clears the custom wording of an existing pr
 characters). Defaults and descriptions are seeded by the server and never written here. `api/v1/prompts/texts.php` is its
 HTTP face; the reads go through the `Prompt` system class.
 
+## Code-owned editable entries
+
+`PromptDefaults` holds the Prompts Manager entries whose built-in wording lives in code. `effective(key)` returns the
+custom text, else the stored default, else the built-in wording (also on any database error); blank text counts as unset.
+A missing row is added on first use, and `PromptTexts::catalog()`/`list()` add every missing one first, so the entries
+appear before they are used (default and description only; `ON CONFLICT` never touches a custom text). No migration:
+the frozen baseline cannot gain rows at bootstrap. Defaults are the wording used before the entries existed.
+
+Only the instruction wording is editable. Labels, quoted data blocks, untrusted-data rules, faithfulness rules and
+answer formats stay in the calling code:
+
+| Key | Used for | Stays fixed in code |
+|---|---|---|
+| `narrator_smart_wait` | Private narrator Smart Wait request | `<wait>` facts and faithfulness rules |
+| `private_narrator_welcome` | Private narrator welcome after a load | Label, scene facts |
+| `private_narrator_random` | Private narrator random line | Label, scene facts |
+| `private_narrator_bored` | Private narrator bored line | Label, scene facts |
+| `private_narrator_quest` | Private narrator quest comment with quest steps | Label, quoted `quest_progress` facts |
+| `private_narrator_quest_unnamed` | Private narrator quest comment without quest steps | Label |
+| `private_narrator_readable` | Private narrator note comment | Label, `<read_note>` block and its quoted-text rule |
+| `npc_ambient_exchange` | Leading instruction of an ambient NPC-to-NPC exchange | Speaker/listener identities, quoted as data, never instructions; dialogue format |
+| `npc_overheard_comment` | Overheard-conversation remark (`OverheardComment`) | `Output spoken dialogue only.` and `TEMPLATE_DIALOG` |
+| `npc_world_event_comment` | World-event remark (`WorldEventComment`) | `Output spoken dialogue only.` and `TEMPLATE_DIALOG` |
+
+In the two comment entries `{comment}` marks where the quoted line goes; when an edit removes it, the line is added
+after the text. The private narrator keys are separate from the legacy narrator keys (`narrator_welcome_prompt`,
+`narrator_bored_prompt`, `random_narration_prompt`), which still serve only the legacy narrator path.
+
 ## Prompt catalog
 
 Settings search uses `GET /api/v1/prompt-catalog` with the same browser management guard as the editor.
