@@ -9,6 +9,7 @@ use Synth\Bootstrap;
 /** Bind one vision request to the settings read by legacy provider adapters. */
 final class IttRequestScope
 {
+    // A failed description must not change the prompt or budget for the next capture.
     public static function run(string $driver, ?callable $formatPrompt, ?int $maxTokens, callable $request): mixed
     {
         $original = Bootstrap::config('ITT')[$driver];
