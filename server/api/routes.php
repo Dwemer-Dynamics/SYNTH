@@ -260,6 +260,12 @@ if (preg_match('#^edit/npc-schedules/[^/]+/[^/]+(?:/[^/]+)?$#D', $route) === 1) 
     return;
 }
 
+// The NPC editor's Tasks tab (managers/NpcTaskManager, "Authored tasks"): list, assign, edit, cancel, mark done; own gates.
+if (preg_match('#^edit/npc-tasks/[^/]+/[^/]+(?:/[^/]+(?:/done)?)?$#D', $route) === 1) {
+    require __DIR__ . '/v1/editing/npc-tasks.php';
+    return;
+}
+
 // Authored relationships of a playthrough (docs/AUTHORED-RELATIONSHIPS.md): list, pair read and replace, player attitude and
 // build preview. They hold private notes, so they answer their own gates.
 if (preg_match('#^edit/playthrough/[^/]+/relationships(?:/|$)#D', $route) === 1) {

@@ -11,9 +11,11 @@ Code:
 - `NpcRoutinePrompt.php`: `<npc_tasks>` for the responding NPC's prompt.
 - `NpcSchedules.php`: the `npc_schedules` list a flat game gets with every accepted context.
 - `ScheduleEditor.php`: the NPC editor's Schedule tab behind `api/v1/editing/npc-schedules.php`.
+- `api/v1/editing/npc-tasks.php`: the NPC editor's Tasks tab (authored tasks).
 - `core/entities/system/NpcTask.php`, `NpcPlace.php`, `NpcSchedule.php` and their DAOs in `core/dbmanager/dao`.
 - Migration `Version20261213170000`: `core_npc_task`, `core_npc_place`, `core_npc_schedule`; `Version20261230100000`
-  adds one-time meetings to `core_npc_schedule`.
+  adds one-time meetings to `core_npc_schedule`; `Version20270105100000` adds `core_npc_task.source` (`conversation` or
+  `author`).
 
 ## Owner
 
@@ -111,6 +113,35 @@ Gates: the management guard on every request; then path, then method; a write al
 same-origin evidence and `X-Synth-Request: edit-api`; PUT and POST take a JSON object of at most 4 KiB. Answers are
 `no-store`. No model call. The flat game applies an edited routine with its next context, on its own clock, while the
 NPC is loaded; off-screen travel stays unproven (R2159, R2160).
+
+## Authored tasks
+
+CHIM 4 parity (chevo authored NPC tasks, `/edit/npc-tasks`), Fallout flavour. The NPC editor's Tasks tab lists one NPC's
+tasks in the relationships playthrough (every open one and the 10 newest closed ones) and lets an author add, edit, cancel
+(`dropped`) or mark done (`done`) a task without a conversation. An added task has `source` `author`; an open one is in
+the NPC's `<npc_tasks>` like its own (marked "given to you"), so the NPC talks about it and can close it with
+Resolve_Task. Edit, cancel and done work on any open task, given or its own. The NPC is resolved as the Schedule tab
+resolves it (`ScheduleEditor::owner`).
+
+| Route | Effect |
+| --- | --- |
+| GET `edit/npc-tasks/{pt}/{npc}` | `{ok, npc, tasks, kinds, max_open, clock}`: tasks with `id`, `kind`, `text`, `state`, `source`, `revision`, `due_in_hours`. |
+| POST `edit/npc-tasks/{pt}/{npc}` | Body `{kind, text, due_hours?}`: an open authored task. |
+| PATCH `edit/npc-tasks/{pt}/{npc}/{id}` | Body `{kind, text, due_hours?, expected_revision}`: replaces the open task's kind, text and deadline (none when `due_hours` is absent or null). |
+| DELETE `edit/npc-tasks/{pt}/{npc}/{id}` | Body `{expected_revision}`: cancels the open task (`dropped`). |
+| POST `edit/npc-tasks/{pt}/{npc}/{id}/done` | Body `{expected_revision}`: marks the open task `done`. |
+
+Writes answer the GET's shape. The checks are Create_Task's: `kind` one of its kinds, one line of 3 to 200 characters,
+`due_hours` 1 to 168 game hours from the playthrough's newest saved game time. The revision is the row's PostgreSQL
+version (`xmin`), the one Resolve_Task already checks, so any change by the NPC, an expiry or another editor makes it
+stale. Errors: 409 `full` (the NPC already carries 5 open tasks; Create_Task and an assignment count them under the same
+per-NPC lock), `no_clock` (a deadline before any saved game time), `stale_revision`; 400 `bad_kind`, `bad_text`,
+`bad_due`, `bad_body`; 404 `not_found`. Gates as for the Schedule editor; every write takes a JSON object of at most
+4 KiB. No model call.
+
+Loading an earlier save keeps authored tasks: they are stored with `created_gamets` 0, because `<npc_tasks>` hides a task
+created after the loaded game time and the editor's clock is the newest save, not the loaded one. A deadline and a close
+by the editor still use the newest saved game time.
 
 ## Meetings with the player
 

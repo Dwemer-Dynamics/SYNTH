@@ -5,7 +5,7 @@
  * prefix[npc_name] (the letter row); First, Previous, a ten-number window, Next and Last. The view lives in the address
  * (q, profile, favorite, locked, letter, page, npc) so a reload or a shared link opens the same list and NPC.
  *
- * Editor (a dialog, also ?npc=<id> or ?npc=new): chevo's tabs General, Roleplay, Relationships, Schedule, Background Life,
+ * Editor (a dialog, also ?npc=<id> or ?npc=new): chevo's tabs General, Roleplay, Relationships, Schedule, Tasks, Background Life,
  * History and Info. Save sends only the changed columns with PATCH /edit/npc/{id} ({purpose: EDIT}); a new NPC is POST /edit/npc.
  * The per-NPC overrides are stored where the server reads them:
  * - Private thoughts (P11): extended_data.PRIVATE_THOUGHTS_ENABLED (true, false or absent for Inherit);
@@ -285,6 +285,7 @@ SynthUi.page('npcs', ctx => {
         {key: 'roleplay', icon: '📖', label: 'Roleplay'},
         {key: 'relationships', icon: '🤝', label: 'Relationships'},
         {key: 'schedule', icon: '🕰', label: 'Schedule'},
+        {key: 'tasks', icon: '📋', label: 'Tasks'},
         {key: 'life', icon: '🌍', label: 'Background Life'},
         {key: 'history', icon: '📜', label: 'History'},
         {key: 'info', icon: '🛠', label: 'Info'},
@@ -715,6 +716,7 @@ SynthUi.page('npcs', ctx => {
         if (key === 'history') loadHistory();
         if (key === 'relationships') loadRelationships();
         if (key === 'schedule') loadSchedule();
+        if (key === 'tasks') loadTasks();
     };
 
     const buildEditor = () => {
@@ -751,6 +753,7 @@ SynthUi.page('npcs', ctx => {
         panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node));
         panels.relationships.append(h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''}));
         panels.schedule.append(h('div', {class: 'npcs-section is-wide', 'data-schedule': ''}));
+        panels.tasks.append(h('div', {class: 'npcs-section is-wide', 'data-tasks': ''}));
         panels.life.append(h('div', {class: 'synth-callout is-wide'},
             h('h3', {class: 'npcs-subhead', text: 'Availability'}),
             h('p', {text: 'Background Life (enrollment, auto actions, letters, home and requests) is not in SYNTH yet. It arrives with the Background Life work; nothing here changes it.'})));
@@ -2029,6 +2032,110 @@ SynthUi.page('npcs', ctx => {
             + 'The flat game applies the schedule on its own clock while the NPC is loaded.'
             + (data.meetings_enabled ? '' : ' Meetings are off (Global Settings: NPC_MEETINGS_ENABLED).')}),
             h('div', {class: 'npcs-schedule-table'}, table), h('div', {class: 'npcs-pair-actions'}, clearAll), note, pick);
+    };
+
+    // ---- Tasks (CHIM 4 authored NPC tasks parity) ----
+
+    // Tasks an author gives the NPC, beside the ones it took on in conversation: GET and POST (assign), PATCH /{id} (edit),
+    // DELETE /{id} (cancel) and POST /{id}/done of /edit/npc-tasks/{playthrough}/{npc id}. Open ones reach its <npc_tasks>.
+    const TASK_STATES = {open: 'Open', done: 'Done', failed: 'Failed', dropped: 'Cancelled', expired: 'Ran out of time'};
+
+    const tasksBase = () => url.edit('/npc-tasks/' + encodeURIComponent(editor.settings.relationships.playthrough_id) + '/' + editor.id);
+
+    const loadTasks = async () => {
+        if (!editor) return;
+        const box = editor.panels.tasks.querySelector('[data-tasks]');
+        const head = h('h3', {class: 'npcs-subhead', text: 'Tasks'});
+        if (editor.id === null || !editor.settings || !editor.settings.relationships) {
+            box.replaceChildren(head, h('p', {class: 'synth-muted', text: editor.id === null || editor.settings
+                ? 'Tasks need the NPC\'s game identity. They open here once the game has registered this NPC in a playthrough.'
+                : 'The tasks could not be read.'}));
+            return;
+        }
+        const id = editor.id;
+        const playthrough = editor.settings.relationships.playthrough_id;
+        box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'Loading…'}));
+        let data;
+        try {
+            data = await api.json(tasksBase(), {signal});
+        } catch (error) {
+            if (error?.name === 'AbortError' || !editor || editor.id !== id) return;
+            box.replaceChildren(head, h('p', {class: 'synth-callout', role: 'alert', text: error?.status === 404
+                ? 'This NPC has no tasks: it is not a placed NPC of its playthrough.'
+                : 'The tasks could not be read: ' + failure(error, 'unknown error.')}));
+            return;
+        }
+        if (!editor || editor.id !== id) return;
+        const note = h('p', {class: 'synth-muted npcs-pair-status', role: 'status'});
+        const kinds = Array.isArray(data.kinds) ? data.kinds : ['other'];
+        const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+        const openCount = tasks.filter(task => task.state === 'open').length;
+        // One write; on success the tab reads the tasks again, a refusal stays in the status line.
+        const write = async (path, options, done) => {
+            status(note, 'Saving…');
+            const answer = await api.send(tasksBase() + path, {...options, purpose: api.EDIT, signal}).catch(error => ({error}));
+            if (answer.error) { if (answer.error.name !== 'AbortError') status(note, answer.error.message, 'error'); return; }
+            if (answer.ok && answer.data?.ok) { toast(done); loadTasks(); return; }
+            status(note, answer.data?.error || 'The task could not be saved.', 'error');
+        };
+        // Kind, text and optional deadline (game hours) controls, filled from a task when editing one.
+        const fields = (task = null) => {
+            const kind = h('select', {'aria-label': 'Kind'}, kinds.map(value => h('option', {value, text: value})));
+            kind.value = task?.kind ?? 'other';
+            const text = h('input', {type: 'text', 'aria-label': 'Task', minlength: 3, maxlength: 200, value: task?.text ?? '',
+                placeholder: 'Meet the player at the Diamond City market'});
+            const due = h('input', {type: 'number', 'aria-label': 'Due in game hours', min: 1, max: 168, step: 1,
+                placeholder: 'No deadline', value: task?.due_in_hours == null ? '' : String(Math.max(1, task.due_in_hours))});
+            const body = () => ({kind: kind.value, text: text.value.trim(), due_hours: due.value === '' ? null : Number(due.value)});
+            return {kind, text, due, body};
+        };
+        const rows = tasks.map(task => {
+            const open = task.state === 'open';
+            const row = h('tr', {}, h('td', {text: task.text}), h('td', {text: task.kind}),
+                h('td', {text: (TASK_STATES[task.state] || task.state) + (task.source === 'author' ? ' · given' : ' · own')}),
+                h('td', {text: !open ? '—' : task.due_in_hours === null ? 'None' : task.due_in_hours + ' h'}));
+            if (!open) { row.append(h('td', {})); return row; }
+            const revision = {expected_revision: task.revision};
+            const edit = h('button', {type: 'button', class: 'btn-sm', text: 'Edit'});
+            const done = h('button', {type: 'button', class: 'btn-sm', text: 'Mark done'});
+            const cancel = h('button', {type: 'button', class: 'btn-sm', text: 'Cancel'});
+            done.addEventListener('click', () => write('/' + task.id + '/done', {method: 'POST', body: revision}, 'Task marked done.'));
+            cancel.addEventListener('click', () => {
+                if (window.confirm('Cancel this task? The NPC will remember it as given up.')) write('/' + task.id, {method: 'DELETE', body: revision}, 'Task cancelled.');
+            });
+            edit.addEventListener('click', () => {
+                const form = fields(task);
+                const save = h('button', {type: 'button', class: 'btn-sm', text: 'Save'});
+                const back = h('button', {type: 'button', class: 'btn-sm', text: 'Back'});
+                save.addEventListener('click', () => write('/' + task.id, {method: 'PATCH', body: {...form.body(), ...revision}}, 'Task saved.'));
+                back.addEventListener('click', () => loadTasks());
+                row.replaceChildren(h('td', {}, form.text), h('td', {}, form.kind), h('td', {text: TASK_STATES.open}), h('td', {}, form.due),
+                    h('td', {}, save, ' ', back));
+                form.text.focus();
+            });
+            row.append(h('td', {}, edit, ' ', done, ' ', cancel));
+            return row;
+        });
+        const table = tasks.length ? h('div', {class: 'npcs-schedule-table'}, h('table', {class: 'npcs-pairs'},
+            h('thead', {}, h('tr', {}, ['Task', 'Kind', 'State', 'Due', ''].map(text => h('th', {scope: 'col', text})))),
+            h('tbody', {}, rows))) : h('p', {class: 'synth-muted', text: 'No tasks yet.'});
+
+        // Add: an open task the author gives the NPC; the server refuses one past the open-task cap.
+        const add = fields();
+        const assign = h('form', {class: 'npcs-pick'},
+            h('label', {}, h('span', {text: 'New task'}), add.text),
+            h('label', {class: 'npcs-task-short'}, h('span', {text: 'Kind'}), add.kind),
+            h('label', {class: 'npcs-task-short'}, h('span', {text: 'Due (game hours)'}), add.due),
+            h('button', {type: 'submit', class: 'btn-sm', text: 'Add task', disabled: openCount >= data.max_open}));
+        assign.addEventListener('submit', event => {
+            event.preventDefault();
+            write('', {method: 'POST', body: add.body()}, 'Task added.');
+        });
+        box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'What ' + (data.npc?.name || 'this NPC') + ' has to do in playthrough '
+            + playthrough + '. Open tasks, given or its own, appear in its prompt; it talks about them and can close them itself. '
+            + 'At most ' + data.max_open + ' open at once. Deadlines count from the newest saved game time.'
+            + (data.clock ? '' : ' No saved game time yet, so tasks cannot have a deadline.')}),
+            table, note, assign);
     };
 
     // ---- Open, save, close ----
