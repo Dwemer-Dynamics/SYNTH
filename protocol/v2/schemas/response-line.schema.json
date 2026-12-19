@@ -122,6 +122,9 @@
         "name_targeting": {
           "type": "boolean"
         },
+        "nearby_equipment": {
+          "type": "boolean"
+        },
         "capabilities_max": {
           "const": 256
         },

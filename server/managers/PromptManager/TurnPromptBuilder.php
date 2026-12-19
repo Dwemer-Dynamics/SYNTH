@@ -149,6 +149,15 @@ final class TurnPromptBuilder
                 . "</current_observed_equipment>";
         }
         $nearbySections .= $equipmentPrompt;
+        // What the other people present visibly wear and wield (context.nearby_equipment.v1, off by default).
+        if (function_exists('synthPromptContextOptionEnabled')
+            && synthPromptContextOptionEnabled('enabled_appearance_subsections', 'nearby_equipment')) {
+            $nearbySections .= synth_protocol_nearby_equipment_prompt($equipmentActorStates,
+                $audienceSnapshot !== null
+                    ? (is_array($audienceSnapshot['player'] ?? null) ? $audienceSnapshot['player'] : [])
+                    : $playerIdentity,
+                $targetIdentity);
+        }
         require_once $path.'managers/CharacterManager/Native/synth_character_forms.php';
         $nearbySections .= synth_character_form_prompt($equipmentActorStates,$targetIdentity);
         $nearbySections .= synth_protocol_current_combat_target_prompt($turnActorStates, $targetIdentity, $playerIdentity,

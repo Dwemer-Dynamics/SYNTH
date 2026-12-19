@@ -721,6 +721,11 @@ if (!function_exists('synthGetPromptContextOptionCatalog')) {
                     'label' => '<target_equipment>',
                     'description' => 'Equipment summary for the current dialogue target when available.',
                 ],
+                'nearby_equipment' => [
+                    'label' => '<nearby_equipment>',
+                    'description' => 'What the other people present visibly wear and wield (flat only). Off by default.',
+                    'default_enabled' => false,
+                ],
                 'inventory' => [
                     'label' => '<inventory>',
                     'description' => 'Inventory listing.',
@@ -784,7 +789,8 @@ if (!function_exists('synthGetDefaultPromptContextOptions')) {
         $catalog = synthGetPromptContextOptionCatalog();
         $defaults = [];
         foreach ($catalog as $bucket => $options) {
-            $defaults[$bucket] = array_keys($options);
+            $defaults[$bucket] = array_keys(array_filter($options,
+                static fn(array $option): bool => ($option['default_enabled'] ?? true) !== false));
         }
 
         return $defaults;
