@@ -14,6 +14,10 @@
  * Nothing waits for a verdict: an undecided rumor spreads by its severity, and a `none` verdict only stops the spread steps
  * not yet reached (GameplayKnowledge). Off unless WORLDKNOWLEDGE_RUMOR_JUDGE (default off) and WORLDKNOWLEDGE_GAMEPLAY are on
  * and a Two-Step connector is set.
+ *
+ * Rumor retirement rides this worker with no model call: when WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS is above 0 (default 0,
+ * never), each unit first deletes up to RETIRE_BATCH facts of the sole active load that expired more than that many game
+ * days before its game time, in one transaction (WorldKnowledgeGameplayDao::retireExpired), whether or not the judge is on.
  */
 declare(strict_types=1);
 
@@ -33,6 +37,8 @@ final class RumorJudgeWorker extends RuntimeWorker
     private const PURPOSE = 'worldknowledge_rumor_judge';
     private const PER_CALL = 8;
     private const MAX_TOKENS = 300;
+    public const RETIRE_SETTING = 'WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS';
+    private const RETIRE_BATCH = 200;
     private const PROMPT = <<<'MD'
         # Rumor judge
 
@@ -54,18 +60,35 @@ final class RumorJudgeWorker extends RuntimeWorker
 
     public function description(): string
     {
-        return 'Asks a model whether new World Knowledge rumors would really spread (LLM, one call per 8 rumors, off by default).';
+        return 'Asks a model whether new World Knowledge rumors would really spread (LLM, one call per 8 rumors, off by default) '
+            . 'and deletes rumors long expired (no model call, off by default).';
     }
 
     protected function countPending(object $db): int
     {
-        $load = self::ready() ? WorldKnowledgeGameplay::rumorScanLoad() : null;
+        $retireDays = self::retireDays();
+        $load = self::ready() || $retireDays > 0 ? WorldKnowledgeGameplay::rumorScanLoad() : null;
+        if ($load !== null && $retireDays > 0
+            && WorldKnowledgeGameplay::hasRetirable($load, $retireDays, GameplayKnowledge::GAMETS_PER_DAY)) {
+            return 1;
+        }
 
-        return $load !== null && WorldKnowledgeGameplay::unjudgedRumors($load, 1) !== [] ? 1 : 0;
+        return $load !== null && self::ready() && WorldKnowledgeGameplay::unjudgedRumors($load, 1) !== [] ? 1 : 0;
     }
 
     protected function runUnit(object $db): int
     {
+        $retireDays = self::retireDays();
+        $retireLoad = $retireDays > 0 ? WorldKnowledgeGameplay::rumorScanLoad() : null;
+        if ($retireLoad !== null) {
+            $retired = WorldKnowledgeGameplay::retireExpired($retireLoad, $retireDays, GameplayKnowledge::GAMETS_PER_DAY,
+                self::RETIRE_BATCH);
+            if ($retired > 0) {
+                \Logger::info('[' . self::NAME . '] ' . $retired . ' rumors retired.');
+
+                return 1;
+            }
+        }
         $connectorId = self::ready() ? (int) \Synth\Bootstrap::config('CORE_CONNECTOR_TWO_STEP') : 0;
         $load = $connectorId > 0 ? WorldKnowledgeGameplay::rumorScanLoad() : null;
         $rumors = $load === null ? [] : WorldKnowledgeGameplay::unjudgedRumors($load, self::PER_CALL);
@@ -94,6 +117,18 @@ final class RumorJudgeWorker extends RuntimeWorker
             : $judged . ' rumors judged, ' . count(array_keys($verdicts, 'none', true)) . ' kept from spreading.'));
 
         return $judged === null ? 0 : 1;
+    }
+
+    /** Game days after expiry when a rumor is deleted (WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS, 0 to 365); 0 never. */
+    private static function retireDays(): int
+    {
+        try {
+            $value = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::RETIRE_SETTING);
+        } catch (\Throwable) {
+            $value = null;
+        }
+
+        return max(0, min(365, is_int($value) ? $value : (is_numeric($value) ? (int) $value : 0)));
     }
 
     /** Switched on with Gameplay World Knowledge and a Two-Step connector set. */

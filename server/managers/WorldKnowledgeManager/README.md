@@ -69,7 +69,7 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   audience present. Each fact pairs once. The witnessed murder names no victim, so two kills at one place within the
   hour may pair the wrong way round.
 - **Loading an earlier save.** The first v2 context of a new session generation (a load or reconnect) removes the
-  facts learned after its game time, and the rumor scan markers of those days, whatever the setting, so a kill a reload undid is never told. Later contexts of
+  facts the game taught after its game time (hand-written rumors stay, hidden), and the rumor scan markers of those days, whatever the setting, so a kill a reload undid is never told. Later contexts of
   the same generation never rewind, since world, actor, reading and dialogue events and their retries arrive out of
   game-time order. Acquaintances are only hidden after the loaded game time.
 - **Retries.** A world event or actor event batch already recorded adds no fact again, so a retry after a fold never
@@ -102,14 +102,38 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   and 9 and up legendary (the place and region after a day, every region after five). A fact is told for
   `WORLDKNOWLEDGE_RUMOR_LIFETIME_<SEVERITY>` game days (2, 7, 30, 90; 1 to 365) and then no longer reaches a prompt.
   `core_worldknowledge_fact` stores `severity`, `score`, `expires_gamets` and `judge`; older rows and `downed` and
-  `party` facts have none and keep their fixed reach and the 10-day window. Expired rows stay stored (no retirement).
+  `party` facts have none and keep their fixed reach and the 10-day window. Expired rows stay stored unless retirement
+  is on (below).
 - **Rumor judge.** The `rumor-judge` worker (`workers/RumorJudge`, general lane, off by default with
   `WORLDKNOWLEDGE_RUMOR_JUDGE`) reads up to 8 undecided rumors of the sole active load (a spreading severity, no verdict,
   not expired) and asks the Two-Step connector (`CORE_CONNECTOR_TWO_STEP`) once, with no transaction open, `spread` or
   `none` for each. The verdicts are written in one transaction after the load is checked again, so a load meanwhile drops
   them. An answer that leaves a rumor out counts as `spread`; a failed call leaves them for a later run. Nothing waits for
-  a verdict: a rumor spreads by its severity until judged `none`, which keeps it with its audience. CHIM 4's renewals,
-  judged severities and rumor retirement are not built.
+  a verdict: a rumor spreads by its severity until judged `none`, which keeps it with its audience. CHIM 4's judged
+  severities are not built.
+- **Repeats (renewals).** A witnessed crime other than murder, a downed NPC, a death and a party change carry a renew key
+  (`crime:<kind>:<place>`, `downed:<victim>`, `death:<victim>:<killer>`, `party:<companion>:<joined|left>`; migration
+  `Version20270101110000`). A repeat while a fact with its key is still told and not judged `none` renews that fact
+  instead of adding one: `renewed_gamets` is set, it is told for its own severity's lifetime from the repeat (10 game
+  days for `downed` and `party`, which then get an `expires_gamets`) and the repeat's audience joins its audience (at most
+  16 tags). One renewal per fact and game day; a repeat on the day the fact was learned or last renewed changes nothing.
+  A witnessed murder names no victim, so murders never renew. A party fact is not renewed once a newer opposite change
+  (joined after left) exists. A renewal updates the row in place, with no audit row, so loading an earlier save keeps a
+  renewal made after it (its lifetime and new audience), like acquaintances' meeting counts. No model call; it rides
+  `WORLDKNOWLEDGE_GAMEPLAY`.
+- **Hand-written rumors.** The rumors view of the playthrough inspector has an Add rumor form (`POST
+  /api/v1/edit/worldknowledge/rumor` `{where, text, lifetime_days?}`): a `rumor` fact with `source = 'manual'` about
+  "Word of mouth", for the place tag of `where` (a place name or tag) or, for `everywhere`, every region tag
+  (`commonwealth`, `far_harbor`, `nuka_world`; an NPC in a place with no worldspace region does not hear it). It is heard
+  at once, dated at the sole active load's newest game time, told for 1 to 365 game days (default 7), never judged and
+  never spread. Loading an earlier save keeps it, hidden until the game reaches its time again. Extend (`POST
+  .../rumor/{id}/extend {days}`, a button on every fact still told) renews any live fact once per game day: it is told
+  `days` more game days from the later of its expiry and the load's game time, at most 365 game days after it was
+  learned. Both need `WORLDKNOWLEDGE_GAMEPLAY` on and one active load.
+- **Retirement.** With `WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS` above 0 (0 to 365, default 0: never), the `rumor-judge`
+  worker deletes, with no model call and whether or not the judge is on, up to 200 facts per unit of the sole active
+  load that expired more than that many game days before its game time, in one transaction. A deleted fact does not
+  come back when an earlier save is loaded.
 
 The admission producers run inside context admission's transaction; every value is checked against the table
 constraints first.
@@ -124,6 +148,7 @@ Rows learned after the loaded game time are ignored, so loading an earlier save 
 `WORLDKNOWLEDGE_RUMOR_SCANNER` (global, off) adds the rumors of the day: one model call per game day with talk.
 `WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR`, `_NOTABLE`, `_MAJOR` and `_LEGENDARY` (global, 2, 7, 30, 90 game days) set how
 long rumors are told. `WORLDKNOWLEDGE_RUMOR_JUDGE` (global, off) adds the rumor judge: one model call per 8 new rumors.
+`WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS` (global, 0: never) deletes rumors that many game days after they expired.
 
 **NPC article pack (P25b).** The factory catalogue ships 193 `person` articles for the named NPCs in
 `data/fallout4_named_bios.csv`, authored in `tools/fallout_npc_articles.py` and merged by
@@ -138,7 +163,8 @@ An installed database picks the catalogue up through the Library page's catalogu
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).
 
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors
-(facts with a spread schedule), with each fact's severity, expiry and judge verdict. The management read `control/worldknowledge-play` accepts view, limit and offset.
+(facts with a spread schedule, and hand-written rumors), with each fact's severity, expiry, latest renewal and judge
+verdict. The management read `control/worldknowledge-play` accepts view, limit and offset.
 Only one active session with a matching current-generation snapshot provides a scope. The newest snapshot sequence
 sets the time ceiling. This is stored history, including expired facts, not a prediction of prompt selection.
-The inspector never edits articles or gameplay rows. It omits meeting totals that can include later visits.
+The inspector never edits articles; its only gameplay writes are Add rumor and Extend, each on a click. It omits meeting totals that can include later visits.

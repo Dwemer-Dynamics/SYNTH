@@ -22,6 +22,13 @@
  *   only, the place, the region, every region) and until when they are told (expires_gamets).
  * - Party changes (party): a registered companion joining or leaving (player_event party_changed) is a fact for itself
  *   and the companions present, heard in the place after a game day.
+ * - Repeats (renewals): a crime other than murder, a downed NPC, a death or a party change carries a renew key (crime:
+ *   <kind>:<place>, downed:<victim>, death:<victim>:<killer>, party:<companion>:<joined|left>). A repeat while a fact with
+ *   its key is still told (and not judged none) renews that fact instead of adding one: it is told for its own severity's
+ *   lifetime (MAX_AGE_DAYS without one) from the repeat and the repeat's audience hears it, once per fact and game day.
+ *   A witnessed murder names no victim, so murders never renew. A party fact never renews past a newer opposite change.
+ * - Hand-written rumors (plantRumor, extendRumor): written from the World Knowledge playthrough page for a place or
+ *   everywhere (every region tag), heard at once, never judged and never spread; Extend renews any live fact.
  * - A player kill and the witnessed murder of it arrive in separate contexts, in either order. Whichever comes second
  *   folds into the first (same place, within MURDER_PAIR_GAMETS): one witnessed fact, "<victim> was killed by
  *   {{player}} at <place>.", for the witnesses and the audience present, with the higher-scored rating of the two.
@@ -37,6 +44,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\WorldKnowledgeManager;
 
+use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\WorldKnowledgeGameplay;
 use Synth\Managers\DialogueManager\TurnContext;
@@ -60,6 +68,10 @@ final class GameplayLearning
     private const MAX_QUEST_PARTICIPANTS = 6;
     private const MAX_LINE_BYTES = 2048;
     public const PLAYER_TAG = 'sole_survivor';
+    /** The subject of a hand-written rumor: nobody in particular. */
+    private const MANUAL_SUBJECT = ['word_of_mouth', 'Word of mouth'];
+    public const MANUAL_DAYS = 7;
+    public const MAX_MANUAL_DAYS = 365;
 
     /** After an NPC answered a v2 player turn on the legacy pipeline (TurnPostRequest). Never throws. */
     public static function afterReply(TurnContext $turn): void
@@ -208,8 +220,10 @@ final class GameplayLearning
                 }
                 $what = ['murder' => 'committing murder', 'assault' => 'attacking someone', 'theft' => 'stealing',
                     'pickpocket' => 'picking someone\'s pocket'][$world['crime']];
+                // A murder never renews: the witnessed murder names no victim, so two murders at a place are not one.
                 self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'crime',
-                    GameplayKnowledge::PLAYER . ' was seen ' . $what . $at . '.', $witnesses, $rating['spread'], $key, $gamets, $rating);
+                    GameplayKnowledge::PLAYER . ' was seen ' . $what . $at . '.', $witnesses, $rating['spread'], $key, $gamets, $rating,
+                    $world['crime'] === 'murder' || $place === '' ? null : 'crime:' . $world['crime'] . ':' . $place);
             } elseif ($world['kind'] === 'downed') {
                 $name = self::name($world['actor']['display_name']);
                 $tag = GameplayKnowledge::tag($name);
@@ -220,7 +234,7 @@ final class GameplayLearning
                 }
                 self::fact($db, $playthrough, $tag, $name, 'downed', $name . ' was badly hurt' . $at . '.',
                     array_values(array_unique(array_merge([$tag], $present))),
-                    $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]], $key, $gamets);
+                    $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]], $key, $gamets, null, 'downed:' . $tag);
             }
         }
     }
@@ -295,7 +309,7 @@ final class GameplayLearning
                 continue;
             }
             self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $rating['spread'],
-                $key, $gamets, $rating);
+                $key, $gamets, $rating, 'death:' . $victimTag . ':' . ($byPlayer ? 'player' : ($killerTag === '' ? 'none' : $killerTag)));
         }
     }
 
@@ -337,7 +351,8 @@ final class GameplayLearning
                     . strval($transition['event_id'] ?? '') . ':' . strval($member['form_id'] ?? '');
                 if (strlen($key) <= 200) {
                     self::fact($db, $playthrough, $tag, $name, 'party', $name . $verb . GameplayKnowledge::PLAYER . '.',
-                        array_merge([$tag], $companions), $spread, $key, $gamets);
+                        array_merge([$tag], $companions), $spread, $key, $gamets, null, 'party:' . $tag . ':' . $field,
+                        'party:' . $tag . ':' . ($field === 'joined' ? 'left' : 'joined'));
                 }
             }
         }
@@ -497,11 +512,18 @@ final class GameplayLearning
     }
 
     // A fact with a valid audience, within the table's bounds; skipped when nobody can read it. $rating is its severity, or null.
+    // With a $renewKey, a live fact of that key is renewed instead (unless a fact of the $supersededBy key is newer).
     private static function fact(?object $db, string $playthrough, string $subject, string $subjectName, string $rule, string $text,
-        array $audience, array $spread, string $sourceKey, int $gamets, ?array $rating = null): void
+        array $audience, array $spread, string $sourceKey, int $gamets, ?array $rating = null, ?string $renewKey = null,
+        ?string $supersededBy = null): void
     {
         $audience = array_slice(array_values(array_unique($audience)), 0, 16);
         if ($audience === [] || $subjectName === '') {
+            return;
+        }
+        if ($renewKey !== null && $gamets > 0 && WorldKnowledgeGameplay::renewFact($db, $playthrough, $renewKey, $gamets, $audience,
+            GameplayKnowledge::GAMETS_PER_DAY, GameplayKnowledge::MAX_AGE_DAYS, static fn (?string $severity): int
+                => $severity === null ? GameplayKnowledge::MAX_AGE_DAYS : RumorSeverity::lifetimeDays($severity), $supersededBy)) {
             return;
         }
         $spreadTags = 0;
@@ -510,7 +532,84 @@ final class GameplayLearning
             $spreadTags += count($spread[$index]['tags']);
         }
         WorldKnowledgeGameplay::addFact($db, $playthrough, $subject, mb_substr($subjectName, 0, 120, 'UTF-8'), $rule,
-            mb_substr($text, 0, 300, 'UTF-8'), $audience, $spread, $sourceKey, $gamets, $rating);
+            mb_substr($text, 0, 300, 'UTF-8'), $audience, $spread, $sourceKey, $gamets, $rating, $renewKey);
+    }
+
+    /**
+     * A hand-written rumor from the World Knowledge playthrough page, for the sole active load: {where: a place name or tag,
+     * or "everywhere"; text: at most 300 characters; lifetime_days: 1 to 365, default 7}. It is heard at once by that place
+     * (or every region), dated at the load's newest game time, never judged and never spread. Throws EditError.
+     *
+     * @param array<string, mixed> $body
+     * @return array{fact_id: int, audience: list<string>, gamets: int, expires_gamets: int}
+     */
+    public static function plantRumor(array $body): array
+    {
+        if (array_diff(array_keys($body), ['where', 'text', 'lifetime_days']) !== []) {
+            throw EditError::invalid('Send only where, text and lifetime_days.', 'bad_body');
+        }
+        $where = is_string($body['where'] ?? null) ? trim($body['where']) : '';
+        $place = mb_strtolower($where, 'UTF-8') === 'everywhere' ? '' : GameplayKnowledge::tag($where);
+        if ($place === '' && mb_strtolower($where, 'UTF-8') !== 'everywhere') {
+            throw EditError::invalid('Name a place, or everywhere.', 'invalid_where');
+        }
+        $text = is_string($body['text'] ?? null)
+            ? trim(preg_replace('/\s+/u', ' ', preg_replace('/[\p{C}<>{}]+/u', ' ', $body['text']) ?? '') ?? '') : '';
+        if ($text === '' || mb_strlen($text, 'UTF-8') > 300) {
+            throw EditError::invalid('Write the rumor in 1 to 300 characters.', 'invalid_text');
+        }
+        $days = $body['lifetime_days'] ?? self::MANUAL_DAYS;
+        if (!is_int($days) || $days < 1 || $days > self::MAX_MANUAL_DAYS) {
+            throw EditError::invalid('A rumor is told for 1 to 365 game days.', 'invalid_days');
+        }
+        $load = self::editableLoad();
+        $audience = $place === '' ? RumorSeverity::ALL_REGIONS : [$place];
+        $id = WorldKnowledgeGameplay::addManualRumor($load, self::MANUAL_SUBJECT[0], self::MANUAL_SUBJECT[1], $text, $audience,
+            'manual:' . bin2hex(random_bytes(8)), $days, GameplayKnowledge::GAMETS_PER_DAY);
+        if ($id === null) {
+            throw EditError::conflict('The loaded game changed. Refresh and try again.', 'load_changed');
+        }
+
+        return ['fact_id' => $id, 'audience' => $audience, 'gamets' => $load['gamets'],
+            'expires_gamets' => $load['gamets'] + $days * GameplayKnowledge::GAMETS_PER_DAY];
+    }
+
+    /**
+     * Extend from the playthrough page: {days: 1 to 365} more game days for one live fact of the sole active load (told at
+     * its game time), at most 365 game days after it was learned, once per fact and game day. Throws EditError.
+     *
+     * @param array<string, mixed> $body
+     * @return array{fact_id: int, expires_gamets: int}
+     */
+    public static function extendRumor(int $factId, array $body): array
+    {
+        $days = $body['days'] ?? null;
+        if (array_keys($body) !== ['days'] || !is_int($days) || $days < 1 || $days > self::MAX_MANUAL_DAYS) {
+            throw EditError::invalid('Send days: 1 to 365.', 'invalid_days');
+        }
+        $result = WorldKnowledgeGameplay::extendFact(self::editableLoad(), $factId, $days, GameplayKnowledge::GAMETS_PER_DAY,
+            GameplayKnowledge::MAX_AGE_DAYS, self::MAX_MANUAL_DAYS);
+
+        return match (true) {
+            is_array($result) => ['fact_id' => $factId] + $result,
+            $result === 'renewed_today' => throw EditError::conflict('This rumor was already renewed today (game time).', 'renewed_today'),
+            $result === 'not_live' => throw EditError::notFound('No rumor told now has that id.'),
+            default => throw EditError::conflict('The loaded game changed. Refresh and try again.', 'load_changed'),
+        };
+    }
+
+    // The sole active load a hand-written rumor or an Extend applies to; refused while the layer is off or nothing is loaded.
+    private static function editableLoad(): array
+    {
+        if (!GameplayKnowledge::enabled()) {
+            throw EditError::conflict('Gameplay World Knowledge is off.', 'disabled');
+        }
+        $load = WorldKnowledgeGameplay::rumorScanLoad();
+        if ($load === null) {
+            throw EditError::conflict('One active playthrough with a game clock is required. Load a save first.', 'no_load');
+        }
+
+        return $load;
     }
 
     /**

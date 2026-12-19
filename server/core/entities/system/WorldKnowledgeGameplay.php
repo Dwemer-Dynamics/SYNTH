@@ -67,10 +67,45 @@ final class WorldKnowledgeGameplay
      * @param array{severity: string, score: int, expires: ?int}|null $rating
      */
     public static function addFact(?object $db, string $playthroughId, string $subjectTag, string $subjectName, string $rule,
-        string $text, array $audienceTags, array $spread, string $sourceKey, int $gamets, ?array $rating = null): bool
+        string $text, array $audienceTags, array $spread, string $sourceKey, int $gamets, ?array $rating = null,
+        ?string $renewKey = null): bool
     {
         return WorldKnowledgeGameplayDao::current($db)->addFact($playthroughId, $subjectTag, $subjectName, $rule, $text,
-            $audienceTags, $spread, $sourceKey, $gamets, $rating);
+            $audienceTags, $spread, $sourceKey, $gamets, $rating, $renewKey);
+    }
+
+    /** Renews the live fact a repeat shares its renew key with; see WorldKnowledgeGameplayDao::renewFact. @param list<string> $audienceTags */
+    public static function renewFact(?object $db, string $playthroughId, string $renewKey, int $gamets, array $audienceTags,
+        int $gamesPerDay, int $windowDays, \Closure $lifetime, ?string $supersededBy = null): bool
+    {
+        return WorldKnowledgeGameplayDao::current($db)->renewFact($playthroughId, $renewKey, $gamets, $audienceTags, $gamesPerDay,
+            $windowDays, $lifetime, $supersededBy);
+    }
+
+    /** Adds a hand-written rumor unless the load changed; see WorldKnowledgeGameplayDao::addManualRumor. @param list<string> $audienceTags */
+    public static function addManualRumor(array $load, string $subjectTag, string $subjectName, string $text, array $audienceTags,
+        string $sourceKey, int $days, int $gamesPerDay): ?int
+    {
+        return WorldKnowledgeGameplayDao::current(null)->addManualRumor($load, $subjectTag, $subjectName, $text, $audienceTags,
+            $sourceKey, $days, $gamesPerDay);
+    }
+
+    /** Extends one live fact once per game day; see WorldKnowledgeGameplayDao::extendFact. */
+    public static function extendFact(array $load, int $factId, int $days, int $gamesPerDay, int $windowDays, int $maxDays): array|string|null
+    {
+        return WorldKnowledgeGameplayDao::current(null)->extendFact($load, $factId, $days, $gamesPerDay, $windowDays, $maxDays);
+    }
+
+    /** Deletes facts long expired; see WorldKnowledgeGameplayDao::retireExpired. */
+    public static function retireExpired(array $load, int $days, int $gamesPerDay, int $limit): ?int
+    {
+        return WorldKnowledgeGameplayDao::current(null)->retireExpired($load, $days, $gamesPerDay, $limit);
+    }
+
+    /** Whether facts wait for retirement; see WorldKnowledgeGameplayDao::hasRetirable. */
+    public static function hasRetirable(array $load, int $days, int $gamesPerDay): bool
+    {
+        return WorldKnowledgeGameplayDao::current(null)->hasRetirable($load, $days, $gamesPerDay);
     }
 
     /** Folds one witnessed player murder into one held fact; see WorldKnowledgeGameplayDao::foldMurder. @param list<string> $audienceTags */
@@ -99,7 +134,7 @@ final class WorldKnowledgeGameplay
         return WorldKnowledgeGameplayDao::current(null)->storeRumorScan($load, $day, $gamets, $write);
     }
 
-    /** Removes the facts learned after game time $gamets (an earlier save was loaded) and the rumor scan markers of those days; returns how many facts. */
+    /** Removes the facts the game taught after game time $gamets (an earlier save was loaded) and the rumor scan markers of those days; returns how many facts. */
     public static function forgetFactsAfter(?object $db, string $playthroughId, int $gamets): int
     {
         return WorldKnowledgeGameplayDao::current($db)->forgetFactsAfter($playthroughId, $gamets);

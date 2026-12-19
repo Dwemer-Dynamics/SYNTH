@@ -1,11 +1,15 @@
-/** Inspect stored rows only. The server resolves the current playthrough on every read. */
+/**
+ * Inspect stored rows. The server resolves the current playthrough on every read. The only writes are the rumors view's
+ * Add rumor form (POST /edit/worldknowledge/rumor) and a told fact's Extend (POST /edit/worldknowledge/rumor/{id}/extend),
+ * both on a click, with X-Synth-Request: edit-api.
+ */
 SynthUi.page('worldknowledge-play', ctx => {
     'use strict';
     const {root, data, h, api, signal, url, status} = ctx;
     const get = key => root.querySelector('[data-' + key + ']');
     const records = get('records'), line = get('status'), find = get('find');
     const next = get('next'), prev = get('prev'), refresh = get('refresh'), scope = get('scope');
-    const limit = 25;
+    const limit = 25, adder = root.querySelector('[data-add-rumor]');
     let offset = 0, lastScope = '';
     const ticks = value => 'Day ' + (Math.floor(value / 10000000) + 1) + ' · ' + String(value) + ' ticks';
     const entry = item => {
@@ -24,7 +28,8 @@ SynthUi.page('worldknowledge-play', ctx => {
             field('Subject tag', item.subject_tag);
         } else {
             title = item.fact_text;
-            note = ({crime: 'Witnessed crime', death: 'Death', downed: 'Downed', party: 'Party change', rumor: 'Rumor of the day'}[item.rule] || item.rule)
+            note = (item.source === 'manual' ? 'Hand-written rumor'
+                : {crime: 'Witnessed crime', death: 'Death', downed: 'Downed', party: 'Party change', rumor: 'Rumor of the day'}[item.rule] || item.rule)
                 + (item.severity ? ' · ' + item.severity[0].toUpperCase() + item.severity.slice(1) : '') + ' · '
                 + (item.expires_gamets === null ? (item.expired ? 'Outside the 10-day window' : 'Within the 10-day window')
                     : (item.expired ? 'No longer told' : 'Told until ' + ticks(item.expires_gamets).split(' · ')[0]));
@@ -36,10 +41,21 @@ SynthUi.page('worldknowledge-play', ctx => {
             field('Initial audience', item.audience.join(', '));
             if (item.severity) field('Severity', item.severity + ' · score ' + item.score
                 + (item.expires_gamets === null ? '' : ' · told until ' + ticks(item.expires_gamets)));
+            if (item.renewed_gamets !== null) field('Renewed', ticks(item.renewed_gamets));
             if (item.judge) field('Rumor judge', item.judge === 'none' ? 'Would not spread: witnesses only' : 'Would spread');
-            if (!item.spread.length) field('Spread', 'Witnesses only');
+            if (!item.spread.length) field('Spread', item.source === 'manual' ? 'Never spreads' : 'Witnesses only');
             for (const step of item.spread) {
                 field(step.reached ? 'Reached' : 'Scheduled', ticks(step.after) + ' · ' + step.tags.join(', '));
+            }
+            if (!item.expired) {
+                const days = h('input', {type: 'number', min: 1, max: 365, value: 7, required: true, 'aria-label': 'Game days'});
+                const form = h('form', {class: 'synth-toolbar', 'data-extend': true}, days, h('button', {type: 'submit', text: 'Extend'}));
+                form.addEventListener('submit', event => {
+                    event.preventDefault();
+                    write(form, '/worldknowledge/rumor/' + item.fact_id + '/extend', {days: Number(days.value)}, 'Rumor extended.');
+                });
+                return h('details', {}, h('summary', {}, h('strong', {text: title}), note,
+                    h('small', {class: 'synth-muted', text: ticks(item.gamets)})), fields, form);
             }
         }
         return h('details', {}, h('summary', {}, h('strong', {text: title}), note,
@@ -92,6 +108,30 @@ SynthUi.page('worldknowledge-play', ctx => {
             }
         }
     }
+    // One click-only write, then the current page is read again; resolves whether it was stored.
+    async function write(form, path, body, done) {
+        const buttons = [...form.querySelectorAll('button')];
+        buttons.forEach(button => { button.disabled = true; });
+        try {
+            await api.json(url.edit(path), {method: 'POST', body, purpose: api.EDIT, signal});
+            await load(offset);
+            status(line, done);
+            return true;
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, error.message, 'error');
+            return false;
+        } finally {
+            buttons.forEach(button => { button.disabled = false; });
+        }
+    }
+    adder?.addEventListener('submit', event => {
+        event.preventDefault();
+        const fields = adder.elements;
+        write(adder, '/worldknowledge/rumor', {where: fields.where.value.trim(), text: fields.text.value.trim(),
+            lifetime_days: Number(fields.days.value)}, 'Rumor added.').then(stored => {
+            if (stored) fields.text.value = '';
+        });
+    });
     find.addEventListener('input', filter);
     refresh.addEventListener('click', () => load(0));
     prev.addEventListener('click', () => load(offset - limit));
