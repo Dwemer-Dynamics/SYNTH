@@ -508,7 +508,8 @@ public:
             ? protocol_native::ControlSelection{retained->conversation_mode, retained->conversation_model_slot, {}, 0,
                 retained->conversation_mode == "NARRATOR" ? std::string{} : current.model_mode}
             : current;
-        const auto selected = conversation_target(snapshot, controls, everyone ? nullptr : retained, nullptr);
+        bool nearby{};
+        auto selected = conversation_target(snapshot, controls, everyone ? nullptr : retained, &nearby);
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
         if (intent == protocol_native::TextIntent::conversation && controls.mode == "AUTOCHAT") {
             notify_("SYNTH /talk is not available in Auto Chat; nothing was sent");
@@ -521,6 +522,11 @@ public:
         if (!selected && !untargeted) {
             if (!refuse_everyone(controls, nullptr)) notify_("SYNTH text input needs an eligible target");
             return std::nullopt;
+        }
+        // Name addressing replaces only the nearest-NPC fallback; Everyone, untargeted modes and /talk are unchanged.
+        if (selected && !untargeted && !everyone && intent == protocol_native::TextIntent::unmarked &&
+            configuration_.behavior.name_addressing && (retained ? retained->nearest_fallback : nearby)) {
+            if (auto addressed = addressed_target(snapshot, controls, text, *selected)) selected = std::move(addressed);
         }
         return TextTurn{TextCommand::text, std::move(text), controls, intent, untargeted ? std::nullopt : selected};
     }
@@ -576,9 +582,11 @@ public:
         if (!selected) return {};
         for (const auto& actor : snapshot->actors()) {
             if (actor.form_id() == selected->identity().form().form_id()) {
-                return integration::PromptTarget{session_, actor.form_id(), actor.base_form_id(),
+                integration::PromptTarget target{session_, actor.form_id(), actor.base_form_id(),
                     actor.origin_plugin(), actor.base_origin_plugin(), actor.playthrough_id(), actor.name(), true,
                     controls.mode, controls.model_slot, nearby};
+                target.nearest_fallback = nearby && controls.audience == protocol_native::AudienceIntent::normal;
+                return target;
             }
         }
         return {};
@@ -795,6 +803,44 @@ private:
         auto selected = targeting::select_conversation(snapshot, playthrough, now, bounds,
             direct_eligible, nearby_eligible, nearby);
         return std::move(selected.target);
+    }
+
+    // Named listeners the nearest fallback could pick, nearest first: each passes the same checks and range.
+    [[nodiscard]] std::vector<context::TargetContext> name_candidates(const core::RuntimeSnapshot& snapshot,
+        const protocol_native::ControlSelection& controls, std::size_t limit) {
+        std::vector<context::TargetContext> result;
+        for (const auto& actor : snapshot.actors()) {
+            if (actor.name().empty()) continue;
+            const integration::PromptTarget candidate{session_, actor.form_id(), actor.base_form_id(), actor.origin_plugin(),
+                actor.base_origin_plugin(), actor.playthrough_id(), actor.name(), true, controls.mode, controls.model_slot, true};
+            if (auto target = conversation_target(snapshot, controls, &candidate, nullptr)) result.push_back(std::move(*target));
+        }
+        std::ranges::sort(result, [](const auto& left, const auto& right) {
+            return left.distance() < right.distance() ||
+                (left.distance() == right.distance() && left.identity() < right.identity());
+        });
+        if (result.size() > limit) result.erase(result.begin() + static_cast<std::ptrdiff_t>(limit), result.end());
+        return result;
+    }
+
+    // The one named listener a typed line opens with, when it is not already the target. No match keeps the target;
+    // two or more keep it too and say so. The text is never changed.
+    [[nodiscard]] std::optional<context::TargetContext> addressed_target(const core::RuntimeSnapshot& snapshot,
+        const protocol_native::ControlSelection& controls, std::string_view line, const context::TargetContext& current) {
+        std::optional<context::TargetContext> found;
+        std::size_t matches{};
+        for (auto& candidate : name_candidates(snapshot, controls, 16)) {
+            if (!targeting::opens_with_address(line, candidate.name())) continue;
+            ++matches;
+            found = std::move(candidate);
+        }
+        if (matches > 1) {
+            notify_("SYNTH: more than one nearby NPC has that name; speaking to " + current.name());
+            return {};
+        }
+        if (!found || found->identity() == current.identity()) return {};
+        notify_("Speaking to " + found->name());
+        return found;
     }
 
     struct AutoChatWatch final {

@@ -24,5 +24,8 @@ struct PromptTarget final {
 
     // Keep display-only facts after the positional identity and routing fields.
     bool activation_confirmed{};  // Sampled when the draft opens.
+    // Chosen by the nearest-NPC fallback when the draft or recording opened, never by the crosshair, ray, gaze or a
+    // recipient the player picked. Only such a target may be replaced by an opening name address.
+    bool nearest_fallback{};
 };
 }
