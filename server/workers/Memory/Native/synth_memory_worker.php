@@ -146,9 +146,9 @@ function synth_memory_generate_summary($db, array $input, array $context): strin
     if (count(ConversationWindow::starts($input)) > ConversationWindow::capacity($tokens)) {
         throw new RuntimeException('Frozen memory window exceeds the current summary token budget');
     }
-    \Synth\Bootstrap::set('FORCE_MAX_TOKENS', $tokens);
-    $handler = $connector->getConnector($settings);
-    $text = $handler->fast_request($prompt,[],'summary');
+    $text = \Synth\Managers\PromptManager\PromptControls::withTokenLimit(
+        $tokens, static fn() => $connector->getConnector($settings)->fast_request($prompt, [], 'summary')
+    );
     if (!is_string($text)) throw new RuntimeException('Native summary provider returned no text');
     return str_replace('**','',$text);
 }

@@ -86,7 +86,7 @@ function synth_middleterm_generate($db, array $input): string
     \Synth\Bootstrap::set('gameRequest', ['middleterm']);
     $tokens = $input['max_tokens'] ?? 2048;
     if (!is_int($tokens) || $tokens < 1 || $tokens > 32000) throw new LogicException('Invalid narrative output limit.');
-    \Synth\Bootstrap::set('FORCE_MAX_TOKENS', $tokens);\Synth\Bootstrap::set('COMMAND_PROMPT', '');\Synth\Bootstrap::set('BASE_FUNCTIONS', []);
+    \Synth\Bootstrap::set('COMMAND_PROMPT', '');\Synth\Bootstrap::set('BASE_FUNCTIONS', []);
     \Synth\Bootstrap::set('SYNTH_CLIENT_CAPABILITIES', []);\Synth\Bootstrap::set('DIRECT_NARRATOR_DIALOGUE', false);
     \Synth\Bootstrap::set('PATCH_PROMPT_ENFORCE_ACTIONS', false);\Synth\Bootstrap::set('COMMAND_PROMPT_ENFORCE_ACTIONS', '');
     synth_protocol_assert_request_active();
@@ -94,7 +94,9 @@ function synth_middleterm_generate($db, array $input): string
     $messages=$input['messages'];
     $messages[]=['role'=>'user','content'=>json_encode(['previous_narrative'=>$input['prior'],'new_summaries'=>$input['sources']],
         JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)];
-    $text=$manager->getConnector($connector)->fast_request($messages,['MAX_TOKENS'=>$tokens],'middleterm');
+    $text = \Synth\Managers\PromptManager\PromptControls::withTokenLimit(
+        $tokens, static fn() => $manager->getConnector($connector)->fast_request($messages, ['MAX_TOKENS' => $tokens], 'middleterm')
+    );
     if (!is_string($text) || trim($text)==='') throw new RuntimeException('Narrative provider returned no text.');
     return trim($text);
 }

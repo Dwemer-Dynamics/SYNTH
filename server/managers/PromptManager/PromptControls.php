@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Managers\PromptManager;
 
 use InvalidArgumentException;
+use Synth\Bootstrap;
 use Synth\Core\Entities\System\Prompt;
 
 /** One stored setting per request, even when several prompts contribute to it. */
@@ -147,10 +148,28 @@ final class PromptControls
     }
 
     // Substitute once so markers inside existing wording and game names remain literal.
-    public static function fixed(string $id, string $wording = '', array $values = []): string
+    public static function fixed(string $id, string $wording = '', array $values = [], ?string $defaultFrame = null): string
     {
         $frame = self::REQUESTS[$id][2] ?? throw new InvalidArgumentException('Unknown instruction frame.');
-        return strtr(self::custom($id . '__fixed') ?? $frame, ['{{wording}}' => $wording] + $values);
+        return strtr(self::custom($id . '__fixed') ?? $defaultFrame ?? $frame, ['{{wording}}' => $wording] + $values);
+    }
+
+    // Drivers prefer the forced budget to request options. Keep it local to one worker call.
+    public static function withTokenLimit(?int $tokens, callable $request): mixed
+    {
+        $key = 'FORCE_MAX_TOKENS';
+        $present = Bootstrap::exists($key);
+        $previous = Bootstrap::config($key);
+        try {
+            Bootstrap::set($key, $tokens);
+            return $request();
+        } finally {
+            if ($present) {
+                Bootstrap::set($key, $previous);
+            } else {
+                Bootstrap::forget($key);
+            }
+        }
     }
 
     // Null means leave the connector's own configuration untouched, including omitted parameters.

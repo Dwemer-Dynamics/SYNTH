@@ -91,6 +91,7 @@ Read the context history, paying attention to character names and notable events
 
 // Prompts Manager text: the custom prompt, else the stored default, else the built-in wording (also on a database error).
 $promptContent = \Synth\Managers\PromptManager\PromptDefaults::effective('middleterm_narrative_summarizer');
+$promptContent = \Synth\Managers\PromptManager\PromptControls::fixed('middleterm', $promptContent);
 
 $head[] = [
     'role' => 'system',
@@ -142,7 +143,10 @@ $contextData = array_merge($head, $prompt);
 Logger::debug(__LINE__ . " " . (microtime(true) - $startTime));
 
 $connectionHandler =$connector->getConnector($currentConnectorData);
-$buffer=$connectionHandler->fast_request($contextData,["MAX_TOKENS"=>2048],"middleterm");
+$middletermTokens = \Synth\Managers\PromptManager\PromptControls::tokens('middleterm');
+$buffer = \Synth\Managers\PromptManager\PromptControls::withTokenLimit(
+    $middletermTokens, static fn() => $connectionHandler->fast_request($contextData, ["MAX_TOKENS" => $middletermTokens], "middleterm")
+);
 
 Logger::debug(__LINE__ . " " . (microtime(true) - $startTime));
 
