@@ -256,6 +256,12 @@ if ($route === 'edit/worldknowledge-library' || str_starts_with($route, 'edit/wo
     return;
 }
 
+// Hand-written rumors and Extend on the World Knowledge playthrough page (GameplayLearning); they answer their own gates.
+if (str_starts_with($route, 'edit/worldknowledge/rumor')) {
+    require __DIR__ . '/v1/editing/worldknowledge-rumor.php';
+    return;
+}
+
 // The AI Quest Manager page (managers/QuestManager/AuthoredQuests): authored quests of a playthrough; own gates.
 if ($route === 'edit/quests' || str_starts_with($route, 'edit/quests/')) {
     require __DIR__ . '/v1/editing/quest-authoring.php';

@@ -3,13 +3,25 @@
     world: 'Quest milestones recorded in the current playthrough. Expand a step to inspect its source.',
     people: 'Who knows whom, how they met and which level of lore they learned.',
     facts: 'Recorded incidents and their original audiences. Expand an incident to inspect its spread.',
-    rumors: 'Incidents with a spread schedule. Audience tags show potential reach, not confirmed conversations.'
+    rumors: 'Incidents with a spread schedule and hand-written rumors. Audience tags show potential reach, not confirmed conversations.'
 } %}
 {% set page = {key: 'worldknowledge-play', class: 'knowledge-play', title: 'World Knowledge', note: notes[knowledge_view]} %}
 {% block page_attrs %} data-view="{{ knowledge_view }}"{% endblock %}
 {% block page_tabs %}{% include 'worldknowledge-tabs.twig' %}{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-play.css">{% endblock %}
 {% block page_body %}
+{% if knowledge_view == 'rumors' %}
+<section class="synth-card" aria-label="Add rumor">
+    <form class="synth-toolbar" data-add-rumor>
+        <strong>Add rumor</strong>
+        <label>Where <input name="where" required maxlength="120" placeholder="Diamond City or everywhere"></label>
+        <label class="knowledge-rumor-text">Rumor <input name="text" required maxlength="300" placeholder="Word is the Gunners took Quincy"></label>
+        <label>Game days <input name="days" type="number" required min="1" max="365" value="7"></label>
+        <button type="submit">Add rumor</button>
+    </form>
+    <p class="synth-muted">NPCs in that place (or every region) hear it at once and repeat it for the days set. It is never judged and never spreads further.</p>
+</section>
+{% endif %}
 <section class="synth-card" aria-label="Playthrough records">
     <div class="synth-toolbar">
         <strong data-scope></strong>

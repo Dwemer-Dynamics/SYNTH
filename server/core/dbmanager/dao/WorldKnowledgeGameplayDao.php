@@ -2,7 +2,8 @@
 
 // Reads and writes core_worldknowledge_acquaintance and core_worldknowledge_fact, the gameplay layer of World Knowledge
 // (managers/WorldKnowledgeManager/GameplayKnowledge). Acquaintances are only added; the one update counts meeting days.
-// Facts are added, merged once into a witnessed murder, and removed when an earlier save is loaded. Also reads the day the
+// Facts are added, merged once into a witnessed murder, renewed by a repeat of the same happening or an Extend, and removed
+// when an earlier save is loaded (hand-written rumors stay) or long after they expired. Also reads the day the
 // daily rumor scan (workers/RumorScan) reads next and writes its markers (core_worldknowledge_rumor_scan), and reads and writes
 // the optional rumor judge's verdicts (workers/RumorJudge).
 
@@ -25,9 +26,9 @@ final class WorldKnowledgeGameplayDao
             'people' => ['core_worldknowledge_acquaintance', 'subject_tag, subject_name, reader_tag, level, rule'],
             'facts', 'rumors' => ['core_worldknowledge_fact',
                 'subject_tag, subject_name, rule, fact_text, array_to_json(audience_tags) AS audience, spread, severity, score,
-                 expires_gamets, judge'],
+                 expires_gamets, judge, source, renewed_gamets'],
         };
-        $filter = $view === 'rumors' ? " AND jsonb_array_length(spread) > 0" : '';
+        $filter = $view === 'rumors' ? " AND (jsonb_array_length(spread) > 0 OR source = 'manual')" : '';
         $rows = $this->connection()->fetchAllAssociative(
             "WITH current_load AS (
                 SELECT r.playthrough_id, r.runtime_variant,
@@ -64,6 +65,9 @@ final class WorldKnowledgeGameplayDao
             if ($row['id'] === null) {
                 break;
             }
+            if (array_key_exists('fact_text', $row)) {
+                $row['fact_id'] = (int) $row['id'];
+            }
             unset($row['id'], $row['playthrough_id'], $row['runtime_variant'], $row['ticks']);
             if (isset($row['failed'])) {
                 $row['failed'] = in_array($row['failed'], [true, 't', '1', 1], true);
@@ -73,6 +77,7 @@ final class WorldKnowledgeGameplayDao
                 $row['spread'] = json_decode($row['spread'], true, 8, JSON_THROW_ON_ERROR);
                 $row['score'] = $row['score'] === null ? null : (int) $row['score'];
                 $row['expires_gamets'] = $row['expires_gamets'] === null ? null : (int) $row['expires_gamets'];
+                $row['renewed_gamets'] = $row['renewed_gamets'] === null ? null : (int) $row['renewed_gamets'];
             }
             $items[] = $row;
         }
@@ -175,13 +180,13 @@ final class WorldKnowledgeGameplayDao
 
     /**
      * Adds a fact unless its happening is held already; returns whether it was new. $rating is the fact's severity, score and
-     * expiry (RumorSeverity::rate), or null for a fact without one.
+     * expiry (RumorSeverity::rate), or null for a fact without one; $renewKey is what a repeat of the same happening shares.
      *
      * @param list<array{after: int, tags: list<string>}> $spread
      * @param array{severity: string, score: int, expires: ?int}|null $rating
      */
     public function addFact(string $playthroughId, string $subjectTag, string $subjectName, string $rule, string $text,
-        array $audienceTags, array $spread, string $sourceKey, int $gamets, ?array $rating = null): bool
+        array $audienceTags, array $spread, string $sourceKey, int $gamets, ?array $rating = null, ?string $renewKey = null): bool
     {
         $spreadTags = [];
         foreach ($spread as $step) {
@@ -191,13 +196,172 @@ final class WorldKnowledgeGameplayDao
         return $this->connection()->executeStatement(
             'INSERT INTO public.core_worldknowledge_fact
                 (playthrough_id, subject_tag, subject_name, rule, fact_text, audience_tags, spread, spread_tags, source_key, gamets,
-                 severity, score, expires_gamets)
-             VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS jsonb), CAST(? AS text[]), ?, ?, ?, ?, ?)
+                 severity, score, expires_gamets, renew_key)
+             VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS jsonb), CAST(? AS text[]), ?, ?, ?, ?, ?, ?)
              ON CONFLICT (playthrough_id, source_key) DO NOTHING',
             [$playthroughId, $subjectTag, $subjectName, $rule, $text, self::textArray($audienceTags),
              json_encode($spread, JSON_THROW_ON_ERROR), self::textArray(array_values(array_unique($spreadTags))), $sourceKey, $gamets,
-             $rating['severity'] ?? null, $rating['score'] ?? null, $rating['expires'] ?? null]
+             $rating['severity'] ?? null, $rating['score'] ?? null, $rating['expires'] ?? null, $renewKey]
         ) > 0;
+    }
+
+    /**
+     * Renews the newest live fact of the playthrough with $renewKey for a repeat at $gamets: not expired at $gamets (a fact
+     * without an expiry within $windowDays of it) and not kept from spreading by the rumor judge (judge none). Unless it was
+     * learned or last renewed on the repeat's game day, it is told until $gamets plus $lifetime(its severity) game days (never
+     * earlier than before) and $audienceTags join its audience (existing tags first, at most 16). Returns whether a live fact
+     * was found, renewed or not, so the caller adds no second one. A fact with a newer fact of the $supersededBy key (a party
+     * change undone since) is not live. Runs inside the caller's transaction.
+     *
+     * @param list<string> $audienceTags
+     * @param \Closure(?string): int $lifetime game days a fact of a severity (null: none) is told from a repeat
+     */
+    public function renewFact(string $playthroughId, string $renewKey, int $gamets, array $audienceTags, int $gamesPerDay,
+        int $windowDays, \Closure $lifetime, ?string $supersededBy = null): bool
+    {
+        $connection = $this->connection();
+        // Two admissions of one repeat must not both miss the live fact and add two.
+        $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-wk-renew:' || ? || ':' || ?, 0))",
+            [$playthroughId, $renewKey]);
+        $fact = $connection->fetchAssociative(
+            "SELECT f.id, f.severity, f.gamets, f.renewed_gamets FROM public.core_worldknowledge_fact f
+              WHERE f.playthrough_id = ? AND f.renew_key = ? AND f.judge IS DISTINCT FROM 'none'
+                AND (f.expires_gamets >= ? OR (f.expires_gamets IS NULL AND f.gamets >= ?))
+                AND NOT EXISTS (SELECT 1 FROM public.core_worldknowledge_fact o
+                                 WHERE o.playthrough_id = f.playthrough_id AND o.renew_key = CAST(? AS text) AND o.gamets > f.gamets)
+              ORDER BY f.gamets DESC, f.id DESC LIMIT 1 FOR UPDATE OF f",
+            [$playthroughId, $renewKey, $gamets, $gamets - $windowDays * $gamesPerDay, $supersededBy]
+        );
+        if (!is_array($fact)) {
+            return false;
+        }
+        // A renewal after the repeat's time belongs to a timeline an earlier save left behind.
+        $renewed = (int) ($fact['renewed_gamets'] ?? 0);
+        $last = max((int) $fact['gamets'], $renewed <= $gamets ? $renewed : 0);
+        if (intdiv($last, $gamesPerDay) >= intdiv($gamets, $gamesPerDay)) {
+            return true;
+        }
+        $connection->executeStatement(
+            'UPDATE public.core_worldknowledge_fact f SET renewed_gamets = ?,
+                expires_gamets = GREATEST(COALESCE(f.expires_gamets, f.gamets + CAST(? AS bigint)), CAST(? AS bigint)),
+                audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
+                                      GROUP BY u.t ORDER BY min(u.n) LIMIT 16)
+              WHERE f.id = ?',
+            [$gamets, $windowDays * $gamesPerDay,
+             $gamets + $lifetime($fact['severity'] === null ? null : (string) $fact['severity']) * $gamesPerDay,
+             self::textArray($audienceTags), (int) $fact['id']]
+        );
+
+        return true;
+    }
+
+    /**
+     * Adds a hand-written rumor (source manual, rule rumor) for the load's playthrough, dated at the load's game time and told
+     * for $days game days, unless the load changed. It has no severity, so it is never judged, and it never spreads. Returns
+     * its id, or null when the load changed.
+     *
+     * @param array{session_id: string, generation: int, playthrough_id: string, gamets: int} $load
+     * @param list<string> $audienceTags
+     */
+    public function addManualRumor(array $load, string $subjectTag, string $subjectName, string $text, array $audienceTags,
+        string $sourceKey, int $days, int $gamesPerDay): ?int
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $load, $subjectTag, $subjectName, $text, $audienceTags,
+            $sourceKey, $days, $gamesPerDay): ?int {
+            if (!self::loadHeld($connection, $load)) {
+                return null;
+            }
+
+            return (int) $connection->fetchOne(
+                "INSERT INTO public.core_worldknowledge_fact
+                    (playthrough_id, subject_tag, subject_name, rule, fact_text, audience_tags, spread, spread_tags, source_key,
+                     gamets, expires_gamets, source)
+                 VALUES (?, ?, ?, 'rumor', ?, CAST(? AS text[]), '[]'::jsonb, '{}', ?, ?, ?, 'manual')
+                 RETURNING id",
+                [$load['playthrough_id'], $subjectTag, $subjectName, $text, self::textArray($audienceTags), $sourceKey,
+                 $load['gamets'], $load['gamets'] + $days * $gamesPerDay]
+            );
+        });
+    }
+
+    /**
+     * Extends one live fact of the load's playthrough (learned at or before the load's game time and still told at it; a fact
+     * without an expiry within $windowDays) by $days game days from the later of its expiry and the load's game time, at most
+     * $maxDays after it was learned, once per game day. Returns ['expires_gamets' => int] when extended, 'not_live' when there
+     * is no such fact, 'renewed_today' when it was renewed on the load's game day already, or null when the load changed.
+     *
+     * @param array{session_id: string, generation: int, playthrough_id: string, gamets: int} $load
+     * @return array{expires_gamets: int}|string|null
+     */
+    public function extendFact(array $load, int $factId, int $days, int $gamesPerDay, int $windowDays, int $maxDays): array|string|null
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $load, $factId, $days, $gamesPerDay, $windowDays, $maxDays): array|string|null {
+            if (!self::loadHeld($connection, $load)) {
+                return null;
+            }
+            $now = $load['gamets'];
+            $window = $windowDays * $gamesPerDay;
+            $fact = $connection->fetchAssociative(
+                'SELECT gamets, COALESCE(expires_gamets, gamets + CAST(? AS bigint)) AS expires, renewed_gamets
+                   FROM public.core_worldknowledge_fact
+                  WHERE id = ? AND playthrough_id = ? AND gamets <= ? AND COALESCE(expires_gamets, gamets + CAST(? AS bigint)) >= ?
+                  FOR UPDATE',
+                [$window, $factId, $load['playthrough_id'], $now, $window, $now]
+            );
+            if (!is_array($fact)) {
+                return 'not_live';
+            }
+            if ($fact['renewed_gamets'] !== null && (int) $fact['renewed_gamets'] <= $now
+                && intdiv((int) $fact['renewed_gamets'], $gamesPerDay) >= intdiv($now, $gamesPerDay)) {
+                return 'renewed_today';
+            }
+            $expires = max((int) $fact['expires'],
+                min((int) $fact['gamets'] + $maxDays * $gamesPerDay, max((int) $fact['expires'], $now) + $days * $gamesPerDay));
+            $connection->executeStatement(
+                'UPDATE public.core_worldknowledge_fact SET expires_gamets = ?, renewed_gamets = ? WHERE id = ?',
+                [$expires, $now, $factId]
+            );
+
+            return ['expires_gamets' => $expires];
+        });
+    }
+
+    /**
+     * Deletes up to $limit facts of the load's playthrough that expired more than $days game days before the load's game
+     * time, oldest expiry first, in one transaction, unless the load changed. Returns how many, or null when the load changed.
+     *
+     * @param array{session_id: string, generation: int, playthrough_id: string, gamets: int} $load
+     */
+    public function retireExpired(array $load, int $days, int $gamesPerDay, int $limit): ?int
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $load, $days, $gamesPerDay, $limit): ?int {
+            if (!self::loadHeld($connection, $load)) {
+                return null;
+            }
+
+            return $connection->executeStatement(
+                'DELETE FROM public.core_worldknowledge_fact WHERE id IN (
+                    SELECT id FROM public.core_worldknowledge_fact
+                     WHERE playthrough_id = ? AND expires_gamets < ?
+                     ORDER BY expires_gamets, id LIMIT ' . max(1, $limit) . ')',
+                [$load['playthrough_id'], $load['gamets'] - $days * $gamesPerDay]
+            );
+        });
+    }
+
+    /** Whether any fact of the load's playthrough expired more than $days game days before the load's game time. */
+    public function hasRetirable(array $load, int $days, int $gamesPerDay): bool
+    {
+        return $this->connection()->fetchOne(
+            'SELECT 1 FROM public.core_worldknowledge_fact WHERE playthrough_id = ? AND expires_gamets < ? LIMIT 1',
+            [$load['playthrough_id'], $load['gamets'] - $days * $gamesPerDay]
+        ) !== false;
     }
 
     /**
@@ -243,18 +407,24 @@ final class WorldKnowledgeGameplayDao
     }
 
     /**
-     * Removes the facts learned after game time $gamets, which the loaded earlier save never reached, and the daily rumor scan
-     * markers of those days, so they are scanned again; returns how many facts.
+     * Removes the facts the game taught after game time $gamets, which the loaded earlier save never reached, and the daily
+     * rumor scan markers of those days, so they are scanned again; returns how many facts. Hand-written rumors stay: the
+     * game-time filter of every read hides them until the game reaches their time again. A renewal or Extend after $gamets
+     * is forgotten as a renewal (so a repeat on its day renews again); the lifetime and audience it gave are kept.
      */
     public function forgetFactsAfter(string $playthroughId, int $gamets): int
     {
+        $this->connection()->executeStatement(
+            'UPDATE public.core_worldknowledge_fact SET renewed_gamets = NULL WHERE playthrough_id = ? AND renewed_gamets > ?',
+            [$playthroughId, $gamets]
+        );
         $this->connection()->executeStatement(
             'DELETE FROM public.core_worldknowledge_rumor_scan WHERE playthrough_id = ? AND gamets > ?',
             [$playthroughId, $gamets]
         );
 
         return $this->connection()->executeStatement(
-            'DELETE FROM public.core_worldknowledge_fact WHERE playthrough_id = ? AND gamets > ?',
+            "DELETE FROM public.core_worldknowledge_fact WHERE playthrough_id = ? AND gamets > ? AND source = 'game'",
             [$playthroughId, $gamets]
         );
     }
@@ -515,6 +685,18 @@ final class WorldKnowledgeGameplayDao
             'spread' => array_values(array_filter((array) json_decode((string) $row['spread'], true), 'is_array')),
             'gamets' => (int) $row['gamets'],
         ], $rows);
+    }
+
+    // Whether the load is still the sole active session at its generation. FOR SHARE holds that generation until the caller's
+    // transaction commits, so a later load's rewind sees its writes.
+    private static function loadHeld(object $connection, array $load): bool
+    {
+        return $connection->fetchOne(
+            "SELECT 1 FROM public.core_runtime_session r
+              WHERE r.session_id = ? AND r.state = 'active' AND r.active_generation = ? AND r.playthrough_id = ?
+                AND (SELECT count(*) FROM public.core_runtime_session WHERE state = 'active') = 1
+                FOR SHARE",
+            [$load['session_id'], $load['generation'], $load['playthrough_id']]) !== false;
     }
 
     // A PostgreSQL text[] literal of access tags; callers pass only [a-z0-9_] tags, so no quoting is needed.
