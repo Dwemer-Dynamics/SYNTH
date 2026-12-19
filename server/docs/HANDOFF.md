@@ -17,6 +17,19 @@ Voice keeps the profile TTS field. Narrator and model slots retain their own rou
 Home and Control share save-pages.js. Both retain confirmed rows when a read fails.
 Control checks the active save separately and shows Unknown if that lookup fails.
 
+## Inactive timeline archives
+
+Playthrough Manager reviews a named transcript of ordinary delivered replies across loads, flat and VR.
+It uses the original request versions and exact context and history ownership. Load numbers are local
+to the archive, ordered by first included reply. A context marker is the event frontier recorded on
+that context. Neither the marker nor the load number identifies a physical save or a playable branch.
+
+Apply migration Version20270108150000 before using the panel. A five-minute browser review binds
+the name, source, destination and ordered projection. Commit checks them again under the save lock.
+Copies read one retained snapshot into a fresh archive, independent of runtime deletion. There is no
+activation, automatic rollback, profile switching or legacy snapshot access. Archives persist separately
+and have no cleanup action. No session, actor binding, instruction, approval or pending work is copied.
+
 ## Event Log recovery
 
 The Event Log reads hidden types before loading rows. A failed preference read stops the list.

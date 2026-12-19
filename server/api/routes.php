@@ -82,6 +82,7 @@ $synthApiRoutes = [
     'control/request-audit/clear' => [['POST'], 'control/request-audit.php'],
     'control/request-audit/clear-relationship' => [['POST'], 'control/request-audit.php'],
     'control/playthrough-impact' => [['GET'], 'control/playthrough-impact.php'],
+    'control/timeline' => [['POST'], 'control/timeline.php'],
     // The Playthrough Manager's delete of an inactive playthrough, after a verified safety backup .
     'control/playthrough-delete' => [['POST'], 'control/playthrough-delete.php'],
     'control/cache' => [['GET', 'HEAD'], 'control/reads.php'],

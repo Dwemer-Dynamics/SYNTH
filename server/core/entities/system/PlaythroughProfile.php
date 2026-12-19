@@ -25,6 +25,21 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
         return \Synth\Core\DbManager\Dao\PlaythroughProfileDao::shared()->inactiveImpact($id, $after);
     }
 
+    /** List detached scopes independently of the runtime selector. */
+    public static function timelines(string $after): array {
+        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->catalogue($after);
+    }
+
+    /** Read one page of archived replies. */
+    public static function timelineEntries(string $id, int $offset): array {
+        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->read($id, $offset);
+    }
+
+    /** Review or commit an inactive snapshot or its independent copy. */
+    public static function timelineCapture(string $id, ?string $snapshot, string $label, ?array $review): ?array {
+        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->capture($id, $snapshot, $label, $review);
+    }
+
     /** Why deleting an inactive runtime playthrough would be refused now ('active', 'not_found', 'stale'), or null. */
     public static function deleteRefusal(string $id, string $digest): ?string
     {
