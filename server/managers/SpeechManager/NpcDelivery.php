@@ -14,6 +14,8 @@ final class NpcDelivery
     private const SNEAKING = 'highpass=f=260,lowpass=f=8000,equalizer=f=600:t=q:w=0.8:g=-4,'
         . 'acompressor=threshold=-30dB:ratio=2:attack=5:release=80:makeup=1,atempo=0.975,'
         . 'loudnorm=I=-27:TP=-8:LRA=5,aresample=24000,alimiter=limit=0.4:level=false';
+    // CHIM 4's drunk voice: slower, swaying pitch and volume. It goes in front of every other graph.
+    private const DRUNK = 'atempo=0.9,vibrato=f=1.6:d=0.11,tremolo=f=2.4:d=0.05';
 
     // Legacy dialogue and triggers bind the responder before speech capture, including combat barks.
     public static function forCurrentSpeaker(array $inputs, string $speaker): array
@@ -48,19 +50,26 @@ final class NpcDelivery
             || in_array($match['posture'] ?? null, ['sleeping', 'want_to_wake'], true)) return $inputs;
 
         // A trigger label or nearby fight cannot establish combat. A reported empty target can mean searching.
+        $graph = null;
         if (($match['in_combat'] ?? null) === true) {
-            if (isset($match['combat_target']) && ($match['combat_target']['observation'] ?? null) !== 'identified') {
-                return $inputs;
+            if (!isset($match['combat_target']) || ($match['combat_target']['observation'] ?? null) === 'identified') {
+                $graph = self::COMBAT;
             }
-            $graph = self::COMBAT;
         } elseif (($match['in_combat'] ?? null) === false && ($match['sneaking'] ?? null) === true) {
             $graph = self::SNEAKING;
-        } else {
-            return $inputs;
         }
+        // DrunkState reads the current request's answering NPC, which both callers have bound as this speaker.
+        // It is read once per request and counts as sober outside a v2 request.
+        $drunk = \Synth\Managers\CharacterManager\DrunkState::currentHoursLeft() !== null
+            && \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('NPC_DRUNK_VOICE') !== false;
 
         $filters = $inputs['TTS_FFMPEG_FILTERS'] ?? [];
-        if (is_array($filters) && !array_key_exists('npc_delivery', $filters)) {
+        if (!is_array($filters)) return $inputs;
+        if ($drunk && !array_key_exists('npc_drunk', $filters)) {
+            // Drivers join the graphs in key order, so the drunk graph is put first.
+            $inputs['TTS_FFMPEG_FILTERS'] = $filters = ['npc_drunk' => self::DRUNK] + $filters;
+        }
+        if ($graph !== null && !array_key_exists('npc_delivery', $filters)) {
             $filters['npc_delivery'] = $graph;
             $inputs['TTS_FFMPEG_FILTERS'] = $filters;
         }

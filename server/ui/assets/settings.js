@@ -58,7 +58,7 @@ const synthSettingsLayout = (() => {
         'context-knowledge': [
             ['Context', 'What NPCs are told about their surroundings on every turn.', ['GROUND_ITEMS_DESCRIPTIONS_ONLY',
                 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'HIDE_AMBIENT_COMBAT', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED', 'NPC_PERCEPTION_ENABLED', 'PROMPT_TIMESTAMP',
-                'NPC_DRUNK_ENABLED', ['NPC_DRUNK_DRINKS', {min: 1, max: 20}], ['NPC_DRUNK_WINDOW_HOURS', {min: 1, max: 24}], ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24}]]],
+                'NPC_DRUNK_ENABLED', ['NPC_DRUNK_DRINKS', {min: 1, max: 20}], ['NPC_DRUNK_WINDOW_HOURS', {min: 1, max: 24}], ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24}], 'NPC_DRUNK_VOICE']],
             ['Context Selections', 'The sections of the system prompt. Unticked sections are left out for every NPC.', [CONTEXT]],
         ],
         'lore': [

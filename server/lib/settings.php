@@ -302,6 +302,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'NPC_DRUNK_DRINKS' => 'Drinks To Get Drunk',
             'NPC_DRUNK_WINDOW_HOURS' => 'Drinking Window (game hours)',
             'NPC_DRUNK_DURATION_HOURS' => 'Drunk Duration (game hours)',
+            'NPC_DRUNK_VOICE' => 'Drunk Voice',
             'CORE_CONNECTOR_DIRECTOR' => 'Director Mode',
             'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'World Knowledge Fallback Connector',
             'WORLDKNOWLEDGE_INFINIUM' => 'World Knowledge Enabled',

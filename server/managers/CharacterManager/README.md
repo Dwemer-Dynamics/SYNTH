@@ -39,7 +39,9 @@ drunk `NPC_DRUNK_DURATION_HOURS` (4) game hours after its last drink; each drink
   moonshine, brandy, gin, ale, lager, Nukashine, Gwinnett, Ballistic Bock); SYNTH item descriptions carry no tags.
 - A death or a return from the dead of that NPC (`context.actor_events`) after the last drink sobers it
   (`ActorEventBatchDao::lifeChangedBetween`).
-- Any failure counts as sober and is logged. Not ported from CHIM 4: the slurred voice and the stumble.
+- While drunk, `SpeechManager/NpcDelivery` puts CHIM 4's drunk voice graph (`TTS_FFMPEG_FILTERS['npc_drunk']`) in front of
+  the reply's other audio filters (`NPC_DRUNK_VOICE`, on). The narrator and other speakers never get it.
+- Any failure counts as sober and is logged. Not ported from CHIM 4: the stumble.
 
 ## TurnProfileBinding
 
