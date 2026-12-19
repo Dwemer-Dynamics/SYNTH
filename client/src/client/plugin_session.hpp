@@ -40,6 +40,7 @@
 #include "client/readable_notes.hpp"
 #include "client/hypnosis_command.hpp"
 #include "client/object_npcs.hpp"
+#include "client/player_attention.hpp"
 #include "features/chat/ChatPanel.h"
 #include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
@@ -215,7 +216,12 @@ public:
                      },
                      [this](const protocol_native::Line& line, const Snapshot& snapshot,
                             const core::CancellationToken& cancellation) { handle_line(line, snapshot, cancellation); },
-                     [this](const RequestOutcome& outcome) { return social_.notify_input(outcome); },
+                     [this](const RequestOutcome& outcome) {
+                         // A failed player request never gets its reply: the addressed NPC stops looking.
+                         // A cancelled request is covered by its turn token and must not clear a newer turn's slot.
+                         if (outcome.status != RequestStatus::complete && outcome.status != RequestStatus::cancelled) attention_.clear();
+                         return social_.notify_input(outcome);
+                     },
                      [this](std::string message) { push_notification(std::move(message)); },
                      // Enrolled reply lines raise no emission frontier, so a dispatched input raises its own under the
                      // session token: the server may have stored it even if its turn later failed or was cancelled.
@@ -945,6 +951,7 @@ public:
 
     void hard_halt() noexcept {
         terminal_.store(true, std::memory_order_release);
+        attention_.clear();
         observations_.clear_enemy_awareness();
         halting_.store(true, std::memory_order_release);
         dialogue_.cancel_microphone();
@@ -1300,6 +1307,12 @@ public:
 
     [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept {
         return speech_.playback_frame();
+    }
+
+    // Game thread, flat head tracking: the NPC a player line was sent to and the player, while it waits for its reply.
+    [[nodiscard]] std::optional<PlayerAttention::Pair> attention(const core::CancellationToken* playing,
+                                                                 std::uint64_t generation, PlayerAttention::Clock::time_point now) {
+        return attention_.pump(playing, generation, now);
     }
 
     // Release local speech synchronously before coordinator retirement; no network or worker joins.
@@ -1828,6 +1841,7 @@ public:
                                     std::move(voice->name_candidates)))
             return false;
         if (voice->target) dialogue_.watch_autochat(*admitted, target, controls, voice->turn);
+        if (voice->target && !voice->object_npc) attend_player(target, admitted->player(), controls, voice->turn);
         dialogue_.own_external_work(actor_key(target));
         if (voice->target && controls.audience == protocol_native::AudienceIntent::normal)
             last_addressed_ = editor_identity(*voice->target);
@@ -1867,8 +1881,11 @@ public:
         }
         push_notification(kept ? "SYNTH: " + retarget->named.display_name + " can no longer hear you; speaking to " + listener->name()
                                : "Speaking to " + listener->name());
-        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), identity(*listener), retarget->controls))
+        const auto player = snapshot->player();
+        const auto addressed = identity(*listener);
+        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls))
             return false;
+        attend_player(addressed, player, retarget->controls, current_turn_token());
         if (retarget->controls.audience == protocol_native::AudienceIntent::normal) last_addressed_ = editor_identity(*listener);
         return true;
     }
@@ -1932,13 +1949,16 @@ public:
         case PlayerDialogue::TextCommand::diary_player: return request_diary(std::move(snapshot), protocol_native::DiaryRole::player);
         case PlayerDialogue::TextCommand::text: break;
         }
-        const auto target = turn->target ? identity(*turn->target) : identity(snapshot->player());
+        const auto player = snapshot->player();
+        const auto target = turn->target ? identity(*turn->target) : identity(player);
         // Use the final retained mode at Send. External Ask bypasses this admission.
         if (client_.player_mood_ready() && protocol_native::player_mood_mode(turn->controls.mode))
             turn->controls.mood = player_mood_;
         if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent, chat_composing,
                                   turn->object_npc))
             return false;
+        // The turn just admitted on this game thread is the current one.
+        if (turn->target && !turn->object_npc) attend_player(target, player, turn->controls, current_turn_token());
         if (turn->target && turn->controls.audience == protocol_native::AudienceIntent::normal)
             last_addressed_ = editor_identity(*turn->target);
         return true;
@@ -2056,6 +2076,21 @@ private:
             if (const auto selected = dialogue_.selected_target(*snapshot, false, retained)) actor = identity(*selected);
         hypnosis_.start(std::move(snapshot), std::move(command), std::move(actor));
         return true;
+    }
+
+    // A86-4: a player line sent to exactly one NPC (not Everyone, narrator or an object NPC) makes that NPC look at the
+    // player until the reply starts. The flat pump applies it through HeadTracking, so [Audio] HeadTracking gates it.
+    void attend_player(const protocol_native::Identity& npc, const core::ActorSnapshot& player,
+                       const protocol_native::ControlSelection& controls, core::CancellationToken turn) {
+        if (controls.audience != protocol_native::AudienceIntent::normal || controls.mode == "NARRATOR" ||
+            controls.mode == "INJECTION_LOG" || npc.form_id.size() != 10 || !npc.form_id.starts_with("0x")) return;
+        std::uint32_t form{};
+        const auto parsed = std::from_chars(npc.form_id.data() + 2, npc.form_id.data() + npc.form_id.size(), form, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != npc.form_id.data() + npc.form_id.size() || form == 0 ||
+            form == player.form_id()) return;
+        attention_.attend({form, npc.origin_plugin, npc.playthrough_id},
+                          {player.form_id(), player.origin_plugin(), player.playthrough_id()}, std::move(turn),
+                          PlayerAttention::Clock::now());
     }
 
     // Both typed input and external Ask retain the same exact actor through context publication and response delivery.
@@ -2583,6 +2618,8 @@ private:
     LocationCatalogSync location_sync_{{client_, locations_, terminal_, cancellation_.token(),
                                         [this](std::string message) { push_notification(std::move(message)); }}};
     ConversationHolds conversation_holds_;
+    // A86-4: the NPC a player line was sent to, looking at the player until its reply starts. Any thread.
+    PlayerAttention attention_;
     // Borrows configuration, client, network lane and the terminal flag; owns the confirmed control
     // selection and its pending revision. Its settings RPC captures it; ~PluginSession joins the
     // network lane first. Dialogue, request and activation callbacks read it per call.
