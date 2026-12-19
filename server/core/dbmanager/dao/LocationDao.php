@@ -251,6 +251,43 @@ final class LocationDao
     }
 
     /**
+     * Go_To_Place's catalog choices (NpcTaskManager, NPC_GO_TO_DISCOVERED): the nearest game locations this playthrough has
+     * discovered on one map, one per name (case-insensitive, the nearest wins), nearest first, with the plugin and local id the
+     * game resolves. Same map and discovery rules as nearestDiscovered(); only places of the loaded plugins.
+     *
+     * @param list<int> $exclude location ids to leave out (the current place)
+     * @param list<string> $plugins the loaded plugin file names
+     * @return list<array{location_id: int, name: string, plugin: string, baseid: int, distance: float}>
+     */
+    public function discoveredDestinations(int $mapWorldspaceId, float $x, float $y, string $playthroughId, array $exclude, array $plugins,
+        int $limit): array
+    {
+        $limit = max(1, min($limit, 25));
+        $exclude = array_values(array_map('intval', $exclude));
+        $plugins = array_values(array_map(static fn ($plugin): string => strtolower((string) $plugin), $plugins));
+        if ($plugins === []) {
+            return [];
+        }
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT location_id, name, plugin, baseid, distance FROM (
+                SELECT DISTINCT ON (lower(l.name)) l.location_id, l.name, l.plugin, l.baseid,
+                       sqrt(power(l.map_x - :x, 2) + power(l.map_y - :y, 2)) AS distance
+                  FROM public.core_location l
+                  JOIN public.core_location_state s ON s.location_id = l.location_id AND s.playthrough_id = :playthrough AND s.discovered
+                 WHERE l.kind = 'game' AND l.map_worldspace_id = :map AND l.map_x IS NOT NULL AND l.position_source <> 'parent'
+                   AND btrim(l.name) <> '' AND l.plugin IN (:plugins) AND NOT (l.location_id = ANY(CAST(:exclude AS bigint[])))
+                 ORDER BY lower(l.name), distance, l.location_id) d
+              ORDER BY distance, location_id LIMIT ".$limit,
+            ['x' => $x, 'y' => $y, 'playthrough' => $playthroughId, 'map' => $mapWorldspaceId, 'exclude' => '{'.implode(',', $exclude).'}',
+                'plugins' => $plugins],
+            ['plugins' => ArrayParameterType::STRING]
+        );
+
+        return array_map(static fn(array $row): array => ['location_id' => (int) $row['location_id'], 'name' => (string) $row['name'],
+            'plugin' => (string) $row['plugin'], 'baseid' => (int) $row['baseid'], 'distance' => (float) $row['distance']], $rows);
+    }
+
+    /**
      * One page of the catalog for the Locations page, by name, with the matching total. Filters (all optional): `q` (part of the
      * name or editor ID), `worldspace` (map worldspace id), `region` (region location id), `tag` (one derived tag) and `state`
      * (`cleared`, `not_cleared`, `discovered`, `undiscovered`, judged for `playthrough`). Each item carries that playthrough's

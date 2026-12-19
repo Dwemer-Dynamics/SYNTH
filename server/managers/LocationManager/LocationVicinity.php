@@ -85,7 +85,7 @@ final class LocationVicinity
     }
 
     /** The map the player is on: the exterior worldspace's map, else the current place's. */
-    private static function currentMap(array $world, ?array $place, object $db): ?int
+    public static function currentMap(array $world, ?array $place, object $db): ?int
     {
         if (($world['interior'] ?? null) === false) {
             $worldspace = self::localRef($world['scene']['worldspace'] ?? null);
