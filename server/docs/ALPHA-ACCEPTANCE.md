@@ -1042,6 +1042,12 @@ evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/desi
 - [ ] The optional `start-dev.ps1` launcher serves the UI on its port, and a client with a
       matching `BaseUrl` connects.
 
+## PipVision Gallery descriptions
+
+- [ ] On desktop and narrow screens, reload PipVision Gallery with `view=looks` and a search.
+      Check Descriptions, open a place or person by keyboard, cancel Delete and close. Focus returns
+      to the card. Reload with `show=looks` and check that Captures shows only locked captures.
+
 ## Configuration and UI
 
 - [ ] Edit a pronunciation and clear each list filter independently. Verify focus returns to the

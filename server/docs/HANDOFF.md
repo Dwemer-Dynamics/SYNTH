@@ -1148,6 +1148,12 @@ No in-game or live-provider evidence is implied.
 
 Memories stores the inspected row ID in the URL. Restore it only on a unique match on the requested page. Retry reads that page again.
 
+## PipVision Gallery descriptions
+
+The Descriptions view lists places across saves and people in the current playthrough. Keep `view=looks` for
+Descriptions and `show=looks` for locked captures. Both bookmarks and the `/roleplay/looks`,
+`/edit/looks/{id}` and `place-look` API names stay unchanged.
+
 ## Roleplay page cleanup
 
 Roleplay follows CHIM's standard Events, AI Responses, Adventure Log, Memories and Diaries

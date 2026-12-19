@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Serves /api/v1/edit/looks/{id}: changing one kept PipVision look from the Roleplay page's Looks view
+ * Serves /api/v1/edit/looks/{id}: changing one stored description from PipVision Gallery’s Descriptions view
  * (managers/VisualContext/VisionLooks). No provider is called and no picture is read.
  *
  * - PATCH  edit/looks/{id}         {"authored": string|null, "locked": bool, "expected": updated_at as read} writes the
@@ -39,7 +39,7 @@ use Synth\Managers\VisualContext\VisionLooks;
     }
     $idText = substr((string) $route, strlen('edit/looks/'), $forget ? -strlen('/forget') : null);
     if (preg_match('/\A[1-9][0-9]{0,17}\z/', $idText) !== 1) {
-        synthApiRefuse(404, 'No such look', 'not_found');
+        synthApiRefuse(404, 'No such description', 'not_found');
         return;
     }
     if ($_GET !== []) {
@@ -64,7 +64,7 @@ use Synth\Managers\VisualContext\VisionLooks;
         $looks = new VisionLooks();
         $id = (int) $idText;
         if (VisionLook::row($id) === null) {
-            synthApiRefuse(404, 'No such look', 'not_found');
+            synthApiRefuse(404, 'No such description', 'not_found');
             return;
         }
         if ($forget) {
@@ -76,7 +76,7 @@ use Synth\Managers\VisualContext\VisionLooks;
             return;
         }
         if (!$looks->edit($id, $body)) {
-            synthApiRefuse(409, 'This look changed since the page read it. Reload and try again.', 'changed');
+            synthApiRefuse(409, 'This description changed since you opened the page. Reload and try again.', 'changed');
             return;
         }
         synthApiSend(200, ['ok' => true]);
@@ -84,6 +84,6 @@ use Synth\Managers\VisualContext\VisionLooks;
         synthApiRefuse(400, $error->getMessage(), 'invalid');
     } catch (\Throwable $error) {
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'roleplay', 'look edit failed: ' . get_class($error));
-        synthApiRefuse(500, 'The look could not be changed', 'internal');
+        synthApiRefuse(500, 'The description could not be changed', 'internal');
     }
 })();

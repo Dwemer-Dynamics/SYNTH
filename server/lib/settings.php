@@ -329,7 +329,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'VISUAL_CONTEXT_SCENE_TTL_MINUTES' => 'PipVision Scene Lifetime',
             'VISUAL_CONTEXT_PROMPT_MAX_CHARS' => 'PipVision Prompt Limit',
             'PIPVISION_IMAGE_QUALITY' => 'PipVision Image Quality',
-            'VISION_BACKGROUND_PLACES' => 'Background Place Looks',
+            'VISION_BACKGROUND_PLACES' => 'Background Place Descriptions',
             'PIPVISION_REQUEST_TIMEOUT_SECONDS' => 'PipVision Request Timeout',
             'PLAYER_CONSUME_HISTORY' => 'Companions Notice Chems and Food',
             'NOTABLE_KILL_RACES' => 'Notable Kill Races',
