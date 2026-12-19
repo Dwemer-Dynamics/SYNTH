@@ -326,6 +326,10 @@ public:
         // lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
             result.push_back("context.world_events.detail.v2");
+        // A switch, button or lever the player used (object_activated): sent only after the server's activation_events grant.
+        // Listed after detail.v2, so only a server that took 256 capabilities sees it; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
+            result.push_back("context.world_events.activation.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

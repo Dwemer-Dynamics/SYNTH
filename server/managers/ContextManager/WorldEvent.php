@@ -5,7 +5,8 @@
  * furniture used, an item picked up, an exchange with a companion, someone going down), mod_event: a line another
  * mod reported through SYNTH's public mod API, and the small deeds of context.world_events.detail.v1 (a lock picked, a
  * terminal hacked, items crafted at a station, a location cleared) and the settlement work and gathering of
- * context.world_events.detail.v2 (items built in one workshop visit, plants harvested).
+ * context.world_events.detail.v2 (items built in one workshop visit, plants harvested), and an activator the player used
+ * (a switch, button or lever) under context.world_events.activation.v1.
  *
  * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
  * quoted for the prompt.
@@ -19,13 +20,16 @@ use DomainException;
 final class WorldEvent
 {
     public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
-        'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS];
+        'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::ACTIVATION_KINDS];
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
     // Kinds only a client that listed DETAIL_V2_CAPABILITY may send; the init grants them as detail_events_v2.
     public const DETAIL_V2_KINDS = ['settlement_built', 'items_harvested'];
     public const DETAIL_V2_CAPABILITY = 'context.world_events.detail.v2';
+    // Kinds only a client that listed ACTIVATION_CAPABILITY may send; the init grants them as activation_events.
+    public const ACTIVATION_KINDS = ['object_activated'];
+    public const ACTIVATION_CAPABILITY = 'context.world_events.activation.v1';
     public const CRIMES = ['murder', 'assault', 'theft', 'pickpocket'];
     // Events per context, stacks per exchange side, witnesses per crime; the client bounds them the same way.
     public const EVENT_LIMIT = 8;
@@ -49,6 +53,7 @@ final class WorldEvent
         'location_cleared' => [['object'], []],
         'settlement_built' => [['items', 'truncated'], ['object']],
         'items_harvested' => [['items', 'truncated'], []],
+        'object_activated' => [['object'], []],
     ];
     private const MAX_WIRE_INTEGER = 9007199254740991;
 
@@ -160,6 +165,28 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether an init asks for activator use on a lane that may have world events.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isActivationOffered(array $event): bool
+    {
+        return self::isOffered($event) && in_array(self::ACTIVATION_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Tells whether a validated list carries activator use its event did not list ACTIVATION_CAPABILITY for.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @param array<string, mixed> $event The decoded wire event that carries them.
+     */
+    public static function needsActivation(array $events, array $event): bool
+    {
+        return !in_array(self::ACTIVATION_CAPABILITY, $event['capabilities'] ?? [], true)
+            && array_intersect(array_column($events, 'kind'), self::ACTIVATION_KINDS) !== [];
+    }
+
+    /**
      * Writes the sentence the prompt history shows for one validated event.
      *
      * @param array<string, mixed> $event A validated world event.
@@ -208,6 +235,9 @@ final class WorldEvent
                     . (isset($event['object']) ? ' at ' . $name($event['object']) : '') . '.';
             case 'items_harvested':
                 return $playerName . ' gathers ' . self::stacks($event['items']) . ($event['truncated'] ? ' and more' : '') . '.';
+            case 'object_activated':
+                // "uses" rather than guessing whether the activator is a switch, a button or a lever.
+                return $playerName . ' uses the ' . $name($event['object']) . '.';
             default:
                 return $name($event['actor']) . ' falls to the ground, badly hurt.';
         }
@@ -265,7 +295,7 @@ final class WorldEvent
             'lock_picked', 'terminal_hacked' => !array_key_exists('object', $event) || self::validForm($event['object']),
             'items_crafted', 'settlement_built' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated'])
                 && (!array_key_exists('object', $event) || self::validForm($event['object'])),
-            'location_cleared' => self::validForm($event['object']),
+            'location_cleared', 'object_activated' => self::validForm($event['object']),
             'items_harvested' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated']),
         };
         if (!$valid) {

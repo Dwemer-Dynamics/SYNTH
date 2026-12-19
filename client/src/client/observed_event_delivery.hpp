@@ -650,7 +650,8 @@ private:
     static constexpr std::array world_reaction_kinds{core::WorldEventKind::downed, core::WorldEventKind::fast_travel,
         core::WorldEventKind::container_exchange, core::WorldEventKind::item_picked_up, core::WorldEventKind::furniture_used,
         core::WorldEventKind::location_cleared, core::WorldEventKind::terminal_hacked, core::WorldEventKind::lock_picked,
-        core::WorldEventKind::items_crafted, core::WorldEventKind::settlement_built, core::WorldEventKind::items_harvested};
+        core::WorldEventKind::items_crafted, core::WorldEventKind::settlement_built, core::WorldEventKind::items_harvested,
+        core::WorldEventKind::object_activated};
     static constexpr auto world_reaction_window = std::chrono::seconds{45};
     // Network worker: after an exact ACK, the most important commentable event of the batch replaces any older one.
     void note_world_reaction(const std::vector<core::WorldEvent>& events) {

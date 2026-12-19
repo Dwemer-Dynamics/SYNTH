@@ -122,6 +122,11 @@ final class EventCommentCatalog
             'label' => 'Sole Survivor harvests plants', 'rank' => 19, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} gather {gathered}.',
         ],
+        // Activator use (context.world_events.activation.v1): also in no default RPG_COMMENTS list.
+        'object_activated' => [
+            'label' => 'Sole Survivor uses a switch, button or lever', 'rank' => 20, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} use {used}.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
@@ -150,6 +155,7 @@ final class EventCommentCatalog
         'station' => 'a workbench',
         'settlement' => 'the settlement',
         'gathered' => 'some plants',
+        'used' => 'a switch',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */
