@@ -265,6 +265,12 @@ public:
         return private_narrator_ready() &&
             std::ranges::find(options_.capabilities, "narrator.roster.v1") != options_.capabilities.end();
     }
+    // `/narrator chorus` rides on the private narrator and narrator.conversation.v1 with no manifest entry of its own (the v2
+    // manifest is full); the server refuses a chorus line while the conversation has no included narrator.
+    [[nodiscard]] bool private_narrator_chorus_ready() const noexcept {
+        return private_narrator_ready() &&
+            std::ranges::find(options_.capabilities, "narrator.conversation.v1") != options_.capabilities.end();
+    }
     // `/narrator read` rides on the private narrator with no manifest entry of its own (the v2 manifest is full). It is
     // offered only where the server can have stored a readable: flat reading capture or note sharing. VR has neither.
     [[nodiscard]] bool private_narrator_reading_ready() const noexcept {
@@ -2308,7 +2314,7 @@ private:
                             throw std::invalid_argument{"unnegotiated narrator offer"};
                         if (state->reading && !protocol_native::narrator_reading_source(options_.capabilities))
                             throw std::invalid_argument{"unnegotiated narrator reading"};
-                        if ((!state->guest_id.empty() || (state->offer && state->offer->switch_selection)) &&
+                        if ((!state->guest_id.empty() || !state->chorus.empty() || (state->offer && state->offer->switch_selection)) &&
                             std::ranges::find(options_.capabilities, "narrator.conversation.v1") == options_.capabilities.end())
                             throw std::invalid_argument{"unnegotiated narrator conversation"};
                     }

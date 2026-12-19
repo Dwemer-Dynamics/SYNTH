@@ -68,7 +68,7 @@ public:
         Act act;
     };
 
-    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline, wait, read };
+    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline, wait, read, chorus };
     struct TextCommand final {
         Command command{Command::help};
         std::string argument;
@@ -121,7 +121,7 @@ public:
             {"npc", Command::npcs}, {"scene", Command::scene}, {"transcript", Command::transcript},
             {"older", Command::older},
             {"cancel", Command::cancel}, {"retire", Command::retire}, {"accept", Command::accept}, {"decline", Command::decline},
-            {"wait", Command::wait}};
+            {"wait", Command::wait}, {"chorus", Command::chorus}};
         // `/narrator talk` alone returns to the selected narrator; `/narrator talk <number or name>` addresses another one.
         for (const auto& [name, command] : words)
             if (word == name && (command == Command::talk ||
@@ -132,7 +132,7 @@ public:
 
     [[nodiscard]] static constexpr std::string_view help_text() noexcept {
         return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator retire <number or name>, "
-               "/narrator talk [number or name], /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object, "
+               "/narrator talk [number or name], /narrator chorus, /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object, "
                "/narrator accept, /narrator decline, /narrator wait <what happens while you wait>, /narrator read [next | stop]";
     }
 
@@ -176,6 +176,7 @@ public:
         case Command::help: notify_(std::string{help_text()}); (void)refresh(std::move(snapshot)); break;
         case Command::list: (void)refresh(std::move(snapshot), true); break;
         case Command::select: (void)select_named(std::move(snapshot), parsed->argument); break;
+        case Command::chorus: (void)talk_chorus(std::move(snapshot)); break;
         case Command::talk:
             if (parsed->argument.empty()) (void)set_talking(true);
             else (void)talk_named(std::move(snapshot), parsed->argument);
@@ -239,6 +240,7 @@ public:
                 std::scoped_lock lock{mutex_};
                 address_ = Address{bound->definition_id, object.identity, wire, object.display_name};
                 narrator_address_.reset();
+                chorus_ = false;
             }
             talking_.store(false, std::memory_order_release);
             notify_("SYNTH is talking privately to " + object.display_name + "; /narrator npcs to stop");
@@ -320,10 +322,40 @@ public:
             std::scoped_lock lock{mutex_};
             address_.reset();
             narrator_address_ = NarratorAddress{found->definition_id, found->display_name};
+            chorus_ = false;
         }
         // Clearing the address falls back to the selected narrator, not to NPCs.
         talking_.store(true, std::memory_order_release);
         notify_("Speaking privately to " + found->display_name + "; /narrator talk returns to the selected narrator");
+        return true;
+    }
+
+    // `/narrator chorus` (on narrator.conversation.v1): typed chat and push-to-talk go to the whole chorus, the selected
+    // narrator (the lead voice) and the narrators the server's conversation settings invite, for this session only. A line
+    // that opens with a member's name goes to that member; otherwise the server picks, else the lead voice answers. The
+    // selection never changes. `/narrator talk`, `/narrator npcs` or talking to an object leaves the chorus.
+    bool talk_chorus(Snapshot snapshot) {
+        if (!client_.private_narrator_chorus_ready()) { notify_("SYNTH: the narrator chorus is unavailable on this server"); return false; }
+        const auto current = view();
+        if (!current.loaded) {
+            notify_("SYNTH private narrator: state not loaded yet; try /narrator list");
+            (void)refresh(std::move(snapshot));
+            return false;
+        }
+        if (!current.state.selected || current.state.definitions.size() < 2) {
+            notify_("SYNTH narrator chorus needs a selected narrator and a second narrator in this save, invited on the server Narrator page");
+            return false;
+        }
+        cancel_local();
+        {
+            std::scoped_lock lock{mutex_};
+            address_.reset();
+            narrator_address_.reset();
+            chorus_ = true;
+        }
+        talking_.store(true, std::memory_order_release);
+        notify_("SYNTH is talking to the narrator chorus led by " + current.state.selected->display_name +
+                "; start a line with a name to choose who answers; /narrator talk returns to " + current.state.selected->display_name);
         return true;
     }
 
@@ -595,6 +627,7 @@ private:
         std::scoped_lock lock{mutex_};
         address_.reset();
         narrator_address_.reset();
+        chorus_ = false;
     }
 
     // A narrator this save applied: a 1-based number from the last list, else a case-insensitive name. A save may still
@@ -753,6 +786,8 @@ private:
             } else {
                 turn.definition_id = state_.selected->definition_id;
                 turn.state_id = state_.state_id;
+                // In the chorus the player's own typed and push-to-talk lines go to the whole chorus; the lead voice is named.
+                turn.group = chorus_ && (kind == protocol_native::NarratorTurnKind::typed || kind == protocol_native::NarratorTurnKind::voice);
                 if (turn_) turn_->cancel();
                 turn_.emplace(session_);
                 owner = turn_->token();
@@ -854,10 +889,21 @@ private:
                 std::scoped_lock lock{mutex_};
                 if (narrator_address_ && narrator_address_->definition_id == turn.definition_id) narrator_address_.reset();
             }
+            // A server whose conversation invites nobody refuses the chorus; the next line goes to the selected narrator.
+            if (turn.group && failure_code(outcome) == "narrator_chorus_unavailable") {
+                std::scoped_lock lock{mutex_};
+                chorus_ = false;
+            }
             return;
         }
         const auto& reply = std::get<protocol_native::NarratorReply>(reply_line->payload);
-        if (reply.narrator.definition_id != turn.definition_id) return;
+        // A chorus line is answered by the member this turn's own state names in routed_id; any other turn by its definition.
+        std::string answering = turn.definition_id;
+        if (turn.group)
+            for (const auto& line : outcome.lines)
+                if (const auto* state = std::get_if<protocol_native::NarratorState>(&line.payload); state && !state->routed_id.empty())
+                    answering = state->routed_id;
+        if (reply.narrator.definition_id != answering) return;
         if (joining) {
             std::scoped_lock lock{mutex_};
             if (state_.state_id != turn.state_id || reply.parent_state_id != turn.state_id ||
@@ -920,7 +966,7 @@ private:
                     state_.selected->revision_id != child->selected->revision_id) return;
             }
             if (!absorb(outcome, cancellation, true) || stopped(value.owner) || stopped(cancellation) ||
-                child->guest_id.empty() || value.guests.size() >= 2 ||
+                child->guest_id.empty() || value.guests.size() >= 3 ||
                 std::ranges::find(value.guests, child->guest_id) != value.guests.end()) return;
             auto guests = value.guests;
             guests.push_back(child->guest_id);
@@ -1036,6 +1082,7 @@ private:
         if (code == "narrator_definition_unknown") return "that narrator is no longer in this save";
         if (code == "narrator_address_invalid") return "that narrator cannot be spoken to privately; /narrator talk returns to the selected narrator";
         if (code == "narrator_address_unavailable") return "talking to another narrator is not available on this server";
+        if (code == "narrator_chorus_unavailable") return "the chorus needs a second narrator invited on the server Narrator page; talking to the selected narrator";
         if (code == "reading_unavailable") return "open a terminal entry or mod book, or share a note, first";
         if (code == "reading_kind_unsupported") return "magazines and holotapes are not read aloud";
         if (code == "reading_none") return "nothing is being read; use /narrator read";
@@ -1059,6 +1106,8 @@ private:
     std::atomic_bool talking_{};
     std::optional<Address> address_;
     std::optional<NarratorAddress> narrator_address_;
+    // `/narrator chorus`: the player's typed and push-to-talk lines go to the whole chorus (this session only).
+    bool chorus_{};
     // One held Smart Wait description; this object lives for one runtime generation, so a load drops it.
     struct HeldWait final { std::string text; std::chrono::steady_clock::time_point expires; };
     std::optional<HeldWait> smart_wait_;

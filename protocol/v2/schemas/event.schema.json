@@ -2503,6 +2503,11 @@
       "then": {"properties": {"capabilities": {"anyOf": [{"contains": {"const": "context.reading_events"}}, {"contains": {"const": "note.share.v1"}}]}}}
     },
     {
+      "$comment": "narrator-chorus-capability: the chorus has no capability of its own; it rides on the conversation grant.",
+      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"required": ["group"]}}, "required": ["type", "payload"]},
+      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.conversation.v1"}}}}
+    },
+    {
       "$comment": "narrator-address-capability",
       "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"required": ["addressed"]}}, "required": ["type", "payload"]},
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.roster.v1"}}}}

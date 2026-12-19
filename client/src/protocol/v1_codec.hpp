@@ -309,6 +309,10 @@ struct NarratorState {
     std::optional<NarratorReading> reading;
     // The unselected roster narrator an addressed turn or transcript answered for (`/narrator talk`).
     std::string addressed_id;
+    // Only in a chorus turn's state (`/narrator chorus`, on narrator.conversation.v1): the members, lead voice first, the
+    // member who answers and why ("named", "decided" or "lead").
+    std::vector<std::string> chorus;
+    std::string routed_id, via;
 };
 using Payload = std::variant<Start, Dialogue, Action, Status, End, SocialTaskOffer, NarratorReply, NarratorState>;
 struct Line {
@@ -644,7 +648,7 @@ inline bool narrator_trigger_kind(std::string_view value) noexcept {
         value == "smart_wait";
 }
 inline NarratorState narrator_state(const json::Value& value) {
-    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id", "reading", "addressed_id"});
+    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id", "reading", "addressed_id", "chorus", "routed_id", "via"});
     NarratorState out{narrator_record_id(value, "state_id", 0), std::nullopt, {}, {}, {}, {}};
     if (const auto* selected = value.find("selected")) out.selected = narrator_ref(*selected);
     const auto& definitions = required(value, "definitions");
@@ -682,7 +686,8 @@ inline NarratorState narrator_state(const json::Value& value) {
     }
     if (value.find("guest_id")) {
         out.guest_id = text(value, "guest_id");
-        if (!out.selected || out.guest_id == out.selected->definition_id ||
+        // The selected narrator is invited only as the lead voice of a chorus chain.
+        if (!out.selected ||
             std::ranges::none_of(out.definitions, [&](const auto& ref) { return ref.definition_id == out.guest_id; }))
             throw std::invalid_argument{"invalid narrator guest"};
     }
@@ -691,6 +696,22 @@ inline NarratorState narrator_state(const json::Value& value) {
         if ((out.selected && out.addressed_id == out.selected->definition_id) ||
             std::ranges::none_of(out.definitions, [&](const auto& ref) { return ref.definition_id == out.addressed_id; }))
             throw std::invalid_argument{"invalid addressed narrator"};
+    }
+    if (const auto* chorus = value.find("chorus"); chorus || value.find("routed_id") || value.find("via")) {
+        if (!chorus || !chorus->is_array() || chorus->as_array().size() < 2 || chorus->as_array().size() > 16 || !out.selected)
+            throw std::invalid_argument{"invalid narrator chorus"};
+        for (const auto& member : chorus->as_array()) {
+            auto id = member.is_string() ? member.as_string() : std::string{};
+            if (std::ranges::find(out.chorus, id) != out.chorus.end() ||
+                std::ranges::none_of(out.definitions, [&](const auto& ref) { return ref.definition_id == id; }))
+                throw std::invalid_argument{"invalid narrator chorus"};
+            out.chorus.push_back(std::move(id));
+        }
+        out.routed_id = text(value, "routed_id");
+        out.via = text(value, "via");
+        if (out.chorus.front() != out.selected->definition_id || std::ranges::find(out.chorus, out.routed_id) == out.chorus.end() ||
+            (out.via != "named" && out.via != "decided" && out.via != "lead") || (out.via == "lead" && out.routed_id != out.chorus.front()))
+            throw std::invalid_argument{"invalid narrator chorus"};
     }
     if (const auto* offer = value.find("offer")) {
         closed_object(*offer, {"offer_id", "definition_id", "revision_id", "display_name", "switch_selection"});
@@ -1845,6 +1866,9 @@ struct NarratorTurn {
     std::optional<NarratorTrigger> trigger;
     // `/narrator talk` (on narrator.roster.v1): definition_id is an unselected roster narrator spoken to privately. Typed, voice or scene only.
     bool addressed{};
+    // `/narrator chorus` (on narrator.conversation.v1): a typed or voice line to the whole chorus; definition_id is the selected
+    // narrator (the lead voice) and the server picks the member who answers.
+    bool group{};
 };
 enum class NarratorReceiptOutcome { audio_completed, interrupted, failed };
 struct NarratorReceipt {
@@ -1931,6 +1955,12 @@ inline std::string encode_narrator_turn(const EventContext& context, const Narra
             throw std::invalid_argument{"talking to another narrator requires the negotiated narrator.roster.v1 capability"};
         if (cue || guest || turn.object) throw std::invalid_argument{"invalid addressed narrator turn"};
         payload.emplace_back("addressed", json::Value{true});
+    }
+    if (turn.group) {
+        if (std::ranges::find(context.capabilities, "narrator.conversation.v1") == context.capabilities.end())
+            throw std::invalid_argument{"talking to the narrator chorus requires the negotiated narrator.conversation.v1 capability"};
+        if (!(typed || voice) || turn.addressed || turn.object) throw std::invalid_argument{"invalid narrator chorus turn"};
+        payload.emplace_back("group", json::Value{true});
     }
     if (cue) {
         if (std::ranges::find(context.capabilities, "narrator.triggers.v1") == context.capabilities.end())

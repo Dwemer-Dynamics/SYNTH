@@ -251,7 +251,7 @@ final class PrivateNarratorLibrary
         if (!is_array($included) || !array_is_list($included) || count($included) > self::MAX_ACTIVE
             || !PrivateNarratorProtocol::validRecordId($input['revision'] ?? null, 0)
             || !is_int($input['chance'] ?? null) || $input['chance'] < 0 || $input['chance'] > 100
-            || !in_array($input['limit'] ?? null, [1, 2], true)) {
+            || !in_array($input['limit'] ?? null, [1, 2, 3], true)) {
             throw new \InvalidArgumentException('Check the guests, chance and reply limit.');
         }
         $roster = self::target($input);
