@@ -60,6 +60,28 @@ final class ChatModes
         return $ids;
     }
 
+    /** Recheck the effective connector for each speaker who inherits a rotated mode. */
+    private static function eligible(array $mode, ?LlmDriver $native): bool
+    {
+        if (empty($mode['in_rotation']) || empty($mode['connector_id'])) {
+            return false;
+        }
+        $decisions = parse_url(\Synth\Drivers\Llm\Drivers\JevDecisionsDriver::ENDPOINT);
+        $url = trim((string) $mode['url']);
+        if (!\Synth\Core\DbManager\Connectors\LLMConnector::validEndpoint($url)) {
+            return false;
+        }
+        $parts = parse_url($url);
+        $model = strtolower(trim((string) $mode['model']));
+        if ($model === '' || str_starts_with(ltrim($model, '~'), 'typesafe/jev-')
+            || (strtolower($parts['host']) === $decisions['host'] && ($parts['path'] ?? '') === $decisions['path'])) {
+            return false;
+        }
+        return $native !== null
+            ? $native->supports($mode)
+            : LlmWrapper::hasLegacyConnector((string) $mode['driver']);
+    }
+
     /** Pick once for the exchange. Rechat inherits the key, never a model-supplied connector id. */
     public static function exchange(array $event, ?object $db = null, ?LlmDriver $native = null, ?array $profile = null): ?array
     {
@@ -83,27 +105,13 @@ final class ChatModes
             return $cached['choice'];
         }
         $eligible = [];
-        $decisions = parse_url(\Synth\Drivers\Llm\Drivers\JevDecisionsDriver::ENDPOINT);
         $metadata = $profile === null ? Profile::targetMetadata() : Profile::routingMetadata($profile);
         foreach (LlmConnector::chatModes($db, self::overrides($metadata)) as $mode) {
             $id = (int) $mode['connector_id'];
-            if (!$id || isset($eligible[$id]) || !$mode['in_rotation']) {
+            if (!$id || isset($eligible[$id])) {
                 continue;
             }
-            $url = trim((string) $mode['url']);
-            if (!\Synth\Core\DbManager\Connectors\LLMConnector::validEndpoint($url)) {
-                continue;
-            }
-            $parts = parse_url($url);
-            $model = strtolower(trim((string) $mode['model']));
-            if ($model === '' || str_starts_with(ltrim($model, '~'), 'typesafe/jev-')
-                || (strtolower($parts['host']) === $decisions['host'] && ($parts['path'] ?? '') === $decisions['path'])) {
-                continue;
-            }
-            $supported = $native !== null
-                ? $native->supports($mode)
-                : LlmWrapper::hasLegacyConnector((string) $mode['driver']);
-            if ($supported) {
+            if (self::eligible($mode, $native)) {
                 $eligible[$id] = $mode['mode_key'];
             }
         }
@@ -116,13 +124,13 @@ final class ChatModes
     }
 
     /** Respect each speaker's rotation opt-in. Standard inherits this profile's primary until explicitly assigned. */
-    public static function connector(array $profile, array $choice, ?object $db = null): ?int
+    public static function connector(array $profile, array $choice, ?object $db = null, ?LlmDriver $native = null): ?int
     {
         $metadata = Profile::routingMetadata($profile);
         $modes = LlmConnector::chatModes($db, self::overrides($metadata));
         $key = $choice['key'];
         if ($choice['rotated']) {
-            if (empty($modes[$key]['in_rotation'])
+            if (!self::eligible($modes[$key] ?? [], $native)
                 || !filter_var($metadata['LLM_RANDOMIZER_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
                 $key = 'standard';
             }

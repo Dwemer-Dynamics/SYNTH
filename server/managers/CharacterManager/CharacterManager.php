@@ -53,7 +53,7 @@ final class CharacterManager
         $activeConnector = $row;
         $choice = ChatModes::exchange($request->event, $this->db, $this->llm, $profile);
         if ($choice !== null) {
-            $id = ChatModes::connector($profile, $choice, $this->db);
+            $id = ChatModes::connector($profile, $choice, $this->db, $this->llm);
             // ChatModes already applied Standard inheritance. Even a matching primary may have disappeared.
             $activeConnector = $id === null ? null : $this->characters->connector($id);
             if ($activeConnector === null) throw new TurnRejected('llm_connector_unavailable');

@@ -39,7 +39,10 @@ final class UsePipVision
         try {
             $metadata = $actorId === null ? \Synth\Core\Entities\System\Profile::targetMetadata()
                 : \Synth\Core\Entities\System\Profile::actorMetadata($actorId, $db);
-            $id = $metadata['PROFILE_ITT_ID'] ?? synthGetGeneralSettingInt('GLOBAL_ITT_CONNECTOR_ID', 0);
+            if (\Synth\Core\Entities\System\Profile::visionOverride($metadata) !== null) {
+                return true;
+            }
+            $id = synthGetGeneralSettingInt('GLOBAL_ITT_CONNECTOR_ID', 0);
 
             return $id > 0 && (new \Synth\Core\DbManager\Connectors\ITTConnector())->getById($id) !== null;
         } catch (\Throwable) {

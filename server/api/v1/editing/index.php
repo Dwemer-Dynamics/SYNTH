@@ -166,7 +166,9 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
 
         if ($key === ['_schema']) {
             if ($answerMethods(['GET', 'HEAD'])) {
-                synthApiSend(200, ['ok' => true, 'entity' => $isKeys ? ApiBadgeEditor::describe() : (new EntityEditor())->describe($entityName)]);
+                $entity = $isKeys ? ApiBadgeEditor::describe() : (new EntityEditor())->describe($entityName);
+                synthApiSend(200, ['ok' => true, 'entity' => $entity]
+                    + ($entityName === 'profile' ? ['profile_references' => '1.1'] : []));
             }
             return;
         }
@@ -556,6 +558,14 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
         }
 
         $editor = EntityEditor::createDefault();
+        // Earlier editors reject this extra field before writing an import or profile.
+        if ($entityName === 'profile' && in_array($method, ['POST', 'PATCH'], true)
+            && array_key_exists('_profile_references', $values)) {
+            if ($values['_profile_references'] !== '1.1') {
+                throw EditError::invalid('Unsupported profile references.', 'bad_body');
+            }
+            unset($values['_profile_references']);
+        }
         // Bind the browser's copy request to the assigned ID without persisting transport fields.
         if ($entityName === 'profile' && $method === 'POST' && ($importProfile || $key === [])
             && array_key_exists('_copy_request', $values)) {

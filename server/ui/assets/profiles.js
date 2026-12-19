@@ -12,7 +12,7 @@
  * read as "" and are kept by the server when written back. Leaving or switching profiles with unsaved changes asks first.
  *
  * Header tools (R13b, from the classic page): Export downloads the open profile with the connectors it names as the
- * classic JSON file (export_version 1.0; keys are never exported, api_badges stays empty). Import reads such a file:
+ * classic JSON file (export_version 1.0 or 1.1; keys are never exported, api_badges stays empty). Import reads such a file:
  * the edit API creates the profile and connectors together. Choose key bindings on the connector pages. Rules edits the
  * npc-profile-rule entity as a ladder in check order (live counts, on/off, Up/Down through /npc-profile-rule/order, a
  * preview of the NPCs a rule catches) with Apply to existing NPCs and its Undo; Metadata JSON replaces the open profile's
@@ -176,6 +176,20 @@ SynthUi.page('profiles', ctx => {
         if (!busy && current && leaveCurrent()) cloneProfile(current.profile);
     });
 
+    // Replace all choices together only after every list has been verified.
+    const loadChoices = async () => {
+        const lists = await Promise.all(['llm-connector', 'tts-connector', 'itt-connector', 'chat-mode'].map(entity =>
+            api.json(url.edit('/' + entity) + (entity === 'chat-mode' ? '?limit=8&order=position' : '?limit=500&order=id'), {signal})));
+        const chat = lists[3].items;
+        if (lists.some(list => list.ok !== true || 'error' in list || !Array.isArray(list.items))
+            || !chat.some(mode => mode.mode_key === 'standard')
+            || !chat.every(mode => typeof mode.name === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(mode.mode_key))
+            || !lists.slice(0, 3).every(list => list.items.every(item => validId(item?.id)))) {
+            throw new Error('The profile connectors or chat modes could not be read.');
+        }
+        [llm, tts, itt, modes] = lists.map(list => list.items);
+    };
+
     const connectorSelect = (id, kind, value) => {
         const list = kind === 'tts' ? tts : kind === 'itt' ? itt : llm;
         const select = h('select', {id}, h('option', {value: '', text: '— None —'}),
@@ -208,6 +222,19 @@ SynthUi.page('profiles', ctx => {
         const input = type === 'longstring' ? h('textarea', {id, rows: 4}) : h('input', {type: 'text', id});
         input.value = value === null || value === undefined ? '' : String(value);
         return {node: input, read: () => input.value};
+    };
+
+    const extended = metadata => Object.keys(metadata ?? {}).some(key => key === 'PROFILE_ITT_ID' || key.startsWith('CHAT_MODE_CONNECTOR_'));
+    const profileSchemaRead = () => api.json(url.edit('/profile/_schema'), {signal});
+
+    // Check the live schema before sending references. Older editors reject this extra body field even after a downgrade.
+    const referenceGuard = async (metadata, schema) => {
+        if (!extended(metadata)) return {};
+        const reply = schema ?? await profileSchemaRead().catch(() => null);
+        if (reply?.ok !== true || 'error' in reply || reply.profile_references !== '1.1') {
+            throw new Error('Update the server and reload before saving chat or PipVision choices.');
+        }
+        return {_profile_references: '1.1'};
     };
 
     const patchPath = profile => url.edit('/profile/' + profile.id) + '?expected_revision=' + encodeURIComponent(profile.revision);
@@ -249,6 +276,16 @@ SynthUi.page('profiles', ctx => {
             }
         });
         return button;
+    };
+    // Keep the editor and raw inputs intact. Only the connector controls need rebuilding.
+    const referenceMessage = async error => {
+        try {
+            if (current) await current.refreshChoices();
+            else await loadChoices();
+            return error.message + ' Choices refreshed. Clear or replace missing selections.';
+        } catch {
+            return error.message + ' Could not refresh choices. Your draft is still here.';
+        }
     };
     const conflict = 'This profile changed elsewhere. Your draft is still here. Copy any changes you want to keep before reloading.';
 
@@ -348,24 +385,43 @@ SynthUi.page('profiles', ctx => {
                 return h('label', {class: 'pf-check', for: box.id}, box, h('span', {text: name}), h('span', {class: 'st-help', text: help}));
             })))));
 
-        const chat = modes.map(mode => {
-            const assigned = connectorName(llm, mode.connector_id);
-            const fallback = mode.mode_key === 'standard' ? 'Profile primary' : 'Standard';
-            return ['CHAT_MODE_CONNECTOR_' + mode.mode_key, mode.name, 'Used by NPCs in this chat mode.',
-                'llm', true, 'Chat mode default (' + (assigned || fallback) + ')'];
-        });
-        const groups = [['Chat', 'Override the model for each named chat mode. Rotate uses these choices too.', chat], ...CONNECTORS];
-        const connectors = h('section', {class: 'pf-section'}, h('h3', {text: 'Connector Selection'}),
-            h('p', {class: 'st-help', text: 'ⓘ Choose connector assignments for each role. Saved with Save profile.'}),
-            h('div', {class: 'pf-groups'},
-                ...groups.map(([title, note, rows]) => h('fieldset', {}, h('legend', {text: title}), h('p', {class: 'st-help', text: note}),
-                    h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help, kind = 'llm', inMetadata = false, empty]) => {
-                        const select = connectorSelect('pf-connector-' + key, kind, inMetadata ? metadata[key] : profile[key]);
-                        if (empty) select.options[0].textContent = empty;
-                        if (inMetadata) metaFields[key] = () => (select.value === '' ? undefined : select.value);
-                        else fields[key] = () => (select.value === '' ? null : Number(select.value));
-                        return h('div', {}, h('label', {for: select.id, text: name}), select, h('p', {class: 'st-help', text: help}));
-                    }))))));
+        const connectorSection = values => {
+            const chat = modes.map(mode => {
+                const assigned = connectorName(llm, mode.connector_id);
+                const fallback = mode.mode_key === 'standard' ? 'Profile primary' : 'Standard';
+                return ['CHAT_MODE_CONNECTOR_' + mode.mode_key, mode.name, 'Used by NPCs in this chat mode.',
+                    'llm', true, 'Chat mode default (' + (assigned || fallback) + ')'];
+            });
+            // A removed mode must remain clearable until its draft assignment is discarded.
+            for (const key of Object.keys({...metadata, ...values.metadata})) {
+                if (key.startsWith('CHAT_MODE_CONNECTOR_') && !chat.some(row => row[0] === key)) {
+                    chat.push([key, key.slice('CHAT_MODE_CONNECTOR_'.length) + ' (missing)', 'Clear this removed mode before saving.', 'llm', true]);
+                }
+            }
+            const groups = [['Chat', 'Override the model for each named chat mode. Rotate uses these choices too.', chat], ...CONNECTORS];
+            return h('section', {class: 'pf-section'}, h('h3', {text: 'Connector Selection'}),
+                h('p', {class: 'st-help', text: 'ⓘ Choose connector assignments for each role. Saved with Save profile.'}),
+                h('div', {class: 'pf-groups'},
+                    ...groups.map(([title, note, rows]) => h('fieldset', {}, h('legend', {text: title}), h('p', {class: 'st-help', text: note}),
+                        h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help, kind = 'llm', inMetadata = false, empty]) => {
+                            const select = connectorSelect('pf-connector-' + key, kind, inMetadata ? values.metadata[key] : values[key]);
+                            if (empty) select.options[0].textContent = empty;
+                            if (inMetadata) metaFields[key] = () => (select.value === '' ? undefined : select.value);
+                            else fields[key] = () => (select.value === '' ? null : Number(select.value));
+                            return h('div', {}, h('label', {for: select.id, text: name}), select, h('p', {class: 'st-help', text: help}));
+                        }))))));
+        };
+        let connectors = connectorSection({...profile, metadata});
+        const refreshChoices = async () => {
+            await loadChoices();
+            const values = read();
+            for (const key of Object.keys(metaFields)) {
+                if (key.startsWith('CHAT_MODE_CONNECTOR_')) delete metaFields[key];
+            }
+            const next = connectorSection(values);
+            connectors.replaceWith(next);
+            connectors = next;
+        };
 
         // Setting overrides: the declared general settings this profile replaces (Global → Profile → NPC).
         const overridable = Object.values(definitions).filter(definition => !definition.global_only && !definition.readonly && !RESERVED.has(definition.key));
@@ -484,7 +540,7 @@ SynthUi.page('profiles', ctx => {
             h('p', {class: 'st-help', text: '0% turns that event off. Inherit removes the profile override. These settings leave the event list and shared chance unchanged. Clones and imports keep saved chances. Missing values inherit.'}),
             chanceRows, chanceStatus, chanceSave);
         const hasDraft = () => Object.keys(draft).length > 0;
-        current = {profile, dirty: () => hasDraft() || Object.keys(changes()).length > 0 || !reload.hidden};
+        current = {profile, refreshChoices, dirty: () => hasDraft() || Object.keys(changes()).length > 0 || !reload.hidden};
         const changed = () => {
             const other = Object.keys(changes()).length > 0;
             const invalid = Object.values(draft).some(raw => raw !== null && !percentage(parseChance(raw)));
@@ -523,14 +579,16 @@ SynthUi.page('profiles', ctx => {
             current = null;
             open(id, remaining);
         };
-        const failed = error => {
+        const failed = async error => {
             if (error?.name === 'AbortError') return;
+            const reference = error.status === 409 && error.code === 'reference';
+            const reason = reference ? await referenceMessage(error) : error.message;
             setBusy(false);
-            const stale = error.status === 409 || error.code === 'stale_revision';
+            const stale = error.code === 'stale_revision';
             if (stale || error.unknown) reload.hidden = false;
             changed();
             const message = stale ? conflict : error.unknown
-                ? 'Save unconfirmed. Copy your drafts before reloading to check the stored profile.' : error.message;
+                ? 'Save unconfirmed. Copy your drafts before reloading to check the stored profile.' : reason;
             status(line, message, 'error');
             status(chanceStatus, message, 'error');
         };
@@ -562,7 +620,7 @@ SynthUi.page('profiles', ctx => {
                 }
                 accept(answer);
                 toast('Comment chances saved.');
-            } catch (error) { failed(error); }
+            } catch (error) { await failed(error); }
         };
 
         saveProfile.addEventListener('click', async () => {
@@ -584,10 +642,11 @@ SynthUi.page('profiles', ctx => {
                     const check = await api.json(url.edit('/profile') + '?limit=10&filter[slot]=' + body.slot, {signal});
                     if ((check.items || []).some(item => item.id !== id)) throw Object.assign(new Error(`Slot ${body.slot} is already assigned to another profile.`), {unknown: false});
                 }
+                Object.assign(body, await referenceGuard(body.metadata));
                 const answer = await api.json(patchPath(profile), {method: 'PATCH', body, purpose: api.EDIT, signal});
                 accept(answer, draft);
                 toast(hasDraft() ? 'Profile saved. Save chances separately.' : 'Profile saved. NPCs using it pick up the change from their next request.');
-            } catch (error) { failed(error); }
+            } catch (error) { await failed(error); }
         });
         remove.addEventListener('click', async () => {
             if (busy || signal.aborted || current?.profile !== profile || !remove.isConnected
@@ -664,7 +723,7 @@ SynthUi.page('profiles', ctx => {
         const metadata = metadataOf(profile);
         const ids = new Set([...LLM_REFS.map(column => profile[column]), ...llmMetadataKeys(metadata).map(key => metadata[key])]
             .filter(id => id !== null && id !== undefined && id !== '' && Number(id) > 0).map(String));
-        const file = {export_version: '1.0', export_date: new Date().toISOString(), profile: {...profile},
+        const file = {export_version: extended(metadata) ? '1.1' : '1.0', export_date: new Date().toISOString(), profile: {...profile},
             llm_connectors: llm.filter(item => ids.has(String(item.id))),
             tts_connector: tts.find(item => String(item.id) === String(profile.tts_connector_id ?? '')) ?? null, api_badges: []};
         if (metadata.PROFILE_ITT_ID) file.itt_connector = itt.find(item => String(item.id) === String(metadata.PROFILE_ITT_ID));
@@ -717,9 +776,13 @@ SynthUi.page('profiles', ctx => {
             }
             let data;
             try { data = JSON.parse(await file.text(), checkChance); } catch { throw new Error('the file is not JSON'); }
-            if (data?.export_version !== '1.0' || !data.profile || typeof data.profile !== 'object' || Array.isArray(data.profile)) throw new Error('this is not a profile export (export_version 1.0)');
-            const [llmSchema, ttsSchema, profileSchema, ittSchema] = await Promise.all(['llm-connector', 'tts-connector', 'profile', 'itt-connector']
-                .map(entity => api.json(url.edit('/' + entity + '/_schema'), {signal}).then(answer => answer.entity.fields)));
+            if (!['1.0', '1.1'].includes(data?.export_version) || !data.profile || typeof data.profile !== 'object' || Array.isArray(data.profile)) throw new Error('this is not a profile export (export_version 1.0 or 1.1)');
+            const [llmSchema, ttsSchema, ittSchema, schema] = await Promise.all([
+                ...['llm-connector', 'tts-connector', 'itt-connector'].map(entity =>
+                    api.json(url.edit('/' + entity + '/_schema'), {signal}).then(answer => answer.entity.fields)),
+                profileSchemaRead(),
+            ]);
+            const profileSchema = schema.entity.fields;
             // Reject incomplete schema projections before creating any connector or profile.
             const transfer = (fields, row, skip, reviver) => {
                 const values = creatable(fields, row, skip, reviver);
@@ -760,16 +823,20 @@ SynthUi.page('profiles', ctx => {
             let label = String(values.label || file.name.replace(/(_export)?\.json$/i, '') || 'Imported profile').trim().slice(0, 200);
             for (let n = 2; taken.has(label.toLowerCase()); n++) label = String(values.label || 'Imported profile').slice(0, 180) + ' (' + n + ')';
             values.label = label;
+            const guardFields = await referenceGuard(values.metadata, schema);
 
             const request = copyRequest();
             submitted = true;
             const {status: code, data: result, response} = await api.send(url.edit('/profile/import'), {
-                method: 'POST', purpose: api.EDIT, signal, body: {_copy_request: request, profile: values, llm_connectors: llms, tts_connector: voice, ...(vision ? {itt_connector: vision} : {})},
+                method: 'POST', purpose: api.EDIT, signal, body: {...guardFields, _copy_request: request, profile: values, llm_connectors: llms, tts_connector: voice, ...(vision ? {itt_connector: vision} : {})},
             });
             if (response.redirected) throw new Error();
             if ([400, 404, 405, 409, 422].includes(code) && result?.schema === 'synth.error.response.v1'
                 && result.ok === false && typeof result.error === 'string' && result.error && !('item' in result)) {
                 submitted = false;
+                if (code === 409 && result.code === 'reference') {
+                    throw new Error(await referenceMessage(new Error(result.error)));
+                }
                 throw new Error(code === 404 || code === 405 ? 'update the server and reload before importing.' : result.error);
             }
             created = result?.item;
@@ -826,7 +893,9 @@ SynthUi.page('profiles', ctx => {
         let created;
         setBusy(true);
         try {
-            const fields = (await api.json(url.edit('/profile/_schema'), {signal})).entity.fields;
+            const schema = await profileSchemaRead();
+            const fields = schema.entity.fields;
+            const guardFields = await referenceGuard(profile.metadata, schema);
             const excluded = new Set(['id', 'revision', 'slot', 'default_npc', 'default_narrator']);
             const values = creatable(fields, profile, [...excluded]);
             if (Object.keys(profile).some(key => !excluded.has(key) && !Object.hasOwn(values, key))) throw new Error();
@@ -844,7 +913,7 @@ SynthUi.page('profiles', ctx => {
             const request = copyRequest();
             submitted = true;
             const reply = await api.send(url.edit('/profile'), {
-                method: 'POST', body: {...values, _copy_request: request}, purpose: api.EDIT, signal,
+                method: 'POST', body: {...values, ...guardFields, _copy_request: request}, purpose: api.EDIT, signal,
             });
             created = reply.data?.item;
             if (reply.response.redirected || reply.status !== 201 || reply.data?.ok !== true || 'error' in reply.data
@@ -935,14 +1004,16 @@ SynthUi.page('profiles', ctx => {
         metaText.readOnly = metaSave.disabled = metaClose.disabled = true;
         status(metaStatus, 'Saving…');
         try {
-            const answer = await api.json(patchPath(current.profile), {method: 'PATCH', body: {metadata}, purpose: api.EDIT, signal});
+            const answer = await api.json(patchPath(current.profile), {method: 'PATCH', body: {metadata, ...await referenceGuard(metadata)}, purpose: api.EDIT, signal});
             profiles = profiles.map(item => (item.id === id ? answer.item : item));
             current = null;
             open(id);
             metaDialog.close();
             toast('Metadata saved.');
         } catch (error) {
-            if (error.code === 'stale_revision') {
+            if (error.status === 409 && error.code === 'reference') {
+                status(metaStatus, await referenceMessage(error), 'error');
+            } else if (error.code === 'stale_revision') {
                 metaReload.hidden = false;
                 status(metaStatus, conflict, 'error');
             } else if (error?.name !== 'AbortError') status(metaStatus, error.message || 'The metadata could not be saved.', 'error');
@@ -1327,16 +1398,13 @@ SynthUi.page('profiles', ctx => {
         create.disabled = importButton.disabled = true;
         setBusy(true);
         try {
-            const lists = await Promise.all([
+            const [listing, settings, config] = await Promise.all([
                 api.send(url.edit('/profile') + '?limit=500&order=id', {signal}),
-                api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}),
-                api.json(url.edit('/tts-connector') + '?limit=500&order=id', {signal}),
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
-                api.json(url.edit('/chat-mode') + '?limit=8&order=position', {signal}),
-                api.json(url.edit('/itt-connector') + '?limit=500&order=id', {signal}),
+                loadChoices(),
             ]);
-            const {status: code, response, data} = lists[0];
+            const {status: code, response, data} = listing;
             if (code >= 400) {
                 const message = typeof data?.error === 'string' ? data.error : '';
                 throw new Error(message || 'The server answered HTTP ' + code + '.');
@@ -1350,21 +1418,14 @@ SynthUi.page('profiles', ctx => {
                 || new Set(rows.map(row => row.id)).size !== rows.length) {
                 throw new Error('The profile list could not be verified. Reload the page.');
             }
-            if (lists.slice(1).some(list => list.ok !== true || 'error' in list)
-                || !Array.isArray(lists[5].items) || !lists[5].items.some(mode => mode.mode_key === 'standard')
-                || !lists[5].items.every(mode => typeof mode.name === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(mode.mode_key))
-                || ![lists[1], lists[2], lists[6]].every(list => Array.isArray(list.items) && list.items.every(item => validId(item?.id)))
-                || !Array.isArray(lists[3].entity?.settings) || !Array.isArray(lists[4].items)
-                || !lists[3].entity.settings.every(item => typeof item?.key === 'string')
-                || !lists[4].items.every(item => typeof item?.key === 'string')) {
-                throw new Error('The profile connectors or settings could not be read.');
+            if ([settings, config].some(list => list.ok !== true || 'error' in list)
+                || !Array.isArray(settings.entity?.settings) || !Array.isArray(config.items)
+                || !settings.entity.settings.every(item => typeof item?.key === 'string')
+                || !config.items.every(item => typeof item?.key === 'string')) {
+                throw new Error('The profile settings could not be read.');
             }
-            modes = lists[5].items;
-            itt = lists[6].items;
-            llm = lists[1].items;
-            tts = lists[2].items;
-            definitions = Object.fromEntries(lists[3].entity.settings.map(definition => [definition.key, definition]));
-            globals = Object.fromEntries(lists[4].items.map(item => [item.key, item.value]));
+            definitions = Object.fromEntries(settings.entity.settings.map(definition => [definition.key, definition]));
+            globals = Object.fromEntries(config.items.map(item => [item.key, item.value]));
             profiles = rows;
             unloaded = data.total - rows.length;
         } catch (error) {

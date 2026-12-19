@@ -551,6 +551,10 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
       rechat, targeted descriptions and inherited defaults after clearing. Check voice, narrator,
       model slots and diary consent. Export and import with fresh connector IDs. Confirm referenced
       modes and connectors cannot be deleted until released.
+- [ ] Import a 1.0 profile and a 1.1 profile sharing one primary and chat connector. Verify both
+      references use the new ID. Check an older dashboard refuses 1.1 and an older server receives
+      no extended import. Delete a draft mode or connector in another tab and save. Verify refreshed
+      choices, preserved drafts and a successful retry after clearing the missing choice.
 - [ ] Backup dialogue connectors on native `/talk` (P13): with a failing primary connector and `LLM_FALLBACK_ENABLED`, the
       reply comes from the backup with no repeated or lost line, flat and VR independently. Only fake-driver tests so far.
 - [ ] Profile Update now (P13b): with the wake-up channel running and a dynamic-profile NPC near the player, **Update now**
