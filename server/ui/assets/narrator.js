@@ -385,6 +385,9 @@ SynthUi.page('narrator', ctx => {
         chance.value = draft.chance ?? 15;
         const limit = h('select', {}, h('option', {value: '1', text: '1'}), h('option', {value: '2', text: '2'}), h('option', {value: '3', text: '3'}));
         limit.value = draft.limit ?? 2;
+        // Who makes the chorus's automatic comments; the decision model is asked only while chorus decisions are on.
+        const automatic = h('select', {}, h('option', {value: 'lead', text: 'Lead voice only'}), h('option', {value: 'decide', text: 'Decision model picks'}));
+        automatic.value = draft.automatic === 'decide' ? 'decide' : 'lead';
         const save = h('button', {type: 'submit', class: 'btn-save', text: 'Save guests'});
         const message = h('p', {class: 'synth-status', role: 'status'});
         const clear = h('button', {type: 'button', class: 'btn-sm', text: 'Clear all'});
@@ -396,11 +399,11 @@ SynthUi.page('narrator', ctx => {
         });
         const fields = h('fieldset', {}, h('legend', {text: 'Invited narrators'}),
             h('div', {class: 'nr-private-actions'}, ...boxes.map(item => item.label)),
-            h('div', {class: 'nr-private-grid'}, h('label', {}, 'Chance (%)', chance), h('label', {}, 'Max replies', limit)), h('div', {class: 'nr-private-actions'}, save, clear, reset));
+            h('div', {class: 'nr-private-grid'}, h('label', {}, 'Chance (%)', chance), h('label', {}, 'Max replies', limit), h('label', {}, 'Automatic comments', automatic)), h('div', {class: 'nr-private-actions'}, save, clear, reset));
         form.append(fields, message);
         // A different save can have a smaller roster. Preserve guests absent here unless explicitly cleared.
         let hidden = (draft.included ?? []).filter(id => !boxes.some(item => item.box.value === id));
-        const values = () => ({revision: draft.revision, chance: chance.value, limit: Number(limit.value),
+        const values = () => ({revision: draft.revision, chance: chance.value, limit: Number(limit.value), automatic: automatic.value,
             included: [...hidden, ...boxes.filter(item => item.box.checked).map(item => item.box.value)]});
         const showCount = () => {
             summary.textContent = 'Conversation guests (' + boxes.filter(item => item.box.checked).length + ' here'

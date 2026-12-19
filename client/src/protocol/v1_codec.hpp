@@ -1915,6 +1915,9 @@ struct NarratorTurn {
     // `/narrator chorus` (on narrator.conversation.v1): a typed or voice line to the whole chorus; definition_id is the selected
     // narrator (the lead voice) and the server picks the member who answers.
     bool group{};
+    // Automatic comments (on narrator.conversation.v1): an automatic cue the server may let another chorus member speak.
+    // definition_id is still the selected narrator; the turn's state names the speaker in routed_id.
+    bool speaker_choice{};
 };
 enum class NarratorReceiptOutcome { audio_completed, interrupted, failed };
 struct NarratorReceipt {
@@ -2028,6 +2031,12 @@ inline std::string encode_narrator_turn(const EventContext& context, const Narra
         if (readable || smart_wait) fields.emplace_back("text", json::Value{trigger.text});
         if (smart_wait) fields.emplace_back("hours", json::Value{trigger.hours});
         payload.emplace_back("trigger", json::Value{std::move(fields)});
+    }
+    if (turn.speaker_choice) {
+        if (std::ranges::find(context.capabilities, "narrator.conversation.v1") == context.capabilities.end())
+            throw std::invalid_argument{"letting the chorus pick an automatic speaker requires the negotiated narrator.conversation.v1 capability"};
+        if (!cue || turn.addressed || turn.group || turn.object) throw std::invalid_argument{"invalid narrator speaker choice"};
+        payload.emplace_back("speaker_choice", json::Value{true});
     }
     if (turn.object) {
         require_private_narrator_object(context);

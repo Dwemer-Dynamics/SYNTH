@@ -92,6 +92,17 @@ The input joins the shared transcript under that member (`recordInput(..., group
 the turn's `narrator_state` alone adds `chorus` (lead first), `routed_id` and `via`, so older clients never meet them.
 Only the lead voice may offer an action.
 
+Automatic comments: a `trigger` turn with `speaker_choice: true` (also on the conversation grant) reads the
+conversation only after `PrivateNarratorTriggers::admit()` passed, so a refused cue never asks anything. With the
+conversation's `automatic` set to `decide` (default `lead`, saved by POST `narrator/private/conversation`), two or
+more members and a `welcome`, `random`, `bored`, `quest` or `readable` cue, `automaticSpeaker()` asks one
+`narrator.automatic_speaker` decision among the numbered members (no `everyone` option; context: the event, the
+scene's location and weather, a note's title). No choice, an unsure answer, a timeout, no usable decision connector
+(`NARRATOR_CHORUS_DECISIONS` off) or a member whose provider or voice is unusable leaves the lead voice (`lead`). A
+decided member speaks with its own revision, profile, voice and persona history; its input joins the shared transcript
+under that member (`recordInput(..., group: true)`) and the selection stays. The state adds `chorus`, `routed_id` and
+`via`. No action is offered and no guests follow. `smart_wait` and `/narrator read` stay with the lead voice.
+
 Guests: without the switch the chance roll draws them at random up front, as before (`guestCandidates()`: in a chorus
 chain any other member, the lead voice too). With the switch, every line rolls the chance on its own and a passed roll
 asks one `narrator.next_speaker` decision (who of the others speaks next, or nobody), up to the conversation's limit

@@ -1373,6 +1373,15 @@ the finished, uninterrupted wait (above 0, at most 24). The client holds the des
 Only a client with the grant is told `smart_wait` in `triggers`. The server's switch is the Narration page's Smart
 Wait (off by default); it has no chance or cooldown, and the request ID claim keeps one reply per wait. The
 description reaches only that narrator turn's quoted facts and the private transcript label, never NPC history.
+Automatic comments have no capability of their own, because the flat v2 manifest is already full: with
+`narrator.conversation.v1` a `trigger` turn may add `speaker_choice: true` (never with `object`, `addressed` or
+`group`). `definition_id` still names the selected narrator (the lead voice). When the playthrough's conversation sets
+Automatic comments to "Decision model picks" (`automatic: decide`), the chorus has two or more members and the cue is
+`welcome`, `random`, `bored`, `quest` or `readable`, the server first admits the cue as above, then may let another
+chorus member speak it with its own revision, profile, voice and persona chain. The answering `narrator_state` then
+carries `chorus` (lead first), `routed_id` and `via` (`decided`, or `lead` when the lead voice keeps it), and the
+client accepts a `narrator_reply` for `routed_id` only on a turn that sent `speaker_choice`. `smart_wait` and
+`narrator_command` action `read` stay with the lead voice and report no chorus.
 `narrator.roster.v1` adds `narrator_command` action `retire` with a `definition_id` the state applies: a new state
 without it, unselected when it was selected (`narrator_not_applied` otherwise).
 `/narrator talk <name>` has no capability of its own, because the flat v2 manifest is already full: it rides on

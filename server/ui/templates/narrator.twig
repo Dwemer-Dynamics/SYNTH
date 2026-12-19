@@ -51,7 +51,7 @@
     <div class="synth-card nr-rosters">
     <div class="nr-private-actions"><h3>Playthrough rosters</h3><button type="button" class="btn-sm" data-refresh-rosters>Refresh rosters</button></div>
     <p class="synth-muted st-note">Use <code>/narrator select</code> or <code>/narrator retire</code> in game to change the roster. Request a switch here to keep the saved revision, or send a newer revision to keep the selection. Use <code>/narrator accept</code> or <code>/narrator decline</code> at this save checkpoint within ten minutes.</p>
-    <p class="synth-muted st-note">Guests are off by default. Inviting them shares recent private conversation among the selected narrator and invited guests on this playthrough. After a typed or spoken exchange, each guest reply uses an extra model and voice request. Clear all guests and save to stop sharing.</p>
+    <p class="synth-muted st-note">Guests are off by default. Inviting them shares recent private conversation among the selected narrator and invited guests on this playthrough. After a typed or spoken exchange, each guest reply uses an extra model and voice request. Clear all guests and save to stop sharing. Automatic comments: <strong>Lead voice only</strong> (the default) keeps welcome, random, bored, quest and note comments with the selected narrator; <strong>Decision model picks</strong> lets the decision model choose which chorus member makes each one, one extra decision request per comment while chorus decisions are on.</p>
     <p class="synth-muted st-note" data-roster-empty hidden>No playthrough has applied a private narrator yet.</p>
     <p class="synth-status" data-roster-status role="status"></p>
     <button type="button" class="btn-sm" data-discard-parked hidden>Discard edits for other checkpoints</button>
@@ -75,4 +75,4 @@
 </details>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js?v=card-open-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js?v=automatic-speaker-1" defer></script>{% endblock %}

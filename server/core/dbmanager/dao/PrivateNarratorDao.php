@@ -404,6 +404,8 @@ class PrivateNarratorDao
         $guests = array_diff(array_intersect($prefs['included'], array_keys($state['applied'])), [$state['selected']]);
         if (!$guests) return null;
         $prefs['included'] = array_values(array_intersect($guests, array_column($this->library(), 'definition_id')));
+        // Automatic comments: 'lead' (the lead voice makes them all, the default) or 'decide' (the decision model picks).
+        $prefs['automatic'] = ($prefs['automatic'] ?? null) === 'decide' ? 'decide' : 'lead';
         return $prefs['included'] ? ['revision' => (int) $row['revision']] + $prefs : null;
     }
 

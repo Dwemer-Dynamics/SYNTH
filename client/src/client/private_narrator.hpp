@@ -788,6 +788,8 @@ private:
                 turn.state_id = state_.state_id;
                 // In the chorus the player's own typed and push-to-talk lines go to the whole chorus; the lead voice is named.
                 turn.group = chorus_ && (kind == protocol_native::NarratorTurnKind::typed || kind == protocol_native::NarratorTurnKind::voice);
+                // Automatic comments: the server's chorus settings may let another member speak an automatic cue.
+                turn.speaker_choice = automatic && client_.private_narrator_chorus_ready();
                 if (turn_) turn_->cancel();
                 turn_.emplace(session_);
                 owner = turn_->token();
@@ -897,9 +899,10 @@ private:
             return;
         }
         const auto& reply = std::get<protocol_native::NarratorReply>(reply_line->payload);
-        // A chorus line is answered by the member this turn's own state names in routed_id; any other turn by its definition.
+        // A chorus line, or an automatic cue that let the server pick its speaker, is answered by the member this turn's own
+        // state names in routed_id; any other turn by its definition.
         std::string answering = turn.definition_id;
-        if (turn.group)
+        if (turn.group || turn.speaker_choice)
             for (const auto& line : outcome.lines)
                 if (const auto* state = std::get_if<protocol_native::NarratorState>(&line.payload); state && !state->routed_id.empty())
                     answering = state->routed_id;
