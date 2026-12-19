@@ -146,6 +146,9 @@ final class BglTracker
             return [];
         }
         try {
+            if (!self::supported($client)) {
+                return [];
+            }
             $pin = BglPosition::pin($load['session_id'], $playthroughId, $actors);
             if ((int) $pin['generation'] !== $load['generation'] || (int) $pin['snapshot_sequence'] !== $load['sequence']) {
                 return [];

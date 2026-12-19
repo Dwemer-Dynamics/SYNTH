@@ -396,7 +396,8 @@ visit or deal. It gives a unit price only for exact whole caps and leaves remain
 ## Vendor chest samples
 
 For a meeting in the current session, generation, context sequence and game time, the conversation worker
-asks once for the participants' faction chest samples (flat only, 800 ms RPC timeout). The completed
+checks that the client advertises `actors.positions` through `session.info` before requesting the
+participants' faction chest samples once (flat only, 800 ms sampling timeout). The completed
 context and enrolled actor identities must match before and after the read. Samples never enter the position
 history, drive economy or player trade actions. Each participant gets up to six separate stacks, including
 the count and any positive inventory value. This is a base value. Only recorded deals supply unit prices.
