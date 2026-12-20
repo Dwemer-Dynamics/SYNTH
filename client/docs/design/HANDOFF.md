@@ -1,5 +1,10 @@
 # SYNTH developer handoff
 
+## Barter quantity offers
+
+The flat position reader supports an explicit, single-vendor [quantity observation](../../../server/docs/PROTOCOL.md#barter-quantity-offers).
+Only the displayed lot is copied. Never use a list index as an inventory handle or trade instruction.
+
 See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
 Only observed meeting arrivals enter context. Simulated stops can prompt a loaded walk.
 Verified work packages stay active while the same owner and stationary actor keep passing checks.

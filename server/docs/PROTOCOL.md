@@ -70,6 +70,15 @@ Optional v2 post-combat companion comments use negotiated participant evidence a
 the `companion_combat_comment` trigger. See [the feature contract](COMPANION-COMBAT-COMMENTS.md).
 The v1 contract remains unchanged.
 
+## Barter quantity offers
+
+With an enrolled vendor's quantity dialog open on flat Fallout 4, run
+`php bin/barter-quote.php SESSION PLAYTHROUGH VENDOR_REF ORIGIN_PLUGIN` from the server directory.
+Use the full reference ID (for example `0x0001D16A`) and exact plugin spelling. Exit 0 reports the
+selected row, direction, quantity and displayed total at capture. Exit 1 means unavailable.
+The observation expires with that selection. It never authorizes payment, creates a receipt or
+updates a stock sample. Older clients, VR and menus without a verified dialog provide no offer.
+
 ## Confirmed NPC trade
 
 The optional flat v2 `action.barter` + `action.trade_confirmation` contract lets an NPC offer one stack of one item for caps;
