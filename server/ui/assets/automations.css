@@ -97,3 +97,7 @@
 }
 .automations .visit-history li[data-outcome="completed"] { border-inline-start-color: var(--synth-success); }
 .automations .visit-history li span:first-child { color: var(--synth-text-muted); }
+
+.automations [data-errands] { overflow-wrap: anywhere; }
+.automations [data-errands] details { margin-bottom: 10px; }
+.automations [data-errands] select { min-width: 0; max-width: 100%; }

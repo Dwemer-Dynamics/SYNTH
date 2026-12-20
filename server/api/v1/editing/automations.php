@@ -7,6 +7,7 @@ declare(strict_types=1);
 use Synth\Lib\LocalAccess;
 use Synth\Lib\RequestBody;
 use Synth\Managers\NpcTaskManager\Automations;
+use Synth\Managers\NpcTaskManager\Errands;
 
 if (!isset($route, $method) || $route !== 'edit/automations') {
     http_response_code(404);
@@ -39,7 +40,7 @@ if ($write) {
         synthApiRefuse(403, 'Request not allowed', 'forbidden');
         return;
     }
-    $limit = 512;
+    $limit = 1200;
     $status = RequestBody::refusalStatus($_SERVER, $limit);
     if ($status !== null) {
         synthApiRefuse($status, 'A bounded request body is required.', 'bad_length');
@@ -53,17 +54,19 @@ if ($write) {
     $raw = RequestBody::read();
     $body = is_string($raw) ? json_decode($raw, true, 4) : null;
     $action = $body['confirm'] ?? null;
+    $errand = is_string($action) && str_starts_with($action, 'ERRAND_');
     $hours = in_array($action, ['REVIEW_ROUTINE_HOURS', 'EDIT_ROUTINE_HOURS'], true);
     $places = in_array($action, ['LIST_ROUTINE_PLACES', 'REVIEW_ROUTINE_PLACE', 'EDIT_ROUTINE_PLACE'], true);
     $edit = in_array($action, ['EDIT_ROUTINE_HOURS', 'EDIT_ROUTINE_PLACE'], true);
     $fields = match ($action) {
         'LIST_ROUTINE_PLACES' => 3,
+        'ERRAND_SAVE' => 5,
         'EDIT_ROUTINE_PLACE', 'REVIEW_ROUTINE_HOURS' => 5,
         'EDIT_ROUTINE_HOURS' => 6,
         default => 4,
     };
     // No allowed value contains a colon. Count separators too so duplicate JSON keys cannot disappear.
-    if (!is_array($body) || count($body) !== $fields || strlen($raw) > $limit || substr_count($raw, ':') !== $fields
+    if (!is_array($body) || count($body) !== $fields || strlen($raw) > ($errand ? $limit : 512) || substr_count($raw, ':') !== $fields
         || !is_string($body['id'] ?? null) || preg_match('/^[1-9][0-9]{0,18}$/D', $body['id']) !== 1
         || (string) (int) $body['id'] !== $body['id']
         || !is_string($body['load'] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $body['load']) !== 1
@@ -74,7 +77,8 @@ if ($write) {
             || preg_match('/^[a-f0-9]{64}$/D', $body['choice']) !== 1))
         || ($edit && (!is_string($body['expected'] ?? null)
             || preg_match('/^[a-f0-9]{64}$/D', $body['expected']) !== 1))
-        || (!$hours && !$places && (!in_array($action, ['DROP', 'CANCEL_ROUTINE'], true)
+        || ($errand && !Errands::valid($body))
+        || (!$errand && !$hours && !$places && (!in_array($action, ['DROP', 'CANCEL_ROUTINE'], true)
             || !is_string($body['revision'] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $body['revision']) !== 1))) {
         synthApiRefuse(400, 'Choose one open commitment or daily routine.', 'bad_body');
         return;
@@ -86,6 +90,14 @@ try {
     $db = \Synth\Bootstrap::db();
     \Synth\Core\DbManager\Database::boot($db);
     if ($write) {
+        if ($errand) {
+            if (!Errands::edit($body)) {
+                synthApiRefuse(409, 'Check the load, task, meeting and script before trying again.', 'stale_errand');
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'saved' => true]);
+            return;
+        }
         if ($hours || $places) {
             $result = $places ? Automations::routinePlace($body) : Automations::routineHours($body);
             if ($result === null) {

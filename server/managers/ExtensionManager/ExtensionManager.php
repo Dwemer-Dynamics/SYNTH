@@ -179,6 +179,10 @@ final class ExtensionManager
         if (!in_array($hook, Hooks::EVENTS, true)) return;
         foreach ($this->handlersFor($hook) as $id => $_) {
             if (!isset($this->handlers[$id])) continue;
+            // Workers can keep this registry across several commits and a dashboard disable.
+            if (in_array($hook, Hooks::COMMITTED_CHANGES, true) && !in_array($id, $this->state->read()['enabled'], true)) {
+                continue;
+            }
             if ($this->sink === null || !in_array($hook, Hooks::DEFERRABLE, true)) {
                 $this->runEvent($id, $hook, $payload, true);
                 continue;

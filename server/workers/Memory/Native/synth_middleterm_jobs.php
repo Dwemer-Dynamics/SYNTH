@@ -140,6 +140,7 @@ function synth_middleterm_run_job($db, int $jobId, ?callable $generate=null): ?i
                     intval($event['context_sequence']),$event['request_id'],$row['input_sha256'],$text,intval($row['id']),
                     $row['regeneration_approval_id']===null ? null : intval($row['regeneration_approval_id'])),'Unable to publish native narrative memory.');
                 if ($published===null) throw new SYNTHProtocolCancelled('middleterm_publication_lost');
+                \Synth\Managers\ExtensionManager\CommittedEvents::stored($db, 'narrative', $row['playthrough_id'], $published);
                 return $published;
             },2000);
         } catch (Throwable $error) {

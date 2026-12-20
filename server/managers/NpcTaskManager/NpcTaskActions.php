@@ -653,7 +653,7 @@ final class NpcTaskActions
         $actor = trim($owner['name'] ?? $speaker);
         static $sequence = 0;
         $sequence++;
-        ActionReceipt::record($db, [
+        $receipt = [
             'action_id' => 'server:' . substr(hash('sha256', implode('|', [$event['session_id'], $event['generation'] ?? 0,
                 $event['request_id'], strtolower($actor), $code, $sequence])), 0, 32),
             'origin_request_id' => $event['request_id'],
@@ -665,6 +665,11 @@ final class NpcTaskActions
             'outcome' => $applied ? 'applied' : 'refused',
             'reason' => $applied ? null : 'command_refused',
             'game_seconds' => (int) floor(max(0, $owner['gamets'] ?? 0) * 0.00864),
-        ]);
+        ];
+        if (ActionReceipt::record($db, $receipt) && $owner !== null && $db !== null) {
+            // Only ordinary player requests establish a public origin here. Private narration stays local.
+            \Synth\Managers\ExtensionManager\CommittedEvents::action($db, $owner['playthrough'], $receipt['action_id'],
+                $code, $receipt['outcome'], in_array($event['type'] ?? '', ['input_text', 'input_audio'], true));
+        }
     }
 }

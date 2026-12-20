@@ -91,4 +91,9 @@ final class Automation {
     public static function visits(object $db, array $load, array $context): array {
         return AutomationDao::current($db)->visits($db, $load, (int) $context['snapshot_sequence'], $context['player']);
     }
+
+    /** Keep the context callback on the admitting connection and dashboard writes on their own transaction. */
+    public static function errands(?object $db, array $load, ?array $event, ?string $task, \Closure $apply, bool $status): ?array {
+        return AutomationDao::current($db)->errandView($load, $event, $task, $apply, $status);
+    }
 }

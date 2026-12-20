@@ -419,22 +419,37 @@ final class NpcProfileRevisionDao
         return $revisionId;
     }
 
-    /**
-     * Runs one write of an NPC in a transaction that locks its row first and records what the write changed. A missing
-     * NPC runs the write alone, so it answers as it would without history.
-     */
-    public function withRecordedEdit(int $npcId, string $source, \Closure $write): mixed
+    // Compare persisted values, including settings outside biography history. Exclude physical row revisions.
+    private function editorSnapshot(int $npcId, bool $lock): ?array
     {
-        return $this->inTransaction(function () use ($npcId, $source, $write): mixed {
-            $before = $this->currentProfile($npcId, true);
+        $row = $this->connection()->fetchAssociative(
+            'SELECT ' . implode(', ', NpcProfileRevision::FIELDS) . ', scope_playthrough_id, encode(sha256(convert_to(to_jsonb(n)::text, \'UTF8\')), \'hex\') AS contents
+             FROM public.core_npc n WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''),
+            [$npcId]
+        );
+
+        return $row === false ? null : $row;
+    }
+
+    /** Keep profile history and the saved row under one lock. Only return change metadata after commit. */
+    public function withRecordedEdit(int $npcId, string $source, \Closure $write, ?array &$change = null): mixed
+    {
+        [$result, $change] = $this->inTransaction(function () use ($npcId, $source, $write): array {
+            $before = $this->editorSnapshot($npcId, true);
             $result = $write();
-            $after = $before === null ? null : $this->currentProfile($npcId);
+            $after = $before === null ? null : $this->editorSnapshot($npcId, false);
+            $saved = null;
             if ($before !== null && $after !== null) {
-                $this->recordChange($npcId, $source, $before['profile'], $after['profile']);
+                $this->recordChange($npcId, $source, $before, $after);
+                if ($before['contents'] !== $after['contents'] && $before['scope_playthrough_id'] === $after['scope_playthrough_id']) {
+                    $saved = ['npc_id' => $npcId, 'playthrough_id' => $after['scope_playthrough_id']];
+                }
             }
 
-            return $result;
+            return [$result, $saved];
         });
+
+        return $result;
     }
 
     /**

@@ -424,6 +424,17 @@ class sql
         return $this->lockedNativeRequest($owner->event, $operation, $statementTimeoutMs, false, false);
     }
 
+    /** Only the outer native transaction can attest the commit of nested writes. */
+    private ?array $nativeObservers = null;
+
+    // A caller-owned transaction has no observable commit here. Never notify speculatively.
+    public function afterNativeCommit(\Closure $observer): void
+    {
+        if ($this->nativeObservers !== null) {
+            $this->nativeObservers[] = $observer;
+        }
+    }
+
     // One implementation of the claim lock and transaction. Legacy callers also recheck their worker leases.
     private function lockedNativeRequest(array $event, callable $operation, int $statementTimeoutMs, bool $publication, bool $legacy)
     {
@@ -433,6 +444,7 @@ class sql
         if ($startedTransaction && @pg_query(self::$link, 'BEGIN ISOLATION LEVEL READ COMMITTED') === false) {
             throw new RuntimeException('Unable to begin native history transaction');
         }
+        if ($startedTransaction) $this->nativeObservers = [];
         $previousStatementTimeout = null;
         try {
             if (pg_transaction_status(self::$link) !== PGSQL_TRANSACTION_INTRANS) {
@@ -494,12 +506,24 @@ class sql
                 $previousStatementTimeout = null;
             }
             if ($startedTransaction) {
-                if (@pg_query(self::$link, 'COMMIT') === false) throw new RuntimeException('Unable to commit native history');
+                $commit = @pg_query(self::$link, 'COMMIT');
+                if (!$commit || pg_result_status($commit, PGSQL_STATUS_STRING) !== 'COMMIT') {
+                    throw new RuntimeException('Unable to commit native history');
+                }
                 $startedTransaction = false;
+                // Detach before calling observers so a new transaction cannot inherit this batch.
+                $observers = $this->nativeObservers;
+                $this->nativeObservers = null;
+                foreach ($observers as $observer) {
+                    try { $observer(); } catch (Throwable) {}
+                }
             }
             return $result;
         } finally {
-            if ($startedTransaction) @pg_query(self::$link, 'ROLLBACK');
+            if ($startedTransaction) {
+                $this->nativeObservers = null;
+                @pg_query(self::$link, 'ROLLBACK');
+            }
             elseif ($previousStatementTimeout !== null && pg_transaction_status(self::$link) === PGSQL_TRANSACTION_INTRANS) {
                 if (@pg_query_params(self::$link,"SELECT set_config('statement_timeout',$1,true)",[$previousStatementTimeout]) === false) {
                     throw new RuntimeException('Unable to restore caller query deadline');
