@@ -114,9 +114,12 @@ struct SelectionBounds final {
 };
 
 // Reuse SYNTH's established mode distances for both recipient selection and audience capture.
-[[nodiscard]] inline double conversation_range(double base, std::string_view mode) noexcept {
-    if (mode == "WHISPER" || mode == "CLOSE") return 200.0;
-    return mode == "SHOUT" ? base * 2.0 : base;
+// Sneaking halves player speech and hearing range across all modes (including WHISPER/CLOSE 200 -> 100).
+[[nodiscard]] inline double conversation_range(double base, std::string_view mode, bool sneaking = false) noexcept {
+    const double range = (mode == "WHISPER" || mode == "CLOSE")
+        ? 200.0
+        : (mode == "SHOUT" ? base * 2.0 : base);
+    return sneaking ? range * 0.5 : range;
 }
 
 // Unknown LOS is not proof of long-range hearing. Close proximity does not require looking.
@@ -395,7 +398,8 @@ private:
 
 // Reserve packet capacity for the addressed actor before nearby bystanders. Pointers stay snapshot-owned.
 // An absent, STANDARD or SHOUT mode keeps the caller's hearing distance. WHISPER and CLOSE narrow speech
-// to the established mode radius around the player pose and require captured conversation-area proof.
+// to the established mode radius around the player pose (halved while sneaking) and require captured
+// conversation-area proof.
 // WHISPER is the addressed actor only and is empty without one; neither mode substitutes another hearer
 // for a selected actor that is unavailable or outside the radius. In every mode a bystander must share the
 // player's conversation area (one interior cell, or the same exterior worldspace), and when more than fit
@@ -407,7 +411,7 @@ private:
     if (!std::isfinite(hearing_distance) || hearing_distance < 0.0)
         throw std::invalid_argument{"context hearing distance is invalid"};
     const bool whisper = mode == "WHISPER", narrow = whisper || mode == "CLOSE";
-    if (narrow) hearing_distance = conversation_range(hearing_distance, mode);
+    if (narrow) hearing_distance = conversation_range(hearing_distance, mode, snapshot.player().sneaking());
     std::vector<const core::ActorSnapshot*> result;
     result.reserve(16);
     const auto eligible = [&](const core::ActorSnapshot& actor) {

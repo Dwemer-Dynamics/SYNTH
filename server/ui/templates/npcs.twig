@@ -107,7 +107,7 @@
                         <button type="button" data-editor-picture>Picture</button>
                         <button type="button" data-editor-template title="Fill the form from the biography template with this NPC's name">From Template</button>
                         <button type="button" data-editor-ai title="Rewrites the profile with a model call">AI Generate</button>
-                        <button type="button" data-editor-hypnosis title="Rewrites personality, speech style and goals from one instruction with a model call">Hypnosis</button>
+                        <button type="button" data-editor-hypnosis title="Rewrites core, backstory, occupation, personality, speech style and goals from one instruction with a model call">Hypnosis</button>
                     </div>
                 </details>
             </div>
@@ -138,7 +138,7 @@
 </dialog>
 <dialog class="npcs-ai" data-hypnosis aria-labelledby="npc-hypnosis-title">
     <div class="npcs-editor-head"><h2 id="npc-hypnosis-title" data-hypnosis-title>Hypnosis</h2><button type="button" data-hypnosis-close>Close</button></div>
-    <p class="synth-muted">One instruction permanently rewrites this NPC's personality, speech style and goals with one model call on the Dynamic Profile connector. Everything else stays. The profile from before is kept in History, and Undo puts it back while nothing else changed. Off unless NPC Hypnosis is on in Settings.</p>
+    <p class="synth-muted">One instruction permanently rewrites this NPC's core, backstory, occupation, personality, speech style and goals with one model call on the Dynamic Profile connector. Everything else stays. The profile from before is kept in History, and Undo puts it back while nothing else changed. Off unless NPC Hypnosis is on in Settings.</p>
     <div class="npcs-ai-grid">
         <label class="is-wide">Instruction<textarea rows="3" maxlength="500" data-hypnosis-instruction placeholder="For example: you now trust the Minutemen and want to help settlers."></textarea></label>
     </div>
@@ -151,4 +151,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/npcs.js?v=knowledge-tags-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/npcs.js?v=hypnosis-fields-1" defer></script>{% endblock %}

@@ -68,7 +68,7 @@ final class WorldEvent
         'crime_witnessed' => [['crime', 'witnesses'], []],
         'fast_travel' => [['game_hours'], ['destination']],
         'furniture_used' => [['actor', 'object'], []],
-        'item_picked_up' => [['object', 'count'], []],
+        'item_picked_up' => [['object', 'count'], ['actor']],
         'container_exchange' => [['actor', 'given', 'taken', 'truncated'], []],
         'downed' => [['actor'], []],
         'mod_event' => [['source', 'name', 'text'], []],
@@ -410,7 +410,8 @@ final class WorldEvent
             case 'furniture_used':
                 return $name($event['actor']) . ' starts using the ' . $name($event['object']) . '.';
             case 'item_picked_up':
-                return $playerName . ' picks up ' . self::stack($event['object'], $event['count']) . '.';
+                $subject = isset($event['actor']) ? $name($event['actor']) : $playerName;
+                return $subject . ' picks up ' . self::stack($event['object'], $event['count']) . '.';
             case 'container_exchange':
                 $partner = $name($event['actor']);
                 $parts = [];
@@ -500,7 +501,8 @@ final class WorldEvent
             'fast_travel' => (is_int($event['game_hours']) || is_float($event['game_hours'])) && $event['game_hours'] > 0
                 && $event['game_hours'] <= 8760 && (!array_key_exists('destination', $event) || self::validName($event['destination'])),
             'furniture_used' => self::validForm($event['actor']) && self::validForm($event['object']),
-            'item_picked_up' => self::validForm($event['object']) && self::validCount($event['count']),
+            'item_picked_up' => self::validForm($event['object']) && self::validCount($event['count'])
+                && (!array_key_exists('actor', $event) || self::validForm($event['actor'])),
             'container_exchange' => self::validForm($event['actor']) && self::validStacks($event['given'])
                 && self::validStacks($event['taken']) && ($event['given'] !== [] || $event['taken'] !== []) && is_bool($event['truncated']),
             'downed' => self::validForm($event['actor']),

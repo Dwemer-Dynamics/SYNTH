@@ -60,7 +60,7 @@ SynthUi.page('home', ctx => {
         const overall = $('[data-home-overall]');
         const [state, text] = states.includes('error') ? ['error', 'Needs attention']
             : states.includes('pending') ? ['pending', 'Checking…']
-            : states.includes('warn') ? ['warn', 'Working, with warnings'] : ['ok', 'All systems go'];
+            : states.includes('warn') ? ['warn', 'Working, with warnings'] : ['ok', 'All Systems Nominal'];
         overall.dataset.state = state;
         overall.querySelector('[data-overall-text]').textContent = text;
     };

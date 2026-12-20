@@ -146,14 +146,17 @@ revert. The save-bound dynamic profile revisions (`core_character_generation_rev
 
 ## NpcHypnosis
 
-**Hypnosis** (NPC editor, More > Hypnosis; chevo's `NpcHypnosis`) rewrites one NPC's `personality`, `speechstyle` and
-`goals` from one instruction of 1 to 500 characters. It is off unless `NPC_HYPNOSIS_ENABLED` is on, because it costs one
-model call on the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`, through `BiographyGenerator::connectorCompletion`)
-and changes the NPC for good. While it is off, `POST /api/v1/npcs/{id}/hypnosis` (in `api/v1/npc/ai.php`, behind the
-same write gate and session token as AI Generate) answers `409 disabled` before any model call. A locked profile is refused
-(`profile_locked`), as is a missing connector (`no_connector`). Name, background, occupation and the rest are sent as
-context only. The model answers one JSON object (`personality`, `speech_style`, 1 to 5 `goals`, stored as one `- goal`
-line each); anything else is refused with `502` and nothing is stored.
+**Hypnosis** (NPC editor, More > Hypnosis; chevo's `NpcHypnosis`) rewrites one NPC's Core (`short_description` to
+`core`, max 400 characters), Backstory (`background` to `npc_static_bio`, max 2500), Occupation (`occupation`, max 300),
+Personality (`personality`, max 1500), Speech Style (`speech_style` to `speechstyle`, max 1200) and 1 to 5 active
+`goals` (stored as one `- goal` line each) from one instruction of 1 to 500 characters. All six fields are required even
+when initially blank. It is off unless `NPC_HYPNOSIS_ENABLED` is on, because it costs one model call on the Dynamic
+Profile connector (`CORE_CONNECTOR_PROFILES`, through `BiographyGenerator::connectorCompletion`) and changes the NPC for
+good. While it is off, `POST /api/v1/npcs/{id}/hypnosis` (in `api/v1/npc/ai.php`, behind the same write gate and session
+token as AI Generate) answers `409 disabled` before any model call. A locked profile is refused (`profile_locked`), as
+is a missing connector (`no_connector`). Name, voice, actor links, appearance and the rest are untouched. The model
+answers one JSON object with all six fields; any missing or unusable field or unusable goal entry rejects the whole
+answer (`502`) and nothing is stored.
 
 The save (`NpcProfileRevision::hypnotize`) locks the NPC row and writes only while the NPC is unlocked and its whole
 profile and history witness are still the ones read before the model call; otherwise it answers `changed_meanwhile`. It
@@ -162,8 +165,9 @@ records one `server` change in `core_npc_profile_revision` in the same transacti
 `POST /edit/npc/{id}/profile-revisions`: it puts back the exact profile from before while that change is still the newest,
 and a second Undo is refused as `stale_revision`. The answer's `shadowed` lists the rewritten fields not visible in game: a
 save's dynamic profile revision (`core_character_generation_revision`, role `npc`, for the NPC's actor identity) replaces
-all five dynamic fields on every turn, whatever `dynamic_profile` says now. When any save holds one, all three fields are
-listed and the dialog says so.
+all five dynamic fields on every turn, whatever `dynamic_profile` says now. Core and Backstory (`core` and
+`npc_static_bio`) stay outside automatic dynamic updates, so when any save holds a revision, `occupation`, `personality`,
+`speechstyle` and `goals` are listed and the dialog says so.
 
 **In game** (`NpcHypnosisWire`, capability `npc.hypnosis.v1`, flat only): the chat's `/hypnosis <instruction>` and
 `/hypnosis undo` send one v2 `npc_hypnosis` event for the NPC an ordinary typed turn would address, after the player's

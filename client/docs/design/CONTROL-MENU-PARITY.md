@@ -34,6 +34,20 @@ repeats the current ID when the name is too long to fit.
 The server can display a default when the NPC has no explicit assignment. An unavailable current
 choice stays visible. Changing the selection affects only the selected NPC.
 
+## Flat NPC wheel actions and Other sub-wheel
+
+On the flat PrismaUI NPC wheel, **Write Diary** routes through `MenuBridge`/`MenuBridgeCodec` to the
+existing deferred `ControlAction::diary_target` → `PluginSession::request_npc_diary()` path, keeping
+the wheel's opening serial, token, generation, and game-thread actor revalidation intact.
+
+**Other** switches the wheel ring in place without closing, reopening, or losing the captured NPC or
+opening serial. `Escape` or **Back** returns to the main wheel. The sub-wheel exposes:
+
+- **Update NPC** — routes to the existing `ControlAction::profile_target` → `refresh_dynamic_profiles("target", actor)` path.
+- **Wait Here** — routes to the existing deferred `ControlAction::wait_here` wait-package path.
+- **Follow Me** — routes to `FlatOrderAction::follow_player` through `ControlAction::follow_player`, strictly gated on `[Actions] CompanionOrders=true` (which stays `false` by default) and ready order records. When disabled, the slot stays visibly marked unavailable (`aria-disabled="true"`), explains the setting in the wheel caption, and is refused by both the page and `MenuBridgeCodec`.
+- **Back** — returns in place to the main wheel with **Other** selected.
+
 ## Chatbox
 
 New context appears when more captions arrive while the player is reading older lines.

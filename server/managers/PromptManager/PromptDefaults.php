@@ -22,13 +22,14 @@ final class PromptDefaults
         // CHIM 4 SmartWaitScene::TURN, verbatim.
         'narrator_smart_wait' => [
             'The player just let wait.duration pass and wrote in wait.player_description what happens meanwhile. '
-            .'Narrate that stretch of time back to them in your own voice as a short lived-in scene: two to four past-tense sentences, '
-            .'addressed to the player as "you". Turn their description into moments rather than a summary: what they did, what they '
+            .'Narrate that stretch of time in two to four past-tense sentences in the third person. '
+            .'Turn their description into moments rather than a summary: what they did, what they '
             .'noticed, how the light, weather or sounds shifted as the time passed. Let anyone in wait.people_nearby appear only in '
             .'small, believable moments that fit the description. End as the wait ends, with the player back in the present',
-            'Smart Wait narration request. After a Smart Wait, the narrator privately tells the player what'
-            .' happened, from how long the wait lasted, what the player described and who was nearby. The faithfulness rules and the'
-            .' reply format stay fixed. Used by managers/Narrator/PrivateNarratorTriggers.php.',
+            'Smart Wait narration request. After a Smart Wait, the narrator tells what happened in the third person,'
+            .' from how long the wait lasted, what the player described, who was nearby and recent witnessed events'
+            .' before the wait. The third-person, privacy and faithfulness rules and the reply format stay fixed.'
+            .' Used by managers/Narrator/PrivateNarratorTriggers.php.',
         ],
         'private_narrator_welcome' => [
             'The player has just loaded their game. Welcome them back in one or two brief sentences, with a short recap if the'
@@ -109,7 +110,9 @@ final class PromptDefaults
         ],
         'npc_combat_over_comment' => [
             'As their companion, make one brief in-character remark now that this recorded combat is over: '
-            .self::COMMENT_PLACEHOLDER,
+            .self::COMMENT_PLACEHOLDER
+            .' React in your own voice to a specific detail you noticed or something your companion said.'
+            .' If nothing stands out, offer a personal thought. Avoid announcing the lull or repeating an earlier remark.',
             'Companion post-combat remark instruction. '.self::COMMENT_PLACEHOLDER.' marks the recorded combat end (added at the'
             .' end when removed). The "Do not assume victory ..." and "Do not describe specific moments of the fight." rules,'
             .' the no-follow-up rule, "Output spoken dialogue only." and TEMPLATE_DIALOG stay fixed. Used by'
@@ -221,8 +224,28 @@ final class PromptDefaults
     ];
 
     /**
-     * The wording to use for $key: the custom text, else the stored default, else the built-in wording (also on any database
-     * error). A missing row is added so the player can edit it from then on.
+     * Retired built-in defaults whose stored default_prompt should refresh to the current wording without touching
+     * any saved custom_prompt override.
+     *
+     * @var array<string, list<string>>
+     */
+    private const PREVIOUS_DEFAULTS = [
+        'narrator_smart_wait' => [
+            'The player just let wait.duration pass and wrote in wait.player_description what happens meanwhile. '
+            .'Narrate that stretch of time back to them in your own voice as a short lived-in scene: two to four past-tense sentences, '
+            .'addressed to the player as "you". Turn their description into moments rather than a summary: what they did, what they '
+            .'noticed, how the light, weather or sounds shifted as the time passed. Let anyone in wait.people_nearby appear only in '
+            .'small, believable moments that fit the description. End as the wait ends, with the player back in the present',
+        ],
+        'npc_combat_over_comment' => [
+            'As their companion, make one brief in-character remark now that this recorded combat is over: '
+            .self::COMMENT_PLACEHOLDER,
+        ],
+    ];
+
+    /**
+     * The wording to use for $key: the custom text, else the stored default (refreshing retired shipped defaults),
+     * else the built-in wording (also on any database error). A missing row is added so the player can edit it from then on.
      */
     public static function effective(string $key): string
     {
@@ -234,23 +257,32 @@ final class PromptDefaults
                 $prompts->upsertDefault($key, $builtIn, self::ENTRIES[$key][1]);
                 return $builtIn;
             }
-            foreach (['custom_prompt', 'default_prompt'] as $column) {
-                $text = strval($texts[$column] ?? '');
-                if (trim($text) !== '') return $text;
+            $custom = strval($texts['custom_prompt'] ?? '');
+            if (trim($custom) !== '') return $custom;
+            $storedDefault = strval($texts['default_prompt'] ?? '');
+            if (in_array($storedDefault, self::PREVIOUS_DEFAULTS[$key] ?? [], true)) {
+                $prompts->upsertDefault($key, $builtIn, self::ENTRIES[$key][1]);
+                return $builtIn;
             }
+            if (trim($storedDefault) !== '') return $storedDefault;
         } catch (\Throwable) {
         }
         return $builtIn;
     }
 
-    /** Adds every entry that has no row yet, so the Prompts Manager lists it before first use. */
+    /** Adds every entry that has no row yet and refreshes retired shipped defaults without touching custom_prompt. */
     public static function seedMissing(): void
     {
         $prompts = PromptDao::current();
         $entries = self::ENTRIES + PromptControls::entries();
-        $present = array_column($prompts->rowsForKeys(array_keys($entries)), 'prompt_key');
+        $rows = [];
+        foreach ($prompts->rowsForKeys(array_keys($entries)) as $row) {
+            $rows[strval($row['prompt_key'])] = strval($row['default_prompt'] ?? '');
+        }
         foreach ($entries as $key => [$default, $description]) {
-            if (!in_array($key, $present, true)) $prompts->upsertDefault($key, $default, $description);
+            if (!array_key_exists($key, $rows) || in_array($rows[$key], self::PREVIOUS_DEFAULTS[$key] ?? [], true)) {
+                $prompts->upsertDefault($key, $default, $description);
+            }
         }
     }
 

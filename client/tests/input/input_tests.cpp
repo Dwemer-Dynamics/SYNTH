@@ -5,6 +5,7 @@
 #include "integration/papyrus_requests.hpp"
 #include "client/social_task_input.hpp"
 #include "client/private_narrator.hpp"
+#include "client/menu_bridge_codec.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -302,9 +303,9 @@ int main() try {
         CHECK(bridge.submit(synth::ui::ControlAction::wait_here, "Preston", draft->revision) == synth::ui::detail::ControlSubmit::stale);
         CHECK(!bridge.take_request());
     }
-    // Auto-close preserves exactly one owned wait/release/diary request; load invalidation does not.
+    // Auto-close preserves exactly one owned wait/release/follow/diary request; load invalidation does not.
     for (auto action : {synth::ui::ControlAction::wait_here, synth::ui::ControlAction::release_wait,
-                        synth::ui::ControlAction::diary_target}) {
+                        synth::ui::ControlAction::follow_player, synth::ui::ControlAction::diary_target}) {
         synth::ui::detail::ControlMenuBridge bridge;
         CHECK(bridge.request_open(9, "Raider", "STANDARD", "standard"));
         const auto draft = bridge.consume_open_request();
@@ -399,6 +400,150 @@ int main() try {
             if(bad_choice_case==3)target.nearby_conversation=false;
             if(bad_choice_case==4)target.manual_chat=false;
             CHECK(!bounded.request_open(first,{target}));
+        }
+    }
+    // Flat wheel Write Diary and Other sub-wheel codec/bridge routing and CompanionOrders gating.
+    {
+        using Codec = synth::client::MenuBridgeCodec;
+        using Host = Codec::HostAction;
+        using synth::core::ActorSnapshot;
+        using synth::core::Game;
+        using synth::core::RuntimeSnapshot;
+        using synth::core::RuntimeVariant;
+        using synth::core::SceneIdentity;
+        using synth::core::UnitVector3;
+        using synth::core::WorldPose;
+        using synth::core::WorldState;
+        const auto make_scene = [&](synth::core::RuntimeGeneration gen, bool alive = true,
+                                    std::uint32_t cell = 0x100, std::string save = "save-a") {
+            ActorSnapshot player{0x14, "Nate", {0, 0, 0}, "Fallout4.esm", save};
+            ActorSnapshot npc{0x1A4D7, "Preston", {10, 0, 0}, "Fallout4.esm", save, alive};
+            WorldState world{"Sanctuary", "SanctuaryExt", "Commonwealth", "Clear", false, 100,
+                             SceneIdentity{cell, 0x3C, "Fallout4.esm", "Fallout4.esm"}};
+            WorldPose pose{{0, 0, 0}, UnitVector3::from({0, 1, 0}), UnitVector3::from({0, 0, 1})};
+            return RuntimeSnapshot{Game::fallout4, RuntimeVariant::flat, gen, 1, synth::core::SnapshotClock::now(),
+                                   pose, std::nullopt, std::nullopt, std::nullopt, std::move(player), {npc}, 100, world};
+        };
+        const auto gen = synth::core::RuntimeGeneration::from_value(42);
+        synth::core::CancellationSource wheel_owner{gen};
+        const auto scene = make_scene(gen);
+        const std::string token = "tok-wheel";
+        const auto ready_msg = R"({"version":1,"page":"1-2-3-4","action":"ready","nonce":"n1"})";
+        const auto make_cmd = [&](std::string_view action, std::uint64_t opening, std::uint64_t req,
+                                  std::string_view tok = "tok-wheel", std::string_view extra = "") {
+            return std::string{R"({"version":1,"page":"1-2-3-4","token":")"} + std::string{tok} +
+                R"(","generation":"42","opening":")" + std::to_string(opening) +
+                R"(","request":)" + std::to_string(req) + R"(,"action":")" + std::string{action} +
+                "\"" + std::string{extra} + "}";
+        };
+        const std::array<Codec::Row, 1> rows{{{0x1A4D7, "Preston", "Companion", true}}};
+
+        // Default: follow_player is false (CompanionOrders=false) -> npcFollow omitted & refused.
+        {
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.dashboard = true;
+            perms.write_diary = true; perms.update_npc = true; perms.wait_here = true;
+            CHECK(!perms.follow_player);
+            const auto opened = codec.open(scene, wheel_owner.token(), token, rows, perms, true);
+            CHECK(!opened.empty());
+            const auto parsed = synth::json::parse(opened);
+            const auto& caps = parsed.find("capabilities")->as_array();
+            const auto has_cap = [&](std::string_view cap) {
+                return std::ranges::any_of(caps, [&](const auto& v) { return v.is_string() && v.as_string() == cap; });
+            };
+            CHECK(has_cap("npcDiary") && has_cap("npcUpdate") && has_cap("npcWait"));
+            CHECK(!has_cap("npcFollow"));
+
+            const auto serial = codec.opening().serial;
+            // Refuses npcFollow when CompanionOrders is off; opening stays alive.
+            auto denied = codec.command(scene, make_cmd("npcFollow", serial, 1));
+            CHECK(denied.host == Host::none && !denied.closed);
+            // Refuses wrong token, wrong opening serial, replayed request, and extra fields.
+            CHECK(codec.command(scene, make_cmd("npcDiary", serial, 2, "wrong-tok")).host == Host::none);
+            CHECK(codec.command(scene, make_cmd("npcDiary", serial + 99, 2)).host == Host::none);
+            CHECK(codec.command(scene, make_cmd("npcDiary", serial, 1)).host == Host::none);
+            CHECK(codec.command(scene, make_cmd("npcDiary", serial, 2, token, R"(,"extra":1)")).host == Host::none);
+            // Accepts npcDiary with valid opening/token and revokes cleanly.
+            auto diary_ev = codec.command(scene, make_cmd("npcDiary", serial, 3));
+            CHECK(diary_ev.host == Host::write_diary && diary_ev.closed);
+            // Stale opening cannot dispatch again.
+            CHECK(codec.command(scene, make_cmd("npcUpdate", serial, 4)).host == Host::none);
+        }
+
+        // Update NPC, Wait Here, and opt-in Follow Me (CompanionOrders=true) each route cleanly.
+        for (const auto& [action_name, expected_host] : {
+                 std::pair<std::string_view, Host>{"npcUpdate", Host::update_npc},
+                 std::pair<std::string_view, Host>{"npcWait", Host::wait_here},
+                 std::pair<std::string_view, Host>{"npcFollow", Host::follow_player}}) {
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.dashboard = true;
+            perms.write_diary = true; perms.update_npc = true; perms.wait_here = true; perms.follow_player = true;
+            const auto opened = codec.open(scene, wheel_owner.token(), token, rows, perms, true);
+            CHECK(!opened.empty());
+            const auto parsed = synth::json::parse(opened);
+            const auto& caps = parsed.find("capabilities")->as_array();
+            CHECK(std::ranges::any_of(caps, [](const auto& v) { return v.is_string() && v.as_string() == "npcFollow"; }));
+            const auto serial = codec.opening().serial;
+            const auto ev = codec.command(scene, make_cmd(action_name, serial, 1));
+            CHECK(ev.host == expected_host && ev.closed);
+        }
+
+        // Game-thread actor revalidation: dead actor or changed scene revokes without dispatching.
+        {
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.write_diary = true; perms.update_npc = true; perms.wait_here = true; perms.follow_player = true;
+            CHECK(!codec.open(scene, wheel_owner.token(), token, rows, perms, true).empty());
+            const auto serial = codec.opening().serial;
+            const auto dead_scene = make_scene(gen, false);
+            const auto ev = codec.command(dead_scene, make_cmd("npcDiary", serial, 1));
+            CHECK(ev.host == Host::none && ev.closed);
+        }
+        {
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.write_diary = true; perms.update_npc = true; perms.wait_here = true; perms.follow_player = true;
+            CHECK(!codec.open(scene, wheel_owner.token(), token, rows, perms, true).empty());
+            const auto serial = codec.opening().serial;
+            const auto moved_scene = make_scene(gen, true, 0x200);
+            const auto ev = codec.command(moved_scene, make_cmd("npcFollow", serial, 1));
+            CHECK(ev.host == Host::none && ev.closed);
+        }
+
+        // Wheel-only commands cannot fire once transitioned into chat.
+        {
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.write_diary = true; perms.update_npc = true; perms.wait_here = true; perms.follow_player = true;
+            CHECK(!codec.open(scene, wheel_owner.token(), token, rows, perms, true).empty());
+            const auto wheel_serial = codec.opening().serial;
+            const auto chat_ev = codec.command(scene, make_cmd("chat", wheel_serial, 1));
+            CHECK(!chat_ev.closed && !chat_ev.receive.empty());
+            const auto chat_serial = codec.opening().serial;
+            CHECK(chat_serial != wheel_serial);
+            CHECK(codec.command(scene, make_cmd("npcDiary", chat_serial, 2)).host == Host::none);
+            CHECK(codec.command(scene, make_cmd("npcUpdate", chat_serial, 3)).host == Host::none);
+            CHECK(codec.command(scene, make_cmd("npcWait", chat_serial, 4)).host == Host::none);
+            CHECK(codec.command(scene, make_cmd("npcFollow", chat_serial, 5)).host == Host::none);
+        }
+
+        // Direct MenuBridge::wheel_target revalidation.
+        {
+            synth::core::MenuBridge bridge;
+            const std::array<std::uint32_t, 1> forms{0x1A4D7};
+            const auto opening = bridge.open(scene, wheel_owner.token(), forms);
+            CHECK(opening.has_value());
+            const auto resolved = bridge.wheel_target(scene, *opening);
+            CHECK(resolved && resolved->form == 0x1A4D7 && resolved->base == 0x1A4D7);
+            const auto dead_scene = make_scene(gen, false);
+            CHECK(!bridge.wheel_target(dead_scene, *opening).has_value());
         }
     }
     std::cout << "input tests passed\n";

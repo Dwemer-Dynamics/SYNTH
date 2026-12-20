@@ -680,10 +680,11 @@ public:
         std::vector<protocol_native::ActorState> actor_states;
         audience.reserve(std::min<std::size_t>(snapshot.actors().size(), 16));
         actor_states.reserve(std::min<std::size_t>(snapshot.actors().size() + 1, 16));
-        auto hearing_distance = snapshot.world() && snapshot.world()->interior
-            ? configuration_.activation.interior_hearing_distance
-            : configuration_.activation.exterior_hearing_distance;
-        hearing_distance = static_cast<std::uint32_t>(targeting::conversation_range(hearing_distance, controls.mode));
+        const auto hearing_distance = targeting::conversation_range(
+            snapshot.world() && snapshot.world()->interior
+                ? configuration_.activation.interior_hearing_distance
+                : configuration_.activation.exterior_hearing_distance,
+            controls.mode, snapshot.player().sneaking());
         const auto selected_actor_key = target ? actor_key(*target) : std::string{};
         const auto make_state = [&](const core::ActorSnapshot& actor) {
             if (!selected_actor_key.empty() && actor_key(identity(actor)) == selected_actor_key)
@@ -810,7 +811,7 @@ public:
             }
         } else {
             // Whisper and Close never publish without their addressed actor; the targeting helper rejects an
-            // addressed actor outside the body-measured 200-unit radius instead of substituting a hearer.
+            // addressed actor outside the body-measured 200-unit radius (100 while sneaking) instead of substituting a hearer.
             const bool narrow = controls.mode == "WHISPER" || controls.mode == "CLOSE";
             // An Everyone anchor is only the transport for its hearers. Unlike an ordinary selected actor it may not
             // bypass the body-measured Standard/Shout hearing range, so a departed anchor fails instead of retargeting.
@@ -906,6 +907,9 @@ public:
         }
         if (outcome.status == RequestStatus::complete && !cancellation.is_cancelled() &&
             !terminal_.load(std::memory_order_acquire)) {
+            if (outcome.context_binding.sequence != 0)
+                record_whisper_context(outcome.context_binding.generation, outcome.context_binding.sequence,
+                                       controls.mode == "WHISPER");
             if (quest_events_enabled_) quest_events_.acknowledge_journal(owned_snapshot, outcome.context_binding.sequence);
             std::scoped_lock lock{world_context_mutex_};
             if (snapshot.generation().value() != acknowledged_world_generation_ ||
@@ -986,7 +990,42 @@ public:
     // The daily routines the last accepted context carried; the session pumps them on the game thread.
     [[nodiscard]] NpcScheduleBook& schedules() noexcept { return schedules_; }
 
+    // Returns true for a completed WHISPER publication, false for a completed non-WHISPER
+    // publication, and std::nullopt when (generation, sequence) is unknown or evicted.
+    [[nodiscard]] std::optional<bool> whisper_context_state(std::uint64_t generation, std::uint64_t sequence) const {
+        if (sequence == 0) return std::nullopt;
+        std::scoped_lock lock{whisper_contexts_mutex_};
+        const auto found = std::ranges::find_if(whisper_contexts_, [&](const auto& entry) {
+            return entry.generation == generation && entry.sequence == sequence;
+        });
+        if (found == whisper_contexts_.end()) return std::nullopt;
+        return found->is_whisper;
+    }
+
+    // True when (generation, sequence) was published for a WHISPER turn.
+    [[nodiscard]] bool whisper_context(std::uint64_t generation, std::uint64_t sequence) const {
+        return whisper_context_state(generation, sequence).value_or(false);
+    }
+
 private:
+    struct WhisperContextEntry final {
+        std::uint64_t generation{};
+        std::uint64_t sequence{};
+        bool is_whisper{};
+    };
+
+    void record_whisper_context(std::uint64_t generation, std::uint64_t sequence, bool is_whisper) {
+        std::scoped_lock lock{whisper_contexts_mutex_};
+        const auto existing = std::ranges::find_if(whisper_contexts_, [&](const auto& entry) {
+            return entry.generation == generation && entry.sequence == sequence;
+        });
+        if (existing != whisper_contexts_.end()) {
+            existing->is_whisper = is_whisper;
+            return;
+        }
+        if (whisper_contexts_.size() == 64) whisper_contexts_.erase(whisper_contexts_.begin());
+        whisper_contexts_.push_back({generation, sequence, is_whisper});
+    }
     static std::mutex& capabilities_max_mutex() { static std::mutex mutex; return mutex; }
     static std::pair<std::string, std::size_t>& capabilities_max_state() {
         static std::pair<std::string, std::size_t> state{{}, 128};
@@ -1141,6 +1180,8 @@ private:
     std::string acknowledged_quest_player_;
     std::uint64_t acknowledged_world_frame_{};
     std::uint64_t acknowledged_world_generation_{};
+    mutable std::mutex whisper_contexts_mutex_;
+    std::vector<WhisperContextEntry> whisper_contexts_;
 };
 
 }  // namespace synth::client

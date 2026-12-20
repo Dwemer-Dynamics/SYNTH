@@ -62,7 +62,7 @@ answer formats stay in the calling code:
 
 | Key | Used for | Stays fixed in code |
 |---|---|---|
-| `narrator_smart_wait` | Private narrator Smart Wait request | `<wait>` facts and faithfulness rules |
+| `narrator_smart_wait` | Private narrator Smart Wait request | `<wait>` facts (`duration`, `player_description`, `people_nearby`, optional `before_wait`) and third-person, privacy and faithfulness rules |
 | `private_narrator_welcome` | Private narrator welcome after a load | Label, scene facts |
 | `private_narrator_random` | Private narrator random line | Label, scene facts |
 | `private_narrator_bored` | Private narrator bored line | Label, scene facts |

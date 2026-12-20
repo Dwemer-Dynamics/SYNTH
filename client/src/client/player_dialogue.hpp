@@ -256,7 +256,7 @@ public:
         return context_recovery_->token();
     }
 
-    [[nodiscard]] core::CancellationToken replace_turn(bool close_capture = false) {
+    [[nodiscard]] core::CancellationToken replace_turn(bool close_capture = false, bool whisper_capture = false) {
         std::scoped_lock lock{turn_mutex_};
         if (context_recovery_) {
             context_recovery_->cancel();
@@ -266,6 +266,7 @@ public:
         const core::CancellationSource next{session_};
         turn_cancellation_ = next;
         close_capture_ = close_capture;
+        whisper_capture_ = whisper_capture;
         return turn_cancellation_.token();
     }
 
@@ -273,6 +274,18 @@ public:
     [[nodiscard]] bool close_capture(const core::CancellationToken& owner) {
         std::scoped_lock lock{turn_mutex_};
         return close_capture_ && !owner.is_cancelled() && turn_cancellation_.contains(owner);
+    }
+
+    // Defense-in-depth: mark a live WHISPER turn so Rechat never initiates or continues from it.
+    void mark_whisper_capture(const core::CancellationToken& owner, bool whisper = true) {
+        std::scoped_lock lock{turn_mutex_};
+        if (!owner.is_cancelled() && turn_cancellation_.contains(owner))
+            whisper_capture_ = whisper;
+    }
+
+    [[nodiscard]] bool whisper_capture(const core::CancellationToken& owner) {
+        std::scoped_lock lock{turn_mutex_};
+        return whisper_capture_ && !owner.is_cancelled() && turn_cancellation_.contains(owner);
     }
 
     [[nodiscard]] bool cancel_turn_if_owner(const core::CancellationToken& cancellation) {
@@ -455,7 +468,12 @@ public:
         open_mic_voice_detected_ = false;
         publish_voice_inactive();
         voice_target_.reset();
-        if (!std::exchange(voice_turn_, {}).is_cancelled()) {
+        const auto turn = std::exchange(voice_turn_, {});
+        if (!turn.is_cancelled()) {
+            {
+                std::scoped_lock lock{turn_mutex_};
+                if (turn_cancellation_.contains(turn)) whisper_capture_ = false;
+            }
             std::scoped_lock lock{conversation_mutex_};
             external_owner_.end("");
         }
@@ -469,8 +487,10 @@ public:
             voice_turn_.is_cancelled() || !microphone_.recording()) return;
         {
             std::scoped_lock lock{turn_mutex_};
-            if (!voice_turn_.is_cancelled() && turn_cancellation_.contains(voice_turn_))
+            if (!voice_turn_.is_cancelled() && turn_cancellation_.contains(voice_turn_)) {
                 close_capture_ = voice_controls_.mode == "CLOSE";
+                whisper_capture_ = voice_controls_.mode == "WHISPER";
+            }
         }
         voice_object_.reset();
         bool pinned{};
@@ -495,6 +515,10 @@ public:
             wave = microphone_.stop();
         } catch (...) {
             publish_voice_inactive(); // stop() ends recording before its wave allocation can throw.
+            if (!voice_turn_.is_cancelled()) {
+                std::scoped_lock lock{turn_mutex_};
+                if (turn_cancellation_.contains(voice_turn_)) whisper_capture_ = false;
+            }
             throw;
         }
         open_mic_passive_recording_ = false;
@@ -502,12 +526,19 @@ public:
         const auto retained = std::exchange(voice_target_, std::nullopt);
         const auto object = std::exchange(voice_object_, std::nullopt);
         const auto turn = std::exchange(voice_turn_, {});
+        const auto clear_aborted_whisper = [&] {
+            if (!turn.is_cancelled()) {
+                std::scoped_lock lock{turn_mutex_};
+                if (turn_cancellation_.contains(turn)) whisper_capture_ = false;
+            }
+        };
         if (!turn.is_cancelled()) {
             std::scoped_lock lock{conversation_mutex_};
             external_owner_.end(""); // Empty/failed recording must not leave an unresolved owner behind.
         }
         if (!wave || !snapshot || snapshot->generation() != session_.generation() ||
             turn.is_cancelled() || suspended()) {
+            clear_aborted_whisper();
             notify_("SYNTH voice capture was empty");
             return std::nullopt;
         }
@@ -516,6 +547,7 @@ public:
             // The object NPC chosen at the press answers while the same item is still held or within reach.
             auto located = object_route_.locate ? object_route_.locate(*snapshot, *object) : std::nullopt;
             if (!located) {
+                clear_aborted_whisper();
                 notify_("SYNTH voice input: the object you spoke to is out of reach");
                 return std::nullopt;
             }
@@ -524,12 +556,14 @@ public:
         const auto selected = retained ? conversation_target(*snapshot, controls, &*retained, nullptr) : std::nullopt;
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
         if (!selected && !untargeted) {
+            clear_aborted_whisper();
             if (!refuse_everyone(controls, retained ? &*retained : nullptr))
                 notify_("SYNTH voice input needs an eligible target");
             return std::nullopt;
         }
         VoiceTurn result{std::move(*wave), controls, untargeted ? std::nullopt : selected, turn, {}};
         if (result.target && !route_input(*snapshot, result.controls, retained->nearest_fallback, &*retained)) {
+            clear_aborted_whisper();
             notify_("SYNTH: group changed during recording. Please try again.");
             return {};
         }
@@ -991,7 +1025,7 @@ private:
         }
         const auto range = targeting::conversation_range(snapshot.world() && snapshot.world()->interior
             ? configuration_.activation.interior_hearing_distance
-            : configuration_.activation.exterior_hearing_distance, controls.mode);
+            : configuration_.activation.exterior_hearing_distance, controls.mode, snapshot.player().sneaking());
         // VR selects from the HMD, but the server-visible Whisper/Close radius is measured from the body pose.
         // A narrow addressed actor must satisfy both so context capture cannot omit the selected target.
         const bool narrow = controls.mode == "WHISPER" || controls.mode == "CLOSE";
@@ -1109,6 +1143,7 @@ private:
     core::CancellationSource turn_cancellation_;
     std::optional<core::CancellationSource> context_recovery_;
     bool close_capture_{};
+    bool whisper_capture_{};
     std::mutex conversation_mutex_;
     integration::ExternalConversationOwner external_owner_;
     std::unordered_map<std::string, core::SnapshotClock::time_point> conversation_cooldowns_;
