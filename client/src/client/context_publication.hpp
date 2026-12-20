@@ -149,6 +149,7 @@ public:
                                                              std::size_t capabilities_max = 128,
                                                              bool drunk_stumbles = false,
                                                              bool vr_equipment = false) {
+        bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -275,6 +276,7 @@ public:
             result.push_back("runtime.hmd_pose");
             result.push_back("runtime.controller_pose");
             if (vr_equipment && result.size() + 3 <= capabilities_max) {
+                vr_equipment_offered = true;
                 result.push_back("action.inventory_observation");
                 result.push_back("action.equip_item");
                 result.push_back("action.unequip_item");
@@ -388,12 +390,23 @@ public:
             result.push_back("speech.text_origin.v1");
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("action.worn_gear.v1");
+        // Older servers reject the desktop token on VR. Keep this optional after all single-item grants.
+        if (vr_equipment_offered && result.size() < capabilities_max)
+            result.push_back("action.vr_worn_gear.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
         if (result.size() > capabilities_max) {
             std::erase(result, "protocol.capabilities_max.v1");
             if (result.size() > capabilities_max) result.resize(capabilities_max);
+        }
+        // A saturated flat init can lose both the gesture offer and the next session's larger limit.
+        // Only trade descriptive labels that gate no grants. Keep Exchange, ownership and every action intact.
+        if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() == capabilities_max) {
+            if (std::ranges::find(result, "speech.gesture.v1") == result.end())
+                std::ranges::replace(result, "context.points_of_interest", "speech.gesture.v1");
+            if (std::ranges::find(result, "protocol.capabilities_max.v1") == result.end())
+                std::ranges::replace(result, "context.nearby_items", "protocol.capabilities_max.v1");
         }
         // Optional tail only. Older sessions and full manifests keep serial delivery.
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)

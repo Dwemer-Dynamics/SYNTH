@@ -283,7 +283,13 @@ struct RuntimeActionResult final {
     // Exact world marker resolved for a read-only schedule sample.
     std::uint32_t observed_marker{};
     bool schedule_loaded{}, schedule_held{};
-    std::uint32_t estimated_walk_minutes{};
+    // Comparable, unloaded references only. Never publish the simulated position as an actor sample.
+    struct ScheduleLeg {
+        core::Vec3 from, to;
+        double radius{};
+        bool operator==(const ScheduleLeg&) const = default;
+    };
+    std::optional<ScheduleLeg> schedule_leg{};
     [[nodiscard]] bool verified_wait_for(const RuntimeActionRequest& request) const noexcept {
         return !pending && status==RuntimeActionStatus::succeeded && wait && wait->confirms_success(request);
     }

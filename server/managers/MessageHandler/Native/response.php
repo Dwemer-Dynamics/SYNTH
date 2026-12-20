@@ -790,7 +790,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($status === 'init_accepted' && \Synth\Managers\ActionsManager\ActionEligibility::vrEquipmentAvailable($event)) {
         $statusPayload['code'] = 'init_action_inventory_accepted';
     }
-    if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($status, '_inventory_accepted')
+    if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($statusPayload['code'], '_inventory_accepted')
         && \Synth\Managers\ActionsManager\WornGear::supported($event)) $statusPayload['worn_gear'] = true;
     if ($pairedMenuRoutes) {
         $statusPayload['paired_menu_routes'] = true;

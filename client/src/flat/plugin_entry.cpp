@@ -789,6 +789,7 @@ void pump_runtime_impl() {
         !synth::ui::ControlMenu::is_open());
 #endif
     if (now < runtime_ready_after || !world_ready) {
+        if (session) session->invalidate_schedule_handoffs();
         runtime->restore_music_safely();
         flat_menu::close();
         dialogue_subtitles.present({});
@@ -968,9 +969,13 @@ void pump_runtime_impl() {
             synth::client::ScheduleEvidence evidence;
             const auto stays = session->pump_npc_schedules(*runtime, {clock->first, clock->second}, evidence);
             if (evidence.estimates_due) REX::INFO("SYNTH schedules: {} simulated trips due, arrival unconfirmed", evidence.estimates_due);
+            if (evidence.simulated_stay_minutes) REX::INFO("SYNTH schedules: {} simulated minutes on site, unconfirmed", evidence.simulated_stay_minutes);
+            if (evidence.walk_handoffs) REX::INFO("SYNTH schedules: {} projected stops still need a loaded walk", evidence.walk_handoffs);
             if (evidence.holds_finished) REX::INFO("SYNTH schedules: {} verified holds lasted to work end", evidence.holds_finished);
             if (evidence.holds_verified) REX::INFO("SYNTH schedules: {} work holds physically verified", evidence.holds_verified);
             if (stays) REX::INFO("SYNTH schedules: {} work stays completed by position samples on day {} minute {}", stays, clock->first, clock->second);
+        } else {
+            session->invalidate_schedule_handoffs();
         }
         // In-game chat panel (P48): the status HUD line, then the chatbox's History, Delete, scene note and Continue orders.
         synth::ChatPanel::get().publishStatus(session->chat_status());

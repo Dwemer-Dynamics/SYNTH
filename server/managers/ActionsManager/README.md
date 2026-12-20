@@ -199,6 +199,11 @@ Rolemaster-controlled NPC. Moved unchanged from `main_synth_pipeline.php` (R07b)
 A legacy dialogue turn runs these in order, after the people scope and before the history loads. Each ends the turn
 with no model call when it applies. Moved unchanged from `main_synth_pipeline.php` (R07d).
 
+- `TurnRoomRental::reply()` routes an exact request such as “Can I rent a room?” to the
+  game's Talk option. Standard v2 text and voice only. The frozen Fallout4.esm references
+  are Tony Savoldi (0005FD2F), Yefim Bobrov (00002EFF) and Clair Hutchins (000226DD).
+  Fallout checks availability and owns the fee, bed, game timer and death cleanup.
+  If interrupted, check the room in game before asking again. The reply proves no payment.
 - `TurnGiftMenuHandoff::run()`: a general gift offer opens the inventory exchange menu (`Native/synth_gift_menu.php`).
   Skipped in Auto Chat.
 - `TurnFollowerCommand::run()`: classifies the player's line once against the action catalog
@@ -249,7 +254,9 @@ result is an ordinary `synth.action.result.v1`; plugin actions have no declarati
 
 ## Worn gear
 
-WornGear extends an enabled UnequipItem on direct flat text and audio turns outside combat.
+WornGear extends an enabled UnequipItem on direct flat and VR text and audio turns outside combat.
+VR 1.2.72 requires action.vr_worn_gear.v1 and the full VR equipment contract.
+Only the inventory acknowledgement with worn_gear enables batches. Older peers retain single-item requests.
 The model may copy two to ten offered IDs into item as worn:0x00000001+0x00000002.
 Only the first ten qualifying worn bases are offered. Repeated bases and partial captures are excluded.
 Receipt validation compares the frozen capture with the final inventory before accepting success.

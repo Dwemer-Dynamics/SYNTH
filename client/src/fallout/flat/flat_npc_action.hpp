@@ -237,12 +237,13 @@ public:
             result.observed_marker=marker->GetFormID();
             result.schedule_loaded=loaded;
             if (loaded && result.at_place && FlatWaitPackage::schedule_owner(request))
-                result.schedule_held=FlatWaitPackage::wait_observation(actor.GetFormID(),true).value_or(false);
+                result.schedule_held=FlatWaitPackage::wait_observation(actor.GetFormID(),&request).value_or(false);
             // Straight-line estimate only. Never infer a path across interiors or worldspaces.
             if (!loaded && !result.at_place && same_area(actor,*marker)) {
                 const auto remaining=distance(actor,*marker)-kPlaceRadius;
                 if (std::isfinite(remaining) && remaining>0 && remaining<=1440*kPlaceRadius)
-                    result.estimated_walk_minutes=static_cast<std::uint32_t>(std::ceil(remaining/kPlaceRadius));
+                    result.schedule_leg=runtime::RuntimeActionResult::ScheduleLeg{
+                        point(actor.GetPosition()),point(marker->GetPosition()),kPlaceRadius};
             }
             return result;
         }

@@ -150,8 +150,8 @@ public:
         });
     }
 
-    // Combat identification never leaves its own line as a continuation parent.
-    void drop_combat_parent(const protocol_native::Line& line) {
+    // End only the matching direct reply, leaving any replacement turn intact.
+    void drop_direct_parent(const protocol_native::Line& line) {
         std::scoped_lock lock{mutex_};
         if (pending_ && pending_->parent.request_id==line.request_id &&
             pending_->binding.sequence==line.context_sequence) {
