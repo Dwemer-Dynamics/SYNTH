@@ -13,8 +13,8 @@ use Synth\Core\DbManager\Dao\BglPositionDao;
 final class BglPosition
 {
     /** Bind this read to the current receipt and roster. */
-    public static function pin(string $session, string $playthrough, array $actors): array {
-        return BglPositionDao::current()->pin($session, $playthrough, $actors);
+    public static function pin(string $session, string $playthrough, array $actors, bool $noWait = false): array {
+        return BglPositionDao::current()->pin($session, $playthrough, $actors, $noWait);
     }
 
     /** Publish only while the entire original selection remains eligible. */

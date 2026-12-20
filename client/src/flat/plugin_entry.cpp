@@ -445,6 +445,7 @@ void retire_session(bool discard_speech = false) noexcept {
     pending_note_reads.retire(session->unconfirmed_note_read());
     if (runtime && !session->stop_local_speech(*runtime, discard_speech))
         REX::WARN("SYNTH speech: local ownership cleanup failed during retirement");
+    synth::FlatActorPositions::observeBarter(0);
     session_save_epoch = 0;
     session->request_stop();
     log_conversation_trace();
@@ -872,6 +873,7 @@ void pump_runtime_impl() {
         pending_note_reads.drain(runtime->generation().value(),
             [&](synth::adapters::FlatReadableNotes::Read read) { return session->observe_note_read(std::move(read)); },
             [&](std::uint64_t generation) { return session->inherit_unconfirmed_note_read(generation); });
+        synth::FlatActorPositions::observeBarter(runtime->generation().value());
         session->observe_game_frame(menu_mode);
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
             profile_timer_paused_at = now;

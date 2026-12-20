@@ -14,6 +14,9 @@ namespace synth {
 
     class FlatActorPositions {
     public:
+        // Game thread only. Zero retires the previous session's observations.
+        static void observeBarter(std::uint64_t argGeneration);
+
         // Game thread. Each target is looked up by its run-time form ID and must be an actor defined by its plugin; one
         // that is not is listed as missing. Nothing when the playthrough identity is not ready.
         [[nodiscard]] static std::optional<BglPositions::Read> read(std::span<const BglPositions::Target> argTargets);

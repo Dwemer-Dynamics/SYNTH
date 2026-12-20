@@ -25,6 +25,7 @@ namespace synth {
             std::string   originPlugin;
             std::uint64_t merchantGeneration{};
             bool quantityDialog{};
+            bool recentOffer{};
         };
 
         // A sampled stack in the faction chest. Its value is never a barter quote.
@@ -64,6 +65,7 @@ namespace synth {
             std::string name;
             bool vendorSells{};
             std::uint32_t index{}, count{}, total{};
+            std::optional<std::uint32_t> ageMs{};
             bool operator==(const Quote&) const = default;
         };
 
