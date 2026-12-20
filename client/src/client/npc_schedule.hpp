@@ -79,6 +79,12 @@ public:
         if (pending_ && std::ranges::find(entries_, pending_->key, &Entry::key) == entries_.end()) cancel_pending();
     }
 
+    // A skipped sample must not shorten the next loaded walk's cooldown.
+    void invalidate_handoffs() {
+        std::scoped_lock lock{mutex_};
+        for (auto& entry : entries_) entry.progress.handoff_marker = 0;
+    }
+
     // Game thread. Return newly completed work stays for the local log. Position checks cannot move actors. Only one ordinary action can be in flight.
     std::size_t pump(runtime::IFalloutRuntime& runtime, GameClock clock, core::SnapshotClock::time_point now,
         ScheduleEvidence* evidence = nullptr) {
