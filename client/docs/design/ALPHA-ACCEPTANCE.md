@@ -602,6 +602,10 @@ Check flat and VR separately.
 - [ ] Reloading during the first connection (init or context in flight) shows no "SYNTH
   connected" or context notice from the old world, and SYNTH reconnects in the new one.
 
+## Rechat during playback
+
+- [ ] Interrupt a playing parent and confirm no buffered reply starts. Check interrupted and skipped receipts separately. Open and close a menu between capture and release. Try a missing listener and a reused dynamic reference, then repeat with the player and an omitted listener. Verify fresh scene admission, no duplicate request and matching mouth movement on flat and VR.
+
 ## Speech receipt checkpoints
 
 Flat and VR each need a fresh run on the C3 build; a pass in one lane does not count for the

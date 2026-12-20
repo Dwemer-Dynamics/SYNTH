@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/speech_animation.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "protocol/v1_codec.hpp"
 
@@ -32,7 +33,11 @@ public:
         if (!released_.load(std::memory_order_acquire) && now >= deadline_) {
             cancel(diagnostics::ConversationStage::prefetch_expired); return true;
         }
-        if (parent_->delivery->load(std::memory_order_acquire) == presentation::DialogueDelivery::discarded) {
+        // Only a playing audio parent can start speculation. A failed voice can already be
+        // reading its fallback caption by the next pump, masking the original discard.
+        const auto state = parent_->delivery->load(std::memory_order_acquire);
+        if (parent_->scene_rejected() || (state != presentation::DialogueDelivery::playing &&
+            state != presentation::DialogueDelivery::spoken)) {
             cancel(diagnostics::ConversationStage::prefetch_parent_discarded); return true;
         }
         return false;
@@ -62,19 +67,23 @@ public:
         return true;
     }
 
-    void finish_media(MediaBytes bytes) {
+    void finish_media(MediaBytes bytes, std::shared_ptr<const audio::SpeechAnimation> animation = {}) {
         std::scoped_lock lock{mutex_};
         if (invalid(Clock::now()) || media_line_.empty()) return;
+        if (media_finished_) return;
         if (bytes && (bytes->empty() || bytes->size() > media_capacity)) bytes.reset();
+        if (bytes) animation_ = std::move(animation);
         media_ = std::move(bytes);
         media_finished_ = true;
     }
 
     // Called on the same FIFO speech lane after its preparation job, never on the game thread.
     // nullopt means unprepared; an engaged null pointer is a failed preparation (text fallback).
-    [[nodiscard]] std::optional<MediaBytes> prepared_media(std::string_view line_id) {
+    [[nodiscard]] std::optional<MediaBytes> prepared_media(std::string_view line_id,
+        std::shared_ptr<const audio::SpeechAnimation>* animation = nullptr) {
         std::scoped_lock lock{mutex_};
         if (invalid(Clock::now()) || !released_.load(std::memory_order_acquire) || !media_finished_ || media_line_ != line_id) return {};
+        if (animation) *animation = animation_;
         return media_;
     }
 
@@ -90,7 +99,7 @@ public:
     // Speculation expiry stops here; parent/turn cancellation still invalidates the delivered child.
     [[nodiscard]] bool release(Clock::time_point now) {
         std::scoped_lock lock{mutex_};
-        if (invalid(now) || !taken_ || released_.load(std::memory_order_acquire)) return false;
+        if (invalid(now) || !taken_ || !parent_->delivered() || released_.load(std::memory_order_acquire)) return false;
         released_.store(true,std::memory_order_release);
         if (parent_->trace) parent_->trace->record(diagnostics::ConversationStage::prefetch_release,
             parent_->generation,parent_->context_sequence,parent_->request_id,parent_->line_id);
@@ -107,6 +116,7 @@ private:
     bool taken_{};
     std::string media_line_;
     MediaBytes media_;
+    std::shared_ptr<const audio::SpeechAnimation> animation_;
     bool media_finished_{};
     std::atomic_bool released_{};
     std::atomic_bool reported_{};

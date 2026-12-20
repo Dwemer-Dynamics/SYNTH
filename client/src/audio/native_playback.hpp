@@ -192,7 +192,7 @@ public:
                         } else {
                             XAUDIO2_VOICE_STATE state{};
                             active_->voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-                            if (state.BuffersQueued == 0) destroy_active(active_->ever_started);
+                            if (state.BuffersQueued == 0) destroy_active(active_->ever_started ? VoiceEnd::completed : VoiceEnd::discarded);
                         }
                     }
                     if (active_ && active_->awaiting_pose) {
@@ -333,10 +333,10 @@ public:
     void interrupt() noexcept {
         std::scoped_lock lock{mutex_};
         for (const auto& clip : queued_) if (clip.caption)
-            clip.caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            clip.caption->mark_delivery(presentation::DialogueDelivery::discarded, true);
         filler_.clear();
         queued_.clear();
-        destroy_active();
+        destroy_active(VoiceEnd::interrupted);
     }
 
     void set_paused(bool paused, core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
@@ -856,10 +856,13 @@ private:
         return true;
     }
 
-    void destroy_active(bool completed = false) noexcept {
+    enum class VoiceEnd { discarded, completed, interrupted };
+
+    void destroy_active(VoiceEnd end = VoiceEnd::discarded) noexcept {
         if (!active_) return;
         if (active_->clip.caption) active_->clip.caption->mark_delivery(
-            completed ? presentation::DialogueDelivery::spoken : presentation::DialogueDelivery::discarded);
+            end == VoiceEnd::completed ? presentation::DialogueDelivery::spoken : presentation::DialogueDelivery::discarded,
+            end == VoiceEnd::interrupted);
         (void)active_->voice->Stop();
         (void)active_->voice->FlushSourceBuffers();
         active_->voice->DestroyVoice();

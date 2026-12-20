@@ -473,6 +473,10 @@ a new writer epoch and runtime session; the C1 explicit ACK and revision rules a
 No protocol, schema or endpoint changes. The main-menu revert and an early autosave are not
 verified in game. See ALPHA-ACCEPTANCE.md.
 
+## Rechat during playback
+
+See [queued speech](QUEUED-SPEECH.md#rechat-during-playback) for cancellation and scene checks. A pause invalidates the release capture. Recapture checks explicit listeners too. Only preparation can overlap playback. Voices remain sequential.
+
 ## Speech receipt checkpoint contract
 
 Whether a heard line is visible after a later load depends on four separate events:
