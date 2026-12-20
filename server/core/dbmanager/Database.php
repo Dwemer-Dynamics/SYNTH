@@ -255,6 +255,7 @@ final class Database
         MiddletermResultDao::class,
         MiddletermSourceDao::class,
         \Synth\Core\DbManager\Dao\TimelineArchiveDao::class,
+        \Synth\Core\DbManager\Dao\TimelineStateDao::class,
         PlaythroughProfileDao::class,
         PlaythroughDeleteDao::class,
         PrivateThoughtDao::class,

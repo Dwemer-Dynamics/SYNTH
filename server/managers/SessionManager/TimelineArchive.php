@@ -12,10 +12,11 @@ final class TimelineArchive {
     // Consume the previous review under the browser session lock, even on a refused confirmation.
     public static function consumeReview(array &$session, string $action, mixed $confirm): ?array {
         $review = $session['timeline_review'] ?? null;
-        if ($action === 'review' || $action === 'commit') {
+        if (in_array($action, ['review', 'state', 'commit'], true)) {
             unset($session['timeline_review']);
         }
-        if ($action !== 'commit' || !$review || time() >= $review['expires'] || $confirm !== 'SAVE ' . $review['id']) {
+        $prefix = ($review['state'] ?? false) && $review['snapshot'] !== null ? 'RESTORE ' : 'SAVE ';
+        if ($action !== 'commit' || !$review || time() >= $review['expires'] || $confirm !== $prefix . $review['id']) {
             return null;
         }
         return $review;
@@ -31,16 +32,22 @@ final class TimelineArchive {
             return ['entries' => PlaythroughProfile::timelineEntries($body['archive'], $body['offset'])];
         }
         if ($body['action'] === 'commit' && $review !== null) {
+            if ($review['state'] ?? false) {
+                return PlaythroughProfile::timelineState($review['source'], $review['snapshot'], $review['label'], $review);
+            }
             return PlaythroughProfile::timelineCapture($review['source'], $review['snapshot'], $review['label'], $review);
         }
-        if ($body['action'] !== 'review') {
+        if (!in_array($body['action'], ['review', 'state'], true)) {
             return null;
         }
-        $result = PlaythroughProfile::timelineCapture($body['source'], $body['snapshot'], $body['label'], null);
+        $state = $body['action'] === 'state';
+        $result = $state
+            ? PlaythroughProfile::timelineState($body['source'], $body['snapshot'], $body['label'], null)
+            : PlaythroughProfile::timelineCapture($body['source'], $body['snapshot'], $body['label'], null);
         if ($result !== null) {
             $session['timeline_review'] = $result + [
                 'source' => $body['source'], 'snapshot' => $body['snapshot'],
-                'label' => $body['label'], 'expires' => time() + 300,
+                'state' => $state, 'label' => $body['label'], 'expires' => time() + 300,
             ];
             unset($result['digest']);
         }

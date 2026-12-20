@@ -139,7 +139,10 @@ SynthUi.page('playthroughs', ctx => {
     // Keep confirmation unavailable until the selected source finishes loading.
     function updateTimelineButtons() {
         snapshotButton.disabled = !checked || saving || reading;
-        field('copy').disabled = catalogue.get(archive.value)?.snapshot_id !== null || saving || reading;
+        const row = catalogue.get(archive.value);
+        field('state').disabled = !checked || saving || reading;
+        field('restore').disabled = !checked || row?.kind !== 'state' || row.source_scope !== checked.id || saving || reading;
+        field('copy').disabled = row?.kind !== 'transcript' || row.snapshot_id !== null || saving || reading;
     }
 
     // A changed name or source invalidates both the visible confirmation and any late preview.
@@ -147,6 +150,10 @@ SynthUi.page('playthroughs', ctx => {
         reviewRevision++;
         reviewed = null;
         field('review').hidden = true;
+        field('verify').hidden = true;
+        field('word').value = '';
+        field('save').textContent = 'Save to new inactive archive';
+        field('save').disabled = false;
         updateTimelineButtons();
         if (!reading) status(feedback, '');
     }
@@ -167,17 +174,17 @@ SynthUi.page('playthroughs', ctx => {
                 method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: csrf, ...body}
             });
             if (!ownsReply()) return;
-            if (body.action === 'commit' && ('SAVE ' + data.id !== body.confirm ||
-                !Number.isInteger(data.total) || data.total < 1)) {
+            if (body.action === 'commit' && (body.confirm.split(' ')[1] !== data.id ||
+                !(Number.isInteger(data.total) && data.total > 0 || Number.isInteger(data.locations) && Number.isInteger(data.rules)))) {
                 throw new Error('Invalid archive receipt.');
             }
             receive(data);
         } catch (error) {
             if (ownsReply()) {
                 if (body.action === 'commit' && error.unknown !== false) {
-                    unconfirmed = body.confirm.slice(5);
-                    status(feedback, 'Save unconfirmed. Use Refresh archives and check for ' + unconfirmed +
-                        ' before creating another archive.', 'error');
+                    unconfirmed = body.confirm.split(' ')[1];
+                    status(feedback, 'Change unconfirmed. Use Refresh archives and check for ' + unconfirmed +
+                        ' before retrying.', 'error');
                 } else {
                     status(feedback, error.message || 'Refresh the archive list and try again.', 'error');
                 }
@@ -204,7 +211,8 @@ SynthUi.page('playthroughs', ctx => {
                 catalogue.set(row.archive_id, row);
                 after = row.archive_id;
                 archive.append(h('option', {value: after, text: [
-                    row.snapshot_id ? 'Copy' : 'Snapshot', row.label, row.source_scope, row.created_at, after
+                    row.kind === 'state' ? (row.snapshot_id ? 'Undo' : 'State') :
+                        (row.snapshot_id ? 'Transcript copy' : 'Transcript'), row.label, row.source_scope, row.created_at, after
                 ].join(' · ')}));
             }
             field('more').hidden = !data.more;
@@ -224,10 +232,11 @@ SynthUi.page('playthroughs', ctx => {
     function readArchive(offset) {
         resetTimeline();
         const row = catalogue.get(archive.value);
-        if (!row) {
+        if (!row || row.kind === 'state') {
             readRevision++;
             reading = false;
             resetTimeline();
+            if (row) status(feedback, 'State copy for ' + row.source_scope + '. Select that inactive runtime ID to review a restore.');
             return;
         }
         requestTimeline({action: 'read', archive: archive.value, offset}, data => {
@@ -257,14 +266,45 @@ SynthUi.page('playthroughs', ctx => {
             return;
         }
         requestTimeline({action: 'review', source, snapshot, label}, data => {
-            reviewed = data.id;
+            reviewed = {id: data.id};
             status(feedback, (copy ? 'Copy snapshot ' + snapshot : 'Snapshot') + ' from ' + source +
                 ' as “' + label + '” · ' + data.total + ' replies across ' + data.loads +
-                ' loads (' + (data.total - data.vr) + ' flat, ' + data.vr + ' VR) · New inactive archive ' + reviewed);
+                ' loads (' + (data.total - data.vr) + ' flat, ' + data.vr + ' VR) · New inactive archive ' + reviewed.id);
             field('review').hidden = false;
             field('save').focus();
         });
     }
+    // A restore always creates a named undo copy in the same transaction.
+    function previewState(restore) {
+        resetTimeline();
+        const source = checked?.id;
+        const snapshot = restore ? archive.value : null;
+        const label = name.value.trim();
+        if (!source || (restore && catalogue.get(snapshot)?.source_scope !== source)) return;
+        if (!label) {
+            status(feedback, restore ? 'Name the undo copy first.' : 'Enter a name first.', 'error');
+            name.focus();
+            return;
+        }
+        requestTimeline({action: 'state', source, snapshot, label}, data => {
+            reviewed = {id: data.id, state: true, restore};
+            const summary = data.locations + ' locations and ' + data.rules + ' NPC rules';
+            status(feedback, restore
+                ? 'Replace ' + source + ' (' + data.oldLocations + ' locations and ' + data.oldRules +
+                    ' NPC rules) with ' + summary + ' from ' + snapshot + '. Undo copy “' + label + '” · ' + data.id
+                : 'Copy ' + summary + ' from ' + source + ' as “' + label + '” · ' + data.id);
+            field('review').hidden = false;
+            field('verify').hidden = !restore;
+            field('save').disabled = restore;
+            field('save').textContent = restore ? 'Restore and save undo copy' : 'Save state copy';
+            field(restore ? 'word' : 'save').focus();
+        });
+    }
+    field('state').addEventListener('click', () => previewState(false));
+    field('restore').addEventListener('click', () => previewState(true));
+    field('word').addEventListener('input', () => {
+        if (reviewed?.restore) field('save').disabled = field('word').value !== 'RESTORE';
+    });
     name.addEventListener('input', resetTimeline);
     archive.addEventListener('change', () => {
         lines.replaceChildren();
@@ -279,11 +319,27 @@ SynthUi.page('playthroughs', ctx => {
     field('cancel').addEventListener('click', resetTimeline);
     field('save').addEventListener('click', async () => {
         if (!reviewed || saving) return;
-        const confirm = 'SAVE ' + reviewed;
+        const {id, restore, state} = reviewed;
+        if (restore && field('word').value !== 'RESTORE') return;
+        const confirm = (restore ? 'RESTORE ' : 'SAVE ') + id;
         saving = true;
+        if (restore) {
+            revision++;
+            checked = null;
+            deleteButton.hidden = true;
+            counts.replaceChildren();
+            picker.disabled = false;
+            more.disabled = false;
+            status(message, 'Refresh inactive IDs to check the new counts.');
+        }
         for (const control of [name, archive, field('refresh'), field('more'), field('next')]) control.disabled = true;
         resetTimeline();
         await requestTimeline({action: 'commit', confirm}, data => {
+            if (state) {
+                status(feedback, (restore ? 'Restored server state. Undo copy ' : 'Saved state copy ') + data.id +
+                    '. Refresh archives to browse. Refresh inactive counts before deleting.');
+                return;
+            }
             status(feedback, 'Saved ' + data.total + ' replies in ' + data.id + '. Refresh archives to browse.');
         });
         saving = false;
@@ -303,7 +359,7 @@ SynthUi.page('playthroughs', ctx => {
     let deleting = false;
     let finished = false;
     deleteButton.addEventListener('click', () => {
-        if (!checked) return;
+        if (!checked || saving) return;
         target = checked;
         finished = false;
         const word = 'DELETE ' + target.id.slice(0, 8);
