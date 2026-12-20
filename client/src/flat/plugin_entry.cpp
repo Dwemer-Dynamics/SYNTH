@@ -857,6 +857,8 @@ void pump_runtime_impl() {
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();
             session->stop_dialogue();
         }
+        if (synth::adapters::commonlib::FlatGiftMenu::take_exchange_failure(runtime->generation()))
+            present_notification("SYNTH exchange unavailable.");
         session->set_composing(chat_composing());
         session->set_runtime_paused(runtime_paused);
         // Queued even while BookMenu pauses dialogue or the server is still connecting; delivery waits for the grant
