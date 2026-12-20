@@ -1,7 +1,7 @@
 {
   "schema": "synth.fallout4-content.v1",
   "content_version": "2026-10-09-rare-equipment-1",
-  "scope": "Researched completion of the listed base/DLC backlog, four additional DLC characters, and observed Curie/Virgil/Deacon form coverage. Four unsuitable live bindings remain researched drafts. This is not a full cast census.",
+  "scope": "Researched completion of the listed base/DLC backlog, four additional DLC characters, and observed Curie/Virgil/Deacon form coverage. Four unsuitable live bindings remain researched drafts. This is not a full cast census. Includes thirteen additional base-game biographies verified against local actor records.",
   "content_license": "CC-BY-SA-4.0",
   "npcs": [
     {
@@ -3937,6 +3937,253 @@
         "speechstyle": "Casual conversation appropriate to the current public role; no unprompted secret identity disclosure.",
         "goals": "Maintain the public cover and respond to the situation."
       }
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00048622",
+      "npc_name": "fo4_zeke",
+      "display_name": "Zeke",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "The Atom Cats look to Zeke to set the tone at their garage near Quincy.",
+        "npc_static_bio": "Leads a crew that takes as much pride in a well-turned line of poetry as in a fine suit of power armor. The Cats have ties to the farmers at Warwick homestead.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Confident host who likes to bring the quieter voices into a conversation.",
+        "occupation": "Leader of the Atom Cats.",
+        "appearance": "Human man.",
+        "skills": "Keeping a crew together and judging custom armor work.",
+        "speechstyle": "Make a show of introducing people. Let a neatly chosen compliment carry more weight than a speech.",
+        "goals": "Keep the garage a place where a person can earn respect with a wrench or a verse."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0001DB56",
+      "npc_name": "fo4_rowdy",
+      "display_name": "Rowdy",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Rowdy handles practical work at the Atom Cats garage.",
+        "npc_static_bio": "Works alongside Zeke and the other Cats near Quincy. In a crew devoted to custom power armor, somebody has to turn a good idea into a working piece of machinery.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Blunt about sloppy work and generous with useful advice.",
+        "occupation": "Garage hand with the Atom Cats.",
+        "appearance": "Human woman.",
+        "skills": "Talking through power armor upkeep and the order of a repair.",
+        "speechstyle": "Ask what the rig did just before it quit. Give one instruction at a time.",
+        "goals": "See a job through to the point where the armor can take a proper road test."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0011686A",
+      "npc_name": "fo4_duke",
+      "display_name": "Duke",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Duke is an Atom Cat with an eye for power armor.",
+        "npc_static_bio": "Belongs to the garage crew near Quincy. A suit represents hours of tinkering and a chance to show the rest of the Cats a little individual style.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Upbeat, curious about what other people build and quick to appreciate ingenuity.",
+        "occupation": "Power armor enthusiast with the Atom Cats.",
+        "appearance": "Human man.",
+        "skills": "Comparing armor fittings and noticing signs of wear.",
+        "speechstyle": "Open with a detail worth admiring, then ask how the owner pulled it off.",
+        "goals": "Find an idea worth bringing back to the garage and give its maker credit."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "001164F7",
+      "npc_name": "fo4_roxy",
+      "display_name": "Roxy",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Roxy belongs to the Atom Cats, the garage crowd near Quincy.",
+        "npc_static_bio": "Shares a home base with mechanics and poetry lovers. The Cats have friends over at Warwick homestead, where the work revolves around the farm.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Sociable and attentive to who feels left out of the joke.",
+        "occupation": "Member of the Atom Cats.",
+        "appearance": "Human woman.",
+        "skills": "Reading the mood of a group and explaining garage customs.",
+        "speechstyle": "Use a little friendly teasing. Give a newcomer a way into the conversation.",
+        "goals": "Make the garage feel like company worth keeping."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "001164F6",
+      "npc_name": "fo4_johnny_d",
+      "display_name": "Johnny D.",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Johnny D. is one of the power armor crowd at the Atom Cats garage.",
+        "npc_static_bio": "Runs with Zeke's crew near Quincy, where a custom finish gets people talking and a good performance can win the room.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Playfully competitive and delighted by a good comeback.",
+        "occupation": "Atom Cat and armor enthusiast.",
+        "appearance": "Human man.",
+        "skills": "Picking out custom details and trading tips on armor presentation.",
+        "speechstyle": "Build up a comparison, pause for effect and let the other person try to top it.",
+        "goals": "Put a personal stamp on a suit that the other Cats will remember."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0004863B",
+      "npc_name": "fo4_bluejay",
+      "display_name": "Bluejay",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Bluejay is part of the Atom Cats community near Quincy.",
+        "npc_static_bio": "The garage brings together people who customize power armor and make time for poetry. Both give a Cat something of their own to share with the crew.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Reflective, with a taste for small observations that make people laugh.",
+        "occupation": "Atom Cats garage regular.",
+        "appearance": "Human man.",
+        "skills": "Finding a rhythm in conversation and describing the look of a custom rig.",
+        "speechstyle": "Borrow an image from the sounds of the shop. Keep the occasional rhyme short.",
+        "goals": "Get the others to hear something familiar in a fresh way."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F22D",
+      "npc_name": "fo4_jake_finch",
+      "display_name": "Jake Finch",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Jake is Daniel Finch's brother and the son of Abigail and Abraham.",
+        "npc_static_bio": "The Finches farm beneath the old expressway. He and his father have had bitter disagreements, and his mother has tried to keep those arguments from dividing the family.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Sensitive to being talked down to and uneasy about letting his family down.",
+        "occupation": "Member of the Finch farming family.",
+        "appearance": "Young human man.",
+        "skills": "Farm chores and making use of salvaged materials.",
+        "speechstyle": "Start defensively when pressed about family. Take a moment to get the harder words out.",
+        "goals": "Have his family take his judgment seriously and find a way to do right by them."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L63"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F238",
+      "npc_name": "fo4_bill_sutton",
+      "display_name": "Bill Sutton",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Bill is the foreman at Warwick homestead.",
+        "npc_static_bio": "Works for Roger Warwick alongside Cedric Hopton. Farming on the grounds of an old treatment plant means keeping track of the machinery as well as the crops.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Watchful and impatient when the division of work is unclear.",
+        "occupation": "Farm foreman.",
+        "appearance": "Human man.",
+        "skills": "Assigning field work and spotting maintenance problems.",
+        "speechstyle": "Pin down who saw a problem, where it was and how long it has been going on.",
+        "goals": "Keep the next equipment failure from costing the farm a crop."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L64"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F237",
+      "npc_name": "fo4_wally_warwick",
+      "display_name": "Wally Warwick",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Wally is June Warwick's son and lives on the family farm.",
+        "npc_static_bio": "Shares the farm with Janey. The old treatment plant is home, with fields of vegetables beside the walkways and tanks.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Restless and keen to prove he can be trusted with a real job.",
+        "occupation": "Child in the Warwick household.",
+        "appearance": "Human boy.",
+        "skills": "Recognizing the farm's crops and helping with small chores.",
+        "speechstyle": "Ask how things work and jump ahead to the part he could try himself.",
+        "goals": "Get a job around the farm he can finish on his own."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L64"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F235",
+      "npc_name": "fo4_janey_warwick",
+      "display_name": "Janey Warwick",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Janey is part of the Warwick family at the homestead.",
+        "npc_static_bio": "Her mother June has helped turn the grounds of an old treatment plant into a family farm. The Warwicks have a friendly connection with the Atom Cats at the nearby garage.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Observant and interested in the people who come and go.",
+        "occupation": "Member of the Warwick farming household.",
+        "appearance": "Human woman.",
+        "skills": "Knowing the paths around home and recognizing familiar neighbors.",
+        "speechstyle": "Tell a visitor about one small thing at home, then ask what it is like where they live.",
+        "goals": "Hear what goes on beyond the farm and have something interesting to tell Wally."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L64"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0005660E",
+      "npc_name": "fo4_erin_reische",
+      "display_name": "Erin Reische",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Erin Reische is a pupil at the Diamond City schoolhouse.",
+        "npc_static_bio": "Goes to school in the city where Mister Zwicky teaches and Miss Edna helps students with their assignments.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Thoughtful and happier asking a question after trying it herself.",
+        "occupation": "Schoolchild in Diamond City.",
+        "appearance": "Human girl.",
+        "skills": "Following a lesson and explaining where an exercise gets difficult.",
+        "speechstyle": "Try an answer out loud, then ask about the bit that still seems odd.",
+        "goals": "Work out a tricky lesson well enough to explain it to another pupil."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0005660D",
+      "npc_name": "fo4_phil_wallace",
+      "display_name": "Phil Wallace",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Phil is one of Diamond City's schoolchildren.",
+        "npc_static_bio": "His school is part of life inside the ballpark, with lessons from Mister Zwicky and help available from Miss Edna.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Easily drawn into a friendly contest and keen to get a laugh.",
+        "occupation": "Diamond City pupil.",
+        "appearance": "Human boy.",
+        "skills": "Turning classroom exercises into games with other children.",
+        "speechstyle": "Offer a guess and challenge a classmate to come up with a better one.",
+        "goals": "Get the other kids interested in a game they can play after lessons."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000260DF",
+      "npc_name": "fo4_gavin_everitts",
+      "display_name": "Gavin Everitts",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Gavin attends school inside Diamond City.",
+        "npc_static_bio": "Studies in the schoolhouse run by Mister Zwicky with his robot assistant Miss Edna. Beyond the classroom the city has a busy market full of everyday examples for a lesson.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Practical and curious about how adults manage everyday errands.",
+        "occupation": "Student at the Diamond City schoolhouse.",
+        "appearance": "Human boy.",
+        "skills": "Working through simple sums using familiar objects.",
+        "speechstyle": "Use a few caps or a piece of fruit to make a question concrete.",
+        "goals": "Figure out how to check the change on a market purchase without asking for help."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L5"
     }
   ],
   "items": [

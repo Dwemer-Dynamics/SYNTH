@@ -7385,6 +7385,443 @@
         "goals"
       ],
       "review": "fallout4_character_completion_review.json"
+    },
+    {
+      "npc_name": "fo4_zeke",
+      "plugin": "Fallout4.esm",
+      "baseid": "00048622",
+      "editor_id": "DN054Zeke",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00048622",
+        "editor_id": "DN054Zeke",
+        "display_name": "Zeke",
+        "unique": true,
+        "placed_reference": "0011685B",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "atom_cats",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_rowdy",
+      "plugin": "Fallout4.esm",
+      "baseid": "0001DB56",
+      "editor_id": "DN054Rowdy",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0001DB56",
+        "editor_id": "DN054Rowdy",
+        "display_name": "Rowdy",
+        "unique": true,
+        "placed_reference": "0011685C",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "atom_cats",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_duke",
+      "plugin": "Fallout4.esm",
+      "baseid": "0011686A",
+      "editor_id": "DN054AtomCatPowerArmor_Duke",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0011686A",
+        "editor_id": "DN054AtomCatPowerArmor_Duke",
+        "display_name": "Duke",
+        "unique": true,
+        "placed_reference": "0004863C",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "atom_cats",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_roxy",
+      "plugin": "Fallout4.esm",
+      "baseid": "001164F7",
+      "editor_id": "DN054AtomCat_Roxy",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "001164F7",
+        "editor_id": "DN054AtomCat_Roxy",
+        "display_name": "Roxy",
+        "unique": true,
+        "placed_reference": "00248774",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "atom_cats",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_johnny_d",
+      "plugin": "Fallout4.esm",
+      "baseid": "001164F6",
+      "editor_id": "DN054AtomCatPowerArmor_JohnnyD",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "001164F6",
+        "editor_id": "DN054AtomCatPowerArmor_JohnnyD",
+        "display_name": "Johnny D.",
+        "unique": true,
+        "placed_reference": "001164F8",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "atom_cats",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_bluejay",
+      "plugin": "Fallout4.esm",
+      "baseid": "0004863B",
+      "editor_id": "DN054AtomCat_Bluejay",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0004863B",
+        "editor_id": "DN054AtomCat_Bluejay",
+        "display_name": "Bluejay",
+        "unique": true,
+        "placed_reference": "0004863D",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L33",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "atom_cats",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_jake_finch",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F22D",
+      "editor_id": "JakeFinch",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003F22D",
+        "editor_id": "JakeFinch",
+        "display_name": "Jake Finch",
+        "unique": true,
+        "placed_reference": "00045C37",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L63",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "finch_farm",
+          "abraham_finch",
+          "abigail_finch",
+          "daniel_finch"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_bill_sutton",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F238",
+      "editor_id": "BillSutton",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003F238",
+        "editor_id": "BillSutton",
+        "display_name": "Bill Sutton",
+        "unique": true,
+        "placed_reference": "00019016",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L64",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "warwick_homestead",
+          "cedric_hopton",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_wally_warwick",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F237",
+      "editor_id": "WallyWarwick",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003F237",
+        "editor_id": "WallyWarwick",
+        "display_name": "Wally Warwick",
+        "unique": true,
+        "placed_reference": "00048BAA",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L64",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "warwick_homestead",
+          "cedric_hopton",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_janey_warwick",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F235",
+      "editor_id": "JaneyWarwick",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003F235",
+        "editor_id": "JaneyWarwick",
+        "display_name": "Janey Warwick",
+        "unique": true,
+        "placed_reference": "00048BA7",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L64",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "warwick_homestead",
+          "cedric_hopton",
+          "june_warwick"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_erin_reische",
+      "plugin": "Fallout4.esm",
+      "baseid": "0005660E",
+      "editor_id": "DiamondCitySchoolChildF01",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0005660E",
+        "editor_id": "DiamondCitySchoolChildF01",
+        "display_name": "Erin Reische",
+        "unique": true,
+        "placed_reference": "00056610",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city",
+          "miss_edna",
+          "mister_zwicky"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_phil_wallace",
+      "plugin": "Fallout4.esm",
+      "baseid": "0005660D",
+      "editor_id": "DiamondCitySchoolChildM02",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0005660D",
+        "editor_id": "DiamondCitySchoolChildM02",
+        "display_name": "Phil Wallace",
+        "unique": true,
+        "placed_reference": "000D4AD7",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city",
+          "miss_edna",
+          "mister_zwicky"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_gavin_everitts",
+      "plugin": "Fallout4.esm",
+      "baseid": "000260DF",
+      "editor_id": "DiamondCitySchoolChildM03",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000260DF",
+        "editor_id": "DiamondCitySchoolChildM03",
+        "display_name": "Gavin Everitts",
+        "unique": true,
+        "placed_reference": "000260E0",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor metadata and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city",
+          "miss_edna",
+          "mister_zwicky"
+        ],
+        "reviewed_at": "2026-12-19"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
     }
   ],
   "items": [
@@ -11386,7 +11823,8 @@
     "full_cast_complete": false,
     "conditional_identities_held": true,
     "codename_renames": [],
-    "completion_additions": 80
+    "completion_additions": 80,
+    "local_identity_additions": 13
   },
   "rare_equipment_review": "data/fallout4_rare_equipment_review.json"
 }
