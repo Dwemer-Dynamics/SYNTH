@@ -656,6 +656,17 @@ exactly when the loaded anchor's snapshot covers its heard row.
 - [ ] Named offers including "I have a gift for you, X" continue to use the direct
   exact observed Player-to-NPC transfer without opening the generic gift screen.
 
+## Flat Interact item evidence
+
+- [ ] With a fixed recipient and stack, advance only capture serial and wall time.
+  Reject confirmation for missing, unchanged or regressed game time. Advancing
+  the calendar afterward must not revive the consumed choice.
+- [ ] Reload the same save with an identical stack and recipient. Reject the old choice.
+- [ ] Interrupt inventory inspection with a menu, a freeze or save identity loss.
+  Reject the sample. Check a transient interruption between samples separately.
+- [ ] Before exposing the chooser, verify pause acquisition and release, a later
+  simulation step, cancellation and input restoration on supported flat Fallout.
+  Confirm no transfer or dialogue is dispatched on interruption.
 
 ## Player-pack gifts
 
@@ -1015,3 +1026,9 @@ the frozen origin capture.
 - [ ] On flat, remove two worn armor pieces by text and audio. Verify both remain in inventory.
 - [ ] Change the second piece, enter combat, cancel or load during removal. Check partial results and stale work.
 - [ ] Check single weapons on older peers and absence of batch offers on VR.
+
+## Player exchange
+
+- [ ] On flat, confirm the exact placed target once and check focus restoration, the native inventory owner and close without changes.
+- [ ] Cancel during authorization, save, reload, disconnect, move away, start combat or replace the target. No late opening or gift event.
+- [ ] Verify older peers and VR hide Exchange. Check spoken gifts separately.

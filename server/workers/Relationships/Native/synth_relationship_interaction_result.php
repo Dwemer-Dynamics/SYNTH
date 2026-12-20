@@ -65,6 +65,7 @@ function synth_relationship_complete_interaction($db, int $jobId, string $token,
                 $event['request_id'],$change['actor_id'],$change['subject_id'],$change['prior_revision'],$change['state']['aff'],$change['state']['type'],
                 $revisionJson,$resultId,$detailsJson);
             \Synth\Core\DbManager\Dao\RelationshipRevisionSourceDao::current($db)->add($revisionId,$job['response_history_event_id']);
+            \Synth\Managers\ExtensionManager\CommittedEvents::stored($db, 'relationship', $input['context']['playthrough_id'], $revisionId);
         }
         if (!\Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->markReady($jobId,$token)) throw new SYNTHProtocolCancelled('interaction_lease_lost');
         return $resultId;

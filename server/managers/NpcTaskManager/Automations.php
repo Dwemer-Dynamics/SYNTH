@@ -14,7 +14,7 @@ use Synth\Managers\GameRpc\ActiveQuests;
 /** Inspect stored work and withdraw one routine or commitment. */
 final class Automations {
     /** Check the displayed load before the live probe. No database lock is held while waiting for the game. */
-    private static function verifiedLoad(array $body, ?array $load = null): ?array {
+    public static function verifiedLoad(array $body, ?array $load = null): ?array {
         $load ??= AiQuest::loadedSession();
 
         return $load !== null && hash('sha256', json_encode($load, JSON_THROW_ON_ERROR)) === $body['load']
@@ -120,13 +120,25 @@ final class Automations {
             ];
         }
 
+        $errands = $data['hours_available'] && in_array(NpcSchedules::CAPABILITY, $capabilities, true)
+            ? Errands::overview($db, $load) : [];
+
+        // A concurrent edit between the two reads must never authorize different confirmation text.
+        $displayed = array_column($data['commitments'], null, 'id');
+        foreach ($errands as $index => $errand) {
+            if (!isset($displayed[$errand['id']]['revision']) || $displayed[$errand['id']] !== $errand['commitment']) {
+                return null;
+            }
+            unset($errands[$index]['commitment']);
+        }
+
         return AiQuest::loadedSession() !== $load ? null : [
             'playthrough' => $load['playthrough_id'], 'load' => hash('sha256', json_encode($load, JSON_THROW_ON_ERROR)),
             'runtime' => $data['runtime_variant'], 'context_at' => $data['received_at'],
             'schedule_limit' => $flat && in_array(NpcSchedules::CAPABILITY, $capabilities, true) ? NpcSchedules::MAX_ENTRIES : 0,
             'social' => $social, 'routines' => $data['routines'], 'commitments' => $data['commitments'], 'visits' => $visits,
             'recent_visits' => $recentVisits, 'hours_available' => $data['hours_available'],
-            'places_available' => $data['hours_available'],
+            'places_available' => $data['hours_available'], 'errands' => $errands,
         ];
     }
 

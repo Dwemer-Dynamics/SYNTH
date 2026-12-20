@@ -22,7 +22,7 @@ final class MemorySummary extends AbstractMemorySummary
 
     /** Publish all conversations under the one generating job's lease. */
     public static function publishFromJob(object $db, int $jobId, string $sessionId, string $requestId, int|string $generation,
-        string $token, array $summaries, string $contextSequence, ?string $embeddingJson): ?int
+        string $token, array $summaries, string $contextSequence, ?string $embeddingJson): array
     {
         return MemorySummaryDao::current($db)->publishFromJob($jobId, $sessionId, $requestId, $generation,
             $token, $summaries, $contextSequence, $embeddingJson);

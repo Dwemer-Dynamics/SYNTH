@@ -28,6 +28,11 @@ final class RuntimeContext extends AbstractRuntimeContext
         );
     }
 
+    // Use the same active-load and idle-turn check as native settings, with the recipient pinned.
+    public static function allowsExchange(array $request): bool {
+        return RuntimeContextDao::current()->canReadGlobals($request, exchange: true);
+    }
+
     /** Only a completed publication of the current player can open global settings. */
     public static function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false): bool
     {

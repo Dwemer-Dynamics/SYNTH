@@ -677,8 +677,8 @@ final class GameplayLearning
      */
     public static function plantRumor(array $body): array
     {
-        if (array_diff(array_keys($body), ['where', 'text', 'lifetime_days', 'playthrough']) !== []) {
-            throw EditError::invalid('Send only where, text, lifetime_days and an optional playthrough.', 'bad_body');
+        if (array_diff(array_keys($body), ['where', 'text', 'lifetime_days', 'playthrough', 'load_key']) !== []) {
+            throw EditError::invalid('Send only where, text, lifetime_days and optional playthrough and load_key.', 'bad_body');
         }
         $where = is_string($body['where'] ?? null) ? trim($body['where']) : '';
         $place = mb_strtolower($where, 'UTF-8') === 'everywhere' ? '' : GameplayKnowledge::tag($where);
@@ -716,7 +716,7 @@ final class GameplayLearning
     public static function extendRumor(int $factId, array $body): array
     {
         $days = $body['days'] ?? null;
-        if (array_diff(array_keys($body), ['days', 'playthrough']) !== [] || !is_int($days) || $days < 1 || $days > self::MAX_MANUAL_DAYS) {
+        if (array_diff(array_keys($body), ['days', 'playthrough', 'load_key']) !== [] || !is_int($days) || $days < 1 || $days > self::MAX_MANUAL_DAYS) {
             throw EditError::invalid('Send days: 1 to 365.', 'invalid_days');
         }
         $result = WorldKnowledgeGameplay::extendFact(self::editableLoad($body), $factId, $days, GameplayKnowledge::GAMETS_PER_DAY,
@@ -730,7 +730,23 @@ final class GameplayLearning
         };
     }
 
-    // The sole active load a hand-written rumor or an Extend applies to; refused while the layer is off or nothing is loaded.
+    // Visibility changes require a reviewed load and row, even for clients that omit scope on older edits.
+    public static function setRumorSuppressed(int $factId, array $body, bool $suppressed): array
+    {
+        if ($factId < 1 || count($body) !== 3 || !is_string($body['playthrough'] ?? null)
+            || !is_string($body['load_key'] ?? null) || !is_string($body['revision'] ?? null)
+            || !preg_match('/\A[a-f0-9]{32}\z/', $body['revision'])) {
+            throw EditError::invalid('Refresh to review this rumor before editing.', 'invalid_review');
+        }
+        $load = self::editableLoad($body);
+        if (!WorldKnowledgeGameplay::setSuppressed($load, $factId, $body['revision'], $suppressed)) {
+            throw EditError::conflict('The rumor or load changed. Refresh before writing.', 'rumor_changed');
+        }
+
+        return ['fact_id' => $factId, 'suppressed' => $suppressed];
+    }
+
+    // The sole active load for dashboard edits. Older Add and Extend clients can omit the load key.
     private static function editableLoad(array $body): array
     {
         if (!GameplayKnowledge::enabled()) {
@@ -741,7 +757,8 @@ final class GameplayLearning
             throw EditError::conflict('One active playthrough with a game clock is required. Load a save first.', 'no_load');
         }
 
-        if (array_key_exists('playthrough', $body) && $body['playthrough'] !== $load['playthrough_id']) {
+        if ((array_key_exists('playthrough', $body) && $body['playthrough'] !== $load['playthrough_id'])
+            || (array_key_exists('load_key', $body) && $body['load_key'] !== $load['load_key'])) {
             throw EditError::conflict('The playthrough changed. Refresh before writing.', 'load_changed');
         }
         return $load;

@@ -117,9 +117,9 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
     }
 
     /** Runs one NPC editor write and records the profile change it made. */
-    public static function recordedEdit(int $npcId, \Closure $write): mixed
+    public static function recordedEdit(int $npcId, \Closure $write, ?array &$change = null): mixed
     {
-        return NpcProfileRevisionDao::current()->withRecordedEdit($npcId, 'web', $write);
+        return NpcProfileRevisionDao::current()->withRecordedEdit($npcId, 'web', $write, $change);
     }
 
     /**

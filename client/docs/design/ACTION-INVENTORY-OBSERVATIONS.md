@@ -222,3 +222,15 @@ A batch names two to ten distinct, uniquely held armor or clothing bases in the 
 Each native call rechecks the actor, combat, retained stack, deadline and ownership. Quest aliases are refused.
 A failed step stops the batch. Earlier pieces may already be off. Never retry or automatically equip them.
 Success requires all selected pieces to remain present, unworn and unchanged in count at the final read.
+
+## Player-controlled inventory exchange
+
+The non-pausing flat wheel checks the newest acknowledged placed NPC through
+direct local POST context/exchange before showing Exchange and again on Open inventory.
+exchange.offer.v1 and exchange.confirm.v1 bind session_id, playthrough_id,
+context_request_id, generation, context_sequence, opening, request_id, form_id
+and origin_plugin. A 200 response echoes the request with authorized true.
+Cancel retires the opening's child request locally. Neither read queues work on the server.
+Only the game thread can consume confirmation, once, after focus returns and the
+same actor passes fresh inspection. Fallout controls item choice. Script admission
+says nothing about a transfer, a gift or an NPC reaction. No VR or stack picker.

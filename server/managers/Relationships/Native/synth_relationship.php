@@ -152,6 +152,7 @@ function synth_relationship_publish($db, string $subject, int $delta, ?string $t
             $event['session_id'],$event['generation'],$event['context_sequence'],$event['request_id'],
             $pair['actor_id'],$pair['subject_id'],$expectedRevision,$affinity,$newType,$input,$hash,$evaluationResult,$detailsJson);
         foreach ($sources as $source) \Synth\Core\DbManager\Dao\RelationshipRevisionSourceDao::current($db)->add($id,$source);
+        \Synth\Managers\ExtensionManager\CommittedEvents::stored($db, 'relationship', $pair['playthrough_id'], $id);
         return $id;
     },2000);
 }

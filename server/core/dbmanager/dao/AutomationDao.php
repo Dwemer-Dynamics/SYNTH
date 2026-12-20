@@ -9,6 +9,7 @@ namespace Synth\Core\DbManager\Dao;
 /** Settings projections and conditional removal of one routine or commitment. */
 final class AutomationDao {
     use UsesEntityManager;
+    use ErrandStorage;
 
     /** Run one independent read of the latest load and its context. */
     public function loadedSnapshot(\Closure $project): array {

@@ -9,6 +9,22 @@
 
 - [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.
 
+## Committed extension events
+
+- [ ] With inline and queued observers, verify one public receipt per action and separate NPC edits,
+  diary, memory and relationship writes. Retry, cancel, roll back and disable between deliveries.
+  Check shared NPC scope, two saves, private narration and absence of private content in queued files.
+
+## Errand scripts
+
+- [ ] Check one event per completed cycle, interruption or cancellation. Retry a final answer
+  and roll back admission. Neither should emit another event.
+
+- [ ] Flat, anchored save with meetings enabled. Start a two-place errand, observe each arrival,
+  delay and answer a question. Check cancellation, conflicting meetings, cooldown, reload,
+  missed travel and an unloaded actor. Verify no duplicate movement or invented stay.
+- [ ] Check unsupported clients, disabled meetings and VR receive no errand entry.
+
 ## Timeline archive review
 
 - [ ] Copy location flags and Background Life rules on a disposable inactive ID. Change both,
@@ -565,6 +581,8 @@ See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). Disposable c
 
 - [ ] Search across pages, combine rumor filters, and open a gameplay setting from the dashboard.
 - [ ] Check earlier saves hide future facts. Confirm a witness-only verdict never displays reached regions.
+- [ ] Suppress a rumor in Facts and restore it in Rumors. Check witnesses, delayed spread, judge,
+      prewar exclusions and original expiry. Repeat on flat and VR. Reject edits after reloading a save.
 - [ ] Switch playthroughs before Add rumor or Extend and verify refusal. Confirm expired rows have no Extend.
 - [ ] In game verify only the appropriate audience hears a hand-written rumor and authored articles stay intact.
 
@@ -1431,3 +1449,9 @@ See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
 - [ ] On flat, remove two worn armor pieces by text and audio. Verify both remain in inventory.
 - [ ] Change the second piece, enter combat, cancel or load during removal. Check partial results and stale work.
 - [ ] Check single weapons on older peers and absence of batch offers on VR.
+
+## Player exchange
+
+- [ ] On flat, confirm the exact placed target once and check focus restoration, the native inventory owner and close without changes.
+- [ ] Cancel during authorization, save, reload, disconnect, move away, start combat or replace the target. No late opening or gift event.
+- [ ] Verify older peers and VR hide Exchange. Check spoken gifts separately.

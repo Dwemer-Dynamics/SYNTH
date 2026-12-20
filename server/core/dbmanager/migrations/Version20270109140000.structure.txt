@@ -1,0 +1,7 @@
+column|public|core_npc_errand|player_id|bigint|int8|NO||
+column|public|core_npc_errand|script|jsonb|jsonb|NO||
+column|public|core_npc_errand|task_id|bigint|int8|NO||
+constraint|public|core_npc_errand|core_npc_errand_pkey|p|t|PRIMARY KEY (task_id, player_id)
+constraint|public|core_npc_errand|core_npc_errand_task_id_fkey|f|t|FOREIGN KEY (task_id) REFERENCES core_npc_task(id) ON DELETE CASCADE
+index|public|core_npc_errand|core_npc_errand_pkey|CREATE UNIQUE INDEX core_npc_errand_pkey ON public.core_npc_errand USING btree (task_id, player_id)
+table|public|core_npc_errand|BASE TABLE

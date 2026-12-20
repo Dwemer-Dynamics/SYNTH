@@ -23,18 +23,18 @@ final class MemorySummaryDao
     // a statement fails. $visibleCte is the fixed WITH list built by synth_memory_visible_batch_cte().
 
     /**
-     * One fenced transition and one insert for the entire answer. Return the first summary ID to the dispatcher.
+     * One fenced transition and one insert for the entire answer. Return every stored ID in conversation order with its batch scope.
      * Each summary requires a distinct job ID. Additional results get terminal receipts, never work:
      * only the original job owns memory_batch_id, a lease and the checkpoint. Every summary references
      * that same frozen batch directly. A failure anywhere rolls back the ready transition and all results.
      */
     public function publishFromJob(int $jobId, string $sessionId, string $requestId, int|string $generation,
-        string $token, array $summaries, string $contextSequence, ?string $embeddingJson): ?int
+        string $token, array $summaries, string $contextSequence, ?string $embeddingJson): array
     {
         if (!$summaries || !array_is_list($summaries) || (count($summaries) > 1 && $embeddingJson !== null)) {
             throw new \InvalidArgumentException('Invalid memory publication');
         }
-        $id = $this->connection()->fetchOne(
+        return $this->connection()->fetchAllAssociative(
             "WITH accepted AS (
                 UPDATE public.core_worker_job j SET state='ready',lease_until=NULL,updated_at=clock_timestamp()
                 FROM public.core_memory_batch b
@@ -42,7 +42,7 @@ final class MemorySummaryDao
                     AND j.state='running' AND j.lease_token=:token AND j.lease_until>clock_timestamp() AND j.deadline_at>clock_timestamp()
                     AND j.payload->>'context_sequence'=:sequence AND b.id=j.memory_batch_id
                     AND COALESCE(jsonb_array_length(b.input_payload->'conversation_starts'),1)=CAST(:count AS integer)
-                RETURNING j.id,j.memory_batch_id,j.session_id,j.request_id,j.turn_id,j.generation,j.actor_identity_id
+                RETURNING j.id,j.memory_batch_id,j.session_id,j.request_id,j.turn_id,j.generation,j.actor_identity_id,b.playthrough_id
              ), entries AS (
                 SELECT summary,n FROM jsonb_array_elements_text(CAST(:summaries AS jsonb)) WITH ORDINALITY m(summary,n)
              ), receipts AS (
@@ -60,13 +60,11 @@ final class MemorySummaryDao
                 SELECT a.memory_batch_id,r.id,e.summary,CAST(:embedding AS public.vector)
                 FROM accepted a CROSS JOIN results r JOIN entries e ON e.n=r.n
                 ORDER BY e.n RETURNING id,job_id
-             ) SELECT s.id FROM saved s JOIN accepted a ON a.id=s.job_id",
+             ) SELECT s.id,a.playthrough_id FROM saved s JOIN results r ON r.id=s.job_id CROSS JOIN accepted a ORDER BY r.n",
             ['job' => $jobId, 'session' => $sessionId, 'request' => $requestId, 'generation' => $generation, 'token' => $token,
                 'count' => count($summaries), 'summaries' => json_encode($summaries, JSON_THROW_ON_ERROR),
                 'sequence' => $contextSequence, 'embedding' => $embeddingJson]
         );
-
-        return $id === false ? null : (int) $id;
     }
 
     /** How many summaries are visible to the current reader. */

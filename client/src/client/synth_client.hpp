@@ -1655,7 +1655,8 @@ private:
 #endif
         const auto grant = globals ? paired_menu_grant_.load() : nullptr;
         if (globals && (!grant || !globalsAllowed())) return {409, {}};
-        const bool reader = globals || route == "diary/page" || route == "bgl/page";
+        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "context/exchange";
+        if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
         if (route == "bgl/page" && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
@@ -1678,7 +1679,7 @@ private:
                 .body = std::move(body),
                 .timeout_ms = 8'000,
                 .accept = "application/json",
-                .maximum_response_bytes = inspection ? 524288U : globals ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = inspection ? 524288U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
 #if !defined(SYNTH_WITH_F4SEVR)
             request.common = common;

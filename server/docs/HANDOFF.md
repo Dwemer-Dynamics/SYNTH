@@ -15,6 +15,20 @@ repertoire and a single ready native speech line. No database migration or provi
 
 Flat and VR returns share one registration check. Keep the victim identity in the renewal key through both murder arrival orders.
 
+## Committed extension events
+
+The [extension event table](../managers/ExtensionManager/README.md) lists receipt, NPC, diary,
+memory, plan and relationship notifications. Native writes register observers on the owning request
+transaction. Keep replay returns before registration and publish only after the outer commit.
+An external transaction with no observable commit skips notification. Delivery is best effort.
+
+## Errand scripts
+
+[Errand scripts](../managers/NpcTaskManager/README.md#errand-scripts) attach to existing open
+commitments. Keep progression inside admitted contexts and status projection read-only.
+Admission passes terminal run IDs to the protocol commit owner. Management publishes after its own commit.
+Version20270109140000 preserves definitions separately from task revisions.
+
 ## Profile connector choices
 
 Profiles saves named chat choices and targeted PipVision (`PROFILE_ITT_ID`) in profile metadata.
@@ -463,8 +477,9 @@ model-answer review, migration or game run. VR is unavailable. See
 
 World Knowledge → Dynamic Knowledge opens Facts. Acquaintances and Rumors share the playthrough inspector.
 Search and state, source and severity filters run before pagination. Settings links open the global editor.
-Add rumor and Extend send the displayed playthrough and reject a different load owner. Article access,
-prompt selection and worker behavior are unchanged.
+Add rumor and Extend send the displayed playthrough and load key. Suppress and Restore also require
+the reviewed fact revision. Suppressed facts stay in history and leave prompts, daily scans and judging.
+Apply Version20270109130000 before serving the dashboard or starting workers.
 
 ## NPC World Knowledge tags
 
@@ -1459,3 +1474,10 @@ adds editable rows. Page selection reuses existing links and preserves the unsav
 
 Flat v2 supports negotiated multi-piece UnequipItem. Older peers retain single-item behavior.
 Native acceptance remains open.
+
+## Player-controlled inventory exchange
+
+The flat wheel now offers Exchange for the exact acknowledged placed NPC.
+The direct local check runs before display and again after explicit confirmation.
+Fallout owns item selection. No stack picker, automatic transfer or VR control.
+Check cancellation and focus restoration on the supported flat runtime.

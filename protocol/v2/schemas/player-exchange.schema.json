@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/player-exchange.schema.json",
+  "title": "Flat inventory exchange request and its authorized echo",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type","session_id","playthrough_id","context_request_id","generation","context_sequence","opening","request_id","form_id","origin_plugin"],
+  "$defs": {
+    "id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "serial": {"type":"integer","minimum":1,"maximum":9007199254740991}
+  },
+  "properties": {
+    "type": {"enum":["exchange.offer.v1","exchange.confirm.v1"]},
+    "session_id": {"$ref":"#/$defs/id"},
+    "playthrough_id": {"$ref":"#/$defs/id"},
+    "context_request_id": {"$ref":"#/$defs/id"},
+    "generation": {"$ref":"#/$defs/serial"},
+    "context_sequence": {"$ref":"#/$defs/serial"},
+    "opening": {"$ref":"#/$defs/serial"},
+    "request_id": {"$ref":"#/$defs/serial"},
+    "form_id": {"type":"string","pattern":"^0x(?!FF|00000000|00000014)[A-F0-9]{8}$"},
+    "origin_plugin": {"type":"string","maxLength":255,"pattern":"^[^/\\\\:\\u0000-\\u001f]+\\.[Ee][Ss][MmPpLl]$"},
+    "authorized": {"const":true}
+  },
+  "examples": [
+    {"type":"exchange.confirm.v1","session_id":"sess","playthrough_id":"pt","context_request_id":"ctx","generation":1,
+     "context_sequence":3,"opening":2,"request_id":2,"form_id":"0x00000ABC","origin_plugin":"A.esp"}
+  ]
+}

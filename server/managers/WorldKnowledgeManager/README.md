@@ -198,9 +198,15 @@ per-NPC learn and track switches, and learning on the native turn (it runs no po
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors
 (facts with a spread schedule, and hand-written rumors), with each fact's severity, expiry, latest renewal and judge
 verdict. The management read `control/worldknowledge-play` accepts view, limit, offset and literal search (q). Facts and rumors also
-accept state (live or expired), origin (manual or gameplay) and severity. Dynamic Knowledge shows global
-learning and rumor settings, the last scanned game day and entry counts, with links to their editors. Both writes accept an optional playthrough
-that must match the active load when supplied.
+accept state (live, expired or suppressed), origin (manual or gameplay) and severity. Dynamic Knowledge shows global
+learning and rumor settings, the last scanned game day and entry counts, with links to their editors. Add and Extend accept optional
+playthrough and load_key values that must match the active load when supplied.
 Only one active session with a matching current-generation snapshot provides a scope. The newest snapshot sequence
 sets the time ceiling. This is stored history, including expired facts, not a prediction of prompt selection.
-The inspector never edits articles; its only gameplay writes are Add rumor and Extend, each on a click. It omits meeting totals that can include later visits.
+The inspector never edits articles. It omits meeting totals that can include later visits.
+
+Suppress and Restore post to `edit/worldknowledge/rumor/{fact_id}/suppress` or `/restore` with the
+displayed playthrough, load_key and revision. A changed row or load requires a refresh. Suppression takes
+precedence over Live and Expired in the filters. It hides the incident from prompts, scans, judging and
+extensions. Restore changes no dates, audience tags or verdicts. Ordinary rewind and retirement still apply.
+Previously generated dialogue and independent rumors remain in history.

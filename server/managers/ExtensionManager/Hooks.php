@@ -46,18 +46,31 @@ final class Hooks
     public const NPC_REGISTERED = 'npc.registered';
     public const PLAYTHROUGH_STARTED = 'playthrough.started';
 
+    public const CORE_ACTION_COMPLETED = 'core.action.completed';
+    public const NPC_SAVED = 'npc.saved';
+    public const MEMORY_RECORDED = 'memory.recorded';
+    public const DIARY_PUBLISHED = 'diary.published';
+    public const RELATIONSHIP_SETTLED = 'relationship.settled';
+    public const NPC_PLAN_FINISHED = 'npc.plan.finished';
+
+    public const COMMITTED_CHANGES = [
+        self::CORE_ACTION_COMPLETED, self::NPC_SAVED, self::MEMORY_RECORDED,
+        self::DIARY_PUBLISHED, self::RELATIONSHIP_SETTLED, self::NPC_PLAN_FINISHED,
+    ];
+
     public const FILTERS = [
         self::DIALOGUE_CONTEXT_SECTIONS, self::DIALOGUE_PROMPT_MESSAGES, self::API_REQUEST, self::API_RESPONSE,
         self::GAME_EVENT_RECEIVED, self::DIALOGUE_REQUEST_RECEIVED, self::DIALOGUE_LISTENER_RESOLVED,
         self::DIALOGUE_RESPONSE_SCHEMA, self::DIALOGUE_REPLY_PARSED, self::TTS_TEXT, self::RELATIONSHIP_EVALUATION_CONTEXT,
     ];
     public const EVENTS = [
+        ...self::COMMITTED_CHANGES,
         self::GAME_CONTEXT_RECEIVED, self::DIALOGUE_REPLY_COMPLETED, self::APP_BOOT, self::SAVE_CREATED, self::SAVE_LOADED,
         self::GAME_EVENT_RECORDED, self::NPC_REGISTERED, self::PLAYTHROUGH_STARTED,
     ];
 
     /** Events a DeferredEventSink may take; every other event runs inline. */
-    public const DEFERRABLE = [self::GAME_CONTEXT_RECEIVED, self::DIALOGUE_REPLY_COMPLETED,
+    public const DEFERRABLE = [...self::COMMITTED_CHANGES, self::GAME_CONTEXT_RECEIVED, self::DIALOGUE_REPLY_COMPLETED,
         self::GAME_EVENT_RECORDED, self::NPC_REGISTERED, self::PLAYTHROUGH_STARTED];
 
     public static function all(): array
