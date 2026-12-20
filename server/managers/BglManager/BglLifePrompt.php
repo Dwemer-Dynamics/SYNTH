@@ -139,6 +139,22 @@ final class BglLifePrompt
                     . ($encounter['summary'] === null ? '.' : '; you talked: ' . self::escape(mb_substr($encounter['summary'], 0,
                         self::MAX_TALK, 'UTF-8'))));
         }
+        // Reserve the purse, trade rules and player letter before admitting optional history.
+        $tail = '';
+        if ($caps !== null) {
+            $tail .= "\nCaps you have put by on your own: about {$caps}.";
+        }
+        if ($shop !== null) {
+            $tail .= "\nYou keep a {$shop} shop. If {$player} wants to trade, you may offer them a deal on something you really carry "
+                . "(Barter); {$player} decides, and nothing changes hands without their yes.";
+        }
+        if ($received !== null) {
+            $tail .= "\n" . ($received['read']
+                ? "{$player} wrote you a letter (" . ($journal->dateTimeOf($received['gamets']) ?? 'recently') . '), which you have read: "'
+                    . self::escape(mb_substr($received['body'], 0, self::MAX_LETTER, 'UTF-8')) . '"'
+                : "{$player} has sent you a letter that you have not read yet; you do not know what it says.");
+        }
+
         $heading = "\nWhat you did on your own lately, newest first:";
         foreach ($done as $row) {
             if ($row['status'] === 'done' && in_array($row['action'], ['buy', 'sell'], true)) {
@@ -151,25 +167,13 @@ final class BglLifePrompt
             }
             // Keep totals and their quantities together at the prompt boundary.
             $line = $heading . "\n- (" . ($journal->dateTimeOf($row['gamets']) ?? 'recently') . ') ' . self::escape($text);
-            if (strlen($body . $line) > self::MAX_BYTES) {
+            if (strlen($body . $line . $tail) > self::MAX_BYTES) {
                 break;
             }
             $body .= $line;
             $heading = '';
         }
-        if ($caps !== null) {
-            $body .= "\nCaps you have put by on your own: about {$caps}.";
-        }
-        if ($shop !== null) {
-            $body .= "\nYou keep a {$shop} shop. If {$player} wants to trade, you may offer them a deal on something you really carry "
-                . "(Barter); {$player} decides, and nothing changes hands without their yes.";
-        }
-        if ($received !== null) {
-            $body .= "\n" . ($received['read']
-                ? "{$player} wrote you a letter (" . ($journal->dateTimeOf($received['gamets']) ?? 'recently') . '), which you have read: "'
-                    . self::escape(mb_substr($received['body'], 0, self::MAX_LETTER, 'UTF-8')) . '"'
-                : "{$player} has sent you a letter that you have not read yet; you do not know what it says.");
-        }
+        $body .= $tail;
 
         // Never displace letters or split a price. These category rates apply only to off-screen NPC purchases.
         if ($caps !== null && isset(BglEconomy::MERCHANTS[$shop])) {
