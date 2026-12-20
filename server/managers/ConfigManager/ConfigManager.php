@@ -319,6 +319,13 @@ class ConfigManager
             throw new InvalidArgumentException('Expected an integer from 0 to 100.');
         }
         $normalised = $this->normaliseValue($definition, $value);
+        if ($key === 'CORE_CONNECTOR_SMALL' && $normalised !== 0) {
+            $row = $normalised > 0 && $normalised <= 2147483647
+                ? (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById($normalised) : null;
+            if (!is_array($row) || !\Synth\Managers\DecisionManager\DecisionRoute::supportsChat($row)) {
+                throw new InvalidArgumentException('Choose a supported non-reasoning chat model or None.');
+            }
+        }
         if ($key === 'CORE_CONNECTOR_DIARY' && ($normalised < 0 || $normalised > 2147483647
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing diary model or None.');

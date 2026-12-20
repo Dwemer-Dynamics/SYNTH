@@ -64,7 +64,7 @@ SynthUi.page('quickstart', ctx => {
         $('[data-router-slot-list]').replaceChildren(...slots.map(item => h('li', {}, h('strong', {text: item.name + ': '}),
             {empty: 'empty, OpenRouter fills it', kept: 'kept (' + item.label + ')', off: 'stays off (no OpenRouter PipVision driver)'}[item.state])));
     };
-    const ROUTER_NAMES = {decision: 'NPC action decisions', two_step: 'Two-step actions', vision: 'PipVision'};
+    const ROUTER_NAMES = {small: 'Small Background', two_step: 'Two-step actions', vision: 'PipVision'};
     const routerSummary = outcome => {
         const names = state => Object.entries(outcome).filter(([, value]) => value === state).map(([slot]) => ROUTER_NAMES[slot] || slot);
         const [filled, kept, off] = ['filled', 'kept', 'off'].map(names);

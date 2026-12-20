@@ -10,7 +10,7 @@
  * to the game.
  *
  * Off unless QUEST_AUTHORED_PROGRESSION_ENABLED is on (default off: each eligible answer costs one decision call), and
- * only with a Jev decision connector (CORE_CONNECTOR_DECISION). An NPC with no current step costs nothing.
+ * only with a dedicated or Small model. An NPC with no current step costs nothing.
  */
 declare(strict_types=1);
 
@@ -18,7 +18,7 @@ namespace Synth\Managers\QuestManager;
 
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
-use Synth\Managers\DecisionManager\TypedChoice;
+use Synth\Managers\DecisionManager\DecisionRoute;
 use Synth\Managers\DialogueManager\TurnContext;
 use Throwable;
 
@@ -68,7 +68,7 @@ final class AuthoredQuestProgression
             || synth_protocol_response_is_narrator() || !self::enabled()) {
             return;
         }
-        $connector = (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_DECISION') ?? 0);
+        $connector = DecisionRoute::connector();
         $reply = trim(implode(' ', array_filter((array) \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar, 'is_string')));
         $characterId = AuthoredQuests::speakerId($turn->db, $playthrough, $target);
         if ($connector < 1 || $reply === '' || $characterId === null) {
@@ -92,7 +92,7 @@ final class AuthoredQuestProgression
                 . $quest['step']['trigger']['intent'];
             $options[] = ['id' => $id, 'description' => mb_substr($text, 0, self::MAX_DESCRIPTION_CHARS, 'UTF-8')];
         }
-        $result = TypedChoice::forJevConnector($connector, self::CONFIDENCE_FLOOR)->choose(new ChoiceQuestion(
+        $result = DecisionRoute::choice($connector, self::CONFIDENCE_FLOOR)->choose(new ChoiceQuestion(
             purpose: self::PURPOSE,
             instruction: \Synth\Managers\PromptManager\PromptControls::instruction('quest_progression'),
             context: [

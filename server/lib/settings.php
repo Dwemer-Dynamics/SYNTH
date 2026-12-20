@@ -285,7 +285,9 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections model',
             'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier',
             'JEV_ACTIONS_ENABLED' => 'Decision Actions',
-            'CORE_CONNECTOR_DECISION' => 'Decision Connector',
+            'DECISIONS_ENABLED' => 'Enable Decisions',
+            'CORE_CONNECTOR_SMALL' => 'Small Background',
+            'CORE_CONNECTOR_DECISION' => 'Dedicated Decision Connector',
             'JEV_ACTION_TIMEOUT_MS' => 'Decision Time Budget (ms)',
             'JEV_ACTION_MIN_CONFIDENCE' => 'Decision Minimum Confidence',
             'TWO_STEP_ACTIONS_ENABLED' => 'Two-Step Actions',
@@ -370,7 +372,7 @@ if (!function_exists('synthGetOverrideableGeneralSettingCategory')) {
             return 'Prompt';
         }
 
-        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || $flatId === 'CORE_CONNECTOR_TWO_STEP') return 'Global Connectors';
+        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'DECISIONS_ENABLED'], true)) return 'Global Connectors';
 
         if (strpos($flatId, 'RECHAT') === 0) {
             return 'Rechat';
@@ -459,6 +461,8 @@ if (!function_exists('synthGetGlobalOnlySettingIds')) {
             'GLOBAL_STT_CONNECTOR_ID',
             'GLOBAL_ITT_CONNECTOR_ID',
             'CORE_CONNECTOR_DIARY',
+            'DECISIONS_ENABLED',
+            'CORE_CONNECTOR_SMALL',
             'FOLLOWER_PROFILE_ID',
             'NEVER_CLEAR_RELATIONSHIP_DATA',
             'PROMPT_CONTEXT_OPTIONS',

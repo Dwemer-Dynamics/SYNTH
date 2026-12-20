@@ -40,6 +40,7 @@ final class TwoStepActions
      */
     public static function enabled(): bool
     {
+        if (!\Synth\Managers\DecisionManager\DecisionRoute::enabled()) return false;
         $value = \Synth\Bootstrap::config('TWO_STEP_ACTIONS_ENABLED') ?? false;
         return $value === true || $value === 1 || (is_string($value)
             && in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'on'], true));
@@ -270,7 +271,7 @@ final class TwoStepActions
      */
     public static function complete(array $messages): string
     {
-        $id = intval(\Synth\Bootstrap::config('CORE_CONNECTOR_TWO_STEP') ?? 0);
+        $id = \Synth\Managers\DecisionManager\DecisionRoute::chat('CORE_CONNECTOR_TWO_STEP');
         $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $connector = $id > 0 ? $connectors->getById($id) : null;
         if (!is_array($connector)) {
@@ -374,7 +375,8 @@ final class TwoStepActions
             if ($catalog === []) {
                 throw new \RuntimeException('no_catalog');
             }
-            if ($complete === null && intval(\Synth\Bootstrap::config('CORE_CONNECTOR_TWO_STEP') ?? 0) <= 0) {
+            $connectorId = $complete === null ? \Synth\Managers\DecisionManager\DecisionRoute::chat('CORE_CONNECTOR_TWO_STEP') : 0;
+            if ($complete === null && $connectorId <= 0) {
                 throw new \RuntimeException('not_configured');
             }
             \synth_protocol_assert_request_active();
@@ -388,7 +390,7 @@ final class TwoStepActions
                     return is_string($answer) ? $answer : '';
                 },
                 recorder: new DatabaseLlmRequestRecorder(),
-                connectorId: intval(\Synth\Bootstrap::config('CORE_CONNECTOR_TWO_STEP') ?? 0) ?: null,
+                connectorId: $connectorId ?: null,
             ))->choose(self::question($catalog, $messages));
             if ((hrtime(true) - $start) / 1000000 > $budget) {
                 throw new \RuntimeException('timeout');

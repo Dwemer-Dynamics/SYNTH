@@ -60,6 +60,19 @@ final class PlayerRewriteDriver implements LlmDriverInterface
         try { self::transport($connector); return true; } catch (\DomainException) { return false; }
     }
 
+    // Setup and runtime must agree on which bounded chat rows can answer decisions.
+    public static function supportsDecisionChat(array $row): bool
+    {
+        try {
+            self::transport($row);
+        } catch (\DomainException) {
+            return false;
+        }
+        return \Synth\Core\DbManager\Connectors\LLMConnector::validEndpoint($row['url'])
+            && !str_starts_with(ltrim(strtolower(trim($row['model'])), '~'), 'typesafe/jev-')
+            && rtrim(parse_url($row['url'], PHP_URL_PATH) ?? '', '/') !== parse_url(Drivers\JevDecisionsDriver::ENDPOINT, PHP_URL_PATH);
+    }
+
     // The transport the stored row configures, as the legacy connector applies its metadata. Pure row validation;
     // an openrouterjson timeout is null here and resolved from the caller's config in stream().
     public static function transport(array $connector): array
@@ -157,7 +170,10 @@ final class PlayerRewriteDriver implements LlmDriverInterface
             $content = self::requestBody($config, $messages, $transport['stream']);
         }
         // cURL treats the context timeout as the total transfer time, so this is a real deadline, not a per-read one.
-        if ($this->deadlineSeconds !== null) $transport['timeout'] = max(0.1, min(floatval($transport['timeout'] ?? INF), $this->deadlineSeconds));
+        if ($this->deadlineSeconds !== null) {
+            if ($this->deadlineSeconds < 0.001) throw new \RuntimeException('timeout');
+            $transport['timeout'] = min(floatval($transport['timeout']), $this->deadlineSeconds);
+        }
         $http = ['method' => 'POST', 'header' => $headers, 'timeout' => $transport['timeout'], 'content' => $content];
         if ($config['api_key'] !== '' || !$transport['follow_location']) $http['follow_location'] = 0;
         $context = stream_context_create(['http' => $http]);

@@ -134,7 +134,7 @@ final class TurnPostRequest
                 }
 
                 $topic = ["generated_tags" => "default"];
-                if ($sceneClassifierEnabled) {
+                if ($sceneClassifierEnabled && \Synth\Managers\DecisionManager\DecisionRoute::enabled()) {
                     $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
                     $sceneClassifierLabels = [
                         "Gemma 3N E4B",
@@ -146,6 +146,9 @@ final class TurnPostRequest
                     $currentConnectorData = null;
                     $connectionHandler = null;
 
+                    if ($sceneClassifierConnectorId <= 0) {
+                        $sceneClassifierConnectorId = \Synth\Managers\DecisionManager\DecisionRoute::chat();
+                    }
                     if ($sceneClassifierConnectorId > 0) {
                         $currentConnectorData = $connector->getById($sceneClassifierConnectorId);
                     }

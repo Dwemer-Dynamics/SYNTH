@@ -71,6 +71,7 @@ final class CombatDecideFirst
      */
     public static function enabled(): bool
     {
+        if (!\Synth\Managers\DecisionManager\DecisionRoute::enabled()) return false;
         $value = \Synth\Bootstrap::config('COMBAT_DECIDE_FIRST') ?? false;
         return $value === true || $value === 1 || (is_string($value)
             && in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'on'], true));
@@ -313,7 +314,7 @@ final class CombatDecideFirst
             if ($line !== null) {
                 $built = self::options($event, $context, $npc);
                 $optionCount = count($built['options']);
-                $connectorId = intval(\Synth\Bootstrap::config('CORE_CONNECTOR_DECISION') ?? 0);
+                $connectorId = \Synth\Managers\DecisionManager\DecisionRoute::connector();
                 if ($built['options'] === []) {
                     $reason = 'no_options';
                 } elseif ($decide === null && $connectorId <= 0) {
@@ -334,7 +335,7 @@ final class CombatDecideFirst
                         noneDescription: self::NONE,
                     );
                     $service = $decide === null
-                        ? TypedChoice::forJevConnector($connectorId, self::CONFIDENCE_FLOOR)
+                        ? \Synth\Managers\DecisionManager\DecisionRoute::choice($connectorId, self::CONFIDENCE_FLOOR)
                         : new TypedChoice(confidenceFloor: self::CONFIDENCE_FLOOR, decide: $decide,
                             recorder: new DatabaseLlmRequestRecorder(), connectorId: $connectorId ?: null);
                     $result = $service->choose($question);

@@ -11,7 +11,6 @@ use Synth\Core\DbManager\Connectors\ApiBadge as BadgeStore;
 use Synth\Core\Entities\System\ApiBadge;
 use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\Profile;
-use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Synth\Managers\ConfigManager\WebSettings;
 use Synth\Managers\MemoryManager\MiniMe\MiniMeClient;
 
@@ -26,21 +25,21 @@ final class Quickstart
     private const NAMES = ['omnivoice' => 'OmniVoice', 'pockettts' => 'PocketTTS', 'chatterbox' => 'Chatterbox', 'xtts-fastapi' => 'XTTS',
         'parakeet' => 'Parakeet', 'deepgram' => 'Deepgram', 'localwhisper' => 'Local Whisper', 'whisper' => 'Whisper', 'gemini' => 'Gemini',
         'azure' => 'Azure', 'inworld' => 'Inworld', 'cartesia' => 'Cartesia', 'none' => 'Disabled'];
-    private const GENERAL_CONNECTORS = ['CORE_CONNECTOR_SUMMARY' => 'Summaries', 'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections',
+    private const GENERAL_CONNECTORS = ['CORE_CONNECTOR_SMALL' => 'Small Background', 'CORE_CONNECTOR_DECISION' => 'Dedicated Decisions',
+        'CORE_CONNECTOR_SUMMARY' => 'Summaries', 'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections',
         'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier', 'CORE_CONNECTOR_PROFILES' => 'Dynamic Profile',
         'CORE_CONNECTOR_DIRECTOR' => 'Director Mode', 'RELLLM_CONNECTOR' => 'Relationship Management',
         'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Custom WorldKnowledge LLM'];
-    // "Use OpenRouter" fills these Global slots when they are empty (A82-6). flag: the feature switch turned on with the slot.
+    // "Use OpenRouter" fills these Global slots when they are empty (A82-6). Keep all feature switches as saved.
     private const OPENROUTER_SLOTS = [
-        'decision' => ['setting' => 'CORE_CONNECTOR_DECISION', 'name' => 'NPC action decisions', 'flag' => 'JEV_ACTIONS_ENABLED',
-            'label' => 'Quickstart OpenRouter Decisions'],
-        'two_step' => ['setting' => 'CORE_CONNECTOR_TWO_STEP', 'name' => 'Two-step actions', 'flag' => 'TWO_STEP_ACTIONS_ENABLED',
+        'small' => ['setting' => 'CORE_CONNECTOR_SMALL', 'name' => 'Small Background',
+            'label' => 'Quickstart OpenRouter Small'],
+        'two_step' => ['setting' => 'CORE_CONNECTOR_TWO_STEP', 'name' => 'Two-step actions',
             'label' => 'Quickstart OpenRouter Two-Step'],
-        'vision' => ['setting' => 'GLOBAL_ITT_CONNECTOR_ID', 'name' => 'PipVision', 'flag' => null,
+        'vision' => ['setting' => 'GLOBAL_ITT_CONNECTOR_ID', 'name' => 'PipVision',
             'label' => 'Quickstart OpenRouter Vision'],
     ];
     // OpenRouter model ids drift; update them here (managers/Setup/README.md lists them).
-    public const OPENROUTER_DECISION_MODEL = 'typesafe/jev-1.13';
     public const OPENROUTER_TWO_STEP_MODEL = 'google/gemini-2.5-flash-lite';
     public const OPENROUTER_VISION_MODEL = 'google/gemini-2.5-flash';
     private const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
@@ -143,7 +142,7 @@ final class Quickstart
 
     /**
      * Save and Continue. $body: provider keys (blank keeps), routing and speech settings, and use_openrouter (fill the
-     * empty decision, two-step and vision slots with connectors on the shared OpenRouter key).
+     * empty Small, two-step and vision slots with connectors on the shared OpenRouter key).
      * @return array{openrouter?: array<string, string>} with use_openrouter, each slot's outcome: filled, kept or off
      * @throws InvalidArgumentException when a key or service is not acceptable; nothing after that step is saved
      * @throws \RuntimeException when a connector could not be saved
@@ -249,8 +248,7 @@ final class Quickstart
             if ($id <= 0) {
                 throw new \RuntimeException('Could not save the OpenRouter ' . $spec['name'] . ' connector.');
             }
-            if (!synthSetGeneralSetting($spec['setting'], $id, synthGetSchemaDescription($spec['setting']))
-                || ($spec['flag'] !== null && !synthSetGeneralSetting($spec['flag'], true, synthGetSchemaDescription($spec['flag'])))) {
+            if (!synthSetGeneralSetting($spec['setting'], $id, synthGetSchemaDescription($spec['setting']))) {
                 throw new \RuntimeException('Could not select the OpenRouter ' . $spec['name'] . ' connector.');
             }
         }
@@ -305,13 +303,14 @@ final class Quickstart
             return $ids !== [] ? min($ids) : $itt->create(['driver' => 'openrouter', 'label' => $label, 'url' => self::OPENROUTER_CHAT_URL,
                 'api_key_id' => $ref, 'metadata' => ['model' => self::OPENROUTER_VISION_MODEL]]);
         }
-        [$model, $url] = $slot === 'decision'
-            ? [self::OPENROUTER_DECISION_MODEL, JevDecisionsDriver::ENDPOINT] : [self::OPENROUTER_TWO_STEP_MODEL, self::OPENROUTER_CHAT_URL];
+        $model = self::OPENROUTER_TWO_STEP_MODEL;
+        $url = self::OPENROUTER_CHAT_URL;
         $llm = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $ids = [];
         foreach ($llm->readAll() as $row) {
             if (is_array($row) && ($row['label'] ?? '') === $label && ($row['driver'] ?? '') === 'openrouterjson'
-                && ($row['model'] ?? '') === $model && ($row['api_key_id'] ?? null) === $ref) {
+                && ($row['model'] ?? '') === $model && ($row['url'] ?? '') === $url
+                && \Synth\Managers\DecisionManager\DecisionRoute::supportsChat($row) && ($row['api_key_id'] ?? null) === $ref) {
                 $ids[] = (int) $row['id'];
             }
         }

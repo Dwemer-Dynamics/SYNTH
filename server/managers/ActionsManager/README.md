@@ -220,8 +220,8 @@ with no model call when it applies. Moved unchanged from `main_synth_pipeline.ph
     was ordered, otherwise the member with the lowest `action_id`; the others get no follow-up line. A member's wait
     consequence is recorded but, as before, history shows only the addressed NPC's.
   - Combat orders first (`CombatDecideFirst`, `COMBAT_DECIDE_FIRST`, off by default; owned v2 player text/audio turn,
-    flat or VR, streamed reply, needs `CORE_CONNECTOR_DECISION`): while the captured player or addressed NPC is in
-    combat, one decision call (purpose `action.combat_first`, at most 2500 ms, Jev confidence floor 0.55) picks from
+    flat or VR, streamed reply, needs a dedicated decision model or Small Background): while the captured player or addressed NPC is in
+    combat, one decision call (purpose `action.combat_first`, at most 2500 ms, confidence floor 0.55) picks from
     the turn's negotiated catalogue only: Attack on each distinct-named captured visible hostile (at most 6, closest
     first; repeated names are dropped), Surrender while the NPC fights the player, Consume of a stimpak the NPC carries,
     Equip Item of an unequipped weapon it carries, or none. A choice goes out through the ordinary legacy builder as a

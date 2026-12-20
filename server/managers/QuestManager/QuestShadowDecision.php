@@ -9,7 +9,7 @@
  * journal displays (core_quest, at most MAX_OPTIONS), and there is no live mode at all: the decision is only stored in
  * core_quest_shadow_decision, so the log shows what a model would pick. It never changes quest state.
  *
- * Off unless QUEST_SHADOW_DECIDE_ENABLED is on, and only with a Jev decision connector (CORE_CONNECTOR_DECISION). It
+ * Off unless QUEST_SHADOW_DECIDE_ENABLED is on, and only with a dedicated or Small model. It
  * runs once per v2 player turn answered by an NPC, after the reply was sent (TurnPostRequest), with "none" allowed and
  * a 0.6 confidence floor. The row holds quest keys, probabilities and the outcome; never the exchange text.
  */
@@ -21,7 +21,7 @@ use Synth\Core\DbManager\Dao\QuestDao;
 use Synth\Core\Entities\System\QuestShadowDecisionLog;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
 use Synth\Managers\DecisionManager\ChoiceResult;
-use Synth\Managers\DecisionManager\TypedChoice;
+use Synth\Managers\DecisionManager\DecisionRoute;
 use Synth\Managers\DialogueManager\TurnContext;
 use Throwable;
 
@@ -64,7 +64,7 @@ final class QuestShadowDecision
             || $npc === '' || synth_protocol_response_is_narrator() || !self::enabled()) {
             return;
         }
-        $connector = (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_DECISION') ?? 0);
+        $connector = DecisionRoute::connector();
         $reply = trim(implode(' ', array_filter((array) \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar, 'is_string')));
         if ($connector < 1 || $reply === '' || QuestShadowDecisionLog::exists($turn->db, $playthrough, $requestId)) {
             return;
@@ -87,7 +87,7 @@ final class QuestShadowDecision
             $text = 'Quest "' . $quest['name'] . '"' . ($quest['objectives'] === [] ? '' : ': ' . implode('; ', $quest['objectives']));
             $options[] = ['id' => $id, 'description' => mb_substr($text, 0, self::MAX_DESCRIPTION_CHARS, 'UTF-8')];
         }
-        $result = TypedChoice::forJevConnector($connector, self::CONFIDENCE_FLOOR)->choose(new ChoiceQuestion(
+        $result = DecisionRoute::choice($connector, self::CONFIDENCE_FLOOR)->choose(new ChoiceQuestion(
             purpose: self::PURPOSE,
             instruction: self::INSTRUCTION,
             context: [
