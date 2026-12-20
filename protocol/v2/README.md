@@ -1765,6 +1765,9 @@ slotted choices plus the current row. Page locally within one revision. No dialo
 
 A flat v2 init listing action.worn_gear.v1, action.unequip_item, action.inventory_observation
 and dialogue.turn_ownership can receive worn_gear=true in its inventory acknowledgement.
+VR 1.2.72 v2 instead lists action.vr_worn_gear.v1 alongside the full VR equipment set.
+It requires both init_action_inventory_accepted and worn_gear=true. The 32-row limit still applies.
+The runtime-specific markers are mutually exclusive. Older servers ignore the VR marker.
 Only then may unequip_item use arguments.worn, an ordered array of 2 to 10 distinct exact
 0xXXXXXXXX:Name selectors with no target or other arguments. Single item strings remain unchanged.
 One synth.action.result.v2 covers the batch. Failure can include verified earlier transitions

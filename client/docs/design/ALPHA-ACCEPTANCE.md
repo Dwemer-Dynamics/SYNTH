@@ -234,7 +234,7 @@
 
 ## Dialogue gesture cues and mouth accents
 
-Check all eight gesture pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
+Check all thirteen gesture pairs (including greeting, speaker-relative left, right and back, and toast) with 128 and 256 entries, Exchange enabled, and denied grants. Check valid pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
 
 ## Speech polish
 
@@ -1023,9 +1023,9 @@ the frozen origin capture.
 
 ## Worn gear
 
-- [ ] On flat, remove two worn armor pieces by text and audio. Verify both remain in inventory.
+- [ ] On flat and VR, remove two and ten worn armor pieces by text and audio. Verify both remain in inventory.
 - [ ] Change the second piece, enter combat, cancel or load during removal. Check partial results and stale work.
-- [ ] Check single weapons on older peers and absence of batch offers on VR.
+- [ ] Check single weapons on older peers. In VR with a missing equipment mapping, verify neither single nor batch gear is offered.
 
 ## Player exchange
 

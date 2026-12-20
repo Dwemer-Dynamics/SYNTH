@@ -192,7 +192,7 @@ Retirement closes the device before remote cleanup. See [desktop input](SPEECH-P
 
 ## Dialogue gesture cues and mouth accents
 
-Flat gesture playback now uses the game-thread idle API. See [Speech polish](SPEECH-POLISH.md) for optional gesture expressions and silent caption timing. Native results remain unverified.
+Flat replies can greet and point left, right or back. Enabled gestures retain a slot at the 128-entry limit. Flat gesture playback uses the game-thread idle API. See [Speech polish](SPEECH-POLISH.md) for optional gesture expressions and silent caption timing. Native results remain unverified.
 
 ## Speech polish candidate (P49)
 
@@ -1033,7 +1033,7 @@ decisions remain open.
 
 ## Worn gear
 
-Flat v2 supports negotiated multi-piece UnequipItem. Keep the legacy single-item path on older peers.
+Flat and VR 1.2.72 support negotiated multi-piece UnequipItem on v2. Keep the legacy single-item path on older peers.
 Native acceptance remains open.
 
 ## Player-controlled inventory exchange

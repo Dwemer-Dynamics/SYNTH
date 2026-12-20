@@ -966,7 +966,7 @@ evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/desi
 
 ## Dialogue gesture cues and mouth accents
 
-Check sardonic, mocking and smirking replies for shrug, firm for pointing, grateful and gratitude for nod, amusement for laugh, disappointed and offended for head shake. Verify the first eligible line only, with no gesture on actions, VR or disabled sessions.
+Check Hello, On my left, To my right and Behind me with and without punctuation. Questions and longer lines should keep their mood. Check sardonic, mocking and smirking replies for shrug, firm for pointing, grateful and gratitude for nod, amusement for laugh, disappointed and offended for head shake. Verify the first eligible line only, with no gesture on actions, VR or disabled sessions.
 
 ## Current dialogue return fixes
 

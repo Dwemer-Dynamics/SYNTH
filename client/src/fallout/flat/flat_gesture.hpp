@@ -24,6 +24,10 @@ class FlatGesture final {
         case 0x118013: return gesture.cue == "laugh";
         case 0x1E81AC: return gesture.cue == "hand_on_chin";
         case 0x1793E3: return gesture.cue == "point_far";
+        case 0x1793E4: return gesture.cue == "point_left";
+        case 0x1793E5: return gesture.cue == "point_right";
+        case 0x1793E6: return gesture.cue == "point_back";
+        case 0x1BA665: return gesture.cue == "greet";
         case 0x1793E7: return gesture.cue == "salute";
         case 0x10BA3A: return gesture.cue == "toast";
         case 0x141F3C: return gesture.cue == "applause";

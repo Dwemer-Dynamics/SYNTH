@@ -68,11 +68,14 @@ struct VrEquipmentStack final {
     using Status = runtime::RuntimeActionStatus;
     using Name = runtime::RuntimeActionName;
     const bool equip = request.name == Name::equip_item;
-    if (request.worn_batch || !vr_equipment_ready || (!equip && request.name != Name::unequip_item))
+    if (!vr_equipment_ready || (!equip && request.name != Name::unequip_item))
         return {Status::unsupported_runtime, "VR inventory operation unavailable"};
     if (!request.item || !request.item->valid() || request.item->count != 1 || request.amount != 1 ||
         request.recipient || request.action_id.empty() || request.action_id.size() > 128)
         return {Status::rejected, "VR equipment needs one observed item and its action owner"};
+
+    if (request.worn_batch && (equip || !request.item->equipped || request.item->form_type != 0x1D))
+        return {Status::rejected, "VR gear removal requires worn armor"};
 
     const auto epoch = save_context_store.lifetime();
     const auto current = [&] {
@@ -81,7 +84,8 @@ struct VrEquipmentStack final {
             !RE::UI::GetSingleton() || menu_mode_active() || request.actor.playthrough_id != playthrough_id() ||
             RE::TESForm::GetFormByID<RE::Actor>(request.actor.form_id) != &actor) return false;
         auto* player = RE::PlayerCharacter::GetSingleton();
-        return player && &actor != player && actor.GetParentCell() == player->GetParentCell() &&
+        return player && &actor != player && (!request.worn_batch || !player->IsInCombat()) &&
+            actor.GetParentCell() == player->GetParentCell() &&
             origin_plugin(actor) == request.actor.origin_plugin && actor.Get3D() && actor.currentProcess &&
             !actor.IsDeleted() && !actor.IsDisabled() && !actor.IsDead(false) && !actor.IsInCombat() &&
             !actor.lifeState && !actor.knockState && !actor.inSyncAnim &&
@@ -128,6 +132,7 @@ struct VrEquipmentStack final {
     const auto verified = vr_equipment_stack(actor, *object, equip);
     if (!current()) return result;
     if (accepted && verified && verified->stack.get() == selected->stack.get() &&
+        (!request.worn_batch || verified->extra.get() == selected->extra.get()) &&
         verified->instance.get() == selected->instance.get() && quality == "complete" && exact(rows, equip))
         result = {Status::succeeded, "VR equipment state and count verified"};
     result.inventory.emplace(runtime::RuntimeInventoryObservation{

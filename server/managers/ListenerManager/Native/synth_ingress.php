@@ -1149,7 +1149,8 @@ function synth_protocol_validate_event(array $event): array
         }
         $seen[$capability] = true;
     }
-    if (isset($seen['action.worn_gear.v1']) && !\Synth\Managers\ActionsManager\WornGear::supported($event))
+    if ((isset($seen['action.worn_gear.v1']) || isset($seen['action.vr_worn_gear.v1']))
+        && !\Synth\Managers\ActionsManager\WornGear::supported($event))
         synth_protocol_fail('invalid_worn_gear_capability', 422);
     if (isset($seen['action.consume_inventory']) && ($version !== 2 || $event['runtime_variant'] !== 'flat'
         || !isset($seen['action.consume'], $seen['action.inventory_observation'], $seen['dialogue.turn_ownership'])))

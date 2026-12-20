@@ -249,7 +249,9 @@ result is an ordinary `synth.action.result.v1`; plugin actions have no declarati
 
 ## Worn gear
 
-WornGear extends an enabled UnequipItem on direct flat text and audio turns outside combat.
+WornGear extends an enabled UnequipItem on direct flat and VR text and audio turns outside combat.
+VR 1.2.72 requires action.vr_worn_gear.v1 and the full VR equipment contract.
+Only the inventory acknowledgement with worn_gear enables batches. Older peers retain single-item requests.
 The model may copy two to ten offered IDs into item as worn:0x00000001+0x00000002.
 Only the first ten qualifying worn bases are offered. Repeated bases and partial captures are excluded.
 Receipt validation compares the frozen capture with the final inventory before accepting success.

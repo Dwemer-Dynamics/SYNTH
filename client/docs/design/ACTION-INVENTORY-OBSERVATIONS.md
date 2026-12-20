@@ -218,6 +218,8 @@ the new capability or deploy this producer alone. Full Dialectic parity remains 
 ## Removing several worn pieces
 
 Flat v2 can negotiate action.worn_gear.v1 alongside UnequipItem and inventory observations.
+VR 1.2.72 uses action.vr_worn_gear.v1 so older servers can ignore it. All six single-item mappings,
+the equipment grant and the worn_gear acknowledgement are required. No batch equip or weapon removal.
 A batch names two to ten distinct, uniquely held armor or clothing bases in the listener's complete capture.
 Each native call rechecks the actor, combat, retained stack, deadline and ownership. Quest aliases are refused.
 A failed step stops the batch. Earlier pieces may already be off. Never retry or automatically equip them.
