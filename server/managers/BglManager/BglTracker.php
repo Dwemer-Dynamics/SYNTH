@@ -170,14 +170,14 @@ final class BglTracker
             return '';
         }
         $line = self::barter(new NotifyGameRpcClient($session, $deadline), $session, $target['playthrough_id'],
-            $target['form_id'], $target['origin_plugin'], $event);
+            $target['form_id'], $target['origin_plugin'], $event, $owner);
 
         return $owner->active() && microtime(true) < $deadline && $line !== null ? $line : '';
     }
 
     /** One on-demand observation. Never attach it to a meeting or retain it as a price. */
     public static function barter(GameRpcClient $client, string $session, string $playthrough, string $form, string $plugin,
-        ?array $dialogue = null): ?string
+        ?array $dialogue = null, ?DialogueReadOwner $owner = null): ?string
     {
         $actors = [['form_id' => $form, 'origin_plugin' => $plugin]];
         try {
@@ -192,6 +192,14 @@ final class BglTracker
             if (!self::supported($client)) {
                 return null;
             }
+        } catch (\Throwable) {
+            return null;
+        }
+        // Capability discovery can outlive the turn. Let cancellation propagate before the vendor read.
+        if ($dialogue !== null && !$owner?->active()) {
+            return null;
+        }
+        try {
             $started = hrtime(true);
             $scope = ['session_id' => $session, 'merchant_generation' => (int) $pin['generation'],
                 'playthrough_id' => $playthrough, 'request_id' => 'barter-' . bin2hex(random_bytes(8))];
