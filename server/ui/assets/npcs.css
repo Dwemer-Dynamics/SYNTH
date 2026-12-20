@@ -288,6 +288,7 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
     border-radius: min(2.1cqmin, 24px) !important;
     box-shadow: 0 0 0 3px var(--synth-bg), 0 0 0 4px var(--synth-accent) !important;
 }
+.wk-web .wk-face:focus-visible { outline-offset: 5px; }
 .wk-web .wk-face .npcs-portrait { border-radius: inherit; position: absolute; inset: 0; width: 100%; height: 100%; }
 .wk-face .npcs-portrait img { width: 150%; height: 150%; left: -25%; object-position: center top; }
 .wk-web .wk-hub {
