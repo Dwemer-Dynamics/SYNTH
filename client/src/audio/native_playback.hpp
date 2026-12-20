@@ -228,6 +228,18 @@ public:
     [[nodiscard]] bool pump(std::uint64_t current_generation, const SpeechOwnerPump& owner_pump,
                             presentation::DialogueCaptions::Caption* failed_caption = nullptr,
                             core::SnapshotClock::time_point now = core::SnapshotClock::now(), bool block_start = false) noexcept {
+        // The text queue cannot enforce a timed parent dependency. Retire failed replies
+        // under the lane lock, even before Start has installed an active voice.
+        const auto fail_pending = [&](const NativeClip& clip) noexcept {
+            if (clip.timed_parent) {
+                if (clip.caption) clip.caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            } else if (failed_caption) *failed_caption = clip.caption;
+        };
+        const auto fail_active = [&]() noexcept {
+            if (active_ && failed_caption && !borrowed_ && !active_->clip.timed_parent)
+                *failed_caption = active_->clip.caption;
+            destroy_active();
+        };
         try {
             std::optional<NativeClip> playing;
             std::optional<NativeClip> pending;
@@ -238,7 +250,7 @@ public:
                 if (engine_state_ == EngineState::failed && !terminal_) {
                     // Drain one failed clip per frame instead of discarding its dialogue text.
                     if (!queued_.empty()) {
-                        if (failed_caption) *failed_caption = queued_.front().caption;
+                        fail_pending(queued_.front());
                         queued_.pop_front();
                     }
                     if (!engine_failure_reported_) {
@@ -253,8 +265,7 @@ public:
                     }
                     if (active_) {
                         if (active_->mix_failed) {
-                            if (failed_caption) *failed_caption = active_->clip.caption;
-                            destroy_active();
+                            fail_active();
                             report_failure = true;
                         }
                     }
@@ -275,8 +286,7 @@ public:
                             active_->pose_wait_elapsed += now - active_->wait_sample;
                         active_->wait_sample = now;
                         if (active_->pose_wait_elapsed >= std::chrono::seconds{2}) {
-                            if (failed_caption) *failed_caption = active_->clip.caption;
-                            destroy_active();
+                            fail_active();
                             report_failure = true;
                         }
                     }
@@ -307,8 +317,7 @@ public:
                     {
                         std::scoped_lock lock{mutex_};
                         if (active_ && same_clip(active_->clip, *playing)) {
-                            if (failed_caption) *failed_caption = active_->clip.caption;
-                            destroy_active();
+                            fail_active();
                         }
                     }
                     (void)speech_lease_.release(owner_pump);
@@ -328,8 +337,7 @@ public:
                             destroy_active();
                             still_playing = false;
                         } else if (FAILED(active_->voice->Start())) {
-                            if (failed_caption) *failed_caption = active_->clip.caption;
-                            destroy_active();
+                            fail_active();
                             report_failure = true;
                         } else { active_->scene_paused = false; active_->running = true; }
                     }
@@ -344,7 +352,7 @@ public:
                 {
                     std::scoped_lock lock{mutex_};
                     if (!queued_.empty() && same_clip(queued_.front(), *pending)) {
-                        if (failed_caption) *failed_caption = queued_.front().caption;
+                        fail_pending(queued_.front());
                         queued_.pop_front();
                     }
                 }
@@ -364,7 +372,7 @@ public:
                     try { started = start(std::move(clip), now); }
                     catch (...) {
                         destroy_active();
-                        if (failed_caption) *failed_caption = pending->caption;
+                        fail_pending(*pending);
                         report_failure = true;
                     }
                 }
@@ -374,8 +382,7 @@ public:
         } catch (...) {
             {
                 std::scoped_lock lock{mutex_};
-                if (failed_caption && active_) *failed_caption = active_->clip.caption;
-                destroy_active();
+                fail_active();
             }
             (void)speech_lease_.release(owner_pump);
             return false;
@@ -619,7 +626,7 @@ private:
     [[nodiscard]] static bool same_clip(const NativeClip& left, const NativeClip& right) noexcept {
         return left.generation == right.generation && left.request_id == right.request_id &&
             left.turn_id == right.turn_id && left.utterance_id == right.utterance_id &&
-            left.speaker_id == right.speaker_id && left.bytes == right.bytes;
+            left.speaker_id == right.speaker_id && left.bytes == right.bytes && left.caption == right.caption;
     }
     enum class EngineState : unsigned char { idle, initializing, ready, failed };
 

@@ -328,21 +328,18 @@ public:
         if (!failed_playback_caption_ && !playback_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
             &failed_playback_caption_, core::SnapshotClock::now(), !rechat_voice_.idle())) {
-            notify_("SYNTH voice playback failed; dialogue remains available as text");
+            notify_(failed_playback_caption_ ? "SYNTH voice playback failed; dialogue remains available as text"
+                                             : "SYNTH voice playback failed");
         }
         if (!menu_open) refresh_active_speech_spatial(playback_, primary_pose_, generation, runtime);
-        captions_.enqueue_failed(failed_rechat_caption_);
-        if (!failed_rechat_caption_) {
-            if (!menu_open && client_.timed_rechat_ready()) playback_.offer_rechat(rechat_voice_, generation);
-            if (!rechat_voice_.pump(generation,
-                [&runtime](const auto& owner, bool discard) { return runtime.set_rechat_owner(owner, discard); },
-                &failed_rechat_caption_)) notify_("SYNTH reply playback failed; dialogue remains available as text");
-            if (!menu_open) {
-                refresh_active_speech_spatial(rechat_voice_, rechat_pose_, generation, runtime);
-                const auto [speaker, interrupted] = playback_.commit_rechat(rechat_voice_);
-                if (speaker && interrupted) notify_(speaker->speaker + " interrupts " + interrupted->speaker);
-            }
-            captions_.enqueue_failed(failed_rechat_caption_);
+        if (!menu_open && client_.timed_rechat_ready()) playback_.offer_rechat(rechat_voice_, generation);
+        if (!rechat_voice_.pump(generation,
+            [&runtime](const auto& owner, bool discard) { return runtime.set_rechat_owner(owner, discard); }))
+            notify_("SYNTH reply playback failed");
+        if (!menu_open) {
+            refresh_active_speech_spatial(rechat_voice_, rechat_pose_, generation, runtime);
+            const auto [speaker, interrupted] = playback_.commit_rechat(rechat_voice_);
+            if (speaker && interrupted) notify_(speaker->speaker + " interrupts " + interrupted->speaker);
         }
         if (playback_.take_hold_skipped() || rechat_voice_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
         // If menu pause is disabled, keep the running mix. Never capture actors in a menu.
@@ -801,7 +798,6 @@ private:
     std::vector<std::weak_ptr<const presentation::DialogueCaption>> queued_players_;
     presentation::DialogueCaptions captions_;
     presentation::DialogueCaptions::Caption failed_playback_caption_;
-    presentation::DialogueCaptions::Caption failed_rechat_caption_;
     PoseClock primary_pose_, rechat_pose_;
     bool mixing_{}; // Game thread only.
     // A single delivery worker preserves streamed sentence order while network/control work continues independently.
