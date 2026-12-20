@@ -36,11 +36,19 @@ function synthLoadFalloutContentPack(string $root): array
 {
     $path=$root.'/data/fallout4_content_pack.json';
     if (!is_readable($path) || filesize($path)>1048576) throw new RuntimeException('Fallout content pack unavailable or oversized');
-    $pack=json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR);
+    $bytes=file_get_contents($path);
+    $pack=json_decode($bytes,true,64,JSON_THROW_ON_ERROR);
     if (($pack['schema'] ?? '')!=='synth.fallout4-content.v1'
         || !is_array($pack['npcs'] ?? null) || !array_is_list($pack['npcs'])
         || !is_array($pack['items'] ?? null) || !array_is_list($pack['items'])
         || count($pack['npcs'])>300 || count($pack['items'])>1000) throw new RuntimeException('Invalid Fallout content pack');
+    // Only a pack matching the generated release manifest can request changes to existing rows.
+    if (array_column($pack['npcs'],'previous_factory_fields')!==[]) {
+        $manifestPath=$root.'/data/fallout4_catalogue_sql_manifest.json';
+        $manifest=is_readable($manifestPath) ? json_decode(file_get_contents($manifestPath),true,16,JSON_THROW_ON_ERROR) : [];
+        if (($manifest['source_files']['data/fallout4_content_pack.json'] ?? null)!==hash('sha256',$bytes))
+            throw new RuntimeException('Fallout biography repairs require a matching catalogue manifest');
+    }
     $identities=[];$names=[];
     foreach ($pack['npcs'] as $row) {
         $identity=is_array($row) ? synthFalloutContentIdentity($row) : null;
@@ -59,9 +67,14 @@ function synthLoadFalloutContentPack(string $root): array
             if (isset($identities[$aliasIdentity])) throw new RuntimeException('Duplicate NPC base alias identity');
             $identities[$aliasIdentity]=true;
         }
-        foreach ($row['fields'] as $value) if (!is_string($value) || strlen($value)>4096 || !preg_match('//u',$value)
-            || str_contains($value,"\0")) throw new RuntimeException('Invalid NPC content text');
-        if ($row['fields']['core']==='' || $row['fields']['npc_static_bio']==='') throw new RuntimeException('NPC content lacks identity/background');
+        // A repair names only changed stock columns. Never accept identity or profile fields.
+        $previous=$row['previous_factory_fields'] ?? [];
+        if (!is_array($previous) || array_diff(array_keys($previous),SYNTH_FALLOUT_CONTENT_FIELDS))
+            throw new RuntimeException('Invalid NPC factory repair');
+        foreach (array_merge(array_values($row['fields']),array_values($previous)) as $value)
+            if (!is_string($value) || strlen($value)>4096 || !preg_match('/[^[:space:]]/u',$value)
+                || str_contains($value,chr(0)) || str_contains($value,"\u{FFFD}"))
+                throw new RuntimeException('Invalid NPC content text');
         foreach (explode(',',$row['fields']['worldknowledge_tags']) as $tag)
             if (!preg_match('/^[a-z0-9_]{1,100}$/D',$tag)) throw new RuntimeException('Invalid NPC knowledge tag');
         if (!preg_match('~^https://[^\s]{1,2040}$~D',$row['source_url'] ?? '')) throw new RuntimeException('Missing NPC source');

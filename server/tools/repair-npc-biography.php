@@ -9,7 +9,7 @@ synthRuntimeBootstrap($root,['run_db_updates'=>false,'load_general_settings'=>fa
 require_once $root.'/managers/ListenerManager/Native/synth_runtime.php';
 require_once $root.'/managers/CharacterManager/Native/synth_biography.php';
 require_once $root.'/managers/WorldKnowledgeManager/Fallout/fallout_content_catalog.php';
-$factories=array_column(synthLoadFalloutContentPack($root)['npcs'],'fields','npc_name');
+$factories=array_column(synthLoadFalloutContentPack($root)['npcs'],null,'npc_name');
 $apply=in_array('--apply',$argv,true);
 $db=\Synth\Bootstrap::db();
 $operation=static function($connection) use ($db,$factories,$apply): array {
@@ -31,7 +31,7 @@ $fetch=static function(string $sql,array $params) use ($connection): array {
         $metadata=json_decode(strval($row['metadata'] ?? ''),true);
         $template=is_array($metadata) && is_string($metadata['bio_template'] ?? null) ? $metadata['bio_template'] : '';
         // Compare only the shipped authored source, never a mutable database template or a display name.
-        $factory=$factories[$template] ?? null;
+        $factory=$factories[$template]['fields'] ?? null;
         $resolved=null;
         if ($factory!==null && !empty($row['actor_identity_id']) && $row['game']==='fo4') {
             $extended=json_decode(strval($row['extended_data'] ?? ''),true);
@@ -47,6 +47,12 @@ $fetch=static function(string $sql,array $params) use ($connection): array {
             if (count($matches)===1) $resolved=strval($matches[0]['template_name']);
         }
         $result=synth_biography_repair_classify($row,$factory,$resolved);
+        // Older imports retain their original background when folding in expertise.
+        $previous=$factories[$template]['previous_factory_fields'] ?? [];
+        if ($factory!==null && $previous && in_array($result['status'],['ambiguous','customized'],true)) {
+            $legacy=synth_biography_repair_classify($row,array_replace($factory,$previous),$resolved);
+            if (in_array($legacy['status'],['repair','already_repaired'],true)) $result=$legacy;
+        }
         if ($factory!==null && $result['status']!=='locked' && $fetch('SELECT npc_name FROM public.core_npc_biography_template_custom WHERE npc_name=$1',[$template])!==[])
             $result=['status'=>'customized','reason'=>'custom_template'];
         ++$counts[$result['status']];

@@ -17,7 +17,7 @@ LORE_FIELDS = ['topic', 'aliases', 'topic_desc', 'knowledge_class', 'topic_desc_
                'knowledge_class_basic', 'tags', 'category']
 SOURCES = ['data/fallout4_content_pack.json', 'data/fallout4_named_bios.csv',
            'data/fallout4_common_descriptions.csv', 'data/fallout_worldknowledge_parity_v1.csv',
-           'data/fallout_worldknowledge_manifest.json']
+           'data/fallout_worldknowledge_manifest.json', 'data/fallout4_content_sources.json']
 PLUGINS = {'Fallout4.esm', 'DLCRobot.esm', 'DLCworkshop01.esm', 'DLCworkshop02.esm',
            'DLCworkshop03.esm', 'DLCCoast.esm', 'DLCNukaWorld.esm'}
 POSTWAR_VAULT_118 = {'fo4_pearl', 'fo4_maxwell', 'fo4_bert_riggs',
@@ -72,6 +72,10 @@ def build(root):
     assert manifest['editorial_review']['status']=='approved'
     bio_by_name={row[0]:dict(zip(BIO_FIELDS,row)) for row in bios}
     assert len(bio_by_name)==204, 'Duplicate biography key'
+    # Earlier base-game receipts omit the plugin. A reference never inherits a shared base.
+    receipts=json.loads((root/SOURCES[5]).read_text(encoding='utf-8'))['npcs']
+    sources={row['npc_name']:row for row in receipts}
+    assert len(receipts)==len(sources) and sources.keys()==bio_by_name.keys()
     npc_rows=[]
     map_rows=[]
     keys=set()
@@ -82,7 +86,19 @@ def build(root):
         assert all(npc['fields'][field]==bio_by_name[name][field] for field in FIELDS)
         assert all(bio_by_name[name][field]=='' for field in ['relationships','voiceid','gender','race','refid'])
         assert npc['plugin'] in PLUGINS and isinstance(npc['is_nonverbal_creature'],bool)
-        assert npc['source_url'].startswith('https://')
+        receipt=sources[name]
+        credit=receipt['source']
+        assert npc['source_url'].startswith('https://') and npc['source_url']==credit.get('url',credit.get('source_url'))
+        assert credit.get('license',credit.get('source_license'))
+        assert npc['plugin']==receipt.get('plugin','Fallout4.esm')
+        if 'identity_receipt' in receipt:
+            identity=receipt['identity_receipt']
+            assert (npc['plugin'],npc['baseid'])==(identity.get('plugin',identity.get('origin_plugin')),
+                                                 identity.get('baseid',identity.get('local_baseid')))
+        assert npc.get('mapping_kind','base')==receipt.get('mapping_kind','base') in ('base','reference')
+        assert npc.get('baseid')==receipt.get('baseid') and npc.get('base_aliases',[])==receipt.get('base_aliases',[])
+        assert npc.get('reference_local_formid')==receipt.get('reference_local_formid')
+        assert all(value.strip() and chr(0xfffd) not in value for value in npc['fields'].values())
         npc_rows.append([name]+[npc['fields'][field] for field in FIELDS])
         reference=npc.get('mapping_kind','base')=='reference'
         ids=[npc['reference_local_formid']] if reference else [npc['baseid']]+npc.get('base_aliases',[])
@@ -115,6 +131,17 @@ def build(root):
 SET LOCAL standard_conforming_strings = on;
 '''+'\n'
     sql+='INSERT INTO public.core_npc_biography_template (npc_name,'+','.join(FIELDS)+') VALUES\n'+values(npc_rows)+'\nON CONFLICT (npc_name) DO NOTHING;\n\n'
+    # Compare every stock column, including optional metadata left NULL by the seed.
+    untouched=' AND relationships IS NULL AND voiceid IS NULL AND gender IS NULL AND race IS NULL AND refid IS NULL'
+    for npc in pack['npcs']:
+        if 'previous_factory_fields' not in npc:
+            continue
+        previous=npc['previous_factory_fields']
+        fields=npc['fields']
+        assert previous and all(k in FIELDS and v and v!=fields[k] for k,v in previous.items())
+        predicates=[('npc_name',npc['npc_name'])]+[(k,previous.get(k,fields[k])) for k in FIELDS]
+        sql+='UPDATE public.core_npc_biography_template SET '+','.join(k+'='+literal(fields[k]) for k in previous)
+        sql+=' WHERE '+' AND '.join(k+'='+literal(v) for k,v in predicates)+untouched+';'+chr(10)
     # Repair only untouched copies of the six earlier factory templates. Any
     # operator edit to a seeded field, including the old tag list, is preserved.
     sql+='-- Correct the exclusive era tag on unchanged earlier Vault 118 templates.\n'
@@ -126,7 +153,7 @@ SET LOCAL standard_conforming_strings = on;
         predicates=[('npc_name',npc['npc_name'])]
         predicates += [(field, 'prewar,'+fields[field] if field=='worldknowledge_tags' else fields[field]) for field in FIELDS]
         sql+='UPDATE public.core_npc_biography_template SET worldknowledge_tags='+literal(fields['worldknowledge_tags'])+'\nWHERE '
-        sql+=' AND '.join(field+'='+literal(value) for field,value in predicates)+';\n'
+        sql+=' AND '.join(field+'='+literal(value) for field,value in predicates)+untouched+';\n'
     sql+='\n'
     # Refine only exact untouched earlier factory rows; all nine authored fields guard the update.
     npc_by_name={row['npc_name']:row for row in pack['npcs']}
@@ -136,7 +163,7 @@ SET LOCAL standard_conforming_strings = on;
         assert isinstance(repair['previous_appearance'],str) and repair['previous_appearance']!=fields['appearance']
         predicates=[('npc_name',name)]+[(field,repair['previous_appearance'] if field=='appearance' else fields[field]) for field in FIELDS]
         sql+='UPDATE public.core_npc_biography_template SET appearance='+literal(fields['appearance'])+'\nWHERE '
-        sql+=' AND '.join(field+'='+literal(value) for field,value in predicates)+';\n'
+        sql+=' AND '.join(field+'='+literal(value) for field,value in predicates)+untouched+';\n'
     sql+='\n'
     sql+='INSERT INTO public.core_npc_biography_template_actor (template_name,base_plugin,base_local_formid,reference_plugin,reference_local_formid,exact_name,is_nonverbal_creature) VALUES\n'+values(map_rows)+'\nON CONFLICT DO NOTHING;\n\n'
     for plugin, key, name, description in item_rows:

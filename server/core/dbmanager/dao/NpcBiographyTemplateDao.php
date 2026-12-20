@@ -15,6 +15,26 @@ class NpcBiographyTemplateDao
 {
     use UsesEntityManager;
 
+    /** Update only a complete prior factory row. A concurrent edit invalidates the same UPDATE predicate. */
+    public function refreshFactoryBiography(string $name, array $fields, array $previous): void
+    {
+        // Keep column names fixed even when a caller bypasses the pack validator.
+        $stock = ['core', 'npc_static_bio', 'worldknowledge_tags', 'personality', 'occupation',
+            'appearance', 'skills', 'speechstyle', 'goals'];
+        $match = ['npc_name' => $name, 'relationships' => null, 'voiceid' => null,
+            'gender' => null, 'race' => null, 'refid' => null];
+        $changes = [];
+        foreach ($stock as $column) {
+            $match[$column] = $previous[$column] ?? $fields[$column];
+            if (isset($previous[$column])) {
+                $changes[$column] = $fields[$column];
+            }
+        }
+        if ($changes !== []) {
+            $this->connection()->update('public.core_npc_biography_template', $changes, $match);
+        }
+    }
+
     /** One row by its primary key, or null. */
     public function find(string $npcName): ?AbstractNpcBiographyTemplate
     {

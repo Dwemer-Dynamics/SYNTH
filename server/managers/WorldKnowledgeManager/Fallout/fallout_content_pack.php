@@ -22,6 +22,11 @@ function synthInstallFalloutContentPack(object $db,string $root,bool $fillExisti
             $fields=['npc_name'=> $row['npc_name']]+$row['fields'];
             if (!\Synth\Core\DbManager\Dao\NpcBiographyTemplateDao::current($db)->insertIfMissing($fields))
                 throw new RuntimeException('Unable to import NPC template');
+            if (isset($row['previous_factory_fields'])) {
+                \Synth\Core\DbManager\Dao\NpcBiographyTemplateDao::current($db)->refreshFactoryBiography(
+                    $row['npc_name'], $row['fields'], $row['previous_factory_fields']
+                );
+            }
             $reference=($row['mapping_kind'] ?? 'base')==='reference';
             $mappingIds=$reference ? [$row['reference_local_formid']]
                 : array_merge([$row['baseid']],$row['base_aliases'] ?? []);
