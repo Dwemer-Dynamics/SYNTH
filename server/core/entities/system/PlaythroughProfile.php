@@ -26,8 +26,8 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
     }
 
     /** List detached scopes independently of the runtime selector. */
-    public static function timelines(string $after): array {
-        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->catalogue($after);
+    public static function timelines(string $after, bool $includeState = false): array {
+        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->catalogue($after, $includeState);
     }
 
     /** Read one page of archived replies. */
@@ -38,6 +38,11 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
     /** Review or commit an inactive snapshot or its independent copy. */
     public static function timelineCapture(string $id, ?string $snapshot, string $label, ?array $review): ?array {
         return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->capture($id, $snapshot, $label, $review);
+    }
+
+    /** Review or commit a state copy or a restore with an undo copy. */
+    public static function timelineState(string $source, ?string $archive, string $label, ?array $review): ?array {
+        return \Synth\Core\DbManager\Dao\TimelineStateDao::shared()->change($source, $archive, $label, $review);
     }
 
     /** Why deleting an inactive runtime playthrough would be refused now ('active', 'not_found', 'stale'), or null. */

@@ -11,6 +11,12 @@
 
 ## Timeline archive review
 
+- [ ] Copy location flags and Background Life rules on a disposable inactive ID. Change both,
+      review and restore, then restore the undo copy. Verify the original player on flat and VR,
+      a second ID untouched, new rule IDs and no game save changes.
+- [ ] Refuse a transcript, replaced player, stale generation, active session or unfinished worker.
+      Force a replacement failure and check both original sets and the archive count.
+
 - [ ] Review a mixed flat and VR inactive timeline. Verify load grouping, versions and reply counts.
       Confirm private, interrupted, pending, foreign and unmatched lines are absent.
 - [ ] Cancel or change the selection. Expire a review, reactivate the source or change one line.

@@ -42,22 +42,28 @@
     </details>
 </section>
 <section data-timeline aria-labelledby="timeline-title">
-    <h2 id="timeline-title">Timeline snapshots and playthrough copies</h2>
+    <h2 id="timeline-title">Timeline transcripts and server state</h2>
     <p class="snapshot-note">Select an inactive runtime ID above to capture delivered NPC replies from standard conversations across all branches and both game modes. Private and pending lines stay out. Limit 10,000 replies and 16 MiB per snapshot.</p>
     <p>Each copy keeps its own transcript even if the original runtime data is deleted. These archives cannot start a session, restore a profile or change a Fallout 4 save.</p>
     <div class="synth-toolbar">
         <label>Name <input data-name maxlength="64" autocomplete="off"></label>
-        <button type="button" data-snapshot disabled>Review snapshot</button>
+        <button type="button" data-snapshot disabled>Review transcript</button>
     </div>
+    <h3>Server state copies</h3>
+    <p>Copy discovered and cleared location flags and Background Life NPC rules for the selected inactive runtime ID. Wait for requests and workers to finish. This excludes conversations, memories, quests and game saves.</p>
+    <p>To restore, select the same runtime ID and a state copy below. Enter a name above for the undo copy. Restore replaces both sets, including any rows added since the copy.</p>
+    <button type="button" data-state disabled>Review state copy</button>
+    <button type="button" data-restore disabled>Review restore</button>
     <h3>Inactive archives</h3>
     <div class="impact-picker">
         <label>Archive <select data-archive></select></label>
         <button type="button" data-refresh>Refresh archives</button>
         <button type="button" data-more hidden>Load more archives</button>
-        <button type="button" data-copy disabled>Review copy of snapshot</button>
+        <button type="button" data-copy disabled>Review transcript copy</button>
     </div>
     <p role="status" class="synth-status" data-status></p>
     <div class="synth-toolbar" data-review hidden>
+        <label data-verify hidden>Type RESTORE to replace server state <input data-word autocomplete="off"></label>
         <button type="button" data-save>Save to new inactive archive</button>
         <button type="button" data-cancel>Cancel</button>
     </div>
@@ -82,4 +88,4 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
-<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-5" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-7" defer></script>{% endblock %}

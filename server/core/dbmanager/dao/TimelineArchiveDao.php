@@ -9,11 +9,13 @@ final class TimelineArchiveDao {
     use UsesEntityManager;
 
     /** The catalogue remains readable after the original runtime rows have gone. */
-    public function catalogue(string $after): array {
+    public function catalogue(string $after, bool $includeState = false): array {
         return $this->connection()->fetchAllAssociative(<<<'SQL'
-            SELECT archive_id, source_scope, snapshot_id, label, created_at, jsonb_array_length(entries) AS total
-            FROM public.core_timeline_archive WHERE archive_id > CAST(? AS uuid) ORDER BY archive_id LIMIT 51
-            SQL, [$after ?: '00000000-0000-0000-0000-000000000000']);
+            SELECT archive_id, source_scope, snapshot_id, label, created_at,
+                CASE WHEN state_copy IS NULL THEN 'transcript' ELSE 'state' END AS kind, jsonb_array_length(entries) AS total
+            FROM public.core_timeline_archive WHERE archive_id > CAST(? AS uuid)
+              AND (state_copy IS NULL OR CAST(? AS boolean)) ORDER BY archive_id LIMIT 51
+            SQL, [$after ?: '00000000-0000-0000-0000-000000000000', $includeState ? 'true' : 'false']);
     }
 
     /** Page the stored projection without exposing any runtime payload. */
@@ -21,7 +23,7 @@ final class TimelineArchiveDao {
         return $this->connection()->fetchFirstColumn(<<<'SQL'
             SELECT entries->i FROM public.core_timeline_archive
             CROSS JOIN LATERAL generate_series(CAST(? AS integer), LEAST(CAST(? AS integer) + 49,
-                jsonb_array_length(entries) - 1)) AS i WHERE archive_id = CAST(? AS uuid)
+                jsonb_array_length(entries) - 1)) AS i WHERE archive_id = CAST(? AS uuid) AND state_copy IS NULL
             SQL, [$offset, $offset, $id]);
     }
 
@@ -86,7 +88,7 @@ final class TimelineArchiveDao {
         return $this->inTransaction(function () use ($source, $snapshot, $label, $review): ?array {
             $db = $this->connection();
             $entries = $snapshot === null ? $this->chronology($source) : $db->fetchOne(<<<'SQL'
-                SELECT entries::text FROM public.core_timeline_archive WHERE archive_id = CAST(? AS uuid)
+                SELECT entries::text FROM public.core_timeline_archive WHERE archive_id = CAST(? AS uuid) AND state_copy IS NULL
                     AND source_scope = ? AND snapshot_id IS NULL FOR SHARE
                 SQL, [$snapshot, $source]);
             if (!$entries || strlen($entries) > 16777216) {
