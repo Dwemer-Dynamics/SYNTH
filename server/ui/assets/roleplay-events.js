@@ -66,7 +66,7 @@ SynthUi.page('roleplay-events', ctx => {
         typeSelect.value = state.type;
     };
 
-    const time = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString().slice(0, 19).replace('T', ' ') : '';
+    const time = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString().split('.')[0].replace('T', ' ') : '';
     const gameDay = gamets => Number(gamets) > 0 ? 'Day ' + (Math.floor(Number(gamets) / 10000000) + 1) : '—';
     const validId = id => (typeof id === 'number' || (typeof id === 'string' && /^[1-9][0-9]*$/.test(id)))
         && Number.isSafeInteger(Number(id)) && Number(id) > 0;
@@ -90,16 +90,49 @@ SynthUi.page('roleplay-events', ctx => {
         refreshChoice();
     });
 
+    const base = (root.dataset.uiBase || '').replace(/\/ui\/?$/, '');
+    const fallback = url.ui('/images/npc/portrait-unknown.svg');
+    // Legacy rows have only pipe-separated names. Never fetch a picture by name.
+    const people = item => (item.people ?? '').split('|').filter(name => name.trim()).map(name => {
+        const picture = item.portraits?.[name];
+        let src = fallback;
+        if (typeof picture === 'string' && /^profile\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif)$/.test(picture)) {
+            src = base + '/data/pictures/' + picture;
+        } else if (typeof picture === 'string' && /^media\/[a-f0-9]{64}$/.test(picture)) {
+            src = base + '/media.php/' + picture;
+        }
+        const image = h('img', {alt: '', width: 22, height: 22, loading: 'lazy', decoding: 'async'});
+        image.addEventListener('error', () => {
+            if (src === fallback) image.remove();
+            else image.src = src = fallback;
+        });
+        image.src = src;
+        return h('span', {class: 'roleplay-person'}, image, h('span', {text: name}));
+    });
+
+    // A row action never reads or changes the checkbox selection.
+    const record = id => {
+        const cell = h('td', {class: 'control-nowrap'}, h('span', {class: 'synth-mono', text: '#' + id}));
+        if (!live) {
+            const button = h('button', {type: 'button', class: 'btn-sm danger', text: 'Delete', 'aria-label': 'Delete event #' + id});
+            button.addEventListener('click', () => {
+                if (rows.contains(button)) remove({ids: [Number(id)]}, 'event #' + id);
+            });
+            cell.append(' ', button);
+        }
+        return cell;
+    };
+
     const render = list => {
         rows.replaceChildren(...list.items.map(item => h('tr', {},
             h('td', {}, !live && validId(item.rowid) ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event ' + item.rowid}) : ''),
             h('td', {}, h('span', {class: 'roleplay-type', text: item.type ?? ''})),
             h('td', {class: 'roleplay-text', text: item.data ?? ''}),
-            h('td', {class: 'roleplay-people', text: item.people ?? ''}),
+            h('td', {class: 'roleplay-people'}, people(item)),
             h('td', {class: 'control-nowrap', text: gameDay(item.gamets)}),
-            h('td', {class: 'control-nowrap', text: time(item.localts)}),
+            h('td', {class: 'control-nowrap', text: time(item.localts), title: String(item.localts)}),
             h('td', {text: item.location ?? ''}),
-            h('td', {class: 'synth-mono', text: item.rowid}))));
+            record(item.rowid))));
         rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
         refreshChoice();
         region.hidden = list.items.length === 0;
@@ -161,7 +194,7 @@ SynthUi.page('roleplay-events', ctx => {
                 hiddenTypes = saved;
                 showHiddenCount();
             }
-            const query = new URLSearchParams({limit: String(limit), offset: String(offset), order: '-rowid'});
+            const query = new URLSearchParams({limit: String(limit), offset: String(offset), order: '-rowid', portraits: '1'});
             if (state.type) query.set('filter[type]', state.type);
             else hiddenTypes.forEach(type => query.append('exclude[type][]', type));
             if (state.q) query.set('q', state.q);
@@ -350,15 +383,17 @@ SynthUi.page('roleplay-events', ctx => {
 
     const remove = async (body, what) => {
         if (writing || live || suspended || signal.aborted) return;
-        if (!window.confirm(`Delete ${what}? You can undo this for 30 days from Recently deleted. Memories and diaries already made from these lines stay.`)) return;
+        if (!window.confirm(`Delete ${what}? You can undo this for 30 days from Recently deleted. Events linked to accepted diaries are kept. Memories and diaries stay unchanged.`)) return;
         try {
             const result = await edit({action: 'delete', ...body});
             if (!result.removal_id) {
-                toast('Those events were already gone.');
+                toast(result.protected ? 'Events linked to a diary were kept.' : 'Those events were already gone.');
             } else {
-                offerUndo(result.removal_id, `Deleted ${result.deleted} event${result.deleted === 1 ? '' : 's'}.` + (result.absent ? ` ${result.absent} were already gone.` : ''));
+                offerUndo(result.removal_id, `Deleted ${result.deleted} event${result.deleted === 1 ? '' : 's'}.`
+                    + (result.protected ? ` Kept ${result.protected} linked to a diary.` : '')
+                    + (result.absent ? ` ${result.absent} were already gone.` : ''));
             }
-            await load(result.removal_id ? 'Events deleted. ' : 'Events were already gone. ');
+            await load(result.removal_id ? 'Events deleted. ' : result.protected ? 'Diary events kept. ' : 'Events were already gone. ');
         } catch (error) {
             if (error?.name !== 'AbortError') toast(error.message || 'The events could not be deleted.', {kind: 'error'});
         }
@@ -457,11 +492,16 @@ Type ${words} to continue.`);
     const showHiddenCount = () => { hiddenButton.textContent = hiddenTypes.length ? `Hidden types (${hiddenTypes.length})` : 'Hidden types'; };
     hiddenButton.addEventListener('click', () => {
         if (live) return;
-        const names = [...new Set([...typeNames, ...hiddenTypes])].sort();
+        const visible = Array.from(rows.querySelectorAll('.roleplay-type'), tag => tag.textContent).filter(Boolean);
+        const names = [...new Set([...typeNames, ...hiddenTypes, ...visible])].sort();
+        hiddenDialog.querySelector('[data-show-all]').hidden = !names.length;
         status(hiddenStatus, names.length ? '' : 'No event types are recorded yet.');
         hiddenList.replaceChildren(...names.map(name => h('label', {class: 'control-inline'},
             h('input', {type: 'checkbox', value: name, checked: hiddenTypes.includes(name)}), ' ', h('span', {class: 'roleplay-type', text: name}))));
         hiddenDialog.showModal();
+    });
+    hiddenDialog.querySelector('[data-show-all]').addEventListener('click', () => {
+        hiddenList.querySelectorAll('input:checked').forEach(box => { box.checked = false; });
     });
     hiddenDialog.querySelector('[data-close]').addEventListener('click', () => hiddenDialog.close());
     hiddenDialog.querySelector('[data-hidden-form]').addEventListener('submit', async event => {

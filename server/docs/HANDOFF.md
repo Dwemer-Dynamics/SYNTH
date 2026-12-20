@@ -6,9 +6,10 @@ Background Life separates off-screen shop rates, past lots and vendor chest base
 Barter follow-up labels the original offer total and gives exact paid unit prices only on verified sales.
 No native menu price is available. Keep menu quotes separate from these sources.
 
-## Social toast
+## Saved songs
 
-Direct flat replies can return a player toast through the existing optional speech gesture. See [speech gestures](../../client/docs/design/SPEECH-POLISH.md#gesture-idles-on-the-first-line-a81-3).
+[Saved songs](../managers/DialogueManager/README.md#saved-songs) use an operator-supplied
+repertoire and a single ready native speech line. No database migration or provider is required.
 
 ## Resurrection ownership
 
@@ -44,6 +45,14 @@ Copies read one retained snapshot into a fresh archive, independent of runtime d
 activation, automatic rollback, profile switching or legacy snapshot access. Archives persist separately
 and have no cleanup action. No session, actor binding, instruction, approval or pending work is copied.
 
+## Event Log row actions
+
+Delete beside an ID targets that line alone. Auto refresh remains read-only. Undoable deletes
+keep accepted diary results and their recorded sources. People without a unique scene match
+use a silhouette. Use Show all types then Save to clear hidden types.
+An explicit type still overrides the saved list. Diary publication and undoable deletion lock
+source lines in row order. Save rollback removes affected lines from pending web and CLI undos.
+
 ## Event Log recovery
 
 The Event Log reads hidden types before loading rows. A failed preference read stops the list.
@@ -67,6 +76,12 @@ See [PromptManager](../managers/PromptManager/README.md#fixed-instructions-and-o
 
 Prompts keeps the requested key across a failed list read. Try again repeats only the
 list request. A missing key stays unselected until the user chooses another prompt.
+
+## Player portraits
+
+Player pins a saved PipVision picture for one loaded playthrough. The gallery requires the original
+capture snapshot and ready media. Player checks the same session, generation and playthrough
+on the summary and gallery. Reload Player after a load change. Reset clears the selection without deleting the capture.
 
 ## Missing NPC portraits
 
@@ -1421,3 +1436,7 @@ Adventure Log month navigation skips months without entries. Browsing months lea
 
 The Settings menu searches the pages present in the rendered navigation. Only the Settings editor
 adds editable rows. Page selection reuses existing links and preserves the unsaved changes prompt.
+
+## Social toast
+
+Direct flat replies can return a player toast through the existing optional speech gesture. See [speech gestures](../../client/docs/design/SPEECH-POLISH.md#gesture-idles-on-the-first-line-a81-3).

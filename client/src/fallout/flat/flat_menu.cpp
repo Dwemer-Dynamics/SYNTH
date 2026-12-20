@@ -504,6 +504,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.host != Host::none)
         host_request = MenuRequest{event.host == Host::activate ? Kind::activate : event.host == Host::portrait ? Kind::portrait :
                                    event.host == Host::server_home ? Kind::server_home :
+                                   event.host == Host::server_player ? Kind::server_player :
                                    event.host == Host::server_narrators ? Kind::server_narrators :
                                    event.host == Host::server_plugins ? Kind::server_plugins :
                                    event.host == Host::continue_speaking ? Kind::continue_speaking :

@@ -1,8 +1,10 @@
 # SYNTH developer handoff
 
-## Social toast
+## Native dialogue captions
 
-Direct flat replies can return a player toast through the existing optional speech gesture. See [speech gestures](SPEECH-POLISH.md#gesture-idles-on-the-first-line-a81-3).
+On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an identical
+game caption. Keep the native text when voice availability is unknown. A subtitle does
+not identify a missing voice resource or authorize synthesis.
 
 ## Speech mix and music restoration
 
@@ -55,6 +57,11 @@ At up to 700 pixels wide and 540 pixels high, the Advanced drawer uses at most
 
 Open Profiles → Models & quick slots. Select Global or an exact saved profile, review one
 change and save. The menu does not assign an NPC. See [ownership and recovery](CONTROL-MENU-PARITY.md#model-selection).
+
+## Player portraits
+
+The flat Player shortcut opens the dashboard character section through the existing dashboard grant.
+The dashboard owns gallery changes. The shortcut does not request a capture.
 
 ## Flat Profile sidebar
 
@@ -994,3 +1001,7 @@ the GNU GPL v3.0 (root `LICENSE`, chosen 2026-10-06). Both release packages ship
 and the release audit requires its exact bytes. `LICENSES/DIALECTIC-MIT.txt` covers the reused
 Dialectic material, and every third-party notice keeps its own terms. History and publication
 decisions remain open.
+
+## Social toast
+
+Direct flat replies can return a player toast through the existing optional speech gesture. See [speech gestures](SPEECH-POLISH.md#gesture-idles-on-the-first-line-a81-3).

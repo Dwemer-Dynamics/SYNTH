@@ -1,8 +1,12 @@
 # SYNTH open-alpha acceptance
 
-## Social toast
+## Native dialogue captions
 
-- [ ] Check reciprocal toasts with and without Nuka-World on flat. Verify standing, cooldown, interruption, save change, refusal, unchanged inventory and no VR gesture.
+- [ ] On flat, replace a SYNTH caption with a game line using identical speaker and text.
+      Check missing, delayed and present audio. Cancel or advance SYNTH while the line is
+      visible. Verify native text survives, no extra voice or receipt appears, and the next
+      caption works after native clear. Repeat with source contention and save reload.
+      With a stale matching source and empty HUD, cancel the first line and verify the next appears.
 
 ## Speech mix and music restoration
 
@@ -59,6 +63,11 @@
   wheel NPC opens and enrollment stays unchanged until explicitly toggled.
 - [ ] Hold Enter while opening a locked Profile or one without a Background Life switch.
   Verify Back stays focused, no further reads occur and a fresh press returns to chat.
+
+## Player portraits
+
+- [ ] Open Player from the flat menu with and without dashboard permission. Check focus on return,
+      blocked navigation during a pending edit and compatibility with older menu assets.
 
 ## Wheel profile picker
 
@@ -973,3 +982,7 @@ the frozen origin capture.
   NPC's next lines follow it. `/hypnosis undo` puts the old profile back; a second undo answers that nothing is left to undo.
 - [ ] Looking at nothing answers "look at the NPC first"; a locked profile answers locked; the text never appears in history.
 - [ ] VR: session capabilities never list `npc.hypnosis.v1`.
+
+## Social toast
+
+- [ ] Check reciprocal toasts with and without Nuka-World on flat. Verify standing, cooldown, interruption, save change, refusal, unchanged inventory and no VR gesture.

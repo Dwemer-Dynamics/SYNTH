@@ -31,23 +31,59 @@ final class EventRemovalDao
     }
 
     /**
-     * Deletes the events that still exist and stores them as one removal. Returns the removal's id and how many events it
-     * holds, or null when none of the rowids existed.
-     *
+     * Keep diary results and source lines used by accepted diaries. Check them in the archive statement.
      * @param list<int> $rowids
-     * @return array{id: int, count: int}|null
+     * @return array{id: ?int, count: int, protected: int}
      */
-    public function removeAndArchive(array $rowids, string $channel, ?string $remoteAddr): ?array
+    public function removeAndArchive(array $rowids, string $channel, ?string $remoteAddr): array
     {
-        $row = $this->connection()->fetchAssociative(
-            'WITH gone AS (DELETE FROM public.core_context_event WHERE rowid = ANY (CAST(? AS bigint[])) RETURNING *)
-             INSERT INTO public.core_event_removal (channel, remote_addr, event_count, event_rows)
-             SELECT ?, ?, count(*), jsonb_agg(to_jsonb(gone) ORDER BY gone.rowid) FROM gone HAVING count(*) > 0
-             RETURNING id, event_count',
-            ['{' . implode(',', array_map('intval', $rowids)) . '}', $channel, $remoteAddr]
-        );
+        return $this->inTransaction(function () use ($rowids, $channel, $remoteAddr): array {
+            if ($this->connection()->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+                throw new \RuntimeException('Event Log deletion requires a fresh snapshot after locking.');
+            }
+            $ids = '{' . implode(',', array_map('intval', $rowids)) . '}';
+            // Rollback locks history before looking for archives. Finish this edit first or see its deletion.
+            $this->connection()->fetchFirstColumn(
+                'SELECT id FROM public.core_history_event WHERE eventlog_rowid = ANY (CAST(? AS bigint[])) ORDER BY id FOR SHARE',
+                [$ids]
+            );
+            // Wait for publishers, then check accepted results in a fresh snapshot. Never delete a late arrival.
+            $locked = $this->connection()->fetchFirstColumn(
+                'SELECT rowid FROM public.core_context_event WHERE rowid = ANY (CAST(? AS bigint[])) ORDER BY rowid FOR UPDATE',
+                [$ids]
+            );
 
-        return $row === false ? null : ['id' => (int) $row['id'], 'count' => (int) $row['event_count']];
+            return $this->archiveLocked($locked, $channel, $remoteAddr);
+        });
+    }
+
+    /** Archive only rows locked by this edit. @param list<int|string> $rowids */
+    private function archiveLocked(array $rowids, string $channel, ?string $remoteAddr): array
+    {
+        $row = $this->connection()->fetchAssociative(<<<'SQL'
+            WITH requested AS (
+                SELECT rowid FROM public.core_context_event WHERE rowid = ANY (CAST(? AS bigint[]))
+            ), kept AS (
+                SELECT DISTINCT h.eventlog_rowid AS rowid FROM public.core_history_event h
+                JOIN requested r ON r.rowid=h.eventlog_rowid
+                WHERE EXISTS (SELECT 1 FROM public.core_diary_result d WHERE d.history_event_id=h.id)
+                   OR EXISTS (SELECT 1 FROM public.core_diary_input_source s
+                       JOIN public.core_diary_result d ON d.input_id=s.input_id WHERE s.history_event_id=h.id)
+            ), gone AS (
+                DELETE FROM public.core_context_event e USING requested r
+                WHERE e.rowid=r.rowid AND NOT EXISTS (SELECT 1 FROM kept k WHERE k.rowid=e.rowid)
+                RETURNING e.*
+            ), archived AS (
+                INSERT INTO public.core_event_removal (channel, remote_addr, event_count, event_rows)
+                SELECT ?, ?, count(*), jsonb_agg(to_jsonb(gone) ORDER BY gone.rowid) FROM gone HAVING count(*) > 0
+                RETURNING id, event_count
+            )
+            SELECT (SELECT id FROM archived) AS id, (SELECT event_count FROM archived) AS event_count,
+                (SELECT count(*) FROM kept) AS protected
+            SQL, ['{' . implode(',', array_map('intval', $rowids)) . '}', $channel, $remoteAddr]);
+
+        return ['id' => $row['id'] === null ? null : (int) $row['id'],
+            'count' => (int) $row['event_count'], 'protected' => (int) $row['protected']];
     }
 
     // M09 proved event_payload is the entire context row. Keep it once, inside its history owner.

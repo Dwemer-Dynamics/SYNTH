@@ -5,6 +5,7 @@
 #endif
 
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/flat/flat_vanilla_dialogue.hpp"
 #include "presentation/dialogue_presentation.hpp"
 
 namespace synth::adapters {
@@ -46,6 +47,29 @@ public:
                 current->speakerName == owned_->speaker.c_str() && current->subtitleText == owned_->text.c_str();
             // A native line or another mod has priority. Never clear someone else's text.
             if (current && !ours) { owned_.reset(); return false; }
+            // Fallout can replace our caption with identical strings, even without playing audio.
+            // Yield to its display source before accepting, replacing or clearing that value.
+            if ((ours || caption) && FlatVanillaDialogue::supported()) {
+                auto* manager = RE::SubtitleManager::GetSingleton();
+                if (!manager) return false;
+                auto& source = manager->subtitleDisplayData;
+                commonlib::TrySpinLock display{source.dataLock};
+                if (!display.owns_lock()) return false;
+                const auto& native = source.optionalValue;
+                const bool matches = ours && native && current->speakerName == native->speakerName &&
+                                     current->subtitleText == native->subtitleText;
+                if (matches && !source_matched_at_write_) {
+                    owned_.reset();
+                    return false;
+                }
+                // A stale source already present when we wrote the HUD is not a new takeover.
+                // Once it diverges, a subsequent match belongs to the game.
+                if (!matches) source_matched_at_write_ = false;
+                if (caption && (!ours || owned_ != caption)) {
+                    source_matched_at_write_ = native && native->speakerName == caption->speaker.c_str() &&
+                                               native->subtitleText == caption->text.c_str();
+                }
+            }
             if (caption) {
                 if (!ours || owned_ != caption) {
                     current = RE::HUDSubtitleDisplayData{
@@ -69,6 +93,7 @@ public:
 
 private:
     presentation::DialogueCaptions::Caption owned_;
+    bool source_matched_at_write_{};
 };
 
 }  // namespace synth::adapters
