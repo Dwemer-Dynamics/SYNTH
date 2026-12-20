@@ -396,6 +396,119 @@ SynthUi.page('automations', ctx => {
         if (line.textContent !== message) status(line, message);
     }
 
+    // Keep drafts across polling only while the displayed task and options are unchanged.
+    const errands = $('[data-errands]');
+    let errandKey;
+    function showErrands() {
+        if (!errands) return;
+        const key = JSON.stringify([data.load, data.hours_available, data.schedule_limit, data.errands]);
+        if (key === errandKey) return;
+        errandKey = key;
+        errands.replaceChildren();
+        if (!data.errands?.length) {
+            if (data.hours_available && data.schedule_limit) {
+                errands.append(h('p', {class: 'synth-muted'},
+                    'Errands need meetings enabled and an NPC with an open commitment and a remembered place.'));
+            }
+            return;
+        }
+        errands.append(h('h2', {}, 'Errand scripts'), h('p', {},
+            'Use an open commitment and remembered places. Travel takes priority over daily routines for up to three game hours. '
+            + 'A delay does not hold the NPC in place. Finishing leaves the commitment open.'));
+        for (const row of data.errands) {
+            const task = data.commitments.find(item => item.id === row.id);
+            if (!task) continue;
+            const who = task.npc_name + ' · ' + task.npc_form_id + ' · ' + task.npc_plugin + ' · #' + row.id;
+            const active = ['ready', 'armed', 'travelling', 'delay', 'question', 'stale'].includes(row.phase);
+            const steps = [...row.steps];
+            const label = code => row.options[code] || 'Destination unavailable';
+            const list = h('ol');
+            const actions = h('div', {class: 'work-actions'});
+            const phase = row.phase === 'question' ? 'Continue this errand?' : row.phase === 'stale'
+                ? 'Unavailable on this load. Cancel before restarting.' : row.phase;
+            const panel = h('details', {}, h('summary', {}, who + ' · ' + phase),
+                h('p', {}, task.task_text), list, actions);
+            if (row.trigger) panel.append(h('p', {}, 'Runs on a matching target snapshot, at most once per game day.'));
+            const button = (text, click) => {
+                const node = h('button', {type: 'button'}, text);
+                node.addEventListener('click', click);
+                actions.append(node);
+                return node;
+            };
+            const send = (command, title) => {
+                const body = {id: row.id, load: data.load, revision: row.revision, confirm: 'ERRAND_' + command};
+                if (command === 'SAVE') body.steps = steps.join(',');
+                const warning = command === 'ARM' ? 'Repeat on matching target snapshots with a one-day cooldown until cancelled.'
+                    : command === 'CANCEL' ? 'Movement already underway may continue.' : '';
+                if (!panel.isConnected || editor || document.hidden || signal.aborted
+                    || !window.confirm([title + '?', who, task.task_text, ...steps.map(label), warning].join('\n'))) return;
+                saveErrand(body);
+            };
+            const draw = () => list.replaceChildren(...steps.map((step, index) =>
+                h('li', {}, (active && index === row.index ? 'Current · ' : '') + label(step))));
+            draw();
+            if (active) {
+                if (row.phase === 'question') button('Continue', () => send('CONTINUE', 'Continue this errand'));
+                button('Cancel errand', () => send('CANCEL', 'Cancel this errand and its trigger'));
+            } else {
+                if (row.can_start) {
+                    button('Start once', () => send('START', 'Start saved errand'));
+                    button('Arm recurring trigger', () => send('ARM', 'Arm saved errand'));
+                }
+                if (row.steps.length) button('Delete script', () => send('DELETE', 'Delete saved script'));
+                if (row.enabled) {
+                    const pick = h('select', {'aria-label': 'Next errand step'}, Object.entries(row.options)
+                        .map(([value, text]) => h('option', {value}, text)));
+                    actions.append(pick);
+                    const update = () => {
+                        draw();
+                        add.disabled = steps.length >= 12;
+                        undo.disabled = !steps.length;
+                        save.disabled = steps.length < 2 || !steps.some(step => step.startsWith('go-'))
+                            || steps.some(step => !row.options[step]);
+                        for (const control of saved) control.disabled = steps.join() !== row.steps.join();
+                    };
+                    const saved = [...actions.querySelectorAll('button')];
+                    const add = button('Add step', () => { steps.push(pick.value); update(); });
+                    const undo = button('Remove last', () => { steps.pop(); update(); });
+                    const save = button('Save script', () => send('SAVE', 'Save these steps'));
+                    panel.append(h('p', {}, 'Choose 2–12 steps including at least one destination.'));
+                    update();
+                }
+            }
+            errands.append(panel);
+        }
+    }
+
+    // After an uncertain reply, only a fresh overview can authorize another operation.
+    async function saveErrand(body) {
+        request?.abort();
+        clearTimeout(timer);
+        const current = request = new AbortController();
+        const timeout = setTimeout(() => current.abort(), 12000);
+        clear('Verifying errand…');
+        try {
+            const reply = await api.json(url.root('/edit/automations'), {
+                method: 'POST', purpose: api.EDIT, body, signal: current.signal,
+            });
+            if (!reply.ok || !reply.saved) throw new Error();
+            if (current === request) status(result, 'Errand updated.');
+        } catch (error) {
+            if (current === request) {
+                uncertainWrite = error.status !== 409;
+                status(result, uncertainWrite ? 'Change unconfirmed. Check saved progress before retrying.'
+                    : 'Check the loaded game, commitment, existing meetings and script.', 'error');
+            }
+        } finally {
+            clearTimeout(timeout);
+            if (current === request) {
+                resultLoad = body.load;
+                request = null;
+                load();
+            }
+        }
+    }
+
     // Remove stale records when their context is unavailable.
     function clear(message, type, keepUncertain = false) {
         editor?.dismiss();
@@ -405,6 +518,8 @@ SynthUi.page('automations', ctx => {
         }
         result.hidden = !resultLoad;
         data = null;
+        errandKey = null;
+        errands?.replaceChildren();
         updateFilters();
         if (work.contains(document.activeElement)) refresh.focus();
         work.replaceChildren();
@@ -442,6 +557,7 @@ SynthUi.page('automations', ctx => {
             }
             result.hidden = !resultLoad;
             data = next;
+            showErrands();
             render(sameLoad);
         } catch {
             if (current === request) clear('Could not read automations. Select Refresh to retry.', 'error', true);

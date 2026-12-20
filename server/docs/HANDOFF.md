@@ -15,6 +15,20 @@ repertoire and a single ready native speech line. No database migration or provi
 
 Flat and VR returns share one registration check. Keep the victim identity in the renewal key through both murder arrival orders.
 
+## Committed extension events
+
+The [extension event table](../managers/ExtensionManager/README.md) lists receipt, NPC, diary,
+memory, plan and relationship notifications. Native writes register observers on the owning request
+transaction. Keep replay returns before registration and publish only after the outer commit.
+An external transaction with no observable commit skips notification. Delivery is best effort.
+
+## Errand scripts
+
+[Errand scripts](../managers/NpcTaskManager/README.md#errand-scripts) attach to existing open
+commitments. Keep progression inside admitted contexts and status projection read-only.
+Admission passes terminal run IDs to the protocol commit owner. Management publishes after its own commit.
+Version20270109140000 preserves definitions separately from task revisions.
+
 ## Profile connector choices
 
 Profiles saves named chat choices and targeted PipVision (`PROFILE_ITT_ID`) in profile metadata.

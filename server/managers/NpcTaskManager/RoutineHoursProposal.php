@@ -148,7 +148,7 @@ final class RoutineHoursProposal {
     }
 
     /** Exclude null, player and transient references and require a plugin filename. */
-    private static function record(mixed $form, mixed $plugin): bool {
+    public static function record(mixed $form, mixed $plugin): bool {
         return is_string($form) && preg_match('/^0x(?!FF)[0-9A-F]{8}$/D', $form) === 1
             && !in_array($form, ['0x00000000', '0x00000014'], true)
             && is_string($plugin) && preg_match('#^[^/\\\\\x00-\x1f]+\.(esm|esp|esl)$#Di', $plugin) === 1;

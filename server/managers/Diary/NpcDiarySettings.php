@@ -9,7 +9,6 @@ namespace Synth\Managers\Diary;
 use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Core\Entities\System\Npc;
-use Synth\Core\Entities\System\NpcProfileRevision;
 
 final class NpcDiarySettings {
     /** Keep profile matching strict and preserve PHP truthiness for legacy NPC choices. */
@@ -79,7 +78,7 @@ final class NpcDiarySettings {
             throw EditError::invalid('Send only diary choices and the saved NPC and profile witnesses.', 'invalid_diary_edit');
         }
 
-        return NpcProfileRevision::recordedEdit($id, static function () use ($id, $values): array {
+        return \Synth\Managers\ExtensionManager\CommittedEvents::editNpc($id, static function () use ($id, $values): array {
             Npc::lockDiarySettings($id, $values);
             $before = self::saved($id)['diary_overrides'] ?? null;
             if ($before === null) {

@@ -2,7 +2,7 @@
 {% set page = {key: 'automations', class: 'control-view automations', title: 'Automations', note: 'Daily routines, open commitments and social visits for the loaded playthrough. Stored plans do not confirm in-game activity.'} %}
 {% block styles %}
 <link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
-<link rel="stylesheet" href="{{ ui_base_path }}/assets/automations.css?v=routine-place-1">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/automations.css?v=errands-1">
 {% endblock %}
 {% block page_body %}
 <noscript>Enable JavaScript to read automations.</noscript>
@@ -22,6 +22,7 @@
 <p class="synth-status" role="status" data-status></p>
 <p class="synth-status" role="status" data-result hidden></p>
 <p class="synth-muted" data-context></p>
+<div data-errands></div>
 <div data-work></div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/automations.js?v=routine-place-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/automations.js?v=errands-1" defer></script>{% endblock %}

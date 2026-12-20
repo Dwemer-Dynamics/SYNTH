@@ -204,6 +204,31 @@ one revision and leaves the activity, hours and other routine intact. A changed 
 another attempt on the same game day. After a lost reply, reload and check the saved routine before
 editing again. Saving does not establish arrival or bed use.
 
+## Errand scripts
+
+On flat, enable NPC meetings, load an anchored save and open Settings → Tools → Automations.
+Use an open commitment for an identified NPC with remembered places. Choose 2–12 steps,
+including at least one travel leg. Add a second place to send the NPC back. Delay counts
+game time only. Ask pauses until you choose Continue or Cancel in Automations.
+
+Save stores one reusable sequence per commitment and player. Start once runs it from the
+beginning. Arm waits for a later context targeting that exact NPC, then rearms after completion
+with a full game day of cooldown. A matching snapshot can trigger it even if the target did
+not change. Cancel stops the sequence and its trigger. Delete removes a stopped definition.
+Closing the commitment removes the script from active use. Finishing a sequence never resolves
+the commitment. An NPC may separately resolve the task through normal dialogue.
+
+Each travel leg uses a unique one-day meeting entry for up to three game hours. It can preempt
+work and sleep. A pending meeting or another active errand for this actor blocks a start.
+Every active script reserves room against the 32-entry budget. Ordinary schedules take priority.
+Only a subsequent admitted context carrying that exact schedule number, revision and day in
+the same load advances the leg. Expiry interrupts it. No route estimate proves arrival.
+The game receives changes on the next schedule list. Movement already underway can continue.
+
+Progress survives page refreshes and server restarts within the same load. A changed session,
+generation, player, commitment revision or remembered destination cannot resume old travel.
+Review the current script and explicitly restart it. Remove any unavailable steps first.
+
 ## Not proven
 
 - Nothing here has run against a live database or in game. Meetings and discovered-place travel were checked only on a

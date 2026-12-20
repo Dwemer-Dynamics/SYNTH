@@ -642,7 +642,7 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
         }
         if ($method === 'PATCH' && $entityName === 'npc' && preg_match('/^[1-9][0-9]{0,9}$/D', $key[0] ?? '') === 1 && (int) $key[0] <= 2147483647) {
             // An NPC edit records what it changed in the NPC's profile history, in the same transaction.
-            $item = NpcProfileRevision::recordedEdit((int) $key[0], static function () use ($editor, $key, $values): array {
+            $item = \Synth\Managers\ExtensionManager\CommittedEvents::editNpc((int) $key[0], static function () use ($editor, $key, $values): array {
                 $thoughts = array_key_exists('private_thoughts_enabled', $values);
                 $seed = array_key_exists('relationship_seed', $values);
                 if ($thoughts || $seed) {

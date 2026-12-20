@@ -9,6 +9,22 @@
 
 - [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.
 
+## Committed extension events
+
+- [ ] With inline and queued observers, verify one public receipt per action and separate NPC edits,
+  diary, memory and relationship writes. Retry, cancel, roll back and disable between deliveries.
+  Check shared NPC scope, two saves, private narration and absence of private content in queued files.
+
+## Errand scripts
+
+- [ ] Check one event per completed cycle, interruption or cancellation. Retry a final answer
+  and roll back admission. Neither should emit another event.
+
+- [ ] Flat, anchored save with meetings enabled. Start a two-place errand, observe each arrival,
+  delay and answer a question. Check cancellation, conflicting meetings, cooldown, reload,
+  missed travel and an unloaded actor. Verify no duplicate movement or invented stay.
+- [ ] Check unsupported clients, disabled meetings and VR receive no errand entry.
+
 ## Timeline archive review
 
 - [ ] Copy location flags and Background Life rules on a disposable inactive ID. Change both,
