@@ -100,6 +100,10 @@ The dashboard owns gallery changes. The shortcut does not request a capture.
 Matching Settings assets show the full profile list in one scrollable column. Older
 stylesheets retain four-card paging. Browsing does not change the target assignment.
 
+## Overlapping replies
+
+Flat Rechat can overlap a short enrolled reply with an ungated parent. See the queued speech design. Receipt-owned parents still wait for accepted delivery.
+
 ## Background Life from the NPC wheel
 
 The [wheel shortcut](BACKGROUND-LIFE.md#flat-menu) opens chat for the original recipient

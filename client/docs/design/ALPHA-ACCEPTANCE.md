@@ -111,6 +111,10 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 - [ ] Try switching with unsaved Roleplay edits. Confirm the draft survives and no assignment
       is sent. Test a failed change, reread and retry with the new revision.
 
+## Overlapping replies
+
+- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
+
 ## Flat Settings Status
 
 - [ ] Check that the local session explanation is readable without hovering, even at enlarged menu scales.

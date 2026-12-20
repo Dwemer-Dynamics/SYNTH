@@ -109,6 +109,10 @@ Confirm an authorized comparison changes neither inventory nor dialogue history.
 - [ ] Pin a picture with an unsaved biography. Verify the Player and diary images change together.
       Switch saves before another write and check rejection. Reset and verify the picture survives.
 
+## Overlapping replies
+
+- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
+
 ## Missing NPC portraits
 
 - [ ] Check missing and existing picture paths and media selections on a bound flat scene.

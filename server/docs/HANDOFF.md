@@ -119,6 +119,10 @@ and authored quest progression have instruction-only controls. Existing action-s
 Shared wording entries lead to the same settings. Clear each override to restore the built-in behavior.
 See [PromptManager](../managers/PromptManager/README.md#fixed-instructions-and-output-tokens) for limits and scope.
 
+## Overlapping replies
+
+Flat Rechat can overlap a short enrolled reply with an ungated parent. See the queued speech design. Receipt-owned parents still wait for accepted delivery.
+
 ## Prompt bookmarks and recovery
 
 Prompts keeps the requested key across a failed list read. Try again repeats only the

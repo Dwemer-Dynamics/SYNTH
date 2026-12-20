@@ -248,6 +248,8 @@ struct Dialogue {
     // speech.gesture.v1 (flat): the speaker's gesture idle as this line starts; absent when none or malformed.
     std::optional<DialogueGesture> gesture;
     std::uint64_t drunk_until_ticks{};
+    enum class Timing { wait, overlap, interrupt };
+    Timing timing{Timing::wait};
 };
 // dialogue.spectator.v1: the policy snapshot and this runtime's private binding, granted only by a v2 init acknowledgement.
 struct SpectatorGrant { std::string epoch; std::uint64_t revision{}; bool enabled{}; std::string binding; };
@@ -287,6 +289,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool name_targeting{}, text_origin{}; std::optional<SpeechRetarget> speech_retarget;
     bool actor_resurrections{};
     bool observed_deaths{};
+    bool rechat_timing{};
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{};
     // context.nearby_equipment.v1 (flat): the init grant for equipped-only samples of nearby NPCs.
@@ -826,7 +829,7 @@ inline Line decode_line(std::string_view wire) {
     }
     else if(type=="dialogue") {
         if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required",
-                                                  "player_directed", "spectator_revision", "gesture", "drunk_until_ticks"});
+                                                  "player_directed", "spectator_revision", "gesture", "drunk_until_ticks", "rechat_timing"});
         else closed_object(payload, {"speaker", "text", "media", "speech"});
         Dialogue d{speaker(required(payload,"speaker")), text(payload,"text"), std::nullopt,
                    std::nullopt};
@@ -851,6 +854,13 @@ inline Line decode_line(std::string_view wire) {
             if(!marker->as_bool() || d.native_turn || line.context_sequence==0 || !std::holds_alternative<Identity>(d.speaker))
                 throw std::invalid_argument{"receipt_required marker requires a bound ordinary NPC line"};
             d.receipt_required=true;
+        }
+        if (payload.find("rechat_timing")) {
+            const auto timing = text(payload, "rechat_timing");
+            if (!d.receipt_required || !d.speech || d.speech->status == "failed" || line.runtime_variant != "flat" ||
+                (timing != "overlap" && timing != "interrupt"))
+                throw std::invalid_argument{"invalid Rechat timing"};
+            d.timing = timing == "interrupt" ? Dialogue::Timing::interrupt : Dialogue::Timing::overlap;
         }
         if (payload.find("player_directed") || payload.find("spectator_revision")) {
             const auto* marker=payload.find("player_directed");
@@ -972,7 +982,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1039,6 +1049,8 @@ inline Line decode_line(std::string_view wire) {
             if (!standard) throw std::invalid_argument{"chat modes without Standard"};
             std::get<Status>(line.payload).chat_modes = std::move(parsed);
         }
+        if (payload.find("rechat_timing_enabled"))
+            std::get<Status>(line.payload).rechat_timing = boolean(payload, "rechat_timing_enabled");
         if (payload.find("delivery_receipts"))
             std::get<Status>(line.payload).delivery_receipts = boolean(payload, "delivery_receipts");
         if (payload.find("conversation"))

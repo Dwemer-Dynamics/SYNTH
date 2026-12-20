@@ -408,6 +408,9 @@ public:
             if (std::ranges::find(result, "protocol.capabilities_max.v1") == result.end())
                 std::ranges::replace(result, "context.nearby_items", "protocol.capabilities_max.v1");
         }
+        // Optional tail only. Older sessions and full manifests keep serial delivery.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("speech.rechat_timing.v1");
         return result;
     }
 

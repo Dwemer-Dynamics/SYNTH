@@ -52,6 +52,7 @@
     "native_turn": {
       "type": "boolean"
     },
+    "rechat_timing_enabled": {"type": "boolean"},
     "delivery_receipts": {
       "type": "boolean"
     },

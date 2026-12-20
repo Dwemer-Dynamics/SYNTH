@@ -1,5 +1,15 @@
 # managers/Conversation/Rechat
 
+## Voice timing
+
+Flat v2 init grants `rechat_timing_enabled` for `speech.rechat_timing.v1` with fresh scenes
+and delivery receipts. The route transaction offers `rechat_timing` only on an enrolled
+Rechat line up to 160 bytes without Spectator projection, a gesture or a stumble.
+An angry line requests `interrupt`, other qualifying lines request `overlap`. The client
+can decline either offer. It waits for a complete action-free response and freshly
+validated actors. Admission and heard history still require the original proof.
+Unmarked ambient parents have emission-time history and never send a heard receipt.
+
 ## Manual conversation groups
 
 A flat v2 init with fresh Rechat scenes and `dialogue.manual_group.v1` receives `manual_group`.

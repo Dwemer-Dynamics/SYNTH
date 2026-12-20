@@ -238,6 +238,9 @@ public:
             std::ranges::find(options_.capabilities, "dialogue.delivery_receipts") != options_.capabilities.end() &&
             std::ranges::find(options_.capabilities, "dialogue.turn_ownership") != options_.capabilities.end();
     }
+    [[nodiscard]] bool timed_rechat_ready() const noexcept {
+        return timed_rechat_.load() && rechat_scene_ready() && delivery_receipts_ready();
+    }
     [[nodiscard]] bool delivery_receipts_ready() const noexcept {
         return delivery_receipts_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -651,6 +654,7 @@ public:
             social_tasks_negotiated_.store(false, std::memory_order_release);
             filler_negotiated_.store(false);
             native_turn_negotiated_.store(false, std::memory_order_release);
+            timed_rechat_.store(false);
             delivery_receipts_negotiated_.store(false, std::memory_order_release);
             conversation_negotiated_.store(false, std::memory_order_release);
             // A new generation is a load or reconnect: the old conversation never carries over.
@@ -765,6 +769,8 @@ public:
             delivery_receipts_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->delivery_receipts && uses_delivery_receipts_contract(),
                 std::memory_order_release);
+            timed_rechat_.store(supported_init && status->rechat_timing &&
+                std::ranges::find(options_.capabilities, "speech.rechat_timing.v1") != options_.capabilities.end());
             conversation_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->conversation && uses_conversation_contract(),
                 std::memory_order_release);
@@ -2671,6 +2677,9 @@ private:
                         (std::ranges::find(options_.capabilities, "dialogue.listener_identity") == options_.capabilities.end()
                          || std::ranges::find(options_.capabilities, "dialogue.turn_ownership") == options_.capabilities.end()))
                         throw std::invalid_argument{"unnegotiated dialogue listener"};
+                    if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload);
+                        dialogue && dialogue->timing != protocol_native::Dialogue::Timing::wait && !timed_rechat_ready())
+                        throw std::invalid_argument{"unnegotiated Rechat timing"};
                     if (line.before_reply && !action_before_reply_ready())
                         throw std::invalid_argument{"unnegotiated early action"};
                     if (line.request_id != request_id || line.turn_id != turn_id
@@ -3226,6 +3235,7 @@ private:
     std::atomic_bool social_tasks_negotiated_{};
     std::atomic_bool filler_negotiated_{};
     std::atomic_bool native_turn_negotiated_{};
+    std::atomic_bool timed_rechat_{};
     std::atomic_bool delivery_receipts_negotiated_{};
     std::atomic_bool conversation_negotiated_{};
     ConversationContinuity conversation_;

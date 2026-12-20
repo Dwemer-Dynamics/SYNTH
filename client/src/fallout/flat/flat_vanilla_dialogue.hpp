@@ -198,6 +198,7 @@ public:
         const auto* cell = actor->GetParentCell();
         result.eligible = cell && cell == player->GetParentCell() && eligible(*actor) &&
             !iequals(result.line.topic_info_plugin, "SYNTH.esp") && result.line.speaker.form_id >> 24 != 0xFF &&
+            FlatRechatExclusion::owned_speaker() != result.line.speaker.form_id &&
             FlatSpeechExclusion::owned_speaker() != result.line.speaker.form_id &&
             FlatSpeechExclusion::native_dialogue_playing(*actor);
         if (result.eligible) {
