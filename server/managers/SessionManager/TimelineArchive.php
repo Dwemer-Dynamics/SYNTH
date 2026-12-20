@@ -24,8 +24,8 @@ final class TimelineArchive {
 
     // Only a review can create a destination. A commit uses the stored source and digest.
     public static function process(array $body, ?array $review, array &$session): ?array {
-        if ($body['action'] === 'list') {
-            $rows = PlaythroughProfile::timelines($body['after']);
+        if (in_array($body['action'], ['list', 'catalogue'], true)) {
+            $rows = PlaythroughProfile::timelines($body['after'], $body['action'] === 'catalogue');
             return ['rows' => array_slice($rows, 0, 50), 'more' => count($rows) > 50];
         }
         if ($body['action'] === 'read') {

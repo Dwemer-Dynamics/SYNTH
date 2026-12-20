@@ -40,6 +40,12 @@ SynthUi.page('playthroughs', ctx => {
         "worldknowledge_acquaintance": "Acquaintances",
         "plugin_manifest_revision": "Plugin manifests"
     };
+    const panel = root.querySelector('[data-timeline]');
+    if (!panel?.querySelector('[data-restore]')) {
+        status(panel?.querySelector('[data-status]') || message, 'Refresh the page to load the updated archive controls.', 'error');
+        details.inert = true;
+        return;
+    }
     let revision = 0;
     const deleteButton = details.querySelector('[data-delete]');
     // The last count read: the only playthrough the delete dialog may act on.
@@ -120,7 +126,6 @@ SynthUi.page('playthroughs', ctx => {
     more.addEventListener('click', () => inspect('more'));
     details.querySelector('[data-impact-refresh]').addEventListener('click', () => inspect('refresh'));
 
-    const panel = root.querySelector('[data-timeline]');
     const field = key => panel.querySelector('[data-' + key + ']');
     const snapshotButton = field('snapshot');
     const archive = field('archive');
@@ -159,8 +164,8 @@ SynthUi.page('playthroughs', ctx => {
     }
 
     // Ignore replies for a different selection. A commit always reports its destination.
-    async function requestTimeline(body, receive) {
-        const read = body.action === 'list' || body.action === 'read';
+    async function requestTimeline(body, receive, expected = null) {
+        const read = body.action === 'catalogue' || body.action === 'read';
         const current = read ? ++readRevision : ++reviewRevision;
         const ownsReply = () => !signal.aborted && (body.action === 'commit' ||
             current === (read ? readRevision : reviewRevision));
@@ -174,9 +179,12 @@ SynthUi.page('playthroughs', ctx => {
                 method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: csrf, ...body}
             });
             if (!ownsReply()) return;
-            if (body.action === 'commit' && (body.confirm.split(' ')[1] !== data.id ||
-                !(Number.isInteger(data.total) && data.total > 0 || Number.isInteger(data.locations) && Number.isInteger(data.rules)))) {
-                throw new Error('Invalid archive receipt.');
+            if (body.action === 'commit') {
+                const keys = expected.state ? ['locations', 'rules', 'oldLocations', 'oldRules'] : ['total'];
+                if (data.id !== expected.id || keys.some(key => !Number.isSafeInteger(data[key]) ||
+                    data[key] < (expected.state ? 0 : 1) || data[key] !== expected[key])) {
+                    throw new Error('Invalid archive receipt.');
+                }
             }
             receive(data);
         } catch (error) {
@@ -200,7 +208,7 @@ SynthUi.page('playthroughs', ctx => {
     // Copies stay discoverable even when there are no inactive runtime sessions left.
     function listArchives(cursor) {
         resetTimeline();
-        requestTimeline({action: 'list', after: cursor}, data => {
+        requestTimeline({action: 'catalogue', after: cursor}, data => {
             if (!cursor) {
                 catalogue.clear();
                 archive.replaceChildren(h('option', {value: '', text: 'Choose an archive'}));
@@ -266,7 +274,7 @@ SynthUi.page('playthroughs', ctx => {
             return;
         }
         requestTimeline({action: 'review', source, snapshot, label}, data => {
-            reviewed = {id: data.id};
+            reviewed = {id: data.id, total: data.total};
             status(feedback, (copy ? 'Copy snapshot ' + snapshot : 'Snapshot') + ' from ' + source +
                 ' as “' + label + '” · ' + data.total + ' replies across ' + data.loads +
                 ' loads (' + (data.total - data.vr) + ' flat, ' + data.vr + ' VR) · New inactive archive ' + reviewed.id);
@@ -287,7 +295,7 @@ SynthUi.page('playthroughs', ctx => {
             return;
         }
         requestTimeline({action: 'state', source, snapshot, label}, data => {
-            reviewed = {id: data.id, state: true, restore};
+            reviewed = {...data, state: true, restore};
             const summary = data.locations + ' locations and ' + data.rules + ' NPC rules';
             status(feedback, restore
                 ? 'Replace ' + source + ' (' + data.oldLocations + ' locations and ' + data.oldRules +
@@ -319,7 +327,8 @@ SynthUi.page('playthroughs', ctx => {
     field('cancel').addEventListener('click', resetTimeline);
     field('save').addEventListener('click', async () => {
         if (!reviewed || saving) return;
-        const {id, restore, state} = reviewed;
+        const expected = reviewed;
+        const {id, restore, state} = expected;
         if (restore && field('word').value !== 'RESTORE') return;
         const confirm = (restore ? 'RESTORE ' : 'SAVE ') + id;
         saving = true;
@@ -328,9 +337,8 @@ SynthUi.page('playthroughs', ctx => {
             checked = null;
             deleteButton.hidden = true;
             counts.replaceChildren();
-            picker.disabled = false;
-            more.disabled = false;
-            status(message, 'Refresh inactive IDs to check the new counts.');
+            details.inert = true;
+            status(message, 'Restoring server state…');
         }
         for (const control of [name, archive, field('refresh'), field('more'), field('next')]) control.disabled = true;
         resetTimeline();
@@ -341,7 +349,19 @@ SynthUi.page('playthroughs', ctx => {
                 return;
             }
             status(feedback, 'Saved ' + data.total + ' replies in ' + data.id + '. Refresh archives to browse.');
-        });
+        }, expected);
+        if (restore) {
+            // Retire count requests even when the commit response was lost.
+            revision++;
+            checked = null;
+            deleteButton.hidden = true;
+            counts.replaceChildren();
+            picker.value = '';
+            picker.disabled = !picker.options.length;
+            more.disabled = false;
+            details.inert = false;
+            status(message, 'Refresh inactive IDs to check the new counts.');
+        }
         saving = false;
         for (const control of [name, archive, field('refresh'), field('more'), field('next')]) control.disabled = false;
         updateTimelineButtons();

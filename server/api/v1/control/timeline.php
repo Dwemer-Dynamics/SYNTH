@@ -39,7 +39,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     }
     $action = is_array($body) && is_string($body['action'] ?? null) ? $body['action'] : '';
     $fields = match ($action) {
-        'list' => ['after'],
+        'list', 'catalogue' => ['after'],
         'read' => ['archive', 'offset'],
         'review', 'state' => ['source', 'snapshot', 'label'],
         'commit' => ['confirm'],
@@ -53,7 +53,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     $uuid = static fn ($id): bool => is_string($id)
         && preg_match('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/', $id) === 1;
     $preview = in_array($action, ['review', 'state'], true);
-    if (($action === 'list' && $body['after'] !== '' && !$uuid($body['after']))
+    if ((in_array($action, ['list', 'catalogue'], true) && $body['after'] !== '' && !$uuid($body['after']))
         || ($action === 'read' && (!$uuid($body['archive']) || !is_int($body['offset'])
             || $body['offset'] < 0 || $body['offset'] >= 10000))
         || ($preview && (!is_string($body['source'])

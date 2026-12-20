@@ -26,8 +26,8 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
     }
 
     /** List detached scopes independently of the runtime selector. */
-    public static function timelines(string $after): array {
-        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->catalogue($after);
+    public static function timelines(string $after, bool $includeState = false): array {
+        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->catalogue($after, $includeState);
     }
 
     /** Read one page of archived replies. */
