@@ -95,8 +95,11 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
             $proof=synth_rechat_completed_parent($db,$event);
             if ($proof===null) throw new LogicException('rechat_parent_unavailable');
             $parent=$event['payload']['reply_to_request_id'];
-            // A speculative round is still charged once. It can emit only enrolled speech.
+            // A speculative round is still charged once. Only enrolled speech may play early.
             $preparing=false;
+            // A buffered action can only reach the game after the exact parent receipt and scene recapture.
+            $bufferActions = in_array('speech.rechat_actions.v1', $event['capabilities'] ?? [], true)
+                && in_array('speech.rechat_actions.v1', $proof['request']['capabilities'] ?? [], true);
             if (($proof['line']['payload']['receipt_required'] ?? null)===true) {
                 $heard=\Synth\Core\DbManager\Dao\DialogueUtteranceDao::current()->heardLine($event['session_id'],$parent,$proof['line']['line_id'],
                     $event['generation'],$event['context_sequence'],$event['turn_id']);
@@ -126,12 +129,12 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
                 // Return only immutable per-request fields: later rounds must not change this replay.
                 unset($saved['used_rounds']);
                 $saved['policy']=json_decode($saved['policy'],true,flags:JSON_THROW_ON_ERROR);
-                if ($preparing && (($saved['policy']['allow_actions'] ?? true)!==false
+                if ($preparing && ((!$bufferActions && ($saved['policy']['allow_actions'] ?? true)!==false)
                     || ($saved['policy']['random_narration'] ?? true)!==false)) throw new LogicException('rechat_replay_policy_changed');
                 if (!\Synth\Core\DbManager\Dao\SavepointDao::release($connection,'synth_rechat_admission')) throw new RuntimeException('rechat_savepoint_release_failed');
                 return $saved+['preparing'=>$preparing];
             }
-            if ($preparing && (($policy['allow_actions'] ?? true)!==false || ($policy['random_narration'] ?? true)!==false)) {
+            if ($preparing && ((!$bufferActions && ($policy['allow_actions'] ?? true)!==false) || ($policy['random_narration'] ?? true)!==false)) {
                 throw new SYNTHRechatWaitForReceipt();
             }
             $origin=synth_rechat_action_chain_origin($connection,$event,$proof['request']);

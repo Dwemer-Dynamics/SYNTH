@@ -13,6 +13,49 @@ final class BglPositionDao
 
     private const FORMS = ['cell', 'worldspace', 'location'];
 
+    /** A saved event supplies only the cutoff anchor. Return the original inventories and admitted receipt for verification. */
+    public function merchantReceipts(string $session, string $playthrough, string $form, array $pin): array
+    {
+        return $this->connection()->fetchAllAssociative(NativeHistorySql::merchantScopes().<<<'SQL'
+            SELECT i.arguments, t.result, c.context_payload
+            FROM scopes s
+            JOIN public.core_action_intent i ON i.session_id=s.session_id AND i.generation=s.generation
+                AND i.actor_identity_id=s.reader_identity_id AND i.target_identity_id=s.reader_player_id
+                AND i.action_name='Barter' AND i.capability='action.barter' AND i.state='complete'
+            JOIN public.core_action_result t ON t.action_id=i.action_id AND t.idempotency_key=i.idempotency_key
+                AND t.status='succeeded' AND t.result->>'status'='succeeded'
+                AND t.result->>'schema'='synth.action.transfer-result.v2'
+                AND t.result->>'action_id'=i.action_id AND t.result->>'idempotency_key'=i.idempotency_key
+            JOIN public.core_protocol_event o ON o.session_id=i.session_id AND o.request_id=i.request_id
+                AND o.generation=i.generation AND o.turn_id=i.turn_id AND o.event_type IN ('input_text','input_audio')
+                AND o.canonical_event->>'protocol_version'='2' AND o.canonical_event->>'runtime_variant'='flat'
+            JOIN public.core_request_execution oe ON oe.session_id=o.session_id AND oe.request_id=o.request_id
+                AND oe.generation=o.generation AND oe.turn_id=o.turn_id AND oe.event_type=o.event_type
+                AND oe.request_sha256=o.event_sha256 AND oe.state='complete'
+            JOIN public.core_runtime_context c ON c.session_id=o.session_id AND c.generation=o.generation
+                AND c.snapshot_sequence::text=o.canonical_event->>'context_sequence' AND c.playthrough_id=s.playthrough_id
+                AND c.player_identity_id=s.reader_player_id AND c.target_identity_id=s.reader_identity_id
+            JOIN LATERAL (
+                SELECT min(h.id) AS anchor
+                FROM public.core_protocol_event e
+                JOIN public.core_request_execution x ON x.session_id=e.session_id AND x.request_id=e.request_id
+                    AND x.generation=e.generation AND x.turn_id=e.turn_id AND x.event_type=e.event_type
+                    AND x.request_sha256=e.event_sha256 AND x.state='complete'
+                JOIN public.core_history_event h ON h.session_id=e.session_id AND h.request_id=e.request_id
+                    AND h.generation=e.generation AND h.playthrough_id=s.playthrough_id AND h.id<=s.cutoff
+                    AND h.context_sequence=c.snapshot_sequence AND h.event_payload->>'type'='barter_receipt'
+                    AND h.event_payload->>'barter_action_id'=i.action_id
+                WHERE e.session_id=i.session_id AND e.generation=i.generation AND e.turn_id=i.turn_id
+                    AND e.event_type='action_result' AND e.canonical_event->>'protocol_version'='2'
+                    AND e.canonical_event->>'runtime_variant'='flat'
+                    AND e.canonical_event->>'context_sequence'=c.snapshot_sequence::text
+                    AND e.canonical_event#>'{payload,result}'=t.result
+            ) receipt ON receipt.anchor IS NOT NULL
+            ORDER BY receipt.anchor DESC LIMIT 4
+            SQL, [$session, $pin['generation'], $pin['snapshot_sequence'], $playthrough,
+                $pin['members'][$form]['actor_identity_id'], $pin['player_identity_id']]);
+    }
+
     /** Capture the receipt and every requested membership before dispatch. */
     public function pin(string $session, string $playthrough, array $actors, bool $noWait = false): array {
         return $this->inTransaction(fn (): array => $this->lockSnapshot($session, $playthrough, $actors, $noWait));

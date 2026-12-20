@@ -30,6 +30,7 @@ $synthApiRoutes = [
     'dialogue/spoken' => [['POST'], 'dialogue/spoken.php'],
     'dialogue/cancel' => [['POST'], 'dialogue/cancel.php'],
     'dialogue/observe' => [['POST'], 'dialogue/observe.php'],
+    'dialogue/suggestions' => [['POST'], 'dialogue/suggestions.php'],
     'dialogue/scene-note' => [['POST'], 'dialogue/scene-note.php'],
     'diary/page' => [['POST'], 'diary/page.php'],
     'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],

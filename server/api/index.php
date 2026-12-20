@@ -88,6 +88,7 @@ $synthApiBodyLimits = [
     'settings/profiles' => 1024,
     'settings/known' => 1024,
     'dialogue/profile' => 20480,
+    'dialogue/suggestions' => 4096,
     'dialogue/scene-note' => 4096,           // a scene.note request: a note of at most 500 characters
     'npc/view' => 1024,                      // an npc.view.read request
     'vision/describe' => 1048576,            // a visual-context event; the image itself goes to media.php
@@ -138,7 +139,7 @@ if (in_array($route, ['settings/star', 'player/portrait'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }
-if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'bgl/page', 'settings/globals', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
+if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'bgl/page', 'settings/globals', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

@@ -55,10 +55,10 @@ test is required, including a new bark during a SYNTH reply. An NPC's cut-off
 vanilla line is not replayed when the SYNTH reply ends; subsequent normal lines
 remain available.
 
-The VR native sound ABI has not been independently audited. The shared clip
-ownership logic builds in VR, but NPC audio falls back to text until a verified
-VR adapter is provided. Narrator audio is unaffected. Flat results do not
-establish VR acceptance.
+VR uses separate actor handles for the two voices. It yields when the speaker is
+talking, addressing the player or in a scene. Missing handle support or a lost
+actor prevents playback. VR never stops a native sound. Check actor arbitration
+and the headset mix separately in game.
 
 ## Flat executable audit
 

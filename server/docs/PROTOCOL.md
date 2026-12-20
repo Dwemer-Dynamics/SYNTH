@@ -2,7 +2,7 @@
 
 ## Room rentals
 
-The optional v2 status `room_rental_dialogue` ends follow-up for the matching request and suggests Talk. For Tony or Clair, optional detail gives the lowercase placed Fallout4.esm reference for local observation only. It carries no action, fee, lease or receipt. Older clients can use the spoken referral alone.
+The optional v2 status `room_rental_dialogue` ends follow-up for the matching request and suggests Talk. For Tony, Clair or Yefim, optional detail gives the lowercase placed Fallout4.esm reference for local observation only. It carries no action, fee, lease or receipt. Older clients can use the spoken referral alone.
 
 The optional `actors.positions` vendor read binds up to two participants to a session and generation.
 See [vendor chest samples](../managers/BglManager/README.md#vendor-chest-samples) for prompt limits.
@@ -78,6 +78,13 @@ Use the full reference ID (for example `0x0001D16A`) and exact plugin spelling. 
 selected row, direction, quantity and displayed total at capture. Exit 1 means unavailable.
 The observation expires with that selection. It never authorizes payment, creates a receipt or
 updates a stock sample. Older clients, VR and menus without a verified dialog provide no offer.
+
+For a single-item question, flat dialogue can request `actors.positions` with `barter=selection`.
+The recent quote shape then describes one focused row at the engine unit price, with age under
+30 seconds. This does not require a quantity popup. Earlier peers can still supply popup quotes.
+Questions about past purchases use up to four saved, completed Barter receipts for that exact
+seller and player. Both inventory deltas are checked again. An absent receipt proves nothing
+about vanilla menu trades or current stock.
 
 ## Confirmed NPC trade
 

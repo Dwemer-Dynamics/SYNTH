@@ -130,6 +130,7 @@
 
     // Native accepts only one mutation at a time, including an undecided send.
     function syncControls() {
+        syncSuggestions();
         const busy = savingNote || !!pendingSend;
         message.disabled = busy;
         byId('send').disabled = busy || controlsBusy || groupUnavailable();
@@ -446,6 +447,8 @@
         clearTimeout(controlTimer);
         clearMood();
         controlRequest = 0;
+        clearSuggestions(false);
+        replyMode = false;
         controlsBusy = false;
         clearTimeout(noteTimer);
         clearPortraits();
@@ -483,6 +486,7 @@
     }
 
     function showAdvanced(open) {
+        if (!open) disarmHalt();
         if (open && compactDrawers) showScene(false);
         setDrawer(advanced, 'chat-advanced-toggle', open);
     }
@@ -963,6 +967,7 @@
         if (data.controlRequest !== controlRequest || typeof data.pending !== 'boolean') return;
         const busy = data.pending;
         clearTimeout(controlTimer);
+        replyMode = data.mode === 'AUTOCHAT';
         controlsBusy = busy;
         showMood(data);
         if (busy) awaitControls();
@@ -1038,7 +1043,7 @@
         byId('recipient').title = data.name;
         byId('composer').hidden = !can('send');
         byId('chat-continue').hidden = !can('chatContinue');
-        byId('chat-halt').hidden = !can('chatHalt');
+        byId('chat-halt').hidden = !can('chatHalt') || !can('chatAdvanced');
         byId('chat-advanced-toggle').hidden = !can('chatAdvanced');
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
         showScene(intent !== 'talk' || !can('send'));
@@ -1197,6 +1202,7 @@
         options.hidden = remove.hidden = offer.disabled = remove.disabled = true;
         savedToggle.setAttribute('aria-expanded', 'false');
         warning.textContent = '';
+        syncSuggestions();
         byId('saved-result').textContent = result;
     }
 
@@ -1204,6 +1210,7 @@
         clearTimeout(savedTimer);
         phase = next;
         offer.disabled = remove.disabled = true;
+        clearSuggestions();
         const n = savedRequest = ++request;
         savedTimer = setTimeout(() => {
             if (savedRequest === n) endSaved('Saved conversation unavailable.');
@@ -1626,10 +1633,84 @@
         }
     }
 
-    function send() {
+    // Each request is explicit. Typing never starts a model call.
+    const replyPanel = byId('chat-suggestions'), replyOptions = byId('reply-options');
+    const refresh = byId('reply-refresh'), replyStatus = byId('reply-status');
+    let replyMode = false, pair = 0, replyTimer, replyDeadline;
+
+    function eligibleReplies() {
+        return session && !chat.hidden && !disconnected && !pendingClose && !pendingSend && !savedRequest &&
+            !savingNote && !controlsBusy && replyMode && can('chatSuggest') && can('send') &&
+            !groupUnavailable() && (!can('manualGroup') || directRow === 1);
+    }
+
+    function clearSuggestions(cancel = true) {
+        clearTimeout(replyTimer);
+        clearTimeout(replyDeadline);
+        if (cancel && pair) command('chatDismiss');
+        pair = 0;
+        replyOptions.replaceChildren();
+        refresh.disabled = false;
+        refresh.textContent = 'Suggest replies';
+        replyStatus.textContent = '';
+        replyPanel.hidden = true;
+    }
+
+    function syncSuggestions() {
+        if (!eligibleReplies()) return clearSuggestions();
+        replyPanel.hidden = !!message.value;
+    }
+
+    message.oninput = syncSuggestions;
+    refresh.onclick = () => {
+        if (!eligibleReplies() || message.value || refresh.disabled) return;
+        refresh.disabled = true;
+        replyOptions.replaceChildren();
+        replyStatus.textContent = 'Getting replies…';
+        pair = 0;
+        replyTimer = setTimeout(() => {
+            if (!eligibleReplies() || message.value) {
+                clearSuggestions();
+                return syncSuggestions();
+            }
+            pair = ++request;
+            replyDeadline = setTimeout(() => {
+                clearSuggestions();
+                syncSuggestions();
+                replyStatus.textContent = 'No replies available.';
+            }, 11000);
+            command('chatSuggest', {rid: 1}, pair);
+        }, 350);
+    };
+
+    function showSuggestions(data) {
+        if (!pair || data.request !== pair || !eligibleReplies()) return;
+        clearTimeout(replyDeadline);
+        replyOptions.replaceChildren();
+        refresh.disabled = false;
+        refresh.textContent = 'Refresh replies';
+        const lines = data.replies;
+        if (!Array.isArray(lines) || lines.length !== 2 || lines[0] === lines[1] ||
+            lines.some(line => typeof line !== 'string' || !line.trim() || line.length > 512)) {
+            pair = 0;
+            replyStatus.textContent = 'No replies available.';
+            return;
+        }
+        replyStatus.textContent = '';
+        for (const text of lines) {
+            const button = document.createElement('button');
+            button.textContent = text;
+            button.onclick = () => {
+                if (pair === data.request && eligibleReplies() && !message.value) send(pair, text);
+            };
+            replyOptions.append(button);
+        }
+    }
+
+    function send(selected = 0, speech = '') {
         if (savedRequest) return;
         if (!session || disconnected || controlsBusy || savingNote || pendingSend || !can('send') ||
-            groupUnavailable() || !message.value.trim()) return;
+            groupUnavailable() || !(selected ? speech : message.value).trim()) return;
         if (new TextEncoder().encode(message.value).length > 4096) {
             byId('send-status').textContent = 'Message too long. Shorten it and try again.';
             return;
@@ -1638,8 +1719,10 @@
         byId('send').hidden = true;
         byId('query').hidden = false;
         byId('send-status').textContent = 'Sending…';
+        clearSuggestions(!selected);
         pendingSend = ++request;
         syncControls();
+        if (selected) return command('sendSuggestion', {rid: 1, pair: selected, text: speech}, pendingSend);
         const action = directRow === undefined ? 'send' : directRow ? 'sendDirect' : 'sendAuto';
         command(action, {rid: directRow || 1, text: message.value}, pendingSend);
     }
@@ -1754,11 +1837,17 @@
             return showProfile(data);
         case 'savedState':
             return showSaved(data);
+        case 'chatSuggestions':
+            return showSuggestions(data);
         case 'chatSetRecent':
+            clearSuggestions();
+            syncSuggestions();
             return showRecent(data);
         case 'chatAddLine': {
             if (data.context !== session.token || typeof data.text !== 'string') return;
             byId('context-status').textContent = '';
+            clearSuggestions();
+            syncSuggestions();
             updateCaptions([], chatLine(data.speaker, data.text, data.kind));
             break;
         }
@@ -1846,7 +1935,7 @@
     note.oninput = () => { byId('note-status').textContent = ''; };
     byId('save').onclick = () => changeNote(false);
     byId('clear').onclick = () => changeNote(true);
-    byId('send').onclick = send;
+    byId('send').onclick = () => send();
     byId('chat-advanced-toggle').onclick = () => showAdvanced(advanced.hidden);
     byId('hide-advanced').onclick = () => {
         showAdvanced(false);

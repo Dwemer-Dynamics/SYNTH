@@ -154,10 +154,13 @@ class UtteranceDao
                             OR (o.event_type='trigger' AND op.canonical_event#>>'{payload,kind}'='rechat'
                                 AND COALESCE(op.canonical_event->'capabilities' ? 'dialogue.rechat.ownership',false)))
                         THEN 'ordinary' END AS origin_kind,
-                    rr.spectator_at_issue,rr.speaker AS route_speaker,rr.utterance_id AS route_utterance,rr.listener_state AS route_listener_state,
+                    rr.line_sha256 AS route_hash,rr.spectator_at_issue,rr.speaker AS route_speaker,rr.utterance_id AS route_utterance,rr.listener_state AS route_listener_state,
                     rr.listener AS route_listener,op.canonical_event AS origin_event,o.event_type AS origin_type,
                     CASE WHEN pu.line_id IS NOT NULL THEN CASE WHEN pu.generation=u.generation THEN pu.state END
                         WHEN pr.line_id IS NOT NULL THEN 'unmarked' END AS parent_state,
+                    CASE WHEN u.state='failed' THEN (SELECT receipt.canonical_event#>>'{payload,outcome}'
+                        FROM public.core_protocol_event receipt WHERE receipt.session_id=u.session_id
+                            AND receipt.request_id=u.receipt_request_id) END AS failed_outcome,
                     op.canonical_event#>>'{payload,control,mode}' AS origin_mode
                 FROM public.core_dialogue_utterance u
                 JOIN public.core_actor_identity a ON a.id=u.speaker_identity_id
@@ -188,6 +191,12 @@ class UtteranceDao
                 || strcasecmp($row['full_form_id'], $character['form_id']) !== 0
                 || strcasecmp($row['origin_plugin'], $character['origin_plugin']) !== 0
                 || $row['playthrough_id'] !== $character['playthrough_id']) throw new \DomainException('receipt_owner_mismatch');
+            // A physically complete overlap can fail its parent delivery barrier. Replay the same
+            // acknowledgement only for its original outcome, never for a conflicting failure.
+            if ($row['state'] === 'failed' && ($row['failed_outcome'] ?? null) === 'audio_completed') {
+                if ($state !== 'spoken') throw new \DomainException('receipt_conflict');
+                return 'failed';
+            }
             if ($row['state'] === $state) return $state;
             if ($row['state'] !== 'generated') throw new \DomainException('receipt_conflict');
             $route = $row['route_speaker'] === null ? null : json_decode($row['route_speaker'], true);
@@ -201,6 +210,7 @@ class UtteranceDao
             // marker value, is never heard.
             $origin = $row['origin_event'] === null ? null : json_decode($row['origin_event'], true, 64, JSON_THROW_ON_ERROR);
             $parentHeard = true;
+            $blockedOverlap = false;
             if ($heard !== null && $row['origin_kind'] === 'ordinary' && $row['origin_type'] === 'trigger') {
                 $proof = is_array($origin) ? self::parentEvidence($connection, $origin) : null;
                 if ($proof === null) throw new \LogicException('rechat_parent_unavailable');
@@ -212,10 +222,20 @@ class UtteranceDao
                     false => in_array($row['parent_state'], ['spoken', 'presented', 'unmarked'], true),
                     default => false,
                 };
+                // Preserve the actual receipt event and close the generated row, without making
+                // this exchange heard or actionable. Only a proven action-free overlap may do so.
+                if ($marker === true && $row['parent_state'] === 'interrupted'
+                    && ($parentPayload['rechat_timing'] ?? null) === 'prepare' && !$proof['has_actions']
+                    && in_array($state, ['spoken', 'interrupted'], true)
+                    && self::isOverlapReply($origin, $row)) {
+                    $blockedOverlap = true;
+                    if ($state === 'spoken') $state = 'failed';
+                    $heard = null;
+                }
             }
             $correlated = match ($row['origin_kind']) {
                 'native' => $row['route_utterance'] === $row['line_id'],
-                'ordinary' => in_array($ordinary, $event['capabilities'] ?? [], true) && $parentHeard,
+                'ordinary' => in_array($ordinary, $event['capabilities'] ?? [], true) && ($parentHeard || $blockedOverlap),
                 default => false,
             };
             if (!$correlated || !is_array($route)
@@ -329,6 +349,25 @@ class UtteranceDao
     private static function inherits(?array $origin): bool
     {
         return in_array($origin['type'] ?? '', ['action_result', 'trigger'], true);
+    }
+
+    // Match the client's only early playback path against the completed, routed child wire.
+    // A late action, another line or a serial fallback must still require a heard parent.
+    private static function isOverlapReply(array $origin, array $row): bool
+    {
+        if (!isset($origin['payload']['scene_context_sequence'], $row['route_hash'])
+            || !in_array('speech.rechat_prepare.v1', $origin['capabilities'] ?? [], true)
+            || !in_array('speech.rechat_timing.v1', $origin['capabilities'] ?? [], true)) return false;
+        $body = RequestExecutionDao::current()->completedResponseBody($origin['session_id'], $origin['request_id']);
+        if ($body === null) return false;
+        $lines = \synth_rechat_completed_lines(\synth_protocol_decode_bytea($body), $origin);
+        if ($lines === null || count($lines) !== 3) return false;
+        $line = $lines[1]['line'];
+        return $line['type'] === 'dialogue' && $line['line_id'] === $row['line_id']
+            && ($line['payload']['receipt_required'] ?? null) === true
+            && ($line['payload']['rechat_timing'] ?? null) === 'overlap'
+            && in_array($line['payload']['speech']['status'] ?? null, ['pending', 'ready'], true)
+            && hash_equals($row['route_hash'], hash('sha256', $lines[1]['wire']));
     }
 
     // Completed-parent proof for a receipted rechat child's stored origin; the child's own failed, unrevoked

@@ -45,12 +45,13 @@ final class NpcTaskDao
     public function add(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $kind,
         string $text, int $gamets, ?int $dueGamets): int
     {
-        return (int) $this->connection()->fetchOne(
-            'INSERT INTO public.core_npc_task
-                (playthrough_id, npc_form_id, npc_plugin, npc_name, kind, task_text, created_gamets, due_gamets)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
-            [$playthroughId, $npcFormId, $npcPlugin, $npcName, $kind, $text, $gamets, $dueGamets]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => (int) $this->connection()->fetchOne(
+                'INSERT INTO public.core_npc_task
+                    (playthrough_id, npc_form_id, npc_plugin, npc_name, kind, task_text, created_gamets, due_gamets)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+                [$playthroughId, $npcFormId, $npcPlugin, $npcName, $kind, $text, $gamets, $dueGamets]
+            ));
     }
 
     /**
@@ -60,23 +61,25 @@ final class NpcTaskDao
     public function close(string $playthroughId, string $npcFormId, string $npcPlugin, int $id, string $version, string $state,
         int $gamets): bool
     {
-        return $this->connection()->executeStatement(
-            'UPDATE public.core_npc_task SET state = ?, resolved_gamets = ?, resolved_at = now()
-             WHERE id = ? AND ' . self::OWNER . " AND state = 'open' AND xmin::text = ?
-               AND created_gamets <= ? AND (due_gamets IS NULL OR due_gamets > ?)",
-            [$state, $gamets, $id, $playthroughId, $npcFormId, $npcPlugin, $version, $gamets, $gamets]
-        ) === 1;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'UPDATE public.core_npc_task SET state = ?, resolved_gamets = ?, resolved_at = now()
+                 WHERE id = ? AND ' . self::OWNER . " AND state = 'open' AND xmin::text = ?
+                   AND created_gamets <= ? AND (due_gamets IS NULL OR due_gamets > ?)",
+                [$state, $gamets, $id, $playthroughId, $npcFormId, $npcPlugin, $version, $gamets, $gamets]
+            ) === 1);
     }
 
     /** Expires the NPC's open tasks whose deadline passed by $gamets and returns them. @return list<array<string, mixed>> */
     public function expire(string $playthroughId, string $npcFormId, string $npcPlugin, int $gamets): array
     {
-        return $this->rows(
-            "UPDATE public.core_npc_task SET state = 'expired', resolved_gamets = due_gamets, resolved_at = now()
-             WHERE " . self::OWNER . " AND state = 'open' AND due_gamets IS NOT NULL AND due_gamets <= ?
-             RETURNING " . self::COLUMNS,
-            [$playthroughId, $npcFormId, $npcPlugin, $gamets]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->rows(
+                "UPDATE public.core_npc_task SET state = 'expired', resolved_gamets = due_gamets, resolved_at = now()
+                 WHERE " . self::OWNER . " AND state = 'open' AND due_gamets IS NOT NULL AND due_gamets <= ?
+                 RETURNING " . self::COLUMNS,
+                [$playthroughId, $npcFormId, $npcPlugin, $gamets]
+            ));
     }
 
     /**
@@ -112,8 +115,10 @@ final class NpcTaskDao
     public function assign(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $kind,
         string $text, int $gamets, ?int $dueGamets, int $cap): ?int
     {
-        return $this->inTransaction(function () use ($playthroughId, $npcFormId, $npcPlugin, $npcName, $kind, $text, $gamets,
-            $dueGamets, $cap): ?int {
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId, function () use (
+            $playthroughId, $npcFormId, $npcPlugin, $npcName, $kind, $text, $gamets,
+            $dueGamets, $cap
+        ): ?int {
             $this->lockOwner($playthroughId, $npcFormId, $npcPlugin);
             $open = (int) $this->connection()->fetchOne('SELECT count(*) FROM public.core_npc_task WHERE ' . self::OWNER
                 . " AND state = 'open' AND (due_gamets IS NULL OR due_gamets > ?)", [$playthroughId, $npcFormId, $npcPlugin, $gamets]);
@@ -137,23 +142,25 @@ final class NpcTaskDao
     public function edit(string $playthroughId, string $npcFormId, string $npcPlugin, int $id, string $version, string $kind,
         string $text, ?int $dueGamets): bool
     {
-        return $this->connection()->executeStatement(
-            'UPDATE public.core_npc_task SET kind = ?, task_text = ?, due_gamets = ?
-             WHERE id = ? AND ' . self::OWNER . " AND state = 'open' AND xmin::text = ?
-               AND (?::bigint IS NULL OR ?::bigint > created_gamets)",
-            [$kind, $text, $dueGamets, $id, $playthroughId, $npcFormId, $npcPlugin, $version, $dueGamets, $dueGamets]
-        ) === 1;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'UPDATE public.core_npc_task SET kind = ?, task_text = ?, due_gamets = ?
+                 WHERE id = ? AND ' . self::OWNER . " AND state = 'open' AND xmin::text = ?
+                   AND (?::bigint IS NULL OR ?::bigint > created_gamets)",
+                [$kind, $text, $dueGamets, $id, $playthroughId, $npcFormId, $npcPlugin, $version, $dueGamets, $dueGamets]
+            ) === 1);
     }
 
     /** An author closes exactly the open row at $version as $state (done or dropped) at $gamets; false when it changed. */
     public function settle(string $playthroughId, string $npcFormId, string $npcPlugin, int $id, string $version, string $state,
         int $gamets): bool
     {
-        return $this->connection()->executeStatement(
-            'UPDATE public.core_npc_task SET state = ?, resolved_gamets = ?, resolved_at = now()
-             WHERE id = ? AND ' . self::OWNER . " AND state = 'open' AND xmin::text = ?",
-            [$state, $gamets, $id, $playthroughId, $npcFormId, $npcPlugin, $version]
-        ) === 1;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'UPDATE public.core_npc_task SET state = ?, resolved_gamets = ?, resolved_at = now()
+                 WHERE id = ? AND ' . self::OWNER . " AND state = 'open' AND xmin::text = ?",
+                [$state, $gamets, $id, $playthroughId, $npcFormId, $npcPlugin, $version]
+            ) === 1);
     }
 
     /**

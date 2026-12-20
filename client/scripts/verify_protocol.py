@@ -563,6 +563,21 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         # The catalog sync verdict only accompanies a granted catalog: a client never exports into a server that does not store.
         if payload.get("location_catalog") is not True or not str(payload.get("code", "")).startswith("init_"):
             raise ValidationError(f"{path}: location_sync requires an init acknowledgement that grants location_catalog")
+    if payload_type == "context":
+        for quest in payload.get("active_quests", []):
+            if "vr_journal" not in quest:
+                continue
+            rows = quest["vr_journal"]["rows"]
+            if (value.get("protocol_version") != 2 or value.get("runtime_variant") != "vr"
+                    or value.get("runtime_version") != "1.2.72"
+                    or not {"context.vr_quest_stage.v1", "context.vr_journal.v1"}.issubset(value.get("capabilities", []))
+                    or payload["player"]["form_id"] != "0x00000014" or payload["player"]["origin_plugin"] != "Fallout4.esm"
+                    or payload["player"]["playthrough_id"] != payload["playthrough_id"]
+                    or payload.get("active_quests_observation") != "partial" or quest["form_id"].lower().startswith("0xff")
+                    or quest.get("objectives_observation") != "partial" or quest["objectives"] or "tracked" in quest
+                    or len({row["index"] for row in rows}) != len(rows)
+                    or sum(row["state"] == "displayed" for row in rows) != quest["active_objectives"]):
+                raise ValidationError(f"{path}: invalid VR journal observation")
     if payload_type == "context" and "quest_events" in payload:
         vr = value.get("runtime_variant") == "vr" and value.get("runtime_version") == "1.2.72"
         capability = "context.vr_quest_stage.v1" if vr else "context.quest_events"
@@ -579,7 +594,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
                     or payload["player"]["playthrough_id"] != payload["playthrough_id"]
                     or record["form_id"].lower().startswith("0xff") or payload.get("active_quests_observation") != "partial"
                     or len(matches) != 1 or "tracked" in matches[0] or matches[0]["origin_plugin"] != record["origin_plugin"]
-                    or matches[0]["current_stage"] != record["stage"] or matches[0]["active_objectives"] != 1
+                    or matches[0]["current_stage"] != record["stage"] or matches[0]["active_objectives"] < 1
+                    or ("vr_journal" not in matches[0] and matches[0]["active_objectives"] != 1)
                     or matches[0].get("objectives_observation") != "partial" or matches[0]["objectives"]):
                 raise ValidationError(f"{path}: VR requires a visible current stage")
         if any(event["visibility_sequence"] >= payload["snapshot_sequence"] for event in payload["quest_events"]["events"]):

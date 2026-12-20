@@ -153,16 +153,18 @@ final class NpcEditorEventDao
     {
         $marker = $this->connection()->fetchAssociative(
             "WITH RECURSIVE ancestry AS (
-                SELECT c.session_id,c.generation,c.playthrough_id,c.history_event_id,c.context_payload,1 AS depth FROM public.core_runtime_context c
+                SELECT c.session_id,c.generation,c.playthrough_id,c.history_event_id,
+                    COALESCE(c.history_parent,c.context_payload->'loaded_context') AS parent,1 AS depth FROM public.core_runtime_context c
                 WHERE session_id=? AND generation=? AND snapshot_sequence=? AND playthrough_id=?
                 UNION ALL
-                SELECT p.session_id,p.generation,p.playthrough_id,p.history_event_id,p.context_payload,n.depth+1 FROM ancestry n
-                JOIN public.core_runtime_context p ON p.session_id=n.context_payload#>>'{loaded_context,session_id}'
-                    AND p.playthrough_id=n.playthrough_id AND p.playthrough_id=n.context_payload#>>'{loaded_context,playthrough_id}'
-                    AND p.generation=CASE WHEN n.context_payload#>>'{loaded_context,generation}' ~ '^[1-9][0-9]{0,15}$'
-                        THEN (n.context_payload#>>'{loaded_context,generation}')::bigint END
-                    AND p.snapshot_sequence=CASE WHEN n.context_payload#>>'{loaded_context,context_sequence}' ~ '^[1-9][0-9]{0,15}$'
-                        THEN (n.context_payload#>>'{loaded_context,context_sequence}')::bigint END
+                SELECT p.session_id,p.generation,p.playthrough_id,p.history_event_id,
+                    COALESCE(p.history_parent,p.context_payload->'loaded_context'),n.depth+1 FROM ancestry n
+                JOIN public.core_runtime_context p ON p.session_id=n.parent->>'session_id'
+                    AND p.playthrough_id=n.playthrough_id AND p.playthrough_id=n.parent->>'playthrough_id'
+                    AND p.generation=CASE WHEN n.parent->>'generation' ~ '^[1-9][0-9]{0,15}$'
+                        THEN (n.parent->>'generation')::bigint END
+                    AND p.snapshot_sequence=CASE WHEN n.parent->>'context_sequence' ~ '^[1-9][0-9]{0,15}$'
+                        THEN (n.parent->>'context_sequence')::bigint END
                 JOIN public.core_runtime_session r ON r.session_id=p.session_id AND r.playthrough_id=p.playthrough_id AND r.runtime_variant=?
                 WHERE n.depth<64 AND p.history_event_id IS NOT NULL
              )

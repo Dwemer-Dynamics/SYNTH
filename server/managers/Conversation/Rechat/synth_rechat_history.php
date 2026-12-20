@@ -125,8 +125,13 @@ function synth_rechat_history($db, array $event, ?array &$playerRoot = null): ar
             } else throw new LogicException('rechat_history_unexpected_root');
             if (isset($visited[$parent])) throw new LogicException('rechat_history_cycle');
             $visited[$parent]=true;
-            $response=synth_rechat_history_response($connection,$event,$parent,$chainId,$inFlight);
-            $anchor=$inFlight ?? $response['last_npc'];
+            $response=synth_rechat_history_response($connection,$event,$parent,$chainId,$pendingLine);
+            // Walking past an action result must neither erase the immediate quote nor widen its audience.
+            if ($depth === 0 && $pendingLine !== null) {
+                $inFlight = $pendingLine;
+                $pendingHearers = $response['hearers'];
+            }
+            $anchor=$pendingLine ?? $response['last_npc'];
             if ($edge!==null && (!hash_equals($edge['parent_response_sha256'],$response['response_sha256'])
                 || ($anchor['line_id'] ?? null)!==$edge['parent_line_id']
                 || synth_rechat_actor_key($anchor['speaker'] ?? [])!==synth_rechat_actor_key($node['payload']['actor'] ?? []))) {
@@ -166,7 +171,7 @@ function synth_rechat_history($db, array $event, ?array &$playerRoot = null): ar
                     +(($node['payload']['audience_intent'] ?? null)==='everyone' ? ['addressed'=>'everyone'] : []));
             }
         }
-        $pending=isset($inFlight) && ($reader===null || in_array($reader,$response['hearers'],true));
+        $pending=isset($inFlight) && ($reader===null || in_array($reader,$pendingHearers,true));
         $truncated=!$reachedRoot; $recent=[];
         $size=$pending ? strlen(json_encode($inFlight,JSON_THROW_ON_ERROR)) : 0;
         foreach (array_reverse($messages) as $message) {

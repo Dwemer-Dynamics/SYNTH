@@ -182,7 +182,7 @@ SynthUi.page('playthroughs', ctx => {
             if (body.action === 'commit') {
                 const keys = expected.history ? ['events', 'oldEvents'] : expected.state ? ['locations', 'rules', 'oldLocations', 'oldRules'] : ['total'];
                 if (expected.branch) keys.push('places', 'oldPlaces');
-                if ((expected.history && data.saveTag !== expected.saveTag) || data.id !== expected.id || keys.some(key => !Number.isSafeInteger(data[key]) ||
+                if ((expected.history && (data.saveTag !== expected.saveTag || data.world !== expected.world)) || data.id !== expected.id || keys.some(key => !Number.isSafeInteger(data[key]) ||
                     data[key] < (expected.state ? 0 : 1) || data[key] !== expected[key])) {
                     throw new Error('Invalid archive receipt.');
                 }
@@ -299,11 +299,11 @@ SynthUi.page('playthroughs', ctx => {
         }
         if (restore) branch = catalogue.get(snapshot)?.kind === 'branch';
         if (restore) history = catalogue.get(snapshot)?.kind === 'history';
-        requestTimeline({action: history ? 'history' : branch ? 'branch' : 'state', source, snapshot, label}, data => {
+        requestTimeline({...(history ? {worlds: 2} : {}), action: history ? 'history' : branch ? 'branch' : 'state', source, snapshot, label}, data => {
             const counts = history ? [data.events, data.oldEvents] : [data.locations, data.oldLocations, data.rules, data.oldRules];
             if (branch) counts.push(data.places, data.oldPlaces);
             if (typeof data.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.id)
-                || (history && !/^[a-f0-9]{8}$/.test(data.saveTag))
+                || (history && (typeof data.world !== 'boolean' || !/^[a-f0-9]{8}$/.test(data.saveTag)))
                 || data.id === snapshot || !counts.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 10000)) {
                 throw new Error('Invalid server state review.');
             }
@@ -315,7 +315,11 @@ SynthUi.page('playthroughs', ctx => {
                     ? 'Use history from ' + snapshot + ' on future loads of this save. Previous selection (' + data.oldEvents +
                         ' events in its history) saved as undo '
                     : 'Bookmark this load for ' + source + ' as ') + label + ' / ' + data.id +
-                    '. Target history contains ' + data.events + ' events through its frozen context. No effects replay.');
+                    '. Target history contains ' + data.events + ' events through its frozen context. ' +
+                    (data.world
+                        ? (restore ? 'Resume this world on load. ' : 'Copy the current world. ') +
+                            'Location flags, named map places, Background Life rules, NPC places, schedules, tasks, errand scripts, quest progress and native memory batches stay separate. Switching interrupts active errands. Changes persist between visits.'
+                        : 'Use the original save’s world on load. No separate world was recorded.'));
             } else status(feedback, restore
                 ? 'Replace ' + source + ' (' + data.oldLocations + ' locations and ' + data.oldRules +
                     ' NPC rules' + (branch ? ' and ' + data.oldPlaces + ' remembered places' : '') + ') with ' + summary + ' from ' + snapshot + '. Undo copy “' + label + '” · ' + data.id

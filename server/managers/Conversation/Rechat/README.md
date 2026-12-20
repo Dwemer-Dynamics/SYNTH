@@ -2,7 +2,7 @@
 
 ## Voice timing
 
-Flat v2 init grants `rechat_timing_enabled` for `speech.rechat_timing.v1` with fresh scenes
+Flat and VR v2 init grants `rechat_timing_enabled` for `speech.rechat_timing.v1` with fresh scenes
 and delivery receipts. The route transaction offers `rechat_timing` on an enrolled
 Rechat reply up to 160 bytes without Spectator projection, a gesture or a stumble.
 An angry line requests `interrupt`, other qualifying lines request `overlap`. The client
@@ -10,9 +10,14 @@ can decline either offer. It waits for a complete action-free response and fresh
 validated actors. Admission and heard history still require the original proof.
 Unmarked ambient parents have emission-time history and never send a heard receipt.
 
-With the additional flat capability speech.rechat_prepare.v1, an enrolled ordinary
+With the additional capability speech.rechat_prepare.v1, an enrolled ordinary
 text or voice input reply can grant rechat_timing = prepare. The server checks the
-completed response for actions and the selected policy for actions and random narration.
+completed response for actions and the selected policy for random narration.
+With `speech.rechat_actions.v1` on both requests, action-enabled profiles and proven action
+results may prepare a reply. A parent containing more actions waits. A child containing
+actions stays buffered until accepted parent delivery and fresh actor checks. The server
+validates the selected actor and live intent at emission and checks parent hearing again
+on action result. No new action types are granted.
 A rechat_complete status with wait_for_receipt declines before reservation. Only
 that refusal allows a fresh serial request after accepted delivery. A prepared round
 uses the normal budget. The pending quote stays separate from heard history.

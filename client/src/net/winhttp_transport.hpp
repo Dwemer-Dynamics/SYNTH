@@ -255,7 +255,8 @@ public:
         const bool reader = known || globals || request.target == "/api/v1/diary/page" ||
             request.target == "/api/v1/context/exchange" || request.target == "/api/v1/bgl/page";
         const bool recent = request.target == "/api/v1/context/history-recent-delete";
-        if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent && request.target != "/api/v1/dialogue/scene-note") ||
+        if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent &&
+            request.target != "/api/v1/dialogue/suggestions" && request.target != "/api/v1/dialogue/scene-note") ||
             request.method != HttpMethod::post || request.content_type != "application/json" ||
             request.accept != "application/json" || request.body.empty() || request.body.size() > (reader ? 1024U : recent ? 2048U : profile ? 20480U : 4096U) ||
             request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||

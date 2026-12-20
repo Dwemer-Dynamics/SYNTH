@@ -438,7 +438,7 @@ inline constexpr std::int32_t addiction_spell_type = 10;
 #if defined(SYNTH_WITH_F4SEVR)
 // Missing VR mappings abort a normal relocation. Inspect the loaded library once before capture.
 // IDs below are the VR SDK dependencies of sound categories, the bhkWorld ray and inventory reads, never executable offsets.
-inline bool vr_speech_categories{}, vr_speech_ray{}, vr_inventory_ready{};
+inline bool vr_voice_handles{}, vr_speech_categories{}, vr_speech_ray{}, vr_inventory_ready{};
 inline void check_vr_capture_support() {
     const REL::Offset2ID mappings{};
     const auto mapped = [&](std::uint64_t id) {
@@ -446,6 +446,7 @@ inline void check_vr_capture_support() {
     };
     // Display name and instance data are needed even when equipment actions are unavailable.
     vr_inventory_ready = mapped(277641) && mapped(491493);
+    vr_voice_handles = mapped(901626) && mapped(967277);
     vr_speech_categories = mapped(484974);
     vr_speech_ray = mapped(1326073) && mapped(526783) && mapped(747470) && mapped(547249) &&
                     mapped(476687) && mapped(863406);
@@ -583,6 +584,27 @@ inline void duck_music(bool wanted) {
         return result;
     } catch (const std::invalid_argument&) { return {}; }
 }
+
+#if defined(SYNTH_WITH_F4SEVR)
+// Each VR lane pins its own live handle. Yield to native dialogue without touching sound or scene state.
+inline bool maintain_vr_voice(RE::ActorHandle& retained, const std::optional<runtime::RuntimeSpeechOwner>& owner,
+                              bool discard) {
+    if (discard || !owner) {
+        retained.reset();
+        return true;
+    }
+    if (!vr_voice_handles || owner->speaker.form_id == 0x14 || owner->cancellation.is_cancelled() ||
+        owner->speaker.playthrough_id != playthrough_id()) return false;
+    auto* actor = RE::TESForm::GetFormByID<RE::Actor>(owner->speaker.form_id);
+    if (!actor || actor == RE::PlayerCharacter::GetSingleton() || actor->IsDeleted() || actor->IsDisabled() ||
+        !actor->Get3D() || !actor->currentProcess || actor->IsDead(false) ||
+        origin_plugin(*actor) != owner->speaker.origin_plugin) return false;
+    if (!retained) retained = actor;
+    const auto live = retained.get();
+    return live && live.get() == actor && !live->IsTalking() && !live->talkingToPlayer &&
+        !live->GetCurrentScene() && !owner->cancellation.is_cancelled();
+}
+#endif
 
 // One guarded scalar read; do not add discovery, inventory, quests, camera or deep actor capture here.
 [[nodiscard]] inline std::optional<core::PlayerEventSample> player_event_sample(

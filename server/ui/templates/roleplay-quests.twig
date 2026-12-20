@@ -15,6 +15,14 @@
     <span class="synth-muted" data-switches></span>
 </form>
 <p class="synth-status" data-status role="status">Loading quests…</p>
+<details class="synth-card" data-dialogue hidden>
+    <summary>In-game dialogue candidates</summary>
+    <p>Open a conversation in the desktop game with dialogue observations enabled. Candidate lines come from scene topics. They can differ from button labels or be unavailable. Only the game shows which buttons are enabled. One suggestion per offer.</p>
+    <button type="button" data-read-choices>Read candidates or check subtitles</button>
+    <button type="button" data-suggest-choice disabled>Suggest a response</button>
+    <p data-choice-status role="status"></p>
+    <ul data-choices></ul>
+</details>
 <div class="questgen-layout" data-editor hidden>
     <section class="pf-editor synth-card">
         <p class="questgen-notice"><strong>Save revision</strong> stores your changes. Use <strong>Activate this revision</strong> separately to start it in this playthrough.</p>
@@ -84,4 +92,4 @@
 </template>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/quest-authoring.js?v=a85d7a3c" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/quest-authoring.js?v=choices2" defer></script>{% endblock %}

@@ -47,16 +47,18 @@ final class NpcPlaceDao
     public function remember(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $name,
         string $locationFormId, string $locationPlugin, string $locationName, int $gamets): void
     {
-        $this->connection()->executeStatement(
-            'INSERT INTO public.core_npc_place (playthrough_id, npc_form_id, npc_plugin, npc_name, place_name, location_form_id,
-                location_plugin, location_name, gamets)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (playthrough_id, npc_form_id, lower(npc_plugin), lower(place_name)) DO UPDATE SET
-                place_name = EXCLUDED.place_name,
-                npc_plugin = EXCLUDED.npc_plugin, npc_name = EXCLUDED.npc_name,
-                location_form_id = EXCLUDED.location_form_id, location_plugin = EXCLUDED.location_plugin,
-                location_name = EXCLUDED.location_name, gamets = EXCLUDED.gamets, updated_at = now()',
-            [$playthroughId, $npcFormId, $npcPlugin, $npcName, $name, $locationFormId, $locationPlugin, $locationName, $gamets]
+        TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'INSERT INTO public.core_npc_place (playthrough_id, npc_form_id, npc_plugin, npc_name, place_name, location_form_id,
+                    location_plugin, location_name, gamets)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT (playthrough_id, npc_form_id, lower(npc_plugin), lower(place_name)) DO UPDATE SET
+                    place_name = EXCLUDED.place_name,
+                    npc_plugin = EXCLUDED.npc_plugin, npc_name = EXCLUDED.npc_name,
+                    location_form_id = EXCLUDED.location_form_id, location_plugin = EXCLUDED.location_plugin,
+                    location_name = EXCLUDED.location_name, gamets = EXCLUDED.gamets, updated_at = now()',
+                [$playthroughId, $npcFormId, $npcPlugin, $npcName, $name, $locationFormId, $locationPlugin, $locationName, $gamets]
+            )
         );
     }
 

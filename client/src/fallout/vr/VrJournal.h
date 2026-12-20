@@ -2,6 +2,7 @@
 
 #include "core/quest_event_mailbox.hpp"
 #include "core/snapshot.hpp"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -18,6 +19,9 @@ class VrJournal final {
         std::uint32_t id{};
         std::uint16_t stage{};
         Clock::time_point shown{};
+        std::array<int, 4> rows{-1, -1, -1, -1};
+        bool active{};
+        std::array<int, 4> witnessed{-1, -1, -1, -1};
     };
     struct Pending {
         core::QuestEvent event;
@@ -51,14 +55,40 @@ public:
         return static_cast<int>(targets_[slot].id);
     }
 
-    // A poll witnesses one objective. Only OnStageSet supplies an item and creates an event.
+    // Replace the entire sample atomically. Only an index witnessed displayed in this
+    // ticket may transition to completed or failed. Empty scans revoke the old witness.
+    void sample(int ticket, std::uint32_t id, int stage, bool active, std::array<int, 4> rows) {
+        if (!id || stage < 0 || stage > 65535) return;
+        std::scoped_lock lock{mutex_};
+        if (!enabled_ || ticket != epoch_) return;
+        for (auto& entry : targets_) {
+            if (entry.id != id) continue;
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                const auto row = rows[i];
+                if (row == -1) continue;
+                if (row < 0 || row >= 3 * 65536) return;
+                const auto index = row % 65536;
+                for (std::size_t j = 0; j < i; ++j)
+                    if (rows[j] >= 0 && rows[j] % 65536 == index) return;
+                if (row >= 65536 && std::ranges::find(entry.witnessed, index) == entry.witnessed.end())
+                    rows[i] = -1;
+            }
+            entry = {id, static_cast<std::uint16_t>(stage), Clock::now(), rows, active, rows};
+            if (std::ranges::all_of(rows, [](int row) { return row < 0; })) entry.shown = {};
+            return;
+        }
+    }
+
+    // Retain compatibility with the original observer. Only OnStageSet supplies an item.
     void observe(int ticket, std::uint32_t id, int stage, int item) {
         if (!id || id >> 24 == 0xff || stage < 0 || stage > 65535 || item < -1 || item > 255) return;
         std::scoped_lock lock{mutex_};
         if (!enabled_ || ticket != epoch_) return;
         for (auto& entry : targets_) {
             if (entry.id != id) continue;
-            entry.stage = static_cast<std::uint16_t>(stage);
+            const auto witnessed = entry.witnessed;
+            entry = {id, static_cast<std::uint16_t>(stage)};
+            entry.witnessed = witnessed;
             entry.shown = Clock::now();
             if (item >= 0 && size_ < pending_.size()) {
                 pending_[(head_ + size_++) % pending_.size()] = {
@@ -81,11 +111,24 @@ public:
             auto& target = next[count++];
             target.id = quest.form_id;
             for (const auto& previous : targets_) {
-                if (previous.id != target.id || previous.stage != quest.current_stage ||
+                if (previous.id != target.id) continue;
+                target.witnessed = previous.witnessed;
+                if (previous.stage != quest.current_stage ||
                     previous.shown == Clock::time_point{} || now < previous.shown ||
                     now - previous.shown > std::chrono::seconds{4}) continue;
                 target = previous;
-                quest.active_objectives = 1;
+                core::VrQuestJournal journal{previous.active, {}};
+                for (const int row : previous.rows) {
+                    if (row < 0) continue;
+                    journal.rows.emplace_back(static_cast<std::uint16_t>(row % 65536),
+                        row < 65536 ? "displayed" : row < 131072 ? "completed" : "failed");
+                    if (row < 65536) ++quest.active_objectives;
+                }
+                if (journal.rows.empty()) quest.active_objectives = 1;
+                else {
+                    std::ranges::sort(journal.rows);
+                    quest.vr_journal = std::move(journal);
+                }
                 quest.objectives_observation = "partial";
                 break;
             }

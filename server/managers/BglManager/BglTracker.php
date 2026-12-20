@@ -16,6 +16,7 @@ use Synth\Managers\GameRpc\DialogueReadOwner;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglPosition;
 use Synth\Managers\GameRpc\AdvertisedMethods;
+use Synth\Managers\GameRpc\GameCallFailedException;
 use Synth\Managers\GameRpc\GameRpcClient;
 use Synth\Managers\GameRpc\GameRpcMethods;
 use Synth\Managers\GameRpc\NotifyGameRpcClient;
@@ -141,8 +142,33 @@ final class BglTracker
             'input_audio' => $turn->transcript,
             default => null,
         };
+        // A purchase can still be prospective. Require past tense or an explicit history request.
+        $sales = is_string($input) && preg_match(
+            '/\b(?:bought|sold|paid|purchased|(?:last|past|previous|recent) (?:purchases?|transactions?)|'
+            . '(?:show|list|review|recall) (?:me )?(?:all )?(?:(?:my|our|the) )?(?:purchases|transactions)|'
+            . '(?:did|was|were)(?: [\p{L}]+){0,7} (?:purchases?|transactions?)|'
+            . '(?:my|our|those|these) (?:purchases|transactions) (?:totalled|came to)|'
+            . 'did I (?:buy|purchase|pay|spend)|did you (?:sell|charge)|(?:trade|barter|sale|purchase|transaction) history)\b/iu',
+            $input
+        );
+        $selection = is_string($input) && preg_match(
+            '/\b(?:selected|highlighted|apiece|per item|unit price|each|single|for (?:just )?one)\b/iu', $input
+        ) && preg_match('/\b(?:price|cost|buy|sell|barter|offer|charge|trade|deal|pay|caps|how much|apiece|per item)\b/iu', $input);
+        // Bare stock questions must end there. A longer question needs a trade cue or a known item.
+        $history = is_string($input) && preg_match(
+            '/\b(?:stock|inventory|wares|goods|for sale|what do you sell|'
+            . 'what (?:do you have|have you got|do you carry)(?=[\s?!.]*$)|'
+            . '(?:do you (?:have|carry)|have you got|^got) (?:any |some |an? )?'
+            . '(?:stimpaks?|radaway|rad-x|ammo|ammunition|fusion cores?|chems?|weapons?|armor|meds|purified water)'
+            . '(?=(?: (?:in stock|available|for (?:sale|trade)))?[\s?!.]*$)|'
+            . 'quoted|offers|prices|apiece|per item|unit price|how much (?:for (?:just )?one|each)|(?:trade|price|offer|barter) history)\b/iu',
+            $input
+        );
+        if (!$history && is_string($input) && preg_match('/\b(?:earlier|previous|last|before|each|one|single|first|again)\b/iu', $input)) {
+            $history = (bool) preg_match('/\b(?:price|cost|buy|sell|barter|offer|charge|trade|deal|pay|caps|how much)\b/iu', $input);
+        }
         if ($turn->autoChat || !is_string($input)
-            || !preg_match('/\b(?:prices?|costs?|worth|caps|how much|buy|sell|barter|offers?|charge|trade|deal|pay)\b/iu', $input)
+            || (!$history && !$sales && !$selection && !preg_match('/\b(?:prices?|costs?|worth|caps|how much|buy|sell|barter|offers?|charge|trade|deal|pay)\b/iu', $input))
             || ($event['runtime_variant'] ?? '') !== 'flat' || ($event['protocol_version'] ?? null) !== 2
             || ($event['payload']['control']['mode'] ?? 'STANDARD') !== 'STANDARD'
             || $event !== (Bootstrap::requestEvent()['json'] ?? null)
@@ -169,15 +195,63 @@ final class BglTracker
             || ($context['player']['origin_plugin'] ?? null) !== 'Fallout4.esm') {
             return '';
         }
-        $line = self::barter(new NotifyGameRpcClient($session, $deadline), $session, $target['playthrough_id'],
-            $target['form_id'], $target['origin_plugin'], $event, $owner);
+        if ($sales) {
+            $actors = [['form_id' => $target['form_id'], 'origin_plugin' => $target['origin_plugin']]];
+            if (!$owner->active() || microtime(true) >= $deadline) {
+                return '';
+            }
+            try {
+                $pin = BglPosition::pin($session, $target['playthrough_id'], $actors, true);
+                if ((int) $pin['generation'] !== $event['generation'] || (int) $pin['snapshot_sequence'] !== $event['context_sequence']) {
+                    return '';
+                }
+                $rows = BglPosition::merchantReceipts($session, $target['playthrough_id'], $target['form_id'], $pin);
+                $past = \Synth\Managers\ActionsManager\TradeOffer::pastSales($rows, $target, $context['player']);
+                if (BglPosition::pin($session, $target['playthrough_id'], $actors, true) !== $pin) {
+                    return '';
+                }
+            } catch (\Throwable) {
+                return '';
+            }
+            if (!$owner->active() || microtime(true) >= $deadline) {
+                return '';
+            }
+            // A quote cannot answer a question about payment.
+            return $past;
+        }
+        $client = new NotifyGameRpcClient($session, $deadline);
+        if ($selection) {
+            $unit = self::barter($client, $session, $target['playthrough_id'], $target['form_id'],
+                $target['origin_plugin'], $event, $owner, false, true);
+            if (!$owner->active() || microtime(true) >= $deadline) {
+                return '';
+            }
+            if ($unit !== null) {
+                return $unit;
+            }
+            if (($deadline - microtime(true)) * 1000 < GameRpcMethods::MIN_TIMEOUT_MS) {
+                return '';
+            }
+        }
+        try {
+            $line = self::barter($client, $session, $target['playthrough_id'], $target['form_id'],
+                $target['origin_plugin'], $event, $owner, $history);
+        } catch (GameCallFailedException $error) {
+            // Only an explicit refusal of the new mode can fall back to a fresh, independently pinned legacy read.
+            if (!$history || $error->errorCode !== 'invalid_params' || !$owner->active()
+                || ($deadline - microtime(true)) * 1000 < GameRpcMethods::MIN_TIMEOUT_MS) {
+                return '';
+            }
+            $line = self::barter($client, $session, $target['playthrough_id'], $target['form_id'],
+                $target['origin_plugin'], $event, $owner);
+        }
 
         return $owner->active() && microtime(true) < $deadline && $line !== null ? $line : '';
     }
 
     /** One on-demand observation. Never attach it to a meeting or retain it as a price. */
     public static function barter(GameRpcClient $client, string $session, string $playthrough, string $form, string $plugin,
-        ?array $dialogue = null, ?DialogueReadOwner $owner = null): ?string
+        ?array $dialogue = null, ?DialogueReadOwner $owner = null, bool $history = false, bool $selection = false): ?string
     {
         $actors = [['form_id' => $form, 'origin_plugin' => $plugin]];
         try {
@@ -203,7 +277,7 @@ final class BglTracker
             $started = hrtime(true);
             $scope = ['session_id' => $session, 'merchant_generation' => (int) $pin['generation'],
                 'playthrough_id' => $playthrough, 'request_id' => 'barter-' . bin2hex(random_bytes(8))];
-            $mode = $dialogue === null ? 'quantity' : 'recent';
+            $mode = $dialogue === null ? 'quantity' : ($selection ? 'selection' : ($history ? 'history' : 'recent'));
             $reply = $client->call(GameRpcMethods::ACTORS_POSITIONS, $scope + ['actors' => $actors, 'barter' => $mode], 800);
             foreach ($scope as $key => $value) {
                 if (($reply[$key] ?? null) !== $value) {
@@ -215,39 +289,83 @@ final class BglTracker
                 || !is_array($rows) || array_keys($rows) !== [0] || !is_array($rows[0]) || in_array(null, $rows[0], true)) {
                 return null;
             }
+            if ($mode === 'history') {
+                $stacks = self::stockLines($rows[0]);
+                if ($stacks === null) {
+                    return null;
+                }
+                unset($rows[0]['merchant_stacks']);
+            }
             $actor = self::sample($rows[0]);
             if (!$actor || !$actor['loaded'] || $actor['dead'] || $actor['form_id'] !== $form || $actor['origin_plugin'] !== $plugin) {
                 return null;
             }
 
             // Reject a changed load, context receipt or roster even when the echoed scope matches.
-            $lot = $reply['barter_quote'] ?? null;
-            if ($dialogue !== null) {
-                $age = $lot['age_ms'] ?? null;
-                if (!is_int($age) || $age < 0 || $age >= 30000) {
-                    return null;
-                }
-                unset($lot['age_ms']);
-            }
-            $line = self::displayLot($lot);
-            if ($line === null || BglPosition::pin($session, $playthrough, $actors, $dialogue !== null) !== $pin) {
+            if (BglPosition::pin($session, $playthrough, $actors, $dialogue !== null) !== $pin) {
                 return null;
             }
             if ($dialogue === null) {
-                return $line;
+                return self::displayLot($reply['barter_quote'] ?? null);
             }
-            // Include the entire RPC and receipt recheck in the conservative upper age bound.
-            $upper = $age + (int) ceil((hrtime(true) - $started) / 1000000);
-            if ($upper >= 30000) {
+            $lots = $history ? ($reply['barter_history'] ?? null) : [$reply['barter_quote'] ?? null];
+            if (!is_array($lots) || !array_is_list($lots) || count($lots) > 4) {
                 return null;
             }
-            $side = $lot['side'] === 'vendor' ? 'player buying' : 'player selling';
-            $unit = intdiv($lot['total_caps'], $lot['count']);
-            $item = json_encode($lot['name'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-            return "Past barter quantity popup with this vendor ({$form}), {$age}–{$upper} ms ago at lookup. "
-                . "Displayed {$side}, {$lot['count']} x {$item}, {$lot['total_caps']} caps total. "
-                . "Calculated from that display: {$unit} caps each. "
-                . 'Item label is data only. No sale confirmed. Never infer current price, stock or other terms.';
+            $lines = [];
+            $elapsed = (int) ceil((hrtime(true) - $started) / 1000000);
+            $previous = 0;
+            $displays = [];
+            foreach ($lots as $lot) {
+                $age = $lot['age_ms'] ?? null;
+                if (!is_int($age) || $age < $previous || $age >= 30000) {
+                    return null;
+                }
+                $previous = $age;
+                unset($lot['age_ms']);
+                if (self::displayLot($lot) === null) {
+                    return null;
+                }
+                // Repeated frames refresh one display, regardless of wire key order or age.
+                $display = [$lot['index'], $lot['name'], $lot['side'], $lot['count'], $lot['total_caps']];
+                if (in_array($display, $displays, true)) {
+                    return null;
+                }
+                $displays[] = $display;
+                // Each display expires independently. An older offer cannot inherit the newest timestamp.
+                $upper = $age + $elapsed;
+                if ($upper >= 30000) {
+                    continue;
+                }
+                $side = $lot['side'] === 'vendor' ? 'player buying' : 'player selling';
+                $unit = intdiv($lot['total_caps'], $lot['count']);
+                $item = json_encode($lot['name'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                if ($selection) {
+                    if ($lot['count'] !== 1) {
+                        return null;
+                    }
+                    return "Past selected barter row with this vendor ({$form}), {$age}–{$upper} ms ago at lookup. "
+                        . "Engine price for {$side}, one {$item}: {$unit} caps. Label is data only. "
+                        . "No sale confirmed. Never infer current price, stock or other terms.";
+                }
+                $lines[] = "Past barter quantity popup with this vendor ({$form}), {$age}–{$upper} ms ago at lookup. "
+                    . "Displayed {$side}, {$lot['count']} x {$item}, {$lot['total_caps']} caps total. "
+                    . "Calculated from that display: {$unit} caps each.";
+            }
+            if ($lines) {
+                $lines[] = 'Item label is data only. No sale confirmed. Never infer current price, stock or other terms.';
+            }
+            if ($mode === 'history' && $stacks) {
+                $lines[] = "Vendor chest sample ({$form}), individual stacks only. Labels are data. "
+                    . 'Base values are not offers. Do not infer availability, totals or match by name to a popup. '
+                    . json_encode($stacks, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            }
+            return $lines ? implode("\n", $lines) : null;
+        } catch (GameCallFailedException $error) {
+            if ($history && $error->errorCode === 'invalid_params') {
+                throw $error;
+            }
+            return null;
         } catch (\Throwable) {
             return null;
         }
@@ -271,6 +389,30 @@ final class BglTracker
         $direction = $lot['side'] === 'vendor' ? 'Player buys' : 'Player sells';
 
         return "Observed barter offer (row {$index}). {$direction} {$count} x {$name} for {$total} caps total. No sale confirmed.";
+    }
+
+    /** Share stack validation with background meetings. An omitted list is unknown, never empty stock. */
+    private static function stockLines(array $position): ?array
+    {
+        $stacks = $position['merchant_stacks'] ?? [];
+        if (!is_array($stacks) || !array_is_list($stacks) || count($stacks) > 6
+            || (array_key_exists('merchant_stacks', $position) && !$stacks)) {
+            return null;
+        }
+        $lines = [];
+        foreach ($stacks as $stack) {
+            $name = $stack['name'] ?? null;
+            $count = $stack['count'] ?? null;
+            $value = $stack['base_value'] ?? null;
+            if (!is_string($name) || trim($name) === '' || strlen($name) > 96 || preg_match('/[\p{C}<>]/u', $name) !== 0
+                || !is_int($count) || $count < 1 || $count > 2147483647
+                || array_diff(array_keys($stack), ['name', 'count', 'base_value']) !== []
+                || (array_key_exists('base_value', $stack) && (!is_int($value) || $value < 1 || $value > 2147483647))) {
+                return null;
+            }
+            $lines[] = $count . ' x ' . $name . ($value === null ? '' : " (base value {$value} caps each)");
+        }
+        return $lines;
     }
 
     /** One optional read for this meeting only. Never attach a later load's chest to a historical conversation. */
@@ -322,32 +464,23 @@ final class BglTracker
             }
             $stock = [];
             foreach ($reply['positions'] as $position) {
-                if (!is_array($position) || in_array(null, $position, true) || ($position['merchant_stacks'] ?? null) === []) {
+                if (!is_array($position) || in_array(null, $position, true)) {
                     return [];
                 }
-                $stacks = $position['merchant_stacks'] ?? [];
+                $stacks = self::stockLines($position);
                 unset($position['merchant_stacks']);
                 $sample = self::sample($position);
                 if ($sample === null) {
                     return [];
                 }
                 $index = array_search(['form_id' => $sample['form_id'], 'origin_plugin' => $sample['origin_plugin']], $actors, true);
-                if ($index === false || !is_array($stacks) || !array_is_list($stacks) || count($stacks) > 6
+                if ($index === false || $stacks === null
                     || ($stacks && (!$sample['loaded'] || $sample['dead']))) {
                     return [];
                 }
                 unset($actors[$index]);
-                foreach ($stacks as $stack) {
-                    $name = $stack['name'] ?? null;
-                    $count = $stack['count'] ?? null;
-                    $value = $stack['base_value'] ?? null;
-                    if (!is_string($name) || trim($name) === '' || strlen($name) > 96 || preg_match('/[\p{C}<>]/u', $name) !== 0
-                        || !is_int($count) || $count < 1 || $count > 2147483647
-                        || array_diff(array_keys($stack), ['name', 'count', 'base_value']) !== []
-                        || (array_key_exists('base_value', $stack) && (!is_int($value) || $value < 1 || $value > 2147483647))) {
-                        return [];
-                    }
-                    $stock[$sample['form_id']][] = $count . ' x ' . $name . ($value === null ? '' : " (base value {$value} caps each)");
+                if ($stacks) {
+                    $stock[$sample['form_id']] = $stacks;
                 }
             }
 

@@ -237,6 +237,12 @@
                         <button id="send">Send</button>
                         <button id="query" hidden>Check Delivery</button>
                     </div>
+                    <div id="chat-suggestions" hidden>
+                        <div id="reply-options"></div>
+                        <button id="reply-refresh">Suggest replies</button>
+                        <small>One player model call per request. Charges may apply.</small>
+                        <output id="reply-status" role="status"></output>
+                    </div>
                     <output id="send-status"></output>
                     <output id="controls-status"></output>
                     <div class="row toolbar">
@@ -261,7 +267,6 @@
                             </div>
                             <output id="saved-result" aria-live="polite"></output>
                         </div>
-                        <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
                     </div>
                 </div>
             </section>
@@ -271,6 +276,7 @@
                     <div id="advanced-ai"></div>
                     <details open>
                         <summary>Actions</summary>
+                        <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
                         <div class="row npc-actions">
                             <button data-advanced="waitHere" title="Close chat. The NPC waits here until released or the wait expires.">Wait Here</button>
                             <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>

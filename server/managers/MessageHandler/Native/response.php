@@ -70,7 +70,7 @@ function synth_protocol_write_response_line(string $type, array $payload, string
         foreach (['request_id','turn_id','generation','context_sequence','runtime_variant','protocol_version'] as $field) {
             if (($line[$field] ?? null)!==($event[$field] ?? null)) throw new LogicException('rechat_emission_owner_mismatch');
         }
-        if ($type==='action') {
+        if ($type==='action' && !synth_rechat_preparing($event)) {
             require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_emission.php';
             synth_rechat_assert_action_emission(\Synth\Bootstrap::db(),$event,$payload['action'] ?? [],true);
         }
@@ -104,7 +104,22 @@ function synth_protocol_prepare_line($db, array $event, bool $claimed, string $t
     ?SYNTHClaimedRequest $owner = null): string
 {
     if ($claimed && in_array($type, ['action', 'social_task'], true)) {
-        if (synth_rechat_preparing($event)) throw new LogicException('rechat_preparation_action');
+        if (synth_rechat_preparing($event)) {
+            if ($type !== 'action' || !synth_protocol_owns_rechat($event)
+                || !in_array('speech.rechat_actions.v1', $event['capabilities'] ?? [], true)) {
+                throw new LogicException('rechat_preparation_action');
+            }
+            // Check the actual wire, including callers that bypass the legacy writer.
+            require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_emission.php';
+            $buffered = json_decode($wire, true, flags: JSON_THROW_ON_ERROR);
+            if (($buffered['type'] ?? '') !== 'action') throw new LogicException('rechat_preparation_action');
+            foreach (['request_id','turn_id','generation','context_sequence','runtime_variant','protocol_version'] as $field) {
+                if (($buffered[$field] ?? null) !== ($event[$field] ?? null)) {
+                    throw new LogicException('rechat_emission_owner_mismatch');
+                }
+            }
+            synth_rechat_assert_action_emission($db, $event, $buffered['payload']['action'] ?? [], true);
+        }
         \Synth\Managers\ContextManager\Spectator::assertDelivery($db, $event);
     }
     if ($type === 'dialogue' && $claimed && (synth_protocol_owns_rechat($event) || (($event['protocol_version'] ?? 1) === 2
@@ -802,6 +817,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         && \Synth\Managers\ActionsManager\WornGear::supported($event)) $statusPayload['worn_gear'] = true;
     if ($pairedMenuRoutes) {
         $statusPayload['paired_menu_routes'] = true;
+        if (in_array('dialogue.suggestions.v1', $event['capabilities'], true)) {
+            $statusPayload['chat_suggestions'] = true;
+        }
         if (in_array('menu.known_profiles.v2', $event['capabilities'], true)) $statusPayload['menu_known_profiles'] = true;
         if (in_array('menu.portrait.v1', $event['capabilities'], true)) $statusPayload['menu_portraits'] = true;
     }
@@ -851,7 +869,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($detailEventsV2) $statusPayload['detail_events_v2'] = true;
     if ($detailEventsV3) $statusPayload['detail_events_v3'] = true;
     if (($event['type'] ?? '') === 'init' && in_array($status, ['init_accepted','init_action_inventory_accepted'], true)
-        && \Synth\Managers\QuestManager\VrQuestStage::offered($event)) $statusPayload['vr_quest_stage'] = true;
+        && \Synth\Managers\QuestManager\VrQuestStage::offered($event)) {
+        $statusPayload['vr_quest_stage'] = true;
+        if (in_array('context.vr_journal.v1', $event['capabilities'], true)) $statusPayload['vr_journal'] = true;
+    }
     if ($activationEvents) $statusPayload['activation_events'] = true;
     if ($perkEvents) $statusPayload['perk_events'] = true;
     if ($illnessEvents) $statusPayload['illness_events'] = true;

@@ -1354,6 +1354,31 @@
     {
       "if": {
         "properties": {
+          "type": {"const": "context"},
+          "payload": {
+            "required": ["active_quests"],
+            "properties": {"active_quests": {"contains": {"required": ["vr_journal"]}}}
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {"const": "vr"},
+          "runtime_version": {"const": "1.2.72"},
+          "capabilities": {"allOf": [
+            {"contains": {"const": "context.vr_quest_stage.v1"}},
+            {"contains": {"const": "context.vr_journal.v1"}}
+          ]},
+          "payload": {
+            "required": ["active_quests_observation"],
+            "properties": {"active_quests_observation": {"const": "partial"}}
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
           "type": {
             "const": "context"
           },
@@ -3205,6 +3230,17 @@
           }
         }
       }
+    },
+    {
+      "if": {"properties": {"payload": {"required": ["selected_reply"]}}, "required": ["payload"]},
+      "then": {"properties": {
+        "type": {"const": "input_text"}, "runtime_variant": {"const": "flat"}, "context_sequence": {"minimum": 1},
+        "capabilities": {"allOf": [{"contains": {"const": "dialogue.suggestions.v1"}}, {"contains": {"const": "menu.profile_scene.v1"}}]},
+        "payload": {"required": ["control"], "not": {"anyOf": [{"required": ["intent"]}, {"required": ["audience_intent"]}]}, "properties": {
+          "selected_reply": {"const": true}, "text_origin": {"const": "typed"},
+          "control": {"required": ["mode"], "properties": {"mode": {"const": "AUTOCHAT"}}}
+        }}
+      }, "required": ["context_sequence"]}
     },
     {
       "if": {"properties": {"capabilities": {"contains": {"const": "speech.text_origin.v1"}}}},

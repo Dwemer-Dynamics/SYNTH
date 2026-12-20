@@ -123,6 +123,11 @@ function synth_rechat_candidate_plan(array $candidates, array $proof, string $mo
 // Explicit tight mode keeps its original addressing restriction; round/probability controls stay separate.
 function synth_rechat_initial_candidate_plan(array $candidates, array $proof, string $mode): array
 {
+    // A completed song is a one-shot performance. Only the verified server line can end the chain here.
+    if (($proof['request']['payload']['kind'] ?? '') === 'bored'
+        && ($proof['line']['line_id'] ?? null) === $proof['request']['request_id'].':'.\Synth\Managers\DialogueManager\SongLibrary::AMBIENT_SUFFIX) {
+        return ['mode' => $mode === 'random' ? 'tight' : $mode, 'candidate' => null, 'terminal_reason' => 'ineligible'];
+    }
     if ($mode!=='random') return ['mode'=>$mode]+synth_rechat_candidate_plan($candidates,$proof,$mode,[]);
     $plans=[];$available=[];
     foreach (['tight','conversational','group'] as $resolved) {

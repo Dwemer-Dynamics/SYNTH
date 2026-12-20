@@ -7,11 +7,25 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Dao\RuntimeContextDao;
+use Synth\Core\DbManager\Dao\SaveDao;
 use Synth\Core\DbManager\Dao\ChatPanelDao;
 
 /** History lines, moods and the scene note behind the in-game chat panel. */
 final class ChatPanel
 {
+    // A draft needs the exact acknowledged player and target, never the latest actor by name.
+    public static function suggestionContext(object $db, array $request): ?array {
+        return RuntimeContextDao::current($db)->payload(
+            $request['session_id'], $request['generation'], $request['context_sequence']
+        );
+    }
+
+    // Reuse the saved-ancestry reader with the dialogue manager's delivery states.
+    public static function suggestionHistory(object $db, array $event, string $target, array $states, int $limit): array {
+        return (new SaveDao($db))->conversationRows($event, $target, $states, $limit);
+    }
+
     /** @param list<int> $ids @return array<int, string> */
     public static function speakerNames(array $ids): array
     {

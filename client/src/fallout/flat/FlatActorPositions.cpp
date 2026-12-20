@@ -17,14 +17,19 @@ namespace synth {
         namespace commonlib = adapters::commonlib;
 
         using Clock = std::chrono::steady_clock;
+        struct PastLot {
+            Clock::time_point observed;
+            BglPositions::Quote lot;
+        };
         struct DisplayedOffer {
             std::uint64_t generation, lifetime;
             std::uint32_t vendor;
             std::string plugin, playthrough;
             Clock::time_point observed;
             BglPositions::Quote lot;
+            std::vector<PastLot> previous{};
         };
-        std::optional<DisplayedOffer> recent;
+        std::optional<DisplayedOffer> recent, selection, candidate;
         bool inBarter{};
 
         bool samePlugin(std::string_view argLeft, std::string_view argRight) {
@@ -82,11 +87,38 @@ namespace synth {
             return BglPositions::Quote{std::string{label}, vendor, *index, *count, total};
         }
 
-        // Only the current vendor and a stable, uncommitted quantity dialog can supply a quote.
-        std::optional<BglPositions::Quote> barterQuote(RE::Actor& argActor) {
+        // Follow the stock list press arguments. A list row is never a chest index or an inventory token.
+        std::optional<BglPositions::Quote> selectedUnit(RE::BarterMenu& menu) {
+            Flash dialog, opened, stage, list, side, entries, entry, name, pending;
+            if (!menu.menuObj.IsObject() || !menu.menuObj.GetMember("QuantityMenu_mc", &dialog) || !dialog.IsObject() ||
+                !dialog.GetMember("opened", &opened) || !opened.IsBoolean() || opened.GetBoolean() ||
+                !menu.menuObj.GetMember("stage", &stage) || !stage.IsDisplayObject() ||
+                !stage.GetMember("focus", &list) || !list.IsDisplayObject() ||
+                !list.GetMember("name", &side) || !side.IsString() || !side.GetString() ||
+                !list.GetMember("entryList", &entries) || !entries.IsArray() ||
+                !list.GetMember("selectedEntry", &entry) || !entry.IsObject() ||
+                !entry.GetMember("text", &name) || !name.IsString() || !name.GetString()) return {};
+            const std::string_view source{side.GetString()}, label{name.GetString()};
+            const bool vendor = source == "ContainerList_mc";
+            if ((!vendor && source != "PlayerList_mc") || label.empty() || label.size() > 96 ||
+                label.find_first_of("<>\r\n") != label.npos) return {};
+            const auto index = whole(list, "selectedIndex");
+            const auto available = whole(entry, "count");
+            const auto& inventory = vendor ? menu.containerInv : menu.playerInv;
+            if (!index || *index > 65535 || *index >= entries.GetArraySize() || *index >= inventory.stackedEntries.size() ||
+                whole(menu.menuObj, "selectedIndex") != index || !available || !*available ||
+                (entry.GetMember("barterCount", &pending) && !pending.IsUndefined() && whole(entry, "barterCount") != 0) ||
+                !menu.GetInventoryItemByListIndex(vendor, *index)) return {};
+            const auto price = menu.GetItemValue(*index, vendor);
+            if (!price || price > 2147483647) return {};
+            return BglPositions::Quote{std::string{label}, vendor, *index, 1, price};
+        }
+
+        // Both reads must describe the same row while the same uncommitted menu owns the inventory.
+        std::optional<BglPositions::Quote> barterQuote(RE::Actor& argActor, bool selected = false) {
             using namespace std::string_view_literals;
             auto* ui = RE::UI::GetSingleton();
-            if (!ui || ui->GetMenuOpen("LoadingMenu"sv) || ui->GetMenuOpen("PauseMenu"sv)) return {};
+            if (!ui || ui->GetMenuOpen("LoadingMenu"sv) || ui->GetMenuOpen("PauseMenu"sv) || ui->GetMenuOpen("MessageBoxMenu"sv)) return {};
             const auto menu = ui->GetMenu<RE::BarterMenu>();
             auto* faction = argActor.vendorFaction;
             if (!menu || !faction) return {};
@@ -102,8 +134,9 @@ namespace synth {
                     !menu->playerInv.entriesInvalid && menu->GetDisplayBarterValues();
             };
             if (!owned()) return {};
-            const auto lot = displayedLot(*menu);
-            if (!lot || lot != displayedLot(*menu) || !owned()) return {};
+            const auto read = [&] { return selected ? selectedUnit(*menu) : displayedLot(*menu); };
+            const auto lot = read();
+            if (!lot || !owned() || lot != read() || !owned()) return {};
             return lot;
         }
 
@@ -136,13 +169,22 @@ namespace synth {
         const auto now = Clock::now();
         if (recent && (recent->generation != argGeneration || now - recent->observed >= std::chrono::seconds{30}))
             recent.reset();
+        if (selection && (selection->generation != argGeneration || now - selection->observed >= std::chrono::seconds{30}))
+            selection.reset();
         auto* ui = argGeneration ? RE::UI::GetSingleton() : nullptr;
         if (!ui || !ui->GetMenuOpen("BarterMenu"sv)) {
+            candidate.reset();
             inBarter = false;
             return;
         }
-        if (!inBarter) recent.reset();
+        if (!inBarter) {
+            recent.reset();
+            selection.reset();
+        }
         inBarter = true;
+        auto previous = std::move(candidate);
+        candidate.reset();
+        selection.reset();
         const auto menu = ui->GetMenu<RE::BarterMenu>();
         if (!menu || !commonlib::world_ready_for_capture()) {
             recent.reset();
@@ -161,11 +203,38 @@ namespace synth {
             return;
         }
         if (recent && (recent->vendor != id || recent->lifetime != lifetime)) recent.reset();
+        // Require consecutive frames from the same vendor. Never expose a moving cursor or a stale selection.
+        if (auto unit = barterQuote(*actor, true)) {
+            try {
+                candidate = DisplayedOffer{argGeneration, lifetime, id, commonlib::origin_plugin(*actor),
+                    commonlib::playthrough_id(), now, *unit};
+                if (previous && previous->generation == argGeneration && previous->lifetime == lifetime &&
+                    previous->vendor == id && previous->plugin == candidate->plugin &&
+                    previous->playthrough == candidate->playthrough && previous->lot == *unit)
+                    selection = candidate;
+            } catch (const std::exception&) {
+                candidate.reset();
+            }
+            return;
+        }
         // Closing the quantity popup leaves the last observed offer as history only.
         if (auto lot = barterQuote(*actor)) {
             try {
-                recent = DisplayedOffer{argGeneration, lifetime, id, commonlib::origin_plugin(*actor),
-                    commonlib::playthrough_id(), now, *lot};
+                const auto plugin = commonlib::origin_plugin(*actor);
+                const auto playthrough = commonlib::playthrough_id();
+                if (!recent || recent->plugin != plugin || recent->playthrough != playthrough) {
+                    recent = DisplayedOffer{argGeneration, lifetime, id, plugin, playthrough, now, *lot};
+                    return;
+                }
+                // Keep four distinct displays newest first. A held popup refreshes only its own timestamp.
+                if (recent->lot != *lot) {
+                    auto& prior = recent->previous;
+                    std::erase_if(prior, [&](const PastLot& entry) { return entry.lot == *lot; });
+                    if (prior.size() == 3) prior.pop_back();
+                    prior.insert(prior.begin(), PastLot{recent->observed, recent->lot});
+                    recent->lot = *lot;
+                }
+                recent->observed = now;
             } catch (const std::exception&) {
                 recent.reset();
             }
@@ -213,14 +282,32 @@ namespace synth {
                 continue;
             }
             if (target.merchantGeneration && commonlib::origin_plugin(*actor) == target.originPlugin) {
-                if (target.recentOffer) {
+                if (target.merchantHistory) merchantStacks(*actor, sample);
+                if (target.selectedPrice) {
+                    if (selection && sample.loaded && !sample.dead && selection->generation == target.merchantGeneration &&
+                        selection->lifetime == lifetime && selection->vendor == target.formId &&
+                        selection->plugin == target.originPlugin && selection->playthrough == result.playthroughId) {
+                        const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - selection->observed);
+                        if (age.count() >= 0 && age.count() < 30000) {
+                            result.quote = selection->lot;
+                            result.quote->ageMs = static_cast<std::uint32_t>(age.count());
+                        }
+                    }
+                } else if (target.recentOffer) {
                     if (recent && sample.loaded && !sample.dead && recent->generation == target.merchantGeneration &&
                         recent->lifetime == lifetime && recent->vendor == target.formId &&
                         recent->plugin == target.originPlugin && recent->playthrough == result.playthroughId) {
-                        const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - recent->observed);
-                        if (age.count() >= 0 && age.count() < 30000) {
-                            result.quote = recent->lot;
-                            result.quote->ageMs = static_cast<std::uint32_t>(age.count());
+                        const auto now = Clock::now();
+                        const auto append = [&](Clock::time_point observed, BglPositions::Quote lot) {
+                            const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(now - observed);
+                            if (age.count() < 0 || age.count() >= 30000) return;
+                            lot.ageMs = static_cast<std::uint32_t>(age.count());
+                            if (target.merchantHistory) result.history.push_back(std::move(lot));
+                            else result.quote = std::move(lot);
+                        };
+                        append(recent->observed, recent->lot);
+                        if (target.merchantHistory) {
+                            for (const auto& entry : recent->previous) append(entry.observed, entry.lot);
                         }
                     }
                 } else if (!barter) merchantStacks(*actor, sample);

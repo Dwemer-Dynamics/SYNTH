@@ -123,6 +123,10 @@ final class QuestMilestones
             if (!is_array($quest) || (int) ($quest['current_stage'] ?? 0) < 1) {
                 continue;
             }
+            // Terminal VR objectives remain in history but cannot witness a displayed stage.
+            if (($event['runtime_variant'] ?? '') === 'vr' && ($quest['active_objectives'] ?? 0) < 1) {
+                continue;
+            }
             $steps[] = self::step((string) ($quest['origin_plugin'] ?? ''), (string) ($quest['form_id'] ?? ''),
                 $quest['display_name'] ?? '', 'stage', (int) $quest['current_stage'], false);
         }

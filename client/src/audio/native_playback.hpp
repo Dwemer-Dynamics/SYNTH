@@ -265,7 +265,7 @@ public:
                         report_failure = true;
                     }
                 } else if (engine_state_ == EngineState::ready && !terminal_) {
-                    if (active_ && active_->clip.generation == current_generation && prepared_reply_drained())
+                    if (active_ && active_->clip.generation == current_generation && enrolled_voice_drained())
                         destroy_active(VoiceEnd::completed);
                     if (active_ && (active_->clip.generation != current_generation || active_->clip.parent_lost() ||
                         (active_->clip.caption && active_->clip.caption->scene_rejected()) ||
@@ -419,7 +419,10 @@ public:
             dub_.clear();
             filler_.clear();
             queued_.clear();
-            destroy_active();
+            // Retire the borrowed voice before its engine, while keeping the parent receipt first.
+            const bool enrolled = started_enrolled_voice();
+            destroy_active(enrolled_voice_drained() ? VoiceEnd::completed :
+                enrolled ? VoiceEnd::interrupted : VoiceEnd::discarded, enrolled);
             terminal_ = true;
             if (borrowed_) { engine_ = nullptr; mastering_ = nullptr; }
         }
@@ -433,7 +436,7 @@ public:
         dub_.clear();
         filler_.clear();
         queued_.clear();
-        destroy_active(prepared_reply_drained() ? VoiceEnd::completed : VoiceEnd::interrupted);
+        destroy_active(enrolled_voice_drained() ? VoiceEnd::completed : VoiceEnd::interrupted);
     }
 
     void set_paused(bool paused, core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
@@ -962,19 +965,24 @@ private:
     enum class VoiceEnd { discarded, completed, interrupted };
 
     // A replacement turn can arrive after the last buffer drains but before the next pump.
-    [[nodiscard]] bool prepared_reply_drained() const noexcept {
-        if (!active_ || !active_->ever_started || !active_->clip.timed_parent ||
-            !active_->clip.timed_parent->prepare_rechat) return false;
+    [[nodiscard]] bool started_enrolled_voice() const noexcept {
+        if (!active_ || !active_->ever_started || !active_->clip.caption) return false;
+        const auto& clip = active_->clip;
+        return clip.caption->prepare_rechat || (clip.timed_parent && clip.timed_parent->prepare_rechat);
+    }
+
+    [[nodiscard]] bool enrolled_voice_drained() const noexcept {
+        if (!started_enrolled_voice()) return false;
         XAUDIO2_VOICE_STATE state{};
         active_->voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
         return !state.BuffersQueued;
     }
 
-    void destroy_active(VoiceEnd end = VoiceEnd::discarded) noexcept {
+    void destroy_active(VoiceEnd end = VoiceEnd::discarded, bool ordered_halt = false) noexcept {
         if (!active_) return;
         const auto& clip = active_->clip;
-        if (end == VoiceEnd::completed && clip.caption && clip.timed_parent && clip.timed_parent->prepare_rechat)
-            clip.timed_parent->complete_reply(clip.caption);
+        if ((end == VoiceEnd::completed || ordered_halt) && clip.caption && clip.timed_parent && clip.timed_parent->prepare_rechat)
+            clip.timed_parent->finish_reply(clip.caption, end == VoiceEnd::interrupted);
         else if (clip.caption) clip.caption->mark_delivery(
             end == VoiceEnd::completed ? presentation::DialogueDelivery::spoken : presentation::DialogueDelivery::discarded,
             end == VoiceEnd::interrupted);

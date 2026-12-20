@@ -1,0 +1,1 @@
+column|public|core_memory_batch|history_hidden|boolean|bool|NO|false|

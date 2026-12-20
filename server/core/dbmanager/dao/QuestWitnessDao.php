@@ -23,22 +23,26 @@ final class QuestWitnessDao
      */
     public function record(string $playthroughId, string $sessionId, int $gamets, array $rows): int
     {
-        $inserted = 0;
-        foreach ($rows as $row) {
-            $inserted += $this->connection()->executeStatement(
-                'INSERT INTO public.core_quest_witness
-                    (playthrough_id, session_id, quest_plugin, quest_form_id, kind, stage, failed, quest_name, objective_text,
-                     actor_form_id, actor_origin_plugin, gamets)
-                 VALUES (?, ?, ?, ?, ?, ?, CAST(? AS boolean), ?, ?, ?, ?, ?)
-                 ON CONFLICT (playthrough_id, lower(quest_plugin), upper(quest_form_id), kind, stage, upper(actor_form_id),
-                              lower(actor_origin_plugin)) DO NOTHING',
-                [$playthroughId, $sessionId, $row['quest_plugin'], $row['quest_form_id'], $row['kind'], $row['stage'],
-                 $row['failed'] ? 'true' : 'false', $row['quest_name'], $row['objective_text'], $row['actor_form_id'],
-                 $row['actor_origin_plugin'], $gamets]
-            );
-        }
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId, function () use (
+            $playthroughId, $sessionId, $gamets, $rows
+        ): int {
+            $inserted = 0;
+            foreach ($rows as $row) {
+                $inserted += $this->connection()->executeStatement(
+                    'INSERT INTO public.core_quest_witness
+                        (playthrough_id, session_id, quest_plugin, quest_form_id, kind, stage, failed, quest_name, objective_text,
+                         actor_form_id, actor_origin_plugin, gamets)
+                     VALUES (?, ?, ?, ?, ?, ?, CAST(? AS boolean), ?, ?, ?, ?, ?)
+                     ON CONFLICT (playthrough_id, lower(quest_plugin), upper(quest_form_id), kind, stage, upper(actor_form_id),
+                                  lower(actor_origin_plugin)) DO NOTHING',
+                    [$playthroughId, $sessionId, $row['quest_plugin'], $row['quest_form_id'], $row['kind'], $row['stage'],
+                     $row['failed'] ? 'true' : 'false', $row['quest_name'], $row['objective_text'], $row['actor_form_id'],
+                     $row['actor_origin_plugin'], $gamets]
+                );
+            }
 
-        return $inserted;
+            return $inserted;
+        });
     }
 
     /**
@@ -70,9 +74,10 @@ final class QuestWitnessDao
     /** Removes the steps of a playthrough witnessed after $gamets; returns how many. */
     public function forgetAfter(string $playthroughId, int $gamets): int
     {
-        return $this->connection()->executeStatement(
-            'DELETE FROM public.core_quest_witness WHERE playthrough_id = ? AND gamets > ?',
-            [$playthroughId, $gamets]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'DELETE FROM public.core_quest_witness WHERE playthrough_id = ? AND gamets > ?',
+                [$playthroughId, $gamets]
+            ));
     }
 }

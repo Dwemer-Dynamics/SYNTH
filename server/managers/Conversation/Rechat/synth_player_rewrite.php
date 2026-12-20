@@ -80,7 +80,7 @@ final class SynthPlayerRewrite
     // Spoken-only variant of the player_rewrite.php wording; no prompt-table lookup or PROMPT_HEAD global.
     // Malformed or oversized input throws; only well-formed bio/style are clipped to their prompt share.
     public static function messages(string $playerName, string $targetName, string $intent, array $player, array $history,
-        ?string $intro = null): array
+        ?string $intro = null, ?array $previous = null): array
     {
         $bio = $player['bio'] ?? '';
         $style = $player['speech_style'] ?? '';
@@ -107,11 +107,17 @@ final class SynthPlayerRewrite
         }
         $messages = [['role' => 'system', 'content' => $system]];
         if ($transcript !== '') $messages[] = ['role' => 'user', 'content' => "# HISTORIC DIALOGUE IN CHRONOLOGICAL ORDER\n".$transcript];
-        $messages[] = ['role' => 'user', 'content' => "Rewrite dialogue for {$playerName}, using this text as source \"{$playerName}:{$intent}\". "
-            ."Use comments between brackets only as guidance for tone, target, length, and verbosity. Do not repeat bracketed "
-            ."comments, stage directions, narration, asterisked narration, or speaker names in the output."];
-        $messages[] = ['role' => 'user', 'content' => 'Output only the final spoken dialogue line. No narration. No stage directions. '
-            .'No asterisked narration. No speaker names. No bracketed comments.'];
+        if ($previous !== null) {
+            $messages[] = ['role' => 'user', 'content' => 'Return only a JSON array of two different short spoken lines for '
+                .$playerName.'. No labels, narration, commands or markup. Do not repeat these earlier options: '
+                .json_encode($previous, JSON_THROW_ON_ERROR)];
+        } else {
+            $messages[] = ['role' => 'user', 'content' => "Rewrite dialogue for {$playerName}, using this text as source \"{$playerName}:{$intent}\". "
+                ."Use comments between brackets only as guidance for tone, target, length, and verbosity. Do not repeat bracketed "
+                ."comments, stage directions, narration, asterisked narration, or speaker names in the output."];
+            $messages[] = ['role' => 'user', 'content' => 'Output only the final spoken dialogue line. No narration. No stage directions. '
+                .'No asterisked narration. No speaker names. No bracketed comments.'];
+        }
         if (array_sum(array_map(static fn(array $m): int => strlen($m['content']), $messages)) > self::MAX_PROMPT_BYTES) {
             throw new LengthException('rewrite_input_oversized');
         }

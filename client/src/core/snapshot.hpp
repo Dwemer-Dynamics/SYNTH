@@ -260,6 +260,13 @@ struct InventoryItemSnapshot final {
     }
 };
 
+struct VrQuestJournal final {
+    bool active{};
+    // Each row is a Papyrus objective index and its directly observed state.
+    std::vector<std::pair<std::uint16_t, std::string>> rows;
+    bool operator==(const VrQuestJournal&) const = default;
+};
+
 struct QuestSnapshot final {
     std::uint32_t form_id{};
     std::string origin_plugin;
@@ -270,6 +277,8 @@ struct QuestSnapshot final {
     std::vector<std::string> objectives;
     std::string objectives_observation{"partial"};
     std::optional<bool> tracked;  // Unavailable is distinct from explicitly untracked.
+
+    std::optional<VrQuestJournal> vr_journal{};
 
     bool operator==(const QuestSnapshot&) const = default;
 

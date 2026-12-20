@@ -22,10 +22,14 @@ bool bindVrObserver(RE::BSScript::IVirtualMachine& argVm) {
     const auto visible = +[](std::monostate, int ticket, int id, int stage, int item) {
         vrJournal.observe(ticket, static_cast<std::uint32_t>(id), stage, item);
     };
+    const auto sample = +[](std::monostate, int ticket, int id, int stage, bool active, int a, int b, int c, int d) {
+        vrJournal.sample(ticket, static_cast<std::uint32_t>(id), stage, active, {a, b, c, d});
+    };
     vrJournalBound.store(bound && argVm.BindNativeMethod(new RE::BSScript::NativeFunction(
         "SYNTHVRObservations", "JournalEpoch", journalEpoch, false)) &&
         argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "JournalTarget", target, false)) &&
-        argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "VisibleQuest", visible, false)));
+        argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "VisibleQuest", visible, false)) &&
+        argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "JournalSample", sample, false)));
     vrObserverBound.store(bound);
     return bound;
 }

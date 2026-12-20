@@ -5,6 +5,18 @@
 [Single Model Mode](../managers/ConfigManager/README.md) shares PostgreSQL advisory locks between workers and web requests.
 Apply it from Global Connectors or Save and Continue in Quickstart. It does not rewrite connector rows.
 
+## Flat merchant dialogue
+
+See [barter observation](../../protocol/v2/README.md#barter-quantity-observation).
+The last four distinct quantity displays expire individually within 30 seconds. A stock question
+can use an independent chest sample even without a display. Only verified sales report
+`paid_caps_each`. Other terminal offers may report `offered_caps_each` when division is exact.
+
+Single-item questions can also use a recent focused menu price. Past purchases require a
+`barter_receipt` marker inside the loaded save history. The marker records admission only.
+The reader checks both completed requests and verifies the transfer against its original
+snapshot. Earlier receipts without markers are excluded.
+
 ## DwemerDistro Assistant
 
 [Pairing and access](../managers/AssistantManager/README.md) require local Core registration. Only the separate Server Logs Assistant panel submits questions to Core. An unknown outcome ends the pairing. Check Launcher history before reconnecting.
@@ -17,9 +29,12 @@ No native menu price is available. Keep menu quotes separate from these sources.
 
 ## Saved songs
 
+[Scheduled reprises](../managers/DialogueManager/README.md#scheduled-reprises) are off by default.
+An eligible idle NPC may play one operator-pinned track without starting a model turn.
+
 [Saved songs](../managers/DialogueManager/README.md#saved-songs) use an operator-supplied
 repertoire and a single ready native speech line. Optional [local authoring](../managers/DialogueManager/README.md#local-song-authoring)
-accepts typed requests through an optional performer slot. Generation needs operator consent for the request digest and playback needs separate approval of the recording. Playback needs no music provider or migration.
+accepts typed requests through an optional performer slot. Operators can review the request digest or [preapprove one exact song](../managers/DialogueManager/README.md#compose-from-a-refrain) for up to five minutes. Playback needs separate approval of the recording. Playback needs no music provider or migration.
 
 ## Resurrection ownership
 

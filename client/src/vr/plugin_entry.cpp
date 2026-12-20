@@ -1056,6 +1056,12 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     exchange_receipt.check_support();
     if (synth::adapters::commonlib::vr_speech_categories)
         runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
+    // Register separate stateful copies for the primary and overlapping speakers.
+    const auto voice_owner = [handle = RE::ActorHandle{}](const auto& owner, bool discard) mutable {
+        return synth::adapters::commonlib::maintain_vr_voice(handle, owner, discard);
+    };
+    runtime->set_speech_owner_pump(voice_owner);
+    runtime->set_rechat_owner_pump(voice_owner);
     runtime->set_speech_spatial_pump([](const auto& owner) {
         return synth::adapters::commonlib::speech_spatial_snapshot(owner, session && session->configuration().audio.muffle);
     });

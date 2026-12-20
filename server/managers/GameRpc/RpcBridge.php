@@ -109,7 +109,8 @@ final class RpcBridge
             && ($this->pending[$frame['id']]['method'] ?? null) === GameRpcMethods::ACTORS_POSITIONS
             && isset($frame['result']['merchant_generation'])) {
             $wire = json_decode($text);
-            if (!is_array($wire->result->positions ?? null) || !is_array($wire->result->missing ?? null)) {
+            if (!is_array($wire->result->positions ?? null) || !is_array($wire->result->missing ?? null)
+                || (isset($wire->result->barter_history) && !is_array($wire->result->barter_history))) {
                 return false;
             }
             foreach ($wire->result->positions as $position) {

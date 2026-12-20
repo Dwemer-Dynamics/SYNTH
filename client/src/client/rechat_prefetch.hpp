@@ -48,6 +48,12 @@ public:
         std::scoped_lock lock{mutex_};
         if (invalid(Clock::now()) || finished_) return;
         if (lines_.size() == 128) { cancel(diagnostics::ConversationStage::prefetch_overflow); lines_.clear(); return; }
+        // Keep the original action clock through receipt wait, scene recapture and worker dispatch.
+        if (std::holds_alternative<protocol_native::Action>(line.payload)) {
+            // A later before_reply action can arrive here before an earlier deferred action.
+            const auto received = line.action_received.value_or(Clock::now());
+            if (!first_action_ || received < *first_action_) first_action_ = received;
+        }
         lines_.push_back(line);
     }
 
@@ -119,6 +125,11 @@ public:
         return std::move(lines_);
     }
 
+    // Published with the immutable response. A later action shares the earlier conservative deadline.
+    [[nodiscard]] Clock::time_point action_received() const noexcept {
+        return first_action_.value_or(Clock::now());
+    }
+
     // Published by release() before the speech worker can see this response.
     [[nodiscard]] presentation::DialogueCaptions::Caption timed_parent() const noexcept {
         return released_.load(std::memory_order_acquire) && timed_ ? parent_ : nullptr;
@@ -139,6 +150,7 @@ private:
     presentation::DialogueCaptions::Caption parent_;
     core::CancellationSource cancellation_;
     Clock::time_point deadline_;
+    std::optional<Clock::time_point> first_action_;
     std::mutex mutex_;
     std::vector<protocol_native::Line> lines_;
     bool timed_{};

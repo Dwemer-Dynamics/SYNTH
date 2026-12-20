@@ -28,7 +28,7 @@ public:
         bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
         Id voice_ticket{};
-        bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{};
+        bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -87,6 +87,8 @@ public:
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
         std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
         Id exchange_confirm{};
+        Id suggest{}, pair{};
+        bool dismiss_suggestions{};
         bool exchange_cancel{}, interact{};
     };
     struct Slot { Id id{}; std::string label; };
@@ -426,6 +428,18 @@ public:
             if (present || host == HostAction::vision_store || host == HostAction::vision_describe) event.host = host;
             return event;
         }
+        if (allowed_.suggestions && action == "chatDismiss" && count == 7) {
+            Event event{};
+            event.dismiss_suggestions = true;
+            return event;
+        }
+        if (allowed_.suggestions && action == "chatSuggest" && count == 8 &&
+            number(*data, "rid") == 1 && saved_editable() && controls_.mode == "AUTOCHAT" &&
+            bridge_.refresh(now, opening_, 1)) {
+            Event event{};
+            event.suggest = request;
+            return event;
+        }
         const bool choose = action == "groupTalk" || action == "groupAuto";
         if (allowed_.manual_group && allowed_.send && (choose || action == "groupToggle" || action == "groupEnd")) {
             const bool clear = action == "groupEnd" || action == "groupAuto";
@@ -450,7 +464,12 @@ public:
             listener = action == "sendDirect" ? cmd.row : 0;
             cmd.row = 1; // Keep the existing single-send receipt on the opening.
         }
-        if ((listener || (action == "send" && row == 1)) && allowed_.send && count == 9) {
+        const auto pair = action == "sendSuggestion" && count == 10 && row == 1 && allowed_.suggestions
+            ? number(*data, "pair") : 0;
+        if (pair && (!saved_editable() || controls_.mode != "AUTOCHAT"))
+            return {{}, {send_result(request, "refused")}};
+        if (pair) listener = 1;
+        if (allowed_.send && (pair || ((listener || (action == "send" && row == 1)) && count == 9))) {
             if (allowed_.controls && (!controls_ready_ || controls_.pending))
                 return {{}, {send_result(request, "refused")}};
             if (send_ && decision_.empty()) return {};
@@ -505,6 +524,7 @@ public:
         if (!bridge_.refresh(now, opening_, cmd.row)) return revoke();
         if (auto ticket = bridge_.begin(now, cmd)) {
             Event event{std::move(ticket), {}};
+            event.pair = pair;
             event.listener = listener;
             return event;
         }
@@ -585,6 +605,13 @@ public:
             items.emplace_back(Object{{"name", item.display_name}, {"count", Id{item.count}}});
         }
         return message("interactState", {{"state", state}, {"items", std::move(items)}, {"count", count}});
+    }
+
+    // Publish only the pair held by the native opening. Empty means unavailable.
+    [[nodiscard]] std::string suggestions(Id request, const std::vector<std::string>& lines) const {
+        Array replies;
+        for (const auto& line : lines) replies.emplace_back(line);
+        return message("chatSuggestions", {{"request", request}, {"replies", std::move(replies)}});
     }
 
     [[nodiscard]] std::string exchange_state(bool available) const {
@@ -769,6 +796,7 @@ private:
             return result;
         }
         if (allowed_.send && allowed_.manual_group) result.emplace_back("manualGroup");
+        if (allowed_.suggestions) result.emplace_back("chatSuggest");
         if (allowed_.send) result.emplace_back("send");
         if (allowed_.activate) result.emplace_back("npcActivate");
         if (allowed_.portrait) result.emplace_back("npcPortrait");
