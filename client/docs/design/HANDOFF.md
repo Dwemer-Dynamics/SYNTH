@@ -23,7 +23,7 @@ not identify a missing voice resource or authorize synthesis.
 
 ## VR dashboard shortcuts
 
-[VR HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) shares one gesture owner between the keyboard and an optional OpenVR motion button. The headset can display chat and refresh server status. Editing still uses the desktop dashboard. Controller profiles, overlay recovery and headset visibility need runtime qualification.
+[VR HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) shares one gesture owner between the keyboard and an optional OpenVR motion button. The headset can display chat and refresh server status. The motion-only Headset controls panel uses IVROverlay_018 to edit audience, chat mode and model slot through the existing server confirmation path. Other settings retain their desktop routes. Controller profiles, overlay recovery and headset visibility need runtime qualification.
 
 ## Speech mix and music restoration
 

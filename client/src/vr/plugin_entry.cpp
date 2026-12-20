@@ -305,7 +305,7 @@ void track_control_status() {
                                  "; press SYNTH Control to retry");
         }
     }
-    // VR selects the audience in the dashboard; each completed SYNTH Control refresh after confirmation reports
+    // VR can select the audience in the headset or dashboard; each completed SYNTH Control refresh after confirmation reports
     // what the server acknowledged for future speech, without changing the exact status text the gate reads.
     if (!controls.pending && control_status_confirmed && controls.revision != control_audience_revision) {
         control_audience_revision = controls.revision;
@@ -684,7 +684,7 @@ void pump_runtime_impl() {
             const bool dashboardDown = keyboard && (GetAsyncKeyState(static_cast<int>(dashboardKey)) & 0x8000) != 0;
             const auto sample = synth::core::SnapshotClock::now();
             const auto binding = keyboard ? keys.synth_control | (dashboardKey << 8) : 0U;
-            const auto choice = dashboard.sample(binding, dashboardDown, button, sample);
+            const auto choice = dashboard.sample(binding, dashboardDown, button, sample, session.get());
             using Local = synth::adapters::VrDashboard::Local;
             if (choice.open) {
                 (void)session->request_control();
@@ -693,6 +693,10 @@ void pump_runtime_impl() {
                 const auto prefix = choice.local == Local::none ? "Web: " : "HUD: ";
                 const auto hint = " | Tap next, hold open, double tap close";
                 present_notification(prefix + std::string{choice.label} + hint);
+            } else if (choice.local == Local::unavailable) {
+                present_notification("SYNTHVR: headset panel unavailable. Use HUD or Web controls.");
+            } else if (choice.local == Local::busy) {
+                present_notification("SYNTHVR: settings busy or unsupported. Check mode and server.");
             } else if (choice.local == Local::chat) {
                 present_notification(synth::ChatPanel::statusLine(session->chat_status()));
             } else if (choice.local == Local::refresh) {
