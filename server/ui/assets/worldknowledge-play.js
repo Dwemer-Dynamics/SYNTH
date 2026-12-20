@@ -11,7 +11,10 @@ SynthUi.page('worldknowledge-play', ctx => {
     const limit = 25, adder = root.querySelector('[data-add-rumor]');
     let offset = 0, lastScope = '', playthrough = '', loadKey = '', writable = false;
     let applied = {};
-    const hasDraft = () => Boolean(adder?.elements.text.value);
+    // Keep the last submitted location and lifetime available for another rumor on this load.
+    const options = () => adder && JSON.stringify([adder.elements.where.value, adder.elements.days.value]);
+    let savedOptions = options();
+    const hasDraft = () => Boolean(adder?.elements.text.value) || options() !== savedOptions;
     const releaseGuard = ctx.guard(() => hasDraft() || records.inert);
     // Link to the owning editor, including when a setting has moved to Common.
     function settings(values) {
@@ -126,6 +129,7 @@ SynthUi.page('worldknowledge-play', ctx => {
                     return;
                 }
                 adder.reset();
+                savedOptions = options();
             }
             lastScope = current;
             if (result.counts) {
@@ -167,6 +171,10 @@ SynthUi.page('worldknowledge-play', ctx => {
                     || typeof reply.suppressed !== 'boolean'))) {
                 throw new Error('The edit could not be confirmed.');
             }
+            if (form === adder) {
+                savedOptions = options();
+                adder.elements.text.value = '';
+            }
             await load(form === adder ? 0 : offset, done + ' ');
             return true;
         } catch (error) {
@@ -186,9 +194,7 @@ SynthUi.page('worldknowledge-play', ctx => {
         event.preventDefault();
         const fields = adder.elements;
         write(adder, '/worldknowledge/rumor', {where: fields.where.value.trim(), text: fields.text.value.trim(),
-            lifetime_days: Number(fields.days.value)}, 'Rumor added.').then(stored => {
-            if (stored) fields.text.value = '';
-        });
+            lifetime_days: Number(fields.days.value)}, 'Rumor added.');
     });
     filters.addEventListener('submit', event => {
         event.preventDefault();
