@@ -6,6 +6,8 @@
 
 ## Saved songs
 
+- [ ] Request a song on flat and VR. Check pending input, decline, stale consent, concurrent fulfillment and timeout replay. Verify one submission per approved request and browse the repertoire before and after audio approval.
+
 - [ ] With operator approval, generate a local draft, audition it, approve its exact digest and play it on flat and VR. Check that drafts and revoked tracks cannot be selected, and a curated namesake always wins.
 
 - [ ] On flat and VR separately, select two saved tracks, verify exact speaker and mix, pause and resume via menus, then interrupt, load another save and check for stale audio or music attenuation.

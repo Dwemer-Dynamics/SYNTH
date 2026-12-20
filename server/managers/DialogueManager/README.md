@@ -30,13 +30,42 @@ Missing evidence or invalid media rejects the command. The existing NPC speech q
 menu pause, interruption, spatial mix and cancellation. A caption identifies the request.
 Only an audio completion receipt records spoken delivery. Text fallback records presentation.
 
+## Request a new song
+
+Use Standard mode with the intended performer. Type `/talk /song list 1` to browse four
+recording names per page. The list excludes drafts. Playback validates the audio again.
+Type `/talk /song request westbound 30 acoustic swing | Down the blue road` to suggest
+a name, seconds, style and original lyrics. Use one line. The first pipe separates
+style and lyrics. This sends text to the game server and may appear in event history.
+A saved request persists across interruption and reload like the performer's repertoire.
+No game command authorizes generation.
+
+To opt in, the operator creates an empty regular `request.txt` in that exact performer
+directory, owned by the operator with server group and mode 0660. Keep all directories
+and recordings read-only for the server. Only one request can wait per performer.
+Using the identifiers below, review the actual input and compute cost before proceeding.
+
+```sh
+set -- PLAYTHROUGH PROFILE_ID IDENTITY_ID
+php bin/songs.php pending "$@"
+php bin/songs.php fulfill "$@" REQUEST_SHA256 --accept-generation-cost
+```
+
+Use `decline "$@" REQUEST_SHA256` instead of fulfill to free the slot without generation.
+Fulfill consumes the request before submitting once to local ACE-Step. Keep the hidden
+`.claimed-*` receipts in generated even after removal. If execution stops, inspect the
+local job queue and drafts before considering a fresh request. Decline any still pending
+claimed request. If a write was interrupted and pending cannot parse the file, inspect
+and empty it offline. Listen and approve the separate audio digest as below. Request
+playback in a new turn with `/talk /song westbound`.
+
 ## Local song authoring
 
 Run from the server directory on Linux with Composer dependencies, PHP curl, FFmpeg at
 `/usr/bin/ffmpeg` and a trusted local ACE-Step instance at `http://127.0.0.1:8026`.
 Only generation needs the music service. Provision the exact actor directory above first.
 Use a single operator account and a setgid directory with the server's read group, mode
-2750 and umask 0027. Keep server processes read-only. Do not edit files concurrently.
+2750 and umask 0027. Only the optional request file allows server writes. Do not edit files concurrently.
 
 1. Substitute the registry identifiers below. List curated, draft and generated files with
    durations and SHA-256 digests. Review any invalid file manually.

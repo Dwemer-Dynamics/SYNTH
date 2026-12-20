@@ -46,10 +46,9 @@ final class SongLibrary {
     }
 
     // Derive every directory from registered identities. Only the final recording name comes from input.
-    public function select(TurnRequest $request, PlacedCharacter $character): array {
+    public function select(TurnRequest $request, PlacedCharacter $character, ?TurnOutput $output = null): array {
         $payload = $request->event['payload'];
-        if (!preg_match('~^/song ([a-z0-9][a-z0-9_-]{0,47})$~D', $request->text(), $parts)
-            || isset($payload['audience_intent']) || ($payload['control']['mode'] ?? 'STANDARD') !== 'STANDARD') {
+        if (isset($payload['audience_intent']) || ($payload['control']['mode'] ?? 'STANDARD') !== 'STANDARD') {
             throw new TurnRejected('song_request_invalid');
         }
         $player = $request->context['player'];
@@ -69,14 +68,93 @@ final class SongLibrary {
             throw new TurnRejected('song_actor_unavailable');
         }
 
+        $folder = $this->root.'/'.$save.'/'.$profile.'/'.$character->identityId;
+        if (preg_match('~^/song list ([1-9][0-9]{0,4})$~D', $request->text(), $page)) {
+            return [self::repertoire($folder, (int) $page[1]), null];
+        }
+        if (str_starts_with($request->text(), '/song request ')) {
+            $spec = self::parseRequest($request->text());
+            $id = $request->event['request_id'] ?? null;
+            if (!\synth_protocol_valid_id($id)) {
+                throw new TurnRejected('song_request_invalid');
+            }
+            return [self::enqueue($folder, $spec, $id, $output), null];
+        }
+        if (!preg_match('~^/song ([a-z0-9][a-z0-9_-]{0,47})$~D', $request->text(), $parts)) {
+            throw new TurnRejected('song_request_invalid');
+        }
         $name = $parts[1];
-        $path = $this->root.'/'.$save.'/'.$profile.'/'.$character->identityId.'/'.$name.'.wav';
+        $path = $folder.'/'.$name.'.wav';
         // A curated entry always wins, including a broken link or invalid recording.
         $generated = !file_exists($path) && !is_link($path);
         if ($generated) {
             $path = dirname($path).'/generated/'.$name.'.wav';
         }
         return [$name, self::read($path, $generated)];
+    }
+
+    // Keep the same bounded grammar when the operator reopens untrusted game input.
+    public static function parseRequest(string $text): array {
+        if (!preg_match('~^/song request ([a-z0-9][a-z0-9_-]{0,47}) ([1-9][0-9]{1,2}) ([^|]+)\|(.+)$~Du', $text, $m)
+            || (int) $m[2] > 180 || strlen($m[3]) > 512 || strlen($m[4]) > 6000
+            || trim($m[3]) === '' || trim($m[4]) === '' || preg_match('/\p{C}/u', $text)) {
+            throw new TurnRejected('song_request_invalid');
+        }
+        return ['name' => $m[1], 'seconds' => (int) $m[2], 'style' => trim($m[3]), 'lyrics' => trim($m[4])];
+    }
+
+    // Only a pre-provisioned slot is writable by the server. Never replace a pending request.
+    private static function enqueue(string $folder, array $spec, string $id, ?TurnOutput $output): string {
+        $slot = $folder.'/request.txt';
+        if (realpath($slot) !== $slot || !is_file($slot)) {
+            throw new TurnRejected('song_unavailable');
+        }
+        $lock = @fopen($folder, 'r');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+            throw new TurnRejected('song_unavailable');
+        }
+        try {
+            clearstatcache(true);
+            $name = $spec['name'];
+            foreach (["$folder/$name.wav", "$folder/generated/$name.wav", "$folder/generated/$name.draft.wav"] as $path) {
+                if (file_exists($path) || is_link($path)) {
+                    throw new TurnRejected('song_unavailable');
+                }
+            }
+            $body = $id."\n/song request $name ".$spec['seconds'].' '.$spec['style'].'|'.$spec['lyrics'];
+            if (filesize($slot) !== 0) {
+                throw new TurnRejected('song_unavailable');
+            }
+            $output?->assertActive();
+            $file = @fopen($slot, 'r+');
+            if (!$file || fwrite($file, $body) !== strlen($body) || !fsync($file)) {
+                throw new TurnRejected('song_unavailable');
+            }
+            fclose($file);
+            return "[Song request saved for operator review: $name. Generation requires approval.]";
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    // Page names only. Playback still checks the current file and actor on a fresh turn.
+    private static function repertoire(string $folder, int $page): string {
+        $names = [];
+        foreach ([$folder, $folder.'/generated'] as $dir) {
+            if (realpath($dir) !== $dir || !is_dir($dir) || !is_readable($dir)) {
+                continue;
+            }
+            foreach (new \DirectoryIterator($dir) as $entry) {
+                if (preg_match('/^([a-z0-9][a-z0-9_-]{0,47})\.wav$/D', $entry->getFilename(), $m)
+                    && !isset($names[$m[1]])) {
+                    $names[$m[1]] = !$entry->isLink() && $entry->isFile();
+                }
+            }
+        }
+        $tracks = array_keys(array_filter($names));
+        sort($tracks, SORT_STRING);
+        $items = array_slice($tracks, ($page - 1) * 4, 4);
+        return $items ? "[Songs $page/".ceil(count($tracks) / 4).': '.implode(', ', $items).']' : '[No songs on this page.]';
     }
 
     // Apply the identical media policy to operator previews and game requests.
