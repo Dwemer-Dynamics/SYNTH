@@ -26,8 +26,8 @@ final class EventRemoval extends AbstractEventRemoval
         return EventRemovalDao::current()->latestRowids($limit);
     }
 
-    /** Deletes and archives the events that exist; null when none did. @param list<int> $rowids @return array{id: int, count: int}|null */
-    public static function removeAndArchive(array $rowids, string $channel, ?string $remoteAddr): ?array
+    /** Archives eligible lines. @param list<int> $rowids @return array{id: ?int, count: int, protected: int} */
+    public static function removeAndArchive(array $rowids, string $channel, ?string $remoteAddr): array
     {
         return EventRemovalDao::current()->removeAndArchive($rowids, $channel, $remoteAddr);
     }

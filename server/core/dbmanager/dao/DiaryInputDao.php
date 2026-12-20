@@ -62,6 +62,7 @@ final class DiaryInputDao
             $historyCte." SELECT n.history_event_id,n.type,left(n.data,4000) AS data,
                 encode(sha256(convert_to(h.event_payload::text,'UTF8')),'hex') AS source_sha256 FROM native_history n
                 JOIN public.core_history_event h ON h.id=n.history_event_id
+                JOIN public.core_context_event e ON e.rowid=h.eventlog_rowid
                 WHERE n.type NOT IN ('prechat','itemfound','infoaction') ORDER BY n.history_event_id DESC LIMIT ".max(0, $limit)
         );
     }

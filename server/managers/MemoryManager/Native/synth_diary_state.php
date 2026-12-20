@@ -345,7 +345,9 @@ function synth_diary_publish_character($db, int $inputId, array $value, ?string 
         if (($role==='player' ? null : (synth_profile_visible($db,$event,$binding['actor_identity_id'],$narrator)['revision'] ?? null))!==$input['profile_revision']) {
             throw new LogicException('Diary saved profile changed.');
         }
-        $visible=\Synth\Core\DbManager\Dao\DiaryInputSourceDao::current($db)->visibleSourceCounts(
+        $sources=\Synth\Core\DbManager\Dao\DiaryInputSourceDao::current($db);
+        if ($sources->lockPublicationSources($inputId)!==count($input['history'])) throw new LogicException('Diary source evidence unavailable.');
+        $visible=$sources->visibleSourceCounts(
             synth_protocol_history_cte($db,$event,'',$playerOwned ? null : $binding['actor_identity_id'],$playerOwned),intval($inputId));
         if (intval($visible['n'])!==count($input['history']) || intval($visible['total'])!==count($input['history'])) throw new LogicException('Diary source evidence unavailable.');
         $context=synth_protocol_current_context($db,$event);$playthrough=$context['player']['playthrough_id'];

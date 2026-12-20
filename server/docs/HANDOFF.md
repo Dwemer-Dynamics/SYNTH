@@ -40,6 +40,14 @@ Copies read one retained snapshot into a fresh archive, independent of runtime d
 activation, automatic rollback, profile switching or legacy snapshot access. Archives persist separately
 and have no cleanup action. No session, actor binding, instruction, approval or pending work is copied.
 
+## Event Log row actions
+
+Delete beside an ID targets that line alone. Auto refresh remains read-only. Undoable deletes
+keep accepted diary results and their recorded sources. People without a unique scene match
+use a silhouette. Use Show all types then Save to clear hidden types.
+An explicit type still overrides the saved list. Diary publication and undoable deletion lock
+source lines in row order. Save rollback removes affected lines from pending web and CLI undos.
+
 ## Event Log recovery
 
 The Event Log reads hidden types before loading rows. A failed preference read stops the list.
