@@ -29,6 +29,8 @@ No native menu price is available. Keep menu quotes separate from these sources.
 
 ## Saved songs
 
+The [operator menu](../managers/DialogueManager/README.md#operator-repertoire-menu) supports private audition and digest review. Optional lyric drafting and approved vocal direction require separate operator choices.
+
 [Scheduled reprises](../managers/DialogueManager/README.md#scheduled-reprises) are off by default.
 An eligible idle NPC may play one operator-pinned track without starting a model turn.
 

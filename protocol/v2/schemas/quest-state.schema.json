@@ -22,7 +22,7 @@
         "properties": {
           "objectives_observation": {"const": "partial"},
           "objectives": {"maxItems": 0},
-          "active_objectives": {"maximum": 4}
+          "active_objectives": {"maximum": 8}
         }
       }
     },
@@ -105,7 +105,7 @@
         "rows": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 8,
           "items": {
             "type": "object",
             "additionalProperties": false,

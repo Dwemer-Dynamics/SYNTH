@@ -138,6 +138,59 @@ these files private in backups. Missing or mismatched notes and curated recordin
 allow name lookup only. A leftover notes file blocks reuse of its name. Inspect it
 and move it aside privately before reuse. Search never generates, approves or plays a recording.
 
+## Operator repertoire menu
+
+From the server directory, set the three registry identifiers as below and run
+`php bin/songs.php manage "$@"`
+in a trusted terminal. Enter a number to see the digest and any matching notes.
+Search by typing / followed by words from the name, lyrics or style. A lone / clears
+the filter. Use listen for local playback through /usr/bin/ffplay. Review the whole
+recording before approving a draft. Type the action and name again when prompted.
+Discard deletes a draft and remove deletes an approved generated recording. Curated
+tracks are read-only. The menu never requests generation or changes the idle schedule.
+
+## Optional lyric draft and performer voice
+
+Use a private directory for the output. Check the saved dialogue connector ID, endpoint,
+model, account balance and spending limits first. The following example authorizes
+one potentially billable call to saved connector 7 for a 30-second song. Only plain
+streaming openaijson routes supported by Standard dialogue qualify. The topic goes
+to that connector and the usual request log may retain the exchange. Use public,
+original material only. No actor record, audio, pending request or game context is sent.
+
+~~~sh
+set -- PLAYTHROUGH PROFILE_ID IDENTITY_ID
+umask 0077
+printf '%s' 'Lanterns in a flooded station' | php bin/songs.php lyrics "$@" 7 30 --accept-lyrics-cost > verse.json
+~~~
+
+Supply one line up to 320 bytes. The model shares the worker queue when Single Model
+Mode is on. The command allows 60 seconds from launch and at most 256 output tokens,
+subject to the saved limit. Keep the performer's .lyrics-* receipts. A busy scheduler
+before the first send allows a manual retry. Other errors after reservation block
+the same topic and duration for that performer. Stopping the command cannot recall a
+dispatched request. There is no automatic retry or fallback. Local compose remains
+available without a connector.
+
+Check the four lines for originality and suitability. Edit the JSON before requesting
+audio separately. Never pipe the model directly into generation. To match a performer's
+approved vocal style, place one line such as alto-clear with a final LF in the exact
+performer directory's .singing-voice file. Use the directory owner and mode 0600.
+Choose bass, baritone, tenor, alto, mezzo or soprano followed by a hyphen and warm,
+clear, raspy or airy. Use only ranges and tones approved for that performer.
+The named match must agree exactly with the file. Removing the file disables future
+matches. This supplies vocal direction to local synthesis. It cannot guarantee a
+specific speaker's sound. No voice samples, cloning or voice service are involved.
+
+~~~sh
+umask 0027
+php bin/songs.php generate "$@" station --accept-generation-cost --match-voice=alto-clear < verse.json
+~~~
+
+The vocal direction counts toward the style limit and changes the submitted content.
+Omit the match flag to keep the original style. Matching is available only for direct
+generation. Review the resulting recording separately before approval.
+
 ## Local song authoring
 
 Run from the server directory on Linux with Composer dependencies, PHP curl, FFmpeg at

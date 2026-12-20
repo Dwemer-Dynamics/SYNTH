@@ -14,7 +14,8 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
      * @param \Closure():void $assertActive liveness check before connecting, during provider waits and at every line
      * @param \Closure(array):array $config url, model, api_key and sampling options of one stored connector
      */
-    public function __construct(private \Closure $assertActive, private \Closure $config, private int $maxBytes = 2 * 1024 * 1024) {}
+    public function __construct(private \Closure $assertActive, private \Closure $config, private int $maxBytes = 2 * 1024 * 1024,
+        private ?\Closure $beforeTransport = null) {}
 
     public function getName(): string { return self::NAME; }
 
@@ -39,7 +40,8 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
             'follow_location' => ($config['api_key'] === ''),
             'content' => self::requestBody($config, $messages), 'timeout' => 60]]);
         // The owner check also runs before connecting and at the stream's bounded waits, not only per line.
-        $stream = new \SynthProviderStream($config['url'], $context, $this->maxBytes, $this->assertActive, (int) ($connector['id'] ?? $connector['connector_id'] ?? 0));
+        $stream = new \SynthProviderStream($config['url'], $context, $this->maxBytes, $this->assertActive,
+            (int) ($connector['id'] ?? $connector['connector_id'] ?? 0), $this->beforeTransport);
         try {
             // Error bodies may still be valid SSE; never parse or echo them.
             $status = $stream->status();

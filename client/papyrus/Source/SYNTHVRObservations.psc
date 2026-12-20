@@ -11,6 +11,9 @@ Function VisibleQuest(Int ticket, Int id, Int stageId, Int itemId) Global Native
 ; Each nonnegative sample is state * 65536 + index (0 shown, 1 completed, 2 failed).
 Function JournalSample(Int ticket, Int id, Int stageId, Bool active, Int a, Int b, Int c, Int d) Global Native
 
+; Keep the old native signature bound for observers already installed.
+Function JournalSample8(Int ticket, Int id, Int stageId, Bool active, Int a, Int b, Int c, Int d, Int e, Int f, Int g, Int h) Global Native
+
 Quest[] journal
 Int[] visible ; Retired save variable from the single-index observer.
 Int[] known
@@ -161,15 +164,15 @@ Int Function SampleObjective(Quest q, Int index)
     Return -1
 EndFunction
 
-; Recheck four independent rows, then rotate through both consecutive and common round indices.
+; Recheck eight independent rows, then rotate through both consecutive and common round indices.
 Function SampleJournal(Quest q, Int ticket, Int slot, Int[] rows, Int start)
     Int id = q.GetFormID()
     Int stageId = q.GetCurrentStageID()
-    Int[] samples = new Int[4]
-    Int offset = slot * 4
+    Int[] samples = new Int[8]
+    Int offset = slot * 8
     Int j = 0
     Int count = 0
-    While j < 4
+    While j < 8
         Int sample = SampleObjective(q, rows[offset + j])
         If sample >= 0
             samples[count] = sample
@@ -178,9 +181,15 @@ Function SampleJournal(Quest q, Int ticket, Int slot, Int[] rows, Int start)
         j += 1
     EndWhile
     j = 0
-    While j < 9 && count < 4
+    While j < 13 && count < 8
         Int probe = stageId
-        If j > 0
+        If j >= 9
+            ; Check the neighbours of a new stage immediately, including non-round indices.
+            probe = (stageId + 65536 + j - 11) % 65536
+            If j >= 11
+                probe = (probe + 1) % 65536
+            EndIf
+        ElseIf j > 0
             probe = start + (j - 1) / 2
             If j % 2 == 0
                 probe = (probe % 100) * 10
@@ -203,11 +212,11 @@ Function SampleJournal(Quest q, Int ticket, Int slot, Int[] rows, Int start)
         j += 1
     EndWhile
     Bool active = q.IsActive()
-    If ticket != journalOwner || ticket != JournalEpoch() || !q.IsRunning() || stageId != q.GetCurrentStageID()
+    If rows != known || ticket != journalOwner || ticket != JournalEpoch() || !q.IsRunning() || stageId != q.GetCurrentStageID()
         Return
     EndIf
     j = 0
-    While j < 4
+    While j < 8
         rows[offset + j] = -1
         If j >= count
             samples[j] = -1
@@ -216,12 +225,12 @@ Function SampleJournal(Quest q, Int ticket, Int slot, Int[] rows, Int start)
         EndIf
         j += 1
     EndWhile
-    JournalSample(ticket, id, stageId, active, samples[0], samples[1], samples[2], samples[3])
+    JournalSample8(ticket, id, stageId, active, samples[0], samples[1], samples[2], samples[3], samples[4], samples[5], samples[6], samples[7])
 EndFunction
 
 Function ScanJournal()
     Int ticket = JournalEpoch()
-    If ticket != journalOwner || !known
+    If ticket != journalOwner || !known || known.Length != 128
         ClearJournal()
     EndIf
     If !ticket
@@ -229,7 +238,7 @@ Function ScanJournal()
     EndIf
     ; Reconcile by identity, not slot. Reordering must not unregister a retained quest.
     Quest[] next = new Quest[16]
-    Int[] rows = new Int[64]
+    Int[] rows = new Int[128]
     Int i = 0
     While i < 16
         Int formId = JournalTarget(ticket, i)
@@ -242,10 +251,10 @@ Function ScanJournal()
                     old = journal.Find(target)
                 EndIf
                 Int k = 0
-                While k < 4
-                    rows[i * 4 + k] = -1
+                While k < 8
+                    rows[i * 8 + k] = -1
                     If old >= 0
-                        rows[i * 4 + k] = known[old * 4 + k]
+                        rows[i * 8 + k] = known[old * 8 + k]
                     EndIf
                     k += 1
                 EndWhile
@@ -296,8 +305,8 @@ Event XXremote_Quest_OnStageSet(Quest sender, Int stageId, Int itemId)
             Int[] rows = known
             Bool witnessed = Shown(sender, stageId)
             Int i = 0
-            While !witnessed && rows && i < 4
-                witnessed = Shown(sender, rows[slot * 4 + i])
+            While !witnessed && rows && rows.Length == 128 && i < 8
+                witnessed = Shown(sender, rows[slot * 8 + i])
                 i += 1
             EndWhile
             If witnessed && ticket == journalOwner && sender.IsRunning() && sender.GetCurrentStageID() == stageId

@@ -815,6 +815,13 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     }
     if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($statusPayload['code'], '_inventory_accepted')
         && \Synth\Managers\ActionsManager\WornGear::supported($event)) $statusPayload['worn_gear'] = true;
+    if ($status === 'init_accepted' && ($event['type'] ?? '') === 'init'
+        && ($event['protocol_version'] ?? null) === 2 && ($event['runtime_variant'] ?? '') === 'vr'
+        && ($event['runtime_version'] ?? '') === '1.2.72'
+        && in_array('dialogue.vr_suggestions.v1', $event['capabilities'] ?? [], true)
+        && in_array('control.menu', $event['capabilities'], true)) {
+        $statusPayload['chat_suggestions'] = true;
+    }
     if ($pairedMenuRoutes) {
         $statusPayload['paired_menu_routes'] = true;
         if (in_array('dialogue.suggestions.v1', $event['capabilities'], true)) {
@@ -871,7 +878,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (($event['type'] ?? '') === 'init' && in_array($status, ['init_accepted','init_action_inventory_accepted'], true)
         && \Synth\Managers\QuestManager\VrQuestStage::offered($event)) {
         $statusPayload['vr_quest_stage'] = true;
-        if (in_array('context.vr_journal.v1', $event['capabilities'], true)) $statusPayload['vr_journal'] = true;
+        if (in_array('context.vr_journal.v1', $event['capabilities'], true)) {
+            $statusPayload['vr_journal'] = true;
+            if (in_array('context.vr_journal.v2', $event['capabilities'], true)) $statusPayload['vr_journal_v2'] = true;
+        }
     }
     if ($activationEvents) $statusPayload['activation_events'] = true;
     if ($perkEvents) $statusPayload['perk_events'] = true;

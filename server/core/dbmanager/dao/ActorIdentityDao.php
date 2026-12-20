@@ -232,10 +232,13 @@ class ActorIdentityDao
     /** Merges the faction snapshot (JSON object text) into the actor's metadata and stamps it as seen. False when the statement fails. */
     public function mergeFactionMetadata(int $id, string $snapshotJson): bool
     {
-        return $this->tryStatement(
-            "UPDATE public.core_actor_identity SET metadata=COALESCE(metadata, '{}'::jsonb) || CAST(? AS jsonb), last_seen_at=NOW() WHERE id = ?",
-            [$snapshotJson, $id]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld(null,
+            function () use ($id, $snapshotJson) {
+                return $this->tryStatement(
+                    "UPDATE public.core_actor_identity SET metadata=COALESCE(metadata, '{}'::jsonb) || CAST(? AS jsonb), last_seen_at=NOW() WHERE id = ?",
+                    [$snapshotJson, $id]
+                );
+            });
     }
 
     // Lock before profile upsert so a delayed registration cannot overwrite a newer actor reading.

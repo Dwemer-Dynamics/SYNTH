@@ -1,5 +1,11 @@
 # SYNTH developer handoff
 
+## Optional VR journal
+
+Build the observer separately with the matching DLL. Older scripts still send four rows.
+The [journal contract](../../../protocol/v2/README.md) permits eight with the extra grant.
+Quest.IsActive is independent of running. Objective text and flat tracking remain unavailable.
+
 ## Flat offscreen schedules
 
 Ship the rebuilt gameplay plugin and flat Wait controller together. See [NPC tasks](NPC-TASKS.md#offscreen-routes-and-work).
@@ -326,6 +332,7 @@ queue pressure remain in-game checks. There is no model-answer review, game run 
 [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md).
 
 Flat also supports optional [local response dubs](VANILLA-DIALOGUE-WITNESSES.md#local-response-dubs).
+Authors can preflight a frozen Data snapshot and prepare one recording offline.
 The session owns the author pack and residency. Playback owns a separate cancellable voice.
 No server or save schema changes. Native playback needs game acceptance.
 

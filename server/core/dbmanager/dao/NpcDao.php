@@ -230,18 +230,21 @@ class NpcDao
      */
     public function mergeFactionData(int $actorIdentityId, string $factionsJson, string $observationJson, string $completenessJson, string $baseIdentity): bool
     {
-        return $this->tryStatement(
-            "UPDATE public.core_npc
-                SET extended_data=jsonb_set(
-                    jsonb_set(
-                        jsonb_set(COALESCE(extended_data, '{}'::jsonb), '{factions}', CAST(? AS jsonb), true),
-                        '{faction_observation}', CAST(? AS jsonb), true
-                    ), '{faction_completeness}', CAST(? AS jsonb), true
-                ),
-                    base=CASE WHEN CAST(? AS text) <> '' THEN CAST(? AS text) ELSE base END
-              WHERE actor_identity_id = ?",
-            [$factionsJson, $observationJson, $completenessJson, $baseIdentity, $baseIdentity, $actorIdentityId]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld(null,
+            function () use ($actorIdentityId, $factionsJson, $observationJson, $completenessJson, $baseIdentity) {
+                return $this->tryStatement(
+                    "UPDATE public.core_npc
+                        SET extended_data=jsonb_set(
+                            jsonb_set(
+                                jsonb_set(COALESCE(extended_data, '{}'::jsonb), '{factions}', CAST(? AS jsonb), true),
+                                '{faction_observation}', CAST(? AS jsonb), true
+                            ), '{faction_completeness}', CAST(? AS jsonb), true
+                        ),
+                            base=CASE WHEN CAST(? AS text) <> '' THEN CAST(? AS text) ELSE base END
+                      WHERE actor_identity_id = ?",
+                    [$factionsJson, $observationJson, $completenessJson, $baseIdentity, $baseIdentity, $actorIdentityId]
+                );
+            });
     }
 
     /** The names of the NPCs a playthrough can meet (unscoped or scoped to it), shortest first, at most $limit. @return list<string> */

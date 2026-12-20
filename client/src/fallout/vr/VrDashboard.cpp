@@ -43,7 +43,7 @@ struct System019 {
     Unused GetOutputDevice;
     Unused IsDisplayOnDesktop;
     Unused SetDisplayVisibility;
-    Unused GetDeviceToAbsoluteTrackingPose;
+    void (*GetDeviceToAbsoluteTrackingPose)(int, float, Pose*, std::uint32_t);
     Unused ResetSeatedZeroPose;
     Unused GetSeatedZeroPoseToStandingAbsoluteTrackingPose;
     Unused GetRawZeroPoseToStandingAbsoluteTrackingPose;
@@ -196,9 +196,22 @@ VrDashboard::Controller readController(std::uint32_t argButton) noexcept {
         !system->ShouldApplicationPause) return {};
     if (!system->IsInputAvailable() || system->IsSteamVRDrawingControllers() ||
         system->ShouldApplicationPause()) return {0, 0, false, true};
-    if (!system->GetTrackedDeviceIndexForControllerRole || !system->GetControllerRoleForTrackedDeviceIndex ||
-        !system->GetTrackedDeviceClass || !system->IsTrackedDeviceConnected ||
-        !system->GetUint64TrackedDeviceProperty || !system->GetControllerStateWithPose) return {};
+    if (!system->GetDeviceToAbsoluteTrackingPose || !system->GetTrackedDeviceIndexForControllerRole ||
+        !system->GetControllerRoleForTrackedDeviceIndex || !system->GetTrackedDeviceClass ||
+        !system->IsTrackedDeviceConnected || !system->GetUint64TrackedDeviceProperty ||
+        !system->GetControllerStateWithPose) return {};
+
+    // Require live headset tracking alongside the selected controller.
+    constexpr Index HEADSET = 0;
+    constexpr int HEADSET_CLASS = 1;
+    constexpr int STANDING = 1;
+    constexpr int RUNNING_OK = 200;
+    Pose headset{};
+    if (!system->IsTrackedDeviceConnected(HEADSET) || system->GetTrackedDeviceClass(HEADSET) != HEADSET_CLASS)
+        return {};
+    system->GetDeviceToAbsoluteTrackingPose(STANDING, 0.0F, &headset, 1);
+    if (!headset.valid || !headset.connected || headset.tracking != RUNNING_OK || token() != generation)
+        return {};
 
     // OpenVR logical roles and button IDs, never hardware-specific scan codes.
     const int role = argButton % 2 ? 1 : 2;  // Left or right.
@@ -212,8 +225,6 @@ VrDashboard::Controller readController(std::uint32_t argButton) noexcept {
     if (error || !(supported & mask)) return {};
     State state{};
     Pose pose{};
-    constexpr int STANDING = 1;
-    constexpr int RUNNING_OK = 200;
     if (!system->GetControllerStateWithPose(STANDING, device, &state, sizeof(state), &pose) ||
         !pose.valid || !pose.connected || pose.tracking != RUNNING_OK || token() != generation) return {};
     if (state.pressed & ~mask) return {};  // Ignore chords without blocking keyboard fallback.
@@ -227,14 +238,16 @@ VrDashboard::Result VrDashboard::sample(std::uint32_t argKeyboard, bool argKeyDo
                                         std::uint32_t argButton, Clock::time_point argNow, client::PluginSession* argSession) {
     const auto pad = readController(argButton);
     // Tracking changes invalidate motion gestures without stealing an unrelated keyboard tap.
-    if ((motionOwner_ || pad.down) && (pad.token != previous_.token || pad.device != previous_.device)) reset();
+    const bool trackingChanged = pad.token != previous_.token || pad.device != previous_.device;
+    const bool dropMotion = trackingChanged && (motionOwner_ || overlay_);
+    if (dropMotion || (trackingChanged && pad.down)) reset();
     if (retiredOverlay_) {
         if (pad.token && pad.token != retiredToken_) retiredOverlay_ = 0;
         else retireOverlay();
     }
     previous_ = pad;
     const bool busy = gesture_.pending() || browsing_;
-    if (pad.blocked || (pad.down && argKeyDown) ||
+    if (dropMotion || pad.blocked || (!argKeyboard && !pad.token) || (pad.down && argKeyDown) ||
         (busy && (motionOwner_ ? argKeyDown : pad.down))) {
         reset();
         return {};
@@ -256,6 +269,7 @@ void VrDashboard::reset() noexcept {
         retiredToken_ = previous_.token;
     }
     retireOverlay();
+    discard();
     tapBeforeHold_ = false;
     stage_ = Stage::browse;
     row_ = draft_ = 0;
@@ -360,13 +374,13 @@ bool VrDashboard::display(const Controls& argState) {
         if (api->SetOverlayWidthInMeters(overlay_, 0.82F) ||
             api->SetOverlayTransformTrackedDeviceRelative(overlay_, 0, &pose)) return false;
     }
-    const std::array<std::string, 4> rows{
+    const std::array<std::string, 6> rows{
         std::string{"Audience    "} + (argState.audience_unconfirmed ? "unconfirmed" :
                                         argState.everyone ? "everyone" : "normal"),
         "Chat mode   " + argState.selection.mode,
         "Model slot  " + std::to_string(argState.selection.model_slot) +
                 (argState.selection.model_mode.empty() ? "" : " / " + argState.selection.model_mode),
-            "Refresh server settings"};
+        "Refresh server settings", "Auto Chat replies", "Halt AI actions"};
     std::string text = "SYNTH   /   Server controls\n\n";
     for (std::size_t i = 0; i < rows.size(); ++i)
         text += (i == row_ ? "> " : "  ") + rows[i] + "\n";
@@ -381,6 +395,25 @@ bool VrDashboard::display(const Controls& argState) {
         }
         text += stage_ == Stage::edit ? "\nTap change  /  Hold review" : "\nTap back  /  Hold apply";
     }
+    if (phase_ == Phase::halt) {
+        text = "Halt AI actions and stop dialogue?\nHold again within 4 seconds / Tap back";
+    } else if (recipient_) {
+        text = "Auto Chat   /   " + recipient_->display_name + "\n\n";
+        if (phase_ == Phase::publishing) text += "Checking recipient...";
+        else if (phase_ == Phase::loading) text += "Requesting replies...";
+        else if (phase_ == Phase::offer) text += "Hold to suggest two replies\nOne player model call. May cost money.\nTap back";
+        else if (phase_ == Phase::choose && draft_ == 2)
+            text += "Refresh replies\nOne player model call. May cost money.\nHold to request / Tap next";
+        else if (phase_ == Phase::choose && draft_ == 3)
+            text += "Replace with clipboard text\nHold to preview / Tap next";
+        else {
+            const bool edit = !pasted_.empty();
+            text += phase_ == Phase::review ? (edit ? "Hold to rewrite with Auto Chat (may cost money)" :
+                "Hold to speak these words") : "Reply " + std::to_string(draft_ + 1) + " of 2   /   Hold to review";
+            text += phase_ == Phase::review ? "\nTap back\n\n" : "\nTap next\n\n";
+            text += edit ? pasted_ : read_->replies.at(draft_);
+        }
+    }
     text += "\nDouble tap closes and discards drafts";
 
     constexpr int WIDTH = 920, HEIGHT = 540;
@@ -394,7 +427,7 @@ bool VrDashboard::display(const Controls& argState) {
     if (!dc) return false;
     void* pixels{};
     const auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-    const auto font = CreateFontW(-32, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    const auto font = CreateFontW(recipient_ ? -23 : -32, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
                                   FIXED_PITCH, L"Consolas");
     bool uploaded = false;
@@ -402,8 +435,15 @@ bool VrDashboard::display(const Controls& argState) {
         RECT area{26, 18, WIDTH - 26, HEIGHT - 10};
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(255, 255, 255));
-        if (PatBlt(dc, 0, 0, WIDTH, HEIGHT, BLACKNESS) &&
-            DrawTextA(dc, text.c_str(), -1, &area, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK) && GdiFlush()) {
+        // Never offer confirmation for a truncated or incorrectly decoded draft.
+        const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        std::wstring wide(length, L'\0');
+        RECT bounds = area;
+        const auto flags = DT_LEFT | DT_NOPREFIX | DT_WORDBREAK | DT_EDITCONTROL;
+        if (length && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
+                wide.data(), length) && DrawTextW(dc, wide.data(), length, &bounds, flags | DT_CALCRECT) &&
+            bounds.bottom <= area.bottom && bounds.right <= area.right && PatBlt(dc, 0, 0, WIDTH, HEIGHT, BLACKNESS) &&
+            DrawTextW(dc, wide.data(), length, &area, flags) && GdiFlush()) {
             // Grayscale RGB is identical in either byte order. Supply opaque alpha.
             auto* data = static_cast<std::uint32_t*>(pixels);
             for (int i = 0; i < WIDTH * HEIGHT; ++i) data[i] |= 0xff000000U;
@@ -416,6 +456,101 @@ bool VrDashboard::display(const Controls& argState) {
     return uploaded && (!opening || !api->ShowOverlay(overlay_));
 }
 
+void VrDashboard::discard() noexcept {
+    if (child_) child_->cancel();
+    child_.reset();
+    receipt_.reset();
+    read_.reset();
+    recipient_.reset();
+    pasted_.clear();
+    phase_ = Phase::idle;
+    draft_ = 0;
+}
+
+// A fresh ray or gaze must still name the placed actor acknowledged for this exact scene.
+VrDashboard::Result VrDashboard::captured(client::PluginSession& session, client::PluginSession::Snapshot scene,
+                                           std::string paste) {
+    const auto refuse = [&] {
+        reset();
+        return Result{{}, {}, Local::busy};
+    };
+    const auto pad = readController(binding_ >> 24);
+    if (!pad.token || pad.blocked || pad.token != previous_.token || pad.device != previous_.device) return refuse();
+    const auto api = overlayApi(previous_.token);
+    const auto controls = session.control_state();
+    if (!overlay_ || !api || !api->IsOverlayVisible(overlay_) || !scene || scene->variant() != core::RuntimeVariant::vr ||
+        controls.revision != revision_ || controls.audience_unconfirmed || !session.suggestions_allowed() ||
+        controls.status != "Server settings confirmed") return refuse();
+    const auto pointed = session.prepare_chat_target(scene);
+    if (!pointed || pointed->nearest_fallback || !pointed->runtime_id.empty() || core::runtime_form_id(pointed->form_id) ||
+        !pointed->form_id || !pointed->base_form_id || pointed->form_id == 0x14 || pointed->session.is_cancelled() ||
+        pointed->session.generation() != scene->generation() || pointed->display_name.empty() ||
+        pointed->display_name == "Unknown" || pointed->display_name == "unknown" ||
+        pointed->display_name.find_first_of("\r\n\t") != std::string::npos) return refuse();
+    const auto& target = recipient_ ? *recipient_ : *pointed;
+    const auto& actors = scene->actors();
+    const auto& player = scene->player();
+    if (target.form_id != pointed->form_id || target.display_name != pointed->display_name ||
+        !target.session.same_owner(pointed->session) || player.form_id() != 0x14 || player.origin_plugin() != "Fallout4.esm" ||
+        player.playthrough_id() != target.playthrough_id || !player.alive() || player.disabled() || player.in_combat() ||
+        std::ranges::count(actors, target.form_id, &core::ActorSnapshot::form_id) != 1) return refuse();
+    const auto& actor = *std::ranges::find(actors, target.form_id, &core::ActorSnapshot::form_id);
+    const auto from = player.position(), to = actor.position();
+    if (!target.matches(actor) || !actor.alive() || actor.disabled() || actor.hostile_to_player() || actor.in_combat() ||
+        !(std::hypot(from.x - to.x, from.y - to.y, from.z - to.z) <= 512.0)) return refuse();
+
+    const auto latest = session.suggestion_receipt(target.session);
+    if (phase_ == Phase::opening) {
+        if (!session.context_observation_ready() || !session.publish_context(scene)) return refuse();
+        receipt_ = latest;
+        recipient_ = pointed;
+        ++opening_;
+        phase_ = Phase::publishing;
+        deadline_ = last_ + std::chrono::seconds{10};
+    } else {
+        using Panels = client::MenuPanels<Receipt>;
+        if (last_ >= deadline_ || !recipient_ || !latest || latest != receipt_ || !Panels::matches(latest, *scene) ||
+            !latest->target || latest->target->first != core::runtime_form_text(target.form_id) ||
+            latest->target->second != target.origin_plugin ||
+            !Panels::placed(latest, {target.form_id, target.base_form_id, target.origin_plugin, target.base_origin_plugin, {}}))
+            return refuse();
+        if (phase_ == Phase::settled) {
+            if (read_ && read_->replies.size() != 2) return refuse();
+            phase_ = read_ ? Phase::choose : Phase::offer;
+            draft_ = 0;
+            deadline_ = last_ + std::chrono::seconds{45};
+            // A hold begun while waiting cannot consent to newly visible wording or cost.
+            gesture_.reset();
+            armed_ = wasDown_ = tapBeforeHold_ = false;
+        } else if (phase_ == Phase::request) {
+            auto prior = read_ ? read_->replies : std::vector<std::string>{};
+            if (child_) child_->cancel();
+            child_.emplace(target.session);
+            read_ = std::make_shared<client::PluginSession::SuggestionRead>();
+            if (!session.queue_suggestions(receipt_, child_->token(), opening_, ++request_, std::move(prior), read_))
+                return refuse();
+            phase_ = Phase::loading;
+            deadline_ = last_ + std::chrono::seconds{10};
+        } else if (phase_ == Phase::paste) {
+            if (paste.empty() || paste.size() > 512 || paste.front() == '/' || paste.front() == ' ' ||
+                paste.back() == ' ' || std::ranges::any_of(paste, [](unsigned char c) { return c < 32 || c == 127; }))
+                return refuse();
+            pasted_ = std::move(paste);
+            phase_ = Phase::review;
+        } else if (phase_ == Phase::send) {
+            const bool selected = pasted_.empty();
+            auto line = selected ? read_->replies.at(draft_) : pasted_;
+            auto retained = target;
+            reset();
+            return {{}, {}, session.submit_text(std::move(scene), std::move(line), &retained, nullptr, selected)
+                ? Local::submitted : Local::busy};
+        } else if (phase_ != Phase::review) return refuse();
+    }
+    if (!display(controls)) return refuse();
+    dirty_ = false;
+    return {};
+}
+
 // A draft is scoped to one confirmed revision. Changing rows never sends a request.
 VrDashboard::Result VrDashboard::updatePanel(client::PluginSession& argSession, Local argEvent) {
     const auto* api = overlayApi(previous_.token);
@@ -425,20 +560,73 @@ VrDashboard::Result VrDashboard::updatePanel(client::PluginSession& argSession, 
     }
     const auto controls = argSession.control_state();
     if (!overlay_ || revision_ != controls.revision) {
+        discard();
         stage_ = Stage::browse;
         revision_ = controls.revision;
         gesture_.reset();
         wasDown_ = false;
         armed_ = false;
         dirty_ = true;
+    } else if (phase_ != Phase::idle) {
+        const bool next = argEvent == Local::next;
+        const bool select = argEvent == Local::select;
+        if (last_ >= deadline_ || (recipient_ && (recipient_->session.is_cancelled() ||
+            !argSession.suggestions_ready() || controls.pending || controls.everyone || controls.audience_unconfirmed ||
+            controls.selection.mode != "AUTOCHAT"))) {
+            reset();
+            return {{}, {}, Local::busy};
+        }
+        if (phase_ == Phase::halt) {
+            if (select) {
+                reset();
+                return {{}, {}, Local::halt};
+            }
+            if (next) discard();
+        } else if (phase_ == Phase::publishing) {
+            const auto latest = argSession.suggestion_receipt(recipient_->session);
+            if (latest && latest != receipt_ && argSession.suggestions_allowed()) {
+                receipt_ = latest;
+                phase_ = Phase::settled;
+                return {{}, {}, Local::capture};
+            }
+        } else if (!argSession.suggestions_allowed() || argSession.suggestion_receipt(recipient_->session) != receipt_) {
+            reset();
+            return {{}, {}, Local::busy};
+        } else if (phase_ == Phase::loading) {
+            if (read_->complete.load(std::memory_order_acquire)) {
+                phase_ = Phase::settled;
+                return {{}, {}, Local::capture};
+            }
+        } else if (next) {
+            if (phase_ == Phase::offer) discard();
+            else if (phase_ == Phase::review) {
+                pasted_.clear();
+                phase_ = Phase::choose;
+            } else draft_ = (draft_ + 1) % 4;
+        } else if (select) {
+            if (phase_ == Phase::review) phase_ = Phase::send;
+            else if (phase_ == Phase::offer || draft_ == 2) phase_ = Phase::request;
+            else if (draft_ == 3) phase_ = Phase::paste;
+            else phase_ = Phase::review;
+            return {{}, {}, Local::capture};
+        }
+        dirty_ = next;
     } else if (argEvent == Local::next) {
-        if (stage_ == Stage::browse) row_ = (row_ + 1) % (SETTINGS.size() + 1);
+        if (stage_ == Stage::browse) row_ = (row_ + 1) % (SETTINGS.size() + 3);
         else if (stage_ == Stage::review) stage_ = Stage::edit;
         else draft_ = (draft_ + 1) % options(row_).size();
         dirty_ = true;
     } else if (argEvent == Local::select) {
-        if (controls.pending) return {{}, {}, Local::busy};
-        if (row_ == SETTINGS.size()) {
+        if (row_ == SETTINGS.size() + 2) {
+            phase_ = Phase::halt;
+            deadline_ = last_ + std::chrono::seconds{4};
+        } else if (controls.pending) return {{}, {}, Local::busy};
+        else if (row_ == SETTINGS.size() + 1) {
+            if (!argSession.suggestions_allowed() || controls.audience_unconfirmed ||
+                controls.status != "Server settings confirmed") return {{}, {}, Local::busy};
+            phase_ = Phase::opening;
+            return {{}, {}, Local::capture};
+        } else if (row_ == SETTINGS.size()) {
             if (!argSession.request_control()) return {{}, {}, Local::busy};
         } else if (controls.status != "Server settings confirmed") {
             row_ = SETTINGS.size();

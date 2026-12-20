@@ -41,14 +41,14 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     $fields = match ($action) {
         'list', 'catalogue' => ['after'],
         'read' => ['archive', 'offset'],
-        // An older page describes dialogue only and cannot confirm a mutable world.
+        // Older pages cannot confirm the expanded set of saved observations.
         'history' => ['source', 'snapshot', 'label', 'worlds'],
         'review', 'state', 'branch' => ['source', 'snapshot', 'label'],
         'commit' => ['confirm'],
         default => null,
     };
     if ($fields === null || count($body) !== count($fields) + 2 || array_diff($fields, array_keys($body))
-        || ($action === 'history' && $body['worlds'] !== 2)
+        || ($action === 'history' && $body['worlds'] !== 3)
         || !synthManagementCsrfValid($body['csrf_token'] ?? null)) {
         synthApiRefuse(403, 'Invalid request or expired page.', 'forbidden');
         return;

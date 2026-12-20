@@ -202,8 +202,17 @@ class RuntimeContextDao
     }
 
     /** Require the exact completed publication and the menu capabilities from this flat session. */
-    public function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false, bool $exchange = false): bool
+    public function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false, bool $exchange = false,
+        bool $vrSuggestions = false): bool
     {
+        // A headset draft cannot authorize a profile, exchange or global settings read.
+        if ($vrSuggestions && ($exchange || $knownProfiles || ($request['type'] ?? '') !== 'chat.suggestions.v1')) {
+            return false;
+        }
+        $lane = $vrSuggestions
+            ? "r.runtime_variant='vr' AND p.canonical_event->>'runtime_version'='1.2.72'
+                AND r.capabilities @> '[\"control.menu\",\"dialogue.vr_suggestions.v1\"]'::jsonb"
+            : "r.runtime_variant='flat' AND r.capabilities @> '[\"control.menu\",\"menu.profile_scene.v1\"]'::jsonb";
         // The wheel may only ask about the placed target of this exact completed publication.
         $recipient = $exchange ? <<<'SQL'
              AND r.capabilities @> '["action.inventory_observation","dialogue.turn_ownership","action.transfer_inventory",
@@ -276,8 +285,7 @@ class RuntimeContextDao
                 AND a.playthrough_id=r.playthrough_id AND upper(a.full_form_id)=upper(c.context_payload#>>'{player,form_id}')
                 AND lower(a.origin_plugin)=lower(c.context_payload#>>'{player,origin_plugin}')
              WHERE r.session_id=? AND r.active_generation=? AND r.playthrough_id=? AND r.state='active'
-                AND r.game='fo4' AND r.runtime_variant='flat' AND r.active_turn_id IS NULL
-                AND r.capabilities @> '[\"control.menu\",\"menu.profile_scene.v1\"]'::jsonb
+                AND r.game='fo4' AND $lane AND r.active_turn_id IS NULL
                 ".($knownProfiles ? "AND jsonb_exists(r.capabilities, 'menu.known_profiles.v2')" : "")."
                 AND r.playthrough_id <> 'unknown' AND r.playthrough_id NOT LIKE 'unbound:%'
                 AND c.snapshot_sequence=? AND c.context_payload->>'snapshot_sequence'=c.snapshot_sequence::text

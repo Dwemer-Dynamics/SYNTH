@@ -388,6 +388,8 @@ commits of the pair combined with vanilla dialogue witnesses and the flat settin
   answers do not.
 - [ ] VR: builds, but capture is unavailable; implement and verify separately.
 
+- [ ] Before enabling a prepared pack, check the exact full load order and response.
+  Confirm the offline check refuses both a loose voice and an archived override separately.
 - [ ] Flat with a trusted single-response pack and AuthoredDubs enabled, hear one matching
   menu response once. Verify normal NPC volume, repeat after observed absence and no extra
   captions, mouth changes, witness deliveries or receipts. Verify immediate cutoff on skip,
@@ -569,6 +571,9 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
   moment; a second load inside the welcome cooldown and a new game (no selection) stay silent.
 - [ ] Flat and VR: Bored and Random on: a quiet spell speaks at most one line per interval, never during speech, combat,
   menus or a live narrator reply; every switch off sends no line.
+- [ ] VR with the optional observer, verify eight displayed indices, activity changes and explicit
+  completion or failure in the last slot. Reorder targets, reload a four-row save and reconnect
+  to an older peer. Missing rows and terminal-only samples must never witness a stage.
 - [ ] Flat: a quest journal change with no nearby NPC gets one narrator quest comment naming the quest; an NPC reaction
   outranks it. Reading a note with Note comments on gets one comment on that note.
 - [ ] Flat, Spawn Caps / Spawn Item / Teleport Actor switched on for the narrator: asking the selected private narrator

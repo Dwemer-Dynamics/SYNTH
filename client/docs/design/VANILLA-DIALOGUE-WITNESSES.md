@@ -95,6 +95,36 @@ or archived voice for this actor and language, and have permission to use the re
 The declaration is the authority. SYNTH cannot independently verify the author or media absence.
 Do not enable a pack alongside voice or dialogue overrides. Recheck after load order or language changes.
 
+### Optional offline check for authors
+
+Run this from the client source directory with Python 3.10 or later. Use a frozen copy of
+the complete merged Data directory, including every active BA2 at its root. Supply the
+full plugin order as UTF-8, one exact filename per line, starting at index zero, without
+light plugins. Use the response number from the record, never its position.
+
+```sh
+python scripts/prepare_authored_dub.py --data Data --order order.txt --plugin Example.esp --info 02000815 --response 7 --speaker-plugin Actor.esm --speaker 010000B2 --voice ExampleVoice --text "Hello."
+```
+
+The check writes nothing. It looks for one owned, uncompressed, nonlocalized INFO with
+a single direct response, matching metadata and exact text. The INFO child group must
+immediately follow a DIAL with the same on-disk ID as the group label.
+The check rejects the player speaker (00000014), dependent plugins,
+any loose voice directory for this ESP and any BA2 name containing its plugin directory,
+including unrelated voices. Only simple records and named GNRL or DX10 indexes in BA2
+versions 1, 7 and 8 are considered. Unsupported inputs can reject a valid installation.
+A pass is a candidate for author review. It cannot verify mounts, archive hashes, speaker
+assignment, runtime routing or silence. Incomplete snapshots invalidate the result.
+
+After independently confirming the declaration above, repeat with
+`--pcm take.pcm --output NewPack --confirm-sole-unvoiced-response`. This creates a new
+single-entry pack without installing it. Supply raw samples as specified below. The tool
+rejects common container headers including WAV, but cannot verify the sample format or rate.
+Rebuild after any snapshot change. The runtime
+still uses the declaration below and does not rescan files.
+
+### Pack format and playback
+
 Place this UTF-8 array in `Data/F4SE/Plugins/SYNTH/Dubs/unvoiced-v1.json`. Replace the example
 with exact loaded eight-digit hexadecimal INFO and actor reference IDs, origin filenames,
 NPC voice editor ID and displayed text. A pack allows 64 unique INFOs and 64 KiB of JSON.

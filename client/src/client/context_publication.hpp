@@ -412,6 +412,8 @@ public:
             append_wait_capabilities(result, variant, true);
         if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
             result.push_back("context.vr_journal.v1");
+        if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
+            result.push_back("context.vr_journal.v2");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
@@ -436,6 +438,8 @@ public:
             result.push_back("speech.rechat_actions.v1");
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("dialogue.suggestions.v1");
+        if (variant == core::RuntimeVariant::vr && paired_menu_routes && result.size() < capabilities_max)
+            result.push_back("dialogue.vr_suggestions.v1");
         return result;
     }
 

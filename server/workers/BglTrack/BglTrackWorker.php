@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Synth\Workers\BglTrack;
 
 use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Core\Entities\System\BglPosition;
 use Synth\Managers\BglManager\BglEncounters;
 use Synth\Managers\BglManager\BglRoster;
 use Synth\Managers\BglManager\BglTracker;
@@ -65,6 +66,10 @@ final class BglTrackWorker extends RuntimeWorker
                 $this->enrolled[$playthroughId] = true;
                 BglRoster::autoEnroll($sessionId, $playthroughId);
             }
+            $guard = BglPosition::trackGuard(null, $sessionId, $playthroughId);
+            if ($guard === null) {
+                continue;
+            }
             $due = BglTracker::due($playthroughId);
             if ($due === []) {
                 continue;
@@ -73,7 +78,7 @@ final class BglTrackWorker extends RuntimeWorker
             if (!BglTracker::supported($client) || $this->paused($sessionId, $client)) {
                 continue;
             }
-            $stored = BglTracker::read($client, $sessionId, $playthroughId, $due);
+            $stored = BglTracker::read($client, $sessionId, $playthroughId, $due, $guard);
             \Logger::info("[bgl-track] stored {$stored} of " . count($due) . " roster positions for playthrough {$playthroughId}.");
             if ($stored > 0 && BglEncounters::enabled()) {
                 try {

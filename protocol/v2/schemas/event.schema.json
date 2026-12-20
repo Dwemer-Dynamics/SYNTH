@@ -1362,6 +1362,11 @@
         }
       },
       "then": {
+        "if": {"properties": {"payload": {"properties": {"active_quests": {"contains": {
+          "required": ["vr_journal"],
+          "properties": {"vr_journal": {"properties": {"rows": {"minItems": 5}}}}
+        }}}}}},
+        "then": {"properties": {"capabilities": {"contains": {"const": "context.vr_journal.v2"}}}},
         "properties": {
           "runtime_variant": {"const": "vr"},
           "runtime_version": {"const": "1.2.72"},
@@ -3234,13 +3239,21 @@
     {
       "if": {"properties": {"payload": {"required": ["selected_reply"]}}, "required": ["payload"]},
       "then": {"properties": {
-        "type": {"const": "input_text"}, "runtime_variant": {"const": "flat"}, "context_sequence": {"minimum": 1},
-        "capabilities": {"allOf": [{"contains": {"const": "dialogue.suggestions.v1"}}, {"contains": {"const": "menu.profile_scene.v1"}}]},
+        "type": {"const": "input_text"}, "context_sequence": {"minimum": 1},
         "payload": {"required": ["control"], "not": {"anyOf": [{"required": ["intent"]}, {"required": ["audience_intent"]}]}, "properties": {
           "selected_reply": {"const": true}, "text_origin": {"const": "typed"},
           "control": {"required": ["mode"], "properties": {"mode": {"const": "AUTOCHAT"}}}
         }}
-      }, "required": ["context_sequence"]}
+      }, "required": ["context_sequence"], "oneOf": [
+        {"properties": {
+          "runtime_variant": {"const": "flat"},
+          "capabilities": {"allOf": [{"contains": {"const": "dialogue.suggestions.v1"}}, {"contains": {"const": "menu.profile_scene.v1"}}]}
+        }},
+        {"properties": {
+          "runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"},
+          "capabilities": {"allOf": [{"contains": {"const": "dialogue.vr_suggestions.v1"}}, {"contains": {"const": "control.menu"}}]}
+        }}
+      ]}
     },
     {
       "if": {"properties": {"capabilities": {"contains": {"const": "speech.text_origin.v1"}}}},

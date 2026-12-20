@@ -159,6 +159,7 @@ final class BglDrive
                 . ($merchant['here'] ? ', here' : '') . '): sells ' . implode(', ', array_map(static fn (string $goods): string => $goods
                     . ' ' . BglEconomy::GOODS[$goods] . ' caps each', $merchant['goods'])) . '; has ' . $merchant['caps'] . ' caps to buy with',
                 $merchants)) . "\n";
+            $data .= BglTracker::knownStock($playthroughId, $load, $merchants);
         }
         if ($places !== []) {
             $data .= "Places {$name} could go: " . implode('; ', $places) . ".\n";

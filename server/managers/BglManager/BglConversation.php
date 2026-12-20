@@ -136,7 +136,7 @@ final class BglConversation
         foreach ([[$encounter['npc_form_id'], $left], [$encounter['other_form_id'], $right]] as [$formId, $name]) {
             $data .= "\n{$name}:\n";
             if (isset($stock[$formId])) {
-                $data .= "Vendor chest observed at this time (sample):\n- " . implode("\n- ", $stock[$formId]) . "\n";
+                $data .= "Vendor chest sample (earlier observations marked explicitly):\n- " . implode("\n- ", $stock[$formId]) . "\n";
             }
             foreach (BglLife::profile(null, $playthroughId, (string) $formId, (string) $name) as $column => $text) {
                 if (isset(self::PROFILE[$column])) {

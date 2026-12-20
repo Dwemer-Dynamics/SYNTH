@@ -17,7 +17,7 @@ class VrDashboard final {
     using Clock = input::PressGesture::Clock;
 
 public:
-    enum class Local { none, chat, refresh, panel, next, select, unavailable, busy };
+    enum class Local { none, chat, refresh, panel, next, select, unavailable, busy, capture, halt, submitted };
     struct Controller {
         std::uint32_t token{};
         std::uint32_t device{};
@@ -32,6 +32,9 @@ public:
 
     [[nodiscard]] Result sample(std::uint32_t argKeyboard, bool argKeyDown, std::uint32_t argButton,
                                 Clock::time_point argNow, client::PluginSession* argSession = nullptr);
+    // Capture may reenter the runtime. The entry point validates ownership before returning here.
+    Result captured(client::PluginSession& session, client::PluginSession::Snapshot scene, std::string paste);
+    [[nodiscard]] bool wantsPaste() const noexcept { return phase_ == Phase::paste; }
     void reset() noexcept;
     // Consent has no double tap. A short release declines before another press can absorb it.
     [[nodiscard]] bool pendingTap() const noexcept { return !wasDown_ && gesture_.pending(); }
@@ -44,6 +47,17 @@ private:
     Result updatePanel(client::PluginSession& argSession, Local argEvent);
     void retireOverlay() noexcept;
     bool display(const Controls& argState);
+    enum class Phase { idle, opening, publishing, offer, request, loading, settled, choose, paste, review, send, halt };
+    using Receipt = client::SynthClient::ContextReceipt;
+    Phase phase_{};
+    std::optional<integration::PromptTarget> recipient_;
+    std::optional<core::CancellationSource> child_;
+    std::shared_ptr<client::PluginSession::SuggestionRead> read_;
+    Receipt receipt_;
+    Clock::time_point deadline_{};
+    std::uint64_t opening_{}, request_{};
+    std::string pasted_;
+    void discard() noexcept;
     std::uint64_t overlay_{};
     std::uint64_t retiredOverlay_{};
     std::uint32_t retiredToken_{};

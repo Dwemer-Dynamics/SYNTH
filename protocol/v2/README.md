@@ -350,6 +350,12 @@ after init grants `chat_suggestions: true`. Selecting a native-held reply sends 
 `control.mode` set to `AUTOCHAT` and `selected_reply: true`. This direct text uses the configured player voice
 and normal Auto Chat history without another rewrite. Omit the flag for typed instructions and older peers.
 
+VR 1.2.72 clients offer `dialogue.vr_suggestions.v1` with `control.menu` on supported direct local
+connections. After the same init acknowledgment, the headset sends `runtime_variant` set to `vr` in
+`chat.suggestions.v1` and checks the echoed variant. Each request or refresh requires a separate
+hold after the cost notice. Only an unchanged choice for the same placed target uses `selected_reply`.
+Clipboard replacements follow ordinary Auto Chat rewriting. This grant gives no desktop profile access.
+
 Flat v2 clients listing `speech.name_targeting.v1` may also list `speech.text_origin.v1`. Only after an
 init status grants `text_origin: true` do they include `payload.text_origin` on every `input_text`.
 Use `voice` for a resent transcript (including fallback) and `typed` for ordinary text. The grant is independent
@@ -666,8 +672,14 @@ Results (`$defs/result`, each a closed object):
   `session_id`, `playthrough_id`, `request_id`, `generation`, empty `quests` and `dialogue` instead of journal data.
   A null dialogue means unavailable. Otherwise the snapshot carries a serial, speaker, scene, quest, stage,
   one to four options (slot, player INFO, same-slot NPC INFO, words), selected player INFO or zero and a reply flag.
-  Options are candidates, without individual button state. The flag records a subsequent matching NPC subtitle
+  In v1 these eight fields and four option fields are exhaustive. Known disabled options are omitted,
+  retaining slot numbers. An empty list becomes null. The flag records a subsequent matching NPC subtitle
   in the same phase and stage, without proving a dialogue link. Polling cannot extend a serial beyond 45 seconds.
+  Request `dialogue: "choices.v2"` with the same IDs for optional option `button` (boolean, absent when unknown)
+  and optional dialogue `previous` (positive integer `serial`, `scene`, `info`, `reply` for the immediately preceding
+  observed player and NPC pair at a declared scene transition). Disabled options remain visible in v2.
+  Neither version activates a line. Only an initial game `invalid_params` permits a fresh v1 request within
+  the original deadline. Pin that format for subsequent checks. Both views share a single suggestion claim.
   All form IDs in this snapshot are numeric and restricted to this runtime generation. Older clients can refuse the read.
 - `quests.active`: `session_id`, `playthrough_id`, `quests` (`quest-state.schema.json`), `active_quests_observation`,
   `truncated`, and `request_id` when the request carried one. A `playthrough_id` that is not the running playthrough is `failed`.
@@ -1470,7 +1482,10 @@ The ordinary batch retry and save ownership rules below apply.
 With both context.vr_quest_stage.v1 and context.vr_journal.v1 offered and both
 vr_quest_stage and vr_journal granted, a partial context quest can also carry
 vr_journal. Its active boolean records Quest.IsActive() separately from running.
-Its rows contain one to four distinct 16-bit objective indices and their sampled
+The additional context.vr_journal.v2 offer and vr_journal_v2 grant raise the
+limit from four to eight rows. Both original grants are still required. A v1
+peer receives at most four rows, prioritizing displayed witnesses.
+Rows contain distinct 16-bit objective indices and their sampled
 state (displayed, completed or failed). Only previously displayed indices can
 report an outcome. active_objectives counts displayed rows only, a lower bound.
 Terminal rows alone cannot witness a stage. A missing row proves nothing.

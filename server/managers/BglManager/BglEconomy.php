@@ -147,7 +147,7 @@ final class BglEconomy
      *
      * @param array<string, array{drive: string, job: string, merchant: string}> $rules
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
-     * @return list<array{form_id: string, name: string, kind: string, goods: list<string>, place: string, here: bool, caps: int}>
+     * @return list<array{form_id: string, origin_plugin: string, name: string, kind: string, goods: list<string>, place: string, here: bool, caps: int}>
      */
     public static function merchants(string $playthroughId, array $rules, array $load, string $selfFormId, string $here): array
     {
@@ -159,7 +159,8 @@ final class BglEconomy
                 continue;
             }
             $place = trim((string) ($row['location_name'] ?? '')) ?: trim((string) ($row['cell_name'] ?? ''));
-            $merchants[] = ['form_id' => $formId, 'name' => (string) $row['npc_name'], 'kind' => $rule['merchant'],
+            $merchants[] = ['form_id' => $formId, 'origin_plugin' => (string) $row['npc_plugin'],
+                'name' => (string) $row['npc_name'], 'kind' => $rule['merchant'],
                 'goods' => self::MERCHANTS[$rule['merchant']], 'place' => $place,
                 'here' => $here !== '' && strcasecmp($place, $here) === 0, 'caps' => 0];
         }

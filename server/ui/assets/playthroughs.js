@@ -299,11 +299,11 @@ SynthUi.page('playthroughs', ctx => {
         }
         if (restore) branch = catalogue.get(snapshot)?.kind === 'branch';
         if (restore) history = catalogue.get(snapshot)?.kind === 'history';
-        requestTimeline({...(history ? {worlds: 2} : {}), action: history ? 'history' : branch ? 'branch' : 'state', source, snapshot, label}, data => {
+        requestTimeline({...(history ? {worlds: 3} : {}), action: history ? 'history' : branch ? 'branch' : 'state', source, snapshot, label}, data => {
             const counts = history ? [data.events, data.oldEvents] : [data.locations, data.oldLocations, data.rules, data.oldRules];
             if (branch) counts.push(data.places, data.oldPlaces);
             if (typeof data.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.id)
-                || (history && (typeof data.world !== 'boolean' || !/^[a-f0-9]{8}$/.test(data.saveTag)))
+                || (history && (typeof data.world !== 'boolean' || typeof data.observations !== 'boolean' || !/^[a-f0-9]{8}$/.test(data.saveTag)))
                 || data.id === snapshot || !counts.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 10000)) {
                 throw new Error('Invalid server state review.');
             }
@@ -318,7 +318,10 @@ SynthUi.page('playthroughs', ctx => {
                     '. Target history contains ' + data.events + ' events through its frozen context. ' +
                     (data.world
                         ? (restore ? 'Resume this world on load. ' : 'Copy the current world. ') +
-                            'Location flags, named map places, Background Life rules, NPC places, schedules, tasks, errand scripts, quest progress and native memory batches stay separate. Switching interrupts active errands. Changes persist between visits.'
+                            'Location flags, named map places, Background Life rules, NPC places, schedules, tasks, errand scripts, quest progress and native memory batches stay separate. ' +
+                            (data.observations ? 'Runtime actors, sampled positions, faction observations, acquaintances, facts, rumors and death tallies also stay separate. '
+                                : 'This older world shares runtime actors, positions, factions and world knowledge with the original save. ') +
+                            'Switching interrupts active errands. Changes persist between visits.'
                         : 'Use the original save’s world on load. No separate world was recorded.'));
             } else status(feedback, restore
                 ? 'Replace ' + source + ' (' + data.oldLocations + ' locations and ' + data.oldRules +

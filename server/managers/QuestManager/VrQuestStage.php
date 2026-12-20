@@ -38,7 +38,8 @@ final class VrQuestStage
             || ($quest['objectives_observation'] ?? '') !== 'partial' || $quest['objectives'] !== []
             || array_key_exists('tracked', $quest) || !is_array($journal) || count($journal) !== 2
             || !is_bool($journal['active'] ?? null) || !is_array($journal['rows'] ?? null)
-            || !array_is_list($journal['rows']) || !$journal['rows'] || count($journal['rows']) > 4) return false;
+            || !array_is_list($journal['rows']) || !$journal['rows'] || count($journal['rows']) > 8
+            || (count($journal['rows']) > 4 && !in_array('context.vr_journal.v2', $event['capabilities'], true))) return false;
         $seen = [];
         $displayed = 0;
         foreach ($journal['rows'] as $row) {

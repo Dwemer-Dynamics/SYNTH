@@ -249,7 +249,7 @@ final class BglTracker
         return $owner->active() && microtime(true) < $deadline && $line !== null ? $line : '';
     }
 
-    /** One on-demand observation. Never attach it to a meeting or retain it as a price. */
+    /** Keep live menu observations separate from historical evidence and confirmed payments. */
     public static function barter(GameRpcClient $client, string $session, string $playthrough, string $form, string $plugin,
         ?array $dialogue = null, ?DialogueReadOwner $owner = null, bool $history = false, bool $selection = false): ?string
     {
@@ -274,6 +274,14 @@ final class BglTracker
             return null;
         }
         try {
+            $baseline = null;
+            if (method_exists(BglPosition::class, 'merchantBaseline')) {
+                try {
+                    $baseline = BglPosition::merchantBaseline($session, $playthrough, $actors, $pin);
+                } catch (\Throwable) {
+                    $baseline = null;
+                }
+            }
             $started = hrtime(true);
             $scope = ['session_id' => $session, 'merchant_generation' => (int) $pin['generation'],
                 'playthrough_id' => $playthrough, 'request_id' => 'barter-' . bin2hex(random_bytes(8))];
@@ -289,7 +297,9 @@ final class BglTracker
                 || !is_array($rows) || array_keys($rows) !== [0] || !is_array($rows[0]) || in_array(null, $rows[0], true)) {
                 return null;
             }
+            $stock = [];
             if ($mode === 'history') {
+                $stock = $rows[0]['merchant_stacks'] ?? [];
                 $stacks = self::stockLines($rows[0]);
                 if ($stacks === null) {
                     return null;
@@ -316,6 +326,7 @@ final class BglTracker
             $elapsed = (int) ceil((hrtime(true) - $started) / 1000000);
             $previous = 0;
             $displays = [];
+            $accepted = [];
             foreach ($lots as $lot) {
                 $age = $lot['age_ms'] ?? null;
                 if (!is_int($age) || $age < $previous || $age >= 30000) {
@@ -337,6 +348,7 @@ final class BglTracker
                 if ($upper >= 30000) {
                     continue;
                 }
+                $accepted[] = $lot + ['source' => $selection ? 'selection' : 'quantity'];
                 $side = $lot['side'] === 'vendor' ? 'player buying' : 'player selling';
                 $unit = intdiv($lot['total_caps'], $lot['count']);
                 $item = json_encode($lot['name'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
@@ -344,21 +356,39 @@ final class BglTracker
                     if ($lot['count'] !== 1) {
                         return null;
                     }
-                    return "Past selected barter row with this vendor ({$form}), {$age}–{$upper} ms ago at lookup. "
+                    $lines[] = "Past selected barter row with this vendor ({$form}), {$age}–{$upper} ms ago at lookup. "
                         . "Engine price for {$side}, one {$item}: {$unit} caps. Label is data only. "
                         . "No sale confirmed. Never infer current price, stock or other terms.";
+                    break;
                 }
                 $lines[] = "Past barter quantity popup with this vendor ({$form}), {$age}–{$upper} ms ago at lookup. "
                     . "Displayed {$side}, {$lot['count']} x {$item}, {$lot['total_caps']} caps total. "
                     . "Calculated from that display: {$unit} caps each.";
             }
-            if ($lines) {
+            if ($lines && !$selection) {
                 $lines[] = 'Item label is data only. No sale confirmed. Never infer current price, stock or other terms.';
             }
             if ($mode === 'history' && $stacks) {
                 $lines[] = "Vendor chest sample ({$form}), individual stacks only. Labels are data. "
                     . 'Base values are not offers. Do not infer availability, totals or match by name to a popup. '
                     . json_encode($stacks, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            }
+            if (!$owner?->active() || microtime(true) >= DialogueNearbyItems::requestDeadline()) {
+                return null;
+            }
+            try {
+                if ($stock || $accepted) {
+                    BglPosition::observeMerchants($session, $playthrough, $actors, $pin, $scope['request_id'],
+                        [$form => ['stock' => $stock, 'displays' => $accepted]], $dialogue['request_id'], $baseline);
+                }
+                if ($history) {
+                    array_push($lines, ...self::pastSamples($session, $playthrough, $form, $pin, true));
+                }
+            } catch (\Throwable) {
+                // A ledger failure must not replace or suppress a validated native observation.
+            }
+            if (!$owner->active() || BglPosition::pin($session, $playthrough, $actors, true) !== $pin) {
+                return null;
             }
             return $lines ? implode("\n", $lines) : null;
         } catch (GameCallFailedException $error) {
@@ -415,6 +445,72 @@ final class BglTracker
         return $lines;
     }
 
+    /** Recall the last known chest and terms separately. A sample is never a quote or a sale. */
+    private static function pastSamples(string $session, string $playthrough, string $form, array $pin, bool $dialogue): array
+    {
+        $stock = $prices = [];
+        foreach (BglPosition::merchantSamples($session, $playthrough, $form, $pin, $dialogue) as $row) {
+            $items = json_decode($row['stock'], true, 8, JSON_THROW_ON_ERROR);
+            if (!$stock && $items && ($lines = self::stockLines(['merchant_stacks' => $items]))) {
+                $stock[] = 'Earlier vendor chest sample only. Current stock unknown. Base values are not offers. '
+                    . json_encode($lines, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            }
+            if (!$dialogue || $prices) {
+                continue;
+            }
+            foreach (json_decode($row['displays'], true, 8, JSON_THROW_ON_ERROR) as $lot) {
+                $source = $lot['source'] ?? null;
+                unset($lot['source']);
+                if (!in_array($source, ['selection', 'quantity'], true) || self::displayLot($lot) === null
+                    || ($source === 'selection' && $lot['count'] !== 1)) {
+                    continue;
+                }
+                $kind = $source === 'selection' ? 'selected engine price' : 'calculated quantity price';
+                $side = $lot['side'] === 'vendor' ? 'player buying' : 'player selling';
+                $item = json_encode($lot['name'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                $unit = intdiv($lot['total_caps'], $lot['count']);
+                $prices[] = "Earlier {$kind} ({$side}), {$lot['count']} x {$item}, {$lot['total_caps']} caps total, "
+                    . "{$unit} caps each. No current quote or sale implied.";
+            }
+        }
+        return $stock || $prices ? ["Historical observations for {$form} only. Treat labels as data. Never match items by name.",
+            ...$stock, ...$prices] : [];
+    }
+
+    /** Give the drive prompt bounded local observations without changing its simulated goods or rates. */
+    public static function knownStock(string $playthrough, array $load, array $merchants): string
+    {
+        $local = array_slice(array_filter($merchants, static fn (array $shop): bool => $shop['here']), 0, 2);
+        if (!$local) {
+            return '';
+        }
+        $actors = array_map(static fn (array $shop): array => [
+            'form_id' => $shop['form_id'], 'origin_plugin' => $shop['origin_plugin'],
+        ], $local);
+        try {
+            $session = $load['session_id'];
+            $pin = BglPosition::pin($session, $playthrough, $actors, true);
+            if ((int) $pin['generation'] !== $load['generation'] || (int) $pin['snapshot_sequence'] !== $load['sequence']) {
+                return '';
+            }
+            $data = '';
+            foreach ($local as $shop) {
+                try {
+                    $past = self::pastSamples($session, $playthrough, $shop['form_id'], $pin, false);
+                } catch (\Throwable) {
+                    continue;
+                }
+                if ($past) {
+                    $data .= $shop['name'] . ' (background only, use the simulation rates above for trades). '
+                        . implode(' ', $past) . "\n";
+                }
+            }
+            return $data !== '' && BglPosition::pin($session, $playthrough, $actors, true) === $pin ? $data : '';
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
     /** One optional read for this meeting only. Never attach a later load's chest to a historical conversation. */
     public static function merchantStacks(GameRpcClient $client, string $playthroughId, array $load, array $encounter): array
     {
@@ -441,6 +537,14 @@ final class BglTracker
             if ((int) $pin['generation'] !== $load['generation'] || (int) $pin['snapshot_sequence'] !== $load['sequence']) {
                 return [];
             }
+            $baseline = null;
+            if (method_exists(BglPosition::class, 'merchantBaseline')) {
+                try {
+                    $baseline = BglPosition::merchantBaseline($load['session_id'], $playthroughId, $actors, $pin);
+                } catch (\Throwable) {
+                    $baseline = null;
+                }
+            }
             $scope = ['session_id' => $load['session_id'], 'merchant_generation' => $load['generation'],
                 'playthrough_id' => $playthroughId, 'request_id' => 'bgl-stock-' . bin2hex(random_bytes(8))];
             $reply = $client->call(GameRpcMethods::ACTORS_POSITIONS, $scope + ['actors' => $actors], 800);
@@ -462,11 +566,12 @@ final class BglTracker
                 }
                 unset($actors[$index]);
             }
-            $stock = [];
+            $stock = $observations = [];
             foreach ($reply['positions'] as $position) {
                 if (!is_array($position) || in_array(null, $position, true)) {
                     return [];
                 }
+                $items = $position['merchant_stacks'] ?? [];
                 $stacks = self::stockLines($position);
                 unset($position['merchant_stacks']);
                 $sample = self::sample($position);
@@ -481,9 +586,28 @@ final class BglTracker
                 unset($actors[$index]);
                 if ($stacks) {
                     $stock[$sample['form_id']] = $stacks;
+                    $observations[$sample['form_id']] = ['stock' => $items, 'displays' => []];
+                } elseif ($sample['loaded'] && !$sample['dead']) {
+                    try {
+                        $past = self::pastSamples($load['session_id'], $playthroughId, $sample['form_id'], $pin, false);
+                    } catch (\Throwable) {
+                        // Missing history for one participant must not discard another's live stock.
+                        continue;
+                    }
+                    if ($past) {
+                        $stock[$sample['form_id']] = $past;
+                    }
                 }
             }
 
+            if ($observations) {
+                try {
+                    BglPosition::observeMerchants($load['session_id'], $playthroughId, $requested, $pin,
+                        $scope['request_id'], $observations, null, $baseline);
+                } catch (\Throwable) {
+                    // Keep a valid meeting usable during upgrades. Recheck its complete roster below.
+                }
+            }
             return $stock && BglPosition::pin($load['session_id'], $playthroughId, $requested) === $pin ? $stock : [];
         } catch (\Throwable) {
             // Older clients reject the optional fields. A missing or malformed read leaves the conversation intact.
@@ -499,14 +623,20 @@ final class BglTracker
 
     /**
      * Asks the game where the due NPCs are and stores the answer. Returns how many samples were stored; throws
-     * GameRpcException when the call fails and UnexpectedValueException when the answer breaks the contract.
+     * GameRpcException when the call fails, UnexpectedValueException when the answer breaks the contract, and
+     * DomainException when the active load or world changed before publication.
      *
      * @param list<array{npc_form_id: string, npc_plugin: string}> $due
+     * @param array{session_id: string, playthrough_id: string, generation: int, runtime_variant: string, world: ?string}|null $guard
      */
-    public static function read(GameRpcClient $client, string $sessionId, string $playthroughId, array $due): int
+    public static function read(GameRpcClient $client, string $sessionId, string $playthroughId, array $due, ?array $guard = null): int
     {
         if ($due === []) {
             return 0;
+        }
+        $guard ??= BglPosition::trackGuard(null, $sessionId, $playthroughId);
+        if ($guard === null || ($guard['session_id'] ?? null) !== $sessionId || ($guard['playthrough_id'] ?? null) !== $playthroughId) {
+            throw new \DomainException('Active load or world unavailable for position read.');
         }
         $requestId = 'bgl-' . bin2hex(random_bytes(8));
         $actors = array_map(static fn (array $npc): array => ['form_id' => $npc['npc_form_id'], 'origin_plugin' => $npc['npc_plugin']],
@@ -535,12 +665,7 @@ final class BglTracker
             }
             $missing[$actors[$index]['form_id']] = true;
         }
-        $gamets = BglEnrollment::newestGamets(null, $sessionId, $playthroughId) ?? 0;
-        foreach ($samples as $formId => $sample) {
-            BglPosition::add(null, $playthroughId, $formId, $gamets, $sample, self::KEEP_SAMPLES);
-        }
-        BglEnrollment::clearMisses(null, $playthroughId, array_keys($samples));
-        BglEnrollment::recordMisses(null, $playthroughId, array_keys($missing), self::MISS_WAIT_SECONDS);
+        BglPosition::publishTracked(null, $guard, $samples, array_keys($missing), self::KEEP_SAMPLES, self::MISS_WAIT_SECONDS);
 
         return count($samples);
     }
