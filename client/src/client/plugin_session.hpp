@@ -1901,7 +1901,8 @@ public:
         retarget->controls.direct = true;
         retarget->controls.rechat_roster.clear();
         retarget->controls.group_revision.reset();
-        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls))
+        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls,
+                                  protocol_native::TextIntent::speech_retarget))
             return false;
         attend_player(addressed, player, retarget->controls, current_turn_token());
         if (retarget->controls.audience == protocol_native::AudienceIntent::normal) last_addressed_ = editor_identity(*listener);

@@ -701,7 +701,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             synth_protocol_fail('invalid_control', 422);
     } elseif ($type === 'input_text') {
         synth_protocol_expect_exact_keys($payload, ['text'],
-            $version === 2 ? ['rechat_roster', 'control', 'intent', 'audience_intent', 'audience_reset_epoch', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'audience_intent', 'audience_reset_epoch', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
         if (!is_string($payload['text']) || trim($payload['text']) === '' || strlen($payload['text']) > 4096) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.text', 'issue' => 'invalid']]);
         }
@@ -1257,6 +1257,8 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='input_audio' && is_array($event['payload']) && array_key_exists('name_candidates',$event['payload'])
         && (!\Synth\Managers\ListenerManager\TurnAdmission::nameTargetingSupported($event) || intval($event['context_sequence'] ?? 0)<1))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'name_targeting_capability_required']]);
+    $originIssue = \Synth\Managers\ListenerManager\TurnAdmission::textOriginIssue($event);
+    if ($originIssue !== null) synth_protocol_fail('invalid_payload',422,[$originIssue]);
     // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.
     if (isset($seen[\Synth\Managers\NpcTaskManager\NpcSchedules::CAPABILITY]) && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_schedules_capability_required']]);

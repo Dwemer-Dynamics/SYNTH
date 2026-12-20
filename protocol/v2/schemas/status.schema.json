@@ -309,6 +309,7 @@
     "speech_gesture": {
       "type": "boolean"
     },
+    "text_origin": {"const": true},
     "name_targeting": {
       "type": "boolean"
     },

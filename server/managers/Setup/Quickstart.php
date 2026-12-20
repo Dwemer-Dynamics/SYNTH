@@ -13,6 +13,7 @@ use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\Profile;
 use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Synth\Managers\ConfigManager\WebSettings;
+use Synth\Managers\MemoryManager\MiniMe\MiniMeClient;
 
 final class Quickstart
 {
@@ -492,20 +493,23 @@ final class Quickstart
     }
 
     /**
-     * Whether the MiniMe service answers at its default local address (one GET, 4 s at most). No other address is probed.
-     * @return array{ok: bool, http_code: int, latency_ms: int, url: string}
+     * Test both v2 responses using fixed, non-player text at the local default only.
+     * @return array{compatible: bool, http_code: int, latency_ms: int, url: string}
      */
     public static function probeMiniMe(): array
     {
         $start = microtime(true);
-        $curl = curl_init(self::MINIME_URL);
-        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 4, CURLOPT_CONNECTTIMEOUT => 2,
-            CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTP, CURLOPT_HTTPHEADER => ['Accept: application/json, */*;q=0.8']]);
-        curl_exec($curl);
-        $code = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        curl_close($curl);
+        $client = new MiniMeClient(['USE_TEXT2VEC' => true, 'TXTAI_URL' => self::MINIME_URL]);
+        $result = $client->analyze('Do you remember the market?', true, static function (): void {
+            // Setup has no dialogue request to cancel.
+        }, 4000);
 
-        return ['ok' => $code >= 200 && $code < 500, 'http_code' => $code, 'latency_ms' => (int) round((microtime(true) - $start) * 1000), 'url' => self::MINIME_URL];
+        return [
+            'http_code' => $result['http_code'],
+            'compatible' => $result['trigger'] !== null && $result['embedding'] !== null,
+            'latency_ms' => (int) round((microtime(true) - $start) * 1000),
+            'url' => self::MINIME_URL,
+        ];
     }
 
     /** @return list<array{value: string, label: string, recommended: bool}> */

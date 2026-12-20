@@ -1355,7 +1355,11 @@ See [HANDOFF.md](HANDOFF.md#dashboard-request-safety-candidate).
         package POSTs.
       - Same-origin event deletes, hidden-type changes, memory delete and LLM connector create/delete
         succeed with the token. A wrong or missing token answers `403` with no change.
-      - The MiniMe GET probe needs browser evidence; HEAD answers `405`.
+      - Check Quickstart with both local MiniMe v2 endpoints, either endpoint invalid and the service down.
+      Check that retargeted speech and audio-rooted rechat never contact either endpoint, even after a reply.
+      Verify typed recall with the origin grant and text-only fallback for older name-targeting clients.
+      Confirm flat and VR questions and unpunctuated lines retain recall, completed negative statements
+      skip only the initial search, and actions remain available. Verify cancellation and text fallback.
       - Array action values (`delete[]`, `rowid[]`, `value[]`) answer `400` with no change.
       - Headerless native package `probe` and `packages` calls pass.
       - Connector views leave the schema unchanged.

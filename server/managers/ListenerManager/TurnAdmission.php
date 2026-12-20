@@ -15,6 +15,7 @@ final class TurnAdmission
 {
     // Voice name addressing: the flat client offers its nearby named listeners with a fallback-targeted voice turn.
     public const NAME_TARGETING_CAPABILITY = 'speech.name_targeting.v1';
+    public const TEXT_ORIGIN_CAPABILITY = 'speech.text_origin.v1';
     public const NAME_TARGETING_SETTING = 'SPEECH_NAME_TARGETING';
 
     /** The flat v2 lane that listed name targeting; VR and v1 never may. */
@@ -22,6 +23,42 @@ final class TurnAdmission
     {
         return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
             && in_array(self::NAME_TARGETING_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /** Offer transcript provenance even when retargeting is disabled in server settings. */
+    public static function textOriginOffered(array $event): bool {
+        return ($event['type'] ?? '') === 'init' && self::nameTargetingSupported($event)
+            && in_array(self::TEXT_ORIGIN_CAPABILITY, $event['capabilities'], true);
+    }
+
+    /** Only a paired flat client can declare the origin of an input line. */
+    public static function textOriginIssue(array $event): ?array {
+        $offered = in_array(self::TEXT_ORIGIN_CAPABILITY, $event['capabilities'] ?? [], true);
+        if ($offered && !self::nameTargetingSupported($event)) {
+            return ['field'=>'capabilities','issue'=>'name_targeting_capability_required'];
+        }
+        if ($event['type'] === 'input_text' && array_key_exists('text_origin', $event['payload'])
+            && (!$offered || !in_array($event['payload']['text_origin'], ['typed', 'voice'], true))) {
+            return ['field'=>'payload.text_origin','issue'=>'invalid'];
+        }
+        return null;
+    }
+
+    /** A legacy name-targeting peer may resend voice as indistinguishable text. */
+    public static function typedInput(array $event): bool
+    {
+        $caps = $event['capabilities'] ?? null;
+        if (($event['type'] ?? '') !== 'input_text' || ($event['protocol_version'] ?? null) !== 2
+            || !is_array($caps) || !array_is_list($caps) || !is_array($event['payload'] ?? null)
+            || !is_string($event['payload']['text'] ?? null) || !in_array($event['runtime_variant'] ?? null, ['flat','vr'], true)) {
+            return false;
+        }
+        if (!in_array(self::NAME_TARGETING_CAPABILITY, $caps, true)) {
+            return !array_key_exists('text_origin', $event['payload']) && !in_array(self::TEXT_ORIGIN_CAPABILITY, $caps, true);
+        }
+
+        return self::nameTargetingSupported($event) && in_array(self::TEXT_ORIGIN_CAPABILITY, $caps, true)
+            && ($event['payload']['text_origin'] ?? null) === 'typed';
     }
 
     /** The init grant: a supported init while SPEECH_NAME_TARGETING is on. */

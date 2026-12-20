@@ -4,34 +4,6 @@ require_once __DIR__.'/synth_memory.php';
 require_once dirname(__DIR__, 3).'/drivers/llm/Native/provider_stream.php';
 require_once __DIR__.'/synth_diary_state.php';
 
-// Optional vector work stays outside SQL locks; provider failure leaves text recall available.
-function synth_memory_fetch_embedding(string $text): ?array
-{
-    if (empty(\Synth\Bootstrap::claimedRequest())) return null;
-    synth_protocol_assert_request_active();
-    if (!filter_var(\Synth\Bootstrap::config('FEATURES')['MEMORY_EMBEDDING']['USE_TEXT2VEC'] ?? false,FILTER_VALIDATE_BOOLEAN)) return null;
-    if (!\Synth\Bootstrap::db()->isTransactionIdle()) throw new LogicException('Memory embeddings require an idle database connection');
-    $text = trim($text);
-    if ($text==='' || strlen($text)>65536 || !mb_check_encoding($text,'UTF-8')) return null;
-    $url = rtrim(strval(\Synth\Bootstrap::config('FEATURES')['MEMORY_EMBEDDING']['TXTAI_URL'] ?? ''),'/');
-    if (!in_array(strtolower(strval(parse_url($url,PHP_URL_SCHEME))),['http','https'],true)) return null;
-    $context = stream_context_create(['http'=>['method'=>'POST','header'=>'Content-Type: application/json',
-        'content'=>json_encode(['text'=>$text],JSON_THROW_ON_ERROR),'timeout'=>10]]);
-    $headers = [];
-    $response = synth_provider_fetch($url.'/embed',$context,$headers,1024*1024);
-    if ($response === false) return null;
-    try {
-        $payload = json_decode($response,true,flags:JSON_THROW_ON_ERROR);
-        $vector = $payload['embedding'] ?? null;
-        if (is_string($vector)) $vector = json_decode($vector,true,flags:JSON_THROW_ON_ERROR);
-        if (!is_array($vector)) return null;
-        synth_memory_vector_json($vector);
-        return $vector;
-    } catch (JsonException | InvalidArgumentException $error) {
-        return null;
-    }
-}
-
 // Keep independently bounded semantic and text-only pools so either source cannot evict the other's fallback.
 function synth_memory_rank_text_candidates(array $rows, bool $hybrid=false): array
 {

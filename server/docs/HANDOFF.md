@@ -1117,6 +1117,12 @@ scene and no-scene publications, both cancellation paths,
 loaded ancestors, malformed or changed evidence and earlier-save exclusion.
 Flat public NPC-pair gameplay and separate VR acceptance remain open.
 
+## MiniMe v2
+
+[Native recall](../managers/MemoryManager/README.md) uses the existing memory service settings.
+Keep the local MiniMe listener on 8082 unless configured otherwise. Notifications already use 8092.
+Voice recall uses text only, including retargets, ambiguous older name-targeting clients and voice-rooted rechat. The optional classifier only affects the initial memory search. Service failure preserves text recall.
+
 ## Native memory recovery
 
 Automatic memory dispatch skips terminal and non-NPC rechat continuations when
@@ -1347,7 +1353,7 @@ configuration or database work. It is the first include of `lib/runtime_bootstra
 pages that act before bootstrap require it directly. Browser evidence (`Sec-Fetch-Site`, `Origin`, else
 `Referer`) must show the same scheme, Host and port, or a typed URL. `same-site` (another local port),
 `Origin: null` and unknown values are refused. A request with none of these headers is a native or operator
-client and passes, except an unsafe request with a browser User-Agent; the Quickstart MiniMe GET probe counts as
+client and passes, except an unsafe request with a browser User-Agent; the Quickstart MiniMe POST probe counts as
 unsafe and HEAD answers 405. This is CSRF defence, not authentication; loopback `Require local` stays the only access control.
 A Host-header allowlist blocks DNS rebinding, where a hostile name resolves to loopback and so matches its own Origin.
 Every `ui/` request (GET included, before the origin checks) must carry a Host that is `localhost`, `*.localhost`, an

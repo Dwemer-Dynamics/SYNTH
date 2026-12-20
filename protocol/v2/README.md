@@ -320,6 +320,12 @@ example two NPCs named Nick), continues the turn unchanged. There is no model ca
 the game thread and re-sends the transcript as an ordinary `input_text` to it, or to the original listener when the
 candidate can no longer hear; speech-to-text never runs twice.
 
+Flat v2 clients listing `speech.name_targeting.v1` may also list `speech.text_origin.v1`. Only after an
+init status grants `text_origin: true` do they include `payload.text_origin` on every `input_text`.
+Use `voice` for a resent transcript (including fallback) and `typed` for ordinary text. The grant is independent
+of the name targeting setting. Older servers receive the original payload. Without a marker, a name-targeting
+client's text could be speech, so MiniMe stays off for that line, its reply and its continuations.
+
 ## Nearby equipment (2026-12-18)
 
 `context.nearby_equipment.v1` is flat v2 only. Only an init whose status carries `nearby_equipment: true` grants it, and
