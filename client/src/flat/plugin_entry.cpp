@@ -785,6 +785,7 @@ void pump_runtime_impl() {
         !synth::ui::ControlMenu::is_open());
 #endif
     if (now < runtime_ready_after || !world_ready) {
+        if (session) session->invalidate_schedule_handoffs();
         runtime->restore_music_safely();
         flat_menu::close();
         dialogue_subtitles.present({});
