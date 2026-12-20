@@ -376,6 +376,9 @@ public:
         // A full first handshake preserves existing features. The expanded handshake can then offer manual groups.
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("dialogue.manual_group.v1");
+        // Older servers reject extra text fields. Ask for an explicit grant when retargets are possible.
+        if (variant == core::RuntimeVariant::flat && name_targeting && result.size() < capabilities_max)
+            result.push_back("speech.text_origin.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

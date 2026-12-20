@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Synth\Managers\MemoryManager;
 
 use Synth\Bootstrap;
+use Synth\Managers\ListenerManager\TurnAdmission;
 use Synth\Managers\MemoryManager\MiniMe\MiniMeClient;
 
 final class MemoryRecall
@@ -25,13 +26,14 @@ final class MemoryRecall
     }
 
     /** Keep action results, trigger instructions and serialized context out of the embedding request. */
-    public static function turnLine(array $request): string
+    public static function turnLine(array $request, ?array &$origin = null): string
     {
         $event = Bootstrap::requestEvent()['json'] ?? [];
+        $origin = $event;
         if (synth_protocol_owns_rechat($event)) {
             require_once dirname(__DIR__) . '/Conversation/Rechat/synth_rechat_history.php';
             try {
-                $history = synth_rechat_history(Bootstrap::db(), $event);
+                $history = synth_rechat_history(Bootstrap::db(), $event, $origin);
             } catch (\SYNTHProtocolCancelled $error) {
                 throw $error;
             } catch (\Throwable $error) {
@@ -74,8 +76,9 @@ final class MemoryRecall
             return [];
         }
         // Even explicit search callers cannot supply the text of a native trigger.
-        if (is_array($input) || (Bootstrap::requestEvent()['json']['type'] ?? '') === 'trigger') {
-            $input = self::turnLine(is_array($input) ? $input : []);
+        $origin = Bootstrap::requestEvent()['json'];
+        if ($automatic || ($origin['type'] ?? '') === 'trigger') {
+            $input = self::turnLine($automatic ? $input : [], $origin);
         }
         $line = synthNormalizeMemorySearchInput($input);
         if ($line === '' || ($reply !== null && trim($reply) === '')) {
@@ -89,7 +92,7 @@ final class MemoryRecall
         $embedding = null;
         $eventType = Bootstrap::requestEvent()['json']['type'] ?? '';
         // Voice transcripts stay on the text path, including after the reply.
-        if ($useVector && $eventType !== 'input_audio' && Bootstrap::db()->isTransactionIdle()) {
+        if ($useVector && TurnAdmission::typedInput($origin ?? []) && Bootstrap::db()->isTransactionIdle()) {
             // Explicit searches and the independent post-reply search always run.
             $classify = $automatic && $reply === null && $actor !== ''
                 && $eventType === 'input_text';

@@ -135,14 +135,15 @@ final class MiniMeClient
             return null;
         }
         try {
-            $payload = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
-            if (!is_array($payload) || ($payload['model'] ?? 'minime-384') !== 'minime-384'
-                || ($payload['dimensions'] ?? self::DIMENSIONS) !== self::DIMENSIONS) {
+            $payload = json_decode($body, false, 16, JSON_THROW_ON_ERROR);
+            if (!$payload instanceof \stdClass
+                || (property_exists($payload, 'model') && $payload->model !== 'minime-384')
+                || (property_exists($payload, 'dimensions') && $payload->dimensions !== self::DIMENSIONS)) {
                 return null;
             }
-            $vector = $payload['embedding'] ?? null;
+            $vector = $payload->embedding ?? null;
             if (is_string($vector)) {
-                $vector = json_decode($vector, true, 4, JSON_THROW_ON_ERROR);
+                $vector = json_decode($vector, false, 4, JSON_THROW_ON_ERROR);
             }
         } catch (\JsonException) {
             return null;
