@@ -1150,7 +1150,9 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn('retained_target(*snapshot,retained)', release)
         self.assertIn('return dialogue_.selected_target(snapshot, false, &retained).has_value();', rechat)
         self.assertNotIn('selected_target(snapshot, false, &retained)', session)
-        self.assertLess(release.index('release_time - snapshot->captured_at() > std::chrono::seconds{2}'), release.index('prefetch->release('))
+        paused = release.split('if (runtime_paused() || deferred.pause_revision !=', 1)[1].split('prefetch->release(', 1)[0]
+        self.assertIn('release_time - snapshot->captured_at() > std::chrono::seconds{2}) { '
+                      'defer_capture(std::move(deferred)); return; }', ' '.join(paused.split()))
         self.assertLess(release.index('prefetch->release('), release.index('route_line_('))
         self.assertIn('!available(action->actor)', release)
         self.assertIn('!available(*action->target)', release)
