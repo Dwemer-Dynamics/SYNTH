@@ -55,7 +55,7 @@ function synthValidateActorEvents($batch): array
 }
 
 // Recheck identity against this owned context; only self equip/unequip can become player knowledge.
-function synthBindActorEvents(array $batch,array $payload): array
+function synthBindActorEvents(array $batch,array $payload, bool $vr = false): array
 {
     $identity=static fn(array $actor): array => array_intersect_key($actor,array_flip(['form_id','origin_plugin','playthrough_id']));
     $same=static fn(array $a,array $b): bool => strcasecmp($a['form_id'],$b['form_id'])===0
@@ -73,6 +73,7 @@ function synthBindActorEvents(array $batch,array $payload): array
     $known=[];
     foreach ($batch['events'] as $index=>$record) {
         $state=$resolve($record['actor']);
+        if ($vr) \Synth\Managers\ContextManager\ActorObservations::requireLivingActor($state);
         if ($record['other_actor']!==null) $resolve($record['other_actor']);
         $self=$same($player,$record['actor']) && in_array($record['kind'],['equipped','unequipped'],true);
         if (($record['player_knowledge']==='player_equipment')!==$self) throw new DomainException('actor_event_knowledge_unproven');
@@ -87,12 +88,14 @@ function synthPersistActorEvents($db,array $event): bool
 {
     $payload=$event['payload'];
     if (!isset($payload['actor_events'])) return false;
-    if (($event['protocol_version']??1)!==2 || ($event['runtime_variant']??'')!=='flat'
+    if (($event['protocol_version']??1)!==2 || !in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
         || !in_array('context.actor_events',$event['capabilities']??[],true)) throw new DomainException('actor_events_capability_required');
     $batch=synthValidateActorEvents($payload['actor_events']);
     if (in_array('resurrected',array_column($batch['events'],'kind'),true)
         && !in_array('context.actor_events.resurrected.v1',$event['capabilities']??[],true))
         throw new DomainException('actor_resurrections_capability_required');
+    $vr = $event['runtime_variant'] === 'vr';
+    if ($vr) \Synth\Managers\ContextManager\ActorObservations::validateReturns($event);
     $input=$batch;unset($input['age_ms']);
     $player=array_intersect_key($payload['player'],array_flip(['form_id','origin_plugin','playthrough_id']));
     $owner=[$event['session_id'],$event['generation'],$payload['playthrough_id'],$batch['batch_id']];
@@ -106,7 +109,7 @@ function synthPersistActorEvents($db,array $event): bool
             throw new DomainException('actor_event_batch_conflict');
         return false; // A retry never changes the original context, age or knowledge projection.
     }
-    $known=synthBindActorEvents($batch,$payload);
+    $known=synthBindActorEvents($batch,$payload,$vr);
     if (!$batches->insertForActiveContext(strval($owner[0]),intval($owner[1]),strval($owner[2]),strval($owner[3]),intval($payload['snapshot_sequence']),
         strval($event['request_id']),json_encode($player,JSON_THROW_ON_ERROR),json_encode($input,JSON_THROW_ON_ERROR),intval($batch['age_ms'])))
         throw new RuntimeException('actor_event_batch_insert_failed');
@@ -133,16 +136,15 @@ function synthPersistActorResurrections($db,array $event,array $batch): void
     $names=[];
     foreach ($payload['actor_states']??[] as $state)
         if (is_array($state['actor']??null)) $names[$key($state['actor'])]=str_replace('|',' ',trim(strval($state['actor']['display_name']??'')));
-    $registered=null;
     $returned=[];
     foreach ($batch['events'] as $record) {
         if ($record['kind']!=='resurrected' || strtoupper($record['actor']['form_id'])==='0X00000014') continue;
         $name=$names[$key($record['actor'])]??'';
-        $registered??=array_map('strtolower',\Synth\Core\Entities\System\Npc::namesForPlaythrough($db,strval($payload['playthrough_id']),2000));
-        if ($name==='' || !in_array(strtolower($name),$registered,true) || in_array($name,$returned,true)) continue;
-        $returned[]=$name;
+        $owner=\Synth\Core\Entities\System\Npc::registeredEventActor($db,$payload['playthrough_id'],$record['actor']);
+        if ($name!=='' && $owner!==null) $returned[$owner]=$name;
     }
     if (!$returned) return;
+    $returned=array_values($returned);
     $present=[str_replace('|',' ',trim(strval($payload['player']['display_name']??'')))];
     foreach ($payload['audience']??[] as $member) $present[]=str_replace('|',' ',trim(strval($member['display_name']??'')));
     $people='|'.implode('|',array_values(array_unique(array_filter(array_merge($present,$returned),static fn(string $n): bool => $n!=='')))).'|';

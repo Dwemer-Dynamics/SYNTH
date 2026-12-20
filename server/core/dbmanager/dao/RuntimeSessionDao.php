@@ -29,7 +29,7 @@ class RuntimeSessionDao
     public function lockForClaim(string $sessionId): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            "SELECT r.active_generation, r.state, r.playthrough_id, r.capabilities, r.runtime_variant,
+            "SELECT r.active_generation, r.state, r.playthrough_id, r.capabilities, r.runtime_variant, r.runtime_version,
                     r.active_turn_id, r.active_turn_sequence,
                     COALESCE((SELECT e.canonical_event->>'protocol_version'
                                 FROM public.core_protocol_event e

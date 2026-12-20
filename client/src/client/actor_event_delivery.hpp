@@ -45,8 +45,9 @@ public:
         }
     };
 
-    ActorEventDelivery(std::string session,core::RuntimeGeneration generation)
-        : session_{std::move(session)},generation_{generation} {
+    ActorEventDelivery(std::string session,core::RuntimeGeneration generation,
+                       core::RuntimeVariant variant=core::RuntimeVariant::flat)
+        : variant_{variant},session_{std::move(session)},generation_{generation} {
         if (session_.empty() || !generation_.valid()) throw std::invalid_argument{"invalid actor delivery owner"};
     }
     void stop() noexcept { stopped_.store(true,std::memory_order_release); }
@@ -57,7 +58,7 @@ public:
     // No allocations or waits here; the binder has already copied and validated the scene on the safe pump.
     [[nodiscard]] bool enqueue(Capture capture) {
         if (!capture || !capture->scene || capture->session_id!=session_ || !(capture->native_epoch&1) ||
-            capture->scene->generation()!=generation_ || capture->scene->variant()!=core::RuntimeVariant::flat ||
+            capture->scene->generation()!=generation_ || capture->scene->variant()!=variant_ ||
             capture->events.empty() || capture->events.size()>core::ActorEventMailbox::capacity ||
             stopped_.load(std::memory_order_acquire)) return false;
         std::unique_lock lock{mutex_,std::try_to_lock};
@@ -120,6 +121,7 @@ public:
     }
 
 private:
+    core::RuntimeVariant variant_;
     const std::string session_;
     const core::RuntimeGeneration generation_;
     std::atomic_bool stopped_{};

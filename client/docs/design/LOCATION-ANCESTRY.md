@@ -5,7 +5,7 @@ protocol fixtures and both lane builds are the only evidence. Nothing here is ve
 
 ## What it adds
 
-A flat context already sends `world.location_ref`: the player's current `BGSLocation` as a runtime
+A flat or VR 1.2.72 context can send `world.location_ref`: the player's current `BGSLocation` as a runtime
 FormID and its defining plugin. That ID changes with the load order, and it says nothing about the
 places that contain the location. A named interior such as a basement cannot be traced to the
 settlement or district it belongs to.
@@ -44,15 +44,13 @@ entry is not the same form as `location_ref`, no ancestry is sent at all.
 
 ## Negotiation and compatibility
 
-- The flat client advertises `context.location_ancestry` beside `context.location_identity`.
+- Flat and VR 1.2.72 clients advertise `context.location_ancestry` beside `context.location_identity`.
 - The server acknowledges it with `location_ancestry: true` in the init status. Without that
   acknowledgement the client strips the field before encoding, so an older server, whose world
   object is closed, never receives it. Older clients send no ancestry and are unaffected.
 - The codec emits ancestry only with a negotiated `location_ref` and refuses an ancestry whose first
   entry, bounds, end or uniqueness are invalid, as it does for other identities.
-- VR skips the ancestry walk and sends nothing new: it does not advertise
-  `context.location_identity`, and the ancestry capability depends on it. Enabling both in VR
-  needs in-headset evidence first.
+- VR uses the manifest captured with the scene. Parent resolution still needs headset verification.
 
 ## Scope choices
 

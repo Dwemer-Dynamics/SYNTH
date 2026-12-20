@@ -239,7 +239,8 @@ public:
             if (line.runtime_variant == "flat" && !private_terminal && !admission->actors.empty())
                 drunk_until = combat_bark ? 0 : dialogue.drunk_until_ticks;
             // Only a retained NPC speaker of an ordinary flat line plays the server's gesture.
-            if (dialogue.gesture && line.runtime_variant == "flat" && !private_terminal && !admission->actors.empty()) {
+            if (!combat_bark && !companion_start_by && dialogue.gesture && line.runtime_variant == "flat" &&
+                !private_terminal && !admission->actors.empty()) {
                 const auto& speaker = admission->actors.front();
                 gesture = presentation::DialogueCaption::Gesture{speaker.form_id, speaker.origin_plugin, speaker.playthrough_id,
                     dialogue.gesture->cue, dialogue.gesture->idle_form_id};

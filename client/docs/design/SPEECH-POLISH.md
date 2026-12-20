@@ -13,7 +13,7 @@ defaults to SYNTH's earlier behaviour, so nothing changes until a player turns i
 | Microphone calibration | `[OpenMic] Calibrate` button | yes | INI only (`Calibrate=true`) |
 | Head tracking held for the exchange | `[Audio] HeadTracking`, `HeadTrackingReleaseSeconds` | yes (Papyrus `SetLookAt`) | no |
 | Vanilla voice mute: listener and restore delay | `[Audio] MuteListenerVoice`, `VanillaVoiceRestoreSeconds` | yes (audited stop) | no |
-| Gesture idle on the first line of a reply (A81-3) | `[Speech] Gestures` plus server `DIALOGUE_GESTURES` | yes (Papyrus `PlayIdle`) | no |
+| Gesture idle on the first line of a reply (A81-3) | `[Speech] Gestures` plus server `DIALOGUE_GESTURES` | yes (game-thread `PlayIdle`) | no |
 
 VR has no settings pages (the F4SE Menu Framework is flat-only), so VR uses `SYNTH_custom.ini`. Head
 tracking and the vanilla voice hold need flat engine paths that VR does not have audited, so VR keeps
@@ -145,10 +145,15 @@ graph): `positive_response` HeadShakeYes `0x038C7B`, `negative_response` HeadSha
 `hand_on_chin` IdleThinking `0x1E81AC`, `point_far` PointForward `0x1793E3`, `salute` Salute `0x1793E7`, `applause`
 IdleClapping `0x141F3C`.
 
-When the line starts playing or reading, the game thread checks the speaker (same playthrough and plugin, loaded,
-alive, out of combat, standing, not interacting, not in a scene package or kill move) and dispatches
-`SYNTHWait.GestureByFormIds(actorId, idleId)`, which calls `Actor.PlayIdle`. One gesture per line, and one per NPC every
-10 s. A held or seated pose is skipped.
+The flat game thread checks the exact cue and record pair, save, reference, base and scene before attempting
+`CanUseIdle` and `AIProcess::PlayIdle`. Only nearby, loaded, stationary standing humans outside combat and scenes
+qualify. Existing idles and furniture win. One attempt per caption, at most one submission per speaker every 10 s.
+A submission can be refused. An accepted idle finishes under engine control.
+
+With both gesture switches on, experimental `[Speech] GestureExpressions=true` adds a small wide, pressed or rounded
+mouth accent. Visible text fallback for these lines uses the caption reading clock and existing text mouth shapes.
+Lip intensity zero disables accents. Native dialogue, busy mouths and unavailable playback checks suppress effects.
+No emotion channel is written. There is no voice replacement for game subtitles or change to delivery receipts.
 Source: `server/managers/DialogueManager/GestureCatalog.php`, `src/fallout/flat/flat_gesture.hpp`.
 
 ## Not verified
@@ -159,6 +164,6 @@ Source: `server/managers/DialogueManager/GestureCatalog.php`, `src/fallout/flat/
   script imports at packaging time). `Actor.SetLookAt` / `ClearLookAt` behaviour on Fallout 4 NPCs, and
   ordering of queued static calls, are unobserved.
 - The duck on spatial lines and the barge-in timing are unit-tested only.
-- Gesture idles: `SYNTHWait.pex` needs a rebuild with `GestureByFormIds`. Whether each idle plays from `PlayIdle`
+- Gesture idles and mouth accents need flat checks. Whether each idle plays from `PlayIdle`
   outside a scene, and how it blends with lip sync and head tracking, is unobserved. With a message-first reply format
   the gesture plays on a later line, not as the NPC starts speaking.

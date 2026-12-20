@@ -411,7 +411,8 @@ pn::NativeActorBatch actor_events(const json::Value& v, const pn::EventContext& 
     capture->session_id = c.session_id;
     capture->native_epoch = 1;
     const core::WorldPose pose{{}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})};
-    capture->scene = std::make_shared<const core::RuntimeSnapshot>(core::Game::fallout4, core::RuntimeVariant::flat,
+    capture->scene = std::make_shared<const core::RuntimeSnapshot>(core::Game::fallout4,
+        c.runtime_variant == "vr" ? core::RuntimeVariant::vr : core::RuntimeVariant::flat,
         core::RuntimeGeneration::from_value(c.generation), 1, epoch, pose, std::nullopt, std::nullopt, std::nullopt,
         core::ActorSnapshot{form(player.form_id), player.display_name.empty() ? "Player" : player.display_name, {}, player.origin_plugin,
                             player.playthrough_id},

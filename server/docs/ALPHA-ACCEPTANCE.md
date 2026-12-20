@@ -1,5 +1,9 @@
 # SYNTH server open-alpha acceptance
 
+## Resurrection ownership
+
+- [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.
+
 ## Timeline archive review
 
 - [ ] Review a mixed flat and VR inactive timeline. Verify load grouping, versions and reply counts.
@@ -911,6 +915,10 @@ Status: **OPEN**. Unchecked items remain open. The historical feature baseline w
 with client `f34da88`; see [HANDOFF.md](HANDOFF.md#current-cleanup-source) for current cleanup
 branches. HTTP tests, PHPUnit and the release audit are prerequisites. They are not game
 evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/design/ALPHA-ACCEPTANCE.md`.
+
+## Dialogue gesture cues and mouth accents
+
+Check sardonic, mocking and smirking replies for shrug, firm for pointing, grateful and gratitude for nod, amusement for laugh, disappointed and offended for head shake. Verify the first eligible line only, with no gesture on actions, VR or disabled sessions.
 
 ## Current dialogue return fixes
 

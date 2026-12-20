@@ -1,5 +1,9 @@
 # SYNTH server developer handoff
 
+## Resurrection ownership
+
+Flat and VR returns share one registration check. Keep the victim identity in the renewal key through both murder arrival orders.
+
 ## Profile connector choices
 
 Profiles saves named chat choices and targeted PipVision (`PROFILE_ITT_ID`) in profile metadata.
@@ -1160,6 +1164,10 @@ They remain in Git history at `bcb0c06` and in a private archive. The ledger hel
 workstation-specific deployment receipts, hashes and backup paths. It was not a current
 specification. Documents that cite it for evidence or remaining gates now point here. Current
 open requirements are listed above and in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md).
+
+## Dialogue gesture cues and mouth accents
+
+GestureCatalog routes additional direct reply moods to the same eight reviewed records. The existing flat gesture capability and global switch still gate delivery. No schema or voice changes.
 
 ## Ordinary dialogue delivery receipts
 

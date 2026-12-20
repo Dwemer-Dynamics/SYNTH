@@ -4,24 +4,22 @@
 // accepted context; this book keeps the newest one for the runtime generation it arrived in and, on the game thread,
 // applies each entry on the game's own clock through the ordinary NPC actions: Go To Place sends the NPC to the entry's
 // place and keeps it there (sent again when it wanders off), and sleep puts it in the nearest bed once it is at its
-// place. Only loaded NPCs are touched; a companion travelling with the player keeps no routine (FlatNpcAction). Nothing
-// is reported back: the server keeps the routine and the prompt, the game only follows it.
+// place. Only loaded NPCs can be directed. A companion travelling with the player keeps no routine.
 //
 // A meet entry (a one-time meeting with the player, server setting NPC_MEETINGS_ENABLED) runs like work but only on its
-// once_day, and while it runs it takes precedence over that NPC's sleep and work. While its NPC is unloaded and the
-// place is too, FlatNpcAction moves it there once instead of walking. The first time the game sees it at the place, the
-// next context carries that arrival once (schedule_arrival).
+// once_day. Read-only samples can see an unloaded reference at its marker. Only a meeting's first observed
+// arrival goes to the server. A work stay is local and must cover its whole window in game minutes.
 
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
 #include "fallout/fallout_runtime.hpp"
+#include "fallout/social_task.hpp"
 #include "protocol/v1_codec.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
-#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -48,58 +46,99 @@ class NpcScheduleBook final {
 public:
     // Worker thread: the list of one accepted context, for the generation its snapshot belongs to. A changed list
     // forgets the progress of entries it no longer holds.
-    void replace(const std::vector<protocol_native::NpcScheduleWire>& wire, core::RuntimeGeneration generation) {
+    void replace(const std::vector<protocol_native::NpcScheduleWire>& wire, core::RuntimeGeneration generation,
+        const std::string& playthrough, std::uint64_t sequence) {
+        std::scoped_lock lock{mutex_};
+        if (generation < generation_ || (generation == generation_ && sequence <= sequence_)) return;
+        if (generation != generation_) reset(generation);
+        sequence_ = sequence;
         std::vector<Entry> entries;
         for (const auto& item : wire) {
             const auto actor = form_id(item.actor.form_id);
             const auto place = item.location_form_id.empty() ? std::optional<std::uint32_t>{0} : form_id(item.location_form_id);
-            if (!actor || !place) continue;
-            entries.push_back(Entry{item.schedule_id + ":" + std::to_string(item.revision),
-                {*actor, item.actor.origin_plugin, item.actor.playthrough_id}, item.sleep, item.start_minute, item.end_minute,
-                *place, item.location_origin_plugin, item.meet, item.once_day, item.schedule_id, item.revision});
+            if (!actor || !place || item.actor.playthrough_id != playthrough ||
+                std::ranges::count(wire, item.schedule_id, &protocol_native::NpcScheduleWire::schedule_id) != 1) continue;
+            Entry entry{item.schedule_id + ":" + std::to_string(item.revision),
+                {*actor, item.actor.origin_plugin, playthrough}, item.sleep, item.start_minute, item.end_minute,
+                *place, item.location_origin_plugin, item.meet, item.once_day, item.schedule_id, item.revision};
+            const auto old = std::ranges::find(entries_, entry.key, &Entry::key);
+            if (old != entries_.end() && old->same_target(entry)) entry.progress = old->progress;
+            else if (pending_ && pending_->key == entry.key) cancel_pending();
+            entries.push_back(std::move(entry));
         }
-        std::scoped_lock lock{mutex_};
-        if (generation != generation_) progress_.clear();
-        generation_ = generation;
         entries_ = std::move(entries);
+        if (pending_ && std::ranges::find(entries_, pending_->key, &Entry::key) == entries_.end()) cancel_pending();
     }
 
-    // Game thread, every frame; does work at most once a second. A new generation drops the list and any pending
-    // request until the next context of that generation brings it again.
-    void pump(runtime::IFalloutRuntime& runtime, GameClock clock, core::SnapshotClock::time_point now) {
+    // Game thread. Return newly completed work stays for the local log. Position checks cannot move actors. Only one ordinary action can be in flight.
+    std::size_t pump(runtime::IFalloutRuntime& runtime, GameClock clock, core::SnapshotClock::time_point now) {
         std::scoped_lock lock{mutex_};
         const auto generation = runtime.generation();
-        if (generation != generation_) {
-            entries_.clear();
-            progress_.clear();
-            pending_.reset();
-            source_.reset();
-            arrivals_.clear();
-            generation_ = generation;
-        }
-        if (now < next_pump_ || !generation.valid()) return;
+        if (generation < generation_ && generation.valid()) return 0;
+        if (generation != generation_) reset(generation);
+        if (!generation.valid() || entries_.empty()) return 0;
+        const auto minute = std::uint64_t{clock.day} * 1440 + clock.minute;
+        if (now < next_pump_ && minute == last_minute_) return 0;
         next_pump_ = now + std::chrono::seconds{1};
+        if (!source_) source_.emplace(generation);
+        std::size_t completed = 0;
+        for (auto& entry : entries_) {
+            const auto day = active_day(entry, clock);
+            auto& progress = entry.progress;
+            if (pending_ && pending_->key == entry.key && (!day || day != progress.day ||
+                now >= pending_->request.deadline || minute < last_minute_)) {
+                cancel_pending();
+                source_.emplace(generation);
+            }
+            if (day && day != progress.day) {
+                progress = {};
+                progress.day = day;
+            }
+            if (entry.sleep || progress.done || !progress.day) continue;
+            const auto start = std::uint64_t{*progress.day} * 1440 + entry.start_minute;
+            const auto end = start + (1440 + entry.end_minute - entry.start_minute) % 1440;
+            const bool closing = !entry.meet && minute == end && !preempted(entry, clock);
+            if (!day && !closing) {
+                progress.marker = 0;
+                continue;
+            }
+            if (entry.meet && progress.arrived) continue;
+            if (!entry.meet && !progress.marker && (progress.sampled || minute != start)) continue;
+            progress.sampled = true;
+            runtime::RuntimeActionRequest sample{runtime::RuntimeActionName::go_to_place, entry.actor, {},
+                source_->token(), now + std::chrono::seconds{1}, "schedule:observe:" + entry.key};
+            sample.form = entry.location_form;
+            sample.form_plugin = entry.location_plugin;
+            sample.observe_place = true;
+            const auto result = runtime.execute_action(sample);
+            const auto marker = !result.pending && result.status == runtime::RuntimeActionStatus::succeeded &&
+                result.at_place ? result.observed_marker : 0U;
+            if (entry.meet) {
+                progress.arrived |= marker != 0;
+            } else {
+                // Only a start sample can begin a full stay. A gap or marker change breaks it permanently for this day.
+                if (!progress.marker) progress.marker = marker;
+                else if (minute < last_minute_ || minute > last_minute_ + 1 || marker != progress.marker) progress.marker = 0;
+                if (closing && progress.marker) {
+                    progress.done = true;
+                    ++completed;
+                }
+            }
+        }
+        last_minute_ = minute;
         if (pending_) {
             const auto result = runtime.execute_action(pending_->request);
-            if (result.pending && now < pending_->request.deadline) return;
-            settle(pending_->key, pending_->request.name, result, now, pending_->arrival);
-            pending_.reset();
-            return;
+            if (result.pending) return completed;
+            const auto entry = std::ranges::find(entries_, pending_->key, &Entry::key);
+            if (entry != entries_.end()) settle(entry->progress, pending_->request.name, result, now);
+            cancel_pending();
+            return completed;
         }
-        if (!source_) source_.emplace(generation);
         for (std::size_t checked = 0; checked < entries_.size(); ++checked) {
-            const auto& entry = entries_[cursor_++ % entries_.size()];
-            const auto day = routine_day(entry.start_minute, entry.end_minute, clock);
-            // A meeting runs only on its own game day.
-            if (!day || (entry.once_day && *day != *entry.once_day)) continue;
-            // A meeting running now takes precedence over the same NPC's sleep and work.
-            if (!entry.meet && std::ranges::any_of(entries_, [&](const Entry& other) {
-                    const auto meet_day = other.meet ? routine_day(other.start_minute, other.end_minute, clock) : std::nullopt;
-                    return meet_day && other.once_day && *meet_day == *other.once_day && other.actor.form_id == entry.actor.form_id
-                        && other.actor.origin_plugin == entry.actor.origin_plugin;
-                }))
-                continue;
-            auto& progress = progress_[entry.key + ":" + std::to_string(*day)];
+            auto& entry = entries_[cursor_++ % entries_.size()];
+            const auto day = active_day(entry, clock);
+            if (!day) continue;
+            auto& progress = entry.progress;
             if (progress.done || now < progress.next_try) continue;
             // Sleep is tried first; when the NPC is not at its place yet it is sent there, at most every 90 seconds. Work
             // only sends it there, which also brings it back when it wandered off.
@@ -112,36 +151,42 @@ public:
                     std::to_string(++serial_)};
             request.form = entry.location_form;
             request.form_plugin = entry.location_plugin;
-            std::optional<Arrival> arrival;
-            if (entry.meet) arrival = Arrival{{entry.schedule_id, entry.revision, *day}, entry.actor.playthrough_id, generation};
             const auto result = runtime.execute_action(request);
-            if (result.pending) {
-                pending_ = Pending{entry.key + ":" + std::to_string(*day), std::move(request), std::move(arrival)};
-                return;
-            }
-            settle(entry.key + ":" + std::to_string(*day), request.name, result, now, arrival);
-            return;
+            if (result.pending) pending_ = Pending{entry.key, std::move(request)};
+            else settle(progress, request.name, result, now);
+            return completed;
         }
+        return completed;
     }
 
-    // Worker thread: the first meeting arrival of this generation and playthrough not yet carried by an accepted context.
+    // Retry only while the same meeting remains in the accepted list for this load.
     [[nodiscard]] std::optional<protocol_native::ScheduleArrival> arrival(core::RuntimeGeneration generation,
         const std::string& playthrough) {
         std::scoped_lock lock{mutex_};
-        for (const auto& item : arrivals_)
-            if (!item.sent && item.generation == generation && item.playthrough == playthrough) return item.wire;
+        for (const auto& entry : entries_)
+            if (generation == generation_ && entry.actor.playthrough_id == playthrough &&
+                entry.progress.arrived && !entry.progress.sent && entry.once_day)
+                return protocol_native::ScheduleArrival{entry.schedule_id, entry.revision, *entry.once_day};
         return std::nullopt;
     }
 
-    // Worker thread: an accepted context carried this arrival; it is not sent again.
-    void arrival_sent(const protocol_native::ScheduleArrival& wire) {
+    // A delayed acknowledgement must never retire a later load's observation.
+    void arrival_sent(const protocol_native::ScheduleArrival& wire, core::RuntimeGeneration generation,
+        const std::string& playthrough) {
         std::scoped_lock lock{mutex_};
-        for (auto& item : arrivals_)
-            if (item.wire.schedule_id == wire.schedule_id && item.wire.revision == wire.revision && item.wire.day == wire.day)
-                item.sent = true;
+        for (auto& entry : entries_)
+            if (generation == generation_ && entry.actor.playthrough_id == playthrough && entry.progress.arrived &&
+                entry.schedule_id == wire.schedule_id && entry.revision == wire.revision && entry.once_day == wire.day)
+                entry.progress.sent = true;
     }
 
 private:
+    struct Progress {
+        core::SnapshotClock::time_point next_try{}, next_travel{};
+        bool tried_sleep{}, done{}, sampled{}, arrived{}, sent{};
+        std::optional<std::uint32_t> day;
+        std::uint32_t marker{};
+    };
     struct Entry {
         std::string key;
         runtime::RuntimeActorIdentity actor;
@@ -153,22 +198,49 @@ private:
         std::optional<std::uint32_t> once_day;
         std::string schedule_id;
         std::uint64_t revision{};
-    };
-    struct Arrival {
-        protocol_native::ScheduleArrival wire;
-        std::string playthrough;
-        core::RuntimeGeneration generation;
-        bool sent{};
-    };
-    struct Progress {
-        core::SnapshotClock::time_point next_try{}, next_travel{};
-        bool tried_sleep{}, done{};
+        Progress progress{};
+
+        // Even a reused revision cannot transfer evidence between actors, destinations or windows.
+        bool same_target(const Entry& other) const {
+            return actor.form_id == other.actor.form_id && runtime::social_plugin_equal(actor.origin_plugin, other.actor.origin_plugin) &&
+                actor.playthrough_id == other.actor.playthrough_id && location_form == other.location_form &&
+                runtime::social_plugin_equal(location_plugin, other.location_plugin) && sleep == other.sleep && meet == other.meet &&
+                start_minute == other.start_minute && end_minute == other.end_minute && once_day == other.once_day;
+        }
     };
     struct Pending {
         std::string key;
         runtime::RuntimeActionRequest request;
-        std::optional<Arrival> arrival;
     };
+
+    // One outstanding action owns the token. Revoke it before a stale VM ticket can be used again.
+    void cancel_pending() {
+        if (source_) source_->cancel();
+        source_.reset();
+        pending_.reset();
+    }
+
+    void reset(core::RuntimeGeneration generation) {
+        cancel_pending();
+        entries_.clear();
+        generation_ = generation;
+        sequence_ = last_minute_ = 0;
+        next_pump_ = {};
+    }
+
+    // Meetings take precedence over the same actor's daily work and sleep.
+    bool preempted(const Entry& entry, GameClock clock) const {
+        return !entry.meet && std::ranges::any_of(entries_, [&](const Entry& other) {
+            return other.meet && other.once_day && other.once_day == routine_day(other.start_minute, other.end_minute, clock) &&
+                other.actor.form_id == entry.actor.form_id && runtime::social_plugin_equal(other.actor.origin_plugin, entry.actor.origin_plugin);
+        });
+    }
+
+    std::optional<std::uint32_t> active_day(const Entry& entry, GameClock clock) const {
+        const auto day = routine_day(entry.start_minute, entry.end_minute, clock);
+        if (!day || (entry.once_day && day != entry.once_day) || preempted(entry, clock)) return std::nullopt;
+        return day;
+    }
 
     [[nodiscard]] static std::optional<std::uint32_t> form_id(const std::string& text) {
         std::uint32_t value{};
@@ -179,16 +251,10 @@ private:
     }
 
     // What one answer means for the occurrence: a sleeping NPC is done for the night; a walk is not repeated for a
-    // while, and a refusal (not loaded, busy, no bed yet) is tried again later. A meeting's NPC seen at its place is
-    // kept once as that meeting's arrival.
-    void settle(const std::string& key, runtime::RuntimeActionName name, const runtime::RuntimeActionResult& result,
-        core::SnapshotClock::time_point now, const std::optional<Arrival>& arrival) {
-        auto& progress = progress_[key];
+    // while. Only the independent position sample can certify arrival.
+    static void settle(Progress& progress, runtime::RuntimeActionName name, const runtime::RuntimeActionResult& result,
+        core::SnapshotClock::time_point now) {
         const bool succeeded = !result.pending && result.status == runtime::RuntimeActionStatus::succeeded;
-        if (arrival && succeeded && result.at_place && std::ranges::none_of(arrivals_, [&](const Arrival& item) {
-                return item.wire.schedule_id == arrival->wire.schedule_id && item.wire.revision == arrival->wire.revision &&
-                    item.wire.day == arrival->wire.day; }) && arrivals_.size() < 32)
-            arrivals_.push_back(*arrival);
         progress.next_try = now + std::chrono::seconds{15};
         if (name == runtime::RuntimeActionName::sleep) {
             progress.tried_sleep = true;
@@ -201,8 +267,7 @@ private:
     std::mutex mutex_;
     core::RuntimeGeneration generation_{};
     std::vector<Entry> entries_;
-    std::map<std::string, Progress> progress_;
-    std::vector<Arrival> arrivals_;
+    std::uint64_t sequence_{}, last_minute_{};
     std::optional<Pending> pending_;
     std::optional<core::CancellationSource> source_;
     core::SnapshotClock::time_point next_pump_{};

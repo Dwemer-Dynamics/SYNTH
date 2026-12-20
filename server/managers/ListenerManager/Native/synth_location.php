@@ -9,7 +9,8 @@ const SYNTH_LOCATION_ANCESTRY_LIMIT = 8;
 
 function synth_location_ancestry_supported(array $event): bool
 {
-    return ($event['protocol_version'] ?? null) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+    return ($event['protocol_version'] ?? null) === 2
+        && \Synth\Managers\ContextManager\ActorObservations::supported($event)
         && count(array_diff(['context.location_identity', 'context.location_ancestry'], $event['capabilities'] ?? [])) === 0;
 }
 

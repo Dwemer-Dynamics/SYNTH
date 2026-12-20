@@ -157,6 +157,7 @@ struct AudioConfig {
     std::uint32_t head_tracking_release_seconds{10};
     // Flat [Speech] Gestures: offer speech.gesture.v1 so a reply's first line may carry a gesture idle. VR never does.
     bool speech_gestures{};
+    bool gesture_expressions{};  // Optional lower-face accents for reviewed gesture cues only.
     bool drunk_stumbles{};
     std::uint32_t pre_clip_ms{100};
     std::uint32_t post_clip_ms{100};
@@ -551,6 +552,8 @@ inline void apply(Config& config,
         config.audio.head_tracking_release_seconds = parse_range(value, 0, 60, qualified);
     else if (section == "Speech" && key == "Gestures")
         config.audio.speech_gestures = parse_bool(value, qualified);
+    else if (section == "Speech" && key == "GestureExpressions")
+        config.audio.gesture_expressions = parse_bool(value, qualified);
     else if (section == "Speech" && key == "Stumbles")
         config.audio.drunk_stumbles = parse_bool(value, qualified);
     else if (section == "Menu" && (key == "ContextCorner" || key == "InfoHudCorner")) {

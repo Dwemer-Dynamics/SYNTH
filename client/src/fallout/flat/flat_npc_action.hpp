@@ -13,8 +13,7 @@
 namespace synth::adapters::commonlib {
 // Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item, Take Held Item and Go To Place: one owned SYNTHWait Papyrus
 // call each (Go To Place reuses Return Home's walk to a marker). The daily routine (NpcScheduleBook) sends sleep and
-// Go To Place through here too, with action ids starting "schedule:". A routine meeting ("schedule:meet:") whose NPC
-// and place are both unloaded is moved to the place's marker once instead (MeetArriveByFormIds); a loaded NPC only walks.
+// Go To Place through here too. Schedule position samples never dispatch a script.
 // The VM sees only a random ticket and form IDs; the pump polls the script's answer and then the game's own state, and
 // reports success only for what it observed. Like FlatAttackAction, one action is in flight at a time.
 class FlatNpcAction final {
@@ -192,7 +191,7 @@ public:
         if (core::SnapshotClock::now()>=request.deadline) return {Status::timed_out,"the NPC action expired before it ran"};
         {
             std::scoped_lock lock{mutex_};
-            if (job_ && job_->action==request.action_id) {
+            if (!request.observe_place && job_ && job_->action==request.action_id) {
                 if (job_->cancellation.is_cancelled() || core::SnapshotClock::now()>=job_->deadline)
                     return {Status::timed_out,"the NPC action was started but its result was not observed in time"};
                 if (job_->done && !job_->success) { job_->consumed=true;return {Status::rejected,"the game refused the NPC action"}; }
@@ -206,29 +205,14 @@ public:
                 }
                 return {Status::unavailable,"NPC action dispatched; awaiting the game's result",{},{},true};
             }
-            if (job_ && !job_->consumed && !job_->cancellation.is_cancelled() && core::SnapshotClock::now()<job_->deadline)
+            if (!request.observe_place && job_ && !job_->consumed && !job_->cancellation.is_cancelled() && core::SnapshotClock::now()<job_->deadline)
                 return {Status::unavailable,"another NPC action is still pending"};
         }
         // A new action only: a pending one is judged by its result above, even mid-animation.
         if (menu_mode_active()) return {Status::unavailable,"a menu is open"};
-        // A routine meeting whose NPC is not loaded: moved once to the place, only while the place is not loaded either,
-        // so no one sees it appear. A loaded NPC is never moved this way; it walks below like any Go To Place.
-        if (request.name==Name::go_to_place && request.action_id.starts_with("schedule:meet:") && !actor.Get3D()) {
-            if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled()) return {Status::unavailable,"the NPC is unavailable"};
-            if (teammate(actor)) return {Status::rejected,"the NPC travels with the player and keeps no routine"};
-            if (FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
-                return {Status::rejected,"the NPC is waiting for the player; release the wait first"};
-            auto* marker=place_marker(request);
-            if (!marker) return {Status::rejected,"the place has no marker the game can walk to"};
-            if (near(actor,*marker,kPlaceRadius)) {
-                runtime::RuntimeActionResult result{Status::succeeded,"the NPC is already at the place"};
-                result.at_place=true;
-                return result;
-            }
-            if (marker->Get3D()) return {Status::unavailable,"the place is loaded; the unloaded NPC is not moved into sight"};
-            return dispatch(actor,request,"MeetArriveByFormIds",marker->GetFormID());
-        }
-        if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled() || !actor.Get3D() || !actor.currentProcess ||
+        const bool loaded=actor.Get3D()!=nullptr;
+        if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled() || (loaded && !actor.currentProcess) ||
+            (!loaded && !request.observe_place) ||
             actor.lifeState!=0 || actor.knockState!=0 || actor.inSyncAnim ||
             (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))!=0)
             return {Status::unavailable,"the NPC is unavailable, restrained or in a scene"};
@@ -241,6 +225,18 @@ public:
         // A daily routine (NpcScheduleBook) never pulls a companion away from the player.
         if (request.action_id.starts_with("schedule:") && teammate(actor))
             return {Status::rejected,"the NPC travels with the player and keeps no routine"};
+        // Sample only the resolved reference pair. An unloaded actor cannot be moved or credited beside a loaded marker.
+        if (request.observe_place) {
+            if (request.name!=Name::go_to_place || !request.action_id.starts_with("schedule:"))
+                return {Status::rejected,"invalid schedule sample"};
+            auto* marker=place_marker(request);
+            if (!marker || marker->IsDisabled() || !marker->GetFormID() || (!loaded && marker->Get3D()))
+                return {Status::unavailable,"no eligible schedule marker"};
+            runtime::RuntimeActionResult result{Status::succeeded,"sampled schedule position"};
+            result.at_place=near(actor,*marker,kPlaceRadius);
+            result.observed_marker=marker->GetFormID();
+            return result;
+        }
         const char* function{};
         std::uint32_t object{};
         switch (request.name) {

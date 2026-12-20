@@ -58,6 +58,8 @@ struct DialogueCaption final {
     // speech.gesture.v1 (flat): the retained speaker and the Fallout4.esm idle it plays once as this line starts.
     struct Gesture { std::uint32_t speaker_form_id{}; std::string speaker_plugin, playthrough_id, cue; std::uint32_t idle_form_id{}; };
     std::optional<Gesture> gesture{};
+    mutable bool gesture_attempted{};  // Game thread only, including interrupted text that resumes.
+    mutable double reading_fraction{};  // Active reading time excludes pauses and voice interruptions.
     std::optional<std::uint64_t> drunk_until_ticks{};  // Only ordinary retained NPCs. Zero clears a previous reply.
 
     // Both playback and captions check this without blocking the game thread or the media worker.
@@ -179,8 +181,11 @@ public:
             pending_.pop_front();
             active_->mark_delivery(DialogueDelivery::reading);
             // Byte count is conservative for non-ASCII; preserve the complete text.
-            expires_ = now + std::chrono::milliseconds{
-                std::clamp<std::size_t>(1500 + active_->text.size() * 55, 3000, 30000)};
+            expires_ = now + reading_duration();
+        }
+        if (active_ && active_->gesture) {
+            active_->reading_fraction = std::clamp(1.0 - std::chrono::duration<double, std::milli>(expires_ - now).count()
+                / static_cast<double>(reading_duration().count()), 0.0, 1.0);
         }
         return active_;
     }
@@ -192,6 +197,11 @@ public:
     }
 
 private:
+    // Keep optional silent mouth movement on the same timer as the active caption.
+    [[nodiscard]] std::chrono::milliseconds reading_duration() const noexcept {
+        return std::chrono::milliseconds{std::clamp<std::size_t>(1500 + active_->text.size() * 55, 3000, 30000)};
+    }
+
     // A late player fallback must precede any text already waiting for that same player.
     void insert_ordered(Caption caption) {
         const auto before = std::find_if(pending_.begin(), pending_.end(), [&](const Caption& queued) {

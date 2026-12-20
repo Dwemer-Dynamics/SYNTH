@@ -13,6 +13,9 @@
 
 ## Manual conversation groups
 
+- [ ] Interrupt initialization before the status arrives. Verify the client stays running and group
+      controls remain unavailable until a complete initialization grants them.
+
 - [ ] In Scene, choose two same-name actors. Check the nearer bystander stays out. Verify six choices,
       removal, End group, a new joining after removal, and reset on loading a save.
 - [ ] Aim, use Talk, and try a unique opening name with Name Addressing on. Verify one speaker and
@@ -199,6 +202,10 @@
 - [ ] Choose same-name actors by form ID, switch tabs, load more history and verify a letter containing only `0` remains visible.
       Change loads during a read and check that the stale page never appears.
 
+## Dialogue gesture cues and mouth accents
+
+Check all eight gesture pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
+
 ## Speech polish
 
 See [SPEECH-POLISH.md](SPEECH-POLISH.md).
@@ -320,6 +327,12 @@ See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
 See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
 ## NPC tasks, places and routines
+
+- [ ] Flat meetings with both references unloaded. Check near, far, mismatched plugin, disabled marker and a
+  loaded destination. Verify no teleport and one accepted arrival only for the correct day, revision and load.
+- [ ] Flat work across midnight. Check the log once at the end. Repeat with a missed minute, combat, Wait,
+  meeting override, departure and return, changed marker, cancellation during a walk and an older save.
+  No interrupted stay should complete. Check the next full window independently.
 
 - [ ] Automated: both DLLs built; the server lints; the migration bootstraps on a disposable database.
 - [ ] Model answers: an NPC takes on a promised task, sees it in `<npc_tasks>`, closes it, and an overdue task expires.
@@ -863,6 +876,14 @@ Stability:
       tested with the HMD position and controller input.
 - [ ] Presentation: replies are readable in the headset, and VR subtitle/notification
       behavior is acceptable.
+- [ ] VR NPC return. Observe a registered dead NPC, revive that same reference, and keep it loaded for
+  two more periodic samples. Verify one history entry and retired death facts. Repeat with a menu,
+  unload, changed handle, reanimation, save load and old server. Each must suppress the return.
+- [ ] VR action grants. Register a test action before init. Verify one callback and one result after
+  acknowledgement, none after cancellation or an old server response. Confirm early delivery
+  cannot enable unsupported combat actions.
+- [ ] VR world and controls. Verify nested location parents only after acknowledgement. Check mode,
+  model slot and audience after a successful SYNTH Control refresh and a failed refresh.
 - [ ] Lipsync, if enabled in VR, is visible and resets after the line.
 - [ ] Actions advertised by the VR capability manifest only. Halt, interrupt, menu pause,
       combat cancel and generation invalidation as in the flat lane.

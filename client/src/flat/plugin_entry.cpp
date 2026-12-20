@@ -955,8 +955,10 @@ void pump_runtime_impl() {
                           shown ? "shown" : "not shown (no message box)");
             }
         } catch (...) {}
-        if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active())
-            session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
+        if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active()) {
+            const auto stays = session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
+            if (stays) REX::INFO("SYNTH schedules: {} work stays completed by position samples on day {} minute {}", stays, clock->first, clock->second);
+        }
         // In-game chat panel (P48): the status HUD line, then the chatbox's History, Delete, scene note and Continue orders.
         synth::ChatPanel::get().publishStatus(session->chat_status());
         session->pump_chat_panel(synth::adapters::commonlib::playthrough_id(), runtime->generation().value(),
@@ -1007,7 +1009,7 @@ void pump_runtime_impl() {
         const auto playback_frame = session->playback_frame();
         const auto caption = session->subtitle_frame(
             runtime->generation().value(), playback_frame, runtime_paused || menu_mode, now);
-        dialogue_subtitles.present(configuration.behavior.show_subtitles ? caption : nullptr);
+        const bool caption_accepted = dialogue_subtitles.present(configuration.behavior.show_subtitles ? caption : nullptr);
         if (caption && configuration.behavior.show_subtitles && caption->recent_npc_pending &&
             !caption->cancellation.is_cancelled() && !caption->scene_rejected()) {
             caption->recent_npc_pending = false;
@@ -1020,14 +1022,15 @@ void pump_runtime_impl() {
             REX::INFO("SYNTH facing: request={} utterance={} speaker={:08X} listener={:08X}: {}",
                 facing.request_id, facing.utterance_id, facing.speaker.form_id, facing.listener.form_id, result->detail);
         }
-        synth::adapters::commonlib::FlatGesture::pump(caption, runtime->generation().value(),
-                                                      configuration.audio.speech_gestures, menu_mode || runtime_paused);
+        const auto accent = synth::adapters::commonlib::FlatGesture::pump(caption, runtime->generation().value(),
+            configuration.audio.speech_gestures, menu_mode || runtime_paused,
+            configuration.audio.gesture_expressions, caption_accepted);
         synth::adapters::commonlib::FlatDrunkStumble::pump(caption, runtime->generation().value(),
             configuration.audio.drunk_stumbles, menu_mode || runtime_paused, playback_frame.has_value());
         face_animation.pump(playback_frame,
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,
-                            now, *runtime);
+                            now, *runtime, playback_frame || caption_accepted ? accent : nullptr);
         pump_speech_exchange(facing_request, configuration, menu_mode || runtime_paused, now);
         session->drain_notifications(present_notification);
         if (session->halt_complete()) {

@@ -59,6 +59,14 @@ public:
         return accepted;
     }
 
+    // Optional frame effects yield immediately when another thread is updating mouth ownership.
+    [[nodiscard]] bool busy_or_contended(std::uint32_t form_id, std::uint64_t generation) {
+        std::unique_lock lock{mutex_, std::try_to_lock};
+        if (!lock.owns_lock()) return true;
+        const auto found = marks_.find(form_id);
+        return found != marks_.end() && found->second.generation == generation;
+    }
+
     // Any thread: true while the actor is marked in the current generation.
     [[nodiscard]] bool is_busy(std::uint32_t form_id) {
         return is_busy(form_id, generation_.load(std::memory_order_acquire));

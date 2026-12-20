@@ -21,6 +21,13 @@ public audience. Close still applies its short hearing range. Loading a save cle
 
 Only a paired flat session granted manual_group offers these controls. Existing menu fallback and
 VR keep their own target controls. A full capability list can defer the grant to the expanded init.
+A failed or incomplete init clears manual group support without reading a missing status.
+
+## Schedule position checks
+
+[Work stays and visits](NPC-TASKS.md#work-stays-and-visit-evidence) use flat game-thread reference samples.
+Only meeting arrivals ride context publications. Work completions are local log counts. Check unloaded
+positions and pending walk cancellation in Fallout before treating either path as verified in game.
 
 ## Chat reading position
 
@@ -158,6 +165,10 @@ and VR builds. Ordinary flat tracking uses `actors.positions`. No snapshot data 
 
 `DesktopInput` owns keyboard edges and checks focus. `PlayerDialogue` owns the recording.
 Retirement closes the device before remote cleanup. See [desktop input](SPEECH-POLISH.md#desktop-input).
+
+## Dialogue gesture cues and mouth accents
+
+Flat gesture playback now uses the game-thread idle API. See [Speech polish](SPEECH-POLISH.md) for optional gesture expressions and silent caption timing. Native results remain unverified.
 
 ## Speech polish candidate (P49)
 
@@ -912,6 +923,11 @@ See [README](../../README.md#build-and-test) for the commands. Points to know:
   obligations. See [PUBLICATION-CHECKLIST.md](PUBLICATION-CHECKLIST.md).
 - `PickupItem` is disabled. Native approach, transfer and cleanup are unproven. See
   [PICKUP-ACTION.md](PICKUP-ACTION.md).
+- VR 1.2.72 samples loaded NPC returns on the periodic world capture. The same handle, reference,
+  base and save must survive a dead sample and two alive samples. Only the negotiated return
+  record is enabled. The current location can include its acknowledged parent chain. SYNTH Control
+  reports confirmed mode, slot and audience in the headset. The VR client recognizes negotiated
+  plugin actions and early delivery without granting any additional native combat orders.
 - VR has no wait/restraint controller and no Menu Framework pages. VR presentation, input,
   lipsync and subtitles each need their own headset acceptance. Flat offsets must never be
   reused in VR.

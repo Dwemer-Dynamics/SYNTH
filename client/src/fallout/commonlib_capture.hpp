@@ -264,9 +264,7 @@ private:
         location_file ? std::string{location_file->GetFilename()} : std::string{}};
     // Ancestry exists only beside a valid runtime identity for the same first form.
     std::optional<core::LocationAncestry> ancestry;
-#ifndef SYNTH_WITH_F4SEVR
     if (location_ref.valid()) ancestry = location_ancestry(*current_location, plugins);
-#endif
     if (ancestry && !ancestry->valid_for(location_ref)) ancestry.reset();
     return core::WorldState{std::move(location), std::move(cell_name), std::move(worldspace),
                             std::move(weather), interior, ticks,
@@ -1578,7 +1576,8 @@ struct NearbyReferenceSnapshots final {
                                                         const std::string& playthrough,
                                                         RE::PlayerCharacter* player,
                                                         bool include_inventory = false,
-                                                        bool include_details = true) {
+                                                        bool include_details = true,
+                                                        [[maybe_unused]] std::uint32_t observation_handle = 0) {
     const auto* display = const_cast<RE::Actor&>(actor).GetDisplayFullName();
     const auto name = display == nullptr || *display == '\0' ? std::string{"Unnamed actor"}
                                                               : std::string{display};
@@ -1594,6 +1593,10 @@ struct NearbyReferenceSnapshots final {
     auto* npc = actor.GetNPC();
     const auto base_form_id = npc == nullptr ? actor.GetFormID() : npc->GetFormID();
     auto base_plugin = npc == nullptr ? plugin : origin_plugin(*npc);
+#if defined(SYNTH_WITH_F4SEVR)
+    // Ordinary snapshots can use reference defaults. A return needs the actual base and its plugin.
+    if (!npc || !base_form_id || base_plugin.empty()) observation_handle = 0;
+#endif
     if (base_plugin.empty()) base_plugin = plugin;
     std::string sex;
     std::string voice_type;
@@ -1673,7 +1676,9 @@ struct NearbyReferenceSnapshots final {
         }
     }
     auto with_stats = std::move(captured).with_actor_stats(std::move(stats));
-#if !defined(SYNTH_WITH_F4SEVR)
+#if defined(SYNTH_WITH_F4SEVR)
+    if (observation_handle) with_stats = std::move(with_stats).with_observation_handle(observation_handle);
+#else
     with_stats = std::move(with_stats).with_companion_faction(current_companion_faction(actor, npc));
 #endif
     // Deep capture only; one bounded read set per selected actor, never in the shallow discovery scan.
@@ -1856,8 +1861,10 @@ struct NearbyActorDiscovery final {
         const auto distance_squared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
         if (!std::isfinite(distance_squared)) { captured.observation = "partial"; return; }
         Candidate candidate{distance_squared, form_id, std::move(actor)};
-#if !defined(SYNTH_WITH_F4SEVR)
         auto copied_handle = handle;
+#if defined(SYNTH_WITH_F4SEVR)
+        candidate.handle = copied_handle.native_handle();
+#else
         candidate.handle = copied_handle.get_handle();
 #endif
         // Keep the farthest retained actor at the heap root; all positions
@@ -1924,7 +1931,7 @@ struct NearbyActorDiscovery final {
         try {
             result.push_back(actor_snapshot(*candidate.reference, playthrough,
                                             const_cast<RE::PlayerCharacter*>(&player),
-                                            false, false));
+                                            false, false, candidate.handle));
 #if !defined(SYNTH_WITH_F4SEVR)
             if (discovery) discovery->handles[discovery->count++] = candidate.handle;
 #endif

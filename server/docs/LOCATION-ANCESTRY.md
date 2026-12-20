@@ -5,7 +5,7 @@ Nothing here is verified in game.
 
 ## What arrives
 
-A flat v2 context that negotiated `context.location_identity` and `context.location_ancestry`
+A flat or VR 1.2.72 v2 context that negotiated `context.location_identity` and `context.location_ancestry`
 may carry `payload.world.location_ancestry` beside `world.location_ref`: the player's current
 `BGSLocation` and its parent chain, nearest first, at most eight plugin-local entries, with an
 explicit `end` (`root`, `unresolved`, `cycle` or `depth_limit`). The client decodes every
@@ -24,7 +24,7 @@ the SYNTH client's `docs/design/LOCATION-ANCESTRY.md`.
 - No `(plugin, local FormID)` pair twice, compared case-insensitively by plugin.
 - The first entry is the same form as `location_ref`: its 24 low bits for a full slot, 12 for an
   `FE` light slot. Runtime-created `FF` forms are refused.
-- The field needs `location_ref` and both capabilities on a v2 flat event. Init acknowledges it
+- The field needs `location_ref` and both capabilities on a flat or VR 1.2.72 v2 event. Init acknowledges it
   with `location_ancestry: true` only when the init asked for both.
 
 Every failure is `invalid_world_state` or `invalid_payload` with a specific issue code. There is

@@ -46,6 +46,10 @@ final class GestureCatalog
         'assertive' => 'point_far',
         'respectful' => 'salute',
         'impressed' => 'applause',
+        // Additional reply moods share the reviewed standing idles.
+        'sardonic' => 'shrug', 'mocking' => 'shrug', 'smirking' => 'shrug',
+        'firm' => 'point_far', 'grateful' => 'positive_response', 'gratitude' => 'positive_response',
+        'amusement' => 'laugh', 'disappointed' => 'negative_response', 'offended' => 'negative_response',
     ];
 
     /** The flat v2 lane that listed the capability; VR and v1 never may. */

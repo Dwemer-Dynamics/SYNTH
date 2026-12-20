@@ -415,7 +415,8 @@ final class WorldKnowledgeGameplayDao
      * @param array{severity: string, score: int, expires: ?int}|null $rating
      */
     public function foldMurder(string $playthroughId, string $rule, string $textEnd, int $from, int $to, ?string $subjectTag,
-        ?string $subjectName, ?string $text, array $audienceTags, array $spread = [], ?array $rating = null): bool
+        ?string $subjectName, ?string $text, array $audienceTags, array $spread = [], ?array $rating = null,
+        ?string $deathKey = null): bool
     {
         $spreadTags = [];
         foreach ($spread as $step) {
@@ -425,6 +426,7 @@ final class WorldKnowledgeGameplayDao
 
         return $this->connection()->executeStatement(
             "UPDATE public.core_worldknowledge_fact f SET rule = 'crime',
+                renew_key = COALESCE(CAST(? AS text), f.renew_key),
                 subject_tag = COALESCE(CAST(? AS text), f.subject_tag), subject_name = COALESCE(CAST(? AS text), f.subject_name),
                 fact_text = COALESCE(CAST(? AS text), f.fact_text),
                 audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
@@ -438,7 +440,7 @@ final class WorldKnowledgeGameplayDao
                             WHERE playthrough_id = ? AND rule = ? AND gamets BETWEEN ? AND ?
                               AND right(fact_text, length(CAST(? AS text))) = ?
                             ORDER BY gamets DESC, id DESC LIMIT 1 FOR UPDATE)",
-            [$subjectTag, $subjectName, $text, self::textArray($audienceTags),
+            [$deathKey, $subjectTag, $subjectName, $text, self::textArray($audienceTags),
              $score, $rating['severity'] ?? null, $score, json_encode($spread, JSON_THROW_ON_ERROR),
              $score, self::textArray(array_values(array_unique($spreadTags))), $score, $rating['expires'] ?? null, $score,
              $playthroughId, $rule, $from, $to, $textEnd, $textEnd]
@@ -451,13 +453,13 @@ final class WorldKnowledgeGameplayDao
      * just before $gamets, which also ends its rumor spread and its renewals. Returns how many. Runs inside the caller's
      * transaction.
      */
-    public function endDeathFacts(string $playthroughId, string $subjectTag, int $gamets): int
+    public function endDeathFacts(string $playthroughId, int $actorIdentityId, int $gamets): int
     {
         return $this->connection()->executeStatement(
             "UPDATE public.core_worldknowledge_fact SET expires_gamets = CAST(? AS bigint) - 1
-              WHERE playthrough_id = ? AND subject_tag = ? AND rule IN ('death', 'crime') AND source = 'game'
+              WHERE playthrough_id = ? AND starts_with(renew_key, ?) AND rule IN ('death', 'crime') AND source = 'game'
                 AND gamets <= ? AND (expires_gamets IS NULL OR expires_gamets >= ?)",
-            [$gamets, $playthroughId, $subjectTag, $gamets, $gamets]
+            [$gamets, $playthroughId, 'actor-death:' . $actorIdentityId . ':', $gamets, $gamets]
         );
     }
 
