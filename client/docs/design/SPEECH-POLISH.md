@@ -125,6 +125,11 @@ Built 2026-12-18; flat and VR plugins compile, not run in game. Both switches ar
 client list `speech.gesture.v1`, and the server grants it (init status `speech_gesture`) only while the global
 `DIALOGUE_GESTURES` is on. VR never lists it.
 
+When a full flat manifest would omit the enabled offer, it replaces the descriptive `context.points_of_interest`
+label. If the size negotiation offer also fell out, it replaces `context.nearby_items`. Neither label gates a
+server grant. Exchange stays available. A larger manifest still requires a server acknowledgement and a later
+session. Older clients skip unknown idle pairs and continue speech.
+
 The server picks the gesture from the reply's mood (`GestureCatalog`), so there is no model call. A direct reply to typed
 or spoken input gets at most one `payload.gesture` (`cue`, `plugin`, `form_id`); never a reply that carries an action,
 Rechat, the narrator, Director lines, bored lines or companion remarks.
@@ -137,7 +142,11 @@ that is its first line. A streamed line can leave before the model names them:
   a gesture, and it rides a later line. The last sentence always waits for the end of the stream, so a reply with a
   mapped mood and no action still gets its gesture, and speech is never held back for it.
 
-Outside reciprocal toasts, a mood with no reviewed idle gives no gesture. The client decodes a malformed gesture as absent and still plays the line.
+A whole greeting (Hello, Hello there, Hi, Hey there) selects `greet` IdleDeaconGreet `0x1BA665`.
+Whole directions from the speaker's perspective select `point_left` PointLeft `0x1793E4` (to or on my left),
+`point_right` PointRight `0x1793E5` (to or on my right) or `point_back` PointBack `0x1793E6` (behind me or
+right behind me). Case, periods and exclamation marks do not matter. Other than these lines and reciprocal
+toasts, a mood with no reviewed idle gives no gesture. The client decodes a malformed gesture as absent and still plays the line.
 
 Each cue is one standalone Fallout4.esm IDLE read from the game master (no parent idle and no conditions, human behaviour
 graph): `positive_response` HeadShakeYes `0x038C7B`, `negative_response` HeadShakeNo `0x038C7A`, `shrug` Shrug

@@ -32,6 +32,22 @@
         <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
     </div>
 </form>
+<details class="synth-card" data-distro>
+    <summary>DwemerDistro Assistant</summary>
+    <p>Pair this tab with the locally registered SYNTH client. Pairing registers two read-only tools and sends no question.</p>
+    <p>Ask sends your text to the Launcher’s selected engine, which may incur charges. Core retains conversation history.
+        The assistant can read distro information, check PHP requirements and explain Diagnose. SYNTH sends no logs, pins or save data.</p>
+    <div class="synth-toolbar">
+        <button type="button" data-pair>Pair with DwemerDistro</button>
+        <button type="button" data-disconnect disabled>Cancel and disconnect</button>
+    </div>
+    <form data-distro-ask>
+        <label>Assistant question <textarea name="message" rows="2" maxlength="2000" required></textarea></label>
+        <button type="submit" disabled>Ask DwemerDistro</button>
+    </form>
+    <p role="status" data-distro-status>Disconnected</p>
+    <div class="slv-chat" aria-live="polite" data-answer></div>
+</details>
 <div class="slv-head">
     <button type="button" data-download hidden disabled>Download 0 displayed rows (.txt)</button>
     <span class="synth-status slv-status" data-export-status role="status"></span>
@@ -63,4 +79,4 @@
     </dialog>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/server-logs.js?v=displayed-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/server-logs.js?v=distro-2" defer></script>{% endblock %}

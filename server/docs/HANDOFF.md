@@ -1,5 +1,9 @@
 # SYNTH server developer handoff
 
+## DwemerDistro Assistant
+
+[Pairing and access](../managers/AssistantManager/README.md) require local Core registration. Only the separate Server Logs Assistant panel submits questions to Core. An unknown outcome ends the pairing. Check Launcher history before reconnecting.
+
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's
@@ -22,6 +26,10 @@ The [extension event table](../managers/ExtensionManager/README.md) lists receip
 memory, plan and relationship notifications. Native writes register observers on the owning request
 transaction. Keep replay returns before registration and publish only after the outer commit.
 An external transaction with no observable commit skips notification. Delivery is best effort.
+
+## Room rentals
+
+See [room rental dialogue](../managers/ActionsManager/README.md). Standard requests at three base-game inns end before action selection.
 
 ## Errand scripts
 
@@ -1235,7 +1243,7 @@ open requirements are listed above and in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE
 
 ## Dialogue gesture cues and mouth accents
 
-GestureCatalog routes additional direct reply moods to the same eight reviewed records. The existing flat gesture capability and global switch still gate delivery. No schema or voice changes.
+GestureCatalog checks reciprocal toasts, exact greetings and speaker-relative directions before mood selection. The existing flat gesture capability and global switch still gate delivery. No schema or voice changes.
 
 ## Ordinary dialogue delivery receipts
 

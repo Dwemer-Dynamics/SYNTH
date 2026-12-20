@@ -54,6 +54,12 @@ unset($synthApiPath, $synthApiMatch);
 require_once dirname(__DIR__) . '/lib/autoload.php';
 require_once dirname(__DIR__) . '/lib/RequestBody.php';
 
+// Keep the Core header and private turns outside extension hooks.
+if (preg_match('#^assistant/(?:pair|ask|poll|disconnect|tool)$#D', $route)) {
+    require __DIR__ . '/v1/assistant/relay.php';
+    return;
+}
+
 // The MCP endpoint answers before the extension hooks below, so no extension filter reads an agent's calls or the data
 // they return, and no extension can answer in its place (managers/McpAdapter/README.md).
 if ($route === 'mcp') {

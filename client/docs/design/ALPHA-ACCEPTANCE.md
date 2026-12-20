@@ -30,6 +30,10 @@
   combat, menu entry, interrupted loads, missing mappings and older server responses.
   Confirm no gifts, transfers, consumption or companion orders are offered.
 
+## Room rentals
+
+- [ ] On flat and VR check the Talk hint, decline without payment, rent through the game and check caps, bed, reload, expiry and proprietor death.
+
 ## VR life transitions
 
 - [ ] Verify VR 1.2.72 with and without the observed death grant. Check one nearby death,
@@ -234,7 +238,7 @@
 
 ## Dialogue gesture cues and mouth accents
 
-Check all eight gesture pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
+Check all thirteen gesture pairs (including greeting, speaker-relative left, right and back, and toast) with 128 and 256 entries, Exchange enabled, and denied grants. Check valid pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
 
 ## Speech polish
 
@@ -358,8 +362,10 @@ See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
 ## NPC tasks, places and routines
 
-- [ ] Flat in game: let an unloaded estimate expire. Confirm no move or arrival until physically observed.
-  Load halfway through and verify ordinary walking resumes. Check frame time with a full roster.
+- [ ] Flat in game: advance an unloaded trip through simulated time on site. Confirm no teleport or receipt.
+  Load halfway through and after a projected stop. Verify actual walking, failure backoff and frame time with a full roster.
+- [ ] Keep a verified work package for over 180 unpaused seconds. Check the same alias throughout,
+  expiry without fresh samples and the original 90-second player Wait timeout.
 - [ ] Flat in game: observe the work Wait alias, package and stationary position. Interrupt with combat,
   a player Wait, an overnight meeting, schedule edit and reload. Verify only the schedule lease drains,
   no broken interval counts and an existing player Wait survives.
@@ -1023,9 +1029,9 @@ the frozen origin capture.
 
 ## Worn gear
 
-- [ ] On flat, remove two worn armor pieces by text and audio. Verify both remain in inventory.
+- [ ] On flat and VR, remove two and ten worn armor pieces by text and audio. Verify both remain in inventory.
 - [ ] Change the second piece, enter combat, cancel or load during removal. Check partial results and stale work.
-- [ ] Check single weapons on older peers and absence of batch offers on VR.
+- [ ] Check single weapons on older peers. In VR with a missing equipment mapping, verify neither single nor batch gear is offered.
 
 ## Player exchange
 

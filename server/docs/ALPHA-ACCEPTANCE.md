@@ -1,5 +1,9 @@
 # SYNTH server open-alpha acceptance
 
+## DwemerDistro Assistant
+
+- [ ] Verify unpaired refusal, explicit pairing, both read-only callbacks, cancellation, revocation and expiry across a save change. Verify failed answers display as plain text, unknown outcomes block another Ask until pairing again, and cancellation distinguishes requested, not requested and unknown. Check that Diagnose pins stay private and both flat and VR game sessions remain unaffected.
+
 ## Saved songs
 
 - [ ] With operator approval, generate a local draft, audition it, approve its exact digest and play it on flat and VR. Check that drafts and revoked tracks cannot be selected, and a curated namesake always wins.
@@ -29,6 +33,10 @@
   Confirm Visit and a fixed line separately. Check player position and audible speech independently.
   Reload during dispatch, lose a reply and cancel. Verify no replay and no credit for a late response.
 - [ ] Check unsupported clients, disabled meetings and VR receive no errand entry.
+
+## Room rentals
+
+- [ ] Ask each proprietor by text and voice. Verify no transfer, model action or lease receipt. Check a namesake and a cancelled turn.
 
 ## Timeline archive review
 
@@ -974,7 +982,7 @@ evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/desi
 
 ## Dialogue gesture cues and mouth accents
 
-Check sardonic, mocking and smirking replies for shrug, firm for pointing, grateful and gratitude for nod, amusement for laugh, disappointed and offended for head shake. Verify the first eligible line only, with no gesture on actions, VR or disabled sessions.
+Check Hello, On my left, To my right and Behind me with and without punctuation. Questions and longer lines should keep their mood. Check sardonic, mocking and smirking replies for shrug, firm for pointing, grateful and gratitude for nod, amusement for laugh, disappointed and offended for head shake. Verify the first eligible line only, with no gesture on actions, VR or disabled sessions.
 
 ## Current dialogue return fixes
 
