@@ -872,7 +872,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     runtime = std::make_unique<synth::adapters::VrFalloutRuntime>(
         capture_values, present_notification, execute_runtime_action);
     runtime->set_actor_detail_pump(synth::adapters::commonlib::selected_actor_details);
-    synth::adapters::commonlib::check_vr_speech_support();
+    synth::adapters::commonlib::check_vr_capture_support();
     synth::adapters::commonlib::check_vr_equipment_support();
     if (synth::adapters::commonlib::vr_speech_categories)
         runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);

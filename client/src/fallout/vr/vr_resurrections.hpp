@@ -100,9 +100,14 @@ public:
         const auto epoch = (generation_ << 1) | 1;
         client::ActorEventSceneBinder binder{session, epoch, scene};
         auto batch = binder.bind(session, epoch, scene, events, {scene, {}}, now);
-        if (batch && !batch->events.empty() && submit(batch))
-            for (const auto& record : batch->events)
-                if (record.evidence.kind == core::ActorEventKind::resurrected) watches_.erase(record.evidence.actor);
+        if (!batch || batch->events.empty() || !submit(batch)) return;
+        for (const auto& record : batch->events) {
+            if (record.evidence.kind != core::ActorEventKind::resurrected) continue;
+            // The accepted return is also the living sample for a death on the next tick.
+            auto watch = watches_.extract(record.evidence.actor);
+            if (observe_deaths && !watch.empty() && living_.size() < core::ActorEventMailbox::capacity)
+                living_.insert(std::move(watch));
+        }
     }
 };
 

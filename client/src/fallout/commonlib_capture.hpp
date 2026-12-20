@@ -435,14 +435,16 @@ inline constexpr std::int32_t addiction_spell_type = 10;
 }
 
 #if defined(SYNTH_WITH_F4SEVR)
-// Missing VR mappings abort a normal relocation. Inspect the loaded library once before using either group.
-// IDs below are the VR SDK dependencies of GetSingleton and the bhkWorld ray, never executable offsets.
-inline bool vr_speech_categories{}, vr_speech_ray{};
-inline void check_vr_speech_support() {
+// Missing VR mappings abort a normal relocation. Inspect the loaded library once before capture.
+// IDs below are the VR SDK dependencies of sound categories, the bhkWorld ray and inventory reads, never executable offsets.
+inline bool vr_speech_categories{}, vr_speech_ray{}, vr_inventory_ready{};
+inline void check_vr_capture_support() {
     const REL::Offset2ID mappings{};
     const auto mapped = [&](std::uint64_t id) {
         return std::ranges::any_of(mappings, [id](const auto& entry) { return entry.id == id && entry.offset != 0; });
     };
+    // Display name and instance data are needed even when equipment actions are unavailable.
+    vr_inventory_ready = mapped(277641) && mapped(491493);
     vr_speech_categories = mapped(484974);
     vr_speech_ray = mapped(1326073) && mapped(526783) && mapped(747470) && mapped(547249) &&
                     mapped(476687) && mapped(863406);
@@ -997,6 +999,9 @@ template <class Clock = core::SnapshotClock>
 [[nodiscard]] inline std::pair<std::vector<core::InventoryItemSnapshot>, std::string> inventory_snapshot(
     RE::TESObjectREFR& actor, [[maybe_unused]] typename Clock::time_point deadline = Clock::time_point::max(),
     std::size_t equipped_limit = 0) {
+#if defined(SYNTH_WITH_F4SEVR)
+    if (!vr_inventory_ready) return {{}, "unavailable"};
+#endif
     if (actor.inventoryList == nullptr) return {{}, "unavailable"};
 #if !defined(SYNTH_WITH_F4SEVR)
     const auto started = Clock::now();
