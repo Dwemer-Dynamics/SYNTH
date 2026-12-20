@@ -7822,6 +7822,2893 @@
         "speechstyle",
         "goals"
       ]
+    },
+    {
+      "npc_name": "fo4_trudy",
+      "plugin": "Fallout4.esm",
+      "baseid": "001069FC",
+      "editor_id": "Trudy",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "001069FC",
+        "editor_id": "Trudy",
+        "display_name": "Trudy",
+        "unique": true,
+        "placed_reference": "00106A00",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00106C48"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L20",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "drumlin_diner"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_patrick",
+      "plugin": "Fallout4.esm",
+      "baseid": "001069FE",
+      "editor_id": "Patrick",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "001069FE",
+        "editor_id": "Patrick",
+        "display_name": "Patrick",
+        "unique": true,
+        "placed_reference": "001069FF",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001069EC"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L20",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "drumlin_diner"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_wolfgang",
+      "plugin": "Fallout4.esm",
+      "baseid": "00106A04",
+      "editor_id": "Wolfgang",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00106A04",
+        "editor_id": "Wolfgang",
+        "display_name": "Wolfgang",
+        "unique": true,
+        "placed_reference": "00106A07",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00106C16",
+          "001069EC"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L20",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "drumlin_diner"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_simone",
+      "plugin": "Fallout4.esm",
+      "baseid": "00106A08",
+      "editor_id": "Simone",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00106A08",
+        "editor_id": "Simone",
+        "display_name": "Simone",
+        "unique": true,
+        "placed_reference": "00106A0A",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00106C48"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L20",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "drumlin_diner"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_wiseman",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F234",
+      "editor_id": "Wiseman",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003F234",
+        "editor_id": "Wiseman",
+        "display_name": "Wiseman",
+        "unique": true,
+        "placed_reference": "00048B76",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L18",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_slog"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_deirdre",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F23B",
+      "editor_id": "Deirdre",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003F23B",
+        "editor_id": "Deirdre",
+        "display_name": "Deirdre",
+        "unique": true,
+        "placed_reference": "00048B78",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L18",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_slog"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_holly",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F23A",
+      "editor_id": "Holly",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003F23A",
+        "editor_id": "Holly",
+        "display_name": "Holly",
+        "unique": true,
+        "placed_reference": "00048B79",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L18",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_slog"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_arlen_glass",
+      "plugin": "Fallout4.esm",
+      "baseid": "000254EE",
+      "editor_id": "ArlenGlass",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000254EE",
+        "editor_id": "ArlenGlass",
+        "display_name": "Arlen Glass",
+        "unique": true,
+        "placed_reference": "00055544",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001196CA",
+          "00118AD6"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L18",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_slog"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_supervisor_white",
+      "plugin": "Fallout4.esm",
+      "baseid": "00020A47",
+      "editor_id": "SupervisorWhite",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00020A47",
+        "editor_id": "SupervisorWhite",
+        "display_name": "Supervisor White",
+        "unique": true,
+        "placed_reference": "00020A4A",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L19",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "graygarden"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_supervisor_brown",
+      "plugin": "Fallout4.esm",
+      "baseid": "000F1492",
+      "editor_id": "SupervisorBrown",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000F1492",
+        "editor_id": "SupervisorBrown",
+        "display_name": "Supervisor Brown",
+        "unique": true,
+        "placed_reference": "000F1496",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L19",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "graygarden"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_supervisor_greene",
+      "plugin": "Fallout4.esm",
+      "baseid": "000F1494",
+      "editor_id": "SupervisorGreene",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000F1494",
+        "editor_id": "SupervisorGreene",
+        "display_name": "Supervisor Greene",
+        "unique": true,
+        "placed_reference": "000F1495",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L19",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "graygarden"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_old_man_stockton",
+      "plugin": "Fallout4.esm",
+      "baseid": "00039FCB",
+      "editor_id": "OldManStockton",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00039FCB",
+        "editor_id": "OldManStockton",
+        "display_name": "Old Man Stockton",
+        "unique": true,
+        "placed_reference": "00039FE8",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L58",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth_caravan_trade"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_cricket",
+      "plugin": "Fallout4.esm",
+      "baseid": "0012FCCE",
+      "editor_id": "Cricket",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0012FCCE",
+        "editor_id": "Cricket",
+        "display_name": "Cricket",
+        "unique": true,
+        "placed_reference": "0012FCD0",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001679C9"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L58",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth_caravan_trade"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_lucas_miller",
+      "plugin": "Fallout4.esm",
+      "baseid": "00130B78",
+      "editor_id": "LucasMiller",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00130B78",
+        "editor_id": "LucasMiller",
+        "display_name": "Lucas Miller",
+        "unique": true,
+        "placed_reference": "00130B7A",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001679CC"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L58",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth_caravan_trade"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_doc_weathers",
+      "plugin": "Fallout4.esm",
+      "baseid": "0012FCCB",
+      "editor_id": "DocWeathers",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0012FCCB",
+        "editor_id": "DocWeathers",
+        "display_name": "Doc Weathers",
+        "unique": true,
+        "placed_reference": "0012FCCC",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L59",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth_doctors"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_nat",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F20",
+      "editor_id": "Natalie",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F20",
+        "editor_id": "Natalie",
+        "display_name": "Nat",
+        "unique": true,
+        "placed_reference": "00002F21",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L140",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "piper_wright"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_mayor_mcdonough",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F08",
+      "editor_id": "MayorMcDonough",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F08",
+        "editor_id": "MayorMcDonough",
+        "display_name": "Mayor McDonough",
+        "unique": true,
+        "placed_reference": "00002F09",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_pastor_clements",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002EFA",
+      "editor_id": "PastorClements",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002EFA",
+        "editor_id": "PastorClements",
+        "display_name": "Pastor Clements",
+        "unique": true,
+        "placed_reference": "00002EFB",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_doctor_duff",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002EF8",
+      "editor_id": "DoctorDuff",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002EF8",
+        "editor_id": "DoctorDuff",
+        "display_name": "Doctor Duff",
+        "unique": true,
+        "placed_reference": "00002EF9",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_professor_scara",
+      "plugin": "Fallout4.esm",
+      "baseid": "000B2FC7",
+      "editor_id": "ProfessorScara",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000B2FC7",
+        "editor_id": "ProfessorScara",
+        "display_name": "Professor Scara",
+        "unique": true,
+        "placed_reference": "000B2FC8",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_polly",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002CD4",
+      "editor_id": "Polly",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002CD4",
+        "editor_id": "Polly",
+        "display_name": "Polly",
+        "unique": true,
+        "placed_reference": "00002CD5",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0022532B"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_becky_fallon",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002CC6",
+      "editor_id": "BeckyFallon",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002CC6",
+        "editor_id": "BeckyFallon",
+        "display_name": "Becky Fallon",
+        "unique": true,
+        "placed_reference": "00002CC9",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001363A3"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_wellingham",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F22",
+      "editor_id": "Wellingham",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F22",
+        "editor_id": "Wellingham",
+        "display_name": "Wellingham",
+        "unique": true,
+        "placed_reference": "00002F23",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_ann_codman",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F0E",
+      "editor_id": "AnnCodman",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F0E",
+        "editor_id": "AnnCodman",
+        "display_name": "Ann Codman",
+        "unique": true,
+        "placed_reference": "00002F0F",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_clarence_codman",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F0C",
+      "editor_id": "ClarenceCodman",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F0C",
+        "editor_id": "ClarenceCodman",
+        "display_name": "Clarence Codman",
+        "unique": true,
+        "placed_reference": "00002F0D",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_ronnie_shaw",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003A458",
+      "editor_id": "RonnieShaw",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003A458",
+        "editor_id": "RonnieShaw",
+        "display_name": "Ronnie Shaw",
+        "unique": true,
+        "placed_reference": "00055EC9",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000AA784",
+          "000AC065"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L29",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_castle"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_paladin_brandis",
+      "plugin": "Fallout4.esm",
+      "baseid": "000B1DAF",
+      "editor_id": "BoSM01_PaladinBrandis",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000B1DAF",
+        "editor_id": "BoSM01_PaladinBrandis",
+        "display_name": "Paladin Brandis",
+        "unique": true,
+        "placed_reference": "000B87E2",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000B8758",
+          "000B41BA"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L10",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "brotherhood_of_steel"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_pam",
+      "plugin": "Fallout4.esm",
+      "baseid": "00045AD3",
+      "editor_id": "PAM",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00045AD3",
+        "editor_id": "PAM",
+        "display_name": "P.A.M.",
+        "unique": true,
+        "placed_reference": "000508EC",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0005D7CC"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L13",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_railroad"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_ironsides",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003ADC4",
+      "editor_id": "Ironsides",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003ADC4",
+        "editor_id": "Ironsides",
+        "display_name": "Ironsides",
+        "unique": true,
+        "placed_reference": "00099601",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0004B403"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L99",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "sentry_bot"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_captain_zao",
+      "plugin": "Fallout4.esm",
+      "baseid": "000327B6",
+      "editor_id": "CaptainZao",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000327B6",
+        "editor_id": "CaptainZao",
+        "display_name": "Captain Zao",
+        "unique": true,
+        "placed_reference": "0003401C",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00064487"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_rex_goodman",
+      "plugin": "Fallout4.esm",
+      "baseid": "00036D6A",
+      "editor_id": "RexGoodman",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00036D6A",
+        "editor_id": "RexGoodman",
+        "display_name": "Rex Goodman",
+        "unique": true,
+        "placed_reference": "0003F2E5",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0016DA71",
+          "001797E7"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L141",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "strong"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_katy",
+      "plugin": "Fallout4.esm",
+      "baseid": "0002A827",
+      "editor_id": "V81_KatherinePinn",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0002A827",
+        "editor_id": "V81_KatherinePinn",
+        "display_name": "Katy",
+        "unique": true,
+        "placed_reference": "0002A828",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001A0AEC"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L62",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "vault_81"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_dr_penske",
+      "plugin": "Fallout4.esm",
+      "baseid": "0002A825",
+      "editor_id": "V81_PriscillaPenske",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0002A825",
+        "editor_id": "V81_PriscillaPenske",
+        "display_name": "Dr. Penske",
+        "unique": true,
+        "placed_reference": "0002A826",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001A0AEE"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L62",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "vault_81"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_maria_summerset",
+      "plugin": "Fallout4.esm",
+      "baseid": "0002A81E",
+      "editor_id": "V81_MariaSummerset",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0002A81E",
+        "editor_id": "V81_MariaSummerset",
+        "display_name": "Maria Summerset",
+        "unique": true,
+        "placed_reference": "0002A820",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L62",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "vault_81"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_mark_summerset",
+      "plugin": "Fallout4.esm",
+      "baseid": "0002A81D",
+      "editor_id": "V81_MarkSummerset",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0002A81D",
+        "editor_id": "V81_MarkSummerset",
+        "display_name": "Mark Summerset",
+        "unique": true,
+        "placed_reference": "0002A81F",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L62",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "vault_81"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_clair_hutchins",
+      "plugin": "Fallout4.esm",
+      "baseid": "000226DC",
+      "editor_id": "ClairHutchins",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000226DC",
+        "editor_id": "ClairHutchins",
+        "display_name": "Clair Hutchins",
+        "unique": true,
+        "placed_reference": "000226DD",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L6",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "goodneighbor"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_fred_allen",
+      "plugin": "Fallout4.esm",
+      "baseid": "000226D9",
+      "editor_id": "FredAllen",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000226D9",
+        "editor_id": "FredAllen",
+        "display_name": "Fred Allen",
+        "unique": true,
+        "placed_reference": "000226DA",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0016AC72",
+          "00116016"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L6",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "goodneighbor"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_rufus_rubins",
+      "plugin": "Fallout4.esm",
+      "baseid": "0001A255",
+      "editor_id": "RufusRubins",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0001A255",
+        "editor_id": "RufusRubins",
+        "display_name": "Rufus Rubins",
+        "unique": true,
+        "placed_reference": "00181E01",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0017D516"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L6",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "goodneighbor"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_hawthorne",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F1C",
+      "editor_id": "Hawthorne",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F1C",
+        "editor_id": "Hawthorne",
+        "display_name": "Hawthorne",
+        "unique": true,
+        "placed_reference": "00002F1D",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00161F67"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_jacob_orden",
+      "plugin": "Fallout4.esm",
+      "baseid": "00039FD3",
+      "editor_id": "JacobOrden",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00039FD3",
+        "editor_id": "JacobOrden",
+        "display_name": "Jacob Orden",
+        "unique": true,
+        "placed_reference": "00089143",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0008B42C"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_swanson",
+      "plugin": "Fallout4.esm",
+      "baseid": "00037056",
+      "editor_id": "Swanson",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00037056",
+        "editor_id": "Swanson",
+        "display_name": "Swanson",
+        "unique": true,
+        "placed_reference": "00020372",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0008B44C",
+          "000537DD"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_deezer",
+      "plugin": "Fallout4.esm",
+      "baseid": "000890C1",
+      "editor_id": "Deezer",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000890C1",
+        "editor_id": "Deezer",
+        "display_name": "Deezer",
+        "unique": true,
+        "placed_reference": "00089151",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0016E98E"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_penny_fitzgerald",
+      "plugin": "Fallout4.esm",
+      "baseid": "000537E2",
+      "editor_id": "MS17PennyFitzgerald",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000537E2",
+        "editor_id": "MS17PennyFitzgerald",
+        "display_name": "Penny Fitzgerald",
+        "unique": true,
+        "placed_reference": "000537E4",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_doctor_patricia",
+      "plugin": "Fallout4.esm",
+      "baseid": "000F246A",
+      "editor_id": "MS17DoctorPatricia",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000F246A",
+        "editor_id": "MS17DoctorPatricia",
+        "display_name": "Doctor Patricia",
+        "unique": true,
+        "placed_reference": "000F246C",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_honest_dan",
+      "plugin": "Fallout4.esm",
+      "baseid": "00039FC5",
+      "editor_id": "HonestDan",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00039FC5",
+        "editor_id": "HonestDan",
+        "display_name": "Honest Dan",
+        "unique": true,
+        "placed_reference": "00039FD5",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0005379A",
+          "0012AC88"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_mel",
+      "plugin": "Fallout4.esm",
+      "baseid": "00052174",
+      "editor_id": "MS16Mel",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00052174",
+        "editor_id": "MS16Mel",
+        "display_name": "Mel",
+        "unique": true,
+        "placed_reference": "0011FC2D",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00127600",
+          "0017E7BB",
+          "00143ADD"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L181",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "bobbi_no_nose"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_brooks",
+      "plugin": "DLCCoast.esm",
+      "baseid": "00005C9B",
+      "editor_id": "DLC03Brooks",
+      "identity_receipt": {
+        "plugin": "DLCCoast.esm",
+        "baseid": "00005C9B",
+        "editor_id": "DLC03Brooks",
+        "display_name": "Brooks",
+        "unique": true,
+        "placed_reference": "00005C9C",
+        "master_sha256": "b8817779595f3576f6268e46b8295c85bc682d1c60c199191b5600cf5941680a",
+        "strings_sha256": "76a24c69437fc8fdaa76ab4338e0b83f5b5a7787a33fda2acbd81ca85aa2693c",
+        "supporting_local_records": [
+          "00005CDF",
+          "00024440"
+        ]
+      },
+      "source": {
+        "title": "Expansion actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L70",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "far_harbor"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_machete_mike",
+      "plugin": "DLCCoast.esm",
+      "baseid": "00045FDA",
+      "editor_id": "DLC03MacheteMike",
+      "identity_receipt": {
+        "plugin": "DLCCoast.esm",
+        "baseid": "00045FDA",
+        "editor_id": "DLC03MacheteMike",
+        "display_name": "Machete Mike",
+        "unique": true,
+        "placed_reference": "00045FDC",
+        "master_sha256": "b8817779595f3576f6268e46b8295c85bc682d1c60c199191b5600cf5941680a",
+        "strings_sha256": "76a24c69437fc8fdaa76ab4338e0b83f5b5a7787a33fda2acbd81ca85aa2693c",
+        "supporting_local_records": [
+          "00045FB7",
+          "00045FA9",
+          "00045FB0"
+        ]
+      },
+      "source": {
+        "title": "Expansion actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L242",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_mariner"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_boxer",
+      "plugin": "DLCCoast.esm",
+      "baseid": "00020405",
+      "editor_id": "DLC03RailroadContact",
+      "identity_receipt": {
+        "plugin": "DLCCoast.esm",
+        "baseid": "00020405",
+        "editor_id": "DLC03RailroadContact",
+        "display_name": "Boxer",
+        "unique": true,
+        "placed_reference": "0002F3FF",
+        "master_sha256": "b8817779595f3576f6268e46b8295c85bc682d1c60c199191b5600cf5941680a",
+        "strings_sha256": "76a24c69437fc8fdaa76ab4338e0b83f5b5a7787a33fda2acbd81ca85aa2693c",
+        "supporting_local_records": [
+          "000203E4"
+        ]
+      },
+      "source": {
+        "title": "Expansion actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L13",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_railroad"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_knight_captain_larsen",
+      "plugin": "DLCCoast.esm",
+      "baseid": "000305BC",
+      "editor_id": "DLC03BoSKnightCaptainLarsen",
+      "identity_receipt": {
+        "plugin": "DLCCoast.esm",
+        "baseid": "000305BC",
+        "editor_id": "DLC03BoSKnightCaptainLarsen",
+        "display_name": "Knight-Captain Larsen",
+        "unique": true,
+        "placed_reference": "000305BF",
+        "master_sha256": "b8817779595f3576f6268e46b8295c85bc682d1c60c199191b5600cf5941680a",
+        "strings_sha256": "76a24c69437fc8fdaa76ab4338e0b83f5b5a7787a33fda2acbd81ca85aa2693c",
+        "supporting_local_records": [
+          "00030EA0",
+          "0001C846"
+        ]
+      },
+      "source": {
+        "title": "Expansion actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L10",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "brotherhood_of_steel"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_william_moseley",
+      "plugin": "DLCCoast.esm",
+      "baseid": "0002F3F6",
+      "editor_id": "DLC03InstituteMoseley",
+      "identity_receipt": {
+        "plugin": "DLCCoast.esm",
+        "baseid": "0002F3F6",
+        "editor_id": "DLC03InstituteMoseley",
+        "display_name": "William Moseley",
+        "unique": true,
+        "placed_reference": "0002F3F7",
+        "master_sha256": "b8817779595f3576f6268e46b8295c85bc682d1c60c199191b5600cf5941680a",
+        "strings_sha256": "76a24c69437fc8fdaa76ab4338e0b83f5b5a7787a33fda2acbd81ca85aa2693c",
+        "supporting_local_records": [
+          "0002F3EA",
+          "00037D1C",
+          "00013F3A"
+        ]
+      },
+      "source": {
+        "title": "Expansion actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_institute"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_maddox",
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0001CB7C",
+      "editor_id": "DLC04Maddox",
+      "identity_receipt": {
+        "plugin": "DLCNukaWorld.esm",
+        "baseid": "0001CB7C",
+        "editor_id": "DLC04Maddox",
+        "display_name": "Maddox",
+        "unique": true,
+        "placed_reference": "0001FB06",
+        "master_sha256": "8adb27458d10b1f09c5cd5c564af995a9d5a2e45b664418445b8063d3c8f7fb9",
+        "strings_sha256": "cac3c26dfc50e85f79fd2571de5c1c975033b66c7c7bf36c7d41fda68d1a157c",
+        "supporting_local_records": [
+          "0001F9D7",
+          "0003951A",
+          "0004B538"
+        ]
+      },
+      "source": {
+        "title": "Expansion actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L85",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "nuka_world_traders"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_cleansed",
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0000CC97",
+      "editor_id": "DLC04_Cleansed",
+      "identity_receipt": {
+        "plugin": "DLCNukaWorld.esm",
+        "baseid": "0000CC97",
+        "editor_id": "DLC04_Cleansed",
+        "display_name": "Cleansed",
+        "unique": true,
+        "placed_reference": "0000CC9C",
+        "master_sha256": "8adb27458d10b1f09c5cd5c564af995a9d5a2e45b664418445b8063d3c8f7fb9",
+        "strings_sha256": "cac3c26dfc50e85f79fd2571de5c1c975033b66c7c7bf36c7d41fda68d1a157c",
+        "supporting_local_records": [
+          "0000CC23",
+          "0000D299"
+        ]
+      },
+      "source": {
+        "title": "Expansion actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L307",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "dara_hubbell"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_commander_kaylor",
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0001A28B",
+      "editor_id": "DLC04MQ00Kaylor",
+      "identity_receipt": {
+        "plugin": "DLCNukaWorld.esm",
+        "baseid": "0001A28B",
+        "editor_id": "DLC04MQ00Kaylor",
+        "display_name": "Commander Kaylor",
+        "unique": true,
+        "placed_reference": "0001A28D",
+        "master_sha256": "8adb27458d10b1f09c5cd5c564af995a9d5a2e45b664418445b8063d3c8f7fb9",
+        "strings_sha256": "cac3c26dfc50e85f79fd2571de5c1c975033b66c7c7bf36c7d41fda68d1a157c",
+        "supporting_local_records": [
+          "0001AACD",
+          "00007D3E"
+        ]
+      },
+      "source": {
+        "title": "Expansion actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L32",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "gunners"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_edward_deegan",
+      "plugin": "Fallout4.esm",
+      "baseid": "00047EC0",
+      "editor_id": "EdwardDeegan",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00047EC0",
+        "editor_id": "EdwardDeegan",
+        "display_name": "Edward Deegan",
+        "unique": true,
+        "placed_reference": "00047EC1",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000495A9",
+          "0004D4D7"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_jack_cabot",
+      "plugin": "Fallout4.esm",
+      "baseid": "00047EB7",
+      "editor_id": "JackCabot",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00047EB7",
+        "editor_id": "JackCabot",
+        "display_name": "Jack Cabot",
+        "unique": true,
+        "placed_reference": "00047EC2",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0004A185",
+          "000495A9",
+          "000F0E3F"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_lorenzo_cabot",
+      "plugin": "Fallout4.esm",
+      "baseid": "00047EC5",
+      "editor_id": "LorenzoCabot",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00047EC5",
+        "editor_id": "LorenzoCabot",
+        "display_name": "Lorenzo Cabot",
+        "unique": true,
+        "placed_reference": "00047EC6",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000F0E3F",
+          "000F3BAB"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_wilhelmina_cabot",
+      "plugin": "Fallout4.esm",
+      "baseid": "00047EBF",
+      "editor_id": "WilhelminaCabot",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00047EBF",
+        "editor_id": "WilhelminaCabot",
+        "display_name": "Wilhelmina Cabot",
+        "unique": true,
+        "placed_reference": "00047EC3",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00106D74",
+          "0004EC42",
+          "0001B37A",
+          "0002D4B7",
+          "0003FAA5"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_brother_thomas",
+      "plugin": "Fallout4.esm",
+      "baseid": "000BE956",
+      "editor_id": "Thomas",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000BE956",
+        "editor_id": "Thomas",
+        "display_name": "Brother Thomas",
+        "unique": true,
+        "placed_reference": "000BE957",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001A0090"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_henry_cooke",
+      "plugin": "Fallout4.esm",
+      "baseid": "000399DD",
+      "editor_id": "HenryCooke",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000399DD",
+        "editor_id": "HenryCooke",
+        "display_name": "Henry Cooke",
+        "unique": true,
+        "placed_reference": "000399DE",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0003D75E",
+          "000649E7"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_paul_pembroke",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F14",
+      "editor_id": "PaulPembroke",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F14",
+        "editor_id": "PaulPembroke",
+        "display_name": "Paul Pembroke",
+        "unique": true,
+        "placed_reference": "00002F16",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00064A11",
+          "00039DAB"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_darcy_pembroke",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F18",
+      "editor_id": "DarcyPembroke",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F18",
+        "editor_id": "DarcyPembroke",
+        "display_name": "Darcy Pembroke",
+        "unique": true,
+        "placed_reference": "00002F19",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00039DAB",
+          "00064A11"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_pete_pembroke",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F15",
+      "editor_id": "PetePembroke",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F15",
+        "editor_id": "PetePembroke",
+        "display_name": "Pete Pembroke",
+        "unique": true,
+        "placed_reference": "00002F17",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00039DAB"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_nelson_latimer",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F12",
+      "editor_id": "NelsonLatimer",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F12",
+        "editor_id": "NelsonLatimer",
+        "display_name": "Nelson Latimer",
+        "unique": true,
+        "placed_reference": "00002F13",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000649F4",
+          "000649E7"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_malcom_latimer",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F10",
+      "editor_id": "MalcolmLatimer",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F10",
+        "editor_id": "MalcolmLatimer",
+        "display_name": "Malcom Latimer",
+        "unique": true,
+        "placed_reference": "00002F11",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000825AF",
+          "000649F4"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_colette",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F00",
+      "editor_id": "Colette",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002F00",
+        "editor_id": "Colette",
+        "display_name": "Colette",
+        "unique": true,
+        "placed_reference": "00002F01",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0008F637",
+          "0008F655"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "diamond_city"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_marowski",
+      "plugin": "Fallout4.esm",
+      "baseid": "000226E2",
+      "editor_id": "Marowski",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000226E2",
+        "editor_id": "Marowski",
+        "display_name": "Marowski",
+        "unique": true,
+        "placed_reference": "000226E3",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000966D6",
+          "00084EAE"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L6",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "goodneighbor"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_doc_crocker",
+      "plugin": "Fallout4.esm",
+      "baseid": "00002CD6",
+      "editor_id": "DocCrocker",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00002CD6",
+        "editor_id": "DocCrocker",
+        "display_name": "Doc Crocker",
+        "unique": true,
+        "placed_reference": "00002CD7",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00018CEB",
+          "001360BB"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L189",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "doctor_sun"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_scarlett",
+      "plugin": "Fallout4.esm",
+      "baseid": "0004B240",
+      "editor_id": "Scarlett",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0004B240",
+        "editor_id": "Scarlett",
+        "display_name": "Scarlett",
+        "unique": true,
+        "placed_reference": "0004B242",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0004D908"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L192",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "yefim_bobrov"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_skinny_malone",
+      "plugin": "Fallout4.esm",
+      "baseid": "00083FB4",
+      "editor_id": "MQ104SkinnyMalone",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00083FB4",
+        "editor_id": "MQ104SkinnyMalone",
+        "display_name": "Skinny Malone",
+        "unique": true,
+        "placed_reference": "00083FB5",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0005C43E",
+          "000172A7"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L139",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "nick_valentine"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_darla",
+      "plugin": "Fallout4.esm",
+      "baseid": "000969D9",
+      "editor_id": "MQ104Darla",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000969D9",
+        "editor_id": "MQ104Darla",
+        "display_name": "Darla",
+        "unique": true,
+        "placed_reference": "000969DA",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000172A7",
+          "00017A0B"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L139",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "nick_valentine"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_sinjin",
+      "plugin": "Fallout4.esm",
+      "baseid": "000471B4",
+      "editor_id": "MS04SinjinGhoul",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000471B4",
+        "editor_id": "MS04SinjinGhoul",
+        "display_name": "Sinjin",
+        "unique": true,
+        "placed_reference": "000471B5",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00108079",
+          "000DECDA"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L180",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "kent_connolly"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_slag",
+      "plugin": "Fallout4.esm",
+      "baseid": "00131019",
+      "editor_id": "DN121Slag",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "00131019",
+        "editor_id": "DN121Slag",
+        "display_name": "Slag",
+        "unique": true,
+        "placed_reference": "0002AAB2",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00133C22",
+          "000866BE"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L63",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "finch_farm"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_tommy_lonegan",
+      "plugin": "Fallout4.esm",
+      "baseid": "0002074C",
+      "editor_id": "TommyLonegan",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0002074C",
+        "editor_id": "TommyLonegan",
+        "display_name": "Tommy Lonegan",
+        "unique": true,
+        "placed_reference": "0002074D",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001891D1"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L133",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "cait"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_z1_14",
+      "plugin": "Fallout4.esm",
+      "baseid": "000D29F8",
+      "editor_id": "Z1-14",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000D29F8",
+        "editor_id": "Z1-14",
+        "display_name": "Z1-14",
+        "unique": true,
+        "placed_reference": "000D3CBA",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0014DDB0",
+          "000D29B5",
+          "0014F5AC"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_institute"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_newton_oberly",
+      "plugin": "Fallout4.esm",
+      "baseid": "0005E55B",
+      "editor_id": "NewtonOberly",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0005E55B",
+        "editor_id": "NewtonOberly",
+        "display_name": "Newton Oberly",
+        "unique": true,
+        "placed_reference": "00061C3B",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001A4BAC"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_institute"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_lawrence_higgs",
+      "plugin": "Fallout4.esm",
+      "baseid": "0005E559",
+      "editor_id": "LawrenceHiggs",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0005E559",
+        "editor_id": "LawrenceHiggs",
+        "display_name": "Lawrence Higgs",
+        "unique": true,
+        "placed_reference": "00061C38",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001A4BAC"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_institute"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_dean_volkert",
+      "plugin": "Fallout4.esm",
+      "baseid": "0005E55E",
+      "editor_id": "DeanVolkert",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0005E55E",
+        "editor_id": "DeanVolkert",
+        "display_name": "Dean Volkert",
+        "unique": true,
+        "placed_reference": "00061C33",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0005596C",
+          "001A4A8F"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "the_institute"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_knight_lucia",
+      "plugin": "Fallout4.esm",
+      "baseid": "000B26F0",
+      "editor_id": "BoSKnightLucia",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000B26F0",
+        "editor_id": "BoSKnightLucia",
+        "display_name": "Knight Lucia",
+        "unique": true,
+        "placed_reference": "000BC0E7",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "001669E0",
+          "00166A26",
+          "000BC08E"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L10",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "brotherhood_of_steel"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_initiate_clarke",
+      "plugin": "Fallout4.esm",
+      "baseid": "000B26EE",
+      "editor_id": "BoSInitiateClarke",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "000B26EE",
+        "editor_id": "BoSInitiateClarke",
+        "display_name": "Initiate Clarke",
+        "unique": true,
+        "placed_reference": "000BC0E6",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "000C17BA",
+          "00166A26",
+          "000BC08E"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L10",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "brotherhood_of_steel"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_meg",
+      "plugin": "Fallout4.esm",
+      "baseid": "0001997F",
+      "editor_id": "Meg",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0001997F",
+        "editor_id": "Meg",
+        "display_name": "Meg",
+        "unique": true,
+        "placed_reference": "0001CCDB",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5"
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L17",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "bunker_hill"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_fist",
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F2EA",
+      "editor_id": "MS10Boss",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0003F2EA",
+        "editor_id": "MS10Boss",
+        "display_name": "Fist",
+        "unique": true,
+        "placed_reference": "0003F2EB",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "0011E317"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L141",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "strong"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
+    },
+    {
+      "npc_name": "fo4_pickman",
+      "plugin": "Fallout4.esm",
+      "baseid": "0004AD4D",
+      "editor_id": "DN101Pickman",
+      "identity_receipt": {
+        "plugin": "Fallout4.esm",
+        "baseid": "0004AD4D",
+        "editor_id": "DN101Pickman",
+        "display_name": "Pickman",
+        "unique": true,
+        "placed_reference": "0004AD4E",
+        "master_sha256": "a3fa1e66d75f80f33f864bf471d25b27f48c1cdbb97acb55c4df83b64ccee1d9",
+        "strings_sha256": "03b8eb754db47383b8fa164bec5b70b2e11a4a6b9f89728562b7437b793ec8a5",
+        "supporting_local_records": [
+          "00112836",
+          "0011283E"
+        ]
+      },
+      "source": {
+        "title": "Base game actor records and local setting notes",
+        "url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L31",
+        "access": "local",
+        "license": "CC-BY-SA-4.0 (original prose)",
+        "topics": [
+          "commonwealth_raiders"
+        ],
+        "reviewed_at": "2026-12-20"
+      },
+      "characterization": [
+        "personality",
+        "skills",
+        "speechstyle",
+        "goals"
+      ]
     }
   ],
   "items": [
@@ -11824,7 +14711,7 @@
     "conditional_identities_held": true,
     "codename_renames": [],
     "completion_additions": 80,
-    "local_identity_additions": 13
+    "local_identity_additions": 96
   },
   "rare_equipment_review": "data/fallout4_rare_equipment_review.json"
 }
