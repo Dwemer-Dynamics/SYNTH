@@ -121,7 +121,8 @@ SynthUi.page('quickstart', ctx => {
         status(line, 'Checking MiniMe…');
         try {
             const result = await post('minime-probe');
-            status(line, (result.ok ? 'MiniMe reachable' : 'MiniMe not reachable') + ` at ${result.url} (HTTP ${result.http_code || 0}, ${result.latency_ms} ms).`, result.ok ? 'ok' : 'error');
+            const message = result.compatible ? 'MiniMe v2 ready' : 'MiniMe v2 unavailable or incompatible';
+            status(line, message + ' at ' + result.url + ' (' + result.latency_ms + ' ms).', result.compatible ? 'ok' : 'error');
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message || 'The MiniMe check failed.', 'error');
         }

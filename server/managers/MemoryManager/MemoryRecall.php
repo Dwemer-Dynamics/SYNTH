@@ -6,6 +6,8 @@ declare(strict_types=1);
 namespace Synth\Managers\MemoryManager;
 
 use Synth\Bootstrap;
+use Synth\Managers\ListenerManager\TurnAdmission;
+use Synth\Managers\MemoryManager\MiniMe\MiniMeClient;
 
 final class MemoryRecall
 {
@@ -24,13 +26,14 @@ final class MemoryRecall
     }
 
     /** Keep action results, trigger instructions and serialized context out of the embedding request. */
-    public static function turnLine(array $request): string
+    public static function turnLine(array $request, ?array &$origin = null): string
     {
         $event = Bootstrap::requestEvent()['json'] ?? [];
+        $origin = $event;
         if (synth_protocol_owns_rechat($event)) {
             require_once dirname(__DIR__) . '/Conversation/Rechat/synth_rechat_history.php';
             try {
-                $history = synth_rechat_history(Bootstrap::db(), $event);
+                $history = synth_rechat_history(Bootstrap::db(), $event, $origin);
             } catch (\SYNTHProtocolCancelled $error) {
                 throw $error;
             } catch (\Throwable $error) {
@@ -55,7 +58,7 @@ final class MemoryRecall
     }
 
     /**
-     * Search once per eligible line, without asking MiniMe whether to recall.
+     * Only a completed player statement can skip the initial search.
      * A failed embedding leaves the same scoped search available on text alone.
      *
      * @param array|string $input Automatic turn request or explicit memory query.
@@ -68,12 +71,14 @@ final class MemoryRecall
             return [];
         }
         synth_protocol_assert_request_active();
-        if (is_array($input) && self::gameTime() <= 0) {
+        $automatic = is_array($input);
+        if ($automatic && self::gameTime() <= 0) {
             return [];
         }
         // Even explicit search callers cannot supply the text of a native trigger.
-        if (is_array($input) || (Bootstrap::requestEvent()['json']['type'] ?? '') === 'trigger') {
-            $input = self::turnLine(is_array($input) ? $input : []);
+        $origin = Bootstrap::requestEvent()['json'];
+        if ($automatic || ($origin['type'] ?? '') === 'trigger') {
+            $input = self::turnLine($automatic ? $input : [], $origin);
         }
         $line = synthNormalizeMemorySearchInput($input);
         if ($line === '' || ($reply !== null && trim($reply) === '')) {
@@ -84,7 +89,26 @@ final class MemoryRecall
         if (str_contains($text, "\0") || strlen($text) > 65536 || !mb_check_encoding($text, 'UTF-8')) {
             return [];
         }
-        $embedding = $useVector ? synth_memory_optional_embedding($text, 'synth_memory_fetch_embedding') : null;
+        $embedding = null;
+        $eventType = Bootstrap::requestEvent()['json']['type'] ?? '';
+        // Voice transcripts stay on the text path, including after the reply.
+        if ($useVector && TurnAdmission::typedInput($origin ?? []) && Bootstrap::db()->isTransactionIdle()) {
+            // Explicit searches and the independent post-reply search always run.
+            $classify = $automatic && $reply === null && $actor !== ''
+                && $eventType === 'input_text';
+            try {
+                $intent = (new MiniMeClient())->analyze($text, $classify, \synth_protocol_assert_request_active(...));
+            } catch (\SYNTHProtocolCancelled $error) {
+                throw $error;
+            } catch (\Throwable $error) {
+                $intent = null;
+            }
+            synth_protocol_assert_request_active();
+            if (($intent['trigger'] ?? null) === false && !str_contains($line, '?') && preg_match('/[.!]$/', $line)) {
+                return [];
+            }
+            $embedding = $intent['embedding'] ?? null;
+        }
         // The reader and player occur throughout their own history. Keep their names out of the text rank.
         $names = $actor . ' ' . (string) Bootstrap::config('PLAYER_NAME');
         $terms = array_diff(

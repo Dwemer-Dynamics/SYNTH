@@ -789,8 +789,8 @@ public:
     void pump_social_tasks(Snapshot snapshot, runtime::IFalloutRuntime& runtime) { social_.pump(std::move(snapshot), runtime); }
 
     // Game thread, every frame: applies the daily routines on the game clock (NpcScheduleBook; flat only).
-    std::size_t pump_npc_schedules(runtime::IFalloutRuntime& runtime, GameClock clock) {
-        return context_.schedules().pump(runtime, clock, core::SnapshotClock::now());
+    std::size_t pump_npc_schedules(runtime::IFalloutRuntime& runtime, GameClock clock, ScheduleEvidence& evidence) {
+        return context_.schedules().pump(runtime, clock, core::SnapshotClock::now(), &evidence);
     }
 
     // Check before optional native capture; queue admission repeats this gate afterward.
@@ -1366,6 +1366,7 @@ public:
             cancel_companion_remark();
         }
         const auto previous = runtime_paused_.exchange(paused, std::memory_order_acq_rel);
+        if (paused && !previous) rechat_.on_pause_started();
         speech_.set_paused(paused || composing_.load(std::memory_order_acquire));
         if (previous == paused) return;
         // Menu pause drops any in-flight capture; resuming moves the bored clock past the paused span.
@@ -1930,7 +1931,8 @@ public:
         retarget->controls.direct = true;
         retarget->controls.rechat_roster.clear();
         retarget->controls.group_revision.reset();
-        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls))
+        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls,
+                                  protocol_native::TextIntent::speech_retarget))
             return false;
         attend_player(addressed, player, retarget->controls, current_turn_token());
         if (retarget->controls.audience == protocol_native::AudienceIntent::normal) last_addressed_ = editor_identity(*listener);

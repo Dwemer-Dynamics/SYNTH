@@ -20,6 +20,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -41,6 +42,11 @@ struct GameClock final {
     if (clock.minute < end && clock.day > 0) return clock.day - 1;
     return std::nullopt;
 }
+
+// Local transitions only. Neither counter participates in the meeting receipt.
+struct ScheduleEvidence {
+    std::size_t estimates_due{}, holds_verified{}, holds_finished{};
+};
 
 class NpcScheduleBook final {
 public:
@@ -71,7 +77,8 @@ public:
     }
 
     // Game thread. Return newly completed work stays for the local log. Position checks cannot move actors. Only one ordinary action can be in flight.
-    std::size_t pump(runtime::IFalloutRuntime& runtime, GameClock clock, core::SnapshotClock::time_point now) {
+    std::size_t pump(runtime::IFalloutRuntime& runtime, GameClock clock, core::SnapshotClock::time_point now,
+        ScheduleEvidence* evidence = nullptr) {
         std::scoped_lock lock{mutex_};
         const auto generation = runtime.generation();
         if (generation < generation_ && generation.valid()) return 0;
@@ -90,6 +97,11 @@ public:
                 cancel_pending();
                 source_.emplace(generation);
             }
+            if (minute < last_minute_) {
+                progress.trip.reset();
+                progress.hold.reset();
+                progress.marker = 0;
+            }
             if (day && day != progress.day) {
                 progress = {};
                 progress.day = day;
@@ -100,25 +112,60 @@ public:
             const bool closing = !entry.meet && minute == end && !preempted(entry, clock);
             if (!day && !closing) {
                 progress.marker = 0;
+                progress.trip.reset();
+                progress.hold.reset();
                 continue;
             }
-            if (entry.meet && progress.arrived) continue;
-            if (!entry.meet && !progress.marker && (progress.sampled || minute != start)) continue;
+            const bool first = !progress.sampled && minute == start;
             progress.sampled = true;
             runtime::RuntimeActionRequest sample{runtime::RuntimeActionName::go_to_place, entry.actor, {},
                 source_->token(), now + std::chrono::seconds{1}, "schedule:observe:" + entry.key};
             sample.form = entry.location_form;
             sample.form_plugin = entry.location_plugin;
             sample.observe_place = true;
+            if (progress.hold) sample.wait_session = progress.hold->owner.token();
             const auto result = runtime.execute_action(sample);
-            const auto marker = !result.pending && result.status == runtime::RuntimeActionStatus::succeeded &&
-                result.at_place ? result.observed_marker : 0U;
+            const bool valid = !result.pending && result.status == runtime::RuntimeActionStatus::succeeded && result.observed_marker;
+            const auto marker = valid && result.at_place ? result.observed_marker : 0U;
+            progress.at_marker = marker;
+            progress.loaded = valid && result.schedule_loaded;
+            if (closing || progress.arrived || !valid || progress.loaded || marker || !result.estimated_walk_minutes) {
+                progress.trip.reset();
+            } else {
+                // Anchor once at the first eligible unloaded sample. A clock jump can mature an estimate only.
+                auto& trip = progress.trip;
+                if (!trip || trip->marker != result.observed_marker)
+                    trip = Trip{result.observed_marker, minute + result.estimated_walk_minutes};
+                if (!trip->due && minute >= trip->eta) {
+                    trip->due = true;
+                    if (evidence) ++evidence->estimates_due;
+                }
+            }
+            if (pending_ && pending_->key == entry.key && (marker || !progress.loaded)) {
+                cancel_pending();
+                source_.emplace(generation);
+            }
             if (entry.meet) {
                 progress.arrived |= marker != 0;
             } else {
                 // Only a start sample can begin a full stay. A gap or marker change breaks it permanently for this day.
-                if (!progress.marker) progress.marker = marker;
+                if (first) progress.marker = marker;
                 else if (minute < last_minute_ || minute > last_minute_ + 1 || marker != progress.marker) progress.marker = 0;
+                if (progress.hold) {
+                    if (!progress.loaded || marker != progress.hold->marker ||
+                        (!result.schedule_held && (progress.hold->verified || now >= progress.hold->deadline))) {
+                        progress.hold.reset();
+                    } else if (progress.hold->verified) {
+                        if (minute > last_minute_ + 1) progress.hold->continuous = false;
+                        if (closing && evidence && progress.hold->continuous && minute > progress.hold->since)
+                            ++evidence->holds_finished;
+                    } else if (result.schedule_held) {
+                        progress.hold->since = minute;
+                        progress.hold->verified = true;
+                        if (evidence) ++evidence->holds_verified;
+                    }
+                }
+                if (closing) progress.hold.reset();
                 if (closing && progress.marker) {
                     progress.done = true;
                     ++completed;
@@ -140,8 +187,25 @@ public:
             if (!day) continue;
             auto& progress = entry.progress;
             if (progress.done || now < progress.next_try) continue;
+            if (!entry.sleep) {
+                if (!progress.loaded) continue;
+                if (progress.at_marker) {
+                    if (entry.meet || progress.hold_attempted || !runtime.conversation_actions_ready()) continue;
+                    // Submit once per occurrence. An interrupted or manually released hold stays released.
+                    progress.hold_attempted = true;
+                    const auto deadline = now + std::chrono::seconds{20};
+                    progress.hold = std::make_shared<Hold>(generation, progress.at_marker, deadline);
+                    runtime::RuntimeActionRequest stay{runtime::RuntimeActionName::wait_here, entry.actor, {},
+                        progress.hold->owner.token(), deadline, "schedule:stay:" + entry.key + ":" + std::to_string(++serial_)};
+                    stay.wait_session = stay.cancellation;
+                    stay.schedule_hold = true;
+                    const auto result = runtime.execute_action(stay);
+                    if (!result.pending && !result.verified_wait_for(stay)) progress.hold.reset();
+                    return completed;
+                }
+            }
             // Sleep is tried first; when the NPC is not at its place yet it is sent there, at most every 90 seconds. Work
-            // only sends it there, which also brings it back when it wandered off.
+            // sends it back after a departure.
             const bool place = entry.location_form != 0;
             const bool travel = place && now >= progress.next_travel && (!entry.sleep || progress.tried_sleep);
             if (!travel && !entry.sleep) continue;
@@ -181,7 +245,27 @@ public:
     }
 
 private:
+    struct Trip {
+        std::uint32_t marker{};
+        std::uint64_t eta{};
+        bool due{};
+    };
+    // Identical context refreshes share the lease. Dropping the last occurrence revokes only its own Wait.
+    struct Hold {
+        Hold(core::RuntimeGeneration generation, std::uint32_t target, core::SnapshotClock::time_point expiry)
+            : owner{generation}, marker{target}, deadline{expiry} {}
+        ~Hold() { owner.cancel(); }
+        core::CancellationSource owner;
+        std::uint32_t marker;
+        core::SnapshotClock::time_point deadline;
+        std::uint64_t since{};
+        bool verified{}, continuous{true};
+    };
     struct Progress {
+        std::optional<Trip> trip;
+        std::shared_ptr<Hold> hold;
+        std::uint32_t at_marker{};
+        bool loaded{}, hold_attempted{};
         core::SnapshotClock::time_point next_try{}, next_travel{};
         bool tried_sleep{}, done{}, sampled{}, arrived{}, sent{};
         std::optional<std::uint32_t> day;

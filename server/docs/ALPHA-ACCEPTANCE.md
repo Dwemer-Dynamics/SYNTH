@@ -1,10 +1,21 @@
 # SYNTH server open-alpha acceptance
 
+## Saved songs
+
+- [ ] On flat and VR separately, select two saved tracks, verify exact speaker and mix, pause and resume via menus, then interrupt, load another save and check for stale audio or music attenuation.
+- [ ] Verify missing media, combat, another profile and a same-name NPC fail closed. Check text fallback, interrupted delivery and natural completion against stored receipts.
+
 ## Resurrection ownership
 
 - [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.
 
 ## Timeline archive review
+
+- [ ] Copy location flags and Background Life rules on a disposable inactive ID. Change both,
+      review and restore, then restore the undo copy. Verify the original player on flat and VR,
+      a second ID untouched, new rule IDs and no game save changes.
+- [ ] Refuse a transcript, replaced player, stale generation, active session or unfinished worker.
+      Force a replacement failure and check both original sets and the archive count.
 
 - [ ] Review a mixed flat and VR inactive timeline. Verify load grouping, versions and reply counts.
       Confirm private, interrupted, pending, foreign and unmatched lines are absent.
@@ -1350,7 +1361,11 @@ See [HANDOFF.md](HANDOFF.md#dashboard-request-safety-candidate).
         package POSTs.
       - Same-origin event deletes, hidden-type changes, memory delete and LLM connector create/delete
         succeed with the token. A wrong or missing token answers `403` with no change.
-      - The MiniMe GET probe needs browser evidence; HEAD answers `405`.
+      - Check Quickstart with both local MiniMe v2 endpoints, either endpoint invalid and the service down.
+      Check that retargeted speech and audio-rooted rechat never contact either endpoint, even after a reply.
+      Verify typed recall with the origin grant and text-only fallback for older name-targeting clients.
+      Confirm flat and VR questions and unpunctuated lines retain recall, completed negative statements
+      skip only the initial search, and actions remain available. Verify cancellation and text fallback.
       - Array action values (`delete[]`, `rowid[]`, `value[]`) answer `400` with no change.
       - Headerless native package `probe` and `packages` calls pass.
       - Connector views leave the schema unchanged.

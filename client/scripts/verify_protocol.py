@@ -264,6 +264,7 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         payload_schema["properties"]["audience_reset_epoch"] = {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
         if payload_type == "input_text":
             payload_schema["properties"]["intent"] = {"const": "conversation"}
+            payload_schema["properties"]["text_origin"] = {"enum": ["typed", "voice"]}
         else:
             # Voice name addressing (speech.name_targeting.v1); its capability and flat rules live in event.schema.json.
             payload_schema["properties"]["name_candidates"] = {"$ref": "../../v2/schemas/event.schema.json#/$defs/name_candidates"}

@@ -18,6 +18,7 @@ use Synth\Managers\CharacterManager\CharacterManager;
 use Synth\Managers\ConfigManager\RuntimeConfig;
 use Synth\Managers\ContextManager\ContextManager;
 use Synth\Managers\DialogueManager\DialogueManager;
+use Synth\Managers\DialogueManager\SongLibrary;
 use Synth\Managers\Narrator\PrivateNarratorManager;
 use Synth\Managers\PromptManager\PromptManager;
 use Synth\Managers\ReceiptManager\ReceiptManager;
@@ -314,7 +315,7 @@ final class Bootstrap
         return new DialogueManager(new SessionManager($saves), new CharacterManager(new CharacterDao($this->db), $this->db, $llm),
             new ContextManager($saves, $this->db, $owner), new PromptManager(), $llm,
             new SpeechManager(new TtsWrapper(new ProfileSpeechDriver($this->db, $this->root, $this->speechConfig(), $owner, $legacy))),
-            new UtteranceDao($this->db, $owner, UtteranceDao::DELIVERY_RECEIPTS), $output,
+            new UtteranceDao($this->db, $owner, UtteranceDao::DELIVERY_RECEIPTS), $output, new SongLibrary($this->db),
             new WorldKnowledgeManager($this->db, $this->config, new GeneralSettingsDao($this->db)));
     }
 

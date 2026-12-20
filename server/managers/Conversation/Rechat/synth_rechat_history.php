@@ -93,9 +93,10 @@ function synth_rechat_history_response($connection, array $owner, string $reques
 }
 
 // Bounded recent ancestry is prompt context only, not a claim of client delivery or durable NPC memory.
-function synth_rechat_history($db, array $event): array
+function synth_rechat_history($db, array $event, ?array &$playerRoot = null): array
 {
-    return $db->withNativeRequestLock(static function($connection,array $owner) use($db,$event) {
+    $playerRoot = null;
+    return $db->withNativeRequestLock(static function($connection,array $owner) use($db,$event,&$playerRoot) {
         if ($owner!==$event) throw new LogicException('rechat_history_owner_changed');
         $selection=synth_rechat_prepared_selection($db,$event);
         if ($selection['role']==='terminal') throw new LogicException('rechat_history_terminal');
@@ -162,6 +163,11 @@ function synth_rechat_history($db, array $event): array
             if (count($recent)>=64 || $size+$length>65536) { $truncated=true; break; }
             $recent[]=$message; $size+=$length;
         }
-        return ['truncated'=>$truncated,'messages'=>array_reverse($recent)];
+        // Keep provenance out of the serialized prompt and bind it to the retained, verified player line.
+        $recent = array_reverse($recent);
+        if ($reachedRoot && ($recent[0]['role'] ?? null) === 'player' && $recent[0]['request_id'] === $node['request_id']) {
+            $playerRoot = $node;
+        }
+        return ['truncated'=>$truncated,'messages'=>$recent];
     },2000);
 }

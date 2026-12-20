@@ -39,9 +39,9 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     }
     $action = is_array($body) && is_string($body['action'] ?? null) ? $body['action'] : '';
     $fields = match ($action) {
-        'list' => ['after'],
+        'list', 'catalogue' => ['after'],
         'read' => ['archive', 'offset'],
-        'review' => ['source', 'snapshot', 'label'],
+        'review', 'state' => ['source', 'snapshot', 'label'],
         'commit' => ['confirm'],
         default => null,
     };
@@ -52,10 +52,11 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     }
     $uuid = static fn ($id): bool => is_string($id)
         && preg_match('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/', $id) === 1;
-    if (($action === 'list' && $body['after'] !== '' && !$uuid($body['after']))
+    $preview = in_array($action, ['review', 'state'], true);
+    if ((in_array($action, ['list', 'catalogue'], true) && $body['after'] !== '' && !$uuid($body['after']))
         || ($action === 'read' && (!$uuid($body['archive']) || !is_int($body['offset'])
             || $body['offset'] < 0 || $body['offset'] >= 10000))
-        || ($action === 'review' && (!is_string($body['source'])
+        || ($preview && (!is_string($body['source'])
             || !preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $body['source'])
             || $body['source'] === 'unknown' || str_starts_with($body['source'], 'unbound:')
             || ($body['snapshot'] !== null && !$uuid($body['snapshot']))
@@ -70,7 +71,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
         synthApiRefuse(409, 'Review the timeline again before saving.', 'stale');
         return;
     }
-    if ($action !== 'review') {
+    if (!$preview) {
         session_write_close();
     }
     try {
@@ -81,11 +82,11 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
         ]);
         Database::boot(\Synth\Bootstrap::db());
         $result = TimelineArchive::process($body, $review, $_SESSION);
-        if ($action === 'review') {
+        if ($preview) {
             session_write_close();
         }
         if ($result === null) {
-            synthApiRefuse(409, 'Source active, changed, empty or over the archive limit. Review again.', 'unavailable');
+            synthApiRefuse(409, 'Check the inactive owner, unfinished work and archive limits. Refresh and review again.', 'unavailable');
             return;
         }
     } catch (\Throwable) {

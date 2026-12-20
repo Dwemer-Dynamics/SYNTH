@@ -284,7 +284,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
     // speech.name_targeting.v1 (flat): the init grant, and the terminal `speech_retarget` answer to a voice turn.
-    bool name_targeting{}; std::optional<SpeechRetarget> speech_retarget;
+    bool name_targeting{}, text_origin{}; std::optional<SpeechRetarget> speech_retarget;
     bool actor_resurrections{};
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{};
@@ -964,7 +964,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1083,6 +1083,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).place_names = boolean(payload, "place_names");
         if (payload.find("speech_gesture"))
             std::get<Status>(line.payload).speech_gesture = boolean(payload, "speech_gesture");
+        if (payload.find("text_origin"))
+            std::get<Status>(line.payload).text_origin = boolean(payload, "text_origin");
         if (payload.find("name_targeting"))
             std::get<Status>(line.payload).name_targeting = boolean(payload, "name_targeting");
         // context.actor_events.resurrected.v1: the server records a dead NPC seen alive again.
@@ -2434,10 +2436,17 @@ inline std::string encode_control(const EventContext& context, std::string setti
 
 // Per-turn intent is separate from session capability: only an explicit conversation turn (/talk) may
 // select the native route; unmarked text keeps existing action-capable routing.
-enum class TextIntent { unmarked, conversation };
+enum class TextIntent { unmarked, conversation, speech_retarget };
 inline std::string encode_input_text(const EventContext& context, std::string text_value, const ControlSelection& selection = {},
-                                     TextIntent intent = TextIntent::unmarked) {
+                                     TextIntent intent = TextIntent::unmarked, bool text_origin = false) {
     auto payload = object({{"text",std::move(text_value)}});
+    if (text_origin) {
+        if (context.protocol_version != 2 || context.runtime_variant != "flat" ||
+            std::ranges::find(context.capabilities, "speech.text_origin.v1") == context.capabilities.end() ||
+            std::ranges::find(context.capabilities, "speech.name_targeting.v1") == context.capabilities.end())
+            throw std::invalid_argument{"invalid text origin grant"};
+        payload.emplace_back("text_origin", json::Value{std::string{intent == TextIntent::speech_retarget ? "voice" : "typed"}});
+    }
     append_control_selection(payload, context, selection);
     append_rechat_roster(payload, context, selection);
     append_conversation_id(payload, context);

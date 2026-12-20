@@ -898,6 +898,9 @@ The additive v2 `control.menu` capability permits a `control` event with `contex
 
 The additive `dialogue.everyone` capability adds setting `audience` (`normal` or `everyone`), status `control_audience` on a negotiated init or `control_state`, and paired `audience_intent: "everyone"` / `audience_reset_epoch` on Standard or Shout input. See [protocol/v2/README.md](../../protocol/v2/README.md) and [EVERYONE-AUDIENCE.md](EVERYONE-AUDIENCE.md).
 
+For flat v2 name targeting, the optional `speech.text_origin.v1` grant distinguishes typed text from
+resent transcripts. See the [wire contract](../../protocol/v2/README.md) for older peers and memory fallback.
+
 Negotiated v2 `input_text` and `input_audio` may additionally include `payload.control` containing exactly `mode` and integer `model_slot`. These are admission-time values, not a read of subsequent global settings. Narrator input owns the narrator response role. Native Director uses the selected NPC's safe structured response/action pipeline; full multi-NPC Director orchestration remains unimplemented. Native `AUTOCHAT` turns the input into one generated player line, which the selected NPC then answers on the ordinary route. It is never combined with `intent: "conversation"` (refused as `conversation_mode_unsupported`) or with Everyone. A failed rewrite ends the turn with status `provider_failed`; see [AUTO-CHAT.md](AUTO-CHAT.md). Existing v1 payloads remain unchanged.
 
 ## Fresh-scene continuation contract (not activated)

@@ -655,6 +655,7 @@ public:
             npc_hypnosis_negotiated_.store(false, std::memory_order_release);
             object_npcs_negotiated_.store(false, std::memory_order_release);
             place_names_negotiated_.store(false, std::memory_order_release);
+            text_origin_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
             place_vision_negotiated_.store(false, std::memory_order_release);
@@ -776,6 +777,10 @@ public:
             place_names_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->place_names &&
                 std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
+                std::memory_order_release);
+            text_origin_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->text_origin &&
+                std::ranges::find(options_.capabilities, "speech.text_origin.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             name_targeting_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->name_targeting &&
@@ -1273,7 +1278,8 @@ public:
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
             bind_player_route(turn_id, selection);
-            body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent);
+            body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent,
+                                                      text_origin_negotiated_.load(std::memory_order_acquire));
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
     }
@@ -3201,6 +3207,7 @@ private:
     std::mutex object_npc_mutex_;
     std::mutex place_name_mutex_;
     std::atomic_bool name_targeting_negotiated_{};
+    std::atomic_bool text_origin_negotiated_{};
     std::atomic_bool nearby_equipment_negotiated_{};
     std::atomic_bool place_vision_negotiated_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_

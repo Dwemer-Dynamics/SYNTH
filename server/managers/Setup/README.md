@@ -9,7 +9,7 @@
   key), Player2, the TTS service (the default profiles, profiles without one and those on the old preferred connector
   move to it; `ProfileDao::applyQuickstartTts`) and the STT service, in the classic page's order and with its rules.
   With `use_openrouter` it also fills empty OpenRouter slots (below) and returns each slot's outcome.
-- `probeMiniMe()`: one GET to MiniMe's fixed local address.
+- `probeMiniMe()`: parallel JSON POSTs to /memory-trigger and /embed at the fixed local MiniMe address on 8082. The compatible field requires both valid answers.
 - `plan()` and `applyPromptSize()`: the prompt size step (below).
 
 The local model's Test and Apply call `drivers/llm/Native/local_llm_setup.php` unchanged. Routes: `GET`/`POST

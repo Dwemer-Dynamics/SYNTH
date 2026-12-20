@@ -1,10 +1,17 @@
 # SYNTH developer handoff
 
+See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
+Only observed meeting arrivals enter context. Work and estimated travel remain local.
+
 ## Native dialogue captions
 
 On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an identical
 game caption. Keep the native text when voice availability is unknown. A subtitle does
 not identify a missing voice resource or authorize synthesis.
+
+## VR dashboard shortcuts
+
+The VR keyboard binding uses [HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) and existing desktop dashboard routes. Motion-controller navigation and in-headset editing remain unsupported.
 
 ## Speech mix and music restoration
 
@@ -476,6 +483,10 @@ reached the server. Same-world replacement keeps the UUID and latest ACK under
 a new writer epoch and runtime session; the C1 explicit ACK and revision rules are unchanged.
 No protocol, schema or endpoint changes. The main-menu revert and an early autosave are not
 verified in game. See ALPHA-ACCEPTANCE.md.
+
+## Rechat during playback
+
+See [queued speech](QUEUED-SPEECH.md#rechat-during-playback) for cancellation and scene checks. A pause invalidates the release capture. Recapture checks explicit listeners too. Only preparation can overlap playback. Voices remain sequential.
 
 ## Speech receipt checkpoint contract
 

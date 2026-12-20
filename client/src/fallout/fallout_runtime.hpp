@@ -162,6 +162,8 @@ struct RuntimeActionRequest final {
     std::uint8_t pace{};
     // Local schedule sample. Never issue movement for this request.
     bool observe_place{};
+    // Internal work hold only. A schedule may never renew another owner's Wait.
+    bool schedule_hold{};
     // Nonzero only for a player-confirmed wheel exchange. Stop or save retires a queued script ticket.
     std::uint64_t exchange_epoch{};
 };
@@ -279,6 +281,8 @@ struct RuntimeActionResult final {
     bool at_place{};
     // Exact world marker resolved for a read-only schedule sample.
     std::uint32_t observed_marker{};
+    bool schedule_loaded{}, schedule_held{};
+    std::uint32_t estimated_walk_minutes{};
     [[nodiscard]] bool verified_wait_for(const RuntimeActionRequest& request) const noexcept {
         return !pending && status==RuntimeActionStatus::succeeded && wait && wait->confirms_success(request);
     }
