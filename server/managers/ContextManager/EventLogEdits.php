@@ -41,7 +41,7 @@ final class EventLogEdits
      * Deletes the given events, or the newest $latest. Events that no longer exist are counted as absent.
      *
      * @param list<mixed> $ids
-     * @return array{removal_id: ?int, deleted: int, absent: int}
+     * @return array{removal_id: ?int, deleted: int, absent: int, protected: int}
      * @throws EventEditRefused When neither a valid id list nor an allowed latest count is given.
      */
     public function delete(array $ids, ?int $latest): array
@@ -66,13 +66,14 @@ final class EventLogEdits
             }
         }
         if ($rowids === []) {
-            return ['removal_id' => null, 'deleted' => 0, 'absent' => 0];
+            return ['removal_id' => null, 'deleted' => 0, 'absent' => 0, 'protected' => 0];
         }
 
         EventRemoval::purgeExpired();
         $removal = EventRemoval::removeAndArchive($rowids, $this->channel, $this->remoteAddr);
 
-        return ['removal_id' => $removal['id'] ?? null, 'deleted' => $removal['count'] ?? 0, 'absent' => count($rowids) - ($removal['count'] ?? 0)];
+        return ['removal_id' => $removal['id'], 'deleted' => $removal['count'], 'protected' => $removal['protected'],
+            'absent' => count($rowids) - $removal['count'] - $removal['protected']];
     }
 
     /**

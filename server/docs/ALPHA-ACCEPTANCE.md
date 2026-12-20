@@ -18,6 +18,12 @@
 - [ ] With more than 200 saves, browse to the end on Home and Control. Fail a page read and
   verify Retry restores that page. Check Active with the active save on another page.
 
+## Event Log row actions
+
+- [ ] Select one event, cancel Delete on another, then confirm it and undo. Check that only
+      the named line changes and diary-linked lines stay. Check saved and missing portraits,
+      namesakes across saves and the absence of row actions during Auto refresh.
+
 ## Event Log recovery
 
 - [ ] Delete one selected event and fail the next list read. Verify the acknowledgement and Undo

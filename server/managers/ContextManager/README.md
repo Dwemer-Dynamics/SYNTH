@@ -211,7 +211,9 @@ The mode list is in the class comment. Moved unchanged (R14a); it creates no pla
 
 ## Event Log edits and the Adventure journal
 
-The Roleplay pages' Event Log (P37). `EventLogEdits` deletes chosen lines, or the newest 5 to 100, and moves them in the
+The Roleplay pages' Event Log (P37). A row Delete sends just its ID. Undoable deletes skip
+accepted diary results and their recorded history sources, counting these separately from absent IDs.
+The typed Delete all operation remains separate. `EventLogEdits` deletes chosen lines, or the newest 5 to 100, and moves them in the
 same statement into `core_event_removal` (one row per delete, the removed rows as a JSON array), so Undo can put them
 back with their own rowids; a rowid in use again is skipped and reported. Deletes are kept 30 days and each new delete
 purges older ones. Memories, diaries and relationship changes already made from a deleted line are not touched.
