@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Saved songs
+
+- [ ] On flat and VR separately, select two saved tracks, verify exact speaker and mix, pause and resume via menus, then interrupt, load another save and check for stale audio or music attenuation.
+- [ ] Verify missing media, combat, another profile and a same-name NPC fail closed. Check text fallback, interrupted delivery and natural completion against stored receipts.
+
 ## Resurrection ownership
 
 - [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.

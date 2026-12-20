@@ -6,6 +6,11 @@ Background Life separates off-screen shop rates, past lots and vendor chest base
 Barter follow-up labels the original offer total and gives exact paid unit prices only on verified sales.
 No native menu price is available. Keep menu quotes separate from these sources.
 
+## Saved songs
+
+[Saved songs](../managers/DialogueManager/README.md#saved-songs) use an operator-supplied
+repertoire and a single ready native speech line. No database migration or provider is required.
+
 ## Resurrection ownership
 
 Flat and VR returns share one registration check. Keep the victim identity in the renewal key through both murder arrival orders.
