@@ -904,7 +904,7 @@ public:
             rechat_scene_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->rechat_scene && uses_rechat_scene_contract(),
                 std::memory_order_release);
-            manual_group_.store(status->manual_group && rechat_scene_ready() &&
+            manual_group_.store(framed_init && status->manual_group && rechat_scene_ready() &&
                 std::ranges::find(options_.capabilities, "dialogue.manual_group.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             ambient_npc_negotiated_.store(framed_init && status->code.starts_with("init_") &&

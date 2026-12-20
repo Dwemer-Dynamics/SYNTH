@@ -21,6 +21,7 @@ public audience. Close still applies its short hearing range. Loading a save cle
 
 Only a paired flat session granted manual_group offers these controls. Existing menu fallback and
 VR keep their own target controls. A full capability list can defer the grant to the expanded init.
+A failed or incomplete init clears manual group support without reading a missing status.
 
 ## Chat reading position
 
