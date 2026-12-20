@@ -30,6 +30,10 @@
   combat, menu entry, interrupted loads, missing mappings and older server responses.
   Confirm no gifts, transfers, consumption or companion orders are offered.
 
+## Room rentals
+
+- [ ] On flat and VR check the Talk hint, decline without payment, rent through the game and check caps, bed, reload, expiry and proprietor death.
+
 ## VR life transitions
 
 - [ ] Verify VR 1.2.72 with and without the observed death grant. Check one nearby death,

@@ -26,6 +26,10 @@ See [single-item equipment](ACTION-INVENTORY-OBSERVATIONS.md#vr-single-item-equi
 The VR adapter checks mappings at startup and negotiates the existing equipment receipt.
 Native acceptance remains open.
 
+## Room rentals
+
+An innkeeper referral leaves payment and bed ownership with Fallout. Use Talk to see whether the room is available.
+
 ## Manual conversation groups
 
 Flat Prisma chat uses the session's copied Scene rows. Check up to six members, choose Talk for a

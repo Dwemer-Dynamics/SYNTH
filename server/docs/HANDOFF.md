@@ -27,6 +27,10 @@ memory, plan and relationship notifications. Native writes register observers on
 transaction. Keep replay returns before registration and publish only after the outer commit.
 An external transaction with no observable commit skips notification. Delivery is best effort.
 
+## Room rentals
+
+See [room rental dialogue](../managers/ActionsManager/README.md). Standard requests at three base-game inns end before action selection.
+
 ## Errand scripts
 
 [Errand scripts](../managers/NpcTaskManager/README.md#errand-scripts) attach to existing open

@@ -31,6 +31,10 @@
   missed travel and an unloaded actor. Verify no duplicate movement or invented stay.
 - [ ] Check unsupported clients, disabled meetings and VR receive no errand entry.
 
+## Room rentals
+
+- [ ] Ask each proprietor by text and voice. Verify no transfer, model action or lease receipt. Check a namesake and a cancelled turn.
+
 ## Timeline archive review
 
 - [ ] On disposable flat and VR loads, branch after a confirmed reload and halt. Change a remembered

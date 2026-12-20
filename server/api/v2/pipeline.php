@@ -412,6 +412,7 @@ if (!empty(\Synth\Bootstrap::config('PROMPTS')[$gameRequest[0]]['extra']['dontus
 // opens the exchange menu; the player's line is classified against the action catalog and a clear wait command
 // completes as an action-only response; an exact combat identification question and a companion reading passage get
 // a direct NPC reply; an RPG or event comment outside its window ends the turn.
+\Synth\Managers\ActionsManager\TurnRoomRental::reply($turnContext);
 \Synth\Managers\ActionsManager\TurnGiftMenuHandoff::run($turnContext);
 \Synth\Managers\ActionsManager\TurnFollowerCommand::run($turnContext);
 \Synth\Managers\ActionsManager\TurnCombatIdentification::reply($turnContext);
