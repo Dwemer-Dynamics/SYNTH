@@ -129,15 +129,14 @@ python3 scripts/verify_protocol.py            # checks the shared ../protocol tr
 python3 tests/build/test_build_gates.py
 ```
 
-`python3 tests/packaging/test_release_audit.py` also runs without the game, but it builds a real
-flat package, so it needs the compiled `out/wait-papyrus/` from the step above. On a clean host
-without that output it fails; that is expected, not a portable check.
+`python3 tests/packaging/test_release_audit.py` builds flat and VR packages without launching
+the game. Run both script builds above first. The tests require `out/wait-papyrus/` and
+`out/vr-orders/` on the same host.
 
-Hosted CI builds and tests source only: the portable job runs the checks above, and the
-Windows jobs build each DLL and run its native suites. Hosted CI does not package. Release
-packaging is a mandatory local step: run the packaging tests, build both packages and audit
-them on a host with the compiled `out/wait-papyrus/` (see
-[docs/design/ALPHA-ACCEPTANCE.md](docs/design/ALPHA-ACCEPTANCE.md)).
+Hosted CI runs the portable checks and Windows native suites. Run release packaging locally
+with both `out/wait-papyrus/` and `out/vr-orders/` present. Run the packaging tests, build both
+packages and audit each one as described in
+[Alpha acceptance](docs/design/ALPHA-ACCEPTANCE.md).
 
 ## Documents
 
