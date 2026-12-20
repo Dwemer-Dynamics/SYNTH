@@ -8,8 +8,8 @@
 #include "audio/dialogue_audio.hpp"
 #include "audio/native_playback.hpp"
 #include "client/synth_client.hpp"
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-#include "../../private/settings/StarBridge.h"
+#if !defined(SYNTH_WITH_F4SEVR)
+#include "features/settings/StarBridge.h"
 #endif
 #include "features/settings/NativeGlobals.h"
 #include "features/settings/NativeProfiles.h"
@@ -553,22 +553,14 @@ public:
         return diary_receipt(argToken).value_or(SynthClient::ContextReceipt{});
     }
 
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-    // Install once before opening the synthetic page. Workers sample only copied state.
-    struct FlatFixture {
+#if !defined(SYNTH_WITH_F4SEVR)
+    // Bind one flat Settings editor to this session. Workers sample only copied state.
+    struct CommonEditor {
         std::shared_ptr<std::atomic_uint64_t> opening = std::make_shared<std::atomic_uint64_t>(0);
         StarBridge bridge;
 
-        FlatFixture(tasks::TaskLanes& argLane, std::atomic_size_t& argWrites, std::atomic_size_t& argProfiles,
-            StarSession::Token argToken, StarSession::Current argSample, StarSession::Exchange argExchange)
-            : bridge(argLane, argWrites, argProfiles, argToken, [visible = opening, sample = std::move(argSample)] {
-                auto live = sample();
-                if (live.opening != visible->load()) return StarSession::Owner{};
-                return live;
-            }, std::move(argExchange)) {}
-
         // Borrow the session until its network lane drains. Only the opening crosses from the menu.
-        FlatFixture(PluginSession& argOwner, StarSession::Token argToken)
+        CommonEditor(PluginSession& argOwner, StarSession::Token argToken)
             : bridge(argOwner.network_, argOwner.globalsWrites_, argOwner.profileWrites_, argToken,
                 [&argOwner, argToken, visible = opening]() -> StarSession::Owner {
                     const auto page = visible->load();
@@ -585,55 +577,16 @@ public:
         }
     };
 
-    // Explicit synthetic host opt-in before the first opening. Never replace an active bridge.
-    void installFlatFixture() {
-        if (!flatFixture_) flatFixture_ = std::make_shared<FlatFixture>(*this, cancellation_.token());
+    // Only the game thread creates a bridge. Keep drafts across openings in this session.
+    std::shared_ptr<CommonEditor> openCommon() {
+        if (!commonEditor_) commonEditor_ = std::make_shared<CommonEditor>(*this, cancellation_.token());
+        return commonEditor_;
     }
-
-    void installFlatFixture(StarSession::Current argSample, StarSession::Exchange argExchange) {
-        if (!flatFixture_ && argSample && argExchange)
-            flatFixture_ = std::make_shared<FlatFixture>(network_, globalsWrites_, profileWrites_,
-                cancellation_.token(), std::move(argSample), std::move(argExchange));
-    }
-    std::weak_ptr<FlatFixture> flatFixture() const { return flatFixture_; }
+    std::weak_ptr<CommonEditor> commonEditor() const { return commonEditor_; }
 #endif
     // The worker owns only this request. A retired view drops its reference without waiting for HTTP.
-    [[nodiscard]] bool submitGlobals(std::shared_ptr<NativeGlobals> argWork, SynthClient::ContextReceipt argReceipt) {
-        const auto token = cancellation_.token();
-        if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
-        // The game thread serializes submissions. A timeout or retired view cannot release a queued save.
-        if (globalsWrites_.load() != 0 || (!argWork->expected.empty() && profileWrites_.load() != 0)) return false;
-        tasks::TaskLanes::Task task =
-            [this, argWork, argReceipt, token](const core::CancellationToken&) {
-                std::string result;
-                try {
-                    const json::Value::Object expected{
-                        {"type", argWork->expected.empty() ? "settings.globals.v1" : "settings.globals.save.v1"},
-                        {"opening", argWork->opening}, {"request_id", argWork->request},
-                        {"generation", argWork->generation}, {"context_sequence", argReceipt->sequence},
-                        {"session_id", argReceipt->session_id}, {"playthrough_id", argReceipt->playthrough_id},
-                        {"context_request_id", argReceipt->context_request_id}};
-                    auto payload = expected;
-                    if (!argWork->expected.empty()) {
-                        payload.emplace_back("expected", argWork->expected);
-                        payload.emplace_back("switches", argWork->switches);
-                    }
-                    const auto [status, body] = client_.post_chat_panel("settings/globals", json::write(payload), argReceipt, token);
-                    if (status == 200) result = argWork->decode(body, expected);
-                } catch (const std::exception&) {
-                    result.clear();
-                }
-                if (result.empty() || globalsReceipt(token) != argReceipt) result = argWork->unavailable();
-                argWork->result.store(std::make_shared<const std::string>(std::move(result)));
-            };
-        if (!argWork->expected.empty()) task = tasks::TaskLanes::track_activity(globalsWrites_, std::move(task));
-        return network_.try_submit("network", tasks::TaskClass::background,
-            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token, std::move(task)) == tasks::SubmitResult::accepted;
-    }
-
-    // The worker owns only this request. A retired view drops its reference without waiting for HTTP.
     [[nodiscard]] bool readProfiles(std::shared_ptr<NativeProfiles> argWork, SynthClient::ContextReceipt argReceipt) {
-        if (!profileEditNegotiated && !argWork->expected.empty()) return false;
+        if (!profileEditNegotiated && !argWork->models && !argWork->expected.empty()) return false;
         const auto token = cancellation_.token();
         if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
         // Retirement drops the view, but only the final task copy releases a pending save.
@@ -643,7 +596,8 @@ public:
                 std::string result;
                 try {
                     const json::Value::Object expected{
-                        {"type", argWork->expected.empty() ? "settings.profiles.v1" : "settings.profiles.save.v1"},
+                        {"type", argWork->models ? (argWork->expected.empty() ? "settings.models.v1" : "settings.models.save.v1")
+                            : (argWork->expected.empty() ? "settings.profiles.v1" : "settings.profiles.save.v1")},
                         {"opening", argWork->opening}, {"request_id", argWork->request},
                         {"generation", argWork->generation}, {"context_sequence", argReceipt->sequence},
                         {"session_id", argReceipt->session_id}, {"playthrough_id", argReceipt->playthrough_id},
@@ -651,7 +605,13 @@ public:
                     auto payload = expected;
                     if (!argWork->expected.empty()) {
                         payload.emplace_back("expected", argWork->expected);
-                        payload.emplace_back("memory", argWork->memory);
+                        if (argWork->models) {
+                            payload.emplace_back("profile", argWork->profile);
+                            payload.emplace_back("field", argWork->selection);
+                            payload.emplace_back("choice", argWork->choice);
+                        } else {
+                            payload.emplace_back("memory", argWork->memory);
+                        }
                     }
                     const auto [status, body] = client_.post_chat_panel("settings/profiles", json::write(payload), argReceipt, token);
                     if (status == 200) result = argWork->decode(body, expected);
@@ -2275,14 +2235,21 @@ public:
                               : "SYNTH open microphone unmuted");
     }
 
-    enum class DashboardPage { home, plugins, life, life_history };
+    enum class DashboardPage { home, plugins, life, life_history, narrators, models, profiles, prompts, settings, npcs };
 
     // Only native routes may extend the validated server base. Never accept a renderer URL.
-    bool open_control_panel(DashboardPage page = DashboardPage::home) {
-        const auto target = configuration_.server.base_url +
+    bool open_control_panel(DashboardPage page = DashboardPage::home, std::uint64_t profile = 0) {
+        auto target = configuration_.server.base_url +
             (page == DashboardPage::life ? "ui/?section=roleplay&tab=bgl" :
              page == DashboardPage::life_history ? "ui/?section=roleplay&tab=bglhistory" :
+             page == DashboardPage::narrators ? "ui/configuration?tab=narrator" :
+             page == DashboardPage::models ? "ui/configuration?tab=settings&settings_tab=global-connectors" :
+             page == DashboardPage::profiles ? "ui/configuration?tab=profiles" :
+             page == DashboardPage::prompts ? "ui/configuration?tab=prompts" :
+             page == DashboardPage::settings ? "ui/configuration?tab=settings" :
+             page == DashboardPage::npcs ? "ui/configuration?tab=npc" :
              page == DashboardPage::plugins ? "ui/configuration?tab=serverplugins" : "ui/");
+        if (page == DashboardPage::profiles && profile) target += "&profile=" + std::to_string(profile);
         const auto result = reinterpret_cast<std::intptr_t>(
             ShellExecuteA(nullptr, "open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
         const bool accepted = result > 32;
@@ -2303,14 +2270,26 @@ public:
             push_notification("SYNTH NPC selection expired. Reopen SYNTH Control.");
             return;
         }
-        auto url = configuration_.server.base_url + "ui/configuration?tab=npc&actor=" + actor.form_id +
-                   "&playthrough=" + actor.playthrough_id;
-        if (core::runtime_form_id(target.form)) {
-            url += "&runtime=" + actor.runtime_actor_id;
+        open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin,
+                           core::runtime_form_id(target.form) ? actor.runtime_actor_id : "");
+    }
+
+    // Settings retains only a native placement. Local IDs must never be treated as full load-order IDs.
+    bool open_placed_editor(const std::string& form, const std::string& playthrough,
+                            const std::string& plugin, const std::string& runtimeId = {}) {
+        if (terminal_.load(std::memory_order_acquire) || cancellation_.is_cancelled() ||
+            !runtime::social_id(playthrough) || (!protocol_native::narrator_wire_id(form) &&
+            !(form.starts_with("local-") && form.size() == 12 &&
+              form.find_first_not_of("0123456789abcdef", 6) == std::string::npos))) return false;
+        auto url = configuration_.server.base_url + "ui/configuration?tab=npc&actor=" + form +
+                   "&playthrough=" + playthrough;
+        if (!runtimeId.empty()) {
+            if (!core::parse_runtime_actor_id(runtimeId)) return false;
+            url += "&runtime=" + runtimeId;
         } else {
             url += "&plugin=";
             constexpr char hex[] = "0123456789ABCDEF";
-            for (const unsigned char byte : actor.origin_plugin) {
+            for (const unsigned char byte : plugin) {
                 url += '%';
                 url += hex[byte >> 4];
                 url += hex[byte & 15];
@@ -2319,6 +2298,7 @@ public:
         const auto result = reinterpret_cast<std::intptr_t>(
             ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
         if (result <= 32) push_notification("SYNTH could not open the NPC editor");
+        return result > 32;
     }
 
     // VisualCapture owns admission, the copied payload, pixel freeze and its worker; the pointed
@@ -2779,8 +2759,8 @@ private:
     std::optional<NpcEditorTarget> last_addressed_;
     std::atomic_size_t profileWrites_{};
     std::atomic_size_t globalsWrites_{}; // Must outlive network_ and its task captures.
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-    std::shared_ptr<FlatFixture> flatFixture_;
+#if !defined(SYNTH_WITH_F4SEVR)
+    std::shared_ptr<CommonEditor> commonEditor_;
 #endif
     tasks::TaskLanes network_;
     protocol_native::PlayerMood player_mood_;

@@ -36,6 +36,7 @@ Panels panels;
 client::SynthClient::ContextReceipt wheelDirectoryOwner;
 client::NpcDirectory<client::SynthClient::ContextReceipt> npcDirectory;
 client::SynthClient::KnownGrant wheelKnownGrant;
+constexpr std::string_view webPrefix = R"({"type":"settings.web.v1",)";
 constexpr std::string_view knownPrefix = R"({"type":"settings.known.v1",)";
 
 // Carry the wheel's exact authority across view creation. Only the first snapshot may bind it.
@@ -103,9 +104,7 @@ bool queue_portrait(Owner& owner, std::shared_ptr<Portraits::Work> work) {
 Clock::time_point deadline{};
 std::optional<Target> recipient;
 std::optional<core::CancellationToken> settings_session;
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-std::weak_ptr<client::PluginSession::FlatFixture> fixtureView;
-#endif
+std::weak_ptr<client::PluginSession::CommonEditor> commonView;
 // Retain identity only. The replacement view must earn its own permissions and voice ticket.
 struct UtilitiesReturn {
     Target target;
@@ -115,10 +114,6 @@ struct UtilitiesReturn {
 std::optional<UtilitiesReturn> utilities_return;
 bool opening_utilities{};
 std::uint64_t settings_revision{};
-std::shared_ptr<client::NativeGlobals> globals, globalsBase;
-client::SynthClient::ContextReceipt globalsReader, globalsOwner;
-std::uint64_t globalsRequest{};
-Clock::time_point globalsDeadline{};
 std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
 std::uint64_t profileInspectionRequest{};
@@ -168,9 +163,7 @@ struct Event {
     PrismaView dom{};
     std::string command;
     bool edit{};
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
     Clock::time_point expires{Clock::now() + std::chrono::seconds{9}};
-#endif
 };
 std::mutex gate;
 std::deque<Event> events;
@@ -185,12 +178,13 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     if (settings && !size) return;
     if (dom && settings_dom && dom != settings_dom) return;
     if (dom && dom == settings_dom) mcm::revoke(); // a second DOM retires any live editor
-    // Panel reads share the bounded FIFO. Only a canonical Globals save includes a base revision.
+    // Panel reads share the bounded FIFO. A base revision marks a draft save.
     // The pump still validates the complete command before dispatch.
     const std::string_view command{text ? text : "", size};
-    const bool panelRead = command.starts_with(R"({"type":"settings.profiles.v1",)") ||
+    const bool panelRead = (command.starts_with(R"({"type":"settings.profiles.v1",)") &&
+        command.find(R"(,"base":)") == std::string_view::npos) ||
         command.starts_with(R"({"type":"settings.npcs.v1",)") ||
-        command.starts_with(knownPrefix) ||
+        command.starts_with(knownPrefix) || command.starts_with(webPrefix) ||
         (command.starts_with(R"({"type":"settings.globals.v1",)") && command.find(R"(,"base":)") == std::string_view::npos);
     const bool edit = settings && !panelRead && !command.starts_with(R"({"type":"mcmProbe",)");
     if (events.size() >= 16 || size > limit || (edit && edit_queued)) {
@@ -510,6 +504,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.host != Host::none)
         host_request = MenuRequest{event.host == Host::activate ? Kind::activate : event.host == Host::portrait ? Kind::portrait :
                                    event.host == Host::server_home ? Kind::server_home :
+                                   event.host == Host::server_narrators ? Kind::server_narrators :
                                    event.host == Host::server_plugins ? Kind::server_plugins :
                                    event.host == Host::continue_speaking ? Kind::continue_speaking :
                                    event.host == Host::vision_store ? Kind::vision_store :
@@ -641,17 +636,10 @@ void close() noexcept {
     opening_utilities = false;
     if (settings_session) {
         mcm::revoke();
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-        if (auto fixture = fixtureView.lock()) fixture->close();
-        fixtureView.reset();
-#endif
+        if (auto editor = commonView.lock()) editor->close();
+        commonView.reset();
         settings_session.reset();
         settings_revision = 0;
-        globals.reset();
-        globalsBase.reset();
-        globalsOwner.reset();
-        globalsReader.reset();
-        globalsRequest = 0;
         profileInspection.reset();
         profileInspectionReader.reset();
         profileBase.reset();
@@ -881,8 +869,9 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
             mcm::begin(page, *settings_session, settings_timeout, sampleReady());
         }
     } else if (focused && event.command.starts_with(R"({"type":"settings.utilities.v1",)")) {
+        const auto editor = commonView.lock();
         if (!utilities_return || settings_timeout != Clock::time_point{} ||
-            (globals && !globals->expected.empty()) || (profileInspection && !profileInspection->expected.empty()) ||
+            (editor && editor->bridge.busy()) || (profileInspection && !profileInspection->expected.empty()) ||
             !mcm::leave_for_utilities(page, settings_revision, event.command)) return true;
         auto back = std::move(*utilities_return);
         close();
@@ -896,39 +885,61 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         opening_utilities = true;
         return create_view();
     } else if (!event.command.empty() && focused && !event.command.starts_with(R"({"type":"mcmProbe",)")) {
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-        if (auto fixture = argOwner.flatFixture().lock(); fixture &&
-            (event.command.starts_with(R"({"type":"settings.globals.v1",)") ||
-             event.command.starts_with(R"({"type":"settings.common.)") ||
-             event.command.starts_with(R"({"type":"settings.draft.v1",)"))) {
+        if (event.command.starts_with(R"({"type":"settings.globals.v1",)") ||
+            event.command.starts_with(R"({"type":"settings.common.)") ||
+            event.command.starts_with(R"({"type":"settings.draft.v1",)")) {
+            auto editor = argOwner.openCommon();
             if (!settings_revision || settings_session->is_cancelled() || mcm::live() != page) return false;
-            if (auto previous = fixtureView.lock(); previous && previous != fixture) return false;
-            fixtureView = fixture;
-            fixture->opening->store(page.opening);
+            if (auto previous = commonView.lock(); previous && previous != editor) return false;
+            commonView = editor;
+            editor->opening->store(page.opening);
             // Rejections have no callback. The page recovers with a newer read.
-            (void)fixture->bridge.command(event.command, event.expires);
+            (void)editor->bridge.command(event.command, event.expires);
             return true;
         }
-#endif
-        // Globals have a separate sequence and never advance the local editor's write revision.
-        if (event.command.starts_with(R"({"type":"settings.globals.v1",)")) {
-            if (!settings_revision) return false;
-            auto read = std::make_shared<client::NativeGlobals>();
-            read->opening = page.opening;
-            read->generation = page.generation;
-            read->request = globalsRequest + 1;
-            const auto receipt = argOwner.globalsReceipt(*settings_session);
-            // Ignore malformed or stale commands without retiring a pending read or save base.
-            if (!read->accept(event.command, globalsBase.get())) return true;
-            const bool valid = read->expected.empty() || receipt == globalsOwner;
-            globalsBase.reset();
-            globalsOwner.reset();
-            globalsRequest = read->request;
-            globals = read;
-            globalsReader = receipt;
-            globalsDeadline = now + std::chrono::seconds{9};
-            if (!valid || !globalsReader || !argOwner.submitGlobals(read, globalsReader))
-                read->result.store(std::make_shared<const std::string>(read->unavailable()));
+        // Browser activation can steal focus. Accept one canonical handoff, then retire this opening.
+        if (event.command.starts_with(webPrefix)) {
+            // A reopened page may not have visited Globals yet. Check the retained session draft.
+            const auto editor = argOwner.commonEditor().lock();
+            if (!settings_revision || settings_timeout != Clock::time_point{} || (editor && editor->bridge.blocksWeb()) || profileInspection ||
+                !sampleReady().value_or(false) || !foreground() || !available() || !views.IsValid(view) ||
+                !views.HasFocus(view) || !mcm::ready_for_web(page)) return true;
+            using Page = client::PluginSession::DashboardPage;
+            const auto prefix = std::string{webPrefix} + R"("opening":")" + std::to_string(page.opening) +
+                R"(","generation":")" + std::to_string(page.generation) + R"(","revision":")" +
+                std::to_string(settings_revision) + R"(","destination":")";
+            if (!event.command.starts_with(prefix)) return true;
+            const auto destination = std::string_view{event.command}.substr(prefix.size());
+            for (const auto& [name, route] : {std::pair{"models", Page::models}, {"profiles", Page::profiles},
+                    {"narrators", Page::narrators}, {"prompts", Page::prompts}, {"settings", Page::settings},
+                    {"npcs", Page::npcs}}) {
+                if (destination == std::string{name} + R"("})") return !argOwner.open_control_panel(route);
+            }
+            if (destination.starts_with("profile:") && profileBase && profileBaseOwner &&
+                argOwner.globalsReceipt(*settings_session) == profileBaseOwner) {
+                for (const auto id : profileBase->editorIds) {
+                    if (destination == "profile:" + std::to_string(profileBase->request) + ":" + std::to_string(id) + R"("})")
+                        return !argOwner.open_control_panel(Page::profiles, id);
+                }
+            }
+            if (destination.starts_with("group:")) {
+                const auto& group = npcDirectory.editors(argOwner.diary_receipt(*settings_session));
+                for (std::size_t i = 0; i < group.size(); ++i) {
+                    if (destination != "group:" + std::to_string(npcDirectory.displayedRequest()) + ":" +
+                        std::to_string(i) + R"("})") continue;
+                    const auto& actor = group[i];
+                    return !argOwner.open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin);
+                }
+            }
+            if (knownSettings.receipt && knownSettings.bridge && knownBound.value_or(false)) {
+                const auto request = knownSettings.bridge->displayedRequest();
+                if (destination == "known:" + std::to_string(request) + R"("})") {
+                    if (const auto item = knownSettings.bridge->editor()) {
+                        return !argOwner.open_placed_editor("local-" + item->local,
+                                                            knownSettings.receipt->playthrough_id, item->plugin);
+                    }
+                }
+            }
             return true;
         }
         if (event.command.starts_with(R"({"type":"settings.profiles.v1",)")) {
@@ -967,17 +978,15 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
     if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return false;
     if (focused) {
         if (mcm::live() != page) return false;
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-        if (auto fixture = fixtureView.lock()) {
-            if (fixture != argOwner.flatFixture().lock() || fixture->opening->load() != page.opening)
+        if (auto editor = commonView.lock()) {
+            if (editor != argOwner.commonEditor().lock() || editor->opening->load() != page.opening)
                 return false;
-            if (auto answer = fixture->bridge.pump()) {
+            if (auto answer = editor->bridge.pump()) {
                 if (settings_session->is_cancelled() || mcm::live() != page) return false;
                 interop.InteropCall(view, mcm::Bridge::receiver, answer->c_str());
                 return true;
             }
         }
-#endif
         if (npcDirectory.active() || !npcCommand.empty()) {
             const auto receipt = argOwner.diary_receipt(*settings_session);
             const auto reply = npcDirectory.poll(npcCommand, page.opening, page.generation, receipt);
@@ -986,28 +995,12 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                 return true;
             }
         }
-        if (globals) {
-            auto answer = globals->result.load();
-            const bool current = now < globalsDeadline && globalsReader &&
-                argOwner.globalsReceipt(*settings_session) == globalsReader;
-            if (!current) answer = std::make_shared<const std::string>(globals->unavailable());
-            if (answer) {
-                if (current && !globals->edit.empty() && *answer != globals->unavailable()) {
-                    globalsBase = globals;
-                    globalsOwner = globalsReader;
-                }
-                globals.reset();
-                globalsReader.reset();
-                interop.InteropCall(view, mcm::Bridge::receiver, answer->c_str());
-                return true;
-            }
-        }
         if (profileInspection) {
             auto answer = profileInspection->result.load();
             if (now >= profileInspectionDeadline || (answer && (!profileInspectionReader || argOwner.globalsReceipt(*settings_session) != profileInspectionReader)))
                 answer = std::make_shared<const std::string>(profileInspection->unavailable());
             if (answer) {
-                if (*answer != profileInspection->unavailable() && !profileInspection->edit.empty()) {
+                if (*answer != profileInspection->unavailable()) {
                     profileBase = profileInspection;
                     profileBaseOwner = profileInspectionReader;
                 }
@@ -1021,6 +1014,8 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
             if (auto reply = mcm::take(page)) {
                 settings_timeout = {};
                 if (reply->empty()) return mcm::live() == page; // ignore malformed or replayed events
+                if (!settings_revision && reply->ends_with('}') && reply->size() + 11 <= 65536)
+                    reply->insert(reply->size() - 1, R"(,"web":true)");
                 if (!settings_revision && knownSettings.receipt && !pumpKnown({}, &*reply)) return false;
                 ++settings_revision;
                 next_probe = now;
@@ -1248,11 +1243,9 @@ void pump_startup(core::RuntimeGeneration generation, const config::ServerConfig
 }
 
 std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked, Capture argCapture, Submit argSubmit, Capture argIdleCapture) {
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
     // Release cancelled work after the view has gone, without publishing to another document.
-    if (auto fixture = argOwner.flatFixture().lock(); fixture && !fixture->opening->load())
-        (void)fixture->bridge.pump();
-#endif
+    if (auto editor = argOwner.commonEditor().lock(); editor && !editor->opening->load())
+        (void)editor->bridge.pump();
     return pump_view(&argOwner, argGeneration, argBlocked, argCapture, argSubmit, nullptr, argIdleCapture);
 }
 }  // namespace synth::adapters::flat_menu

@@ -25,11 +25,9 @@ struct HttpRequest final {
     std::string binding;
     // Called on the sending worker, never the WinHTTP callback or game thread.
     std::function<bool(std::string_view)> response_chunk;
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-    // Only the isolated flat object target can request independent Common receipts.
+    // Keep the request layout identical in the core library and both plugins.
     enum class Common { none, negotiate, star };
     Common common{};
-#endif
 };
 
 struct HttpResponse final {

@@ -97,12 +97,11 @@ numbers its own requests within an opening. Only the current request can publish
 - Profiles shows the published target's assignment or default, model availability and profile
   options. Browsing the roster is read-only. Neither page is available in VR.
 
-The private flat Common fixture changes one star immediately and retains the acknowledged
-switch draft separately. Other edits still require Save. The view includes
-fixture logic and styles. The ordinary Globals parser allows up to 14 fields and still checks
-the exact reply shape. Keep the fixture objects separate from production builds. Production never calls
-`installFlatFixture()` or supplies `window.synthCommonTest`. There is no additional init
-grant, VR path or proxy fallback.
+Common opens with the dashboard order of the eight supported switches. Press the star to the
+left of a switch to save that membership immediately. Re-adding a switch puts it last. The
+acknowledged switch draft survives a star change and still needs Save. Refresh after a
+conflict or an unconfirmed change. With a positions-only server, manage stars on the dashboard.
+There is no additional init grant, VR path or proxy fallback.
 
 The read-only overview lists profile slots 1–4 across the full list.
 Use Up, Down, Home or End to select a card and Tab to reach its details. A single match shows
@@ -114,6 +113,21 @@ Refresh keeps a uniquely matched profile ID within the same opening. Profile Cor
 Recollections and Model slots use the new snapshot. A missing or ambiguous ID falls back
 to the target assignment or display default. Failed reads, panel changes and unconfirmed
 save recovery clear the selection.
+
+### Model selection
+
+Profiles → Models & quick slots uses a separate management read, including when there is
+no placed target. Global choices cover named chat modes, Background Life, speech recognition,
+player voice and default PipVision. Profile choices cover named overrides, four chat connectors,
+three backups, NPC voice, targeted vision and the profile quick slot. The quick slot is independent
+of the four chat connectors. Clear its current owner before using an occupied slot elsewhere.
+
+The menu shows the stored selection and proposed replacement before Save. Discard after an
+unconfirmed save starts a new read. Back to profiles returns to ordinary inspection, including
+on older servers. The [wire format](../../../protocol/v2/README.md#flat-model-selection) keeps
+the session and edit receipt outside the page.
+
+### Assigned memory fixture
 
 In the flat Profiles fixture, only the current, explicitly assigned slotted profile can
 offer **Middle Term Memory**. This is the shared value before NPC overrides. Saving changes
@@ -149,8 +163,15 @@ The menu drops the selection when the read expires or the opening loses its orig
 The optional assigned profile list covers all eligible pages. A missing or oversized
 selection requires an explicit return to All. Check IDs when names repeat.
 Unlinked or ambiguous actors may be absent. A recorded placement does not establish that an
-NPC is nearby. Neither list offers editing, targeting or activation. Startup and VR do not
-open this page.
+NPC is nearby. Both lists remain read-only in game. Startup and VR do not open this page.
+
+### Web shortcuts
+
+Choose **Narrators** from the flat menu to open Narration without changing who speaks.
+In Settings, **Web** opens Models, Profiles, Narrators, Prompts, Settings or NPCs on the configured
+server. Save or discard pending edits first. **Edit on the web** opens the displayed profile,
+selected group member or verified Known NPC. If a selection expires, refresh and select it again.
+Older hosts omit these shortcuts.
 
 ## Everyone audience
 

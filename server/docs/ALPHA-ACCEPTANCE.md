@@ -122,9 +122,10 @@
       the save reply omits favorites and the next opted-in read reflects the new order.
 - [ ] Check plain reads retain the legacy shape and selecting positions alone grants no edits.
 
-- [ ] Check HTTP has no star route, special body limit or early dispatch. In the CLI fixture,
-      remove the handler and expect 404 with no offer. With readiness off, expect no offer and
-      refusal of both operations even when the route is registered.
+- [ ] Check direct native POST, 1024-byte limit and dispatch before extensions. Reject browser,
+      proxy and legacy switch-only requests. Remove the handler and expect 404 with no offer.
+- [ ] Change a hidden key after issuing a receipt and reject the stale change. Check both
+      capacity limits, removal when full and replay after a successful change.
 - [ ] In isolation, confirm withdrawal alone can leave an old change usable when readiness
       returns. Drain and revoke, verify zero after commit, then reject the old receipt and
       require a fresh read. Repeat after restore. Check switch grants and preferences survive.
@@ -151,6 +152,14 @@
 - [ ] Open Locations with no save and after switching saves. Verify the same shared records and total.
 - [ ] Page through more than 50 rows. Replace the export with a shorter list and verify recovery on the first page.
 - [ ] Close during a read, reopen and check that late results are ignored. Verify refusal clears all rows.
+
+## Flat model selection
+
+- [ ] Use two management sessions to race an empty slot and a connector update. Reject stale
+      grants, including a changed-back value. Roll back on nonce or readback failure.
+- [ ] Deny remote, forwarded, missing-marker, stale-init and stale-context requests. Verify
+      no change to diary consent, assignment, unrelated metadata or feature switches.
+- [ ] Check old inspection envelopes and missing migration 56. Deny model writes after downgrade.
 
 ## Flat Profiles edit fixture
 
@@ -1277,6 +1286,10 @@ survives cancellation. When cancellation revokes a pending line first, a late re
 cannot promote it. Owned rechat waits for the exact enrolled parent to be accepted
 as heard before reserving the child. For Whisper and Close, verify hearers against
 the frozen origin capture.
+
+## Settings browser shortcuts
+
+- [ ] Check full and light plugin placements, duplicate bindings, missing links, invalid selectors and repeated parameters. Only a unique match may redirect.
 
 ## Dashboard request safety
 

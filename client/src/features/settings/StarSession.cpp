@@ -1,4 +1,4 @@
-// Exercise the two settings writers against the real bounded lane without registering a route.
+// Serialize flat switch and Common work on the session network lane.
 #include "StarSession.h"
 
 namespace synth::client {
@@ -170,6 +170,7 @@ std::optional<StarSession::View> StarSession::pump() {
     const auto& [status, body] = work->reply;
     if (!work->snapshot) {
         auto order = codec.finish(owner, work->serial, status, body);
+        atCapacity = work->kind == Kind::change && status == 422;
         if (!order) {
             if (work->kind == Kind::change) reconcile = true;
             negotiated = false;
@@ -189,13 +190,18 @@ std::optional<StarSession::View> StarSession::pump() {
     try {
         // Validate the optional acknowledgement as one more exact echo. Keep the
         // ordinary decoder strict and never publish the acknowledgement to the page.
-        bool supported = false;
+        std::string offer;
         if (!saving) {
             auto reply = json::parse(body, {2048, 3, 128, 1, 14});
             if (reply.find("stars")) {
                 if (!reply.find("edit") || !reply.find("favorites")) return {};
-                work->expected.emplace_back("stars", "independent-v1");
-                supported = true;
+                const auto& stars = reply.find("stars")->as_string();
+                constexpr std::string_view prefix = "independent-v1:";
+                if (!stars.starts_with(prefix)) return {};
+                offer = stars.substr(prefix.size());
+                if (offer.size() != 64 || offer.find_first_not_of("0123456789abcdef") != offer.npos ||
+                    offer == reply.find("edit")->as_string()) return {};
+                work->expected.emplace_back("stars", stars);
             }
         }
         auto projection = json::parse(snapshot->decode(body, work->expected));
@@ -205,14 +211,16 @@ std::optional<StarSession::View> StarSession::pump() {
             bits += projection.find("values")->find(key)->as_bool() ? '1' : '0';
         if (!valid()) return {};
         if (!snapshot->edit.empty() && snapshot->edit == lastEdit) return {};
-        owner.edit = snapshot->edit;
+        // The switch stamp stays in the snapshot. The codec sees only the negotiated offer.
+        revision = projection.find("revision")->as_string();
+        owner.edit = offer.empty() ? snapshot->edit : offer;
         if (!saving && !owner.edit.empty()) {
-            if (supported && !codec.acknowledge(owner, work->serial)) return {};
-            negotiated = supported;
+            if (!offer.empty() && !codec.acknowledge(owner, work->serial)) return {};
+            negotiated = !offer.empty();
             switchUnknown = false;
         }
         if (reconcile && !negotiated) return {};
-        if (!owner.edit.empty()) lastEdit = owner.edit;
+        if (!owner.edit.empty()) lastEdit = snapshot->edit;
         if (saving) switchUnknown = false;
         if (saving || view.draft == view.baseline || view.draft == bits)
             view.draft = view.baseline = bits;

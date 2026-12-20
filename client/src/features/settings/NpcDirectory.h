@@ -15,6 +15,8 @@ template<class Receipt>
 class NpcDirectory {
     Receipt owner;
     json::Value::Array names;
+    struct Placement { std::string form_id, origin_plugin, playthrough_id; };
+    std::vector<Placement> placements;
     std::uint64_t request{};
 
     // Echo only the opening, generation and request that own this view.
@@ -46,6 +48,7 @@ public:
                 continue;
             }
             names.emplace_back(row.name);
+            placements.push_back({core::runtime_form_text(row.form), it->origin_plugin(), it->playthrough_id()});
         }
         owner = argReceipt;
     }
@@ -57,6 +60,7 @@ public:
         if (revoked) {
             owner.reset();
             names.clear();
+            placements.clear();
         }
         // A bridge failure may skip a read. Accept a newer safe integer only in the exact envelope.
         std::uint64_t next{};
@@ -74,6 +78,14 @@ public:
         if (owner && argCurrent) reply.emplace_back("names", names);
         return json::write(reply);
     }
+
+    // Only the same publication can resolve a displayed group index.
+    const auto& editors(const std::optional<Receipt>& current) const {
+        static const std::vector<Placement> empty;
+        return owner && current && owner == *current && request ? placements : empty;
+    }
+
+    std::uint64_t displayedRequest() const { return request; }
 
     // Keep checking for publication loss while a directory is visible.
     bool active() const { return !!owner; }

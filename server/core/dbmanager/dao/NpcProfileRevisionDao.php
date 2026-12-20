@@ -17,6 +17,7 @@ final class NpcProfileRevisionDao
 {
     use UsesEntityManager;
     use ProfileInspection;
+    use ModelSelection;
 
     /** Save one unbound generation atomically, leaving an enclosing transaction under its caller's control. */
     public function saveGenerated(int $id, string $name, array $fields, array $flags, ?int $stamp, ?string $jobId = null): void {

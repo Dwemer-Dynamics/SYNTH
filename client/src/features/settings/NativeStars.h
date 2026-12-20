@@ -1,4 +1,4 @@
-// Private flat Settings experiment. Only the host sees receipts or request bodies.
+// Flat Common membership codec. Only the host sees receipts or request bodies.
 #pragma once
 
 #include "protocol/json.hpp"

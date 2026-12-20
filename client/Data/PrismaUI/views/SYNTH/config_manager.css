@@ -17,6 +17,8 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) button, :where(.synth-mcm) input, :where(.synth-mcm) select { font: inherit; }
 :where(.synth-mcm) button { color: var(--text); }
 :where(.synth-mcm) .settings-shell { width: min(1500px, 95vw); height: min(920px, 94vh); display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden; border: 1px solid var(--accent-soft); border-radius: 9px; background: var(--panel); box-shadow: 0 18px 60px rgba(0,0,0,.72); }
+.synth-mcm #web-links:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0 12px; font-size: .8rem; color: var(--muted); }
+.synth-mcm #web-links .button { padding: 4px 7px; }
 :where(.synth-mcm) .panel-header { display: flex; justify-content: space-between; align-items: center; padding: 13px 18px; border-bottom: 1px solid var(--accent-soft); }
 :where(.synth-mcm) h1, :where(.synth-mcm) h2, :where(.synth-mcm) h3, :where(.synth-mcm) p { margin: 0; }
 :where(.synth-mcm) h1 { color: var(--accent); font-size: 1.3rem; }

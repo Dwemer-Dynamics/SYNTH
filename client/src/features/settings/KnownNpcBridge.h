@@ -120,6 +120,13 @@ public:
         return bytes;
     }
 
+    std::uint64_t displayedRequest() const { return last_; }
+
+    // Bind a web handoff to the detail request, never a renderer-supplied actor.
+    const KnownNpcCodec::Item* editor() const {
+        return !closed_ && displayed_ == State::detail ? directory_.editor() : nullptr;
+    }
+
     // Pending reads and visible names need the full disclosure check on every tick.
     [[nodiscard]] bool needsFullCapture() const {
         return displayed_ && *displayed_ != State::unavailable;
