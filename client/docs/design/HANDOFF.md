@@ -1,5 +1,8 @@
 # SYNTH developer handoff
 
+See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
+Only observed meeting arrivals enter context. Work and estimated travel remain local.
+
 ## Native dialogue captions
 
 On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an identical

@@ -341,6 +341,12 @@ See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
 ## NPC tasks, places and routines
 
+- [ ] Flat in game: let an unloaded estimate expire. Confirm no move or arrival until physically observed.
+  Load halfway through and verify ordinary walking resumes. Check frame time with a full roster.
+- [ ] Flat in game: observe the work Wait alias, package and stationary position. Interrupt with combat,
+  a player Wait, an overnight meeting, schedule edit and reload. Verify only the schedule lease drains,
+  no broken interval counts and an existing player Wait survives.
+
 - [ ] Flat meetings with both references unloaded. Check near, far, mismatched plugin, disabled marker and a
   loaded destination. Verify no teleport and one accepted arrival only for the correct day, revision and load.
 - [ ] Flat work across midnight. Check the log once at the end. Repeat with a missed minute, combat, Wait,

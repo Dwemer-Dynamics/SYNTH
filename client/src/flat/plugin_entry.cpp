@@ -293,7 +293,7 @@ void present_notification(std::string_view message) {
 [[nodiscard]] synth::runtime::RuntimeActionResult execute_runtime_action(
     const synth::runtime::RuntimeActionRequest& request) {
     if(request.name!=synth::runtime::RuntimeActionName::wait_here&&request.name!=synth::runtime::RuntimeActionName::release_wait &&
-        (synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.actor.form_id) ||
+        (synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.actor.form_id,&request) ||
          (request.recipient&&synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.recipient->form_id))))
         return {synth::runtime::RuntimeActionStatus::unavailable,"actor's wait transition is still settling or releasing"};
     return synth::adapters::commonlib::execute_action(request);
@@ -956,7 +956,11 @@ void pump_runtime_impl() {
             }
         } catch (...) {}
         if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active()) {
-            const auto stays = session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
+            synth::client::ScheduleEvidence evidence;
+            const auto stays = session->pump_npc_schedules(*runtime, {clock->first, clock->second}, evidence);
+            if (evidence.estimates_due) REX::INFO("SYNTH schedules: {} simulated trips due, arrival unconfirmed", evidence.estimates_due);
+            if (evidence.holds_finished) REX::INFO("SYNTH schedules: {} verified holds lasted to work end", evidence.holds_finished);
+            if (evidence.holds_verified) REX::INFO("SYNTH schedules: {} work holds physically verified", evidence.holds_verified);
             if (stays) REX::INFO("SYNTH schedules: {} work stays completed by position samples on day {} minute {}", stays, clock->first, clock->second);
         }
         // In-game chat panel (P48): the status HUD line, then the chatbox's History, Delete, scene note and Continue orders.
