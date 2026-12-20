@@ -169,7 +169,7 @@ final class NpcAdmin
             throw new \InvalidArgumentException('This NPC has no history snapshots with a personality yet.');
         }
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-        $connectorId = (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_MEDIUMTERM') ?? 0);
+        $connectorId = (int) (\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_MEDIUMTERM') ?? 0);
         $settings = $connectorId > 0 ? $connector->getById($connectorId) : null;
         if (!$settings) {
             throw new \InvalidArgumentException('Choose a Memory summary connector in Settings first.');

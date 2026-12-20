@@ -179,7 +179,7 @@ final class PlayerRewriteDriver implements LlmDriverInterface
         $context = stream_context_create(['http' => $http]);
         $assertActive(); // the config closure may have outlived the owner
         $stream = $this->open !== null ? ($this->open)($config['url'], $context)
-            : new \SynthProviderStream($config['url'], $context, $this->maxBytes, $assertActive);
+            : new \SynthProviderStream($config['url'], $context, $this->maxBytes, $assertActive, (int) ($connector['id'] ?? $connector['connector_id'] ?? 0));
         try {
             // Error bodies are never parsed or echoed.
             $status = $stream->status();

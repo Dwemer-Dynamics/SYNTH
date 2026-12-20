@@ -199,11 +199,20 @@ final class CaptureProcessor
         }
         if ($placeDescribe) {
             // The place alone: no subject, no people and no reaction afterwards.
-            $result = VisionLooks::describe($media['path'], [
-                'worldspace' => $world['worldspace'],
-                'location' => $world['location'],
-                'instruction' => \Synth\Managers\PromptManager\PromptDefaults::effective('vision_place_background') . VisionLooks::PLACE_RULES,
-            ]);
+            try {
+                $result = \Synth\Drivers\Llm\ModelSlot::during(\Synth\Drivers\Llm\ModelSlot::AMBIENT,
+                    static fn () => VisionLooks::describe($media['path'], [
+                        'worldspace' => $world['worldspace'],
+                        'location' => $world['location'],
+                        'instruction' => \Synth\Managers\PromptManager\PromptDefaults::effective('vision_place_background') . VisionLooks::PLACE_RULES,
+                    ]));
+            } catch (\Synth\Drivers\Llm\ModelBusy) {
+                synth_visual_validate_runtime($db, $request);
+                $extra = ['record_id' => $recordId, 'code' => 'model_busy'];
+                self::complete($request, $recordId, 200, true, $extra);
+                \Logger::phaseEnd('itt', $extra);
+                return [200, true, $extra];
+            }
             synth_visual_validate_runtime($db, $request);
             $description = $result['description'];
             $provider = $result['provider'];
@@ -242,7 +251,8 @@ final class CaptureProcessor
             } catch (\InvalidArgumentException $error) {
                 throw new \SynthVisualRequestException(409, 'no_vision_connector', $error->getMessage());
             }
-            $result = VisionLooks::describe($media['path'], $connectorMetadata, $vision);
+            $result = \Synth\Drivers\Llm\ModelSlot::during(\Synth\Drivers\Llm\ModelSlot::PLAYER,
+                static fn () => VisionLooks::describe($media['path'], $connectorMetadata, $vision));
             synth_visual_validate_runtime($db, $request);
             $description = $result['description'];
             $provider = $result['provider'];

@@ -79,7 +79,11 @@ abstract class RuntimeWorker implements WorkerInterface
             }
             $attempted++;
             try {
-                $done = $this->runUnit($db);
+                $done = \Synth\Drivers\Llm\ModelSlot::during(\Synth\Drivers\Llm\ModelSlot::WORKER, fn () => $this->runUnit($db));
+            } catch (\Synth\Drivers\Llm\ModelBusy) {
+                // Keep the unit pending for the next scheduled pass without a provider failure.
+                $report->unitsSkipped++;
+                return $report->finish(1);
             } catch (\SYNTHProtocolCancelled) {
                 // A save, load or newer request made this unit stale; the Native function already discarded it.
                 $report->unitsSkipped++;

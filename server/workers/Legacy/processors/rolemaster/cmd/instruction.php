@@ -14,7 +14,7 @@ require_once(\Synth\Bootstrap::engineRoot() . "/managers/Relationships/Legacy/Re
 \Synth\Bootstrap::set('SYNTH_NO_EXAMPLES', true); // When no assistant entry in history, will try ti provide a bogus example.
 
 $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
-$currentConnectorData = $connector->getById(intval(\Synth\Bootstrap::config("CORE_CONNECTOR_DIRECTOR") ?? 0));
+$currentConnectorData = $connector->getById(intval(\Synth\Drivers\Llm\ModelSlot::role("CORE_CONNECTOR_DIRECTOR") ?? 0));
 $connectionHandler = $connector->getConnector($currentConnectorData);
 
 \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $currentConnectorData);
@@ -39,7 +39,7 @@ if ($isBoredInstruction) {
 }
 
 if (!\Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA') ) {
-        logMsg(("Choose a LLM model and connector. Used connector: '" . \Synth\Bootstrap::config('CORE_CONNECTOR_DIRECTOR') . "'"),S_LOG_CRITICAL);
+        logMsg(("Choose a LLM model and connector. Used connector: '" . \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_DIRECTOR') . "'"),S_LOG_CRITICAL);
 
     } else {
         logMsg(("Using " . \Synth\Bootstrap::config('CURRENT_CONNECTOR')));

@@ -471,6 +471,32 @@ class WorkerJobDao
         return $claimed === false ? null : (string) $claimed;
     }
 
+    // Return only the current claim. Keep prior failures, checkpoints and the original deadline.
+    public function deferModelAttempt(int $id, string $token): bool
+    {
+        return $this->connection()->executeStatement(
+            "UPDATE public.core_worker_job SET state='pending', attempts=attempts-1,
+                lease_token=NULL, lease_until=NULL, available_at=clock_timestamp(), updated_at=clock_timestamp(),
+                last_error=CASE WHEN job_type='diary' THEN NULL ELSE last_error END
+             WHERE id=? AND state='running' AND lease_token=? AND attempts>0
+               AND lease_until>clock_timestamp() AND deadline_at>clock_timestamp()
+               AND (job_type IN ('profile','memory','middleterm','relationship')
+                    OR (job_type='diary' AND last_error='diary_dispatch_started'))",
+            [$id, $token]
+        ) === 1;
+    }
+
+    // A recovered lease may publish saved text but must not repeat an uncertain provider request.
+    public function beginDiaryDispatch(int $id, string $token): bool {
+        return $this->connection()->executeStatement(
+            "UPDATE public.core_worker_job SET last_error='diary_dispatch_started', updated_at=clock_timestamp()
+             WHERE id=? AND job_type='diary' AND state='running' AND lease_token=?
+               AND lease_until>clock_timestamp() AND deadline_at>clock_timestamp()
+               AND last_error IS DISTINCT FROM 'diary_dispatch_started'",
+            [$id, $token]
+        ) === 1;
+    }
+
     /** Marks a diary job ready and clears its lease. False when the statement fails. */
     public function markDiaryReady(int $jobId): bool
     {

@@ -39,7 +39,7 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
             'follow_location' => ($config['api_key'] === ''),
             'content' => self::requestBody($config, $messages), 'timeout' => 60]]);
         // The owner check also runs before connecting and at the stream's bounded waits, not only per line.
-        $stream = new \SynthProviderStream($config['url'], $context, $this->maxBytes, $this->assertActive);
+        $stream = new \SynthProviderStream($config['url'], $context, $this->maxBytes, $this->assertActive, (int) ($connector['id'] ?? $connector['connector_id'] ?? 0));
         try {
             // Error bodies may still be valid SSE; never parse or echo them.
             $status = $stream->status();

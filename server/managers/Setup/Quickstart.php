@@ -134,6 +134,7 @@ final class Quickstart
             'tts' => ['value' => in_array($ttsDriver, $ttsValues, true) ? $ttsDriver : '', 'choices' => self::choices($ttsValues, self::TTS_RECOMMENDED)],
             'stt' => ['value' => in_array($sttDriver, $sttValues, true) ? $sttDriver : '', 'choices' => self::choices($sttValues, self::STT_CHOICES)],
             'player2_force_all_llm' => (bool) \LLMRandomizer::isPlayer2ForceEnabled(),
+            'single_model' => synthGetGeneralSettingBool('SINGLE_MODEL_MODE', false),
             'general_connectors' => $general,
             'openrouter_slots' => $this->openRouterPlan(),
             'local_llm' => ['setup' => $local, 'catalog' => synthLocalLlmServerCatalog()],
@@ -183,6 +184,9 @@ final class Quickstart
                 }
             }
         }
+        if (array_key_exists('single_model', $body) && !is_bool($body['single_model'])) {
+            throw new InvalidArgumentException('Single Model Mode must be on or off.');
+        }
         $useRouter = $body['use_openrouter'] ?? false;
         if (!is_bool($useRouter)) {
             throw new InvalidArgumentException('Use OpenRouter must be on or off.');
@@ -215,6 +219,10 @@ final class Quickstart
             if ($slug === 'openrouter') {
                 $routerRef = BadgeStore::normalizeId($created);
             }
+        }
+        if (isset($body['single_model']) && !synthSetGeneralSetting('SINGLE_MODEL_MODE',
+            $body['single_model'] ? 'true' : 'false', synthGetSchemaDescription('SINGLE_MODEL_MODE'))) {
+            throw new \RuntimeException('Could not save Single Model Mode.');
         }
         if (is_bool($body['player2_force_all_llm'] ?? null)) {
             \LLMRandomizer::setPlayer2ForceEnabled($body['player2_force_all_llm']);

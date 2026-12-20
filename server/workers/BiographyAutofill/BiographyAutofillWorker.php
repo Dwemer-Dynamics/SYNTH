@@ -73,6 +73,8 @@ final class BiographyAutofillWorker extends RuntimeWorker
         try {
             $refusal = $this->generator()->generate($npcId,
                 static fn (\Closure $write): bool => (bool) $db->withManagementTransaction(static fn (): bool => $write()));
+        } catch (\Synth\Drivers\Llm\ModelBusy $busy) {
+            throw $busy;
         } catch (Throwable $error) {
             // Only a fixed code is stored: a provider may echo private prompt text in its message.
             $code = $error instanceof RuntimeException && preg_match('/^[a-z_]{1,64}$/D', $error->getMessage()) === 1

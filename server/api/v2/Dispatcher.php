@@ -6,6 +6,7 @@ namespace Synth\Api\V2;
 // main.php selects it from the single validated wire event before api/v2/pipeline.php is loaded; every
 // other event, including unmarked typed text, keeps the legacy pipeline. synth_api_v2_dispatch() in dispatch.php
 // forwards here.
+use Synth\Drivers\Llm\ModelSlot;
 use Synth\Bootstrap;
 use Synth\Managers\LocationManager\LocationCatalog;
 use Synth\Managers\LocationManager\LocationStore;
@@ -76,7 +77,10 @@ final class Dispatcher
             $owner = $claim['owner'];
             $output->claimed($owner);
             $output->assertActive();
-            if ($route === 'narrator') { $app->privateNarrator($output, $owner, $legacy)->handle($event); return; }
+            if ($route === 'narrator') {
+                ModelSlot::during(ModelSlot::PLAYER, fn () => $app->privateNarrator($output, $owner, $legacy)->handle($event), $app->db);
+                return;
+            }
             // Readable notes: a private read or an explicit share, recorded under this claim (ReadingManager\ReadableNotes).
             if ($route === 'note') {
                 try { $state = \Synth\Managers\ReadingManager\ReadableNotes::handle($app->db, $owner); }
@@ -95,7 +99,12 @@ final class Dispatcher
                 $output->ack($code, ['detail' => json_encode($result, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]);
                 return;
             }
-            if ($route === 'conversation') { require_once dirname(__DIR__, 2).'/managers/ContextManager/Native/synth_control.php'; synth_control_note_talk_slot($app->db, $event); $app->dialogue($output, $owner, $legacy)->converse($event, $owner); return; }
+            if ($route === 'conversation') {
+                require_once dirname(__DIR__, 2).'/managers/ContextManager/Native/synth_control.php';
+                synth_control_note_talk_slot($app->db, $event);
+                ModelSlot::during(ModelSlot::PLAYER, fn () => $app->dialogue($output, $owner, $legacy)->converse($event, $owner), $app->db);
+                return;
+            }
             try { $state = $app->receipts($owner)->receipt($event); }
             catch (\DomainException $error) {
                 $output->terminal(in_array($error->getMessage(), ['receipt_conflict', 'receipt_owner_mismatch'], true)

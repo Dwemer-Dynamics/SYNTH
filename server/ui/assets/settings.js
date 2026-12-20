@@ -36,6 +36,7 @@ const synthSettingsLayout = (() => {
             ['Unprompted Speech', '0% turns a chance off. A specific chance can override a shared zero. Only enabled events qualify.', [...chances.keys(), 'RPG_COMMENTS_PARTY_CHANCE']],
         ],
         'global-connectors': [
+            ['Single Model Mode', 'Share one generation at a time per endpoint and model. Unassigned text roles may use Standard and incur charges. Decisions keep their existing routes.', ['SINGLE_MODEL_MODE']],
             ['Decision Model', 'Enabled features use Small Background when the dedicated model is unavailable. Each call may incur charges.', [
                 'DECISIONS_ENABLED', 'CORE_CONNECTOR_SMALL', 'CORE_CONNECTOR_DECISION', 'JEV_ACTIONS_ENABLED', ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750}], 'JEV_ACTION_MIN_CONFIDENCE']],
             ['Two-Step Actions', 'Choose the model and time limit for two-step actions.', [
@@ -251,6 +252,13 @@ SynthUi.page('settings', ctx => {
     const disclosures = [];
     const refresh = () => {
         const dirty = dirtyRows();
+        // Show the inherited destination without changing the stored zero or marking the selector dirty.
+        const single = rows.find(row => row.key === 'SINGLE_MODEL_MODE')?.read() === true;
+        for (const row of rows) {
+            if (!['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR'].includes(row.key)) continue;
+            const empty = row.node.querySelector('select option[value="0"]');
+            if (empty) empty.textContent = single ? 'Use Standard if available' : '— None —';
+        }
         const missingRevision = dirty.some(row => !revisions.has(row.key));
         if (importButton && exportButton && review) {
             importButton.disabled = busy || choosing || !portable.size;

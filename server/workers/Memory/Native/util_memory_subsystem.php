@@ -29,7 +29,7 @@ class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class);
 
 function synthResolveSummaryConnectorRuntime(): ?array
 {
-    $connectorId = intval(\Synth\Bootstrap::config("CORE_CONNECTOR_SUMMARY") ?? 0);
+    $connectorId = intval(\Synth\Drivers\Llm\ModelSlot::role("CORE_CONNECTOR_SUMMARY") ?? 0);
     if ($connectorId <= 0) {
         return null;
     }

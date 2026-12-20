@@ -41,6 +41,9 @@ final class CombatDecideFirst
     /** The reply waits for this decision, so it gets a short limit of its own (the Jev lane itself stops at 750 ms). */
     public const TIMEOUT_MS = 2500;
 
+    // Include queue time when the chat decision shares a busy endpoint. Jev keeps its 750 ms transport cap.
+    public const SHARED_TIMEOUT_MS = 6000;
+
     /** Most Attack options, closest enemy first. */
     private const MAX_TARGETS = 6;
 
@@ -328,7 +331,7 @@ final class CombatDecideFirst
                         options: array_map(static fn (array $o): array => ['id' => $o['id'], 'description' => $o['description']], $built['options']),
                         fallback: ChoiceQuestion::NO_POLICY,
                         allowNone: true,
-                        timeoutMs: self::TIMEOUT_MS,
+                        timeoutMs: \Synth\Drivers\Llm\ModelSlot::enabled() ? self::SHARED_TIMEOUT_MS : self::TIMEOUT_MS,
                         confidenceFloor: self::CONFIDENCE_FLOOR,
                         floorMode: ChoiceQuestion::FLOOR_JEV_CONFIDENCE,
                         questionId: 'action',
@@ -338,7 +341,8 @@ final class CombatDecideFirst
                         ? \Synth\Managers\DecisionManager\DecisionRoute::choice($connectorId, self::CONFIDENCE_FLOOR)
                         : new TypedChoice(confidenceFloor: self::CONFIDENCE_FLOOR, decide: $decide,
                             recorder: new DatabaseLlmRequestRecorder(), connectorId: $connectorId ?: null);
-                    $result = $service->choose($question);
+                    $result = \Synth\Drivers\Llm\ModelSlot::during(\Synth\Drivers\Llm\ModelSlot::COMBAT,
+                        static fn () => $service->choose($question));
                     \synth_protocol_assert_request_active();
                     if (!$result->isFromModel()) {
                         $reason = $result->reason === ChoiceResult::REASON_NO_CONNECTOR ? 'not_configured' : strval($result->reason);

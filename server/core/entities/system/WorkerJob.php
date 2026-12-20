@@ -15,6 +15,11 @@ final class WorkerJob extends AbstractWorkerJob
 {
     use CopiesMappedEntity;
 
+    // Keep the attempt fence durable before handing the request to a provider.
+    public static function beginDiaryDispatch(int $id, string $token): bool {
+        return WorkerJobDao::current()->beginDiaryDispatch($id, $token);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractWorkerJob $mapped): self
     {

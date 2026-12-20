@@ -5,7 +5,11 @@
     // The legacy manager runs both halves; the middleterm worker runs the native dispatch itself and only the legacy pass here.
     synth_middleterm_task_prepare();
     require_once __DIR__ . '/synth_middleterm_jobs.php';
-    synth_middleterm_dispatch(\Synth\Bootstrap::db());
+    try {
+        synth_middleterm_dispatch(\Synth\Bootstrap::db());
+    } catch (\Synth\Drivers\Llm\ModelBusy) {
+        // The legacy manager has no worker report. Leave native work pending and continue its independent pass.
+    }
     synth_middleterm_legacy_pass();
 });
 

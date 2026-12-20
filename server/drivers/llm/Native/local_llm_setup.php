@@ -283,6 +283,8 @@ function synthLocalLlmTestDraft(array $raw): array
     $started = microtime(true);
     $responseBody = '';
     $responseTooLarge = false;
+    $budget = $setup['timeout'] * 1000;
+    $slot = \Synth\Drivers\Llm\ModelSlot::enter($setup['url'], $setup['model'], $budget);
     $ch = curl_init($setup['url']);
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
@@ -291,7 +293,7 @@ function synthLocalLlmTestDraft(array $raw): array
             'max_tokens' => 16, 'temperature' => 0, 'stream' => false,
         ], JSON_THROW_ON_ERROR),
         CURLOPT_HTTPHEADER => $headers, CURLOPT_RETURNTRANSFER => false,
-        CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $setup['timeout'],
+        CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT_MS => $budget,
         CURLOPT_FOLLOWLOCATION => false, CURLOPT_MAXREDIRS => 0,
         CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         CURLOPT_PROXY => '',
@@ -304,7 +306,11 @@ function synthLocalLlmTestDraft(array $raw): array
             return strlen($chunk);
         },
     ]);
-    $response = curl_exec($ch);
+    try {
+        $response = curl_exec($ch);
+    } finally {
+        $slot?->release();
+    }
     $httpCode = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
     curl_close($ch);
     $elapsed = intval(round((microtime(true) - $started) * 1000));

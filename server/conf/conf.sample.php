@@ -158,6 +158,7 @@ $CORE_CONNECTOR_SUMMARY=4;
 $CORE_CONNECTOR_MEDIUMTERM=4;
 $CORE_CONNECTOR_SCENECLASSIFIER=7; // Gemma 3N E4B
 $SCENE_CLASSIFIER_ENABLED=true; // Enable post-request scene tone/genre classification.
+$SINGLE_MODEL_MODE=false; // Schedule shared models without changing saved connector assignments.
 $DECISIONS_ENABLED=true; // Master switch. Individual features still require their own opt-in.
 $CORE_CONNECTOR_SMALL=0; // Optional non-reasoning background chat model.
 $JEV_ACTIONS_ENABLED=false; // Optional action intent selection; ordinary dialogue remains the default.

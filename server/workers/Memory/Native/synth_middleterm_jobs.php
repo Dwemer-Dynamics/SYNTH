@@ -119,12 +119,13 @@ function synth_middleterm_run_job($db, int $jobId, ?callable $generate=null): ?i
                 \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->failMiddletermBudgetClosed($jobId);
                 return null;
             }
-            synth_middleterm_validate_input($db,$row);
+            $input = synth_middleterm_validate_input($db,$row);
+            $row['slot'] = \Synth\Drivers\Llm\ModelSlot::reserve((int) $input['connector_id']);
             $claimed=synth_middleterm_dao(static fn()=>\Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->claimMiddleterm($jobId,$token),'Unable to claim narrative job.');
             return $claimed ? $row : null;
         },2000);
         if (!$row) return null;
-        \Synth\Bootstrap::set('SYNTH_MIDDLETERM_JOB_LEASE', ['id'=>$jobId,'token'=>$token]);
+        \Synth\Bootstrap::set('SYNTH_MIDDLETERM_JOB_LEASE', ['id'=>$jobId,'token'=>$token,'transport_started'=>false]);
         try {
             $input=synth_protocol_decode_json($row['input_payload']);
             $text=trim($generate ? $generate($input) : synth_middleterm_generate($db,$input));
@@ -144,6 +145,11 @@ function synth_middleterm_run_job($db, int $jobId, ?callable $generate=null): ?i
                 return $published;
             },2000);
         } catch (Throwable $error) {
+            if ($error instanceof \Synth\Drivers\Llm\ModelBusy
+                && \Synth\Drivers\Llm\ModelSlot::canDeferAttempt('SYNTH_MIDDLETERM_JOB_LEASE', $jobId, $token)) {
+                \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->deferModelAttempt($jobId, $token);
+                throw $error;
+            }
             $terminal=$error instanceof LogicException || $error instanceof SYNTHProtocolCancelled;
             $readmit=$row['regeneration_approval_id']!==null && $error instanceof SYNTHProtocolCancelled;
             \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->settleMiddletermAttempt($jobId,$token,$readmit,$terminal);

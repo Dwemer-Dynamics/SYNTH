@@ -16,7 +16,7 @@ if (synth_npc_native_request() || !is_array($currentNpcData) || !$currentNpcData
     || ($currentNpcData['actor_identity_id'] ?? null)!==null
     || ($currentNpcData['npc_name'] ?? null)!==$selectedNpc) return;
 $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-$currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_MEDIUMTERM"));
+$currentConnectorData = $connector->getById(\Synth\Drivers\Llm\ModelSlot::role("CORE_CONNECTOR_MEDIUMTERM"));
 
 $connector->setOldGlobals($currentConnectorData);
 $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData);

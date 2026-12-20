@@ -69,7 +69,8 @@ body .settings-page .st-chance button.st-chance-tick {
 <div data-panels></div>
 <dialog class="st-dialog" data-global-dialog aria-labelledby="st-global-title">
     <div class="st-dialog-head"><h2 id="st-global-title">Global Connector Test</h2><button type="button" data-close>Close</button></div>
-    <p class="synth-muted">Each chosen global connector gets one short request. Disabled features and empty choices are skipped.</p>
+    <p class="synth-muted">Tests saved assignments, including features that are off. Unsaved edits are ignored. Tests may send a sample image, synthetic speech or text to providers and incur charges. Closing stops remaining tests.</p>
+    <button type="button" data-run-saved disabled>Run saved tests</button>
     <p class="synth-status" data-global-status role="status"></p>
     <table class="synth-table"><thead><tr><th scope="col">Task</th><th scope="col">Connector</th><th scope="col">Result</th></tr></thead><tbody data-global-rows></tbody></table>
 </dialog>
@@ -90,4 +91,4 @@ body .settings-page .st-chance button.st-chance-tick {
     {% include 'components/menu-help.twig' %}
 </template>
 <script src="{{ ui_base_path }}/assets/menu-help.js" defer></script>
-<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=dynamic-1" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/lib/connector-tests.js?v=saved-1" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=dynamic-1" defer></script>{% endblock %}

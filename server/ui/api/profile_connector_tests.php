@@ -676,6 +676,32 @@ $action = profileConnectorTestsString($_GET['action'] ?? $_POST['action'] ?? 'pl
 $scope = profileConnectorTestsString($_GET['scope'] ?? $_POST['scope'] ?? 'profiles');
 
 try {
+    // Older Settings, Home and Profiles keep their existing plan and test formats.
+    if ($action === 'saved_plan' || $action === 'saved_test') {
+        header('Cache-Control: no-store');
+        $testing = $action === 'saved_test';
+        if ($scope !== 'global' || ($testing && (($_POST['scope'] ?? '') !== 'global' || ($_POST['action'] ?? '') !== 'saved_test'))
+            || $_SERVER['REQUEST_METHOD'] !== ($testing ? 'POST' : 'GET')
+            || ($testing && ($_GET || count($_POST) !== 4 || !is_string($_POST['job'] ?? null)
+                || strlen($_POST['job']) > 96 || !is_string($_POST['revision'] ?? null)
+                || !preg_match('/^[a-f0-9]{64}$/D', $_POST['revision'])
+                || ($_SERVER['HTTP_X_SYNTH_TEST'] ?? '') !== 'saved'))) {
+            profileConnectorTestsRespond(['ok' => false, 'error' => 'Invalid saved test request'], 400);
+        }
+        try {
+            $tests = new \Synth\Managers\ConfigManager\SavedConnectorTests(
+                \Synth\Core\DbManager\Editor\ConnectorReadiness::current()
+            );
+            if (!$testing) {
+                profileConnectorTestsRespond(['ok' => true, 'plan' => $tests->plan()]);
+            }
+            $result = $tests->run($_POST['job'], $_POST['revision']);
+            profileConnectorTestsRespond(['ok' => true, 'result' => $result], $result['status'] === 'stale' ? 409 : 200);
+        } catch (Throwable) {
+            profileConnectorTestsRespond(['ok' => false, 'error' => 'Could not check saved settings'], 500);
+        }
+    }
+
     if ($action === 'plan') {
         profileConnectorTestsRespond([
             'ok' => true,

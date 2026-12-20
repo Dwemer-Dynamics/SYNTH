@@ -261,6 +261,7 @@ function synth_diary_run_job($db, int $jobId, ?callable $generate=null, ?callabl
     if ($job['valid']!=='t') throw new LogicException('Frozen diary input hash mismatch.');
     $input=json_decode($job['input_payload'],true,flags:JSON_THROW_ON_ERROR);synth_diary_validate_job_input($input);
     return synth_diary_with_owner($db,$input['owner'],static function() use($db,$jobId,$job,$input,$generate,$embed) {
+        $slot = $generate ? null : \Synth\Drivers\Llm\ModelSlot::reserve((int) ($input['connector_id'] ?? 0));
         $token=$db->withNativeRequestLock(static function($connection,array $event) use($db,$jobId,$job,$input) {
             synth_diary_assert_owner($connection,$event,true);
             if ($job['session_id']!==$event['session_id'] || $job['request_id']!==$event['request_id']
@@ -281,7 +282,8 @@ function synth_diary_run_job($db, int $jobId, ?callable $generate=null, ?callabl
         $author=$token['author'];
         $automatic=$token['automatic'];
         $token=$token['token'];
-        \Synth\Bootstrap::set('SYNTH_DIARY_JOB_LEASE', ['id'=>$jobId,'token'=>$token]);
+        \Synth\Bootstrap::set('SYNTH_DIARY_JOB_LEASE', ['id'=>$jobId,'token'=>$token,'transport_started'=>false]);
+        $sending = false;
         try {
             $dispatch=$author===null ? null : DiaryConsent::approvedDispatch($author,$input['owner']['payload']['reason'],
                 synth_diary_input_connector($input)['id'],job:true);
@@ -294,13 +296,21 @@ function synth_diary_run_job($db, int $jobId, ?callable $generate=null, ?callabl
             if (!$saved && $dispatch && !$dispatch->stillApproved()) {
                 throw new DiaryConsentRefused(DiaryConsentRefused::CHANGED,'Diary consent withdrawn.');
             }
+            // A crash between dispatch and checkpoint leaves an unknown outcome. Never send it again.
+            $sending = !$saved && !$generate && ($slot || ($job['last_error'] ?? '') === 'diary_dispatch_started'
+                || \Synth\Drivers\Llm\ModelSlot::enabled());
+            if ($sending && !\Synth\Core\Entities\System\WorkerJob::beginDiaryDispatch($jobId, $token)) {
+                throw new LogicException('Diary dispatch already attempted.');
+            }
             $value=$saved ? json_decode($saved['result_payload'],true,flags:JSON_THROW_ON_ERROR)
                 : ($generate ? $generate($input) : synth_diary_generate($db,$input,$dispatch));
+            $slot?->release();
             synth_diary_validate_result($value);
             if (!$saved) $db->withNativeRequestLock(static function($connection) use($db,$jobId,$job,$value) {
                 if (!\Synth\Core\DbManager\Dao\DiaryJobResultDao::current($db)->insertCheckpoint($jobId,strval($job['input_sha256']),
                     json_encode($value,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR))) throw new RuntimeException('Unable to checkpoint diary output.');
             },2000);
+            $sending = false;
             require_once dirname(__DIR__, 3).'/managers/MemoryManager/Native/synth_memory_recall.php';
             $vector=$checkpoints->embeddingState($jobId);
             if (!$vector || $vector['valid']!=='t') throw new LogicException('Diary embedding checkpoint invalid.');
@@ -325,12 +335,18 @@ function synth_diary_run_job($db, int $jobId, ?callable $generate=null, ?callabl
             },2000);
             return true;
         } catch (Throwable $error) {
+            $lease = \Synth\Bootstrap::config('SYNTH_DIARY_JOB_LEASE');
+            if ($sending && $error instanceof \Synth\Drivers\Llm\ModelBusy && ($lease['token'] ?? null) === $token
+                && ($lease['transport_started'] ?? null) === false) {
+                \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->deferModelAttempt($jobId, $token);
+                return false;
+            }
             \Synth\Bootstrap::forget('SYNTH_DIARY_JOB_LEASE');
-            $db->withNativeRequestLock(static function($connection) use($db,$jobId,$token,$error) {
+            $db->withNativeRequestLock(static function($connection) use($db,$jobId,$token,$error,$sending) {
                 $refused=$error instanceof DiaryConsentRefused;
-                $terminal=$refused || $error instanceof LogicException || $error instanceof LengthException;
+                $terminal=$sending || $refused || $error instanceof LogicException || $error instanceof LengthException;
                 if (!\Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->failDiaryAttempt($jobId,$token,$terminal,
-                    $refused ? 'no_consent' : ($terminal ? 'input_or_result_invalid' : 'attempt_failed'))) throw new RuntimeException('Unable to retain diary failure.');
+                    $refused ? 'no_consent' : ($sending ? 'dispatch_uncertain' : ($terminal ? 'input_or_result_invalid' : 'attempt_failed')))) throw new RuntimeException('Unable to retain diary failure.');
             },2000);
             Logger::warn('Native diary attempt did not complete; durable state retained.');
             return false;
@@ -346,6 +362,7 @@ function synth_diary_dispatch_jobs($db, ?callable $generate=null): int
     $jobs=\Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->dispatchableDiaryJobs();
     $done=0;
     foreach ($jobs as $job) try { if (synth_diary_run_job($db,intval($job['id']),$generate)) ++$done; }
+    catch (\Synth\Drivers\Llm\ModelBusy) { continue; }
     catch (Throwable $error) {
         if ($error instanceof LogicException) \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->failInvalidDiary(intval($job['id']));
         Logger::warn('Native diary job unavailable; durable diagnostic retained.');

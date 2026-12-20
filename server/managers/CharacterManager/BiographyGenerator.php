@@ -56,7 +56,7 @@ final class BiographyGenerator
     /** The profile connector a biography is written with, or null when none is set. */
     public function connectorId(): ?int
     {
-        $id = $this->connectorId ?? (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_PROFILES') ?? 0);
+        $id = $this->connectorId ?? (int) (\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PROFILES') ?? 0);
 
         return $id > 0 ? $id : null;
     }

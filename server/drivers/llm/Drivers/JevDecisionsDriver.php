@@ -51,17 +51,34 @@ final class JevDecisionsDriver
             return null;
         }
         $row = (new LLMConnector())->getById($id);
-        if (!is_array($row) || ($row['driver'] ?? '') !== 'openrouterjson'
+        return is_array($row) ? self::fromSavedRow($row) : null;
+    }
+
+    // Validate a saved assignment without resolving credentials during preview.
+    public static function supportsSavedRow(array $row): bool
+    {
+        $id = (int) ($row['id'] ?? 0);
+        if ($id <= 0 || ($row['driver'] ?? '') !== 'openrouterjson'
             || !is_string($row['model'] ?? null)
             || preg_match('/^(?:typesafe\/jev-[a-z0-9.-]+|~typesafe\/jev-latest)$/D', $row['model']) !== 1) {
-            return null;
+            return false;
         }
         // Legacy chat URLs are valid only on the origin where post() sends the decision.
         $url = LLMConnector::endpoint($row);
         if (!LLMConnector::validEndpoint($url)
             || SharedApiKeyStore::originOfUrl($url) !== SharedApiKeyStore::originOfUrl(self::ENDPOINT)) {
+            return false;
+        }
+        return true;
+    }
+
+    // A test must dispatch the same row that passed its saved revision check.
+    public static function fromSavedRow(array $row): ?array
+    {
+        if (!self::supportsSavedRow($row)) {
             return null;
         }
+        $id = (int) $row['id'];
         $key = ApiBadge::keyForConnector($row, 'OpenRouter', self::ENDPOINT, requireProvider: true);
         if (!is_string($key) || trim($key) === '' || strlen($key) > 2048 || preg_match('/[\x00-\x20\x7F]/', $key)) {
             return null;
@@ -120,6 +137,7 @@ final class JevDecisionsDriver
         }
         $budgetMs = max(1, min(750, $budgetMs));
         self::assertActive();
+        $slot = \Synth\Drivers\Llm\ModelSlot::enter($endpoint, $body['model'] ?? null, $budgetMs, self::assertActive(...));
         $handle = curl_init($endpoint);
         $multi = curl_multi_init();
         $received = '';
@@ -147,6 +165,7 @@ final class JevDecisionsDriver
                     throw new RuntimeException('timeout');
                 }
                 do {
+                    $slot?->check();
                     $status = curl_multi_exec($multi, $running);
                 } while ($status === CURLM_CALL_MULTI_PERFORM);
                 if ($status !== CURLM_OK) {
@@ -182,6 +201,7 @@ final class JevDecisionsDriver
         } finally {
             curl_multi_remove_handle($multi, $handle);
             curl_reset($handle);
+            $slot?->release();
             curl_multi_close($multi);
         }
     }

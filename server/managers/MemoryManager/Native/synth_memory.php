@@ -191,7 +191,7 @@ function synth_memory_process_job($db, int $jobId, callable $generate, ?callable
     $job = synth_memory_claim($db,$jobId);
     if (!$job) return null;
     $previousLease = \Synth\Bootstrap::config('SYNTH_MEMORY_JOB_LEASE') ?? null;
-    \Synth\Bootstrap::set('SYNTH_MEMORY_JOB_LEASE', ['id'=>$jobId,'token'=>$job['lease_token']]);
+    \Synth\Bootstrap::set('SYNTH_MEMORY_JOB_LEASE', ['id'=>$jobId,'token'=>$job['lease_token'],'transport_started'=>false]);
     try {
         $input = json_decode($job['input_payload'],true,flags:JSON_THROW_ON_ERROR);
         $count = count(ConversationWindow::starts($input));
@@ -203,6 +203,13 @@ function synth_memory_process_job($db, int $jobId, callable $generate, ?callable
         }
         $embedding = $count === 0 ? synth_memory_optional_embedding($summary,$embed) : null;
         return synth_memory_complete($db,$jobId,$job['lease_token'],$summary,$embedding,$count);
+    } catch (\Synth\Drivers\Llm\ModelBusy) {
+        if (\Synth\Drivers\Llm\ModelSlot::canDeferAttempt('SYNTH_MEMORY_JOB_LEASE', $jobId, $job['lease_token'])) {
+            \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->deferModelAttempt($jobId, $job['lease_token']);
+        } else {
+            synth_memory_fail($db, $jobId, $job['lease_token']);
+        }
+        return null;
     } catch (SYNTHProtocolCancelled $error) {
         throw $error;
     } catch (Throwable $error) {
@@ -303,7 +310,7 @@ function synth_memory_capture_batch($db, int $minimumEvents = 5, int $intervalTi
         $rows = synth_memory_dao_call('Unable to read native memory sources',
             static fn() => $batches->uncoveredMemoryEvents(synth_memory_visible_batch_cte($db, $event), $intervalTicks, $settledCutoff, $minimumEvents, ConversationWindow::QUIET_TICKS));
         if (!$rows) return null;
-        $settings = (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById(intval(\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0));
+        $settings = (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById(intval(\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_SUMMARY') ?? 0));
         $batch = synth_memory_build_batch($rows, $minimumEvents, $intervalTicks, $settledCutoff, ConversationWindow::tokenBudget($settings ?: []));
         if ($batch === null) return null;
         // Freeze the latest strictly earlier, fully visible summary; never attach mutable/latest-global memory at execution.

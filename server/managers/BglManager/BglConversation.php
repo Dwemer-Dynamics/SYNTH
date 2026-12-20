@@ -87,6 +87,8 @@ final class BglConversation
             $answer = ($this->completion ?? static fn (int $id, array $messages): string => BglInnerLife::connectorCompletion($id, $messages,
                 self::PURPOSE, \Synth\Managers\PromptManager\PromptControls::tokens('bgl_conversation', self::MAX_TOKENS)))($connectorId, self::messages($playthroughId, $load, $encounter));
             [$lines, $summary] = self::parse($answer, $names);
+        } catch (\Synth\Drivers\Llm\ModelBusy $busy) {
+            throw $busy;
         } catch (RuntimeException $error) {
             $code = preg_match('/^[a-z_]{1,64}$/D', $error->getMessage()) === 1 ? $error->getMessage() : 'provider_failed';
             BglEncounter::finishConversation(null, $encounter['id'], $code === 'invalid_answer' ? 'invalid' : 'failed', null, null, $code);

@@ -99,7 +99,7 @@ final class BglInnerLife
     public static function connectorId(): ?int
     {
         foreach (['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_PROFILES'] as $key) {
-            $id = (int) (\Synth\Bootstrap::config($key) ?? 0);
+            $id = $key === 'CORE_CONNECTOR_PROFILES' ? \Synth\Drivers\Llm\ModelSlot::role($key) : (int) \Synth\Bootstrap::config($key);
             if ($id > 0) {
                 return $id;
             }
@@ -216,6 +216,8 @@ final class BglInnerLife
             $answer = ($this->completion ?? self::connectorCompletion(...))($connectorId, $messages);
             $entries = self::parse($answer, $diaryDue, $letter);
             $action = $offer === null ? null : BglDrive::parse($answer);
+        } catch (\Synth\Drivers\Llm\ModelBusy $busy) {
+            throw $busy;
         } catch (RuntimeException $error) {
             $code = preg_match('/^[a-z_]{1,64}$/D', $error->getMessage()) === 1 ? $error->getMessage() : 'provider_failed';
             BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, $code === 'invalid_answer' ? 'invalid' : 'failed', $code,
