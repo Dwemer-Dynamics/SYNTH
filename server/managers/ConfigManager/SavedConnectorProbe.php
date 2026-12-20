@@ -12,13 +12,35 @@ use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Synth\Drivers\Llm\PlayerRewriteDriver;
 use Synth\Drivers\Stt\{SttRequest, SttWrapper};
 use Synth\Managers\DecisionManager\{ChoiceQuestion, TypedChoice};
-use Synth\Managers\TtsStudio\VoicePreviewManager;
+use Synth\Managers\TtsStudio\{VoicePreviewManager, VoiceSampleStore};
 
 final class SavedConnectorProbe
 {
+    // Only single-request drivers that honor the selected voice. Other auditions may sync samples or retry.
+    public static function supportsVoice(array $row, array $voice): bool
+    {
+        $driver = strtolower(trim((string) ($row['driver'] ?? '')));
+        $name = $voice[0] ?? null;
+        if (!VoiceSampleStore::isValidId($name) || $name === '0') {
+            return false;
+        }
+        $speaker = $voice[1] ?? '';
+        return match ($driver) {
+            '11labs', 'azure', 'deepgram', 'kokoro', 'mimic3', 'openai' => true,
+            // Both drivers replace the narrator alias. The second also casts the speaker ID to an integer.
+            'melotts' => strcasecmp($name, 'thenarrator') !== 0,
+            'piper-tts' => strcasecmp($name, 'thenarrator') !== 0
+                && ($speaker === '' || ((string) (int) $speaker === $speaker && (int) $speaker > 0)),
+            default => false,
+        };
+    }
+
     // Each POST has its own runtime globals. Reuse the exact row checked by the plan.
     public static function run(string $kind, array $row, array $voice): bool
     {
+        if ($kind === 'tts' && !self::supportsVoice($row, $voice)) {
+            return false;
+        }
         require_once dirname(__DIR__, 2) . '/drivers/llm/Native/provider_stream.php';
         Bootstrap::set('SYNTH_SAVED_CONNECTOR_TEST', true);
         if ($kind === 'llm') {

@@ -41,7 +41,7 @@ final class CombatDecideFirst
     /** The reply waits for this decision, so it gets a short limit of its own (the Jev lane itself stops at 750 ms). */
     public const TIMEOUT_MS = 2500;
 
-    // Include queue time when the chat decision shares a busy endpoint. Jev keeps its 750 ms transport cap.
+    // Include queue time when the chat decision shares a busy endpoint. The dedicated route retains its 750 ms transport cap.
     public const SHARED_TIMEOUT_MS = 6000;
 
     /** Most Attack options, closest enemy first. */

@@ -13,7 +13,6 @@ use Synth\Core\Entities\System\LlmConnector as Models;
 use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Synth\Drivers\Llm\ModelSlot;
 use Synth\Drivers\Llm\PlayerRewriteDriver;
-use Synth\Managers\TtsStudio\VoiceSampleStore;
 
 final class SavedConnectorTests
 {
@@ -140,8 +139,8 @@ final class SavedConnectorTests
                 if ($voice[0] === '') {
                     $voice[0] = $voice[1];
                 }
-                if (!VoiceSampleStore::isValidId($voice[0])) {
-                    $this->slots[] = $slot + ['message' => 'No usable saved voice'];
+                if (!SavedConnectorProbe::supportsVoice($row, $voice)) {
+                    $this->slots[] = $slot + ['message' => 'Cannot test this voice in one request without risking a sample upload or a different voice.'];
                     return;
                 }
             }

@@ -111,7 +111,7 @@ final class ModelSlot {
         return 'synth.model:' . hash('sha256', "$scheme://$host:$port$path\n" . trim($model));
     }
 
-    // One loaded KoboldCpp model serves both its stream and chat paths.
+    // One loaded local model serves both its stream and chat paths.
     private static function destinationKey(array $row): string {
         return self::key($row['url'] ?? '', ($row['driver'] ?? '') === 'koboldcppjson' ? '@koboldcpp' : ($row['model'] ?? ''));
     }
