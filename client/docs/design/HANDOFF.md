@@ -1,9 +1,5 @@
 # SYNTH developer handoff
 
-## Room rentals
-
-An innkeeper referral leaves payment and bed ownership with Fallout. Use Talk to see whether the room is available.
-
 See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
 Only observed meeting arrivals enter context. Work and estimated travel remain local.
 
@@ -29,6 +25,10 @@ collision and restoration independently on flat and VR.
 See [single-item equipment](ACTION-INVENTORY-OBSERVATIONS.md#vr-single-item-equipment).
 The VR adapter checks mappings at startup and negotiates the existing equipment receipt.
 Native acceptance remains open.
+
+## Room rentals
+
+An innkeeper referral leaves payment and bed ownership with Fallout. Use Talk to see whether the room is available.
 
 ## Manual conversation groups
 

@@ -1,9 +1,5 @@
 # SYNTH server developer handoff
 
-## Room rentals
-
-See [room rental dialogue](../managers/ActionsManager/README.md). Standard requests at three base-game inns end before action selection.
-
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's
@@ -25,6 +21,10 @@ The [extension event table](../managers/ExtensionManager/README.md) lists receip
 memory, plan and relationship notifications. Native writes register observers on the owning request
 transaction. Keep replay returns before registration and publish only after the outer commit.
 An external transaction with no observable commit skips notification. Delivery is best effort.
+
+## Room rentals
+
+See [room rental dialogue](../managers/ActionsManager/README.md). Standard requests at three base-game inns end before action selection.
 
 ## Errand scripts
 

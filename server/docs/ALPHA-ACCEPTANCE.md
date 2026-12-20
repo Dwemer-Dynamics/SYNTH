@@ -1,9 +1,5 @@
 # SYNTH server open-alpha acceptance
 
-## Room rentals
-
-- [ ] Ask each proprietor by text and voice. Verify no transfer, model action or lease receipt. Check a namesake and a cancelled turn.
-
 ## Saved songs
 
 - [ ] On flat and VR separately, select two saved tracks, verify exact speaker and mix, pause and resume via menus, then interrupt, load another save and check for stale audio or music attenuation.
@@ -28,6 +24,10 @@
   delay and answer a question. Check cancellation, conflicting meetings, cooldown, reload,
   missed travel and an unloaded actor. Verify no duplicate movement or invented stay.
 - [ ] Check unsupported clients, disabled meetings and VR receive no errand entry.
+
+## Room rentals
+
+- [ ] Ask each proprietor by text and voice. Verify no transfer, model action or lease receipt. Check a namesake and a cancelled turn.
 
 ## Timeline archive review
 
