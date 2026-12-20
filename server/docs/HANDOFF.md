@@ -1,5 +1,9 @@
 # SYNTH server developer handoff
 
+## DwemerDistro Assistant
+
+[Pairing and access](../managers/AssistantManager/README.md) require local Core registration. Only the separate Server Logs Assistant panel submits questions to Core.
+
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's

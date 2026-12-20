@@ -1,5 +1,9 @@
 # SYNTH server open-alpha acceptance
 
+## DwemerDistro Assistant
+
+- [ ] Verify unpaired refusal, explicit pairing, both read-only callbacks, cancellation, revocation and expiry across a save change. Check that Diagnose pins stay private and both flat and VR game sessions remain unaffected.
+
 ## Saved songs
 
 - [ ] With operator approval, generate a local draft, audition it, approve its exact digest and play it on flat and VR. Check that drafts and revoked tracks cannot be selected, and a curated namesake always wins.
