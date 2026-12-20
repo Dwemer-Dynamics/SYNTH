@@ -663,6 +663,12 @@ Results (`$defs/result`, each a closed object):
 - `npc.say` (flat only; VR never lists it; NPC editor, 2026-12-18): the five ids echoed and `state`: `sent` when the
   exact-speech queue (the one `SYNTHNative.SpeakExact` fills) took the line for the named NPC, loaded and alive in this
   playthrough; `not_sent` otherwise. Voice, subtitles and lip movement then follow the `external_tts` trigger route.
+- For an optional vendor chest sample, `actors.positions` additionally requires `session_id`, `merchant_generation`
+  (active positive generation), `request_id` and at most two distinct stable NPCs. Echo all identifiers.
+  A loaded living NPC may have `merchant_stacks` with one to six rows of `name` (up to 96 UTF-8 bytes),
+  positive `count` and optional positive `base_value` in caps per item. These are observed stacks, never
+  a barter quote or proof of availability. Omit unavailable data. Older clients reject the extra keys
+  and the server continues without samples. Ordinary requests and replies are unchanged.
 - `actors.positions.snapshot` is reserved for flat. Require explicit support in the bound session's `session.info`.
   Never substitute `actors.positions`. Send exactly `actors`, `request_id`, `session_id`, `generation`, `playthrough_id`,
   `context_request_id` and `context_sequence`. IDs use the recent history ID syntax. Both counters are positive safe

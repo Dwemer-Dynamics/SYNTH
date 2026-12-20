@@ -393,6 +393,16 @@ learn they met (gameplay World Knowledge) and, with `BGL_CONVERSATIONS` on, `Bgl
 recorded trade only when the same pair, load snapshot, game time and place identify one completed deal without a competing
 visit or deal. It gives a unit price only for exact whole caps and leaves remaining shop stock unknown.
 
+## Vendor chest samples
+
+For a meeting in the current session, generation, context sequence and game time, the conversation worker
+checks that the client advertises `actors.positions` through `session.info` before requesting the
+participants' faction chest samples once (flat only, 800 ms sampling timeout). The completed
+context and enrolled actor identities must match before and after the read. Samples never enter the position
+history, drive economy or player trade actions. Each participant gets up to six separate stacks, including
+the count and any positive inventory value. This is a base value. Only recorded deals supply unit prices.
+No cached goods, inferred sale list or price fallback is used. Older clients leave the prompt unchanged.
+
 ## Caps economy and merchants
 
 CHIM 4 parity: chevo's `bgl.economy = simulate`, `BglJobs` and its merchants, for Fallout 4's caps (`BglEconomy`). With
@@ -450,7 +460,7 @@ without that yes. The off-screen purse never pays or takes the player's caps.
 The page lists each NPC's activity under "Inner life", and its purse, pack and newest trip under "Days".
 
 Not ported from chevo: `real` mode and `bgl.transfer` (moving gold and items in the game), `bgl.item.find` job items,
-`bgl.merchant.get`/`bgl.merchant.list` (vendor containers, shop hours and the game's merchant catalog: merchants are the
+`bgl.merchant.get`/`bgl.merchant.list` (shop hours and the game's merchant catalog: merchants are the
 roster NPCs the player gives a shop), chained decisions, needs (the 8/8/8 day and sleep), `bgl.drive` packages, arrival
 detection, return home, find by game search and standing orders.
 

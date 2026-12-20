@@ -41,6 +41,14 @@ Legacy reads can fall back to the base plugin and accept the player. Neither beh
 Each target must yield one sample or one missing index. Never truncate. The complete request must fit 1,024 bytes
 and the reply 16,384 bytes. No sample clock, visible pin or permission to disclose a place follows from this read.
 
+## Vendor chest samples
+
+For a current Background Life conversation the server may request the two participants' vendor stacks.
+Flat resolves each loaded, living actor and checks its active vendor faction against effective membership.
+Only that faction's existing merchant container is sampled under the bounded inventory read. Its contents
+may be shared or filtered by barter. Never use carried inventory, initialize a chest or infer a selling price.
+A missing stack says nothing about availability. Ordinary position reads do no inventory work.
+
 ## Game call `actors.positions` (flat only)
 
 The server's `bgl-track` worker asks for at most 20 roster NPCs at a time over the game RPC channel

@@ -230,6 +230,8 @@ writer. Reapply and verify 57 before switching forward again. Never backfill gra
 
 ## Background Life routine positions
 
+[Vendor chest samples](../managers/BglManager/README.md#vendor-chest-samples) are confined to current NPC conversations.
+
 See [Where the NPC is now](../managers/BglManager/README.md#where-the-npc-is-now) for actor matching and the
 difference between a predicted routine place and an observed position.
 

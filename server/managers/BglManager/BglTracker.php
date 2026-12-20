@@ -127,6 +127,91 @@ final class BglTracker
         return BglEnrollment::due(null, $playthroughId, BglRoster::trackSeconds(), GameRpcMethods::MAX_POSITION_ACTORS);
     }
 
+    /** One optional read for this meeting only. Never attach a later load's chest to a historical conversation. */
+    public static function merchantStacks(GameRpcClient $client, string $playthroughId, array $load, array $encounter): array
+    {
+        foreach (['session_id', 'generation', 'sequence', 'gamets'] as $key) {
+            if (($encounter[$key] ?? null) !== $load[$key]) {
+                return [];
+            }
+        }
+        $actors = [];
+        foreach (['npc', 'other'] as $side) {
+            if (isset($encounter[$side . '_plugin'])) {
+                $actors[] = ['form_id' => $encounter[$side . '_form_id'], 'origin_plugin' => $encounter[$side . '_plugin']];
+            }
+        }
+        if (!$actors || $encounter['npc_form_id'] === $encounter['other_form_id']
+            || mb_strtolower(trim($encounter['npc_name']), 'UTF-8') === mb_strtolower(trim($encounter['other_name']), 'UTF-8')) {
+            return [];
+        }
+        try {
+            if (!self::supported($client)) {
+                return [];
+            }
+            $pin = BglPosition::pin($load['session_id'], $playthroughId, $actors);
+            if ((int) $pin['generation'] !== $load['generation'] || (int) $pin['snapshot_sequence'] !== $load['sequence']) {
+                return [];
+            }
+            $scope = ['session_id' => $load['session_id'], 'merchant_generation' => $load['generation'],
+                'playthrough_id' => $playthroughId, 'request_id' => 'bgl-stock-' . bin2hex(random_bytes(8))];
+            $reply = $client->call(GameRpcMethods::ACTORS_POSITIONS, $scope + ['actors' => $actors], 800);
+            foreach ($scope as $key => $value) {
+                if (($reply[$key] ?? null) !== $value) {
+                    return [];
+                }
+            }
+            if (count($reply) !== count($scope) + 3 || ($reply['truncated'] ?? null) !== false
+                || !is_array($reply['positions'] ?? null) || !array_is_list($reply['positions'])
+                || !is_array($reply['missing'] ?? null) || !array_is_list($reply['missing'])
+                || count($reply['positions']) + count($reply['missing']) !== count($actors)) {
+                return [];
+            }
+            $requested = $actors;
+            foreach ($reply['missing'] as $index) {
+                if (!is_int($index) || !isset($actors[$index])) {
+                    return [];
+                }
+                unset($actors[$index]);
+            }
+            $stock = [];
+            foreach ($reply['positions'] as $position) {
+                if (!is_array($position) || in_array(null, $position, true) || ($position['merchant_stacks'] ?? null) === []) {
+                    return [];
+                }
+                $stacks = $position['merchant_stacks'] ?? [];
+                unset($position['merchant_stacks']);
+                $sample = self::sample($position);
+                if ($sample === null) {
+                    return [];
+                }
+                $index = array_search(['form_id' => $sample['form_id'], 'origin_plugin' => $sample['origin_plugin']], $actors, true);
+                if ($index === false || !is_array($stacks) || !array_is_list($stacks) || count($stacks) > 6
+                    || ($stacks && (!$sample['loaded'] || $sample['dead']))) {
+                    return [];
+                }
+                unset($actors[$index]);
+                foreach ($stacks as $stack) {
+                    $name = $stack['name'] ?? null;
+                    $count = $stack['count'] ?? null;
+                    $value = $stack['base_value'] ?? null;
+                    if (!is_string($name) || trim($name) === '' || strlen($name) > 96 || preg_match('/[\p{C}<>]/u', $name) !== 0
+                        || !is_int($count) || $count < 1 || $count > 2147483647
+                        || array_diff(array_keys($stack), ['name', 'count', 'base_value']) !== []
+                        || (array_key_exists('base_value', $stack) && (!is_int($value) || $value < 1 || $value > 2147483647))) {
+                        return [];
+                    }
+                    $stock[$sample['form_id']][] = $count . ' x ' . $name . ($value === null ? '' : " (base value {$value} caps each)");
+                }
+            }
+
+            return $stock && BglPosition::pin($load['session_id'], $playthroughId, $requested) === $pin ? $stock : [];
+        } catch (\Throwable) {
+            // Older clients reject the optional fields. A missing or malformed read leaves the conversation intact.
+            return [];
+        }
+    }
+
     /** Whether the session's game answers actors.positions (a flat client that registered it). */
     public static function supported(GameRpcClient $client): bool
     {

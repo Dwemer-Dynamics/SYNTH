@@ -1,0 +1,1 @@
+[{"accepted":true,"decoded":{"type":"request","id":9,"method":"actors.positions","params":{"playthrough_id":"p1","actors":[{"form_id":"0x0001D16A","origin_plugin":"Fallout4.esm"}],"request_id":"r1","session_id":"s1","merchant_generation":3},"deadline_ms":2000}}]

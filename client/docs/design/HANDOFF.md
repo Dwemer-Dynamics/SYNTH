@@ -149,6 +149,8 @@ ownership again. Reopen from a new wheel to change the group. No server request 
 
 ## Flat Background Life
 
+See [vendor chest samples](BACKGROUND-LIFE.md#vendor-chest-samples) for the optional flat read.
+
 The [roster and history menu](BACKGROUND-LIFE.md#flat-menu) retains actor handles in the client.
 The roster can display enrollment reasons from compatible servers. A separate request header asks for combat observations.
 Older servers still supply their usual rows. History appends pages for the selected actor.

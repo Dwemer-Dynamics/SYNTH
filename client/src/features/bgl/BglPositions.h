@@ -22,6 +22,14 @@ namespace synth {
         struct Target {
             std::uint32_t formId = 0;
             std::string   originPlugin;
+            std::uint64_t merchantGeneration{};
+        };
+
+        // A sampled stack in the faction chest. Its value is never a barter quote.
+        struct Stack {
+            std::string name;
+            std::uint32_t count{};
+            std::int32_t value{};
         };
 
         // A form the sample names (cell, worldspace or location): zero form ID when there is none. The name is cut like a
@@ -46,6 +54,7 @@ namespace synth {
             Form          cell;
             Form          worldspace;
             Form          location;
+            std::vector<Stack> merchantStacks{};
         };
 
         struct Read {

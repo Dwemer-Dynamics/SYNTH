@@ -27,10 +27,35 @@ namespace synth {
             if (plugin.empty()) return {};
             return {argForm->GetFormID(), std::move(plugin), NpcPerception::cleanName(std::string{RE::TESFullName::GetFullName(*argForm)})};
         }
+
+        // Only a loaded vendor's effective faction chest. Do not initialize stock, read carried gear or open barter.
+        void merchantStacks(RE::Actor& actor, BglPositions::Sample& sample) {
+            auto* faction = actor.vendorFaction;
+            if (!faction || !sample.loaded || sample.dead || commonlib::menu_mode_active()) return;
+            const auto memberships = commonlib::faction_memberships(actor, actor.GetNPC());
+            if (memberships.observation != "effective" || !std::ranges::any_of(memberships.factions, [&](const auto& member) {
+                    return member.form_id == faction->GetFormID() && member.origin_plugin == commonlib::origin_plugin(*faction);
+                })) return;
+            auto* chest = faction->vendorData.merchantContainer;
+            if (!chest || chest->IsDeleted() || chest->IsDisabled() || !chest->GetObjectReference() ||
+                !chest->GetObjectReference()->Is(RE::ENUM_FORM_ID::kCONT) || commonlib::origin_plugin(*chest).empty() ||
+                RE::TESForm::GetFormByID<RE::TESObjectREFR>(chest->GetFormID()) != chest) return;
+            const auto inventory = commonlib::inventory_snapshot(*chest);
+            if (actor.vendorFaction != faction || faction->vendorData.merchantContainer != chest) return;
+            for (const auto& item : inventory.first) {
+                if (item.equipped || item.form_id == 0x0000000F || item.form_id >= 0xFF000000 ||
+                    item.display_name.starts_with("0x") || item.display_name.size() > 96) continue;
+                sample.merchantStacks.push_back({item.display_name, item.count, item.value});
+                if (sample.merchantStacks.size() == 6) break;
+            }
+        }
     }
 
     std::optional<BglPositions::Read> FlatActorPositions::read(std::span<const BglPositions::Target> argTargets) {
         BglPositions::Read result;
+        const auto lifetime = commonlib::save_context_store.lifetime();
+        if (!argTargets.empty() && argTargets.front().merchantGeneration &&
+            (!lifetime || !commonlib::world_ready_for_capture() || commonlib::menu_mode_active())) return std::nullopt;
         try {
             result.playthroughId = commonlib::playthrough_id();
         } catch (const std::exception&) {
@@ -65,8 +90,13 @@ namespace synth {
                 result.missing.push_back(index);
                 continue;
             }
+            if (target.merchantGeneration && commonlib::origin_plugin(*actor) == target.originPlugin)
+                merchantStacks(*actor, sample);
             result.samples.push_back(std::move(sample));
         }
+        if (!argTargets.empty() && argTargets.front().merchantGeneration &&
+            (lifetime != commonlib::save_context_store.lifetime() || result.playthroughId != commonlib::playthrough_id()))
+            return std::nullopt;
         return result;
     }
 

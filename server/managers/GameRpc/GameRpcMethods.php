@@ -100,6 +100,28 @@ final class GameRpcMethods
 
             return $params;
         }
+        if ($method === self::ACTORS_POSITIONS && (array_key_exists('merchant_generation', $params)
+            || array_key_exists('session_id', $params))) {
+            $generation = $params['merchant_generation'] ?? null;
+            $session = $params['session_id'] ?? null;
+            unset($params['merchant_generation'], $params['session_id']);
+            $clean = self::cleanParams(self::ACTORS_POSITIONS, $params);
+            if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991
+                || !is_string($session) || $session === '' || strlen($session) > 128 || !isset($clean['request_id'])
+                || count($clean['actors']) > 2 || $clean['playthrough_id'] === 'unknown' || str_starts_with($clean['playthrough_id'], 'unbound:')) {
+                return null;
+            }
+            $seen = [];
+            foreach ($clean['actors'] as $actor) {
+                $id = $actor['form_id'];
+                if (isset($seen[$id]) || str_starts_with($id, '0xFF') || in_array($id, ['0x00000000', '0x00000014'], true)) {
+                    return null;
+                }
+                $seen[$id] = true;
+            }
+
+            return $clean + ['merchant_generation' => $generation, 'session_id' => $session];
+        }
         if ($method === self::ACTORS_POSITIONS) {
             $actors = $params['actors'] ?? null;
             unset($params['actors']);
