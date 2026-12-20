@@ -90,7 +90,6 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     font-family: 'Bahnschrift SemiCondensed', 'Segoe UI', sans-serif;
     font-size: clamp(11px, 1.75vh, 22px);
     letter-spacing: 0.14em;
-    text-transform: uppercase;
     cursor: pointer;
     outline: none;
     display: grid;
@@ -136,7 +135,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     position: relative;
     width: min(10.5vh, 14vw);
     height: min(10.5vh, 14vw);
-    border-radius: 50%;
+    border-radius: min(1.5vh, 2vw, 24px);
     overflow: hidden;
     border: 1px solid #acb0b6;
     background: rgba(30, 32, 35, 0.88);
@@ -159,7 +158,6 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     margin: 0.2vh 0 0;
     font-size: clamp(10px, 1.4vh, 17px);
     letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: #a9a7a0;
     max-width: 100%;
     overflow: hidden;
@@ -173,7 +171,6 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     padding: 0.05em 0.5em;
     font-size: clamp(9px, 1.2vh, 14px);
     letter-spacing: 0.08em;
-    text-transform: uppercase;
     border: 1px solid currentColor;
     color: inherit;
 }
@@ -241,7 +238,6 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .drawer-footer h3 {
     font-size: 12px;
     letter-spacing: .08em;
-    text-transform: uppercase;
     color: var(--muted);
     margin: 4px 0;
 }
@@ -278,7 +274,6 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     font-family: 'Bahnschrift SemiCondensed', 'Segoe UI', sans-serif;
     font-size: clamp(14px, 2.2vh, 26px);
     letter-spacing: 0.16em;
-    text-transform: uppercase;
     color: var(--accent);
 }
 #npc-wheel-help { max-width: 60em; margin: 0.4vh 0 0; font-size: clamp(13px, 1.8vh, 21px); color: #e9e5dc; }
@@ -387,7 +382,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .thread header button { flex-shrink: 0; }
 aside { width: 300px; flex-shrink: 0; font-size: 14px; }
 .workspace aside { font-size: 16px; }
-aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing: .09em; text-transform: uppercase; }
+aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing: .09em; }
 #hide-scene, #chat-scene-toggle, #profile-close { margin-left: auto; }
 .scene-body { padding: 22px 12px 10px; overflow: auto; }
 .sections { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
@@ -417,7 +412,7 @@ aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing:
     overflow: hidden;
     flex: 0 0 28px;
     height: 28px;
-    border-radius: 50%;
+    border-radius: 4px;
     background: radial-gradient(circle at 50% 40%, #e4dfce 24%, transparent 26%),
                 radial-gradient(circle at 50% 101%, #e4dfce 33%, transparent 35%), #39594c;
 }
@@ -512,7 +507,7 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
 [role=switch][aria-checked=true]::before { background: radial-gradient(circle at 25px 9px, white 6px, transparent 7px), #408961; }
 #connector-section { border-top: 1px solid var(--line); padding-top: 12px; }
 .connector { display: grid; grid-template-columns: 95px 1fr; margin-top: 7px; padding: 8px; border: 1px solid var(--line); background: #ffffff05; font-weight: normal; }
-.connector span { color: var(--muted); text-transform: uppercase; font-size: 12px; }
+.connector span { color: var(--muted); font-size: 12px; }
 #profile-refresh { margin-top: 12px; font-size: 13px; }
 .menu-zoom-probe {
     position: fixed;

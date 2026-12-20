@@ -104,7 +104,7 @@ SynthUi.page('npcs', ctx => {
         const query = next.toString();
         window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
     };
-    const profileName = id => profiles.find(profile => String(profile.id) === String(id))?.name ?? (id ? String(id) : 'No profile');
+    const profileName = id => profiles.find(profile => String(profile.id) === String(id))?.name ?? (id ? String(id) : 'No Profile');
     const profileOption = profile => h('option', {value: String(profile.id), text: profile.name});
 
     // Keep an unlisted assignment visible without offering it as a new choice.
@@ -251,8 +251,8 @@ SynthUi.page('npcs', ctx => {
         const start = Math.max(1, Math.min(view.page - 4, pages - 9));
         const numbers = [];
         for (let n = start; n <= Math.min(pages, start + 9); n++) numbers.push(pageButton(String(n), n, pages, n === view.page, 'Page ' + n));
-        pager.replaceChildren(pageButton('« First', 1, pages, false, 'First page'), pageButton('‹ Previous', view.page - 1, pages, false, 'Previous page'),
-            ...numbers, pageButton('Next ›', view.page + 1, pages, false, 'Next page'), pageButton('Last »', pages, pages, false, 'Last page'),
+        pager.replaceChildren(pageButton('« First', 1, pages, false, 'First page'), pageButton('‹ Previous', view.page - 1, pages, false, 'Previous Page'),
+            ...numbers, pageButton('Next ›', view.page + 1, pages, false, 'Next Page'), pageButton('Last »', pages, pages, false, 'Last page'),
             h('span', {class: 'synth-muted npcs-pager-count', text: 'Page ' + view.page + ' of ' + pages}));
         return true;
     };
@@ -293,33 +293,33 @@ SynthUi.page('npcs', ctx => {
     // Record columns by tab and group; kind: text (default), textarea, profile, flag (0/1 checkbox).
     const FIELDS = {
         general: [
-            {group: 'Identity', name: 'npc_name', label: 'NPC name', required: true, maxlength: 128, help: 'The name the game reports. Renaming an NPC the game registered can make it register again under its game name.'},
+            {group: 'Identity', name: 'npc_name', label: 'NPC Name', required: true, maxlength: 128, help: 'The name the game reports. Renaming an NPC the game registered can make it register again under its game name.'},
             {name: 'voiceid', label: 'Voice ID', maxlength: 256},
             {name: 'gender', label: 'Gender', maxlength: 64},
             {name: 'race', label: 'Race', maxlength: 128, help: 'Fallout race or species, such as Human, Ghoul, Synth or Super Mutant.'},
             {name: 'refid', label: 'Ref ID', maxlength: 16, help: 'The in-game reference id (hex).'},
-            {group: 'Profile and preferences', name: 'profile_id', label: 'Profile', kind: 'profile', help: 'Connectors and prompts this NPC uses. Lock the NPC so profile rules and the game keep this choice.'},
-            {name: 'lock_profile', label: 'Lock this NPC', kind: 'flag', help: 'The game and profile rules do not overwrite a locked NPC.'},
+            {group: 'Profile And Preferences', name: 'profile_id', label: 'Profile', kind: 'profile', help: 'Connectors and prompts this NPC uses. Lock the NPC so profile rules and the game keep this choice.'},
+            {name: 'lock_profile', label: 'Lock This NPC', kind: 'flag', help: 'The game and profile rules do not overwrite a locked NPC.'},
             {name: 'npc_favorite', label: 'Favorite', kind: 'flag'},
-            {group: 'Knowledge and tags', name: 'worldknowledge_tags', label: 'World Knowledge tags', help: 'Includes saved name, biography template, race and faction tags. Remove with ×. Type a tag and press Enter to add or restore it. Location tags vary by turn.'},
+            {group: 'Knowledge And Tags', name: 'worldknowledge_tags', label: 'World Knowledge Tags', help: 'Includes saved name, biography template, race and faction tags. Remove with ×. Type a tag and press Enter to add or restore it. Location tags vary by turn.'},
             {name: 'tags', label: 'Tags'},
-            {group: 'Prompt', name: 'prompt_head', label: 'Prompt head', kind: 'textarea', rows: 3, help: 'Only for this NPC: replaces the profile\'s prompt head. Empty uses the profile\'s.'},
+            {group: 'Prompt', name: 'prompt_head', label: 'Prompt Head', kind: 'textarea', rows: 3, help: 'Only for this NPC: replaces the profile\'s prompt head. Empty uses the profile\'s.'},
         ],
         roleplay: [
-            {group: 'Biography', name: 'core', label: 'Summary bio', kind: 'textarea', rows: 4},
+            {group: 'Biography', name: 'core', label: 'Summary Bio', kind: 'textarea', rows: 4},
             {name: 'npc_static_bio', label: 'Backstory', kind: 'textarea', rows: 6, help: 'The dynamic profile never changes the backstory.'},
             {group: 'Character', name: 'appearance', label: 'Appearance', kind: 'textarea', rows: 3},
             {name: 'personality', label: 'Personality', kind: 'textarea', rows: 3},
             {name: 'occupation', label: 'Occupation', kind: 'textarea', rows: 2},
             {name: 'skills', label: 'Skills', kind: 'textarea', rows: 2},
             {name: 'goals', label: 'Goals', kind: 'textarea', rows: 3},
-            {group: 'Public profile', name: 'public_summary', label: 'Public summary', kind: 'textarea', rows: 2, maxlength: 240, help: 'What everyone knows about this NPC. Other NPCs nearby see it when the player talks to them. Leave empty to share nothing.'},
-            {name: 'public_appearance', label: 'Public appearance', kind: 'textarea', rows: 3, maxlength: 480, help: 'How this NPC looks to others. Other NPCs nearby see it when the player talks to them. Leave empty to share nothing.'},
-            {group: 'Speech and expression', name: 'speechstyle', label: 'Speech style', kind: 'textarea', rows: 2},
-            {name: 'emote_moods', label: 'Emote moods', kind: 'textarea', rows: 2},
+            {group: 'Public Profile', name: 'public_summary', label: 'Public Summary', kind: 'textarea', rows: 2, maxlength: 240, help: 'What everyone knows about this NPC. Other NPCs nearby see it when the player talks to them. Leave empty to share nothing.'},
+            {name: 'public_appearance', label: 'Public Appearance', kind: 'textarea', rows: 3, maxlength: 480, help: 'How this NPC looks to others. Other NPCs nearby see it when the player talks to them. Leave empty to share nothing.'},
+            {group: 'Speech And Expression', name: 'speechstyle', label: 'Speech Style', kind: 'textarea', rows: 2},
+            {name: 'emote_moods', label: 'Emote Moods', kind: 'textarea', rows: 2},
         ],
         relationships: [
-            {group: 'Legacy notes', name: 'relationships', label: 'Relationships (legacy text)', kind: 'textarea', rows: 4, help: 'The old name-keyed notes. Authored relationships below are per playthrough and take precedence in the prompt.'},
+            {group: 'Legacy Notes', name: 'relationships', label: 'Relationships (legacy text)', kind: 'textarea', rows: 4, help: 'The old name-keyed notes. Authored relationships below are per playthrough and take precedence in the prompt.'},
         ],
     };
     const RECORD_FIELDS = Object.values(FIELDS).flat();
@@ -459,7 +459,7 @@ SynthUi.page('npcs', ctx => {
         if (field.kind === 'flag') {
             control = h('input', {type: 'checkbox', id, name: field.name});
         } else if (field.kind === 'profile') {
-            control = h('select', {id, name: field.name}, h('option', {value: '', text: 'No profile'}),
+            control = h('select', {id, name: field.name}, h('option', {value: '', text: 'No Profile'}),
                 ...profiles.map(profileOption));
         } else if (field.kind === 'textarea') {
             control = h('textarea', {id, name: field.name, rows: field.rows || 3, maxlength: field.maxlength || null, spellcheck: 'true'});
@@ -532,14 +532,14 @@ SynthUi.page('npcs', ctx => {
         const fieldBoxes = DYNAMIC_FIELDS.map(name => h('input', {type: 'checkbox', name: 'dynamic_field', value: name}));
         const notes = {thoughts: h('small', {class: 'synth-muted'}), dynamic: h('small', {class: 'synth-muted'}), fields: h('small', {class: 'synth-muted'}),
             refresh: h('small', {class: 'synth-muted', role: 'status'})};
-        const refresh = h('button', {type: 'button', class: 'btn-sm', text: 'Update now', disabled: true});
+        const refresh = h('button', {type: 'button', class: 'btn-sm', text: 'Update Now', disabled: true});
         refresh.addEventListener('click', requestRefresh);
-        const node = h('fieldset', {class: 'npcs-overrides npcs-group is-wide'}, h('legend', {text: 'Memory and behaviour'}),
-            h('label', {class: 'npcs-field'}, h('span', {text: '💭 Private thoughts'}), thoughts, notes.thoughts),
-            h('label', {class: 'npcs-field'}, h('span', {text: '♻️ Dynamic profile'}), dynamic, notes.dynamic),
-            h('fieldset', {class: 'npcs-field npcs-dynamic-fields'}, h('legend', {text: 'Dynamic profile fields'}),
+        const node = h('fieldset', {class: 'npcs-overrides npcs-group is-wide'}, h('legend', {text: 'Memory And Behaviour'}),
+            h('label', {class: 'npcs-field'}, h('span', {text: '💭 Private Thoughts'}), thoughts, notes.thoughts),
+            h('label', {class: 'npcs-field'}, h('span', {text: '♻️ Dynamic Profile'}), dynamic, notes.dynamic),
+            h('fieldset', {class: 'npcs-field npcs-dynamic-fields'}, h('legend', {text: 'Dynamic Profile Fields'}),
                 h('div', {class: 'npcs-checks'}, fieldBoxes.map(box => h('label', {class: 'npcs-check'}, box, h('span', {text: box.value})))), notes.fields),
-            h('div', {class: 'npcs-field npcs-refresh'}, h('span', {text: 'Update the dynamic profile'}), h('div', {class: 'npcs-refresh-row'}, refresh, notes.refresh)));
+            h('div', {class: 'npcs-field npcs-refresh'}, h('span', {text: 'Update The Dynamic Profile'}), h('div', {class: 'npcs-refresh-row'}, refresh, notes.refresh)));
         return {node, thoughts, dynamic, fieldBoxes, notes, refresh};
     };
 
@@ -598,7 +598,7 @@ SynthUi.page('npcs', ctx => {
         const out = {};
         for (const field of RECORD_FIELDS) {
             const control = editor.controls[field.name];
-            // A missing or truncated profile list must not turn an untouched assignment into "No profile".
+            // A missing or truncated profile list must not turn an untouched assignment into "No Profile".
             if (field.kind === 'profile' && (control.selectedIndex < 0 || control.value === String(editor.record[field.name] ?? ''))) continue;
             const value = valueOf(field, control);
             const before = field.kind === 'flag' ? (Number(editor.record[field.name]) === 1 ? 1 : 0) : editor.record[field.name] ?? null;
@@ -641,7 +641,7 @@ SynthUi.page('npcs', ctx => {
         const {record, panels} = current;
         const drafts = current.chanceDraft ??= new Map();
         const box = h('fieldset', {class: 'npcs-group', 'data-comment-chances': ''},
-            h('legend', {text: 'Unprompted speech'}));
+            h('legend', {text: 'Unprompted Speech'}));
         panels.general.querySelector('[data-comment-chances]')?.remove();
         panels.general.lastElementChild.append(box);
         if (current.id === null) {
@@ -650,8 +650,8 @@ SynthUi.page('npcs', ctx => {
         }
         const metadata = objectOf(record.metadata);
         const extended = objectOf(record.extended_data);
-        const save = h('button', {type: 'button', text: 'Save chances'});
-        const reload = h('button', {type: 'button', text: 'Reload chances'});
+        const save = h('button', {type: 'button', text: 'Save Chances'});
+        const reload = h('button', {type: 'button', text: 'Reload Chances'});
         const note = h('small', {role: 'status'});
         const rows = [];
         box.append(h('small', {text: 'For eligible companion fights and quest updates only. Blank inherits. Zero turns comments off. Save chances separately.'}));
@@ -667,7 +667,7 @@ SynthUi.page('npcs', ctx => {
             const hint = h('small', {class: 'synth-muted'});
             const ticks = h('div', {class: 'npcs-refresh-row npcs-frequency'});
             if (shadow && drafts.has(key)) {
-                const discard = h('button', {type: 'button', text: 'Discard blocked edit'});
+                const discard = h('button', {type: 'button', text: 'Discard Blocked Edit'});
                 discard.addEventListener('click', () => {
                     drafts.delete(key);
                     showChances();
@@ -713,7 +713,7 @@ SynthUi.page('npcs', ctx => {
             box.append(h('div', {class: 'npcs-field is-wide'}, h('span', {text: label}),
                 h('div', {class: 'npcs-percent'}, track, input, '%'), ticks, hint));
         }
-        const reset = h('button', {type: 'button', text: 'Discard chance edits'});
+        const reset = h('button', {type: 'button', text: 'Discard Chance Edits'});
         reset.addEventListener('click', () => {
             drafts.clear();
             showChances();
@@ -890,7 +890,7 @@ SynthUi.page('npcs', ctx => {
         panels.history.append(h('div', {class: 'npcs-section is-wide', 'data-revisions': ''}));
         panels.history.append(h('section', {class: 'npcs-section is-wide'},
             h('h3', {class: 'npcs-subhead', text: 'Snapshots'}),
-            h('div', {class: 'npcs-history-tools'}, h('button', {type: 'button', 'data-editor-report': '', text: 'Evolution report'}),
+            h('div', {class: 'npcs-history-tools'}, h('button', {type: 'button', 'data-editor-report': '', text: 'Evolution Report'}),
                 h('small', {class: 'synth-muted', text: 'Asks the Memory summary connector how this NPC changed across its snapshots.'})),
             h('div', {'data-history': ''})));
         panels.info.append(h('div', {class: 'is-wide', 'data-info': ''}));
@@ -904,7 +904,7 @@ SynthUi.page('npcs', ctx => {
         const box = panels.info.querySelector('[data-observations]');
         if (!box) return;
         const body = h('div', {text: 'Reading observations…'});
-        box.replaceChildren(h('h3', {class: 'npcs-subhead', text: 'Last observed in game'}), body);
+        box.replaceChildren(h('h3', {class: 'npcs-subhead', text: 'Last Observed In Game'}), body);
         try {
             const {observation} = await api.json(url.edit('/npc/' + record.id + '/observations'), {signal});
             if (current !== editor || !body.isConnected) return;
@@ -917,7 +917,7 @@ SynthUi.page('npcs', ctx => {
             const rows = facts.map(([label, fact]) => [
                 h('dt', {text: label}),
                 h('dd', {}, label === 'Items' && fact.value.includes(' × ')
-                    ? h('details', {}, h('summary', {text: 'Show items'}), h('pre', {class: 'npcs-json', text: fact.value}))
+                    ? h('details', {}, h('summary', {text: 'Show Items'}), h('pre', {class: 'npcs-json', text: fact.value}))
                     : h('span', {text: fact.value}),
                 !fact.earlier ? null : h('small', {class: 'synth-muted', text: ' · Earlier reading ' + stamp(fact.earlier)}))
             ]);
@@ -936,11 +936,11 @@ SynthUi.page('npcs', ctx => {
             ['Last updated (game time)', record.gamets_last_updated], ['Change hash', record.md5]];
         panels.info.querySelector('[data-info]').replaceChildren(
             h('section', {class: 'npcs-section'},
-                h('h3', {class: 'npcs-subhead', text: 'Registration and stored data'}),
+                h('h3', {class: 'npcs-subhead', text: 'Registration And Stored Data'}),
                 h('dl', {class: 'npcs-info'}, rows.map(([label, value]) => [h('dt', {text: label}), h('dd', {class: 'synth-mono', text: value === null || value === undefined || value === '' ? '—' : String(value)})])),
                 h('p', {class: 'synth-muted', text: 'Set by the game registration path; read only. Metadata and extended data hold the overrides set on General.'}),
                 h('details', {}, h('summary', {text: 'Metadata'}), h('pre', {class: 'npcs-json', 'data-npc-metadata': '', text: JSON.stringify(record.metadata ?? null, null, 2)})),
-                h('details', {}, h('summary', {text: 'Extended data'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.extended_data ?? null, null, 2)}))),
+                h('details', {}, h('summary', {text: 'Extended Data'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.extended_data ?? null, null, 2)}))),
             record.id && record.actor_identity_id ? h('section', {class: 'npcs-section', 'data-observations': ''}) : null,
             record.id && record.actor_identity_id ? gameActions(record) : null,
             record.id ? diaryConsent(record) : null);
@@ -992,9 +992,9 @@ SynthUi.page('npcs', ctx => {
             }
         }
         return h('section', {class: 'npcs-section'},
-            h('h3', {class: 'npcs-subhead', text: 'In game'}),
+            h('h3', {class: 'npcs-subhead', text: 'In Game'}),
             h('div', {class: 'npcs-refresh-row'}, ...moves),
-            h('label', {class: 'npcs-field'}, h('span', {text: 'Say a line'}), text),
+            h('label', {class: 'npcs-field'}, h('span', {text: 'Say A Line'}), text),
             h('div', {class: 'npcs-refresh-row'}, say, note));
     };
 
@@ -1095,7 +1095,7 @@ SynthUi.page('npcs', ctx => {
         const edits = current.diaryDraft ??= {};
         const controls = [];
         const box = h('fieldset', {class: 'npcs-consent', 'data-diary-settings': ''},
-            h('legend', {text: 'Automatic diaries'}),
+            h('legend', {text: 'Automatic Diaries'}),
             h('small', {text: 'Sleep needs Auto Diary and a nearby NPC. Waiting needs both switches and a party member. Inherit uses the assigned profile or Off by default.'}));
         const state = value => value ? 'On' : 'Off';
         const title = value => value[0].toUpperCase() + value.slice(1);
@@ -1116,9 +1116,9 @@ SynthUi.page('npcs', ctx => {
                     + ' · Effective ' + state(saved.effective) : 'Saved value unavailable'})));
         });
         const note = h('small', {role: 'status'});
-        const save = h('button', {type: 'button', text: 'Save diary settings'});
-        const reload = h('button', {type: 'button', 'data-diary-reload': '', text: 'Reload diary settings'});
-        const discard = h('button', {type: 'button', text: 'Discard diary edits'});
+        const save = h('button', {type: 'button', text: 'Save Diary Settings'});
+        const reload = h('button', {type: 'button', 'data-diary-reload': '', text: 'Reload Diary Settings'});
+        const discard = h('button', {type: 'button', text: 'Discard Diary Edits'});
         const destinations = new Map();
         current.refreshDiary = other => {
             // Keep approval controls inert even when their status arrives during a General save.
@@ -1201,7 +1201,7 @@ SynthUi.page('npcs', ctx => {
             });
             return h('label', {class: 'npcs-field npcs-check'}, toggle, h('span', {text: label}), note);
         };
-        box.append(h('strong', {text: 'Destination approvals'}),
+        box.append(h('strong', {text: 'Destination Approvals'}),
             h('small', {text: 'Approval changes apply immediately. Saving switches never grants or revokes approval. Turning On may allow future diaries under an existing approval. Turning Off leaves approval in place.'}),
             row('party_wait', 'Wait (party only)'), row('nearby_sleep', 'Sleep (nearby NPCs)'),
             h('small', {class: 'synth-muted', text: 'Review the destination again after a name, profile or connector change.'}),
@@ -1319,7 +1319,7 @@ SynthUi.page('npcs', ctx => {
 
     // Restore: copies one snapshot's columns back over the NPC (refused while the NPC is locked, as before).
     const restoreButton = item => {
-        const button = h('button', {type: 'button', class: 'btn-sm', text: 'Restore this snapshot'});
+        const button = h('button', {type: 'button', class: 'btn-sm', text: 'Restore This Snapshot'});
         button.addEventListener('click', async () => {
             if (!editor || editor.id === null) return;
             if (editor.busy || dirty()) { status(editorLine, 'Save or discard edits before restoring.', 'error'); return; }
@@ -1638,7 +1638,7 @@ SynthUi.page('npcs', ctx => {
     let aiState = null;
     const renderAiEvents = () => {
         aiEvents.replaceChildren(...(aiState.events.length ? aiState.events.map(event => {
-            const remove = h('button', {type: 'button', class: 'btn-sm', text: 'Leave out', 'aria-label': 'Leave out this event'});
+            const remove = h('button', {type: 'button', class: 'btn-sm', text: 'Leave Out', 'aria-label': 'Leave out this event'});
             remove.addEventListener('click', () => { aiState.events = aiState.events.filter(item => item !== event); renderAiEvents(); });
             return h('li', {}, h('div', {}, h('strong', {text: event.label || 'Event'}), h('p', {text: event.content || ''})), remove);
         }) : [h('li', {class: 'synth-muted', text: 'No events chosen. The profile is then written from the character sheet, memory and your instructions.'})]));
@@ -1864,7 +1864,7 @@ SynthUi.page('npcs', ctx => {
         if (!editor || editor.id === null) return;
         const current = editor;
         const box = current.panels.history.querySelector('[data-revisions]');
-        const head = h('h3', {class: 'npcs-subhead', text: 'Profile changes'});
+        const head = h('h3', {class: 'npcs-subhead', text: 'Profile Changes'});
         box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'Loading…'}));
         let data;
         try {
@@ -1882,7 +1882,7 @@ SynthUi.page('npcs', ctx => {
                 ? 'Each change of the profile text, newest first (the last ' + data.retention + '). Revert puts back the profile from before that change; the revert is kept here too.'
                 : 'No changes recorded yet. Saving the profile text here, AI Generate, imports and the game add them.'}),
             ...versions.map(version => {
-                const revert = h('button', {type: 'button', class: 'btn-sm', text: 'Revert to before this change', disabled: data.locked});
+                const revert = h('button', {type: 'button', class: 'btn-sm', text: 'Revert To Before This Change', disabled: data.locked});
                 revert.addEventListener('click', () => revertTo(current, version, data.revision, revert));
                 return h('details', {class: 'npcs-history'},
                     h('summary', {}, h('strong', {text: when(version.created_at)}),
@@ -1922,7 +1922,7 @@ SynthUi.page('npcs', ctx => {
     const loadRelationships = async () => {
         if (!editor || editor.relationshipsLoaded) return;
         const box = editor.panels.relationships.querySelector('[data-authored]');
-        const head = h('h3', {class: 'npcs-subhead', text: 'Authored relationships'});
+        const head = h('h3', {class: 'npcs-subhead', text: 'Authored Relationships'});
         if (editor.id === null || !editor.settings || !editor.settings.relationships) {
             box.replaceChildren(head, h('p', {class: 'synth-muted', text: editor.id === null || editor.settings
                 ? 'Authored relationships need the NPC\'s game identity. They open here once the game has registered this NPC in a playthrough.'
@@ -1956,7 +1956,7 @@ SynthUi.page('npcs', ctx => {
 
         // A new pair: pick another NPC of the same playthrough by name.
         const pick = h('form', {class: 'npcs-pick', role: 'search'},
-            h('label', {}, h('span', {text: 'Add toward'}), h('input', {type: 'search', name: 'q', maxlength: 128, placeholder: 'Another NPC\'s name', autocomplete: 'off'})),
+            h('label', {}, h('span', {text: 'Add Toward'}), h('input', {type: 'search', name: 'q', maxlength: 128, placeholder: 'Another NPC\'s name', autocomplete: 'off'})),
             h('button', {type: 'submit', class: 'btn-sm', text: 'Find'}), h('div', {class: 'npcs-pick-results', 'data-results': ''}));
         pick.addEventListener('submit', async event => {
             event.preventDefault();
@@ -2001,13 +2001,13 @@ SynthUi.page('npcs', ctx => {
                 h('small', {class: 'synth-muted', text: 'How this NPC sees the other, in a sentence. Shown in the prompt.'})),
             h('label', {class: 'npcs-field is-wide'}, h('span', {text: 'Notes'}), h('textarea', {name: 'custom_info', rows: 3, maxlength: 4096}),
                 h('small', {class: 'synth-muted', text: 'What this NPC knows about the other. Shown in the prompt.'})),
-            h('label', {class: 'npcs-field is-wide'}, h('span', {text: 'Private notes'}), h('textarea', {name: 'private_notes', rows: 2, maxlength: 4096}),
+            h('label', {class: 'npcs-field is-wide'}, h('span', {text: 'Private Notes'}), h('textarea', {name: 'private_notes', rows: 2, maxlength: 4096}),
                 h('small', {class: 'synth-muted', text: 'For you only; never sent to the AI.'})),
             h('label', {class: 'npcs-field'}, h('span', {text: 'Type'}), h('input', {type: 'text', name: 'baseline_type', list: 'npc-relationship-types', maxlength: 50, required: true}), types),
             h('label', {class: 'npcs-field'}, h('span', {text: 'Baseline affinity (-100 to 100)'}), h('input', {type: 'number', name: 'baseline_affinity', min: -100, max: 100, step: 1, required: true})),
             h('label', {class: 'npcs-field npcs-check'}, h('input', {type: 'checkbox', name: 'automatic_updates_locked'}), h('span', {text: 'Lock: the evaluator may not change this pair'})),
             h('p', {class: 'synth-muted npcs-pair-status', role: 'status'}),
-            h('div', {class: 'npcs-pair-actions'}, h('button', {type: 'submit', class: 'btn-save', text: 'Save relationship'}), h('button', {type: 'button', 'data-cancel': '', text: 'Close'})));
+            h('div', {class: 'npcs-pair-actions'}, h('button', {type: 'submit', class: 'btn-save', text: 'Save Relationship'}), h('button', {type: 'button', 'data-cancel': '', text: 'Close'})));
         const el = pairForm.elements;
         el.relation_detail.value = item.relation_detail;
         el.custom_info.value = item.custom_info;
@@ -2058,7 +2058,7 @@ SynthUi.page('npcs', ctx => {
     const loadSchedule = async () => {
         if (!editor) return;
         const box = editor.panels.schedule.querySelector('[data-schedule]');
-        const head = h('h3', {class: 'npcs-subhead', text: 'Daily routine'});
+        const head = h('h3', {class: 'npcs-subhead', text: 'Daily Routine'});
         if (editor.id === null || !editor.settings || !editor.settings.relationships) {
             box.replaceChildren(head, h('p', {class: 'synth-muted', text: editor.id === null || editor.settings
                 ? 'A schedule needs the NPC\'s game identity. It opens here once the game has registered this NPC in a playthrough.'
@@ -2126,14 +2126,14 @@ SynthUi.page('npcs', ctx => {
         const table = h('table', {class: 'npcs-pairs'},
             h('thead', {}, h('tr', {}, ['Activity', 'From', 'To', 'Place', 'Day', ''].map(text => h('th', {scope: 'col', text})))),
             h('tbody', {}, rows));
-        const clearAll = h('button', {type: 'button', class: 'btn-sm', text: 'Clear all', disabled: !Object.keys(entries).length});
+        const clearAll = h('button', {type: 'button', class: 'btn-sm', text: 'Clear All', disabled: !Object.keys(entries).length});
         clearAll.addEventListener('click', () => {
             if (window.confirm('Remove this NPC\'s sleep, work and meeting entries?')) write('/all', {method: 'DELETE'}, 'Schedule cleared.');
         });
 
         // Add place: a location this playthrough discovered, from the catalog, under a name the user chooses.
         const pick = h('form', {class: 'npcs-pick', role: 'search'},
-            h('label', {}, h('span', {text: 'Add place'}), h('input', {type: 'search', name: 'q', maxlength: 128, placeholder: 'A discovered location', autocomplete: 'off'})),
+            h('label', {}, h('span', {text: 'Add Place'}), h('input', {type: 'search', name: 'q', maxlength: 128, placeholder: 'A discovered location', autocomplete: 'off'})),
             h('button', {type: 'submit', class: 'btn-sm', text: 'Find'}), h('div', {class: 'npcs-pick-results', 'data-results': ''}));
         pick.addEventListener('submit', async event => {
             event.preventDefault();
@@ -2228,7 +2228,7 @@ SynthUi.page('npcs', ctx => {
             if (!open) { row.append(h('td', {})); return row; }
             const revision = {expected_revision: task.revision};
             const edit = h('button', {type: 'button', class: 'btn-sm', text: 'Edit'});
-            const done = h('button', {type: 'button', class: 'btn-sm', text: 'Mark done'});
+            const done = h('button', {type: 'button', class: 'btn-sm', text: 'Mark Done'});
             const cancel = h('button', {type: 'button', class: 'btn-sm', text: 'Cancel'});
             done.addEventListener('click', () => write('/' + task.id + '/done', {method: 'POST', body: revision}, 'Task marked done.'));
             cancel.addEventListener('click', () => {
@@ -2254,10 +2254,10 @@ SynthUi.page('npcs', ctx => {
         // Add: an open task the author gives the NPC; the server refuses one past the open-task cap.
         const add = fields();
         const assign = h('form', {class: 'npcs-pick'},
-            h('label', {}, h('span', {text: 'New task'}), add.text),
+            h('label', {}, h('span', {text: 'New Task'}), add.text),
             h('label', {class: 'npcs-task-short'}, h('span', {text: 'Kind'}), add.kind),
             h('label', {class: 'npcs-task-short'}, h('span', {text: 'Due (game hours)'}), add.due),
-            h('button', {type: 'submit', class: 'btn-sm', text: 'Add task', disabled: openCount >= data.max_open}));
+            h('button', {type: 'submit', class: 'btn-sm', text: 'Add Task', disabled: openCount >= data.max_open}));
         assign.addEventListener('submit', event => {
             event.preventDefault();
             write('', {method: 'POST', body: add.body()}, 'Task added.');
@@ -2290,7 +2290,7 @@ SynthUi.page('npcs', ctx => {
         } else closeEditor();
     });
     const causes = new Map([
-        ['common', 'Common knowledge'], ['prewar', 'Prewar access'], ['commonwealth', 'Commonwealth'],
+        ['common', 'Common Knowledge'], ['prewar', 'Prewar Access'], ['commonwealth', 'Commonwealth'],
         ['far_harbor', 'Far Harbor'], ['nuka_world', 'Nuka-World']
     ]);
     let closeKnowledge = () => {};
@@ -2303,14 +2303,14 @@ SynthUi.page('npcs', ctx => {
             status(editorLine, 'Save or discard changes before opening World Knowledge.', 'error');
             return;
         }
-        const back = h('button', {type: 'button', text: '← Back to editor'});
+        const back = h('button', {type: 'button', text: '← Back To Editor'});
         const reload = h('button', {type: 'button', text: 'Reload'});
         const body = h('div');
         const name = current.record.npc_name || 'NPC ' + id;
         const modal = h('dialog', {class: 'wk', 'aria-labelledby': 'wk-title'},
             h('header', {}, h('div', {}, h('small', {text: 'Commonwealth  /  World Knowledge'}),
                 h('h2', {id: 'wk-title', text: name})), reload, back),
-            h('p', {}, h('strong', {text: 'Selected basic topics'}), ' · Factory topics only. Other turn signals may change access. Reload after switching saves. Learning history is unavailable.'), body);
+            h('p', {}, h('strong', {text: 'Selected Basic Topics'}), ' · Factory topics only. Other turn signals may change access. Reload after switching saves. Learning history is unavailable.'), body);
         root.append(modal);
         const life = new AbortController();
         const options = {signal: life.signal};
@@ -2356,12 +2356,12 @@ SynthUi.page('npcs', ctx => {
                     + (data.next_cursor ? ' · More candidates to check' : ' · End of catalog')});
                 const tools = h('div', {class: 'wk-tools'}, page);
                 if (history.length) {
-                    const previous = h('button', {type: 'button', text: 'Previous page'});
+                    const previous = h('button', {type: 'button', text: 'Previous Page'});
                     previous.onclick = () => read(history.at(-1), history.slice(0, -1));
                     tools.append(previous);
                 }
                 if (data.next_cursor) {
-                    const next = h('button', {type: 'button', text: 'Next page'});
+                    const next = h('button', {type: 'button', text: 'Next Page'});
                     next.onclick = () => read(data.next_cursor, [...history, data.cursor]);
                     tools.append(next);
                 }
@@ -2514,7 +2514,7 @@ SynthUi.page('npcs', ctx => {
                     else if (branch) open(null, null, members[0]);
                     else search.focus();
                 };
-                const face = node('wk-face', branch ? 'Back one level' : 'Filter this page', '', centre, null, back);
+                const face = node('wk-face', branch ? 'Back One Level' : 'Filter this page', '', centre, null, back);
                 face.append(picture);
                 face.tabIndex = 0;
                 web.onkeydown = event => {
@@ -2524,10 +2524,10 @@ SynthUi.page('npcs', ctx => {
                     }
                 };
                 if (branch) {
-                    const reset = h('button', {type: 'button', text: 'All groups'});
+                    const reset = h('button', {type: 'button', text: 'All Groups'});
                     reset.onclick = () => open(null, null, members[0]);
                     const filter = h('select', {'aria-label': 'Category in ' + causes.get(branch)},
-                        h('option', {value: '', text: 'All categories'}),
+                        h('option', {value: '', text: 'All Categories'}),
                         [...new Set(members.map(item => item.category))].map(value => h('option', {value, text: label(value)})));
                     filter.value = category || '';
                     filter.onchange = () => {
@@ -2576,7 +2576,7 @@ SynthUi.page('npcs', ctx => {
                             const next = expanded ? start + size : 0;
                             const first = start + size >= pool.length;
                             const caption = first ? '1st' : '+' + (pool.length - start - size);
-                            node('wk-more wk-' + cause, expanded ? (first ? 'First topics' : 'Next topics') : 'Open ' + title,
+                            node('wk-more wk-' + cause, expanded ? (first ? 'First Topics' : 'Next Topics') : 'Open ' + title,
                                 caption, end, group, () => open(cause, category, pool[first ? 0 : next]));
                             return;
                         }
@@ -2851,7 +2851,7 @@ SynthUi.page('npcs', ctx => {
         const select = filters.elements.profile;
         select.append(...profiles.map(profileOption));
         for (const bulkSelect of [$('[data-bulk-source]'), $('[data-bulk-target]')]) {
-            bulkSelect.append(h('option', {value: '', text: 'Choose a profile'}), ...profiles.map(profileOption));
+            bulkSelect.append(h('option', {value: '', text: 'Choose A Profile'}), ...profiles.map(profileOption));
         }
         if (invalidProfile) {
             clear.hidden = false;

@@ -165,7 +165,7 @@ SynthUi.page('narrator', ctx => {
             label.textContent = action.prompt_name || code;
             badge.className = 'synth-pill' + (action.activated ? ' is-ok' : '');
             badge.textContent = action.activated ? 'On' : 'Off';
-            button.textContent = wanted ? 'Switch on' : 'Switch off';
+            button.textContent = wanted ? 'Switch On' : 'Switch Off';
         };
         show();
         button.addEventListener('click', async () => {
@@ -211,14 +211,14 @@ SynthUi.page('narrator', ctx => {
                     toast(code + (action.activated ? ' is on.' : ' is off.'));
                 } else {
                     show();
-                    button.textContent = wanted ? 'Retry switch on' : 'Retry switch off';
+                    button.textContent = wanted ? 'Retry Switch On' : 'Retry Switch Off';
                     status(note, (reason || 'Change not confirmed.') + (wanted ? ' Currently off. Requested on.' : ' Currently on. Requested off.')
                         + (action.revision ? '' : ' This server cannot check for concurrent edits.'), 'error');
                 }
             } catch (error) {
                 if (signal.aborted) return;
                 checkOnly = true;
-                button.textContent = 'Check current state';
+                button.textContent = 'Check Current State';
                 status(note, 'Could not verify the switch.' + (wanted ? ' Requested on.' : ' Requested off.'), 'error');
             } finally {
                 button.disabled = false;
@@ -335,7 +335,7 @@ SynthUi.page('narrator', ctx => {
         privateForm.elements.narrator_actions_enabled.checked = narrator?.narrator_actions_enabled ?? true;
         privateForm.elements.object_hint.value = narrator?.object_hint ?? '';
         showScope();
-        heading.textContent = narrator ? 'Edit ' + narrator.name + ' (new revision)' : 'New private narrator';
+        heading.textContent = narrator ? 'Edit ' + narrator.name + ' (new revision)' : 'New Private Narrator';
         privateSave.textContent = narrator ? 'Save Revision' : 'Create Narrator';
         privateCancel.hidden = !narrator;
         $('[data-private-id]').textContent = editingId;
@@ -402,10 +402,10 @@ SynthUi.page('narrator', ctx => {
         // Who makes the chorus's automatic comments; the decision model is asked only while chorus decisions are on.
         const automatic = h('select', {}, h('option', {value: 'lead', text: 'Lead voice only'}), h('option', {value: 'decide', text: 'Decision model picks'}));
         automatic.value = draft.automatic === 'decide' ? 'decide' : 'lead';
-        const save = h('button', {type: 'submit', class: 'btn-save', text: 'Save guests'});
+        const save = h('button', {type: 'submit', class: 'btn-save', text: 'Save Guests'});
         const message = h('p', {class: 'synth-status', role: 'status'});
-        const clear = h('button', {type: 'button', class: 'btn-sm', text: 'Clear all'});
-        const reset = h('button', {type: 'button', class: 'btn-sm', text: 'Reload guests'});
+        const clear = h('button', {type: 'button', class: 'btn-sm', text: 'Clear All'});
+        const reset = h('button', {type: 'button', class: 'btn-sm', text: 'Reload Guests'});
         reset.addEventListener('click', () => {
             if (guestDrafts.has(key) && !window.confirm('Discard these guest edits and reload the saved choices?')) return;
             fields.disabled = true;
@@ -413,14 +413,14 @@ SynthUi.page('narrator', ctx => {
         });
         const fields = h('fieldset', {}, h('legend', {text: 'Invited narrators'}),
             h('div', {class: 'nr-private-actions'}, ...boxes.map(item => item.label)),
-            h('div', {class: 'nr-private-grid'}, h('label', {}, 'Chance (%)', chance), h('label', {}, 'Max replies', limit), h('label', {}, 'Automatic comments', automatic)), h('div', {class: 'nr-private-actions'}, save, clear, reset));
+            h('div', {class: 'nr-private-grid'}, h('label', {}, 'Chance (%)', chance), h('label', {}, 'Max Replies', limit), h('label', {}, 'Automatic Comments', automatic)), h('div', {class: 'nr-private-actions'}, save, clear, reset));
         form.append(fields, message);
         // A different save can have a smaller roster. Preserve guests absent here unless explicitly cleared.
         let hidden = (draft.included ?? []).filter(id => !boxes.some(item => item.box.value === id));
         const values = () => ({revision: draft.revision, chance: chance.value, limit: Number(limit.value), automatic: automatic.value,
             included: [...hidden, ...boxes.filter(item => item.box.checked).map(item => item.box.value)]});
         const showCount = () => {
-            summary.textContent = 'Conversation guests (' + boxes.filter(item => item.box.checked).length + ' here'
+            summary.textContent = 'Conversation Guests (' + boxes.filter(item => item.box.checked).length + ' here'
                 + (hidden.length ? ', ' + hidden.length + ' inactive' : '') + ')';
         };
         showCount();
@@ -484,7 +484,7 @@ SynthUi.page('narrator', ctx => {
         const labels = new Map(library.profiles.map(item => [item.id, item.label || 'Profile ' + item.id]));
         const select = privateForm.elements.profile_id;
         const chosen = select.value;
-        select.replaceChildren(h('option', {value: '', text: 'Server default'}),
+        select.replaceChildren(h('option', {value: '', text: 'Server Default'}),
             ...library.profiles.map(item => h('option', {value: String(item.id), text: labels.get(item.id)})));
         chooseProfile(chosen);
         status(privateStatus, library.narrators.length ? '' : 'No private narrators yet. Create one below.');
@@ -494,7 +494,7 @@ SynthUi.page('narrator', ctx => {
             && library.narrators.filter(other => other.definition_id === item.definition_id).length === 1;
         const cards = library.narrators.map(narrator => {
             const id = narrator.definition_id;
-            const profile = narrator.profile_id === null ? 'Server default'
+            const profile = narrator.profile_id === null ? 'Server Default'
                 : (labels.get(narrator.profile_id) ?? 'Profile ' + narrator.profile_id + ' (unavailable)');
             const voice = narrator.voice || 'Profile default';
             const edit = h('a', {class: 'button btn-sm', href: recordUrl(id), text: 'Edit', 'aria-label': 'Edit ' + narrator.name});
@@ -625,7 +625,7 @@ SynthUi.page('narrator', ctx => {
                     ...available.map(item => h('option', {value: item.definition_id, text: item.name + ' (rev ' + item.revision_id + ')'})));
                 const requested = choices.get(key) ?? roster.selected;
                 choice.value = available.some(item => item.definition_id === requested) ? requested : '';
-                const change = h('button', {type: 'button', class: 'btn-sm', text: 'Request switch'});
+                const change = h('button', {type: 'button', class: 'btn-sm', text: 'Request Switch'});
                 const refreshChoice = () => { change.disabled = !choice.value || choice.value === roster.selected; };
                 choice.addEventListener('change', () => { choices.set(key, choice.value); refreshChoice(); });
                 refreshChoice();

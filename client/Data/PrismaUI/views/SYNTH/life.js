@@ -70,7 +70,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         summary.textContent = slot ? 'Recent history · ' + actor.value + ' · Up to 100 entries' : 'Enrolled NPCs';
         status.textContent = 'Loading…';
         if (!home) {
-            server.textContent = slot ? 'Open history on server' : 'Open on server';
+            server.textContent = slot ? 'Open History On Server' : 'Open On Server';
             server.title = slot ? "Close this page and open the server's History" :
                 "Close this page and open the server's Background Life page";
         }
@@ -277,7 +277,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         if (fromWheel && !home && openProfile) {
             const button = document.createElement('button');
             button.id = 'life-profile';
-            button.textContent = 'Wheel NPC profile';
+            button.textContent = 'Wheel NPC Profile';
             button.title = 'Manage Background Life for the original wheel NPC, regardless of the History selection.';
             button.onclick = event => {
                 if (!event.isTrusted || !document.hasFocus() || panel.hidden || profile !== button) return;
@@ -297,7 +297,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
             panel.classList.add('home');
             target.hidden = false;
             target.textContent = 'Target · ' + home.name;
-            server.textContent = 'Open full dashboard in browser';
+            server.textContent = 'Open Full Dashboard In Browser';
             server.title = 'Close this menu and open Server Home in your browser';
             back.focus();
             if (!home.read) {

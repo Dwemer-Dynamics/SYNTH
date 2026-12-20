@@ -246,7 +246,6 @@
     padding: .15em .8em;
     font-size: clamp(10px, 1.25vh, 15px);
     letter-spacing: .1em;
-    text-transform: uppercase;
     background: none;
     color: var(--muted);
 }

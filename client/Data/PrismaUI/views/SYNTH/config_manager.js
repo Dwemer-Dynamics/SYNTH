@@ -8,7 +8,7 @@
             {
                 "Chat & Tools": [
                     ["Hotkeys.TalkToNPC", "Chatbox", "keybind", "Open text dialogue. The NPC in your crosshair is preselected, otherwise the nearest eligible NPC within hearing range; pick another nearby NPC from the To: list before sending. Narrator and Injection Log chat modes select no NPC. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ToggleVoice", "Hold to Talk", "keybind", "Hold to talk to the selected NPC. Unbound by default. Recording starts on press and is sent on release. The NPC is chosen when recording starts (your crosshair NPC, otherwise the nearest eligible NPC within hearing range) and does not change while you speak. Narrator and Injection Log chat modes choose no NPC. Needs Enable Hold to Talk on the Voice & Audio page.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ToggleVoice", "Hold To Talk", "keybind", "Hold to talk to the selected NPC. Unbound by default. Recording starts on press and is sent on release. The NPC is chosen when recording starts (your crosshair NPC, otherwise the nearest eligible NPC within hearing range) and does not change while you speak. Narrator and Injection Log chat modes choose no NPC. Needs Enable Hold to Talk on the Voice & Audio page.", 0.0, 255.0, 1.0],
                     ["Hotkeys.StopTalking", "Halt AI Actions", "keybind", "Hard stop dialogue, requests, media, playback, rechat, and active actions. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Open SYNTH's in-game control menu: chat mode, model slot, dynamic profiles, wait here, NPC diary, and the server dashboard. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Toggle open mic mute for this session without saving it. Mute Open Mic on the Voice & Audio page is the saved setting. Unbound by default.", 0.0, 255.0, 1.0]
@@ -33,7 +33,7 @@
                     ["Audio.Enable3DPlayback", "Enable 3D Audio Playback", "toggle", "Control player-heard spatial voice playback."],
                     ["Audio.DuckMusic", "Lower Music During Speech", "toggle", "Lower music during audible speech without changing the music slider."],
                     ["Audio.Muffle", "Muffle NPC Speech", "toggle", "Soften 3D NPC voices behind obstacles and underwater."],
-                    ["Behavior.PauseDialogueOnMenu", "Pause Dialogue in Menus", "toggle", "Pause active AI dialogue audio while menus or the Pip-Boy are open."]
+                    ["Behavior.PauseDialogueOnMenu", "Pause Dialogue In Menus", "toggle", "Pause active AI dialogue audio while menus or the Pip-Boy are open."]
                 ],
                 "Distance & Timing": [
                     ["Audio.DistanceScale", "AI Voice Distance Scale", "decimal", "Adjust AI NPC voice volume at distance.", 0.1, 20.0, 0.1],
@@ -53,7 +53,7 @@
                 ],
                 "Microphone": [
                     ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "The recording device for Hold to Talk and Open Mic. Windows Default follows the default input device in Windows sound settings. A chosen device that is unplugged is not replaced by another. After plugging in or unplugging a microphone, select Refresh to update this list."],
-                    ["Input.PushToTalkEnabled", "Enable Hold to Talk", "toggle", "Allow the Hold to Talk hotkey to record voice input. Set the key on the Controls page."],
+                    ["Input.PushToTalkEnabled", "Enable Hold To Talk", "toggle", "Allow the Hold to Talk hotkey to record voice input. Set the key on the Controls page."],
                     ["OpenMic.Enabled", "Enable Open Mic", "toggle", "Listen for speech during normal gameplay. The NPC is chosen when speech starts: your crosshair NPC, otherwise the nearest eligible NPC within hearing range. Narrator and Injection Log chat modes choose no NPC."],
                     ["OpenMic.Muted", "Mute Open Mic", "toggle", "Saved preference: mute open mic detection without disabling it. The Open Mic Mute hotkey on the Controls page only toggles mute for the current session; reloading restores this saved value."],
                     ["OpenMic.Sensitivity", "Open Mic Sensitivity", "integer", "RMS threshold for starting a recording. Higher values require louder speech.", 100.0, 10000.0, 100.0],
@@ -103,7 +103,7 @@
             {
                 "Actor categories": [
                     ["AutoActivate.AutoAddHostile", "Add Hostile NPCs", "toggle", "Allow hostile NPCs to be auto activated."],
-                    ["AutoActivate.AutoAddCreatures", "Include creatures in auto-activation", "toggle", "Allow creatures as well as humanoid NPCs to be auto activated."]
+                    ["AutoActivate.AutoAddCreatures", "Include Creatures In Auto-Activation", "toggle", "Allow creatures as well as humanoid NPCs to be auto activated."]
                 ]
             }
         ],
@@ -208,7 +208,7 @@
             '. Go to that binding before assigning it to ' + target[1] + '?');
         question.id = 'mcm-question';
         const actions = element('div', 'mcm-control');
-        const visit = element('button', 'button secondary compact', 'Go to binding');
+        const visit = element('button', 'button secondary compact', 'Go To Binding');
         const cancel = element('button', 'button secondary compact', 'Cancel');
         visit.onclick = () => {
             keyConflict.visiting = true;
@@ -622,7 +622,7 @@
                 box.setAttribute('role', 'alertdialog');
                 box.setAttribute('aria-label', 'Discard unconfirmed changes?');
                 const actions = element('div', 'mcm-control');
-                const discard = element('button', 'button secondary compact', 'Discard and open');
+                const discard = element('button', 'button secondary compact', 'Discard And Open');
                 const cancel = element('button', 'button secondary compact', 'Cancel');
                 discard.onclick = leave;
                 cancel.id = 'cancel-utilities';
@@ -725,10 +725,10 @@
     const commonTab = byId('global-common');
     let common = false;
     const switches = {
-        BGL_ENABLED: 'Background Life', BGL_AUTO_ENROLL: 'Automatic roster',
-        BGL_ENCOUNTERS: 'Encounters', BGL_LIFE_ENABLED: 'Inner life',
-        BGL_LIFE_LETTERS: 'Companion letters', BGL_CONVERSATIONS: 'Conversations',
-        BGL_DRIVE: 'Drive mode', BGL_ECONOMY: 'Caps economy'
+        BGL_ENABLED: 'Background Life', BGL_AUTO_ENROLL: 'Automatic Roster',
+        BGL_ENCOUNTERS: 'Encounters', BGL_LIFE_ENABLED: 'Inner Life',
+        BGL_LIFE_LETTERS: 'Companion Letters', BGL_CONVERSATIONS: 'Conversations',
+        BGL_DRIVE: 'Drive Mode', BGL_ECONOMY: 'Caps Economy'
     };
     let restoreRefresh = false;
     let snapshot, globalTimer, localMessage, waiting = 0, globalRequest = 0;
@@ -870,7 +870,7 @@
         const expand = expanded => {
             rest.hidden = !expanded;
             more.setAttribute('aria-expanded', String(expanded));
-            more.textContent = expanded ? 'Show fewer' : 'Show ' + rest.childElementCount + ' more';
+            more.textContent = expanded ? 'Show Fewer' : 'Show ' + rest.childElementCount + ' more';
         };
         expand(false);
         more.onclick = () => expand(rest.hidden);
@@ -965,7 +965,7 @@
                     review.append(element('div', '', switches[key] + ' · Stored ' + (snapshot.values[key] ? 'On' : 'Off') +
                         ' · Draft ' + (draft[key] ? 'On' : 'Off')));
                 }
-                const keep = element('button', 'button', 'Keep draft for review');
+                const keep = element('button', 'button', 'Keep Draft For Review');
                 keep.type = 'button';
                 keep.disabled = !!starWork;
                 keep.onclick = () => {
@@ -1205,8 +1205,8 @@
 
     // Keep the failed selection visible so only an explicit All can broaden the search.
     function showAssignments(choices, overflow = false) {
-        const all = overflow ? 'All profiles (too many to list)' :
-            choices?.length === 0 ? 'All profiles (none assigned)' : 'All profiles';
+        const all = overflow ? 'All Profiles (too many to list)' :
+            choices?.length === 0 ? 'All Profiles (none assigned)' : 'All Profiles';
         profileFilter.replaceChildren(new Option(all, ''));
         if (!choices && assignedProfile !== null) {
             profileFilter.add(new Option('Unavailable (#' + assignedProfile + ')', String(assignedProfile)));
@@ -1354,7 +1354,7 @@
                 } else {
                     // Inline detail leaves the filter reachable while the selection is fixed.
                     if (knownProfiles) profileFilter.disabled = true;
-                    const back = element('button', 'button secondary compact', 'Back to results');
+                    const back = element('button', 'button secondary compact', 'Back To Results');
                     back.type = 'button';
                     back.onclick = () => { if (back.parentNode === npcGrid) returnToResults(); };
                     npcGrid.replaceChildren(back);
@@ -1413,7 +1413,7 @@
             initial.setAttribute('aria-hidden', 'true');
             const copy = element('span', 'npc-copy');
             const role = document.createElement('small');
-            role.textContent = row.index ? 'Group member ' + (row.index + 1) : 'Menu target';
+            role.textContent = row.index ? 'Group Member ' + (row.index + 1) : 'Menu Target';
             copy.append(element('strong', '', row.name), role);
             card.append(initial, copy);
             card.setAttribute('aria-pressed', 'false');
@@ -1504,15 +1504,15 @@
             list.querySelector('select').focus();
         };
         list.replaceChildren(picker);
-        detail.replaceChildren(element('h2', '', group.id ? group.label + ' · #' + group.id : 'Global models'));
-        const save = element('button', 'button', 'Save selection');
+        detail.replaceChildren(element('h2', '', group.id ? group.label + ' · #' + group.id : 'Global Models'));
+        const save = element('button', 'button', 'Save Selection');
         const discard = element('button', 'button secondary', 'Discard');
         discard.id = 'profile-discard';
         const controls = new Map();
-        const labels = { slot: 'Profile quick slot', speech: 'Speech to text', player: 'Player voice',
-            voice: 'NPC voice', vision: group.id ? 'NPC vision' : 'Default PipVision', life: 'Background Life model',
-            primary: 'Primary chat', secondary: 'Chat 2', tertiary: 'Chat 3', fourth: 'Chat 4', fallback: 'Dialogue fallback 1',
-            second: 'Dialogue fallback 2', third: 'Dialogue fallback 3' };
+        const labels = { slot: 'Profile Quick Slot', speech: 'Speech To Text', player: 'Player Voice',
+            voice: 'NPC Voice', vision: group.id ? 'NPC Vision' : 'Default PipVision', life: 'Background Life Model',
+            primary: 'Primary Chat', secondary: 'Chat 2', tertiary: 'Chat 3', fourth: 'Chat 4', fallback: 'Dialogue Fallback 1',
+            second: 'Dialogue Fallback 2', third: 'Dialogue Fallback 3' };
         const note = element('p', '');
         const actions = element('div', 'global-pages');
         actions.append(save, discard);
@@ -1750,7 +1750,7 @@
         modelDraft = null;
         if (modelButton) {
             modelButton.disabled = false;
-            modelButton.textContent = modelView ? 'Back to profiles' : 'Models & quick slots';
+            modelButton.textContent = modelView ? 'Back To Profiles' : 'Models & Quick Slots';
         }
         inspection = null;
         if (profileDirty) lockProfile(false);
@@ -1918,7 +1918,7 @@
     // Bind detail links to the displayed snapshot, even when labels repeat.
     function addEditor(parent, destination) {
         if (!webLinks || webLinks.hidden) return;
-        const link = element('button', 'button secondary compact', 'Edit on the web');
+        const link = element('button', 'button secondary compact', 'Edit On The Web');
         link.type = 'button';
         link.dataset.editor = destination;
         link.onclick = event => openWeb(event, destination);

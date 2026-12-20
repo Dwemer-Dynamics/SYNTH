@@ -42,7 +42,7 @@
             </div>
         </div>
         <div class="npcs-filter-actions">
-            <button type="button" data-bulk-open disabled>Bulk actions</button>
+            <button type="button" data-bulk-open disabled>Bulk Actions</button>
             <button type="button" class="btn-primary" data-npc-new>New NPC</button>
             <label class="button npcs-file">Import NPC<input type="file" accept=".json,application/json" data-npc-import hidden></label>
             <div class="npcs-search">
@@ -59,11 +59,11 @@
 <div class="npcs-grid" data-cards></div>
 
 <dialog class="npcs-bulk" data-bulk aria-labelledby="bulk-title">
-    <div class="npcs-editor-head"><h2 id="bulk-title">Bulk actions</h2><button type="button" data-bulk-close>Close</button></div>
+    <div class="npcs-editor-head"><h2 id="bulk-title">Bulk Actions</h2><button type="button" data-bulk-close>Close</button></div>
     <div class="npcs-bulk-body">
         <strong>All saves, including unscoped NPCs. List filters do not apply. “The Narrator” is excluded.</strong>
         <fieldset data-bulk-options>
-            <legend>Choose an action</legend>
+            <legend>Choose An Action</legend>
             <div class="npcs-bulk-row">
                 <label class="npcs-check"><input type="radio" name="operation" value="switch-profile" checked> Switch profile</label>
                 <label class="npcs-check"><input type="radio" name="operation" value="unlock"> Unlock all</label>
@@ -76,9 +76,9 @@
             </div>
         </fieldset>
         <p data-bulk-help></p>
-        <button type="button" data-bulk-preview>Preview changes</button>
+        <button type="button" data-bulk-preview>Preview Changes</button>
         <p class="synth-status" data-bulk-status role="status" tabindex="-1"></p>
-        <button type="button" data-bulk-retry hidden>Reload NPC list</button>
+        <button type="button" data-bulk-retry hidden>Reload NPC List</button>
         <section data-bulk-review hidden>
             <h3 tabindex="-1" id="bulk-counts"></h3>
             <p data-bulk-note></p>
@@ -105,7 +105,7 @@
                         <button type="button" data-choose-import>Import</button>
                         <input type="file" accept=".json,application/json" data-editor-import hidden>
                         <button type="button" data-editor-picture>Picture</button>
-                        <button type="button" data-editor-template title="Fill the form from the biography template with this NPC's name">From template</button>
+                        <button type="button" data-editor-template title="Fill the form from the biography template with this NPC's name">From Template</button>
                         <button type="button" data-editor-ai title="Rewrites the profile with a model call">AI Generate</button>
                         <button type="button" data-editor-hypnosis title="Rewrites personality, speech style and goals from one instruction with a model call">Hypnosis</button>
                     </div>
@@ -120,7 +120,7 @@
     </form>
 </dialog>
 <dialog class="npcs-pictures" data-pictures aria-labelledby="npc-pictures-title">
-    <div class="npcs-editor-head"><h2 id="npc-pictures-title">Choose a picture</h2><button type="button" data-pictures-close>Close</button></div>
+    <div class="npcs-editor-head"><h2 id="npc-pictures-title">Choose A Picture</h2><button type="button" data-pictures-close>Close</button></div>
     <p class="synth-status" data-pictures-status role="status"></p>
     <div class="npcs-picture-grid" data-pictures-grid></div>
 </dialog>
@@ -134,7 +134,7 @@
     </div>
     <p class="synth-status" data-ai-status role="status"></p>
     <ul class="npcs-ai-events" data-ai-events></ul>
-    <div class="npcs-editor-actions"><button type="button" data-ai-reset>Use all events again</button><button type="button" class="btn-primary" data-ai-run disabled>Generate profile</button></div>
+    <div class="npcs-editor-actions"><button type="button" data-ai-reset>Use All Events Again</button><button type="button" class="btn-primary" data-ai-run disabled>Generate Profile</button></div>
 </dialog>
 <dialog class="npcs-ai" data-hypnosis aria-labelledby="npc-hypnosis-title">
     <div class="npcs-editor-head"><h2 id="npc-hypnosis-title" data-hypnosis-title>Hypnosis</h2><button type="button" data-hypnosis-close>Close</button></div>
@@ -146,7 +146,7 @@
     <div class="npcs-editor-actions"><button type="button" data-hypnosis-undo hidden>Undo</button><button type="button" class="btn-primary" data-hypnosis-run>Hypnotise</button></div>
 </dialog>
 <dialog class="npcs-report" data-report aria-labelledby="npc-report-title">
-    <div class="npcs-editor-head"><h2 id="npc-report-title" data-report-title>Evolution report</h2><button type="button" data-report-close>Close</button></div>
+    <div class="npcs-editor-head"><h2 id="npc-report-title" data-report-title>Evolution Report</h2><button type="button" data-report-close>Close</button></div>
     <div class="npcs-report-body" data-report-body></div>
 </dialog>
 {{ ui.toast() }}

@@ -37,7 +37,7 @@ body .settings-page .st-chance button.st-chance-tick {
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <div class="st-find" data-find>
-    <label for="st-find-input">Find a setting</label>
+    <label for="st-find-input">Find A Setting</label>
     <div class="st-find-field">
         <input type="search" id="st-find-input" role="combobox" autocomplete="off" spellcheck="false" placeholder="Name, key or description"
                aria-autocomplete="list" aria-expanded="false" aria-controls="st-find-results" aria-describedby="st-find-status" disabled>
@@ -63,19 +63,19 @@ body .settings-page .st-chance button.st-chance-tick {
     <p>Stage these changes as a draft. Nothing is saved until you use Save All.</p>
     <form method="dialog">
         <button type="submit" autofocus>Cancel</button>
-        <button type="button" class="btn-primary" data-stage-globals>Stage changes</button>
+        <button type="button" class="btn-primary" data-stage-globals>Stage Changes</button>
     </form>
 </dialog>
 <div data-panels></div>
 <dialog class="st-dialog" data-global-dialog aria-labelledby="st-global-title">
-    <div class="st-dialog-head"><h2 id="st-global-title">Global connector test</h2><button type="button" data-close>Close</button></div>
+    <div class="st-dialog-head"><h2 id="st-global-title">Global Connector Test</h2><button type="button" data-close>Close</button></div>
     <p class="synth-muted">Each chosen global connector gets one short request. Disabled features and empty choices are skipped.</p>
     <p class="synth-status" data-global-status role="status"></p>
     <table class="synth-table"><thead><tr><th scope="col">Task</th><th scope="col">Connector</th><th scope="col">Result</th></tr></thead><tbody data-global-rows></tbody></table>
 </dialog>
 <dialog class="st-dialog" data-pick-dialog aria-labelledby="st-pick-title">
     <form method="dialog" data-pick-form>
-        <div class="st-dialog-head"><h2 id="st-pick-title" data-pick-title>Recent values</h2><span><button type="submit" class="btn-primary" value="add">Add chosen</button> <button type="button" data-close>Close</button></span></div>
+        <div class="st-dialog-head"><h2 id="st-pick-title" data-pick-title>Recent Values</h2><span><button type="submit" class="btn-primary" value="add">Add Chosen</button> <button type="button" data-close>Close</button></span></div>
         <p class="synth-muted" data-pick-note></p>
         <input type="search" data-pick-filter placeholder="Filter" aria-label="Filter values" autocomplete="off">
         <p class="synth-status" data-pick-status role="status"></p>

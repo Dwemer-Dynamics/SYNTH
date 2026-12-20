@@ -33,25 +33,25 @@ const synthSettingsLayout = (() => {
             ['Rechat', 'How NPCs answer one another.', [
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'ENFORCE_STRICT_RECHAT_RESPONSE']],
             ['Followers', 'The profile NPCs use while they travel with you.', ['FOLLOWER_PROFILE_ID']],
-            ['Unprompted speech', '0% turns a chance off. A specific chance can override a shared zero. Only enabled events qualify.', [...chances.keys(), 'RPG_COMMENTS_PARTY_CHANCE']],
+            ['Unprompted Speech', '0% turns a chance off. A specific chance can override a shared zero. Only enabled events qualify.', [...chances.keys(), 'RPG_COMMENTS_PARTY_CHANCE']],
         ],
         'global-connectors': [
             ['Decision Model', 'Choose how NPCs select actions. Dialogue models are chosen per profile.', [
                 'JEV_ACTIONS_ENABLED', 'CORE_CONNECTOR_DECISION', ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750}], 'JEV_ACTION_MIN_CONFIDENCE']],
-            ['Two-step actions', 'Choose the model and time limit for two-step actions.', [
+            ['Two-Step Actions', 'Choose the model and time limit for two-step actions.', [
                 'TWO_STEP_ACTIONS_ENABLED', 'CORE_CONNECTOR_TWO_STEP', ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000}]]],
-            ['Background tasks', 'Models for player text, diaries, memory and scene processing.', [
+            ['Background Tasks', 'Models for player text, diaries, memory and scene processing.', [
                 'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_DIARY', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
                 'SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR']],
             ['Relationships', 'Manage relationship updates and retention.', [
                 'RELATIONSHIP_SYSTEM_ENABLED', 'RELLLM_CONNECTOR', 'NEVER_CLEAR_RELATIONSHIP_DATA']],
-            ['World knowledge', 'Choose the model for custom world knowledge.', [
+            ['World Knowledge', 'Choose the model for custom world knowledge.', [
                 'WORLDKNOWLEDGE_CUSTOM', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM']],
         ],
         'ai-memory': [
             ['Memory', 'Long-term memory search and summaries.', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'FEATURES@MEMORY_EMBEDDING@TXTAI_URL',
                 'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL']],
-            ['Profiles & biographies', 'Locking edited NPC profiles and filling in empty ones from play.', ['AUTO_LOCK_PROFILE',
+            ['Profiles & Biographies', 'Locking edited NPC profiles and filling in empty ones from play.', ['AUTO_LOCK_PROFILE',
                 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}], 'BIOGRAPHY_AUTOFILL_ENABLED',
                 ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}], 'NPC_HYPNOSIS_ENABLED', 'NPC_MEETINGS_ENABLED', 'NPC_GO_TO_DISCOVERED', 'ACTION_USE_PIPVISION', 'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY']],
         ],
@@ -72,7 +72,7 @@ const synthSettingsLayout = (() => {
                 ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY', {min: 1, max: 5}],
                 ['WORLDKNOWLEDGE_GROUP_DEATHS_MIN', {min: 2, max: 50}],
                 ['WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', {min: 1, max: 168}]]],
-            ['Rumor lifetimes', 'How long rumors are told and retained, in game days.', [
+            ['Rumor Lifetimes', 'How long rumors are told and retained, in game days.', [
                 ['WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR', {min: 1, max: 365}],
                 ['WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE', {min: 1, max: 365}],
                 ['WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR', {min: 1, max: 365}],
@@ -85,11 +85,11 @@ const synthSettingsLayout = (() => {
             ['Background Life', 'NPCs that live their own day while you are elsewhere. The roster is on the Background Life page.', [
                 'BGL_ENABLED', 'BGL_MAP_REVEAL_ALL', 'BGL_AUTO_ENROLL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200}], ['BGL_ROSTER_MAX', {min: 1, max: 50}],
                 ['BGL_TRACK_MINUTES', {min: 1, max: 60}]]],
-            ['Activity & letters', 'Background activity, letters and travel times.', ['BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
+            ['Activity & Letters', 'Background activity, letters and travel times.', ['BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
                 ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10}],
                 ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120}], 'BGL_LIFE_CONNECTOR', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}],
                 'BGL_LETTER_ROUTES']],
-            ['Encounters & trade', 'Conversations, encounters and trading limits.', ['BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
+            ['Encounters & Trade', 'Conversations, encounters and trading limits.', ['BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
                 ['BGL_CAPS_MAX', {min: 100, max: 20000}], ['BGL_TRADES_PER_DAY', {min: 1, max: 10}],
                 ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000}], ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000}],
                 ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000}]]],
@@ -113,7 +113,12 @@ const synthSettingsLayout = (() => {
             }
         }
     }
-    const labelFor = (key, labels) => key === 'BGL_MAP_REVEAL_ALL' ? 'Reveal all map locations' : chances.get(key) || labels[key] || key;
+    // Format display labels only. Keep raw keys intact when no label is available.
+    const labelFor = (key, labels) => {
+        if (key === 'BGL_MAP_REVEAL_ALL') return 'Reveal All Map Locations';
+        const label = chances.get(key) || labels[key];
+        return typeof label === 'string' && label && label !== key ? label.replace(/(^|[\s(/-])(?!ms\b)[a-z]/g, word => word.toUpperCase()) : key;
+    };
 
     // Older templates supply no metadata. Keep the editor and the existing catalog link independent.
     const source = document.currentScript?.dataset.settingLabels;
@@ -273,7 +278,7 @@ SynthUi.page('settings', ctx => {
             details.hidden = !editors.length;
             const changed = editors.filter(row => row.node.classList.contains('is-dirty')).length;
             const invalid = editors.some(row => row.node.querySelector(':invalid, .st-row-error:not([hidden])'));
-            summary.textContent = 'More settings (' + editors.length + ')' + (changed ? ' · ' + changed + ' unsaved' : '') +
+            summary.textContent = 'More Settings (' + editors.length + ')' + (changed ? ' · ' + changed + ' unsaved' : '') +
                 (invalid ? ' · Check settings' : '');
             if (invalid || changed) details.open = true;
         }
@@ -777,7 +782,7 @@ SynthUi.page('settings', ctx => {
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
         const shortcuts = h('div', {class: 'st-jumps'});
         const common = h('section', {class: 'st-panel', 'data-category': 'common', 'aria-labelledby': 'st-tab-common', hidden: true},
-            h('div', {class: 'synth-card st-card'}, h('h2', {text: 'Common settings'}),
+            h('div', {class: 'synth-card st-card'}, h('h2', {text: 'Common Settings'}),
                 h('p', {class: 'st-note', text: 'Jump to a setting in its category.'}), shortcuts));
         panelsBox.append(common);
         for (const [category, cards] of Object.entries(LAYOUT)) {

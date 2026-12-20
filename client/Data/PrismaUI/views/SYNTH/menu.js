@@ -230,7 +230,7 @@
     }
 
     if (hasLayout) for (const select of corners) {
-        ['Top left', 'Top right', 'Bottom left', 'Bottom right'].forEach((label, i) =>
+        ['Top Left', 'Top Right', 'Bottom Left', 'Bottom Right'].forEach((label, i) =>
             select.add(new Option(label, String(i))));
         select.onchange = () => {
             if (!hudPair) return;
@@ -522,9 +522,9 @@
     }
 
     // Keep any host action local to this prompt and forget it on cancellation or retirement.
-    function requestClose(action = close, label = 'close') {
+    function requestClose(action = close, label = 'Close') {
         if (!discard?.showModal || chat.hidden || disconnected || pendingClose || !hasDraft()) return action();
-        byId('discard-close').textContent = 'Discard and ' + label;
+        byId('discard-close').textContent = 'Discard And ' + label;
         byId('discard-close').onclick = () => {
             dismissDiscard();
             action();
@@ -1039,7 +1039,7 @@
     const captions = byId('lines');
     const newContext = document.createElement('button');
     newContext.type = 'button';
-    newContext.textContent = 'New context';
+    newContext.textContent = 'New Context';
     newContext.hidden = true;
     newContext.setAttribute('aria-controls', 'lines');
     byId('context-toggle').after(newContext);
@@ -1133,7 +1133,7 @@
         const resume = open && captions.classList.contains('collapsed') && nearEnd();
         captions.classList.toggle('collapsed', !open);
         if (resume) followCaptions();
-        byId('context-toggle').textContent = open ? 'Minimize captions' : 'Expand captions';
+        byId('context-toggle').textContent = open ? 'Minimize Captions' : 'Expand Captions';
         byId('context-toggle').setAttribute('aria-expanded', String(open));
     }
 
@@ -1481,7 +1481,7 @@
         }
         discardRoleplay.hidden = true;
         writing = true;
-        byId('profile-close').textContent = 'Close chat';
+        byId('profile-close').textContent = 'Close Chat';
         settings.disabled = byId('profile-refresh').disabled = true;
         byId('profile-problem').textContent = 'Saving…';
         pendingProfile = ++request;
@@ -1824,7 +1824,7 @@
     };
     byId('profile-close').onclick = () => {
         if (!roleplayDirty()) return writing ? requestClose() : closeProfile();
-        discardRoleplay.textContent = writing ? 'Discard draft and close chat' : 'Discard draft and go back';
+        discardRoleplay.textContent = writing ? 'Discard Draft And Close Chat' : 'Discard Draft And Go Back';
         discardRoleplay.hidden = false;
         byId('profile-problem').textContent = writing ?
             'The save may still finish.' : 'Keep editing or discard your unsaved roleplay edits.';
@@ -1843,7 +1843,7 @@
     advanced.querySelectorAll('[data-advanced]').forEach(button => {
         button.onclick = () => {
             if (!pendingSend && dialog.hidden) {
-                requestClose(() => command('chatAdvanced', {kind: button.dataset.advanced}), button.textContent.toLowerCase());
+                requestClose(() => command('chatAdvanced', {kind: button.dataset.advanced}), button.textContent);
             }
         };
     });
@@ -1859,7 +1859,7 @@
     });
     // Both close the chat. Native acts once the game has input again.
     byId('chat-continue').onclick = () => {
-        if (!pendingSend && dialog.hidden) requestClose(() => command('chatContinue'), 'continue speaking');
+        if (!pendingSend && dialog.hidden) requestClose(() => command('chatContinue'), 'Continue Speaking');
     };
     // Stop also ends NPC orders, so it needs a second press within four seconds.
     byId('chat-halt').onclick = () => {

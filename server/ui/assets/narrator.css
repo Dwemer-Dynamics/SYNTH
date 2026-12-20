@@ -34,7 +34,8 @@
     place-items: center;
     width: clamp(84px, 8.5vw, 110px);
     aspect-ratio: 4 / 5;
-    border-radius: 50%;
+    border-radius: 14% / 11.2%;
+    overflow: hidden;
     background: radial-gradient(circle at 50% 38%, var(--synth-surface-2), var(--synth-bg) 72%);
     box-shadow: 0 0 0 2px var(--synth-bg), 0 0 0 3.5px rgba(var(--synth-accent-rgb), .55);
     color: var(--synth-accent);

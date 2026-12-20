@@ -90,7 +90,7 @@
     outline-offset: 2px;
 }
 
-.player-page .pl-portrait { width: 64px; height: 80px; object-fit: contain; }
+.player-page .pl-portrait { width: 64px; height: 80px; border-radius: 9px; object-fit: contain; }
 .player-page .pl-gallery {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr));
