@@ -23,6 +23,12 @@ Only a paired flat session granted manual_group offers these controls. Existing 
 VR keep their own target controls. A full capability list can defer the grant to the expanded init.
 A failed or incomplete init clears manual group support without reading a missing status.
 
+## Schedule position checks
+
+[Work stays and visits](NPC-TASKS.md#work-stays-and-visit-evidence) use flat game-thread reference samples.
+Only meeting arrivals ride context publications. Work completions are local log counts. Check unloaded
+positions and pending walk cancellation in Fallout before treating either path as verified in game.
+
 ## Chat reading position
 
 Flat chat follows new captions when fewer than 24 pixels remain below the viewport.

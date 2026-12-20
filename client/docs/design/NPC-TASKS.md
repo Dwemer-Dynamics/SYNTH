@@ -54,8 +54,8 @@ With the server setting `NPC_MEETINGS_ENABLED` on (off by default), "meet me at 
 NPC's sleep and work entries are skipped (action ids start `schedule:meet:`):
 
 - **NPC loaded:** Go To Place walks it there. A loaded NPC is never moved by `MoveTo`.
-- **NPC not loaded and the place not loaded either:** `SYNTHWait.MeetArriveByFormIds` moves it to the place's marker
-  once. The script checks again that neither is loaded. If the place is loaded and the NPC is not, it is not moved.
+- **NPC unloaded:** the scheduler can read the reference at the remembered marker when both are unloaded.
+  It never moves an unloaded NPC. Setting off, estimated travel and the passage of time cannot prove arrival.
 - **Arrival:** the first time the game finds the NPC within 1024 units of the marker in the window, the next accepted
   context carries `schedule_arrival` (`schedule_id`, `revision`, `day`) once. The server keeps it as evidence that the NPC
   came (`no_show` when the player did not talk to it there).
@@ -64,8 +64,19 @@ NPC's sleep and work entries are skipped (action ids start `schedule:meet:`):
 
 Flat only. VR lists neither `action.go_to_place` nor `npc.schedules`; the VR adapter answers `unsupported_runtime` if
 Go To Place arrives, and the server refuses a VR event that lists `npc.schedules`. No `SYNTH.esp` record: Go To Place
-reuses Return Home's walk. Meetings add one Papyrus function, `SYNTHWait.MeetArriveByFormIds`; `SYNTHWait.pex` must be
-rebuilt (`plugin/build_wait_script.py` requires it).
+reuses Return Home's walk. The legacy meeting move script is no longer called by schedules.
+
+## Work stays and visit evidence
+
+The game samples position once a second and at game-minute changes. The actor and location must resolve
+under their recorded plugins on the current playthrough. The same cell or exterior worldspace and a
+distance of at most 1024 units are required. The normal combat, scene, companion and Wait exclusions apply.
+Samples record reference positions only. They establish neither a witnessed encounter nor continuous AI activity.
+
+A work stay requires the same marker from the first minute through a check at the end boundary, including
+overnight. A missed minute, failed check, meeting override, changed target, load or departure breaks the stay.
+Walking can resume on re-entry. A partial stay earns no full-window credit. The flat log counts completed
+stays once per occurrence. Only meeting arrivals use the server receipt. No simulated trip produces evidence.
 
 ## Not proven
 
@@ -74,6 +85,5 @@ rebuilt (`plugin/build_wait_script.py` requires it).
 - The walk is `PathToReference`; after arrival the NPC's own packages may move it again. Work brings it back every 90
   seconds; there is no owned sandbox package yet.
 - Sleeping in a bed relies on the same unverified bed marker bit as [NPC-ACTIONS.md](NPC-ACTIONS.md).
-- Off-screen arrival for meetings (register R2160, held) is only behind `NPC_MEETINGS_ENABLED`. Whether an unloaded
-  actor's position reads as the marker right after `MoveTo` is not observed in game; without it no arrival is reported.
+- Unloaded reference positions and clock sampling through menus and cell transitions still need game checks.
 - A loaded NPC far from the place walks the whole way and may not arrive inside the window.
