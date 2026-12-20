@@ -34,7 +34,8 @@ See [room rental dialogue](../managers/ActionsManager/README.md). Standard reque
 ## Errand scripts
 
 [Errand scripts](../managers/NpcTaskManager/README.md#errand-scripts) attach to existing open
-commitments. Keep progression inside admitted contexts and status projection read-only.
+commitments. Only admitted contexts and confirmed management writes advance them.
+Status stays read-only. Visit and exact lines require a single-use claim and a generation-bound game reply.
 Admission passes terminal run IDs to the protocol commit owner. Management publishes after its own commit.
 Version20270109140000 preserves definitions separately from task revisions.
 
@@ -85,6 +86,11 @@ A five-minute browser review binds the name, source, destination and ordered pro
 Copies read one retained snapshot into a fresh archive, independent of runtime deletion. There is no
 activation, automatic rollback, profile switching or legacy snapshot access. Archives persist separately
 and have no cleanup action. No session, actor binding, instruction, approval or pending work is copied.
+
+## Interact
+
+The direct native exchange route also authorizes read-only inventory comparisons.
+See [the protocol](PROTOCOL.md#read-only-interact-comparison) for the distinct request types.
 
 ## Event Log row actions
 

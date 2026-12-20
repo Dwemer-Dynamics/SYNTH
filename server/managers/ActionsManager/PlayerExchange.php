@@ -12,8 +12,12 @@ final class PlayerExchange {
     public static function read(array $input): array {
         $keys = ['type', 'session_id', 'playthrough_id', 'context_request_id', 'generation', 'context_sequence',
             'opening', 'request_id', 'form_id', 'origin_plugin'];
+        $compare = ($input['type'] ?? '') === 'interact.compare.v1';
+        if ($compare) {
+            array_push($keys, 'item', 'plugin', 'quantity', 'stack_base', 'unique_id', 'lifetime', 'amount');
+        }
         if (count($input) !== count($keys) || array_diff($keys, array_keys($input))
-            || !in_array($input['type'], ['exchange.offer.v1', 'exchange.confirm.v1'], true)) {
+            || !in_array($input['type'], ['exchange.offer.v1', 'exchange.confirm.v1', 'interact.offer.v1', 'interact.compare.v1'], true)) {
             throw new \InvalidArgumentException();
         }
         foreach (['session_id', 'playthrough_id', 'context_request_id'] as $key) {
@@ -31,6 +35,21 @@ final class PlayerExchange {
             || !is_string($input['origin_plugin']) || strlen($input['origin_plugin']) > 255
             || !preg_match('~^[^/\\\\:\x00-\x1f]+\.es[mpl]$~iD', $input['origin_plugin'])) {
             throw new \InvalidArgumentException();
+        }
+        // A comparison never grants mutation. Echo the private client binding only after checking the publication.
+        if ($compare) {
+            foreach (['quantity' => 2147483647, 'stack_base' => 4294967295, 'unique_id' => 65535,
+                'lifetime' => 9007199254740991, 'amount' => 1000000] as $key => $limit) {
+                if (!is_int($input[$key]) || $input[$key] < 1 || $input[$key] > $limit) {
+                    throw new \InvalidArgumentException();
+                }
+            }
+            if ($input['amount'] > $input['quantity'] || !is_string($input['item'])
+                || !preg_match('/^0x(?!FF|00000000|0000000F)[A-F0-9]{8}$/D', $input['item'])
+                || !is_string($input['plugin']) || strlen($input['plugin']) > 255
+                || !preg_match('~^[^/\\\\:\x00-\x1f]+\.es[mpl]$~iD', $input['plugin'])) {
+                throw new \InvalidArgumentException();
+            }
         }
         if (!RuntimeContext::allowsExchange($input)) {
             throw new \DomainException();

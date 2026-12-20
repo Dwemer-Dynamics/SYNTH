@@ -321,6 +321,68 @@
         img.src = 'data:image/jpeg;base64,' + bytes;
     }
 
+    // The host owns the item list, target and pause. Send only the displayed ordinal and amount.
+    const interact = byId('npc-wheel-interact'), picker = byId('interact-dialog');
+    const items = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
+    const fields = byId('interact-fields'), progress = byId('interact-status'), leave = byId('interact-close');
+    const canPick = interact && picker && items && quantity && compare && fields && progress && leave &&
+        typeof picker.showModal === 'function';
+    function retirePicker() {
+        if (!canPick) return;
+        interact.hidden = true;
+        if (picker.open) picker.close();
+    }
+    function showPicker(data) {
+        if (!canPick || destination || session.type !== 'masterMenuSetState') return;
+        if (data.state === 'available') {
+            interact.hidden = false;
+            return;
+        }
+        if (!picker.open) return;
+        const name = byId('npc-wheel-name').textContent;
+        if (data.state === 'choose' && Array.isArray(data.items) && data.items.length) {
+            progress.textContent = 'Paused. Compare your item with what ' + name + ' carries. Nothing will move.';
+            items.replaceChildren(...data.items.map((item, index) =>
+                new Option(item.name + ' × ' + item.count, String(index + 1))));
+            items.onchange = () => {
+                quantity.max = String(Math.min(1000000, data.items[items.selectedIndex].count));
+                quantity.value = '1';
+            };
+            items.onchange();
+            fields.hidden = false;
+            items.focus();
+            return;
+        }
+        fields.hidden = true;
+        progress.textContent = data.state === 'compared' ?
+            items.selectedOptions[0].text + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
+            (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
+            data.state === 'empty' ? 'No eligible items to compare.' : 'Comparison unavailable. Reopen the wheel to try again.';
+        leave.textContent = 'Close';
+        leave.focus();
+    }
+    if (canPick) {
+        interact.onclick = () => {
+            if (interact.hidden || destination || picker.open || disconnected || pendingClose) return;
+            fields.hidden = true;
+            progress.textContent = 'Checking items…';
+            leave.textContent = 'Cancel';
+            picker.showModal();
+            leave.focus();
+            command('interact');
+        };
+        compare.onclick = () => {
+            if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
+            fields.hidden = true;
+            progress.textContent = 'Resuming and checking inventories…';
+            command('compare', {row: Number(items.value), amount: quantity.valueAsNumber});
+        };
+        leave.onclick = () => command('close');
+        picker.oncancel = event => { event.preventDefault(); leave.onclick(); };
+        window.addEventListener('blur', () => { if (picker.open) leave.onclick(); });
+        document.addEventListener('visibilitychange', () => { if (picker.open && document.hidden) leave.onclick(); });
+    }
+
     // Only a host offer for this opening exposes the exchange. Fallout controls item selection.
     const exchange = byId('npc-wheel-exchange');
     const exchangeDialog = byId('exchange-dialog');
@@ -328,6 +390,7 @@
     const exchangeReady = exchange && exchangeDialog && exchangeConfirm && byId('exchange-cancel') &&
         byId('exchange-title') && byId('exchange-detail') && typeof exchangeDialog.showModal === 'function';
     function retireExchange() {
+        retirePicker();
         if (!exchangeReady) return;
         exchange.hidden = true;
         if (exchangeDialog.open) exchangeDialog.close();
@@ -1627,6 +1690,7 @@
         if (!session || data.opening !== session.opening || data.token !== session.token ||
             data.generation !== session.generation) return;
         if (data.type === 'close') return reset();
+        if (data.type === 'interactState') return showPicker(data);
         if (data.type === 'exchangeState') {
             if (data.available === true && session.type === 'masterMenuSetState' && !destination &&
                 exchangeReady) exchange.hidden = false;
@@ -1821,6 +1885,10 @@
 
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
+        if (canPick && picker.open) {
+            if (event.repeat && ['Enter', ' ', 'Escape'].includes(event.key)) event.preventDefault();
+            return;
+        }
         if (exchangeReady && exchangeDialog.open) {
             if (event.key === 'Escape') {
                 event.preventDefault();

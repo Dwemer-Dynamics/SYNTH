@@ -104,11 +104,16 @@ final class GameRpcMethods
             || array_key_exists('session_id', $params))) {
             $generation = $params['merchant_generation'] ?? null;
             $session = $params['session_id'] ?? null;
-            unset($params['merchant_generation'], $params['session_id']);
+            // Only an explicitly scoped single vendor may request the visible quantity dialog.
+            $barter = array_key_exists('barter', $params);
+            if ($barter && $params['barter'] !== 'quantity') {
+                return null;
+            }
+            unset($params['merchant_generation'], $params['session_id'], $params['barter']);
             $clean = self::cleanParams(self::ACTORS_POSITIONS, $params);
             if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991
                 || !is_string($session) || $session === '' || strlen($session) > 128 || !isset($clean['request_id'])
-                || count($clean['actors']) > 2 || $clean['playthrough_id'] === 'unknown' || str_starts_with($clean['playthrough_id'], 'unbound:')) {
+                || count($clean['actors']) > ($barter ? 1 : 2) || $clean['playthrough_id'] === 'unknown' || str_starts_with($clean['playthrough_id'], 'unbound:')) {
                 return null;
             }
             $seen = [];
@@ -120,7 +125,7 @@ final class GameRpcMethods
                 $seen[$id] = true;
             }
 
-            return $clean + ['merchant_generation' => $generation, 'session_id' => $session];
+            return $clean + ['merchant_generation' => $generation, 'session_id' => $session] + ($barter ? ['barter' => 'quantity'] : []);
         }
         if ($method === self::ACTORS_POSITIONS) {
             $actors = $params['actors'] ?? null;
@@ -210,6 +215,14 @@ final class GameRpcMethods
      */
     private static function cleanNpcEditor(string $method, array $params): ?array
     {
+        // Errands require a generation even when a reload retains the same session and actor.
+        if (array_key_exists('errand_generation', $params)) {
+            $generation = $params['errand_generation'];
+            if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991) {
+                return null;
+            }
+            unset($params['errand_generation']);
+        }
         $extra = $method === self::NPC_TRAVEL ? 'action' : 'text';
         $keys = ['playthrough_id', 'session_id', 'request_id', 'form_id', 'origin_plugin', $extra];
         if (count($params) !== count($keys) || array_diff($keys, array_keys($params)) !== []) {
@@ -219,6 +232,9 @@ final class GameRpcMethods
         if ($clean === null || !self::validActor($clean['form_id'], $clean['origin_plugin'])
             || $clean['form_id'] === '0x00000014' || str_starts_with($clean['form_id'], '0xFF')) {
             return null;
+        }
+        if (isset($generation)) {
+            $clean['errand_generation'] = $generation;
         }
         $value = $params[$extra];
         if ($method === self::NPC_TRAVEL) {

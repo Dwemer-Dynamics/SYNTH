@@ -1,6 +1,6 @@
 <?php
 
-/** Typed errands use only the existing one-day schedule and its observed arrival. */
+/** Saved errands advance on admitted observations, player decisions and bound game replies. */
 
 declare(strict_types=1);
 
@@ -11,13 +11,15 @@ use Synth\Core\Entities\System\Automation;
 
 final class Errands {
     private const DAY = 10000000;
-    private const COMMANDS = ['SAVE', 'START', 'ARM', 'CONTINUE', 'CANCEL', 'DELETE'];
+    private const LINES = ['say-ready' => "I'm ready to go.", 'say-check' => "How are things going?"];
+    private const ARMS = ['ARM' => 'target', 'ARM_SAFE' => 'safe', 'ARM_MORNING' => 'morning', 'ARM_EVENING' => 'evening'];
+    private const COMMANDS = ['SAVE', 'START', 'EXECUTE', 'CONTINUE', 'CANCEL', 'DELETE'];
 
-    /** Only a bounded list of opaque place choices, game delays and player decisions can be saved. */
+    /** Accept only closed commands and bounded step codes. A player cannot supply a receipt or an RPC. */
     public static function valid(array $body): bool {
         $command = $body['confirm'] ?? null;
         if (!is_string($command) || !str_starts_with($command, 'ERRAND_')
-            || !in_array(substr($command, 7), self::COMMANDS, true)
+            || !in_array(substr($command, 7), [...self::COMMANDS, ...array_keys(self::ARMS)], true)
             || !is_string($body['revision'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $body['revision'])) {
             return false;
         }
@@ -30,7 +32,7 @@ final class Errands {
         $steps = explode(',', $body['steps']);
 
         return count($steps) >= 2 && count($steps) <= 12 && (bool) preg_grep('/^go-/', $steps)
-            && !preg_grep('/^(go-[a-f0-9]{64}|delay-(15|60|180)|ask)$/D', $steps, PREG_GREP_INVERT);
+            && !preg_grep('/^(go-[a-f0-9]{64}|delay-(15|60|180)|ask|wait-safe|visit|say-ready|say-check)$/D', $steps, PREG_GREP_INVERT);
     }
 
     /** Project the same eligible destinations that a subsequent confirmed write will resolve. */
@@ -40,11 +42,32 @@ final class Errands {
 
     /** Live verification precedes all locks. The displayed task and script must still match after waiting. */
     public static function edit(array $body): bool {
+        if (!self::valid($body)) {
+            return false;
+        }
         $load = Automations::verifiedLoad($body);
 
         $changes = $load ? self::process(null, $load, substr($body['confirm'], 7), $body) : null;
         if (!$changes) {
             return false;
+        }
+        if ($body['confirm'] === 'ERRAND_EXECUTE') {
+            // The claim committed before any channel work. A crash leaves it cancel-only, never replayable.
+            $dispatch = $changes[0];
+            $claim = ['id' => $body['id'], 'revision' => $dispatch['revision'], 'ticket' => $dispatch['ids']['request_id']];
+            $outcome = \Synth\Managers\ContextManager\NpcTravel::createDefault()->runErrand(
+                $dispatch['ids'], $dispatch['line'],
+                static fn (): bool => Automations::verifiedLoad($body) === $load
+                    && self::process(null, $load, 'CHECK', $claim) === [true]
+            );
+            // Cancellation, edits, rewinds and load changes win over any late answer.
+            if (in_array($outcome, ['done', 'sent'], true) && Automations::verifiedLoad($body) !== $load) {
+                $outcome = 'unknown';
+            }
+            $changes = self::process(null, $load, 'OUTCOME', $claim + ['outcome' => $outcome]);
+            if (!$changes) {
+                return false;
+            }
         }
         self::publishFinished($changes);
 
@@ -135,6 +158,13 @@ final class Errands {
             $placeTime = $older ? $floor : $now;
             $options = ['delay-15' => 'Delay 15 game minutes', 'delay-60' => 'Delay one game hour',
                 'delay-180' => 'Delay three game hours', 'ask' => 'Ask player whether to continue'];
+            $options['wait-safe'] = 'Wait for this NPC to be observed alive, enabled, peaceful and out of combat';
+            if (in_array('rpc.game', $caps, true)) {
+                $options['visit'] = 'Visit NPC (moves your player after confirmation)';
+                foreach (self::LINES as $key => $line) {
+                    $options[$key] = 'Ask NPC to say “' . $line . '” after confirmation';
+                }
+            }
             $targets = [];
             foreach ($places as $place) {
                 if ($place['gamets'] > $placeTime || !RoutineHoursProposal::record($place['location_form_id'], $place['location_plugin'])) {
@@ -155,6 +185,7 @@ final class Errands {
                 return ['view' => ['id' => $task['id'], 'revision' => $revision, 'options' => $options,
                     'steps' => $steps, 'enabled' => $enabled && (bool) $targets, 'can_start' => !$run && $valid,
                     'phase' => $run ? ($current ? $run['phase'] : 'stale') : ($script['result'] ?? 'new'),
+                    'last_action' => $script['last_action'] ?? null, 'condition' => $run['condition'] ?? 'target',
                     'index' => $run['index'] ?? 0, 'trigger' => $run['trigger'] ?? false]];
             }
             if ($mode === 'SAVE' && !$run && $enabled) {
@@ -172,10 +203,12 @@ final class Errands {
 
                 return ['save' => $script];
             }
-            if (in_array($mode, ['START', 'ARM'], true) && !$run && $valid && !$busy()) {
+            if (($mode === 'START' || isset(self::ARMS[$mode])) && !$run && $valid && !$busy()) {
+                unset($script['last_action']);
                 $script['run'] = ['plan_id' => bin2hex(random_bytes(16)), 'binding' => $binding,
-                    'index' => 0, 'phase' => $mode === 'ARM' ? 'armed' : 'ready',
-                    'since' => $now, 'sequence' => (int) $context['snapshot_sequence'], 'trigger' => $mode === 'ARM'];
+                    'index' => 0, 'phase' => isset(self::ARMS[$mode]) ? 'armed' : 'ready',
+                    'since' => $now, 'sequence' => (int) $context['snapshot_sequence'], 'trigger' => isset(self::ARMS[$mode]),
+                    'condition' => self::ARMS[$mode] ?? 'target'];
 
                 return ['save' => $script];
             }
@@ -194,6 +227,44 @@ final class Errands {
             }
             if (!$current || ($older && $mode !== 'status')) {
                 return null;
+            }
+            if ($mode === 'EXECUTE' && $run['phase'] === 'action' && !$busy()) {
+                $step = $steps[$run['index']];
+                if ($step !== 'visit' && !isset(self::LINES[$step])) {
+                    return null;
+                }
+                $ticket = 'errand-' . bin2hex(random_bytes(16));
+                $script['run']['phase'] = 'sending';
+                $script['run']['ticket'] = $ticket;
+                $script['run']['since'] = $now;
+                $script['run']['sequence'] = (int) $context['snapshot_sequence'];
+                $script['last_action'] = ['step' => $step, 'outcome' => 'unconfirmed'];
+
+                return ['save' => $script, 'dispatch' => ['line' => self::LINES[$step] ?? null, 'ids' => [
+                    'request_id' => $ticket, 'session_id' => $load['session_id'], 'playthrough_id' => $load['playthrough_id'],
+                    'errand_generation' => (int) $load['active_generation'], 'form_id' => $task['npc_form_id'],
+                    'origin_plugin' => $task['npc_plugin'],
+                ]]];
+            }
+            if (in_array($mode, ['CHECK', 'OUTCOME'], true)) {
+                if ($run['phase'] !== 'sending' || $run['ticket'] !== $body['ticket'] || $busy()) {
+                    return null;
+                }
+                if ($mode === 'CHECK') {
+                    return ['view' => true];
+                }
+                unset($script['run']['ticket']);
+                $script['last_action']['outcome'] = $body['outcome'];
+                $success = $steps[$run['index']] === 'visit' ? 'done' : 'sent';
+                if ($body['outcome'] === $success) {
+                    return self::advance($script, $now, (int) $context['snapshot_sequence']);
+                }
+                // Only a definite refusal may be retried with fresh player authorization.
+                $script['run']['phase'] = $body['outcome'] === 'unknown' ? 'uncertain' : 'action';
+                $script['run']['since'] = $now;
+                $script['run']['sequence'] = (int) $context['snapshot_sequence'];
+
+                return ['save' => $script];
             }
             if ($mode === 'CONTINUE' && $run['phase'] === 'question') {
                 return self::advance($script, $now, (int) $context['snapshot_sequence']);
@@ -218,16 +289,24 @@ final class Errands {
         $run = &$script['run'];
         $sequence = $payload['snapshot_sequence'];
         $step = $script['steps'][$run['index']];
-        if ($run['phase'] === 'question') {
+        if (in_array($run['phase'], ['question', 'action', 'sending', 'uncertain'], true)) {
             return null;
         }
         if ($run['phase'] === 'armed') {
-            $target = $payload['target'] ?? [];
-            if (($target['form_id'] ?? null) !== $task['npc_form_id']
-                || ($target['playthrough_id'] ?? null) !== $payload['playthrough_id']
-                || strcasecmp($target['origin_plugin'] ?? '', $task['npc_plugin']) !== 0 || $now < ($run['after'] ?? $run['since'])) {
+            $condition = $run['condition'] ?? 'target';
+            $hour = intdiv(($now % self::DAY) * 24, self::DAY);
+            if ($now < ($run['after'] ?? $run['since']) || !match ($condition) {
+                'target' => self::matches($payload['target'] ?? [], $task, $payload['playthrough_id']),
+                'safe' => self::peaceful($payload, $task),
+                'morning' => $hour >= 6 && $hour < 12,
+                'evening' => $hour >= 18 && $hour < 24,
+                default => false,
+            }) {
                 return null;
             }
+        }
+        if ($run['phase'] === 'waiting') {
+            return self::peaceful($payload, $task) ? self::advance($script, $now, $sequence) : null;
         }
         if ($run['phase'] === 'delay') {
             return $now >= $run['until'] ? self::advance($script, $now, $sequence) : null;
@@ -251,7 +330,11 @@ final class Errands {
 
         $run['sequence'] = $sequence;
         $run['since'] = $now;
-        if ($step === 'ask') {
+        if ($step === 'visit' || isset(self::LINES[$step])) {
+            $run['phase'] = 'action';
+        } elseif ($step === 'wait-safe') {
+            $run['phase'] = 'waiting';
+        } elseif ($step === 'ask') {
             $run['phase'] = 'question';
         } elseif (str_starts_with($step, 'delay-')) {
             $run['phase'] = 'delay';
@@ -277,7 +360,30 @@ final class Errands {
         return ['save' => $script];
     }
 
-    /** A recurring trigger can fire again only after a full game day and another matching target snapshot. */
+    /** A matching reference alone cannot identify an actor across plugins or playthroughs. */
+    private static function matches(array $actor, array $task, string $play): bool {
+        return ($actor['form_id'] ?? null) === $task['npc_form_id'] && ($actor['playthrough_id'] ?? null) === $play
+            && strcasecmp($actor['origin_plugin'] ?? '', $task['npc_plugin']) === 0;
+    }
+
+    /** Missing or ambiguous observations never count as peace. */
+    private static function peaceful(array $payload, array $task): bool {
+        $found = false;
+        foreach ($payload['actor_states'] ?? [] as $state) {
+            if (!self::matches($state['actor'] ?? [], $task, $payload['playthrough_id'])) {
+                continue;
+            }
+            if ($found || ($state['alive'] ?? null) !== true || ($state['disabled'] ?? null) !== false
+                || ($state['in_combat'] ?? null) !== false || ($state['hostile_to_player'] ?? null) !== false) {
+                return false;
+            }
+            $found = true;
+        }
+
+        return $found;
+    }
+
+    /** A recurring trigger can fire again only after a full game day and another matching snapshot. */
     private static function advance(array $script, int $now, int $sequence): array {
         $run = $script['run'];
         unset($run['entry'], $run['until']);

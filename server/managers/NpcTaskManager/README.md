@@ -212,11 +212,23 @@ including at least one travel leg. Add a second place to send the NPC back. Dela
 game time only. Ask pauses until you choose Continue or Cancel in Automations.
 
 Save stores one reusable sequence per commitment and player. Start once runs it from the
-beginning. Arm waits for a later context targeting that exact NPC, then rearms after completion
+beginning. Arm waits for a later observation of the selected condition. Choose targeting the exact NPC,
+observing that NPC alive, enabled, non-hostile and out of combat, or the morning (06–12) or
+evening (18–24) game clock window. No missed window is backfilled. The script rearms after completion
 with a full game day of cooldown. A matching snapshot can trigger it even if the target did
 not change. Cancel stops the sequence and its trigger. Delete removes a stopped definition.
 Closing the commitment removes the script from active use. Finishing a sequence never resolves
 the commitment. An NPC may separately resolve the task through normal dialogue.
+
+Wait for peace requires a later matching actor observation. It does not end combat.
+On flat clients with game RPC, add a fixed line or Visit. Each occurrence waits for a separate
+confirmation in Automations, including on recurring runs. **Visit moves the player to the NPC.**
+Only the game's matching `done` for Visit or `sent` for a queued line advances that step.
+Queue acceptance does not establish playback. These actions never stand in for schedule arrival.
+A refusal leaves the step available for another explicit attempt. If the reply is uncertain or
+the server stops after claiming a step, inspect the game and cancel before restarting. The server
+never retries it. Cancellation cannot undo an action already sent. Older clients may refuse the
+generation field. No unscoped fallback is sent.
 
 Each travel leg uses a unique one-day meeting entry for up to three game hours. It can preempt
 work and sleep. A pending meeting or another active errand for this actor blocks a start.

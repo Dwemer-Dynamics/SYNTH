@@ -70,6 +70,15 @@ Optional v2 post-combat companion comments use negotiated participant evidence a
 the `companion_combat_comment` trigger. See [the feature contract](COMPANION-COMBAT-COMMENTS.md).
 The v1 contract remains unchanged.
 
+## Barter quantity offers
+
+With an enrolled vendor's quantity dialog open on flat Fallout 4, run
+`php bin/barter-quote.php SESSION PLAYTHROUGH VENDOR_REF ORIGIN_PLUGIN` from the server directory.
+Use the full reference ID (for example `0x0001D16A`) and exact plugin spelling. Exit 0 reports the
+selected row, direction, quantity and displayed total at capture. Exit 1 means unavailable.
+The observation expires with that selection. It never authorizes payment, creates a receipt or
+updates a stock sample. Older clients, VR and menus without a verified dialog provide no offer.
+
 ## Confirmed NPC trade
 
 The optional flat v2 `action.barter` + `action.trade_confirmation` contract lets an NPC offer one stack of one item for caps;
@@ -102,6 +111,15 @@ Unverified in game: the radiation ratio and the limb rule (limb condition value 
 base is positive) have not been compared with the HUD; addictions are recognised by numeric spell type 10
 because the pinned CommonLibF4 only forward-declares the enum; the VR adapter does not read the active-effect
 list and reports `truncated: true`; chems are alchemy-item sources that are not food.
+
+## Read-only Interact comparison
+
+The native exchange route also accepts separate interact.offer.v1 and interact.compare.v1
+reads under the player-exchange schema. Both require the Exchange publication and grants
+plus action.check_inventory and action.player_item_inventory. Compare requires the published
+player’s single matching unequipped base, plugin and count. Amount cannot exceed that count.
+The server echoes the stack binding. Only the game can verify the unique ID and lifetime.
+The result is a local comparison of base counts. Neither read permits transfer or trade.
 
 ## Installed generic gift menu
 

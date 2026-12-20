@@ -725,6 +725,7 @@ void pump_runtime_impl() {
     synth::adapters::NativeFaultRecorder::phase("apply deferred lifecycle");
     bind_runtime_to_game_thread();
     apply_lifecycle(deferred_lifecycle.take());
+    synth::adapters::commonlib::FlatInteractInspection::reconcile();
     if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->restore_music_safely();
     if (pip_vision_pending) {
         if (lifecycle.state() != synth::adapters::LifecycleState::ready || !runtime || session.get() != pip_vision_pending->owner ||
@@ -1515,7 +1516,12 @@ void pump_runtime_impl() {
         const auto menu_owner = session.get();
         const auto menu_generation = runtime->generation();
         const bool was_open = flat_menu::active();
-        auto fallback = flat_menu::pump(*session, menu_generation,
+        // Only the dedicated picker may process input during its own pause. Preserve all unrelated blockers.
+        const bool interacting = flat_menu::pumpInteract(*session, *runtime,
+            player_in_combat || synth::ui::MenuFramework::input_captured() || synth::ui::Chatbox::is_open() ||
+            synth::ui::ControlMenu::is_open() || controls.everyone || controls.pending_audience == "everyone" ||
+            !session->connection_ready() || (!menu_mode && regular_dialogue_blocked));
+        auto fallback = interacting ? std::optional<flat_menu::Fallback>{} : flat_menu::pump(*session, menu_generation,
             menu_mode || regular_dialogue_blocked || synth::ui::MenuFramework::input_captured() ||
             synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open() ||
             controls.everyone || controls.pending_audience == "everyone" || !session->connection_ready(),
@@ -2100,6 +2106,7 @@ void apply_lifecycle(LifecycleAction action) {
 #if defined(SYNTH_PRISMA_F4)
         flat_menu::stop_startup_probe();
 #endif
+        synth::adapters::commonlib::FlatInteractInspection::shutdown();
         EngineMainUpdatePump::request_stop();
         if (dispatcher != nullptr) {
             dispatcher->stop_accepting(true);

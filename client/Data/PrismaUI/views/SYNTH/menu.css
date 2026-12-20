@@ -183,6 +183,12 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     font-size: clamp(10px, 1.3vh, 15px);
     letter-spacing: 0.06em;
 }
+#interact-dialog { color: inherit; background: #111a15; width: min(90vw, 32rem); padding: 1.4rem; }
+#interact-dialog:not([open]), #interact-fields[hidden] { display: none; }
+#interact-dialog::backdrop { background: #000a; }
+#interact-dialog :is(button, select, input) { max-width: 100%; padding: .4rem .8rem; }
+#interact-dialog :is(label, p) { display: block; margin: 1rem 0; }
+#interact-dialog button { margin-top: .6rem; }
 #exchange-dialog { color: inherit; background: #111a15; width: min(90vw, 28rem); padding: 1.4rem; }
 #exchange-dialog:not([open]) { display: none; }
 #exchange-dialog::backdrop { background: #000a; }

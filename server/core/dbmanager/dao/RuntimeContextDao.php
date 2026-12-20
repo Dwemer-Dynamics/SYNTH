@@ -220,6 +220,30 @@ class RuntimeContextDao
                  AND lower(npc.origin_plugin)=lower(c.context_payload#>>'{target,origin_plugin}'))
             SQL
             : '';
+        $binding = [];
+        if ($exchange && str_starts_with($request['type'], 'interact.')) {
+            $recipient .= " AND r.capabilities @> '[\"action.check_inventory\",\"action.player_item_inventory\"]'::jsonb";
+            // Do not pause for a comparison when the acknowledged inventory cannot authorize any row.
+            $recipient .= <<<'SQL'
+                 AND EXISTS (SELECT 1 FROM jsonb_array_elements(c.context_payload->'actor_states') s
+                     CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
+                     WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'
+                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','43','44','48')
+                         AND i->>'form_id' ~ '^0x(?!FF|00000000|0000000F)[A-F0-9]{8}$')
+                SQL;
+            if ($request['type'] === 'interact.compare.v1') {
+                // The native unique ID stays local authority. Require one matching unequipped published base.
+                $recipient .= <<<'SQL'
+                     AND (SELECT count(*) = 1 AND bool_and(i->>'origin_plugin' = ? AND i->>'count' = ?
+                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','43','44','48'))
+                         FROM jsonb_array_elements(c.context_payload->'actor_states') s
+                         CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
+                         WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'
+                         AND i->>'form_id' = ?)
+                    SQL;
+                $binding = [$request['plugin'], (string) $request['quantity'], $request['item']];
+            }
+        }
         return (bool) $this->connection()->fetchOne(
             "SELECT 1 FROM public.core_runtime_session r
              JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
@@ -248,7 +272,7 @@ class RuntimeContextDao
                     AND newer.generation=c.generation AND newer.snapshot_sequence>c.snapshot_sequence) $recipient ".($lock ? ' FOR SHARE OF r, c, p, e, a NOWAIT' : ''),
             [$request['context_request_id'], $request['session_id'], $request['generation'],
                 $request['playthrough_id'], $request['context_sequence'],
-                ...($exchange ? [$request['form_id'], $request['origin_plugin']] : [])]
+                ...($exchange ? [$request['form_id'], $request['origin_plugin']] : []), ...$binding]
         );
     }
 

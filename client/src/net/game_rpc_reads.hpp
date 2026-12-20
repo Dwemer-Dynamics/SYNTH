@@ -203,8 +203,11 @@ using NpcSayer = std::function<std::pair<GameReadStatus, bool>(NpcTravel::Reques
                                                             std::function<bool()> stopping) {
     return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
                NpcTravel::Request request, std::chrono::milliseconds deadline) {
+        const auto current = generation();
+        if (request.expectedGeneration && request.expectedGeneration != current.value())
+            return std::pair{GameReadStatus::failed, std::optional<NpcTravel::Start>{}};
         return game_rpc_detail::run_on_game_thread<std::optional<NpcTravel::Start>>(
-            dispatcher, generation(), stopping, deadline,
+            dispatcher, current, stopping, deadline,
             [request = std::move(request)](runtime::IFalloutRuntime& fallout) { return fallout.start_npc_travel(request); });
     };
 }
@@ -214,8 +217,11 @@ using NpcSayer = std::function<std::pair<GameReadStatus, bool>(NpcTravel::Reques
                                                  std::function<bool()> stopping) {
     return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
                NpcTravel::Request request, std::string text, std::chrono::milliseconds deadline) {
+        const auto current = generation();
+        if (request.expectedGeneration && request.expectedGeneration != current.value())
+            return std::pair{GameReadStatus::failed, false};
         return game_rpc_detail::run_on_game_thread<bool>(
-            dispatcher, generation(), stopping, deadline,
+            dispatcher, current, stopping, deadline,
             [request = std::move(request), text = std::move(text)](runtime::IFalloutRuntime& fallout) {
                 return fallout.npc_say(request, text);
             });
@@ -572,8 +578,12 @@ namespace game_rpc_detail {
 // for this session. Nothing for anything else, the player or a form created in the save (0xFF......).
 [[nodiscard]] inline std::optional<NpcTravel::Request> npc_editor_request(const json::Value& params, std::string_view session,
                                                                           std::string_view extra) {
-    if (params.as_object().size() != 6 ||
-        !only_keys(params, {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin", extra}))
+    const auto* expected = params.find("errand_generation");
+    if (expected && (!std::holds_alternative<std::uint64_t>(expected->storage()) || !expected->as_uint64() ||
+                     expected->as_uint64() > core::RuntimeGeneration::maximum_wire_value))
+        return std::nullopt;
+    if (params.as_object().size() != (expected ? 7u : 6u) ||
+        !only_keys(params, {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin", extra, "errand_generation"}))
         return std::nullopt;
     const auto* playthrough = params.find("playthrough_id");
     const auto* session_id = params.find("session_id");
@@ -586,7 +596,8 @@ namespace game_rpc_detail {
         return std::nullopt;
     const auto form_id = parse_hex_form(form->as_string());
     if (!form_id || *form_id == 0x14 || (*form_id >> 24) == 0xFF) return std::nullopt;
-    return NpcTravel::Request{*form_id, plugin->as_string(), playthrough->as_string()};
+    return NpcTravel::Request{*form_id, plugin->as_string(), playthrough->as_string(),
+                              NpcTravel::Action::VISIT, expected ? expected->as_uint64() : 0};
 }
 
 // The echoed ids of an NPC editor request, to which the result adds its own members.
@@ -594,6 +605,7 @@ namespace game_rpc_detail {
     json::Value::Object echo;
     for (const auto* key : {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin"})
         echo.emplace_back(key, *params.find(key));
+    if (const auto* expected = params.find("errand_generation")) echo.emplace_back("errand_generation", *expected);
     return echo;
 }
 
@@ -687,7 +699,7 @@ namespace game_rpc_detail {
     }
     if (reads.positions) {
         table.add("actors.positions", [read_positions = reads.positions, session = reads.session_id](const json::Value& params, std::chrono::milliseconds deadline) {
-            if (!only_keys(params, {"actors", "playthrough_id", "request_id", "merchant_generation", "session_id"})) return RpcResult::failure("invalid_params");
+            if (!only_keys(params, {"actors", "playthrough_id", "request_id", "merchant_generation", "session_id", "barter"})) return RpcResult::failure("invalid_params");
             const auto* actors = params.find("actors");
             const auto* playthrough = params.find("playthrough_id");
             const auto* request = params.find("request_id");
@@ -696,6 +708,9 @@ namespace game_rpc_detail {
                 return RpcResult::failure("invalid_params");
             const auto* generation = params.find("merchant_generation");
             const auto* owner = params.find("session_id");
+            const auto* barter = params.find("barter");
+            if (barter && (!generation || !barter->is_string() || barter->as_string() != "quantity" || actors->as_array().size() != 1))
+                return RpcResult::failure("invalid_params");
             if (generation || owner) {
                 if (!generation || !owner || !valid_scoped_id(*owner) || owner->as_string() != session || !request ||
                     !std::holds_alternative<std::uint64_t>(generation->storage()) || !generation->as_uint64() ||
@@ -714,7 +729,7 @@ namespace game_rpc_detail {
                 if (!form_id) return RpcResult::failure("invalid_params");
                 if (generation && (!*form_id || *form_id == 0x14 || *form_id >= 0xFF000000 ||
                     (!targets.empty() && targets.front().formId == *form_id))) return RpcResult::failure("invalid_params");
-                targets.push_back({*form_id, plugin->as_string(), generation ? generation->as_uint64() : 0});
+                targets.push_back({*form_id, plugin->as_string(), generation ? generation->as_uint64() : 0, barter != nullptr});
             }
             const auto read = read_positions(std::move(targets), deadline);
             if (read.status != GameReadStatus::ok) return read_failure(read.status);
@@ -722,6 +737,15 @@ namespace game_rpc_detail {
             auto result = actor_positions_result(*read.read, request_id(params));
             if (generation) {
                 auto object = result.as_object();
+                if (barter) {
+                    if (!read.read->quote || read.read->samples.size() != 1 || !read.read->missing.empty() ||
+                        result.find("truncated")->as_bool()) return RpcResult::failure("failed");
+                    const auto& quote = *read.read->quote;
+                    object.emplace_back("barter_quote", json::Value::Object{
+                        {"name", quote.name}, {"side", std::string{quote.vendorSells ? "vendor" : "player"}},
+                        {"index", static_cast<std::uint64_t>(quote.index)}, {"count", static_cast<std::uint64_t>(quote.count)},
+                        {"total_caps", static_cast<std::uint64_t>(quote.total)}});
+                }
                 object.emplace_back("merchant_generation", generation->as_uint64());
                 object.emplace_back("session_id", session);
                 result = json::Value{std::move(object)};

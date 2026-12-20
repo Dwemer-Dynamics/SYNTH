@@ -42,6 +42,7 @@ namespace synth {
             std::string   originPlugin;
             std::string   playthroughId;
             Action        action = Action::VISIT;
+            std::uint64_t expectedGeneration = 0;  // Zero only for legacy editor calls.
         };
 
         // What the game thread answered: a final outcome, or the ticket of the script call that is still running.
