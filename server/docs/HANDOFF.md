@@ -1,5 +1,10 @@
 # SYNTH server developer handoff
 
+## Interact
+
+The direct native exchange route also authorizes read-only inventory comparisons.
+See [the protocol](PROTOCOL.md#read-only-interact-comparison) for the distinct request types.
+
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's

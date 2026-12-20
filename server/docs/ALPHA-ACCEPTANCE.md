@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Interact comparison
+
+Reject stale, partial, changed and ambiguous published stacks and active dialogue turns.
+Confirm an authorized comparison changes neither inventory nor dialogue history.
+
 ## Saved songs
 
 - [ ] With operator approval, generate a local draft, audition it, approve its exact digest and play it on flat and VR. Check that drafts and revoked tracks cannot be selected, and a curated namesake always wins.

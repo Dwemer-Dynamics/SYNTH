@@ -1,5 +1,14 @@
 # SYNTH protocol contract
 
+## Read-only Interact comparison
+
+The native exchange route also accepts separate interact.offer.v1 and interact.compare.v1
+reads under the player-exchange schema. Both require the Exchange publication and grants
+plus action.check_inventory and action.player_item_inventory. Compare requires the published
+player’s single matching unequipped base, plugin and count. Amount cannot exceed that count.
+The server echoes the stack binding. Only the game can verify the unique ID and lifetime.
+The result is a local comparison of base counts. Neither read permits transfer or trade.
+
 The optional `actors.positions` vendor read binds up to two participants to a session and generation.
 See [vendor chest samples](../managers/BglManager/README.md#vendor-chest-samples) for prompt limits.
 

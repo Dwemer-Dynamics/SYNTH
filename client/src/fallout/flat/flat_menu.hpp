@@ -10,6 +10,7 @@
 
 namespace synth::client { class PluginSession; }
 
+namespace synth::adapters { class FlatFalloutRuntime; }
 namespace synth::adapters::flat_menu {
 using Target = integration::PromptTarget;
 using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
@@ -35,6 +36,7 @@ struct MenuRequest {
 
 // Game thread only.
 #if defined(SYNTH_PRISMA_F4)
+bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool);
 bool open_startup(core::RuntimeGeneration);
 void pump_startup(core::RuntimeGeneration, const config::ServerConfig&);
 bool startup_active() noexcept;
@@ -52,6 +54,7 @@ std::optional<core::CancellationToken> chat_session() noexcept;
 void publish_controls(client::MenuBridgeCodec::Controls state);
 std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept;
 #else
+inline bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool) { return false; }
 inline void set_scale(std::uint32_t) noexcept {}
 inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&) { return false; }
 inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture) { return {}; }

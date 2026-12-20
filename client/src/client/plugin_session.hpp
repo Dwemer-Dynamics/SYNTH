@@ -17,6 +17,7 @@
 #include "features/speech/FillerAdmission.h"
 #include "client/speech_receipts.hpp"
 #include "client/ambient_exchange.hpp"
+#include "core/menu_bridge.hpp"
 #include "client/automatic_activation.hpp"
 #include "client/activation_triggers.hpp"
 #include "client/speech_delivery.hpp"
@@ -655,20 +656,28 @@ public:
 
     // Neither page input nor an older server's gift acknowledgement can authorize dispatch.
     bool read_exchange(const SynthClient::ContextReceipt& receipt, core::CancellationToken child,
-                       std::uint64_t opening, std::uint64_t request, const std::shared_ptr<ExchangeRead>& work) {
+                       std::uint64_t opening, std::uint64_t request, const std::shared_ptr<ExchangeRead>& work,
+                       bool compare = false, std::shared_ptr<const core::MenuBridge::InteractChoice> choice = {}) {
         if (!receipt || !receipt->target || !client_.gift_menu_ready() || !child.child_of(cancellation_.token()) ||
             child.is_cancelled() || menu_receipt(child) != receipt) return false;
         return network_.try_submit("network", tasks::TaskClass::background,
             core::SnapshotClock::now() + std::chrono::seconds{8}, child,
-            [this, receipt, child, opening, request, work](const core::CancellationToken&) {
+            [this, receipt, child, opening, request, work, compare, choice](const core::CancellationToken&) {
                 bool accepted = false;
                 try {
                     json::Value::Object fields{
-                        {"type", request ? "exchange.confirm.v1" : "exchange.offer.v1"},
+                        {"type", compare ? (choice ? "interact.compare.v1" : "interact.offer.v1") :
+                            (request ? "exchange.confirm.v1" : "exchange.offer.v1")},
                         {"session_id", receipt->session_id}, {"playthrough_id", receipt->playthrough_id},
                         {"context_request_id", receipt->context_request_id}, {"generation", receipt->generation.value()},
                         {"context_sequence", receipt->sequence}, {"opening", opening}, {"request_id", request ? request : opening},
                         {"form_id", receipt->target->first}, {"origin_plugin", receipt->target->second}};
+                    if (compare && choice) {
+                        fields.insert(fields.end(), {{"item", core::runtime_form_text(choice->item.form_id)},
+                            {"plugin", choice->item.origin_plugin}, {"quantity", std::uint64_t{choice->item.count}},
+                            {"stack_base", std::uint64_t{choice->stack.base}}, {"unique_id", std::uint64_t{choice->stack.unique}},
+                            {"lifetime", choice->stack.lifetime}, {"amount", std::uint64_t{choice->amount}}});
+                    }
                     const auto [status, body] = client_.post_chat_panel("context/exchange", json::write(fields), receipt, child);
                     fields.insert(fields.begin(), {"authorized", true});
                     accepted = status == 200 && body.size() <= 2048 && !child.is_cancelled() &&

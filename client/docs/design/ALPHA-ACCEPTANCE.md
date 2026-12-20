@@ -1,5 +1,13 @@
 # SYNTH open-alpha acceptance
 
+## Flat Interact comparison
+
+- Check a matching and an absent base item, quantity bounds, alias, equipped and split stacks.
+- Verify actual pause during choice, then resumed simulation before one comparison. Test delayed
+  menu creation, Escape, focus loss, another menu, save, load, Stop, disconnect, frozen calendar,
+  stale authorization and same-count stack replacement. Require no result after interruption.
+- Verify inventory conservation, focus restoration, older peers and unchanged Exchange.
+
 ## Native dialogue captions
 
 - [ ] On flat, replace a SYNTH caption with a game line using identical speaker and text.
