@@ -101,6 +101,8 @@ class VisualContextDao
                     || ($current !== null && ($items[0]['id'] ?? null) !== $current)) {
                     throw new \DomainException();
                 }
+            } elseif ($this->portraitLoad(false) !== $load) {
+                return null;
             }
             return ['playthrough' => $scope, 'scope' => self::portraitScope($load),
                 'revision' => $token($current, $revision), 'selected' => $current, 'items' => $items];
