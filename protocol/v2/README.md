@@ -1193,11 +1193,13 @@ fresh owned scene, drains on the game pump and invalidates immediately on load o
 retirement. Event-only captures bypass dialogue caches and nearby discovery; exact
 loaded actor states use one nonblocking form-table lease and shallow copying.
 Manual flat acceptance is still required; host wiring is not gameplay proof.
-VR has no actor-event capability and receives no flat binding.
+VR samples returns independently on its periodic world capture.
 
 ## Native actor-event source contract (2026-09-06)
 
-Optional v2 flat capability `context.actor_events` permits `payload.actor_events`.
+Optional v2 capability `context.actor_events` permits `payload.actor_events`.
+VR 1.2.72 accepts only `resurrected` with both capabilities and an explicit `actor_resurrections`
+grant on `init_accepted`. VR never reports a death or equipment change.
 Encoding, admission and persistence now have the negotiated delivery path above.
 Flat host capture is wired behind exact native availability and negotiation.
 Actor-event reactions remain unimplemented; raw source is not NPC knowledge.
@@ -1215,20 +1217,26 @@ player knowledge. An unresolved nonzero killer ID stays nonzero with null identi
 Death carries no reference or unique ID. Its item is null, or the weapon of the
 killer's last hit (form_type 43, WEAP) when the flat client remembered that hit
 from the killer within 10 s; a hit with no weapon source, another attacker's
-last hit or an unresolved form gives null, and VR always sends null. The item rides
+last hit or an unresolved form gives null. The item rides
 `context.actor_events` (the v2 capability list is full), so client and server ship
 together: an older server refuses a death item, and the flat client then resends that
 batch once without death items and sends none for the rest of the session. Equipment carries no secondary actor;
 base item labels do not establish stack counts, consumption or instance identity.
 
-Kind `resurrected` (flat only) needs `context.actor_events.resurrected.v1`, listed in the guarded capability tail.
-The client sends it only after an init whose status carries `actor_resurrections: true`. It reports an NPC whose
+Kind `resurrected` needs `context.actor_events.resurrected.v1`, listed in the guarded capability tail.
+The client sends it only after an init whose status carries `actor_resurrections: true`. On flat it reports an NPC whose
 death this load reported and that is loaded and alive again on two polls 2 s apart (console resurrect, a script or a
 mod), at most 32 watched per load. The client cannot see the server's registry: a deleted reference frees its slot,
 and when full a runtime actor SYNTH never named gives way before any other. The server keeps only registered NPCs.
 It carries no secondary actor, item, reference or unique ID and stays
 `unavailable` knowledge. The server records "<name> has returned from the dead." once and stops telling that NPC's
-death fact and its rumor. VR never lists or sends it.
+death fact and its rumor.
+
+VR observes up to 32 loaded, enabled, non-runtime NPC references in the current area.
+One dead sample followed by two consecutive alive samples must agree on the save, generation,
+reference, base and opaque handle. The handle stays local. A menu, missing sample, delay over
+five seconds, clock rollback or jump of an hour clears continuity. VR requires the matching
+actor state to be alive and rejects player, dynamic and non-return records.
 
 Admission resolves every named identity against exactly one enabled actor state
 in the owned context. Only the player's own equip/unequip can claim
@@ -1492,9 +1500,9 @@ The server owns the origin's exact speaker and listener. Model listener labels c
 
 ## Plugin-local location ancestry
 
-`context.location_ancestry` is a flat-only v2 capability requiring `context.location_identity`, with explicit boolean `location_ancestry` init acknowledgement. Without the acknowledgement clients omit the field, so an older server never receives it. The optional `payload.world.location_ancestry` object requires `world.location_ref` and contains `end` and `chain`. `chain` holds one to eight objects with exactly `origin_plugin`, `local_form_id` and `display_name`: the player's current `BGSLocation` first, then each `parentLoc`, nearest first. `local_form_id` is `0x` and six uppercase hex digits, decoded by the client only through the loaded plugin that defines the form (the low 24 bits for a full plugin slot, the low 12 bits for a light `FE` slot). A form whose prefix is not its plugin's slot, whose plugin is not in the manifest, or that was created at runtime is never decoded. The first entry must be the same form as `location_ref`, and no `(origin_plugin, local_form_id)` pair may repeat, compared case-insensitively by plugin. Identity is that pair; equal display names from different plugins are different locations, and an empty display name is allowed.
+`context.location_ancestry` is a flat and VR 1.2.72 v2 capability requiring `context.location_identity`, with explicit boolean `location_ancestry` init acknowledgement. Without the acknowledgement clients omit the field, so an older server never receives it. The optional `payload.world.location_ancestry` object requires `world.location_ref` and contains `end` and `chain`. `chain` holds one to eight objects with exactly `origin_plugin`, `local_form_id` and `display_name`: the player's current `BGSLocation` first, then each `parentLoc`, nearest first. `local_form_id` is `0x` and six uppercase hex digits, decoded by the client only through the loaded plugin that defines the form (the low 24 bits for a full plugin slot, the low 12 bits for a light `FE` slot). A form whose prefix is not its plugin's slot, whose plugin is not in the manifest, or that was created at runtime is never decoded. The first entry must be the same form as `location_ref`, and no `(origin_plugin, local_form_id)` pair may repeat, compared case-insensitively by plugin. Identity is that pair; equal display names from different plugins are different locations, and an empty display name is allowed.
 
-`end` says why the parent walk stopped. Only `root` means the last entry has no parent. `unresolved` means its parent exists but could not be decoded, `cycle` means its parent repeats an earlier entry, and `depth_limit` (exactly eight entries) means the bound was reached. A reader must not infer parentage beyond the last entry. Ancestry describes where the captured scene is when the context was taken; it is not knowledge granted to any NPC, and it adds no audience or historical reader. It is stored only as part of the immutable context snapshot, so replaying the same context adds nothing new. VR does not offer this capability.
+`end` says why the parent walk stopped. Only `root` means the last entry has no parent. `unresolved` means its parent exists but could not be decoded, `cycle` means its parent repeats an earlier entry, and `depth_limit` (exactly eight entries) means the bound was reached. A reader must not infer parentage beyond the last entry. Ancestry describes where the captured scene is when the context was taken; it is not knowledge granted to any NPC, and it adds no audience or historical reader. It is stored only as part of the immutable context snapshot, so replaying the same context adds nothing new.
 
 ## Private narrator capability
 

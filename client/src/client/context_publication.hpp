@@ -170,10 +170,15 @@ public:
         append_order_capabilities(result, variant, orders_available);
         append_npc_action_capabilities(result, variant);
         if (variant==core::RuntimeVariant::flat) result.push_back("action.attack");
+        // The VR world snapshot carries the same decoded current location and bounded parent chain.
+        if (variant == core::RuntimeVariant::vr) {
+            result.push_back("context.location_identity");
+            result.push_back("context.location_ancestry");
+        }
         // Named chat modes are chosen from the flat Control menu; VR has no picker and keeps model slots.
         if (variant == core::RuntimeVariant::flat) result.push_back("control.chat_modes");
         if (variant == core::RuntimeVariant::flat && quest_events_available) result.push_back("context.quest_events");
-        if (variant == core::RuntimeVariant::flat && actor_events_available) result.push_back("context.actor_events");
+        if (actor_events_available) result.push_back("context.actor_events");
         if (variant == core::RuntimeVariant::flat) {
             if (paired_menu_routes) {
                 result.push_back("menu.profile_scene.v1");
@@ -312,8 +317,8 @@ public:
         if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
             result.push_back("action.bring_npc");
         // A dead NPC seen alive again (context.actor_events kind resurrected); the server grants it with actor_resurrections.
-        // VR never lists it. Listed last so a full manifest drops it.
-        if (variant == core::RuntimeVariant::flat && actor_events_available && result.size() < capabilities_max)
+        // On VR this is the only supported actor event.
+        if (actor_events_available && result.size() < capabilities_max)
             result.push_back("context.actor_events.resurrected.v1");
         // Small deeds in world events (lock picked, terminal hacked, items crafted, location cleared): sent only after the
         // server's detail_events grant, since an older server refuses the whole list over one unknown kind. VR never lists it.

@@ -386,7 +386,7 @@ public:
     [[nodiscard]] bool actor_events_ready() const noexcept {
         return actor_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
-    // context.actor_events.resurrected.v1 (flat): granted by an actor-events init whose status carried actor_resurrections.
+    // context.actor_events.resurrected.v1: granted by an actor-events init whose status carried actor_resurrections.
     [[nodiscard]] bool actor_resurrections_ready() const noexcept {
         return actor_resurrections_negotiated_.load(std::memory_order_acquire) && actor_events_ready();
     }
@@ -731,6 +731,8 @@ public:
                 std::holds_alternative<protocol_native::Start>(outcome.lines.front().payload) &&
                 std::holds_alternative<protocol_native::End>(outcome.lines.back().payload);
             const bool supported_init = framed_init && options_.runtime_variant == "flat";
+            const bool vr_init = framed_init && options_.runtime_variant == "vr" && options_.runtime_version == "1.2.72" &&
+                status->code == "init_accepted";
             actor_stats_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->actor_stats &&
                 std::ranges::find(options_.capabilities,"context.actor_stats")!=options_.capabilities.end(),std::memory_order_release);
@@ -855,11 +857,11 @@ public:
             speech_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->speech_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.speech.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
-            plugin_actions_negotiated_.store(supported_init && options_.protocol_version == 2 &&
+            plugin_actions_negotiated_.store((supported_init || vr_init) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->plugin_actions &&
                 std::ranges::find(options_.capabilities,"action.plugin")!=options_.capabilities.end(),
                 std::memory_order_release);
-            action_before_reply_negotiated_.store(supported_init && options_.protocol_version == 2 &&
+            action_before_reply_negotiated_.store((supported_init || vr_init) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->action_before_reply &&
                 std::ranges::find(options_.capabilities,"action.before_reply.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
@@ -883,7 +885,7 @@ public:
             // Only a server that runs the channel acknowledges it, and only to a client that opted in and listed it.
             set_notify_wake_port(supported_init && status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
                 std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->notify_wake_port : 0);
-            location_ancestry_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            location_ancestry_negotiated_.store((supported_init || vr_init) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->location_ancestry &&
                 std::ranges::find(options_.capabilities,"context.location_ancestry")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.location_identity")!=options_.capabilities.end(),std::memory_order_release);
@@ -932,8 +934,12 @@ public:
             extended_inventory_negotiated_.store(inventory_support, std::memory_order_release);
             const bool actor_support = supported_init && (action_inventory_support || inventory_support || status->code == "init_actor_events_accepted") &&
                 std::ranges::find(options_.capabilities, "context.actor_events") != options_.capabilities.end();
-            actor_events_negotiated_.store(actor_support, std::memory_order_release);
-            actor_resurrections_negotiated_.store(actor_support && status->actor_resurrections &&
+            // Keep flat inventory and quest status implications isolated from the narrow VR grant.
+            const bool vr_returns = vr_init && status->actor_resurrections &&
+                std::ranges::find(options_.capabilities, "context.actor_events") != options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities, "context.actor_events.resurrected.v1") != options_.capabilities.end();
+            actor_events_negotiated_.store(actor_support || vr_returns, std::memory_order_release);
+            actor_resurrections_negotiated_.store((actor_support || vr_returns) && status->actor_resurrections &&
                 std::ranges::find(options_.capabilities, "context.actor_events.resurrected.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             quest_events_negotiated_.store(supported_init &&

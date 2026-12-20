@@ -588,6 +588,12 @@ public:
     [[nodiscard]] double action_points_percent() const noexcept { return action_points_percent_; }
     [[nodiscard]] bool health_percent_available() const noexcept { return health_percent_available_; }
     [[nodiscard]] bool action_points_percent_available() const noexcept { return action_points_percent_available_; }
+    // Opaque continuity token for consecutive loaded observations. Never serialized or resolved by workers.
+    [[nodiscard]] std::uint32_t observation_handle() const noexcept { return observation_handle_; }
+    [[nodiscard]] ActorSnapshot with_observation_handle(std::uint32_t token) && noexcept {
+        observation_handle_ = token;
+        return std::move(*this);
+    }
     [[nodiscard]] const ActorStats& actor_stats() const noexcept { return actor_stats_; }
     [[nodiscard]] const std::optional<ActorCondition>& actor_condition() const noexcept { return actor_condition_; }
     [[nodiscard]] ActorSnapshot with_actor_condition(ActorCondition condition) const & {
@@ -781,6 +787,7 @@ private:
     bool conversation_held_{};
     std::optional<bool> wait_held_;
     ActorStats actor_stats_{};
+    std::uint32_t observation_handle_{};
     std::optional<ActorCondition> actor_condition_;
     std::optional<bool> companion_faction_;
     std::optional<bool> hearing_path_clear_;

@@ -7,6 +7,7 @@
 
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/vr_fallout_runtime.hpp"
+#include "fallout/vr/vr_resurrections.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
@@ -36,6 +37,7 @@ namespace {
 
 using synth::adapters::LifecycleAction;
 
+synth::adapters::VrResurrections returns;
 synth::adapters::AdapterLifecycle lifecycle;
 synth::adapters::DeferredLifecycleActions deferred_lifecycle;
 std::unique_ptr<synth::adapters::VrFalloutRuntime> runtime;
@@ -204,6 +206,7 @@ void log_conversation_trace() noexcept {
 
 // Retire voice/network workers on the shared coordinator, never during a VR frame or save load.
 void invalidate_sessions(bool discard_speech = false) noexcept {
+    returns.reset();
     synth::integration::external_requests.set_available(false);
     pending_session_request = 0;
     runtime_disabled = false;
@@ -225,7 +228,8 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
 // same restored UUID cannot bind a writer.
 void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot>& snapshot, std::uint64_t lifetime) {
     if (snapshot && session_host && !pending_session_request && !runtime_disabled)
-        pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime);
+        pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
+            false, false, true); // Only sampled returns, no flat rest or quest callbacks.
 }
 
 void adopt_session_result(synth::core::SnapshotClock::time_point now) {
@@ -287,7 +291,8 @@ void track_control_status() {
         control_audience_revision = controls.revision;
         const std::string audience = controls.everyone
             ? "Everyone (eligible NPCs within Standard/Shout hearing range)" : "Normal";
-        present_notification(controls.status == "Server settings confirmed" ? "SYNTHVR audience: " + audience
+        present_notification(controls.status == "Server settings confirmed" ? "SYNTHVR: " + controls.selection.mode +
+            " / slot " + std::to_string(controls.selection.model_slot) + " / " + audience
             : "SYNTHVR server settings: " + controls.status + "; audience: " + audience);
     }
 }
@@ -333,6 +338,7 @@ void pump_runtime_impl() {
     }
     const auto now = synth::core::SnapshotClock::now();
     if (now < runtime_ready_after || !synth::adapters::commonlib::world_ready_for_capture()) {
+        returns.reset();
         runtime->restore_music_safely();
         synth::integration::external_requests.set_available(false);
         return;
@@ -395,6 +401,8 @@ void pump_runtime_impl() {
             session->submit_filler_capture(admission, live);
         }
         session->pump(runtime->generation().value(), *runtime);
+        if (menu_mode || !session->actor_resurrections_ready()) returns.reset();
+        else session->pump_actor_events();
         // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
         synth::adapters::commonlib::pump_runtime_actors();
         try {
@@ -598,6 +606,11 @@ void pump_runtime_impl() {
                 now, manual ? synth::runtime::RuntimeCapturePurpose::dialogue
                             : synth::runtime::RuntimeCapturePurpose::background);
             if (session.get() != owner || runtime->generation() != generation) return;
+            if (periodic && !menu_mode && session->actor_resurrections_ready()) {
+                returns.observe(snapshot, session->actor_event_session_id(), [](auto bound) {
+                    return session->observe_actor_events(std::move(bound));
+                });
+            }
             const auto combat_bark = periodic && !manual && control_status_confirmed &&
                                      session->maybe_trigger_combat_bark(snapshot, now);
             const auto bored = periodic && !regular_dialogue_blocked && !manual && !combat_bark &&
@@ -611,6 +624,7 @@ void pump_runtime_impl() {
             next_context_publish = now + std::chrono::seconds{2};
         }
     } catch (const std::exception& error) {
+        returns.reset();
         present_notification(std::string{"SYNTHVR runtime: "} + error.what());
         synth::integration::external_requests.set_available(false);
         next_context_publish = now + std::chrono::seconds{2};
@@ -623,10 +637,12 @@ void pump_runtime() noexcept {
         pump_runtime_impl();
     } catch (const std::exception& error) {
         if (runtime) runtime->restore_music_safely();
+        returns.reset();
         spdlog::warn("SYNTHVR runtime pump failed: {}", error.what());
         synth::integration::external_requests.set_available(false);
     } catch (...) {
         if (runtime) runtime->restore_music_safely();
+        returns.reset();
         spdlog::warn("SYNTHVR runtime pump failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }

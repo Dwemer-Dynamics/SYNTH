@@ -313,7 +313,7 @@
       "type": "boolean"
     },
     "actor_resurrections": {
-      "$comment": "context.actor_events.resurrected.v1 (flat): the server records a dead NPC seen alive again",
+      "$comment": "context.actor_events.resurrected.v1 (flat and VR): the server records a dead NPC seen alive again",
       "const": true
     },
     "nearby_equipment": {

@@ -110,10 +110,11 @@ final class WorldKnowledgeGameplay
 
     /** Folds one witnessed player murder into one held fact; see WorldKnowledgeGameplayDao::foldMurder. @param list<string> $audienceTags */
     public static function foldMurder(?object $db, string $playthroughId, string $rule, string $textEnd, int $from, int $to,
-        ?string $subjectTag, ?string $subjectName, ?string $text, array $audienceTags, array $spread = [], ?array $rating = null): bool
+        ?string $subjectTag, ?string $subjectName, ?string $text, array $audienceTags, array $spread = [], ?array $rating = null,
+        ?string $deathKey = null): bool
     {
         return WorldKnowledgeGameplayDao::current($db)->foldMurder($playthroughId, $rule, $textEnd, $from, $to, $subjectTag,
-            $subjectName, $text, $audienceTags, $spread, $rating);
+            $subjectName, $text, $audienceTags, $spread, $rating, $deathKey);
     }
 
     /** The sole active load the daily rumor scan reads from; see WorldKnowledgeGameplayDao::rumorScanLoad. */
@@ -135,9 +136,9 @@ final class WorldKnowledgeGameplay
     }
 
     /** Stops telling a registered NPC's death once it is alive again; see WorldKnowledgeGameplayDao::endDeathFacts. */
-    public static function endDeathFacts(?object $db, string $playthroughId, string $subjectTag, int $gamets): int
+    public static function endDeathFacts(?object $db, string $playthroughId, int $actorIdentityId, int $gamets): int
     {
-        return WorldKnowledgeGameplayDao::current($db)->endDeathFacts($playthroughId, $subjectTag, $gamets);
+        return WorldKnowledgeGameplayDao::current($db)->endDeathFacts($playthroughId, $actorIdentityId, $gamets);
     }
 
     /** Removes the facts the game taught after game time $gamets (an earlier save was loaded) and the rumor scan markers of those days; returns how many facts. */

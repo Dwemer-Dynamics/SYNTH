@@ -1085,7 +1085,7 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).speech_gesture = boolean(payload, "speech_gesture");
         if (payload.find("name_targeting"))
             std::get<Status>(line.payload).name_targeting = boolean(payload, "name_targeting");
-        // context.actor_events.resurrected.v1 (flat): the server records a dead NPC seen alive again.
+        // context.actor_events.resurrected.v1: the server records a dead NPC seen alive again.
         if (payload.find("actor_resurrections"))
             std::get<Status>(line.payload).actor_resurrections = boolean(payload, "actor_resurrections");
         if (payload.find("nearby_equipment"))
@@ -2634,9 +2634,11 @@ inline json::Value actor_events_value(const NativeActorBatch& batch,const EventC
     const auto limit=core::RuntimeGeneration::maximum_wire_value;
     if (!batch.capture || !batch.capture->scene || batch.serial==0 || batch.serial>limit || batch.age_ms>limit ||
         batch.capture->events.empty() || batch.capture->events.size()>core::ActorEventMailbox::capacity ||
-        context.protocol_version!=2 || context.runtime_variant!="flat" || context.session_id!=batch.capture->session_id ||
+        context.protocol_version!=2 || context.session_id!=batch.capture->session_id ||
         context.generation!=batch.capture->scene->generation().value() ||
-        batch.capture->scene->variant()!=core::RuntimeVariant::flat ||
+        (batch.capture->scene->variant()==core::RuntimeVariant::vr
+            ? context.runtime_variant!="vr" || context.runtime_version!="1.2.72"
+            : context.runtime_variant!="flat") ||
         std::ranges::find(context.capabilities,"context.actor_events")==context.capabilities.end())
         throw std::invalid_argument{"invalid owned actor batch"};
     const auto form=[](std::uint32_t id) { char value[11]{};std::snprintf(value,sizeof(value),"0x%08X",id);return std::string{value}; };
@@ -2653,6 +2655,8 @@ inline json::Value actor_events_value(const NativeActorBatch& batch,const EventC
         const auto delay=std::chrono::duration_cast<std::chrono::milliseconds>(batch.capture->scene->captured_at()-event.observed_at).count();
         const bool death=event.kind==core::ActorEventKind::death;
         const bool resurrected=event.kind==core::ActorEventKind::resurrected;
+        if (context.runtime_variant=="vr" && (!resurrected || event.actor==owner.form_id()))
+            throw std::invalid_argument{"unsupported VR actor event"};
         const bool self_equipment=!death && !resurrected && event.actor==owner.form_id();
         if (!event.valid() || event.observed_at==core::SnapshotClock::time_point{} ||
             event.observed_at>batch.capture->scene->captured_at() || delay<0 || delay>2000 ||
@@ -2914,7 +2918,8 @@ inline std::string encode_context(const EventContext& context, std::string playt
     }
     if(world) payload.emplace_back("world",world_state_value(*world, context.protocol_version == 2 &&
         std::ranges::find(context.capabilities, "dialogue.rechat.scene") != context.capabilities.end(),
-        context.protocol_version == 2 && context.runtime_variant == "flat" &&
+        context.protocol_version == 2 && (context.runtime_variant == "flat" ||
+            (context.runtime_variant == "vr" && context.runtime_version == "1.2.72")) &&
         std::ranges::find(context.capabilities, "context.location_identity") != context.capabilities.end(),
         std::ranges::find(context.capabilities, "context.location_ancestry") != context.capabilities.end()));
     json::Value::Array quests;

@@ -1290,6 +1290,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
             if (isset($sessionRow['runtime_variant']) && $sessionRow['runtime_variant'] !== $event['runtime_variant']) {
                 throw new DomainException('runtime_variant_mismatch');
             }
+            \Synth\Managers\ContextManager\ActorObservations::checkSession($event, $sessionRow);
             $registeredCapabilities = is_array($sessionRow['capabilities'] ?? null)
                 ? $sessionRow['capabilities']
                 : json_decode(strval($sessionRow['capabilities'] ?? ''), true);

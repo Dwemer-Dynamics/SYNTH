@@ -1,5 +1,9 @@
 # SYNTH server open-alpha acceptance
 
+## Resurrection ownership
+
+- [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.
+
 ## Timeline archive review
 
 - [ ] Review a mixed flat and VR inactive timeline. Verify load grouping, versions and reply counts.

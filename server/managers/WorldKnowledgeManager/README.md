@@ -88,8 +88,10 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   renews it (renew key `group:<place>`); a group fact learned in the window and no longer told is not written again.
   Nobody present and no companion means no fact. Deaths without a place or game time are not counted. Loading an
   earlier save drops the deaths tallied after it.
-- **Returns from the dead.** A `resurrected` record (flat, `context.actor_events.resurrected.v1`) of a registered NPC
-  ends its death facts learned before (and a witnessed murder it folded into): they are no longer told, spread or
+- **Returns from the dead.** A `resurrected` record (flat or VR 1.2.72, `context.actor_events.resurrected.v1`) of a registered NPC
+  requires one NPC linked by playthrough, origin plugin and full form ID. Raw batches remain independent.
+  Death renewal keys start with `actor-death:<actor identity id>:`. Older name-only facts expire normally.
+  A verified return ends its own death facts learned before (and a witnessed murder it folded into): they are no longer told, spread or
   renewed, and a later death adds a new fact. The history line "<name> has returned from the dead." is written at
   admission. Loading a save from before the return does not bring the ended fact back.
 - **Witnessed player kills.** The client sends the kill (`actor_events`) and the witnessed murder (`world_events`) in

@@ -740,9 +740,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $speechGesture=$status==='init_accepted' && \Synth\Managers\DialogueManager\GestureCatalog::isOffered($event);
     // Voice name addressing (speech.name_targeting.v1): a flat init that listed it, only while SPEECH_NAME_TARGETING is on.
     $nameTargeting=$status==='init_accepted' && \Synth\Managers\ListenerManager\TurnAdmission::nameTargetingOffered($event);
-    // A dead NPC seen alive again (context.actor_events.resurrected.v1): a flat v2 init that listed it beside context.actor_events.
+    // A dead NPC seen alive again (context.actor_events.resurrected.v1): a v2 init that listed it beside context.actor_events.
     $actorResurrections=$status==='init_accepted' && ($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2
-        && ($event['runtime_variant'] ?? '') === 'flat' && in_array('context.actor_events', $event['capabilities'] ?? [], true)
+        && \Synth\Managers\ContextManager\ActorObservations::supported($event)
+        && in_array('context.actor_events', $event['capabilities'] ?? [], true)
         && in_array('context.actor_events.resurrected.v1', $event['capabilities'] ?? [], true);
     if ($status === 'init_accepted' && ($event['type'] ?? '') === 'init'
         && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat') {

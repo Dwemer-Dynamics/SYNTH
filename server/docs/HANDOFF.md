@@ -1,5 +1,9 @@
 # SYNTH server developer handoff
 
+## Resurrection ownership
+
+Flat and VR returns share one registration check. Keep the victim identity in the renewal key through both murder arrival orders.
+
 ## Profile connector choices
 
 Profiles saves named chat choices and targeted PipVision (`PROFILE_ITT_ID`) in profile metadata.
