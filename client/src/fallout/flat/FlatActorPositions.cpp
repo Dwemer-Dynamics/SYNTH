@@ -32,9 +32,9 @@ namespace synth {
         using Flash = Scaleform::GFx::Value;
 
         // Scaleform can return ActionScript numbers in any of three numeric representations.
-        std::optional<std::uint32_t> whole(const Flash& object, const char* key) {
+        std::optional<std::uint32_t> whole(const Flash& argObject, const char* argKey) {
             Flash value;
-            if (!object.IsObject() || !object.GetMember(key, &value)) return {};
+            if (!argObject.IsObject() || !argObject.GetMember(argKey, &value)) return {};
             const double number = value.IsUInt() ? static_cast<double>(value.GetUInt()) :
                 value.IsInt() ? static_cast<double>(value.GetInt()) : value.IsNumber() ? value.GetNumber() : -1.0;
             if (!(number >= 0 && number <= 2147483647 && number == static_cast<std::uint32_t>(number))) return {};
@@ -42,9 +42,9 @@ namespace synth {
         }
 
         // Read the same list the quantity confirmation uses. Never map a sorted row to a chest slot.
-        std::optional<BglPositions::Quote> displayedLot(const RE::BarterMenu& menu) {
+        std::optional<BglPositions::Quote> displayedLot(const RE::BarterMenu& argMenu) {
             Flash dialog, opened, list, side, entry, name, pending, field, text;
-            if (!menu.menuObj.IsObject() || !menu.menuObj.GetMember("QuantityMenu_mc", &dialog) || !dialog.IsObject() ||
+            if (!argMenu.menuObj.IsObject() || !argMenu.menuObj.GetMember("QuantityMenu_mc", &dialog) || !dialog.IsObject() ||
                 !dialog.GetMember("opened", &opened) || !opened.IsBoolean() || !opened.GetBoolean() ||
                 !dialog.GetMember("prevFocus", &list) || !list.IsDisplayObject() ||
                 !list.GetMember("name", &side) || !side.IsString() || !side.GetString() ||
@@ -71,19 +71,19 @@ namespace synth {
         }
 
         // Only the current vendor and a stable, uncommitted quantity dialog can supply a quote.
-        std::optional<BglPositions::Quote> barterQuote(RE::Actor& actor) {
+        std::optional<BglPositions::Quote> barterQuote(RE::Actor& argActor) {
             using namespace std::string_view_literals;
             auto* ui = RE::UI::GetSingleton();
             if (!ui || ui->GetMenuOpen("LoadingMenu"sv) || ui->GetMenuOpen("PauseMenu"sv)) return {};
             const auto menu = ui->GetMenu<RE::BarterMenu>();
-            auto* faction = actor.vendorFaction;
+            auto* faction = argActor.vendorFaction;
             if (!menu || !faction) return {};
             const auto chest = menu->vendorChestRef.get();
             const auto player = RE::PlayerCharacter::GetSingleton();
             const auto owned = [&] {
                 return menu->OnStack() && !menu->menuOpening && !menu->suppressed && !menu->confirmingTrade &&
-                    menu->barteredItems.empty() && menu->vendorActor.get().get() == &actor &&
-                    actor.vendorFaction == faction && chest && chest.get() == faction->vendorData.merchantContainer &&
+                    menu->barteredItems.empty() && menu->vendorActor.get().get() == &argActor &&
+                    argActor.vendorFaction == faction && chest && chest.get() == faction->vendorData.merchantContainer &&
                     !chest->IsDisabled() && !chest->IsDeleted() && menu->vendorChestRef.get().get() == chest.get() &&
                     menu->containerInv.inventoryRef.get().get() == chest.get() && player &&
                     menu->playerInv.inventoryRef.get().get() == player && !menu->containerInv.entriesInvalid &&
