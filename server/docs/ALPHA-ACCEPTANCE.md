@@ -336,7 +336,9 @@ See `managers/BglManager/README.md`, "Letters".
 ## Background Life encounters and conversations
 
 - [ ] Compare a current meeting with a rolled-back one and an old client. Only the current, matched vendor gets
-  chest stacks. Verify base values stay separate from recorded whole-cap unit prices and no trade runs.
+  chest stacks. Compare shop categories with the economy on and off. Check a rounded lot, a declined
+  player offer and a verified sale. Only the verified sale should report caps paid by the player.
+  Verify base values stay separate from recorded whole-cap unit prices and no trade runs.
 
 See `managers/BglManager/README.md`, "Encounters" and "Conversations between NPCs".
 

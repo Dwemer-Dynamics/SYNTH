@@ -55,6 +55,27 @@ final class BglEconomy
     // Most merchants a run is told about.
     public const MERCHANTS_LISTED = 8;
 
+    /** Describe only settled lots, using their signed movements even if shop rates have since changed. */
+    public static function recordedDeal(array $row): string
+    {
+        $direction = match ($row['action']) {
+            'buy' => 1,
+            'sell' => -1,
+            default => 0,
+        };
+        if ($row['status'] !== 'done' || !$direction || !isset(self::GOODS_NAMES[$row['goods']])) {
+            return '';
+        }
+        $quantity = $direction * $row['goods_count'];
+        $total = -$direction * $row['caps'];
+        if ($quantity <= 0 || $total <= 0) {
+            return '';
+        }
+
+        $unit = $total % $quantity === 0 ? ' Recorded unit price: ' . intdiv($total, $quantity) . ' caps each.' : '';
+        return 'Past deal (total for the lot, no current quote): ' . BglDrive::describe($row) . $unit;
+    }
+
     /** Whether driven NPCs trade: BGL_ECONOMY (off by default) with drive mode on. */
     public static function enabled(): bool
     {
