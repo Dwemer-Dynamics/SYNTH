@@ -44,8 +44,13 @@ final class DialogueManager
     {
         $timing = new DialogueStageTiming();
         try {
-            try { $turn = $this->admit($event); }
-            catch (TurnRejected $rejected) {
+            try {
+                if (SongLibrary::requested($event)) {
+                    $this->performSong($event, $timing);
+                    return;
+                }
+                $turn = $this->admit($event);
+            } catch (TurnRejected $rejected) {
                 $timing->mark('rejected');
                 \Logger::warn('[native-turn] Conversation turn rejected: ' . $rejected->getMessage());
                 $this->output->reject($rejected->getMessage());
@@ -60,6 +65,38 @@ final class DialogueManager
         } finally {
             $timing->emit(is_string($event['request_id'] ?? null) ? $event['request_id'] : '');
         }
+    }
+
+    // Keep the original typed choice outside model, filler and text rewriting paths.
+    private function performSong(array $event, DialogueStageTiming $timing): void
+    {
+        $this->output->assertActive();
+        $request = $this->sessions->admit($event);
+        $character = $this->characters->resolve($request);
+        [$name, $wav] = (new SongLibrary())->select($request, $character);
+        $suffix = $this->output->allocateLine();
+        $lineId = $request->lineId($suffix);
+        if (!\synth_protocol_valid_id($lineId)) throw new TurnRejected('song_request_invalid');
+        try {
+            $speech = SongLibrary::speech($wav, $lineId, $this->output);
+        } catch (\SYNTHProtocolCancelled $error) {
+            throw $error;
+        } catch (\Throwable) {
+            throw new TurnRejected('song_media_unavailable');
+        }
+
+        // A fallback caption names the selection without claiming that anyone heard it.
+        $text = '[Song request: '.$name.']';
+        $this->output->assertActive();
+        $this->utterances->recordInput($request, $request->playerName().': '.$request->text()
+            .' (Talking to '.$character->displayName().')');
+        $this->utterances->recordLine($request, $character, $lineId, $text);
+        $this->output->assertActive();
+        $this->output->dialogue($suffix, $lineId, ['speaker' => $character->identity,
+            'native_turn' => true, 'text' => $text, 'speech' => $speech]);
+        $this->output->assertActive();
+        $state = $this->output->complete();
+        if ($state !== null) $timing->terminal($state);
     }
 
     // The first unmet requirement is the reported reason.

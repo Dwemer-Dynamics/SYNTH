@@ -1,5 +1,35 @@
 # DialogueManager
 
+## Saved songs
+
+Address one registered NPC in Standard mode and type `/talk /song blue-road`.
+Only this explicit native conversation command selects a recording. Ordinary requests
+and generated text cannot start playback. No music service, filler or speech synthesis runs.
+
+To opt in, install a recording you may share with game clients in
+`/var/lib/synth/songs/<playthrough_id>/<profile_id>/<identity_id>/blue-road.wav`.
+Use the exact identifiers from the server. This query lists registry bindings before live checks.
+
+```sql
+SELECT a.playthrough_id, n.profile_id, a.id AS identity_id, a.origin_plugin, a.full_form_id
+FROM core_actor_identity a JOIN core_npc n ON n.actor_identity_id = a.id
+WHERE a.game = 'fo4';
+```
+
+Keep the tree operator-owned and readable by the server. Use regular files without links,
+a name of 1 to 48 lowercase ASCII letters, digits, underscores or hyphens starting with a letter
+or digit, and mono 24 kHz signed 16-bit PCM WAV with a standard 44-byte header, up to three minutes.
+The filename without the extension selects the track. Remove it to stop future selection.
+This library is shared across saves within the same playthrough and profile binding.
+Playback copies the recording to the normal content-addressed media cache. Removing the
+source does not revoke a cached copy or interrupt a running line. Use only nonprivate media.
+
+The claimed snapshot must identify both living actors outside combat. The performer must
+be nonhostile, standing and unarmed or holstered. An owned conversation hold is allowed.
+Missing evidence or invalid media rejects the command. The existing NPC speech queue owns
+menu pause, interruption, spatial mix and cancellation. A caption identifies the request.
+Only an audio completion receipt records spoken delivery. Text fallback records presentation.
+
 ## Spectator admission
 
 After wire validation, the game entry checks typed and recorded player input before dispatch or a request claim.
