@@ -352,7 +352,8 @@ $openActor = static function (ResponseInterface $response, array $query, string 
     $playthrough = $query['playthrough'] ?? null;
     $plugin = $query['plugin'] ?? '';
     $runtime = $query['runtime'] ?? '';
-    if (!is_string($form) || !preg_match('/^0x[0-9A-F]{8}$/D', $form) || in_array($form, ['0x00000000', '0x00000014'], true)
+    if (!is_string($form) || !preg_match('/^(?:0x[0-9A-F]{8}|local-[0-9a-f]{6})$/D', $form)
+        || in_array($form, ['0x00000000', '0x00000014', 'local-000000'], true)
         || !is_string($playthrough) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $playthrough)
         || !is_string($plugin) || !is_string($runtime) || count($query) !== 4
         || count($keys) !== 4 || array_diff(['tab', 'actor', 'playthrough', str_starts_with($form, '0xFF') ? 'runtime' : 'plugin'], $keys) !== []

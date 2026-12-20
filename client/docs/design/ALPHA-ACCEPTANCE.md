@@ -78,6 +78,10 @@
       after Stop, and saved samples. Repeat after reconnect and load. Check keyboard focus and
       double-clicks at enlarged scales in the embedded view.
 
+## Settings browser shortcuts
+
+- [ ] Verify Narrators keeps the speaker, dirty edits block Web, duplicate names open distinct profiles and NPCs, expired selections fail and older hosts hide links.
+
 ## Flat Profiles overview
 
 - [ ] Browse a second-page namesake. Refresh after reordering and changing the assignment.
@@ -88,6 +92,15 @@
 - [ ] Check slots 1–4 with a missing placement, a duplicate and a match on the next page.
       Browse a profile above slot 4. Confirm the target assignment stays unchanged and
       Refresh clears the old summary while loading. Check scrolling at enlarged menu scale.
+
+## Flat model selection
+
+- [ ] Check Global and two same-name profiles, including an unslotted profile. Try slot 1–4,
+      clear it, and verify a different owner cannot be displaced. Check the separate chat slots.
+- [ ] Change and discard voice, vision and mode choices. Confirm inheritance after clearing.
+      Check fallback order without enabling the chain. Inspect the page for provider details.
+- [ ] Change load, reopen, lose a save reply and try an old server. Require fresh readback,
+      no automatic retry and a usable return to ordinary inspection.
 
 ## Flat Profiles edit fixture
 
@@ -121,7 +134,8 @@
 - [ ] Edit across both tabs and search. Save once and verify all eight values. Check that a late
       read cannot replace the draft and that reopening picks up dashboard changes.
 
-- [ ] In the private flat fixture, omit star support. Keep switches and any advertised positions.
+- [ ] Remove and re-star a switch with an unsaved draft. Check dashboard order, save switches
+      and confirm the stars remain editable. Omit star support. Keep switches and any advertised positions.
       Refuse a Common read with no uncertain change and check that switches can remain editable.
 - [ ] Lose a star reply after commit. Reopen, replace the publication and try an older peer.
       Keep writes blocked through all three. Require fresh editable Globals negotiation and a

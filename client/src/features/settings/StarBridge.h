@@ -1,4 +1,4 @@
-// Private game-thread adapter for the flat Settings DOM. No route registration.
+// Game-thread adapter for the flat Settings DOM.
 #pragma once
 
 #include "StarSession.h"
@@ -15,6 +15,11 @@ public:
         std::atomic_size_t& argProfileWrites, StarSession::Token argSession,
         StarSession::Current argCurrent, StarSession::Exchange argExchange);
     void close();
+    bool busy() const { return pending.has_value() || host.pending != nullptr; }
+    // A dashboard handoff must preserve unresolved writes and drafts retained by the host.
+    [[nodiscard]] bool blocksWeb() const {
+        return busy() || host.fenced() || host.view.conflict || host.view.draft != host.view.baseline;
+    }
     [[nodiscard]] bool command(std::string_view argBody, Deadline argEnd);
     [[nodiscard]] std::optional<std::string> pump();
 

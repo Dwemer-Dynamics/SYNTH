@@ -159,7 +159,7 @@ public:
                     return view_;
                 }
                 view_ = {View::State::detail, {{{}, item.name + " (" + item.plugin + " " + item.local + ")"}}, 0};
-                selected_ = {};
+                // Keep the validated placement until discard, expiry or ownership loss.
             }
             child_->cancel();
             child_.reset();
@@ -167,6 +167,11 @@ public:
             expires_ = argNow + std::chrono::seconds{30};
         } catch (const std::exception&) { clear(); }
         return view_;
+    }
+
+    // Called immediately after the frame's disclosure and expiry check.
+    const Codec::Item* editor() const {
+        return view_.state == View::State::detail ? &selected_ : nullptr;
     }
 
 private:

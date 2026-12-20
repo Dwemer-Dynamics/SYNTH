@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/settings-models.schema.json",
+  "title": "Flat model choices and single selection",
+  "type": "object", "additionalProperties": false,
+  "required": ["type", "session_id", "playthrough_id", "generation", "context_request_id", "context_sequence", "opening", "request_id"],
+  "properties": {
+    "type": {"enum": ["settings.models.v1", "settings.models.save.v1"]},
+    "session_id": {"$ref": "#/$defs/id"}, "playthrough_id": {"$ref": "#/$defs/id"},
+    "context_request_id": {"$ref": "#/$defs/id"}, "context_sequence": {"$ref": "#/$defs/sequence"},
+    "generation": {"$ref": "#/$defs/sequence"}, "opening": {"$ref": "#/$defs/sequence"},
+    "request_id": {"$ref": "#/$defs/sequence"}, "expected": {"$ref": "#/$defs/hash"},
+    "profile": {"$ref": "#/$defs/choice"}, "choice": {"$ref": "#/$defs/choice"},
+    "field": {"$ref": "#/$defs/field"}, "ok": {"const": true, "type": "boolean"},
+    "edit": {"$ref": "#/$defs/hash"},
+    "values": {
+      "type": "object", "additionalProperties": false, "required": ["llm", "tts", "stt", "itt", "modes", "groups"],
+      "properties": {
+        "llm": {"$ref": "#/$defs/options"}, "tts": {"$ref": "#/$defs/options"},
+        "itt": {"$ref": "#/$defs/options"}, "stt": {"$ref": "#/$defs/options"},
+        "modes": {"type": "array", "maxItems": 8, "items": {"type": "array", "minItems": 3, "maxItems": 3,
+          "prefixItems": [{"$ref": "#/$defs/record"}, {"$ref": "#/$defs/label"}, {"type": "boolean"}]}},
+        "groups": {"type": "array", "minItems": 1, "maxItems": 257, "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "label", "enabled", "fields"],
+          "properties": {
+            "id": {"$ref": "#/$defs/choice"}, "label": {"$ref": "#/$defs/label"}, "enabled": {"type": "boolean"},
+            "fields": {"type": "object", "minProperties": 4, "maxProperties": 18,
+              "propertyNames": {"$ref": "#/$defs/field"}, "additionalProperties": {"$ref": "#/$defs/choice"}}
+          }
+        }}
+      }
+    }
+  },
+  "oneOf": [
+    {"properties": {"type": {"const": "settings.models.v1"}}, "maxProperties": 8},
+    {"properties": {"type": {"const": "settings.models.save.v1"}}, "required": ["expected", "profile", "field", "choice"],
+      "maxProperties": 12, "if": {"properties": {"field": {"const": "slot"}}},
+      "then": {"properties": {"profile": {"minimum": 1}, "choice": {"maximum": 4}}}},
+    {"required": ["ok", "edit", "values"], "maxProperties": 11}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "sequence": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "label": {"type": "string", "maxLength": 80},
+    "record": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "choice": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "field": {"type": "string", "pattern": "^(?:speech|player|vision|life|slot|voice|primary|secondary|tertiary|fourth|fallback|second|third|mode[1-9][0-9]{0,9})$"},
+    "options": {"type": "array", "maxItems": 200, "items": {"type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [{"$ref": "#/$defs/record"}, {"$ref": "#/$defs/label"}]}}
+  }
+}

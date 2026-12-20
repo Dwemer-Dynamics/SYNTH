@@ -1,4 +1,4 @@
-// Offline flat host. The game thread owns all state except the queued exchange.
+// Flat Settings session. The game thread owns all state except the queued exchange.
 #pragma once
 
 #include "NativeStars.h"
@@ -68,7 +68,8 @@ private:
     Exchange exchangeRequest;
     NativeStars codec;
     Owner owner;
-    std::string lastEdit;
+    std::string lastEdit, revision;
+    bool atCapacity{};
     Id serial{}, lastRequest{}, lastOpening{};
     std::shared_ptr<Work> pending;
     std::shared_ptr<NativeGlobals> globals;

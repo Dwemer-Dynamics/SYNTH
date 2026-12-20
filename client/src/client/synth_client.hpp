@@ -5,8 +5,8 @@
 
 #include "client/conversation_continuity.hpp"
 #include "net/http.hpp"
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
-#include "../../private/settings/StarSession.h"
+#if !defined(SYNTH_WITH_F4SEVR)
+#include "features/settings/StarSession.h"
 #endif
 #include "features/speech/FillerTurn.h"
 #include "features/chat/ChatPanel.h"
@@ -1582,11 +1582,11 @@ public:
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+#if !defined(SYNTH_WITH_F4SEVR)
         return postPanel(route, std::move(body), expected, token, HttpRequest::Common::none, {});
     }
 
-    // Private worker adapter. Resolve the typed receipt without casting the opaque pointer
+    // Flat Settings worker adapter. Resolve the typed receipt without casting the opaque pointer
     // or substituting a newer publication with identical wire fields.
     [[nodiscard]] StarSession::Exchange flatStarExchange() {
         return [this](const StarSession::Request& request) -> StarSession::Reply {
@@ -1618,7 +1618,7 @@ private:
 #endif
         const bool profile = route == "dialogue/profile";
         const bool inspection = route == "settings/profiles";
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+#if !defined(SYNTH_WITH_F4SEVR)
         const bool globals = inspection || route == "settings/globals" ||
             (common == HttpRequest::Common::star && route == "settings/star");
 #else
@@ -1651,7 +1651,7 @@ private:
                 .accept = "application/json",
                 .maximum_response_bytes = inspection ? 524288U : globals ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+#if !defined(SYNTH_WITH_F4SEVR)
             request.common = common;
             if (end != StarSession::Deadline{}) {
                 if (!grant || !token.child_of(grant->token)) return {409, {}};
@@ -1678,7 +1678,7 @@ private:
         }
     }
 
-#if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
+#if !defined(SYNTH_WITH_F4SEVR)
 public:
 #endif
     // Worker-only private narrator request bound to an acknowledged context of this generation. Narrator lines are

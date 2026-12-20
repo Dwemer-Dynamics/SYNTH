@@ -50,15 +50,9 @@ final class NativeGlobals {
         return $input;
     }
 
-    /** The CLI harness must attest worker readiness on every request. Withdrawal does not revoke receipts. */
-    public static function favoriteFixtureReady(): bool {
-        return PHP_SAPI === 'cli' && defined('SYNTH_CLI_INDEPENDENT_STARS_READY')
-            && SYNTH_CLI_INDEPENDENT_STARS_READY === true;
-    }
-
-    /** Private experiment only. A separate request must prove the current switch edit before obtaining a star receipt. */
+    /** Require the negotiated offer before issuing a one-use, revision-bound membership receipt. */
     public static function favorite(string $body, array $server): array {
-        if (!self::favoriteFixtureReady() || !\Synth\Lib\LocalAccess::allowsNativePanel($server)
+        if (!\Synth\Lib\LocalAccess::allowsNativePanel($server)
             || ($server['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api'
             || !\Synth\Lib\LocalAccess::allows($server) || \Synth\Lib\SameOriginRequest::refusal($server, true) !== null
             || ($server['QUERY_STRING'] ?? '') !== '') {
@@ -83,8 +77,9 @@ final class NativeGlobals {
         return RuntimeContext::withFavoriteLock($owner['session_id'], ConfigManager::EDITABLE_SCOPE, self::KEYS,
             static function (\Closure $favoriteOwner) use ($owner, $input, $save): array {
                 // A successful star must leave the switch draft usable. Globals negotiation or switch save retires both.
-                $globals = self::snapshot($owner, true, true);
-                if (!isset($globals['edit']) || (!$save && !hash_equals($globals['edit'], $input['expected']))) {
+                $globals = self::snapshot($owner, true, true, stars: true);
+                if (!isset($globals['edit'], $globals['stars'])
+                    || (!$save && !hash_equals($globals['stars'], 'independent-v1:' . $input['expected']))) {
                     throw new \DomainException();
                 }
                 $manager = new FavoriteSettings();
@@ -104,6 +99,8 @@ final class NativeGlobals {
                 // setFlat compares the full revision again under the web writer's row lock.
                 $result = $manager->setFlat($flat['revision'], str_replace($digit, '', $flat['favorites']),
                     $input['favorite'] ? $digit : '');
+                // Consume under the same lock, even if a later dashboard edit restores this order.
+                $favoriteOwner(true);
                 return $owner + ['ok' => true, 'positions' => $result['favorites']];
             });
     }
@@ -133,14 +130,14 @@ final class NativeGlobals {
     }
 
     /** Bind the read to the acknowledged flat context. Check again before releasing the snapshot. */
-    public static function read(array $input, bool $negotiate = false, bool $favorites = false): array {
+    public static function read(array $input, bool $negotiate = false, bool $favorites = false, bool $stars = false): array {
         return RuntimeContext::withGlobalsRead($input['session_id'], $negotiate,
-            static fn (bool $editable): array => self::snapshot($input, $editable, false, rotate: true, favorites: $favorites));
+            static fn (bool $editable): array => self::snapshot($input, $editable, false, rotate: true, favorites: $favorites, stars: $stars));
     }
 
     /** Save already holds the exclusive session guard and additionally locks the compared rows. */
     private static function snapshot(array $input, bool $negotiate, bool $lock, bool $rotate = false,
-        bool $favorites = false): array {
+        bool $favorites = false, bool $stars = false): array {
         if (!RuntimeContext::canReadGlobals($input, $lock)) {
             throw new \DomainException();
         }
@@ -179,6 +176,10 @@ final class NativeGlobals {
             $input['edit'] = hash('sha256', json_encode([$nonce, $stamp, $input['opening'], $input['context_request_id'],
                 $input['context_sequence'], $input['playthrough_id'], $values,
                 array_map(static fn ($key) => $stored[$key] ?? null, self::KEYS)], JSON_THROW_ON_ERROR));
+            // A legacy switch grant alone cannot request an independent star receipt.
+            if ($stars && ($lock || isset($input['favorites']))) {
+                $input['stars'] = 'independent-v1:' . hash_hmac('sha256', 'offer.v1:' . $input['edit'], $nonce);
+            }
         }
         return $input + ['ok' => true, 'values' => $values,
             'revision' => hash('sha256', json_encode($values, JSON_THROW_ON_ERROR))];

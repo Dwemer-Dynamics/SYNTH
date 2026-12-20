@@ -175,6 +175,7 @@ def validate(value: Any, schema: dict[str, Any], schema_path: Path, at: str = "$
 # The in-game chat panel's HTTP bodies (P48) name themselves by `type`, not by `schema`.
 KNOWN_PANEL_TYPES = {"settings.known.page.v1", "settings.known.detail.v1",
                      "settings.known.page.v2", "settings.known.detail.v2"}
+MODEL_PANEL_TYPES = {"settings.models.v1", "settings.models.save.v1"}
 PROFILE_PANEL_TYPES = {"settings.profiles.v1", "settings.profiles.save.v1"}
 CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
                     "scene.note.clear", "scene.note"}
@@ -183,6 +184,8 @@ CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history
 def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
     if "schema" not in value and value.get("type") in KNOWN_PANEL_TYPES:
         return PROTOCOL / "v2/schemas/settings-known.schema.json"
+    if "schema" not in value and value.get("type") in MODEL_PANEL_TYPES:
+        return PROTOCOL / "v2/schemas/settings-models.schema.json"
     if "schema" not in value and value.get("type") in PROFILE_PANEL_TYPES:
         return PROTOCOL / "v2/schemas/settings-profiles.schema.json"
     if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
@@ -227,7 +230,7 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             validate_payloads(message["payload"], path)
         return
     # Direct panel bodies have no payload envelope.
-    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | PROFILE_PANEL_TYPES | KNOWN_PANEL_TYPES:
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | PROFILE_PANEL_TYPES | KNOWN_PANEL_TYPES | MODEL_PANEL_TYPES:
         return
     if value.get("schema") in {
         "synth.media.v1",

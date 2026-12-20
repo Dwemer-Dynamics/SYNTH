@@ -16,6 +16,14 @@ The [assigned profile format](../../protocol/v2/README.md#assigned-profile-filte
 checks stored assignments before pagination and repeats the check for detail.
 A changed or unavailable selection requires a fresh user choice.
 
+## Flat model selection
+
+The [selection messages](../../protocol/v2/README.md#flat-model-selection) use the native
+Profiles endpoint. Require direct local management access, `X-Synth-Request: edit-api`,
+`X-Synth-Models: selection-v1` and same-origin checks on both read and save. No browser,
+proxy or ordinary inspection can obtain a model edit receipt. Missing storage or a conflicting
+edit requires a fresh read. These requests never activate assigned memory editing.
+
 ## Flat Profiles edit fixture
 
 The existing direct flat POST to `/api/v1/settings/profiles` reads `settings.profiles.v1`.
