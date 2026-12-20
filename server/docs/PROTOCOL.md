@@ -1,14 +1,5 @@
 # SYNTH protocol contract
 
-## Barter quantity offers
-
-With an enrolled vendor's quantity dialog open on flat Fallout 4, run
-`php bin/barter-quote.php SESSION PLAYTHROUGH VENDOR_REF ORIGIN_PLUGIN` from the server directory.
-Use the full reference ID (for example `0x0001D16A`) and exact plugin spelling. Exit 0 reports the
-selected row, direction, quantity and displayed total at capture. Exit 1 means unavailable.
-The observation expires with that selection. It never authorizes payment, creates a receipt or
-updates a stock sample. Older clients, VR and menus without a verified dialog provide no offer.
-
 The optional `actors.positions` vendor read binds up to two participants to a session and generation.
 See [vendor chest samples](../managers/BglManager/README.md#vendor-chest-samples) for prompt limits.
 
@@ -74,6 +65,15 @@ Both handlers verify the stored session listing under the current context lock.
 Optional v2 post-combat companion comments use negotiated participant evidence and
 the `companion_combat_comment` trigger. See [the feature contract](COMPANION-COMBAT-COMMENTS.md).
 The v1 contract remains unchanged.
+
+## Barter quantity offers
+
+With an enrolled vendor's quantity dialog open on flat Fallout 4, run
+`php bin/barter-quote.php SESSION PLAYTHROUGH VENDOR_REF ORIGIN_PLUGIN` from the server directory.
+Use the full reference ID (for example `0x0001D16A`) and exact plugin spelling. Exit 0 reports the
+selected row, direction, quantity and displayed total at capture. Exit 1 means unavailable.
+The observation expires with that selection. It never authorizes payment, creates a receipt or
+updates a stock sample. Older clients, VR and menus without a verified dialog provide no offer.
 
 ## Confirmed NPC trade
 
