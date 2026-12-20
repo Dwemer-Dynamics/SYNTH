@@ -1,5 +1,9 @@
 # SYNTH developer handoff
 
+## VR dashboard shortcuts
+
+The VR keyboard binding uses [HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) and existing desktop dashboard routes. Motion-controller navigation and in-headset editing remain unsupported.
+
 ## Speech mix and music restoration
 
 See [game audio and speech](NPC-SPEECH-OWNERSHIP.md#game-audio-and-speech).
