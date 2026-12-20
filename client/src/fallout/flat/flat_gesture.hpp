@@ -1,68 +1,115 @@
+// Flat game-thread dialogue gestures. Resolve the retained speaker again at presentation.
 #pragma once
+#include "client/mouth_busy.hpp"
 #include "fallout/commonlib_actions.hpp"
+#include "fallout/flat/flat_speech_exclusion.hpp"
 #include "presentation/dialogue_presentation.hpp"
-#include <bit>
 #include <chrono>
 #include <unordered_map>
 
 namespace synth::adapters::commonlib {
-// Gesture idles (speech.gesture.v1, flat only). When a line whose caption carries a gesture starts playing or reading,
-// its speaker plays that Fallout4.esm idle through SYNTHWait.GestureByFormIds (Actor.PlayIdle). At most one gesture per
-// line and one per NPC every 10 s. A dead, unloaded, fighting, seated, busy or scene-held speaker is skipped. The VM sees
-// only form IDs. In-game playback is unproven: an idle the behaviour graph refuses simply does not play.
 class FlatGesture final {
+    using Caption = presentation::DialogueCaptions::Caption;
+    using Gesture = presentation::DialogueCaption::Gesture;
     static constexpr auto kCooldown = std::chrono::seconds{10};
-    inline static std::weak_ptr<const presentation::DialogueCaption> last_;
+    inline static std::uint64_t generation_{};
     inline static std::unordered_map<std::uint32_t, core::SnapshotClock::time_point> recent_;
 
-    // Null when the speaker can gesture now; otherwise why not.
-    static const char* refusal(const presentation::DialogueCaption::Gesture& gesture) {
-        if (gesture.speaker_form_id == 0 || gesture.speaker_form_id == 0x14 || gesture.idle_form_id == 0 || menu_mode_active())
-            return "owner or menu state";
-        if (gesture.playthrough_id != playthrough_id()) return "playthrough changed";
-        auto* speaker = RE::TESForm::GetFormByID<RE::Actor>(gesture.speaker_form_id);
-        if (!speaker || speaker == RE::PlayerCharacter::GetSingleton() ||
-            !plugin_name_equal(origin_plugin(*speaker), gesture.speaker_plugin))
-            return "live speaker identity changed";
-        if (speaker->IsDeleted() || speaker->IsDisabled() || speaker->IsDead(false) || !speaker->Get3D())
-            return "speaker unavailable";
-        const auto scene_flags = static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage) |
+    // A valid wire form alone does not authorize an arbitrary idle.
+    static bool reviewed(const Gesture& gesture) {
+        switch (gesture.idle_form_id) {
+        case 0x038C7B: return gesture.cue == "positive_response";
+        case 0x038C7A: return gesture.cue == "negative_response";
+        case 0x038C7C: return gesture.cue == "shrug";
+        case 0x118013: return gesture.cue == "laugh";
+        case 0x1E81AC: return gesture.cue == "hand_on_chin";
+        case 0x1793E3: return gesture.cue == "point_far";
+        case 0x1793E7: return gesture.cue == "salute";
+        case 0x141F3C: return gesture.cue == "applause";
+        default: return false;
+        }
+    }
+
+    // Refuse replaced bases, other saves, dynamic references and native scene or mouth owners.
+    static RE::Actor* resolve(const presentation::DialogueCaption& line) {
+        const auto& gesture = *line.gesture;
+        const auto& owner = line.admission->actors.front();
+        if (!owner.form_id || owner.form_id == 0x14 || owner.form_id >= 0xFF000000 || !owner.base_form_id ||
+            owner.origin_plugin.empty() || owner.base_origin_plugin.empty() || owner.playthrough_id.empty() ||
+            owner.form_id != gesture.speaker_form_id || owner.origin_plugin != gesture.speaker_plugin ||
+            owner.playthrough_id != gesture.playthrough_id || !owner.session.same_owner(line.cancellation) ||
+            client::MouthBusy::get().busy_or_contended(owner.form_id, line.generation)) return nullptr;
+        try {
+            if (owner.playthrough_id != playthrough_id()) return nullptr;
+        } catch (const std::runtime_error&) {
+            return nullptr;  // Save manager retired during the transition.
+        }
+        auto* actor = RE::TESForm::GetFormByID<RE::Actor>(owner.form_id);
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!actor || !player || actor == player || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead(false) ||
+            !actor->Get3D() || !actor->race || actor->race->GetFormID() != 0x13746 ||
+            !actor->currentProcess || !actor->currentProcess->middleHigh || !actor->GetParentCell() ||
+            actor->GetParentCell() != player->GetParentCell() || player->IsDead(false) || player->IsInCombat() ||
+            !(actor->GetPosition().GetDistance(player->GetPosition()) <= 3000.0F) ||
+            !plugin_name_equal(origin_plugin(*actor), owner.origin_plugin)) return nullptr;
+        auto* npc = actor->GetNPC();
+        if (!npc || npc->GetFormID() != owner.base_form_id ||
+            !plugin_name_equal(origin_plugin(*npc), owner.base_origin_plugin)) return nullptr;
+        const auto flags = static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage) |
+            static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kSceneHeadtrackRotation) |
             static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kIsInKillMove);
-        if (!speaker->currentProcess || speaker->IsInCombat() || speaker->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
-            speaker->knockState != 0 || speaker->flyState != 0 || speaker->staggered || speaker->inSyncAnim ||
-            speaker->interactingState != RE::INTERACTING_STATE::kNotInteracting || (speaker->niFlags.flags & scene_flags) != 0)
-            return "speaker fighting, seated, busy or in a scene";
-        return nullptr;
+        if (actor->IsInCombat() || actor->GetCurrentScene() || actor->IsTalking() || actor->talkingToPlayer ||
+            !FlatSpeechExclusion::dialogue_check_available() || FlatSpeechExclusion::native_dialogue_playing(*actor) ||
+            actor->lifeState || actor->knockState ||
+            actor->flyState || actor->staggered || actor->inSyncAnim || actor->meleeAttackState ||
+            actor->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || (actor->niFlags.flags & flags) ||
+            actor->interactingState != RE::INTERACTING_STATE::kNotInteracting ||
+            RE::PowerArmor::ActorInPowerArmor(*actor)) return nullptr;
+        return actor;
+    }
+
+    // Submit once synchronously. Never queue a VM task that can outlive cancellation or stop someone else's idle.
+    static void attempt(RE::Actor& actor, const presentation::DialogueCaption& line) {
+        const auto& gesture = *line.gesture;
+        const auto now = core::SnapshotClock::now();
+        std::erase_if(recent_, [&](const auto& entry) { return now - entry.second >= kCooldown; });
+        const auto* process = actor.currentProcess->middleHigh;
+        if (recent_.contains(gesture.speaker_form_id) || recent_.size() >= 64 || process->currentIdle ||
+            process->furnitureIdle || process->currentFurniture || process->occupiedFurniture ||
+            process->reservationSlot >= 0 || actor.weaponState != RE::WEAPON_STATE::kSheathed ||
+            actor.IsSwimming() || actor.DoGetSprinting() || !(std::abs(actor.DoGetCurrentSpeed()) <= 0.1F)) return;
+        auto* idle = RE::TESForm::GetFormByID<RE::TESIdleForm>(gesture.idle_form_id);
+        if (!idle || idle->IsDeleted() || !plugin_name_equal(origin_plugin(*idle), "Fallout4.esm") ||
+            (idle->parentIdle && gesture.cue != "laugh") || !actor.CanUseIdle(idle) ||
+            line.cancellation.is_cancelled() || !line.scene_ready(core::SnapshotClock::now())) return;
+        recent_[gesture.speaker_form_id] = now;
+        const bool accepted = actor.currentProcess->PlayIdle(actor, idle, nullptr);
+        REX::INFO("SYNTH gesture: {} on {:08X} accepted={}", gesture.cue, gesture.speaker_form_id, accepted);
     }
 
 public:
-    // Game thread, once per frame, with the caption presented now.
-    static void pump(const presentation::DialogueCaptions::Caption& caption, std::uint64_t generation, bool enabled, bool paused) {
-        if (!caption || !caption->gesture || !enabled || paused || caption->generation != generation ||
-            caption->cancellation.is_cancelled() || caption->scene_rejected() || caption == last_.lock()) return;
+    // The one-shot idle and optional per-frame mouth accent share the same live speaker checks.
+    static Caption pump(const Caption& caption, std::uint64_t generation, bool enabled, bool paused,
+                        bool expressions, bool caption_accepted) {
+        if (!enabled || generation_ != generation) {
+            recent_.clear();
+            generation_ = generation;
+        }
+        if (!enabled || paused || !caption || !caption->gesture || (caption->gesture_attempted && !expressions) ||
+            !generation || caption->generation != generation || caption->cancellation.generation().value() != generation ||
+            caption->cancellation.is_cancelled() || !caption->admission || !caption->admission->original ||
+            caption->admission->original->generation().value() != generation ||
+            caption->admission->original->variant() != core::RuntimeVariant::flat ||
+            caption->admission->actors.empty() || !caption->scene_ready(core::SnapshotClock::now()) ||
+            !reviewed(*caption->gesture) || menu_mode_active()) return {};
         const auto state = caption->delivery->load(std::memory_order_acquire);
-        if (state != presentation::DialogueDelivery::playing && state != presentation::DialogueDelivery::reading) return;
-        last_ = caption;
-        const auto& gesture = *caption->gesture;
-        const auto now = core::SnapshotClock::now();
-        if (const auto found = recent_.find(gesture.speaker_form_id); found != recent_.end() && now - found->second < kCooldown)
-            return;
-        if (const auto* reason = refusal(gesture)) {
-            REX::INFO("SYNTH gesture: {} on {:08X} skipped: {}", gesture.cue, gesture.speaker_form_id, reason);
-            return;
-        }
-        auto* game = RE::GameVM::GetSingleton();
-        const auto vm = game ? game->GetVM() : nullptr;
-        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-        if (!vm || !vm->DispatchStaticCall("SYNTHWait", "GestureByFormIds", callback,
-                std::bit_cast<std::int32_t>(gesture.speaker_form_id), std::bit_cast<std::int32_t>(gesture.idle_form_id))) {
-            REX::WARN("SYNTH gesture: script dispatch rejected; check SYNTHWait.pex");
-            return;
-        }
-        std::erase_if(recent_, [&](const auto& entry) { return now - entry.second >= kCooldown; });
-        recent_[gesture.speaker_form_id] = now;
-        REX::INFO("SYNTH gesture: {} on {:08X} (Fallout4.esm idle {:06X})", gesture.cue, gesture.speaker_form_id,
-                  gesture.idle_form_id);
+        if (state != presentation::DialogueDelivery::playing &&
+            !(caption_accepted && state == presentation::DialogueDelivery::reading)) return {};
+        const bool first = !std::exchange(caption->gesture_attempted, true);
+        auto* actor = resolve(*caption);
+        if (!actor) return {};
+        if (first) attempt(*actor, *caption);
+        return expressions ? caption : Caption{};
     }
 };
 }  // namespace synth::adapters::commonlib

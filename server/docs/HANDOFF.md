@@ -1163,6 +1163,10 @@ workstation-specific deployment receipts, hashes and backup paths. It was not a 
 specification. Documents that cite it for evidence or remaining gates now point here. Current
 open requirements are listed above and in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md).
 
+## Dialogue gesture cues and mouth accents
+
+GestureCatalog routes additional direct reply moods to the same eight reviewed records. The existing flat gesture capability and global switch still gate delivery. No schema or voice changes.
+
 ## Ordinary dialogue delivery receipts
 
 The optional protocol v2 grant requires turn ownership. Ordinary NPC lines with pending

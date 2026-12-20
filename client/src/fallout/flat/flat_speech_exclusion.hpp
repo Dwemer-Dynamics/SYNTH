@@ -78,6 +78,9 @@ public:
         return true;
     }
 
+    // Optional effects need a verified playback query. An unavailable query never proves silence.
+    [[nodiscard]] static bool dialogue_check_available() { return supported() && playing_supported(); }
+
     // Read-only corroboration for vanilla dialogue capture: the audio manager reports the actor's index-0
     // dialogue sound as playing. Audited 1.11.240 IsPlaying (ID 2267046, RVA 162DE60): with assumeSuccess
     // clear on a local copy it skips the cached handle state and returns the manager's tracked-sound playing
@@ -144,7 +147,7 @@ private:
         return true;
     }
 
-    // Separate from supported(): an IsPlaying mismatch disables only vanilla dialogue corroboration.
+    // Separate from supported(): an IsPlaying mismatch disables corroboration and optional gestures.
     [[nodiscard]] static bool playing_supported() {
         if (playing_attempted_) return playing_verified_;
         playing_attempted_ = true;
