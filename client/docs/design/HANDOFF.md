@@ -6,7 +6,8 @@ The flat position reader supports an explicit, single-vendor [quantity observati
 Only the displayed lot is copied. Never use a list index as an inventory handle or trade instruction.
 
 See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
-Only observed meeting arrivals enter context. Work and estimated travel remain local.
+Only observed meeting arrivals enter context. Simulated stops can prompt a loaded walk.
+Verified work packages stay active while the same owner and stationary actor keep passing checks.
 
 ## Native dialogue captions
 
@@ -30,6 +31,10 @@ collision and restoration independently on flat and VR.
 See [single-item equipment](ACTION-INVENTORY-OBSERVATIONS.md#vr-single-item-equipment).
 The VR adapter checks mappings at startup and negotiates the existing equipment receipt.
 Native acceptance remains open.
+
+## Room rentals
+
+An innkeeper referral leaves payment and bed ownership with Fallout. Use Talk to see whether the room is available.
 
 ## Manual conversation groups
 
@@ -197,7 +202,7 @@ Retirement closes the device before remote cleanup. See [desktop input](SPEECH-P
 
 ## Dialogue gesture cues and mouth accents
 
-Flat gesture playback now uses the game-thread idle API. See [Speech polish](SPEECH-POLISH.md) for optional gesture expressions and silent caption timing. Native results remain unverified.
+Flat replies can greet and point left, right or back. Enabled gestures retain a slot at the 128-entry limit. Flat gesture playback uses the game-thread idle API. See [Speech polish](SPEECH-POLISH.md) for optional gesture expressions and silent caption timing. Native results remain unverified.
 
 ## Speech polish candidate (P49)
 
@@ -1038,7 +1043,7 @@ decisions remain open.
 
 ## Worn gear
 
-Flat v2 supports negotiated multi-piece UnequipItem. Keep the legacy single-item path on older peers.
+Flat and VR 1.2.72 support negotiated multi-piece UnequipItem on v2. Keep the legacy single-item path on older peers.
 Native acceptance remains open.
 
 ## Player-controlled inventory exchange

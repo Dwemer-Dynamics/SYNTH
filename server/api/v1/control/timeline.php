@@ -41,7 +41,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     $fields = match ($action) {
         'list', 'catalogue' => ['after'],
         'read' => ['archive', 'offset'],
-        'review', 'state' => ['source', 'snapshot', 'label'],
+        'review', 'state', 'branch' => ['source', 'snapshot', 'label'],
         'commit' => ['confirm'],
         default => null,
     };
@@ -52,7 +52,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     }
     $uuid = static fn ($id): bool => is_string($id)
         && preg_match('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/', $id) === 1;
-    $preview = in_array($action, ['review', 'state'], true);
+    $preview = in_array($action, ['review', 'state', 'branch'], true);
     if ((in_array($action, ['list', 'catalogue'], true) && $body['after'] !== '' && !$uuid($body['after']))
         || ($action === 'read' && (!$uuid($body['archive']) || !is_int($body['offset'])
             || $body['offset'] < 0 || $body['offset'] >= 10000))
@@ -86,7 +86,9 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
             session_write_close();
         }
         if ($result === null) {
-            synthApiRefuse(409, 'Check the inactive owner, unfinished work and archive limits. Refresh and review again.', 'unavailable');
+            synthApiRefuse(409, $action === 'branch'
+                ? 'Check the exact saved context, inactive owner, remembered NPCs and unfinished work.'
+                : 'Check the inactive owner, unfinished work and archive limits. Refresh and review again.', 'unavailable');
             return;
         }
     } catch (\Throwable) {

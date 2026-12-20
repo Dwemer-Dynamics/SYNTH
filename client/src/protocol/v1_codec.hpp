@@ -932,8 +932,8 @@ inline Line decode_line(std::string_view wire) {
             decoded.group = true;
         }
         if (const auto* worn = arguments.find("worn")) {
-            if (line.protocol_version != 2 || line.runtime_variant != "flat" || !line.context_sequence ||
-                decoded.name != "unequip_item" || decoded.capability != "action.unequip_item" ||
+            if (line.protocol_version != 2 || (line.runtime_variant != "flat" && line.runtime_variant != "vr") ||
+                !line.context_sequence || decoded.name != "unequip_item" || decoded.capability != "action.unequip_item" ||
                 decoded.target || arguments.as_object().size() != 1 || !worn->is_array() ||
                 worn->as_array().size() < 2 || worn->as_array().size() > 10)
                 throw std::invalid_argument{"invalid worn gear selection"};

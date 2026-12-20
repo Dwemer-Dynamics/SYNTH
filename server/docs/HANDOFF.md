@@ -1,5 +1,9 @@
 # SYNTH server developer handoff
 
+## DwemerDistro Assistant
+
+[Pairing and access](../managers/AssistantManager/README.md) require local Core registration. Only the separate Server Logs Assistant panel submits questions to Core. An unknown outcome ends the pairing. Check Launcher history before reconnecting.
+
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's
@@ -22,6 +26,10 @@ The [extension event table](../managers/ExtensionManager/README.md) lists receip
 memory, plan and relationship notifications. Native writes register observers on the owning request
 transaction. Keep replay returns before registration and publish only after the outer commit.
 An external transaction with no observable commit skips notification. Delivery is best effort.
+
+## Room rentals
+
+See [room rental dialogue](../managers/ActionsManager/README.md). Standard requests at three base-game inns end before action selection.
 
 ## Errand scripts
 
@@ -54,6 +62,12 @@ runtime ID and name a server state copy. This saves discovered and cleared locat
 Background Life drive, job and merchant rules only. Each set allows 10,000 rows, with 4 MiB combined.
 To restore, select the original runtime ID and a state copy, name the undo copy, review both counts
 and type RESTORE. The undo copy can itself be restored. This replaces both sets, including additions.
+Review server branch also includes remembered NPC places and their names. This requires a completed
+reload with the exact saved context, player, lane and versions. After another load, return to that
+same saved context and halt before reviewing a restore. Each branch and undo owns all three sets.
+This is a copy of server values at confirmation time. It cannot recover earlier values from a game
+save, switch runtime IDs, restore history or start gameplay. Unavailable evidence blocks restoration.
+
 Original rule IDs and update timestamps are not restored. Later game observations can update flags.
 
 The server requires an intact player binding and completed latest context, halted or expired sessions,
@@ -1228,7 +1242,7 @@ open requirements are listed above and in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE
 
 ## Dialogue gesture cues and mouth accents
 
-GestureCatalog routes additional direct reply moods to the same eight reviewed records. The existing flat gesture capability and global switch still gate delivery. No schema or voice changes.
+GestureCatalog checks reciprocal toasts, exact greetings and speaker-relative directions before mood selection. The existing flat gesture capability and global switch still gate delivery. No schema or voice changes.
 
 ## Ordinary dialogue delivery receipts
 

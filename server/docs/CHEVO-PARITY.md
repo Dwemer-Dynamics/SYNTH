@@ -69,7 +69,7 @@ Background Life is **lifted**: both are now in scope.
 | D2 | Port the Slim/Twig UI page by page, keeping SYNTH branding (`--synth-*` tokens, Pip-Boy accent) | The legacy `ui/*.php` pages stay until each page's port lands. P07, P08, then P33–P44. |
 | D3 | chevo-style declarative action registry and closed-choice resolver; the Action Editor becomes an override layer | P05, P06, P42. |
 | D4 | SYNTH ESP authorized, flat first; VR stays disabled for those capabilities | Unblocks follow, travel and pace packages: P15–P17. |
-| D5 | Skip the distro assistant until Wave 5 | P47. |
+| D5 | Limit Distro Assistant to opt-in help and runtime checks | P47. |
 | D6 | Promote `unstable` to `dev` before Wave 0 | Draft promotion PR #232. |
 
 Kept on purpose, unchanged by the review:
@@ -387,7 +387,7 @@ repository's `docs/design/FEATURE-PARITY-MATRIX.md`.
 | Reply review, ratings, explain | Viewer, ratings, Explain (one Summaries call on request) and Request Logs' Compare; replay CLI | partial | P37 |
 | Log assistant, request-log explain | Diagnose on Server Logs (P34): bounded read-only tool loop through the Summaries connector, run only on Ask; no request-log explain | partial | P34 |
 | MCP adapter | 15 tools over the edit API and the server log reader, loopback only, off by default; no journal tool | partial | P46 |
-| Distro assistant (chevo #729, draft) | — | skipped until Wave 5 (D5) | P47 |
+| DwemerDistro Assistant | [Server Logs pairing](../managers/AssistantManager/README.md) | partial, requires local provisioning (D5) | P47 |
 
 Thirteen open CHIM 4 pull requests also count toward parity (chevo #717, #719, #724, #725, #727–#732; CHIM_4 #55, #58;
 the Dwemer-Dynamics CHIM_4 sync #212). Each is ported only after it merges upstream; the tracker maps them to packages.

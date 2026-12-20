@@ -30,6 +30,10 @@ final class GestureCatalog
         'laugh' => '0x118013',             // ActionCustomLaughingStandingA
         'hand_on_chin' => '0x1E81AC',      // IdleThinking
         'point_far' => '0x1793E3',         // PointForward
+        'point_left' => '0x1793E4',        // PointLeft
+        'point_right' => '0x1793E5',       // PointRight
+        'point_back' => '0x1793E6',        // PointBack
+        'greet' => '0x1BA665',             // IdleDeaconGreet
         'salute' => '0x1793E7',            // Salute
         'toast' => '0x10BA3A',            // IdleCheeringStanding
         'applause' => '0x141F3C',          // IdleClapping
@@ -113,6 +117,21 @@ final class GestureCatalog
             && in_array(\Synth\Bootstrap::gameRequest()[0] ?? '', ['inputtext', 'inputtext_s'], true)
             && preg_match('/^(?:cheers|a toast)[.!]*$/iD', trim($spoken)) === 1) {
             return ['cue' => 'toast', 'plugin' => self::PLUGIN, 'form_id' => self::CUES['toast']];
+        }
+        // Only a complete, unambiguous speaker-relative direction or greeting overrides the mood.
+        // A question, refusal or longer line keeps the usual mood selection.
+        if (is_string($spoken)) {
+            $phrase = strtolower(rtrim(trim($spoken), '.!'));
+            $cue = match ($phrase) {
+                'to my left', 'on my left' => 'point_left',
+                'to my right', 'on my right' => 'point_right',
+                'behind me', 'right behind me' => 'point_back',
+                'hello', 'hello there', 'hi', 'hey there' => 'greet',
+                default => null,
+            };
+            if ($cue !== null) {
+                return ['cue' => $cue, 'plugin' => self::PLUGIN, 'form_id' => self::CUES[$cue]];
+            }
         }
         return self::forMood($mood);
     }

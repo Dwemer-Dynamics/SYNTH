@@ -955,8 +955,9 @@ public:
             const bool action_inventory_support = supported_init && (transfer_support || consumption_support || status->code == "init_action_inventory_accepted") &&
                 uses_action_inventory_contract();
             action_inventory_negotiated_.store(action_inventory_support || vr_equipment, std::memory_order_release);
-            worn_gear_negotiated_.store(action_inventory_support && status->worn_gear && options_.runtime_variant == "flat" &&
-                std::ranges::find(options_.capabilities, "action.worn_gear.v1") != options_.capabilities.end() &&
+            const auto worn_capability = vr_equipment ? "action.vr_worn_gear.v1" : "action.worn_gear.v1";
+            worn_gear_negotiated_.store((action_inventory_support || vr_equipment) && status->worn_gear &&
+                std::ranges::find(options_.capabilities, worn_capability) != options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities, "action.unequip_item") != options_.capabilities.end(),
                 std::memory_order_release);
             const bool inventory_support = supported_init && (action_inventory_support || status->code == "init_inventory_512_accepted") &&

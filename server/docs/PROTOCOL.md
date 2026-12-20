@@ -1,5 +1,9 @@
 # SYNTH protocol contract
 
+## Room rentals
+
+The optional v2 status `room_rental_dialogue` ends follow-up for the matching request and suggests Talk. It carries no action, fee, lease or receipt. Older clients can use the spoken referral alone.
+
 The optional `actors.positions` vendor read binds up to two participants to a session and generation.
 See [vendor chest samples](../managers/BglManager/README.md#vendor-chest-samples) for prompt limits.
 

@@ -265,6 +265,91 @@ SynthUi.page('server-logs', ctx => {
     };
     liveButton.addEventListener('click', () => setLive(liveButton.getAttribute('aria-pressed') !== 'true'));
 
+    // Distro uses its own consent, conversation and cancellation. Never forward the Diagnose transcript or pins.
+    const distro = root.querySelector('[data-distro]');
+    if (distro) {
+        const pair = distro.querySelector('[data-pair]');
+        const disconnect = distro.querySelector('[data-disconnect]');
+        const compose = distro.querySelector('form');
+        const submit = compose.querySelector('button');
+        const note = distro.querySelector('[data-distro-status]');
+        const answer = distro.querySelector('[data-answer]');
+        let owner = '', turnId = '', timer;
+        const send = (action, fields = {}) => api.json(url.root('/assistant/' + action), {
+            method: 'POST', signal, purpose: 'distro-assistant', body: {owner, ...fields},
+        });
+        const update = (text, ready = false) => {
+            note.textContent = text;
+            pair.disabled = !!owner;
+            disconnect.disabled = !owner;
+            submit.disabled = !ready;
+        };
+        pair.addEventListener('click', async () => {
+            owner = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+            answer.textContent = '';
+            pair.disabled = true;
+            note.textContent = 'Checking the local registration…';
+            try {
+                const reply = await send('pair');
+                if (reply.state !== 'paired') {
+                    owner = '';
+                    return update('Another turn is active. Try again after it ends.');
+                }
+                turnId = reply.next;
+                update('Paired with ' + reply.engine + '. Disconnect before changing engines.', true);
+            } catch {
+                owner = '';
+                update('Pairing failed. Check the SYNTH web registration, callback and engine in DwemerDistro.');
+            }
+        });
+        const advance = async (action, tab, fields) => {
+            try {
+                const reply = await send(action, {turn: turnId, ...fields});
+                if (tab !== owner || signal.aborted) return;
+                if (['submitted', 'queued', 'running'].includes(reply.state)) {
+                    update('Assistant ' + reply.state + '…');
+                    timer = window.setTimeout(() => advance('poll', tab), 2000);
+                    return;
+                }
+                if (reply.state === 'outcome_unknown') {
+                    owner = turnId = '';
+                    return update('Outcome unknown. Check Launcher history before reconnecting.');
+                }
+                turnId = reply.next;
+                answer.textContent = typeof reply.answer === 'string' ? reply.answer : '';
+                update('Assistant turn ' + reply.state + '.', !!turnId);
+            } catch {
+                if (tab === owner) update('Outcome unknown. Disconnect and check Launcher history before asking again.');
+            }
+        };
+        compose.addEventListener('submit', event => {
+            event.preventDefault();
+            const message = compose.elements.message.value.trim();
+            if (!message || submit.disabled) return;
+            answer.textContent = '';
+            update('Sending…');
+            advance('ask', owner, {message});
+        });
+        disconnect.addEventListener('click', async () => {
+            window.clearTimeout(timer);
+            const closing = send('disconnect');
+            owner = '';
+            disconnect.disabled = submit.disabled = true;
+            answer.textContent = '';
+            try {
+                const reply = await closing;
+                if (reply.state === 'disconnected') return update('Disconnected.');
+                const cancellation = reply.state === 'cancel_requested' ? 'Cancellation requested.'
+                    : reply.state === 'cancel_not_requested' ? 'Cancellation was not requested.'
+                    : 'Cancellation status unknown.';
+                update('Disconnected. ' + cancellation + ' Check Launcher history.');
+            } catch {
+                update('Disconnect unconfirmed. Callback access for a running turn expires after one minute without polling.');
+            }
+        });
+        signal.addEventListener('abort', () => window.clearTimeout(timer), {once: true});
+    }
+
     // ---- Diagnose ----
     const chat = root.querySelector('[data-chat]');
     const panel = root.querySelector('#slv-panel');
