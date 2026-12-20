@@ -1525,7 +1525,7 @@ void pump_runtime_impl() {
         if (auto request = flat_menu::take_request()) {
             using Kind = flat_menu::MenuRequest::Kind;
             const bool lifeDashboard = request->kind == Kind::server_life || request->kind == Kind::server_life_history;
-            if (lifeDashboard || request->kind == Kind::server_home ||
+            if (lifeDashboard || request->kind == Kind::server_home || request->kind == Kind::server_player ||
                 request->kind == Kind::server_narrators || request->kind == Kind::server_plugins) {
                 // Consume once after close. Never defer a browser launch across a focus change.
                 const auto& opening = request->target.session;
@@ -1537,6 +1537,7 @@ void pump_runtime_impl() {
                     if (lifeDashboard && !session->background_life_allowed()) return;
                     session->open_control_panel(request->kind == Kind::server_life ? Page::life :
                         request->kind == Kind::server_life_history ? Page::life_history :
+                        request->kind == Kind::server_player ? Page::player :
                         request->kind == Kind::server_narrators ? Page::narrators :
                         request->kind == Kind::server_plugins ? Page::plugins : Page::home);
                 }

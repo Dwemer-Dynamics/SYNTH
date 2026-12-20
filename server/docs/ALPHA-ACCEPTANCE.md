@@ -45,6 +45,11 @@
   Confirm the same prompt opens and no edits are submitted. Cancel switching away
   from an unsaved draft and verify both the draft and address stay unchanged.
 
+## Player portraits
+
+- [ ] Pin a picture with an unsaved biography. Verify the Player and diary images change together.
+      Switch saves before another write and check rejection. Reset and verify the picture survives.
+
 ## Missing NPC portraits
 
 - [ ] Check missing and existing picture paths and media selections on a bound flat scene.

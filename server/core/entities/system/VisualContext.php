@@ -20,6 +20,11 @@ final class VisualContext extends AbstractVisualContext
         return self::copyOf($mapped);
     }
 
+    /** The Player page never edits the underlying gallery record. */
+    public static function playerPortrait(?string $expected = null, ?string $choice = null): ?array {
+        return VisualContextDao::current()->playerPortrait($expected, $choice);
+    }
+
     /** Gallery rows, locked first, newest first. @return list<array<string, mixed>> */
     public static function galleryRows(int $limit): array
     {

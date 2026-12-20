@@ -408,6 +408,86 @@ SynthUi.page('player', ctx => {
     };
 
     const when = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(); };
+    // Pinning is independent of unsaved biography, diary and voice fields.
+    const gallery = $('[data-player-gallery]');
+    const portraitLine = $('[data-portrait-status]');
+    const portrait = $('[data-player-portrait]');
+    const diaryPortrait = $('[data-diary-portrait]');
+    const reset = $('[data-reset-portrait]');
+    const refresh = $('[data-refresh-gallery]');
+    const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
+    let selection = null;
+    let changing = false;
+    let displayedScope = null;
+
+    // Only let the owner choose an image after it has loaded successfully.
+    async function showGallery(selected = undefined) {
+        if (changing || signal.aborted) return;
+        changing = true;
+        reset.disabled = refresh.disabled = true;
+        gallery.replaceChildren();
+        status(portraitLine, selected === undefined ? 'Loading gallery…' : 'Saving portrait…');
+        try {
+            const options = selected === undefined ? {signal} : {
+                method: 'PATCH', purpose: api.EDIT, signal, body: {selected, revision: selection.revision},
+            };
+            const answer = await api.json(url.root('/player/portrait'), options);
+            if (signal.aborted) return;
+            selection = answer.portrait;
+            for (const img of [portrait, diaryPortrait]) {
+                img.hidden = true;
+                img.removeAttribute('src');
+            }
+            if (!selection) {
+                status(portraitLine, 'Load one playthrough to choose a portrait.');
+                return;
+            }
+            if (displayedScope !== null && displayedScope !== selection.playthrough) {
+                status(portraitLine, 'Playthrough changed. Reload Player before choosing a picture.', 'error');
+                return;
+            }
+            displayedScope = selection.playthrough;
+            reset.disabled = selection.selected === null;
+            const items = selection.items;
+            const pinned = items.find(item => item.id === selection.selected);
+            const media = item => appBase + '/media.php/' + item.media_id;
+            status(portraitLine, selection.playthrough + ' · ' + (pinned ? 'Portrait pinned.'
+                : selection.selected ? 'Picture unavailable. Reset or choose another.'
+                : items.length ? 'No portrait pinned.' : 'No saved PipVision pictures for this playthrough.'));
+            if (pinned) {
+                for (const img of [portrait, diaryPortrait]) {
+                    img.onerror = () => { img.hidden = true; };
+                    img.src = media(pinned);
+                    img.hidden = false;
+                }
+            }
+            for (const item of items) {
+                const label = [item.subject_name, item.location_name, item.captured_at].filter(Boolean).join(' · ');
+                const image = h('img', {alt: '', loading: 'lazy'});
+                const button = h('button', {type: 'button', class: 'btn-sm'}, image,
+                    h('span', {text: (item === pinned ? 'Pinned · ' : 'Pin · ') + label}));
+                button.disabled = true;
+                image.onload = () => { button.disabled = item === pinned; };
+                image.onerror = () => { button.textContent = 'Unavailable · ' + label; };
+                image.src = media(item);
+                button.addEventListener('click', () => showGallery(item.id));
+                gallery.append(button);
+            }
+        } catch (error) {
+            if (!signal.aborted) {
+                portrait.hidden = diaryPortrait.hidden = true;
+                status(portraitLine, 'Could not confirm the portrait. Refresh the gallery to check.', 'error');
+            }
+        } finally {
+            changing = false;
+            refresh.disabled = false;
+        }
+    }
+    if (gallery) {
+        refresh.addEventListener('click', () => showGallery());
+        reset.addEventListener('click', () => showGallery(null));
+    }
+
     const localTime = seconds => (Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toLocaleString() : '');
     const empty = text => h('p', {class: 'synth-muted', text});
 
@@ -438,6 +518,7 @@ SynthUi.page('player', ctx => {
         if (check && review && load && keep && validSummary(data)) revisions = data.revisions;
         else status($('[data-save-status]'), 'Saving unavailable. Reload with matching Player assets and server.', 'error');
         form.hidden = false;
+        if (gallery) showGallery();
         syncEleven();
         refreshSave();
         if (transfer && revisions) bindTransfer();
@@ -466,7 +547,7 @@ SynthUi.page('player', ctx => {
                 h('p', {class: 'pl-entry-text', text})));
         })) : empty('Nothing read yet. Notes, terminal entries, magazines and holotapes appear here after the player reads them.'));
         // The summary reveals the quest target after the browser handles the initial fragment.
-        if (!signal?.aborted && (location.hash === '#player-quests' || location.hash === '#player-game')) {
+        if (!signal?.aborted && /^#player-(quests|game|character|voice|dialogue|diary)$/.test(location.hash)) {
             $(location.hash)?.scrollIntoView({block: 'start'});
         }
     })();

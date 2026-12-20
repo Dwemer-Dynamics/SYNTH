@@ -4,6 +4,10 @@ SYNTH is the Fallout 4 and Fallout 4 VR client for AI-driven NPC conversation. I
 two native 64-bit plugins, F4SE `SYNTH.dll` and F4SEVR `SYNTHVR.dll`, built from one
 engine-free shared core. Both talk to [the SYNTH server](../server/).
 
+The flat master menu’s Player shortcut opens the dashboard in your browser. Character, voice,
+dialogue and diary share the existing Player form. You can pin a saved PipVision picture
+for the loaded playthrough or reset the portrait without saving the form.
+
 ## Development branches
 
 **Start all work from `unstable` and open every topic pull request as a draft targeting

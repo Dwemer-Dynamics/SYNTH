@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_visual_context. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Gallery captures and the playthrough-specific Player selection.
 
 declare(strict_types=1);
 
@@ -12,6 +12,66 @@ use Synth\Core\Entities\Base\AbstractVisualContext;
 class VisualContextDao
 {
     use UsesEntityManager;
+
+    /** Bind the preview and every write to one loaded save. A session can change playthroughs. */
+    public function playerPortrait(?string $expected = null, ?string $choice = null): ?array {
+        $db = $this->connection();
+        return $this->inTransaction(static function () use ($db, $expected, $choice): ?array {
+            $load = $db->fetchAssociative(<<<'SQL'
+                SELECT r.session_id, r.active_generation, r.playthrough_id
+                FROM public.core_runtime_session r
+                WHERE r.state = 'active'
+                  AND r.session_id = (SELECT min(session_id) FROM public.core_runtime_session
+                                      WHERE state = 'active' HAVING count(*) = 1)
+                  AND EXISTS (SELECT 1 FROM public.core_runtime_context c
+                              WHERE c.session_id = r.session_id AND c.generation = r.active_generation
+                                AND c.playthrough_id = r.playthrough_id AND c.player_identity_id IS NOT NULL)
+                SQL . ($expected === null ? '' : ' FOR UPDATE'));
+            if (!$load) {
+                if ($expected !== null) {
+                    throw new \DomainException();
+                }
+                return null;
+            }
+            $scope = $load['playthrough_id'];
+            $pin = $db->fetchAssociative(
+                'SELECT capture_row::text, revision FROM public.core_player_portrait WHERE playthrough_id = ?',
+                [$scope]
+            );
+            $current = $pin['capture_row'] ?? null;
+            $revision = (int) ($pin['revision'] ?? 0);
+            $token = static fn (?string $id, int $version): string =>
+                hash('sha256', json_encode([$load, $id, $version], JSON_THROW_ON_ERROR));
+            if ($expected !== null && !hash_equals($token($current, $revision), $expected)) {
+                throw new \DomainException();
+            }
+
+            // Require the original capture's exact snapshot, never a name or the session's current owner.
+            $items = $db->fetchAllAssociative(<<<'SQL'
+                SELECT v.id::text AS id, v.media_id, v.captured_at, v.subject_name, v.location_name
+                FROM public.core_visual_context v
+                JOIN public.core_runtime_context c ON c.session_id = v.session_id AND c.generation = v.generation
+                    AND c.snapshot_sequence::text = v.metadata->>'context_sequence'
+                JOIN public.core_media_object m ON m.media_id = v.media_id
+                WHERE c.playthrough_id = ? AND v.metadata->>'schema' = 'synth.visual_context.capture.v2'
+                  AND v.response_payload->'ok' = 'true'::jsonb AND m.state = 'ready'
+                  AND m.content_type IN ('image/jpeg', 'image/png', 'image/webp')
+                  AND v.media_id ~ '^media/[a-f0-9]{64}$'
+                ORDER BY (v.id = CAST(? AS bigint)) DESC, v.id DESC LIMIT 100
+                SQL, [$scope, $current]);
+            if ($expected !== null) {
+                if ($choice !== null && !in_array($choice, array_column($items, 'id'), true)) {
+                    throw new \DomainException();
+                }
+                $db->executeStatement(<<<'SQL'
+                    INSERT INTO public.core_player_portrait (playthrough_id, capture_row, revision) VALUES (?, ?, ?)
+                    ON CONFLICT (playthrough_id) DO UPDATE SET capture_row = EXCLUDED.capture_row, revision = EXCLUDED.revision
+                    SQL, [$scope, $choice, ++$revision]);
+                $current = $choice;
+            }
+            return ['playthrough' => $scope, 'revision' => $token($current, $revision), 'selected' => $current, 'items' => $items];
+        });
+    }
 
     /** One row by its primary key, or null. */
     public function find(int|string $id): ?AbstractVisualContext

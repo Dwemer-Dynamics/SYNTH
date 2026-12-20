@@ -115,3 +115,12 @@ See [api/v2/README.md](../v2/README.md) for the internal native-dispatch layer b
 
 TODO (separate PRs): the generic edit API (`edit`), and moving each
 handler's logic behind a manager as its domain moves (see `docs/CHEVO-PARITY.md`).
+
+### Player portrait
+
+GET player/portrait returns the sole active load's selection and up to 100 completed
+PipVision pictures with matching stored context, pinned first. Without a unique loaded
+player the portrait is null. PATCH uses the edit gate and requires the returned
+revision plus selected (a gallery row ID as a decimal string, or null for reset).
+A load change, stale choice or unavailable row returns 409. Removal clears the pin.
+The selection is display-only. It never changes appearance text, NPC sight or gallery flags.

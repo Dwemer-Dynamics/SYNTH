@@ -17,11 +17,25 @@
 {% block page_body %}
 <p class="synth-status" data-status role="status">Loading the player…</p>
 <form class="pl-dashboard" data-background aria-labelledby="player-background-heading" hidden>
-    <div class="synth-card pl-identity">
+    <div class="synth-card pl-identity" id="player-character">
+        <img data-player-portrait class="pl-portrait" alt="Player portrait" hidden>
         <label for="player-name">Player name</label>
         <input id="player-name" data-field="name" readonly aria-describedby="player-name-help">
         <p id="player-name-help" class="synth-muted">Read from the game when a save loads.</p>
     </div>
+    <section class="synth-card" aria-labelledby="portrait-heading">
+        <h2 id="portrait-heading">Player portrait</h2>
+        <p class="synth-status" role="status" data-portrait-status></p>
+        <details>
+            <summary>Choose from PipVision</summary>
+            <p>Pin a picture immediately for this playthrough. This leaves your background and NPC portraits unchanged.</p>
+            <div class="pl-gallery" data-player-gallery></div>
+        </details>
+        <div class="pl-footer">
+            <button type="button" class="btn-sm" data-refresh-gallery>Refresh gallery</button>
+            <button type="button" class="btn-sm" data-reset-portrait disabled>Reset portrait</button>
+        </div>
+    </section>
     <section class="synth-card" aria-labelledby="player-background-heading">
         <h2 id="player-background-heading">Background</h2>
         <div data-player-transfer hidden>
@@ -46,6 +60,7 @@
             <div>
                 <label for="player-appearance">Appearance</label>
                 <textarea id="player-appearance" data-field="appearance" rows="4" maxlength="20000" placeholder="How the Sole Survivor looks…"></textarea>
+                <h3 id="player-dialogue">Dialogue</h3>
                 <label for="player-speech">Speech style</label>
                 <textarea id="player-speech" data-field="speech_style" rows="4" maxlength="20000" placeholder="How the Sole Survivor talks…"></textarea>
                 <details class="pl-generate">
@@ -75,7 +90,7 @@
         <div data-quests><p class="synth-muted">Loading…</p></div>
     </section>
     <section class="synth-card hd-card" id="player-diary" aria-labelledby="player-diary-heading">
-        <div class="hd-card-head"><h2 id="player-diary-heading">Player Diary</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=diaryarchive&amp;role=player">All entries</a></div>
+        <div class="hd-card-head"><img data-diary-portrait class="pl-portrait" alt="" hidden><h2 id="player-diary-heading">Player Diary</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=diaryarchive&amp;role=player">All entries</a></div>
         <fieldset class="pl-diary-switches">
             <legend>Player diary</legend>
             <label class="pl-check"><input type="checkbox" data-field="diary_enabled"> Let the player write diary entries</label>
@@ -88,7 +103,7 @@
         <div class="hd-card-head"><h2 id="player-readables-heading">Notes, terminals &amp; magazines</h2><span class="synth-muted">The newest 25 reads</span></div>
         <div data-readables><p class="synth-muted">Loading…</p></div>
     </section>
-    <section class="synth-card" aria-labelledby="player-voice-heading">
+    <section class="synth-card" id="player-voice" aria-labelledby="player-voice-heading">
         <h2 id="player-voice-heading">Player voice</h2>
         <div class="pl-settings">
             <label for="player-tts-connector">TTS connector</label>
@@ -116,4 +131,4 @@
     <div class="pl-game" data-game><p class="synth-muted">Loading…</p></div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/player.js?revisions=3" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/player.js?revisions=4" defer></script>{% endblock %}

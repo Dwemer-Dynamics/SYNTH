@@ -64,6 +64,11 @@ See [PromptManager](../managers/PromptManager/README.md#fixed-instructions-and-o
 Prompts keeps the requested key across a failed list read. Try again repeats only the
 list request. A missing key stays unselected until the user chooses another prompt.
 
+## Player portraits
+
+Player pins a saved PipVision picture for one loaded playthrough. The gallery requires the original
+capture snapshot and ready media. Reset clears the selection without deleting the capture.
+
 ## Missing NPC portraits
 
 The flat profile route checks portrait availability against the current acknowledged scene.
