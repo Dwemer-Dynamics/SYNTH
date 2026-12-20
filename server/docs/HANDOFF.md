@@ -1,10 +1,5 @@
 # SYNTH server developer handoff
 
-## Interact
-
-The direct native exchange route also authorizes read-only inventory comparisons.
-See [the protocol](PROTOCOL.md#read-only-interact-comparison) for the distinct request types.
-
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's
@@ -82,6 +77,11 @@ A five-minute browser review binds the name, source, destination and ordered pro
 Copies read one retained snapshot into a fresh archive, independent of runtime deletion. There is no
 activation, automatic rollback, profile switching or legacy snapshot access. Archives persist separately
 and have no cleanup action. No session, actor binding, instruction, approval or pending work is copied.
+
+## Interact
+
+The direct native exchange route also authorizes read-only inventory comparisons.
+See [the protocol](PROTOCOL.md#read-only-interact-comparison) for the distinct request types.
 
 ## Event Log row actions
 

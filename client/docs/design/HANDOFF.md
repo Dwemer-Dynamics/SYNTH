@@ -1,14 +1,5 @@
 # SYNTH developer handoff
 
-## Interact on flat 1.11.240
-
-With paired inventory support, Interact compares a selected quantity with the nearby
-recipient’s count of the same base item. Exchange still opens Fallout’s inventory.
-The picker freezes up to 256 eligible rows before requesting its own pause. It requires
-an unmodified, unequipped stack with a unique ID, complete inventories, a current server
-publication and an idle turn. The pause ends on selection or cancellation. A later
-calendar advance, player update and another live inspection precede the result. No items move.
-
 See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
 Only observed meeting arrivals enter context. Work and estimated travel remain local.
 
@@ -69,6 +60,15 @@ Flat only. Both Stumbles under Speech and server Drunk Stumble default off. The 
 reference and base, playthrough, generation, cancellation, expiry and idle eligibility. It requests Fallout4.esm
 IdleDrunkSlower (00083BE2) through AIProcess::PlayIdle every 20–50 seconds when safe. At most 16 speakers.
 Dynamic references and non-human races are excluded. No script or save data. Verify playback and natural exit in game.
+
+## Interact on flat 1.11.240
+
+With paired inventory support, Interact compares a selected quantity with the nearby
+recipient’s count of the same base item. Exchange still opens Fallout’s inventory.
+The picker freezes up to 256 eligible rows before requesting its own pause. It requires
+an unmodified, unequipped stack with a unique ID, complete inventories, a current server
+publication and an idle turn. The pause ends on selection or cancellation. A later
+calendar advance, player update and another live inspection precede the result. No items move.
 
 ## Compact chat drawer
 

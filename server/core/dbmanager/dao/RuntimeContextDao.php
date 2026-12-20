@@ -223,6 +223,14 @@ class RuntimeContextDao
         $binding = [];
         if ($exchange && str_starts_with($request['type'], 'interact.')) {
             $recipient .= " AND r.capabilities @> '[\"action.check_inventory\",\"action.player_item_inventory\"]'::jsonb";
+            // Do not pause for a comparison when the acknowledged inventory cannot authorize any row.
+            $recipient .= <<<'SQL'
+                 AND EXISTS (SELECT 1 FROM jsonb_array_elements(c.context_payload->'actor_states') s
+                     CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
+                     WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'
+                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','43','44','48')
+                         AND i->>'form_id' ~ '^0x(?!FF|00000000|0000000F)[A-F0-9]{8}$')
+                SQL;
             if ($request['type'] === 'interact.compare.v1') {
                 // The native unique ID stays local authority. Require one matching unequipped published base.
                 $recipient .= <<<'SQL'
