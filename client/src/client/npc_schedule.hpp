@@ -102,6 +102,7 @@ public:
             }
             if (minute < last_minute_) {
                 progress.trip.reset();
+                progress.handoff_marker = 0;
                 progress.hold.reset();
                 progress.marker = 0;
             }
@@ -116,6 +117,7 @@ public:
             if (!day && !closing) {
                 progress.marker = 0;
                 progress.trip.reset();
+                progress.handoff_marker = 0;
                 progress.hold.reset();
                 continue;
             }
@@ -134,6 +136,8 @@ public:
             const auto marker = valid && result.at_place ? result.observed_marker : 0U;
             progress.at_marker = marker;
             progress.loaded = valid && result.schedule_loaded;
+            if (!progress.loaded || marker || progress.handoff_marker != result.observed_marker)
+                progress.handoff_marker = 0;
             auto& trip = progress.trip;
             if (!closing && !progress.arrived && valid && !marker && !progress.loaded && result.schedule_leg) {
                 // A changed physical reference supersedes the old projection, even at the same marker ID.
@@ -144,7 +148,7 @@ public:
                 // A virtual stop cannot satisfy a visit. Reconcile against the loaded actor and let
                 // the normal action path check ownership again, even if an earlier walk is cooling down.
                 if (trip && trip->stopped && day && progress.loaded && !marker && trip->marker == result.observed_marker) {
-                    if (progress.walk_started) progress.next_travel = {};
+                    if (progress.walk_started) progress.handoff_marker = result.observed_marker;
                     if (evidence) ++evidence->walk_handoffs;
                 }
                 trip.reset();
@@ -215,12 +219,14 @@ public:
             // Sleep is tried first; when the NPC is not at its place yet it is sent there, normally every 90 seconds. Work
             // sends it back after a departure. A completed offscreen leg can shorten the normal walk interval.
             const bool place = entry.location_form != 0;
-            const bool travel = place && now >= progress.next_travel && (!entry.sleep || progress.tried_sleep);
+            const bool travel = place && (now >= progress.next_travel || progress.handoff_marker) &&
+                (!entry.sleep || progress.tried_sleep);
             if (!travel && !entry.sleep) continue;
             auto request = runtime::RuntimeActionRequest{travel ? runtime::RuntimeActionName::go_to_place : runtime::RuntimeActionName::sleep,
                 entry.actor, {}, source_->token(), now + std::chrono::seconds{20},
                 std::string{entry.meet ? "schedule:meet:" : "schedule:"} + entry.key + ":" + std::to_string(*day) + ":" +
                     std::to_string(++serial_)};
+            if (travel) progress.handoff_marker = 0;
             request.form = entry.location_form;
             request.form_plugin = entry.location_plugin;
             const auto result = runtime.execute_action(request);
@@ -293,7 +299,7 @@ private:
     struct Progress {
         std::optional<Trip> trip;
         std::shared_ptr<Hold> hold;
-        std::uint32_t at_marker{};
+        std::uint32_t at_marker{}, handoff_marker{};
         bool loaded{}, hold_attempted{}, walk_started{};
         core::SnapshotClock::time_point next_try{}, next_travel{};
         bool tried_sleep{}, done{}, sampled{}, arrived{}, sent{};
