@@ -66,12 +66,12 @@ def build(root):
     items_csv=read_csv(root/SOURCES[2],4,['plugin','baseid','name','description'])
     lore=read_csv(root/SOURCES[3],8,LORE_FIELDS)
     assert pack['schema']=='synth.fallout4-content.v1'
-    assert len(pack['npcs'])==len(bios)==217 and len(pack['items'])==len(items_csv) and 83 < len(items_csv) <= 1000
+    assert len(pack['npcs'])==len(bios)==300 and len(pack['items'])==len(items_csv) and 83 < len(items_csv) <= 1000
     assert len(lore)==manifest['row_count']==318
     assert sha((root/SOURCES[3]).read_bytes())==manifest['checksum_sha256']
     assert manifest['editorial_review']['status']=='approved'
     bio_by_name={row[0]:dict(zip(BIO_FIELDS,row)) for row in bios}
-    assert len(bio_by_name)==217, 'Duplicate biography key'
+    assert len(bio_by_name)==300, 'Duplicate biography key'
     # Earlier base-game receipts omit the plugin. A reference never inherits a shared base.
     receipts=json.loads((root/SOURCES[5]).read_text(encoding='utf-8'))['npcs']
     sources={row['npc_name']:row for row in receipts}
@@ -110,7 +110,7 @@ def build(root):
             map_rows.append([name,None if reference else npc['plugin'],None if reference else form_id,
                              npc['plugin'] if reference else None,form_id if reference else None,
                              npc['display_name'],npc['is_nonverbal_creature']])
-    assert len(map_rows)==220
+    assert len(map_rows)==303
     item_rows=[[item[field] for field in ['plugin','baseid','name','description']] for item in pack['items']]
     assert item_rows==items_csv, 'Equipment CSV differs from canonical content'
     assert len({tuple(row[:2]) for row in item_rows})==len(item_rows)

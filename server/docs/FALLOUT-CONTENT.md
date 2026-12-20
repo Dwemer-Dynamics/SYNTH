@@ -1,10 +1,13 @@
 # Fallout 4 character and object content
 
-The current catalog contains **217 named templates**, 318 world articles and 201 object
-descriptions. Thirteen additional biographies cover six Atom Cats, Jake Finch,
+The current catalog contains **300 named templates**, 318 world articles and 201 object
+descriptions. The first thirteen local biographies cover six Atom Cats, Jake Finch,
 Bill Sutton, Wally and Janey Warwick, and three Diamond City pupils. Each has
 one unique base and one corroborating placement in Fallout4.esm. Only the base
-is mapped. Their speech, personality, goals and expertise are original roleplay
+is mapped. Another 83 use the same checks across Fallout4.esm (75),
+DLCCoast.esm (5) and DLCNukaWorld.esm (3). Each receipt links to setting
+context and records the owning master, local base and corroborating placement.
+Optional supporting record IDs are local to that master. Their speech, personality, goals and expertise are original roleplay
 guidance. They add no public person articles or special knowledge tags.
 The separate creature seed adds 14 templates and 70 mappings.
 
@@ -105,7 +108,7 @@ The shipped lore CSV matches its header-based uploader. The named biography CSV,
 `data/fallout4_named_bios.csv`, matches the biography uploader's fifteen positional
 columns: `npc_name, core, worldknowledge_tags, npc_static_bio, personality,
 appearance, relationships, occupation, skills, speechstyle, goals, voiceid,
-gender, race, refid`. All 217 CSV rows match their nine authored source fields. Relationships,
+gender, race, refid`. All 300 CSV rows match their nine authored source fields. Relationships,
 voice ID, gender, race and RefID are blank because the factory pack does not supply
 those overrides. Uploading creates custom templates and replaces matching custom
 entries, including their optional fields; it does not preserve existing custom

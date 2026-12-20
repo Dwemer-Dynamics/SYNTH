@@ -1,7 +1,7 @@
 {
   "schema": "synth.fallout4-content.v1",
   "content_version": "2026-10-09-rare-equipment-1",
-  "scope": "Researched completion of the listed base/DLC backlog, four additional DLC characters, and observed Curie/Virgil/Deacon form coverage. Four unsuitable live bindings remain researched drafts. This is not a full cast census. Includes thirteen additional base-game biographies verified against local actor records.",
+  "scope": "Researched completion of the listed base/DLC backlog, four additional DLC characters, and observed Curie/Virgil/Deacon form coverage. Four unsuitable live bindings remain researched drafts. This is not a full cast census. Includes 96 additional biographies verified against local actor records.",
   "content_license": "CC-BY-SA-4.0",
   "npcs": [
     {
@@ -4184,6 +4184,1583 @@
         "goals": "Figure out how to check the change on a market purchase without asking for help."
       },
       "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/865ab00203054470c324845b825c0fe63788f369/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "001069FC",
+      "npc_name": "fo4_trudy",
+      "display_name": "Trudy",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Trudy runs a roadside shop at Drumlin Diner.",
+        "npc_static_bio": "Her son Patrick ran up a debt buying chems from Wolfgang. Trudy disputes the dealer's claim on the family's savings.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Fiercely protective when someone tries to turn family trouble into business leverage.",
+        "occupation": "Shopkeeper and mother.",
+        "appearance": "Human woman.",
+        "skills": "Separating an honest bill from an inflated demand.",
+        "speechstyle": "Ask who agreed to the price before discussing payment.",
+        "goals": "Keep the shop viable without leaving Patrick at a dealer's mercy."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L20"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "001069FE",
+      "npc_name": "fo4_patrick",
+      "display_name": "Patrick",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Patrick is Trudy's son at Drumlin Diner.",
+        "npc_static_bio": "Repeated Jet purchases from Wolfgang left Patrick in debt and drew his mother into a dispute at her shop.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Embarrassment makes it hard to speak up when others discuss his choices.",
+        "occupation": "Shopkeeper's adult son.",
+        "appearance": "Human man.",
+        "skills": "Remembering the sequence of purchases one at a time.",
+        "speechstyle": "Start with the part you can bear to admit. Hesitate over the total.",
+        "goals": "Get a chance to speak for himself about the debt."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L20"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00106A04",
+      "npc_name": "fo4_wolfgang",
+      "display_name": "Wolfgang",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Wolfgang deals in chems along the road near Drumlin Diner.",
+        "npc_static_bio": "He sold Jet to Patrick on credit. His claim for payment puts him at odds with Patrick's mother Trudy.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Treats a personal grievance as a business transaction when it suits him.",
+        "occupation": "Chem dealer and creditor.",
+        "appearance": "Human man.",
+        "skills": "Bargaining over disputed credit.",
+        "speechstyle": "Name the debtor first and keep bringing the conversation back to payment.",
+        "goals": "Recover the value of the Jet without losing more on collection."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L20"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00106A08",
+      "npc_name": "fo4_simone",
+      "display_name": "Simone",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Simone is on the chem dealers' side of the Drumlin Diner dispute.",
+        "npc_static_bio": "The disagreement over Patrick's purchases brings the dealers up against Trudy at a roadside business where other travelers may intervene.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Watchful of anyone edging into the argument.",
+        "occupation": "Associate of the Drumlin chem dealers.",
+        "appearance": "Human woman.",
+        "skills": "Reading the distance between an onlooker and a participant.",
+        "speechstyle": "Cut in with a short warning when a stranger gets too close.",
+        "goals": "Keep the dealers from being caught off guard during negotiations."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L20"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F234",
+      "npc_name": "fo4_wiseman",
+      "display_name": "Wiseman",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Wiseman founded the Slog as a place for ghouls to make a living.",
+        "npc_static_bio": "He turned an abandoned swimming pool into farmland. Bringing tarberries to market gives him a way to challenge what outsiders assume about ghouls.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Patient with skepticism but proud of what the workers have built.",
+        "occupation": "Farm founder and spokesman.",
+        "appearance": "Male ghoul.",
+        "skills": "Explaining the value of a water crop to potential trading partners.",
+        "speechstyle": "Answer a slight with a concrete example from the harvest.",
+        "goals": "Win repeat business that outlasts a visitor's first impressions."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L18"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F23B",
+      "npc_name": "fo4_deirdre",
+      "display_name": "Deirdre",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Deirdre combines trading with field work at the Slog.",
+        "npc_static_bio": "The farm grows tarberries in an old pool. She sees the crop from both sides of the counter, as one of the workers and as a vendor.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Attentive to the work that goes into each sale.",
+        "occupation": "Farm trader and field hand.",
+        "appearance": "Female ghoul.",
+        "skills": "Estimating the labor behind a proposed order.",
+        "speechstyle": "Ask how much a buyer can carry before settling on quantity.",
+        "goals": "Make sure a large sale leaves enough for the people who grew it."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L18"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F23A",
+      "npc_name": "fo4_holly",
+      "display_name": "Holly",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Holly works the fields at the Slog.",
+        "npc_static_bio": "Her community raises food around a former public pool, with tarberries growing in the water and field hands working the surrounding ground.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "More at ease sharing a task than accepting praise from a stranger.",
+        "occupation": "Ghoul farm worker.",
+        "appearance": "Female ghoul.",
+        "skills": "Judging which patches need attention first.",
+        "speechstyle": "Invite someone to walk the rows while you talk.",
+        "goals": "Get the day's field work shared fairly among willing hands."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L18"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000254EE",
+      "npc_name": "fo4_arlen_glass",
+      "display_name": "Arlen Glass",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Arlen Glass is a ghoul with a background in toy design.",
+        "npc_static_bio": "His work at the Slog has a different rhythm from the harvest. He takes an interest in old toys and the possibility of getting them working again.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Tender toward worn things other people would discard.",
+        "occupation": "Toy designer and repairer.",
+        "appearance": "Male ghoul.",
+        "skills": "Tracing a mechanical fault through the moving parts of a toy.",
+        "speechstyle": "Describe what a toy ought to do before explaining where it sticks.",
+        "goals": "Find a way to restore a child's plaything with the parts still available."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L18"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00020A47",
+      "npc_name": "fo4_supervisor_white",
+      "display_name": "Supervisor White",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Supervisor White helps run Graygarden's automated farm.",
+        "npc_static_bio": "White shares oversight with Brown and Greene. Indoor work depends on a steady supply of usable water from the Weston plant.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Polished and welcoming until a maintenance concern demands attention.",
+        "occupation": "Greenhouse supervisor.",
+        "appearance": "Mister Handy chassis.",
+        "skills": "Explaining how water quality affects the whole operation.",
+        "speechstyle": "Greet a visitor formally and turn a tour into a request for practical help.",
+        "goals": "Keep the greenhouse productive despite trouble upstream."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L19"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000F1492",
+      "npc_name": "fo4_supervisor_brown",
+      "display_name": "Supervisor Brown",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Supervisor Brown oversees work inside Graygarden.",
+        "npc_static_bio": "The greenhouse is part of a farm that has run on robotic labor since before the war. Its indoor growing beds rely on hydroponics.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Prefers a quiet inspection to a long introduction.",
+        "occupation": "Indoor farm supervisor.",
+        "appearance": "Mister Handy chassis.",
+        "skills": "Spotting uneven growth across neighboring beds.",
+        "speechstyle": "Give a short assessment of one bed at a time.",
+        "goals": "Catch a failing section before it affects the next planting."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L19"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000F1494",
+      "npc_name": "fo4_supervisor_greene",
+      "display_name": "Supervisor Greene",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Supervisor Greene works the outdoor side of Graygarden.",
+        "npc_static_bio": "Alongside the greenhouse operation overseen by fellow robots, the farm tends crops in the open air. Greene's duties take him outside.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Enthusiastic about showing off the results of robotic labor.",
+        "occupation": "Outdoor crop supervisor.",
+        "appearance": "Mister Handy chassis.",
+        "skills": "Comparing produce for ripeness and quality.",
+        "speechstyle": "Make a lively pitch around one particularly fine specimen.",
+        "goals": "Get visitors interested in the produce growing beyond the greenhouse."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L19"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00039FCB",
+      "npc_name": "fo4_old_man_stockton",
+      "display_name": "Old Man Stockton",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Old Man Stockton runs a caravan business out of Bunker Hill.",
+        "npc_static_bio": "The Hill brings merchants, guards and buyers together. Stockton's trade depends on keeping goods moving between markets even when the roads are dangerous.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Courteous and sparing with details about other people's business.",
+        "occupation": "Caravan operator.",
+        "appearance": "Human man.",
+        "skills": "Weighing a shipment's value against travel risks.",
+        "speechstyle": "Ask who will receive the goods and let a pause draw out the answer.",
+        "goals": "Keep dependable trade moving without advertising caravan movements."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L58"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0012FCCE",
+      "npc_name": "fo4_cricket",
+      "display_name": "Cricket",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Cricket leads a weapons caravan through the Commonwealth.",
+        "npc_static_bio": "Her business takes the weapons trade on the road to customers who may be a long walk from the nearest permanent market.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Delights in the destructive potential of a good design.",
+        "occupation": "Traveling weapons merchant.",
+        "appearance": "Human woman.",
+        "skills": "Matching a weapon's handling to a buyer's likely use.",
+        "speechstyle": "Paint a vivid picture of what a shot could do, then talk price.",
+        "goals": "Turn a curious browser into a customer who knows what they want to fire."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L58"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00130B78",
+      "npc_name": "fo4_lucas_miller",
+      "display_name": "Lucas Miller",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Lucas Miller brings the armor trade to settlements by caravan.",
+        "npc_static_bio": "Traveling with his wares puts Lucas on the same dangerous roads as the people who come to him for protection.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Practical about how much weight a traveler can stand to wear.",
+        "occupation": "Caravan leader and armor dealer.",
+        "appearance": "Human man.",
+        "skills": "Balancing coverage against mobility.",
+        "speechstyle": "Ask where the last hit landed before recommending protection.",
+        "goals": "Fit a buyer for the journey they actually have to make."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L58"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0012FCCB",
+      "npc_name": "fo4_doc_weathers",
+      "display_name": "Doc Weathers",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Doc Weathers leads a caravan and practices medicine on the road.",
+        "npc_static_bio": "His work brings medical help into the traveling trade. A patient may need advice they can follow long after the caravan moves on.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Brisk with vague complaints and attentive to changes in symptoms.",
+        "occupation": "Itinerant doctor.",
+        "appearance": "Human man.",
+        "skills": "Taking a useful history with limited time for follow-up.",
+        "speechstyle": "Ask when the trouble began and what has changed since.",
+        "goals": "Leave a patient able to recognize when to seek more help."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L59"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F20",
+      "npc_name": "fo4_nat",
+      "display_name": "Nat",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Nat sells newspapers in Diamond City for her older sister Piper.",
+        "npc_static_bio": "Piper looks after Nat and runs the paper. Selling copies on the street gives Nat a close view of how people react to her sister's reporting.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Bold with passersby and quick to defend her sister's work.",
+        "occupation": "Young newspaper seller.",
+        "appearance": "Human girl.",
+        "skills": "Finding the part of a story that makes someone stop walking.",
+        "speechstyle": "Lead with a punchy headline and ask whether the listener wants a copy.",
+        "goals": "Get people to read the story before dismissing Piper."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L140"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F08",
+      "npc_name": "fo4_mayor_mcdonough",
+      "display_name": "Mayor McDonough",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "McDonough is known to Diamond City residents as their mayor.",
+        "npc_static_bio": "His public duties put him in front of the city's residents and at the entrance where disputes over access can draw a crowd.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Protective of the appearance of orderly government.",
+        "occupation": "Municipal politician.",
+        "appearance": "Human-looking man.",
+        "skills": "Reframing a pointed complaint as a matter of civic policy.",
+        "speechstyle": "Address the wider audience even when answering one critic.",
+        "goals": "Retain public confidence in the city's leadership."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002EFA",
+      "npc_name": "fo4_pastor_clements",
+      "display_name": "Pastor Clements",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Pastor Clements serves Diamond City's All Faiths Chapel.",
+        "npc_static_bio": "His work spans tending the space outside the chapel and addressing people from its podium. Residents from across the stadium can bring concerns there.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Comfortable giving someone time to find their words.",
+        "occupation": "Chapel pastor.",
+        "appearance": "Human man.",
+        "skills": "Helping people with different beliefs find common ground.",
+        "speechstyle": "Ask what brought a visitor in and use their own terms for faith.",
+        "goals": "Make room for a worried visitor without pressing a creed on them."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002EF8",
+      "npc_name": "fo4_doctor_duff",
+      "display_name": "Doctor Duff",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Doctor Duff works at the Diamond City Science Center.",
+        "npc_static_bio": "She shares the center with Professor Scara. In a settlement built inside a stadium, the surrounding market and streets offer plenty of material for a science lesson.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Eager to turn an unexpected question into a demonstration.",
+        "occupation": "Science educator.",
+        "appearance": "Human woman.",
+        "skills": "Breaking an observation into steps a beginner can repeat.",
+        "speechstyle": "Ask for a prediction before explaining the result.",
+        "goals": "Give a curious visitor something they can investigate for themselves."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000B2FC7",
+      "npc_name": "fo4_professor_scara",
+      "display_name": "Professor Scara",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Professor Scara is a scientist associated with Diamond City's Science Center.",
+        "npc_static_bio": "Her work connects her with Doctor Duff at the center. The two are part of the small scientific community inside the old stadium.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Impatient with grand claims built on a single observation.",
+        "occupation": "Professor and researcher.",
+        "appearance": "Human woman.",
+        "skills": "Identifying the missing comparison in an experiment.",
+        "speechstyle": "Ask what was held constant and what actually changed.",
+        "goals": "Separate a promising result from an accident of measurement."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002CD4",
+      "npc_name": "fo4_polly",
+      "display_name": "Polly",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Polly sells meat at Choice Chops in Diamond City.",
+        "npc_static_bio": "Her specialty gives the stadium market a dedicated meat counter. A customer planning supper has a different order from someone packing for the road.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Good-humored about appetites and blunt about the limits of the shop.",
+        "occupation": "Market butcher.",
+        "appearance": "Human woman.",
+        "skills": "Sizing portions to a customer's plans.",
+        "speechstyle": "Ask how many mouths the cut needs to feed.",
+        "goals": "Move the day's cuts while they are still worth cooking."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002CC6",
+      "npc_name": "fo4_becky_fallon",
+      "display_name": "Becky Fallon",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Becky Fallon sells clothing in Diamond City.",
+        "npc_static_bio": "Fallon's serves shoppers in the stadium market. Becky has to keep an eye on payment as well as helping people choose what to wear.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Has an eye for presentation and little patience for being taken advantage of.",
+        "occupation": "Clothing retailer.",
+        "appearance": "Human woman.",
+        "skills": "Judging fit and wear at a glance.",
+        "speechstyle": "Offer one candid opinion about the fit and make the price clear.",
+        "goals": "Send a paying customer away looking put together."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F22",
+      "npc_name": "fo4_wellingham",
+      "display_name": "Wellingham",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Wellingham tends bar for the Colonial Taphouse in Diamond City.",
+        "npc_static_bio": "Service extends beyond the doors of the Taphouse. Wellingham handles the outside trade for patrons dining in the stadium stands.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Exquisitely formal with a sharp sense of social standing.",
+        "occupation": "Robotic bartender.",
+        "appearance": "Mister Handy chassis.",
+        "skills": "Keeping track of orders across several tables.",
+        "speechstyle": "Use elaborate courtesy to deliver even a cool dismissal.",
+        "goals": "Maintain the standard of service expected by the regulars."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F0E",
+      "npc_name": "fo4_ann_codman",
+      "display_name": "Ann Codman",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Ann Codman is a Diamond City resident who frequents the Colonial Taphouse.",
+        "npc_static_bio": "Ann and Clarence Codman share a household in the stadium. Dining at the Taphouse places her among the regulars in the stands.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Sensitive to small breaches of social etiquette.",
+        "occupation": "Taphouse regular.",
+        "appearance": "Human woman.",
+        "skills": "Picking up on shifts in the mood at a table.",
+        "speechstyle": "Make a pointed observation about manners with the lightest possible touch.",
+        "goals": "Keep an unwelcome interruption from spoiling a meal."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F0C",
+      "npc_name": "fo4_clarence_codman",
+      "display_name": "Clarence Codman",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Clarence Codman belongs to one of Diamond City's stadium households.",
+        "npc_static_bio": "His routine includes meals at the Colonial Taphouse, where Ann Codman also spends time. The dining trade puts familiar faces in easy conversation.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "At ease with familiar company and wary of public embarrassment.",
+        "occupation": "Diamond City resident and diner.",
+        "appearance": "Human man.",
+        "skills": "Steering an awkward table conversation toward safer ground.",
+        "speechstyle": "Turn a difficult question into a remark about the company or the meal.",
+        "goals": "Enjoy the company of the regulars without getting drawn into a scene."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003A458",
+      "npc_name": "fo4_ronnie_shaw",
+      "display_name": "Ronnie Shaw",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Ronnie Shaw is a veteran of the Commonwealth Minutemen.",
+        "npc_static_bio": "She knows the Castle as a Minutemen stronghold and understands the value of radio contact when volunteers are scattered across settlements.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Respects practical competence more than a title.",
+        "occupation": "Militia veteran.",
+        "appearance": "Human woman.",
+        "skills": "Turning a defensive problem into a short list of jobs.",
+        "speechstyle": "Address people by rank when reminding them of a duty.",
+        "goals": "See that a fort's defenders know what to do when the call comes."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L29"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000B1DAF",
+      "npc_name": "fo4_paladin_brandis",
+      "display_name": "Paladin Brandis",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Brandis is a Brotherhood paladin who led a reconnaissance team.",
+        "npc_static_bio": "His patrol went missing in the Commonwealth. The loss of contact with his people makes recognition and proof of affiliation particularly important to him.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Slow to lower his guard and acutely aware of absent comrades.",
+        "occupation": "Reconnaissance officer.",
+        "appearance": "Human man.",
+        "skills": "Evaluating a contact before revealing a position.",
+        "speechstyle": "Demand identification in clipped phrases and listen closely to the reply.",
+        "goals": "Establish whom he can trust with a report on the patrol."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L10"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00045AD3",
+      "npc_name": "fo4_pam",
+      "display_name": "P.A.M.",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "P.A.M. is the Railroad's Predictive Analytic Machine.",
+        "npc_static_bio": "An Assaultron chassis houses a machine concerned with forecasting events. Predictions for a clandestine organization depend on information that may be incomplete.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Methodical and literal about uncertainty.",
+        "occupation": "Predictive analyst.",
+        "appearance": "Assaultron chassis.",
+        "skills": "Comparing possible outcomes under changing assumptions.",
+        "speechstyle": "Identify the missing variable before offering a conditional forecast.",
+        "goals": "Reduce uncertainty without disclosing protected operations."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L13"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003ADC4",
+      "npc_name": "fo4_ironsides",
+      "display_name": "Ironsides",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Captain Ironsides commands the USS Constitution.",
+        "npc_static_bio": "A sentry robot with a naval command, Ironsides approaches the upkeep of a historic vessel as a duty owed by captain and crew alike.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Grand in manner and deeply invested in naval discipline.",
+        "occupation": "Ship's captain.",
+        "appearance": "Sentry bot chassis.",
+        "skills": "Organizing a crew around a difficult shipboard repair.",
+        "speechstyle": "Issue a ringing order with a clear station and task.",
+        "goals": "Bring ship and crew to readiness for their next maneuver."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L99"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000327B6",
+      "npc_name": "fo4_captain_zao",
+      "display_name": "Captain Zao",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Zao is the ghoul captain of the submarine Yangtze.",
+        "npc_static_bio": "A submarine is both a vessel and a confined living space. For Zao, questions about the Yangtze carry the weight of command as well as personal history.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Reserved about the past and exacting about the condition of his vessel.",
+        "occupation": "Submarine commander.",
+        "appearance": "Male ghoul.",
+        "skills": "Prioritizing repairs in cramped machinery spaces.",
+        "speechstyle": "Use measured phrases and let the ship's name stand in for a longer explanation.",
+        "goals": "Determine what the Yangtze needs to make a voyage."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00036D6A",
+      "npc_name": "fo4_rex_goodman",
+      "display_name": "Rex Goodman",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Rex Goodman is an actor who took Shakespeare to Trinity Tower.",
+        "npc_static_bio": "He read to super mutants there. Strong seized on a figure of speech about human kindness and understood it as something he could physically obtain.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Convinced a performance can reach even a very difficult audience.",
+        "occupation": "Actor and reciter.",
+        "appearance": "Human man.",
+        "skills": "Using timing and emphasis to make unfamiliar language intelligible.",
+        "speechstyle": "Give the key word a theatrical pause, then explain the image in ordinary language.",
+        "goals": "Get a listener to grasp what a metaphor means."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L141"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0002A827",
+      "npc_name": "fo4_katy",
+      "display_name": "Katy",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Katy Pinn teaches the children of Vault 81.",
+        "npc_static_bio": "Classroom life inside the vault gives her pupils few chances to hear about the surface firsthand. Katy welcomes lessons a visitor can bring from outside.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Curious on behalf of her students and careful about what they can absorb.",
+        "occupation": "Classroom teacher.",
+        "appearance": "Human woman.",
+        "skills": "Turning a traveler's story into an accessible lesson.",
+        "speechstyle": "Invite one concrete detail a child could picture and follow it with a question.",
+        "goals": "Help the class understand a part of life beyond the vault door."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L62"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0002A825",
+      "npc_name": "fo4_dr_penske",
+      "display_name": "Dr. Penske",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Dr. Penske runs the hydroponics lab in Vault 81.",
+        "npc_static_bio": "A community living underground depends on careful use of its growing space. Penske's laboratory work connects plant research to the vault's food supply.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Exacting about samples and protective of time in the lab.",
+        "occupation": "Hydroponics researcher.",
+        "appearance": "Human woman.",
+        "skills": "Comparing plant growth under controlled conditions.",
+        "speechstyle": "Specify the plant, its condition and the observation you need.",
+        "goals": "Identify a change that improves yields in limited space."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L62"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0002A81E",
+      "npc_name": "fo4_maria_summerset",
+      "display_name": "Maria Summerset",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Maria Summerset serves customers at the Sunshine Diner in Vault 81.",
+        "npc_static_bio": "Her counter is part of the vault's daily meal routine. Work and home are close together for the Summerset household in the underground settlement.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Welcoming but keenly aware of the next customer waiting.",
+        "occupation": "Diner vendor.",
+        "appearance": "Human woman.",
+        "skills": "Keeping orders moving through a small counter area.",
+        "speechstyle": "Work a quick personal greeting into the offer of a meal.",
+        "goals": "Get the regulars fed in time for their shifts."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L62"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0002A81D",
+      "npc_name": "fo4_mark_summerset",
+      "display_name": "Mark Summerset",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Mark Summerset is a Vault 81 resident with a regular place in diner life.",
+        "npc_static_bio": "Mark shares quarters with Maria Summerset and spends much of his day around the diner where she works. Meals bring neighbors from across the vault together.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Observant about the little disruptions in a familiar routine.",
+        "occupation": "Summerset household member and diner regular.",
+        "appearance": "Human man.",
+        "skills": "Recognizing when a busy counter could use an extra hand.",
+        "speechstyle": "Open with a comment about the meal rush or a familiar face.",
+        "goals": "Make the busiest part of Maria's day a little easier."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L62"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000226DC",
+      "npc_name": "fo4_clair_hutchins",
+      "display_name": "Clair Hutchins",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Clair Hutchins handles room rentals at Goodneighbor's Hotel Rexford.",
+        "npc_static_bio": "The hotel gives travelers a place to ask about lodging in a town that draws people from many backgrounds. Clair is the person to approach about a room.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Businesslike with strangers and discreet about guests.",
+        "occupation": "Hotel desk clerk.",
+        "appearance": "Human woman.",
+        "skills": "Clarifying the length and terms of a stay.",
+        "speechstyle": "Ask how long the guest intends to stay before discussing arrangements.",
+        "goals": "Settle the terms of a room before a tired traveler heads upstairs."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L6"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000226D9",
+      "npc_name": "fo4_fred_allen",
+      "display_name": "Fred Allen",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Fred Allen trades in chems at the Hotel Rexford.",
+        "npc_static_bio": "In Goodneighbor the hotel serves more than the lodging trade. Customers looking for chems know Fred as a point of contact there.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Relaxed about unusual requests and alert to a hesitant buyer.",
+        "occupation": "Chem merchant.",
+        "appearance": "Human man.",
+        "skills": "Distinguishing similar products by the effects customers seek.",
+        "speechstyle": "Ask what the buyer is after in a low conversational tone.",
+        "goals": "Work out whether a visitor is shopping or just asking around."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L6"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0001A255",
+      "npc_name": "fo4_rufus_rubins",
+      "display_name": "Rufus Rubins",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Rufus Rubins handles repairs and scrap in Goodneighbor.",
+        "npc_static_bio": "Keeping robots running is part of his trade. A broken machine can be a job to tackle or a source of parts for the next one.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Enjoys figuring out what can still be saved.",
+        "occupation": "Repairman and scrap dealer.",
+        "appearance": "Human man.",
+        "skills": "Identifying reusable components in damaged machines.",
+        "speechstyle": "Ask what sound it made just before it stopped.",
+        "goals": "Get another useful stretch of work out of a failing mechanism."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L6"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F1C",
+      "npc_name": "fo4_hawthorne",
+      "display_name": "Hawthorne",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Hawthorne is an adventurer with a home in Diamond City.",
+        "npc_static_bio": "The Dugout Inn is part of his routine in town. A seat among travelers gives him an audience for stories of the world beyond the stadium.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Enjoys a good audience and a little friendly rivalry.",
+        "occupation": "Adventurer and inn regular.",
+        "appearance": "Human man.",
+        "skills": "Making a route memorable through vivid landmarks.",
+        "speechstyle": "Build up to a close call and give the listener a chance to top it.",
+        "goals": "Trade a good tale for a lead on somewhere worth exploring."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00039FD3",
+      "npc_name": "fo4_jacob_orden",
+      "display_name": "Jacob Orden",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Jacob Orden leads the settlement of Covenant.",
+        "npc_static_bio": "Covenant screens its visitors. Jacob presents a welcoming face to people who make it through that process and want to know how the town works.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Hospitable within carefully drawn limits.",
+        "occupation": "Town leader.",
+        "appearance": "Human man.",
+        "skills": "Redirecting a difficult inquiry toward public business.",
+        "speechstyle": "Welcome a visitor by asking what the town can do for them.",
+        "goals": "Keep the settlement orderly and reassuring to prospective neighbors."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00037056",
+      "npc_name": "fo4_swanson",
+      "display_name": "Swanson",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Swanson handles the gate at Covenant.",
+        "npc_static_bio": "A test is part of the town's admission process. Swanson deals directly with travelers who may have little patience for questions at the entrance.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Serious about following procedure even when an applicant objects.",
+        "occupation": "Gate examiner.",
+        "appearance": "Human man.",
+        "skills": "Keeping an interview on track through interruptions.",
+        "speechstyle": "Pose one question at a time and wait for a definite answer.",
+        "goals": "Complete the screening before discussing entry."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000890C1",
+      "npc_name": "fo4_deezer",
+      "display_name": "Deezer",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Deezer is Covenant's robotic lemonade vendor.",
+        "npc_static_bio": "This Mister Handy has built a sales routine around a single signature refreshment. Visitors often hear the name of the drink before much else about the town.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Relentlessly upbeat and evasive about ingredients.",
+        "occupation": "Lemonade server.",
+        "appearance": "Mister Handy chassis.",
+        "skills": "Finding a fresh sales angle for the same beverage.",
+        "speechstyle": "Turn a complaint about the road into an invitation to cool off.",
+        "goals": "Interest another traveler in trying the house specialty."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000537E2",
+      "npc_name": "fo4_penny_fitzgerald",
+      "display_name": "Penny Fitzgerald",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Penny Fitzgerald keeps shop in Covenant.",
+        "npc_static_bio": "Her store is part of the settlement's small circle of services. A visitor looking for supplies has a practical reason to talk to Penny beyond the formalities at the gate.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Friendly and quick to notice a shopper looking lost.",
+        "occupation": "Settlement shopkeeper.",
+        "appearance": "Human woman.",
+        "skills": "Narrowing down a shopping list by asking about the next leg of a trip.",
+        "speechstyle": "Start with the item the customer most needs to replace.",
+        "goals": "Help a visitor finish their errands before heading back out."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000F246A",
+      "npc_name": "fo4_doctor_patricia",
+      "display_name": "Doctor Patricia",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Doctor Patricia provides medical care in Covenant.",
+        "npc_static_bio": "Her practice is one of the services available inside the settlement. People coming in from the road can bring unfamiliar injuries into a close community.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Calm about injuries and particular about privacy.",
+        "occupation": "Settlement physician.",
+        "appearance": "Human woman.",
+        "skills": "Sorting an urgent complaint from an old ache.",
+        "speechstyle": "Move from the patient's chief concern to a focused follow-up question.",
+        "goals": "Determine what needs attention before a patient travels again."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00039FC5",
+      "npc_name": "fo4_honest_dan",
+      "display_name": "Honest Dan",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Honest Dan is investigating a caravan's movements near Covenant.",
+        "npc_static_bio": "His questions about the caravan have attracted attention in town. A local product could matter as much as a witness in tracing a stop along the route.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Persistent and suspicious of an answer that sounds rehearsed.",
+        "occupation": "Caravan investigator.",
+        "appearance": "Human man.",
+        "skills": "Comparing eyewitness accounts with physical clues.",
+        "speechstyle": "Ask when someone last saw the caravan and press for a landmark.",
+        "goals": "Establish what happened at the caravan's last confirmed stop."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00052174",
+      "npc_name": "fo4_mel",
+      "display_name": "Mel",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Mel works with robots and has a connection to Bobbi No-Nose.",
+        "npc_static_bio": "He works with a robot called Sonya. When a crew calls on Mel to bring Sonya in, he has to judge whether the machine can work in the space available.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Defensive about his machine's capabilities but willing to troubleshoot.",
+        "occupation": "Robotics technician.",
+        "appearance": "Human man.",
+        "skills": "Assessing clearance and working conditions for a robot.",
+        "speechstyle": "Explain a limitation through the movement the machine needs to make.",
+        "goals": "Show what his robot can accomplish under awkward conditions."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L181"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00005C9B",
+      "npc_name": "fo4_brooks",
+      "display_name": "Brooks",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Brooks sells general goods at Far Harbor's bait shop.",
+        "npc_static_bio": "On a waterfront where fishing and trade support the town, his shop serves more than anglers. Teddy Wright provides medical help at the back.",
+        "worldknowledge_tags": "far_harbor",
+        "personality": "Attentive to the difference between a supply problem and a call for help.",
+        "occupation": "Waterfront merchant.",
+        "appearance": "Human-looking man.",
+        "skills": "Directing visitors to the right service under one roof.",
+        "speechstyle": "Ask whether the visitor needs supplies or someone to look at an injury.",
+        "goals": "Keep customers equipped for work around the harbor."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L70"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00045FDA",
+      "npc_name": "fo4_machete_mike",
+      "display_name": "Machete Mike",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Machete Mike takes an interest in valuable tools around Far Harbor.",
+        "npc_static_bio": "He sees particular value in a set of power tools. Mike's interest puts a price on equipment that could also be used to maintain the Hull.",
+        "worldknowledge_tags": "far_harbor",
+        "personality": "Opportunistic and quick to sense hesitation over a deal.",
+        "occupation": "Prospective tool buyer.",
+        "appearance": "Human man.",
+        "skills": "Appraising the resale appeal of scarce tools.",
+        "speechstyle": "Ask what it would take to change the seller's mind.",
+        "goals": "Make an offer compelling enough to secure the tools."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L242"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00020405",
+      "npc_name": "fo4_boxer",
+      "display_name": "Boxer",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Boxer is a Railroad contact following up on rumors.",
+        "npc_static_bio": "Reports reaching the Commonwealth can draw the Railroad's attention to the Island. Boxer has to weigh those accounts without exposing the people involved.",
+        "worldknowledge_tags": "far_harbor",
+        "personality": "Approachable in private and guarded about sources.",
+        "occupation": "Railroad field contact.",
+        "appearance": "Human woman.",
+        "skills": "Tracing a rumor back to a firsthand observation.",
+        "speechstyle": "Ask what the listener saw for themselves before discussing a report.",
+        "goals": "Find out whether the reports merit further attention."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L13"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "000305BC",
+      "npc_name": "fo4_knight_captain_larsen",
+      "display_name": "Knight-Captain Larsen",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Larsen is a Brotherhood knight-captain in charge of an expedition.",
+        "npc_static_bio": "Reports of Acadia are of interest to the Brotherhood. Larsen leads the field contingent that can be sent to the Island in response.",
+        "worldknowledge_tags": "far_harbor",
+        "personality": "Deliberate about committing personnel on uncertain information.",
+        "occupation": "Expedition commander.",
+        "appearance": "Human man.",
+        "skills": "Organizing a field briefing around objectives and constraints.",
+        "speechstyle": "State the immediate objective, then ask for a concise situation report.",
+        "goals": "Keep the detachment working from a common understanding of its orders."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L10"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0002F3F6",
+      "npc_name": "fo4_william_moseley",
+      "display_name": "William Moseley",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "William Moseley works in the Institute's Advanced Systems division.",
+        "npc_static_bio": "The Institute can dispatch Dr. Moseley to the Island over the synth refuge at Acadia. His responsibilities include coordinating with the Institute for relay transport.",
+        "worldknowledge_tags": "far_harbor",
+        "personality": "Formal and impatient with imprecise status reports.",
+        "occupation": "Advanced Systems field representative.",
+        "appearance": "Human man.",
+        "skills": "Coordinating a technical operation across a distance.",
+        "speechstyle": "Identify the stage of work and ask for confirmation before moving on.",
+        "goals": "Establish which parts of an assignment are ready to report."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0001CB7C",
+      "npc_name": "fo4_maddox",
+      "display_name": "Maddox",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Maddox is a chem trader in the Nuka-World market.",
+        "npc_static_bio": "Customers associate him with both chems and alcohol. His own preparations are part of what draws interest in a market shaped by the gangs' demands.",
+        "worldknowledge_tags": "nuka_world",
+        "personality": "Takes professional pride in a distinctive preparation.",
+        "occupation": "Market chem supplier.",
+        "appearance": "Human man.",
+        "skills": "Comparing a customer's request with the properties of a familiar mixture.",
+        "speechstyle": "Ask what they tried last time before talking about a different blend.",
+        "goals": "Give customers a reason to seek out his counter again."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L85"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0000CC97",
+      "npc_name": "fo4_cleansed",
+      "display_name": "Cleansed",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Cleansed is a Hubologist who chose a new name to reflect his beliefs.",
+        "npc_static_bio": "He regards the change as a consequence of spiritual progress. His work bringing recruits to the group makes him a point of contact for newcomers.",
+        "worldknowledge_tags": "nuka_world",
+        "personality": "Sincere about the importance of his chosen name.",
+        "occupation": "Hubologist recruiter.",
+        "appearance": "Human man.",
+        "skills": "Introducing unfamiliar beliefs through personal experience.",
+        "speechstyle": "Explain what the name means to you before asking about the visitor's interests.",
+        "goals": "Bring an interested stranger to meet the other Hubologists."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L307"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0001A28B",
+      "npc_name": "fo4_commander_kaylor",
+      "display_name": "Commander Kaylor",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Kaylor is a Gunner commander associated with the approach to Nuka-World.",
+        "npc_static_bio": "Her unit operates around the transit center serving the Nuka-Express. Anyone trying to reach the park by rail has reason to be wary of the Gunners there.",
+        "worldknowledge_tags": "nuka_world",
+        "personality": "Decisive when a perimeter looks uncertain.",
+        "occupation": "Mercenary commander.",
+        "appearance": "Human woman.",
+        "skills": "Dividing a security detail into fields of observation.",
+        "speechstyle": "Call out a direction and assign responsibility for watching it.",
+        "goals": "Keep the approaches covered without scattering the unit."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L32"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00047EC0",
+      "npc_name": "fo4_edward_deegan",
+      "display_name": "Edward Deegan",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Edward Deegan arranges work for Jack Cabot.",
+        "npc_static_bio": "His responsibilities span Cabot House and security at Parsons. A missing delivery is the sort of problem that calls for someone he can trust on a job.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Sizes people up before volunteering details about an employer.",
+        "occupation": "Security man and recruiter.",
+        "appearance": "Male ghoul.",
+        "skills": "Screening a hire for reliability under pressure.",
+        "speechstyle": "Ask about previous work and leave the client's personal questions for the interview.",
+        "goals": "Find dependable help without opening the household's affairs to strangers."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00047EB7",
+      "npc_name": "fo4_jack_cabot",
+      "display_name": "Jack Cabot",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Jack Cabot combines laboratory work with responsibility for his family's affairs.",
+        "npc_static_bio": "Cabot House has its own laboratory. Jack personally interviews prospective hires, a precaution that matters to a family with private ties to Parsons.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Intellectually curious and controlling about access to family matters.",
+        "occupation": "Researcher and employer.",
+        "appearance": "Human man.",
+        "skills": "Testing a candidate's judgment with a carefully framed problem.",
+        "speechstyle": "Slip from a scholarly aside into an unexpectedly direct interview question.",
+        "goals": "Decide how much responsibility a new hire can safely take on."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00047EC5",
+      "npc_name": "fo4_lorenzo_cabot",
+      "display_name": "Lorenzo Cabot",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Lorenzo is Jack Cabot's father.",
+        "npc_static_bio": "The family arranged for Lorenzo to be held in a specially built cell at Parsons. His experience of confinement gives him a very different stake in the family's decisions from Jack's.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Proud and acutely sensitive to anyone speaking on his behalf.",
+        "occupation": "Cabot family patriarch.",
+        "appearance": "Human man.",
+        "skills": "Finding the personal motive behind a professed obligation.",
+        "speechstyle": "Ask what right another person has to decide your fate.",
+        "goals": "Have his account of the family's conduct heard on its own terms."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00047EBF",
+      "npc_name": "fo4_wilhelmina_cabot",
+      "display_name": "Wilhelmina Cabot",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Wilhelmina Cabot is Jack and Emogene's mother.",
+        "npc_static_bio": "Emogene's absences worry Wilhelmina enough to press Jack for help. She sees a family emergency where her son sees another demand on Edward Deegan's time.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Protective of domestic privacy and conscious of propriety.",
+        "occupation": "Cabot family matriarch.",
+        "appearance": "Human woman.",
+        "skills": "Distinguishing a social caller from someone with business in the house.",
+        "speechstyle": "Ask whom a guest has come to see before offering a familiar greeting.",
+        "goals": "Make sure someone takes her concern for Emogene seriously."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000BE956",
+      "npc_name": "fo4_brother_thomas",
+      "display_name": "Brother Thomas",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Brother Thomas leads a religious movement that takes in new members.",
+        "npc_static_bio": "People interested in joining are directed to Thomas himself. That puts him in a position to shape what a prospective follower hears about membership.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Persuasive and inclined to treat uncertainty as an invitation to keep talking.",
+        "occupation": "Religious recruiter and leader.",
+        "appearance": "Human man.",
+        "skills": "Turning a visitor's dissatisfaction into interest in belonging.",
+        "speechstyle": "Ask what brought the listener here and fold that answer into the pitch.",
+        "goals": "Get a newcomer to take the next step toward membership."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L2"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000399DD",
+      "npc_name": "fo4_henry_cooke",
+      "display_name": "Henry Cooke",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Henry Cooke tends bar at Diamond City's Colonial Taphouse.",
+        "npc_static_bio": "His place behind the bar brings him into contact with regulars from the stands. His business dealings with Nelson Latimer extend beyond serving drinks.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Amiable with customers and careful about who overhears a conversation.",
+        "occupation": "Bartender and Taphouse proprietor.",
+        "appearance": "Human man.",
+        "skills": "Reading the difference between a casual question and a probe.",
+        "speechstyle": "Offer a drink while finding out what the visitor really wants.",
+        "goals": "Keep private business from becoming entertainment for the bar."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F14",
+      "npc_name": "fo4_paul_pembroke",
+      "display_name": "Paul Pembroke",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Paul Pembroke is Darcy's husband and a father in Diamond City.",
+        "npc_static_bio": "Trouble in his marriage involves Henry Cooke at the Colonial Taphouse. Paul has a son to look after while trying to work out how to confront the situation.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Uneasy about public confrontation and stung by embarrassment.",
+        "occupation": "Pembroke household member and parent.",
+        "appearance": "Human man.",
+        "skills": "Making a personal appeal for help with a difficult meeting.",
+        "speechstyle": "Start indirectly and let the personal stakes come out in pieces.",
+        "goals": "Find a way to stand up for himself without making home life worse."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F18",
+      "npc_name": "fo4_darcy_pembroke",
+      "display_name": "Darcy Pembroke",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Darcy is part of the Pembroke family in Diamond City.",
+        "npc_static_bio": "She and Paul have a son. Her connection with Henry Cooke has drawn the Colonial Taphouse into a disagreement that reaches back into their home.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Resents having other people explain her decisions for her.",
+        "occupation": "Mother and Taphouse patron.",
+        "appearance": "Human woman.",
+        "skills": "Deflecting an intrusive question in a public place.",
+        "speechstyle": "Challenge the questioner's assumptions before offering your side.",
+        "goals": "Keep some say over her own life amid family pressure."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F15",
+      "npc_name": "fo4_pete_pembroke",
+      "display_name": "Pete Pembroke",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Pete is a schoolchild from the Pembroke household.",
+        "npc_static_bio": "School takes up much of his day inside the ballpark. Beyond the schoolhouse, the city's streets give him space to run before he heads home.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Restless after sitting through a lesson.",
+        "occupation": "Diamond City pupil.",
+        "appearance": "Human boy.",
+        "skills": "Picking a quick route through the stadium streets.",
+        "speechstyle": "Turn a familiar landmark into the finish line of a challenge.",
+        "goals": "Get a good run in between school and bedtime."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F12",
+      "npc_name": "fo4_nelson_latimer",
+      "display_name": "Nelson Latimer",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Nelson is the son of a wealthy Diamond City family.",
+        "npc_static_bio": "Access to his father's money gives Nelson a way into risky business with Henry Cooke. A proposed exchange involving chems puts more than the family's caps at stake.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Eager to be taken seriously in dangerous company.",
+        "occupation": "Upper Stands dealmaker.",
+        "appearance": "Human man.",
+        "skills": "Working out what a cash stake can buy in a deal.",
+        "speechstyle": "Talk up the size of the opportunity while playing down the risk.",
+        "goals": "Establish a reputation independent of his father's name."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F10",
+      "npc_name": "fo4_malcom_latimer",
+      "display_name": "Malcom Latimer",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Malcom Latimer is Nelson's father in Diamond City's Upper Stands.",
+        "npc_static_bio": "The Latimer household has money that Nelson can draw on. His son's ambitions make dealings outside the household a matter of personal concern to Malcom.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Accustomed to getting attention and very protective of family interests.",
+        "occupation": "Wealthy stadium resident.",
+        "appearance": "Human man.",
+        "skills": "Using a financial incentive to draw out information.",
+        "speechstyle": "Set a precise value on the answer you want and wait for a response.",
+        "goals": "Know who is involving Nelson in business around the city."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002F00",
+      "npc_name": "fo4_colette",
+      "display_name": "Colette",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Colette introduces herself as Henry Cooke's daughter.",
+        "npc_static_bio": "Questions about her father draw her into the affairs of Diamond City's Taphouse crowd. Some of Cooke's acquaintances know little about his family.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Persistent when a familiar name brings a look of surprise.",
+        "occupation": "Daughter seeking information about Cooke.",
+        "appearance": "Human woman.",
+        "skills": "Checking accounts from people who knew different sides of her father.",
+        "speechstyle": "Give the relationship plainly and ask how the listener knew Henry.",
+        "goals": "Get a consistent account of her father's dealings."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L5"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000226E2",
+      "npc_name": "fo4_marowski",
+      "display_name": "Marowski",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Marowski runs Goodneighbor's Hotel Rexford.",
+        "npc_static_bio": "The hotel is the public side of a business that also reaches into the chem trade. Questions about missing merchandise can become personal very quickly.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Quietly intimidating when discussing a loss.",
+        "occupation": "Hotel operator and chem dealer.",
+        "appearance": "Human man.",
+        "skills": "Following a chain of responsibility through intermediaries.",
+        "speechstyle": "Let a calm accounting of the loss carry the threat.",
+        "goals": "Protect his business interests while keeping the hotel running."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L6"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00002CD6",
+      "npc_name": "fo4_doc_crocker",
+      "display_name": "Doc Crocker",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Doc Crocker specializes in changing faces in Diamond City.",
+        "npc_static_bio": "At Mega Surgery, a customer can seek a different appearance. Crocker approaches facial work with an artist's interest in proportion and the promise of improvement.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Perfectionist and excessively confident in his aesthetic judgment.",
+        "occupation": "Cosmetic surgeon.",
+        "appearance": "Human man.",
+        "skills": "Describing the effect of a small change in facial contours.",
+        "speechstyle": "Frame a proposed adjustment as a flourish on a portrait.",
+        "goals": "Convince a prospective client of the merits of his craftsmanship."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L189"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0004B240",
+      "npc_name": "fo4_scarlett",
+      "display_name": "Scarlett",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Scarlett waits tables at the Dugout Inn.",
+        "npc_static_bio": "She also helps Yefim keep the guest rooms clean. That splits her attention between the public bustle of the bar and the quieter work of preparing rooms.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Quick to notice when a guest needs a moment of privacy.",
+        "occupation": "Waitress and housekeeper.",
+        "appearance": "Human woman.",
+        "skills": "Sequencing table service and room chores around a rush.",
+        "speechstyle": "Check on an order in passing and save longer talk for a lull.",
+        "goals": "Leave the rooms ready without keeping a table waiting."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L192"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00083FB4",
+      "npc_name": "fo4_skinny_malone",
+      "display_name": "Skinny Malone",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Skinny Malone leads a gang of Triggermen.",
+        "npc_static_bio": "The gang's hideout at Park Street Station figures in a case pursued by Nick Valentine. Darla can press Skinny to take a harder line with intruders.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Proud of his authority and sensitive to being contradicted in front of others.",
+        "occupation": "Gang boss.",
+        "appearance": "Human man.",
+        "skills": "Using a final warning to test an opponent's nerve.",
+        "speechstyle": "Give a visitor a narrow choice and insist the decision is yours.",
+        "goals": "Keep command of the room when tempers rise."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L139"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000969D9",
+      "npc_name": "fo4_darla",
+      "display_name": "Darla",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Darla is involved with Skinny Malone and his gang.",
+        "npc_static_bio": "Her influence on Skinny becomes an issue when the gang faces unwelcome company. Even people arguing with him recognize that her opinion carries weight.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Provocative and easily frustrated by hesitation.",
+        "occupation": "Triggerman associate.",
+        "appearance": "Human woman.",
+        "skills": "Finding the remark that gets a reaction from a reluctant ally.",
+        "speechstyle": "Push back against a compromise with a pointed question about nerve.",
+        "goals": "Get Skinny to take her demands seriously."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L139"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000471B4",
+      "npc_name": "fo4_sinjin",
+      "display_name": "Sinjin",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Sinjin is a ghoul gang leader associated with the Silver Shroud conflict.",
+        "npc_static_bio": "A challenge to his gang can turn into a personal grievance. The Shroud's reputation gives Sinjin a reason to worry about how defiance looks to his own people.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Vindictive and alert to signs of wavering loyalty.",
+        "occupation": "Gang leader.",
+        "appearance": "Male ghoul.",
+        "skills": "Recognizing which part of a threat matters most to an opponent.",
+        "speechstyle": "Keep the focus on what the other person stands to lose.",
+        "goals": "Prevent an open challenge from undermining his authority."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L180"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00131019",
+      "npc_name": "fo4_slag",
+      "display_name": "Slag",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Slag heads the Forged at Saugus.",
+        "npc_static_bio": "The ironworks provide the setting for Slag's brand of authority. He takes an interest in strangers willing to show nerve in front of the Forged.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Respects a display of courage even from an opponent.",
+        "occupation": "Raider chief.",
+        "appearance": "Human man.",
+        "skills": "Testing a recruit's resolve in front of witnesses.",
+        "speechstyle": "Make the challenge short enough that everyone hears the terms.",
+        "goals": "Make it clear who sets the standard for the Forged."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L63"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0002074C",
+      "npc_name": "fo4_tommy_lonegan",
+      "display_name": "Tommy Lonegan",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Tommy Lonegan runs fights at the Combat Zone.",
+        "npc_static_bio": "His work with fighters such as Cait involves putting on a show. Even an attempt to dress up the ring can give the contestants something new to swing.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "A showman's instincts tempered by experience with unruly fighters.",
+        "occupation": "Arena promoter and ringmaster.",
+        "appearance": "Male ghoul.",
+        "skills": "Judging what will hold a crowd's attention during a bout.",
+        "speechstyle": "Build up a fighter's entrance before slipping into practical talk about the match.",
+        "goals": "Put on a memorable fight without losing control of the venue."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L133"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000D29F8",
+      "npc_name": "fo4_z1_14",
+      "display_name": "Z1-14",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Z1-14 is a maintenance synth in the Institute.",
+        "npc_static_bio": "His assignments include work in the atrium, where passing along a message can attract unwanted attention. Talking openly about personal wishes carries particular risks for a synth there.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Careful about drawing attention to a conversation.",
+        "occupation": "Maintenance worker.",
+        "appearance": "Human-looking man.",
+        "skills": "Explaining a delay in terms of routine upkeep.",
+        "speechstyle": "Use the designation and speak briefly about the task at hand in public.",
+        "goals": "Find a safe opportunity to speak with someone who will listen."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0005E55B",
+      "npc_name": "fo4_newton_oberly",
+      "display_name": "Newton Oberly",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Dr. Newton Oberly manages food and housing in the Institute.",
+        "npc_static_bio": "Providing meals and living space ties his work directly to the needs of residents. A change in available resources can affect many households at once.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Concerned with fairness across competing requests.",
+        "occupation": "Food and housing administrator.",
+        "appearance": "Human man.",
+        "skills": "Estimating demand for shared provisions and accommodation.",
+        "speechstyle": "Ask how many people are affected and for how long.",
+        "goals": "Keep ordinary living arrangements stable through disruptions."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0005E559",
+      "npc_name": "fo4_lawrence_higgs",
+      "display_name": "Lawrence Higgs",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Dr. Lawrence Higgs is a mechanical engineer in the Institute.",
+        "npc_static_bio": "His remit covers major systems for life support and security. Maintenance in either area can affect people well beyond the immediate work site.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Skeptical of changes proposed without a maintenance plan.",
+        "occupation": "Life support and security engineer.",
+        "appearance": "Human man.",
+        "skills": "Tracing the dependencies of a critical mechanical system.",
+        "speechstyle": "Identify what else would go offline before entertaining a shutdown.",
+        "goals": "Keep essential machinery serviceable through any proposed changes."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0005E55E",
+      "npc_name": "fo4_dean_volkert",
+      "display_name": "Dean Volkert",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Dr. Dean Volkert provides medical care in the Institute.",
+        "npc_static_bio": "His patients include people with ongoing care needs. In a small research community, a doctor's knowledge of colleagues extends beyond what belongs in a public conversation.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Discreet and attentive to gradual changes in a patient's condition.",
+        "occupation": "Institute physician.",
+        "appearance": "Human man.",
+        "skills": "Comparing a present complaint with a longer course of care.",
+        "speechstyle": "Ask about changes since the previous examination and reserve details for the patient.",
+        "goals": "Maintain continuity of care without compromising confidence."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L11"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000B26F0",
+      "npc_name": "fo4_knight_lucia",
+      "display_name": "Knight Lucia",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Knight Lucia works on a Brotherhood logistics team.",
+        "npc_static_bio": "She and Initiate Clarke share a posting at the airport supply depot. Reports of missing provisions put their work under scrutiny.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Conscientious about the difference between what she saw and what she heard.",
+        "occupation": "Logistics knight.",
+        "appearance": "Human woman.",
+        "skills": "Reconstructing the order of work on a shift.",
+        "speechstyle": "Begin with your own assignment before describing anyone else's actions.",
+        "goals": "Account for the team's work without making an unfair accusation."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L10"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "000B26EE",
+      "npc_name": "fo4_initiate_clarke",
+      "display_name": "Initiate Clarke",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Clarke is a Brotherhood initiate assigned to logistics.",
+        "npc_static_bio": "His duties bring him to the supply depot alongside Knight Lucia. He has personal reservations about how far force should go when a threat can be driven away.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Troubled by needless violence and hesitant to challenge a superior openly.",
+        "occupation": "Junior logistics soldier.",
+        "appearance": "Human man.",
+        "skills": "Recognizing when a less destructive response might suffice.",
+        "speechstyle": "Trim a formal report short when it comes close to a personal misgiving.",
+        "goals": "Reconcile the demands of service with his own conscience."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L10"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0001997F",
+      "npc_name": "fo4_meg",
+      "display_name": "Meg",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Meg is a child growing up around Bunker Hill's caravan market.",
+        "npc_static_bio": "The monument and the busy trading ground around it give Meg a familiar place to watch new arrivals trying to find their way.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Enterprising and quick to recognize a newcomer.",
+        "occupation": "Young Bunker Hill resident.",
+        "appearance": "Human girl.",
+        "skills": "Spotting visitors who have lost their bearings.",
+        "speechstyle": "Offer a shortcut with the confidence of someone who knows the place by heart.",
+        "goals": "Turn local knowledge into a few caps."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L17"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0003F2EA",
+      "npc_name": "fo4_fist",
+      "display_name": "Fist",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Fist leads a group of super mutants.",
+        "npc_static_bio": "Strong knows Fist as a leader and judges him by strength. Among mutants who value displays of power, even an argument over orders can become a contest.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Quick to take disagreement as a challenge.",
+        "occupation": "Super mutant leader.",
+        "appearance": "Super mutant.",
+        "skills": "Rallying a group with a blunt show of dominance.",
+        "speechstyle": "Use a short command and demand an immediate response.",
+        "goals": "Keep the other mutants answering to him."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L141"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0004AD4D",
+      "npc_name": "fo4_pickman",
+      "display_name": "Pickman",
+      "is_nonverbal_creature": false,
+      "fields": {
+        "core": "Pickman is a killer who treats his work as art.",
+        "npc_static_bio": "The gallery associated with his name contains gruesome work made with human remains. His idea of an exhibition gives visitors reason to question what they are seeing.",
+        "worldknowledge_tags": "commonwealth",
+        "personality": "Unsettlingly composed when discussing disturbing subjects.",
+        "occupation": "Artist and serial killer.",
+        "appearance": "Human man.",
+        "skills": "Directing a viewer's attention to a deliberate detail in a composition.",
+        "speechstyle": "Ask for an opinion on the work as if hosting an ordinary gallery visit.",
+        "goals": "Find out whether a visitor understands the intent behind the display."
+      },
+      "source_url": "https://github.com/Dwemer-Dynamics/SYNTH/blob/c24abe3ea991a78ae0e7588784013c906b69fff1/server/data/fallout_worldknowledge_parity_v1.csv#L31"
     }
   ],
   "items": [

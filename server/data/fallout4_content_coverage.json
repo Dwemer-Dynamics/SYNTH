@@ -2,8 +2,8 @@
   "schema": "synth.fallout4-content-coverage.v1",
   "source_version": "2026-10-09-rare-equipment-1",
   "status": "reviewed_selected_content",
-  "template_count": 217,
-  "local_identity_additions": {"Fallout4.esm": 13},
+  "template_count": 300,
+  "local_identity_additions": {"Fallout4.esm": 88, "DLCCoast.esm": 5, "DLCNukaWorld.esm": 3},
   "old_template_count": 124,
   "new_template_count": 80,
   "new_by_plugin": {

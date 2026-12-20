@@ -1,6 +1,6 @@
 # NPC biography layout and repair
 
-The 217 named presets keep their existing CSV and content-pack format. Their authored `skills`
+The 300 named presets keep their existing CSV and content-pack format. Their authored `skills`
 column is expertise prose, preserved once in Background under `Expertise:`. New actor imports
 store that combined background and leave the profile's `skills` column empty. Existing profiles
 render the same layout before an operator repairs their stored formatting. Short description,
