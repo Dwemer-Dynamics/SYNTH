@@ -11,11 +11,6 @@ option("build_flat")
     set_description("Build the Windows x64 SYNTH.dll lane")
 option_end()
 
-option("flat_star_fixture")
-    set_default(false)
-    set_description("Compile the private flat Settings fixture without a plugin entry point")
-option_end()
-
 option("prismaui_f4_dir")
     set_showmenu(true)
     set_description("Optional external flat SDK directory (6bd44733c0dee8feff977f576fba9bc6b6ed3843)")
@@ -203,25 +198,4 @@ if has_config("build_flat") then
         add_defines("SYNTH_WITH_F4SE=1", "WIN32_LEAN_AND_MEAN", "NOMINMAX",
                     "_WIN32_WINNT=0x0A00", "WINVER=0x0A00")
     target_end()
-
-    -- Compile the actual menu and session header in isolation. No plugin links these objects.
-    if has_config("flat_star_fixture") then
-        if not prisma then
-            raise("flat_star_fixture requires the pinned prismaui_f4_dir")
-        end
-        target("synth-flat-star-fixture")
-            set_kind("object")
-            set_default(false)
-            set_arch("x64")
-            add_cxxflags("/bigobj", "/permissive-", "/EHsc")
-            add_files("src/fallout/flat/flat_menu.cpp", "private/settings/NativeStars.cpp",
-                      "private/settings/StarSession.cpp", "private/settings/StarBridge.cpp")
-            set_pcxxheader("src/PCH.h")
-            add_includedirs("src", menuframework_dir, prisma)
-            add_deps("commonlibf4", "synth_core")
-            add_defines("SYNTH_FLAT_STAR_FIXTURE=1", "SYNTH_STAR_TEST_TARGET=1",
-                        "SYNTH_WITH_F4SE=1", "SYNTH_PRISMA_F4=1", "WIN32_LEAN_AND_MEAN", "NOMINMAX",
-                        "_WIN32_WINNT=0x0A00", "WINVER=0x0A00")
-        target_end()
-    end
 end

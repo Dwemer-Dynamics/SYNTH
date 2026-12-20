@@ -16,6 +16,10 @@ Detail repeats the lookup and checks the selected placement against that page. R
 after a change. A selection confirms recorded identity only. It confers no edit rights
 and gives no evidence that the NPC is nearby.
 
+**Edit on the web** uses the separately guarded NPC dashboard. The browser receives the
+playthrough, plugin and six-digit local placement ID. The dashboard resolves a unique linked
+row before redirecting. No session, selection handle or page witness goes in the link.
+
 ## Follower profile
 
 `FOLLOWER_PROFILE_ID` (general scope, global only, default 0 = None) names one profile. While an NPC is in the
@@ -59,21 +63,16 @@ Reload on conflict. Save All and presets do not write this preference.
 
 FavoriteSettings::flat projects the eight switch positions. Its revision includes hidden entries.
 Only call setFlat after verifying native edit authority and locking the session and switches in
-the same transaction. The preference revision alone confers no authority. Players manage stars
-on the dashboard. Production HTTP accepts no native star changes.
+the same transaction. The preference revision alone confers no authority.
 
-### Private flat fixture
+### Flat Common edits
 
-The handler file `api/v1/FavoriteFixture.php` exists on disk. Exclude it from a package that
-requires physical absence. Keep the 1024-byte request limit, early dispatch and route CLI-only.
-CLI can register the route when the file exists even with readiness off. Never ship a definition
-of `SYNTH_CLI_INDEPENDENT_STARS_READY`. Only strict boolean true permits offers or operations.
-
-Drain incompatible workers first and verify every worker supports independent receipts.
-Require the exact migration list through 59 (`Version20261229200000`) and valid grant storage.
-A retained column alone proves nothing. Both operations pin the migration inside the transaction.
-Offer `independent-v1` only on an opted-in editable Globals read with positions, the registered
-POST route, handler file and ready storage. A Common read rotates the favorite nonce. A change
+Drain incompatible workers first. Require the exact installed migration list, including
+`Version20261229190000`, and valid grant storage. Both star operations pin the migration
+inside the transaction. The 1024-byte direct native POST runs before extension hooks.
+Offer a receipt prefixed with `independent-v1:` only on an opted-in editable Globals read with positions, the registered
+POST route, handler file and ready storage. A Common read requires the offer bound to the switch edit.
+A read or successful change rotates the favorite nonce. A change
 requires that receipt, the current switch edit and the full preference revision, including hidden
 keys. Read again before another change. A lost reply can hide a commit.
 
@@ -100,15 +99,15 @@ Removing the route or bootstrapping an already recorded 58 also leaves receipts 
 3. From a separate connection after commit, require zero from
    `SELECT count(*) FROM public.core_native_globals_edit WHERE favorite_nonce IS NOT NULL`.
    Check stored preferences separately. Stay closed on timeout, uncertainty or a nonzero count.
-4. Repeat after restore and before readmitting a compatible fixture fleet. Require fresh issuance.
+4. Repeat after restore and before readmitting a compatible workers. Require fresh issuance.
    For schema rollback follow [Native Globals receipts](../../docs/SCHEMA-MIGRATIONS.md#native-globals-receipts).
    Clean upgrades and downgrades do not establish safety for arbitrary schema drift.
 
 ## Flat Global Settings
 
-Both native settings routes accept direct local POST requests from the flat v2 menu. They require
+Native settings routes accept direct local POST requests from the flat v2 menu. They require
 `control.menu`, `menu.profile_scene.v1`, an idle session and the latest completed player context.
-The server checks ownership before and after reading. Neither route accepts arbitrary keys.
+The server checks ownership before and after reading. These routes reject arbitrary keys.
 
 - `settings/globals` reads eight Background Life switches. The display revision covers their values.
   Globals negotiates edits with `X-Synth-Request: edit-api`, management and same-origin
@@ -118,7 +117,9 @@ The server checks ownership before and after reading. Neither route accepts arbi
   Each successful editable read or save replaces the session nonce in `core_native_globals_edit`.
   This invalidates older edits, including requests still in transit. A display-only read leaves the
   nonce unchanged. After an uncertain save, obtain a new editable snapshot before editing again.
-- `settings/profiles` remains read-only outside the fixture. It resolves the unique placed target from the context and
+- `settings/profiles` accepts [model selections](../../docs/PROTOCOL.md#flat-model-selection) only
+  on the marked management path. `NativeModels` projects labels and validates choices.
+  The default profile inspection remains read-only outside the memory fixture. It resolves the unique placed target from the context and
   lists up to 256 slotted profiles plus the current assignment or default if unslotted.
   It exposes connector presence and a backup count without returning connector records.
 

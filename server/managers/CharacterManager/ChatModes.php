@@ -60,8 +60,8 @@ final class ChatModes
         return $ids;
     }
 
-    /** Recheck the effective connector for each speaker who inherits a rotated mode. */
-    private static function eligible(array $mode, ?LlmDriver $native): bool
+    /** Use the same dialogue eligibility checks for saved choices and each speaker inheriting a rotated mode. */
+    public static function eligible(array $mode, ?LlmDriver $native): bool
     {
         if (empty($mode['connector_id'])) {
             return false;

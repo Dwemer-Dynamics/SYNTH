@@ -40,6 +40,11 @@ Dynamic references and non-human races are excluded. No script or save data. Ver
 At up to 700 pixels wide and 540 pixels high, the Advanced drawer uses at most
 40% of the viewport height. Its position controls share a row with the label.
 
+## Flat model selection
+
+Open Profiles → Models & quick slots. Select Global or an exact saved profile, review one
+change and save. The menu does not assign an NPC. See [ownership and recovery](CONTROL-MENU-PARITY.md#model-selection).
+
 ## Flat Profile sidebar
 
 Matching Settings assets show the full profile list in one scrollable column. Older
@@ -92,6 +97,10 @@ The native Settings reply can include `defaultConflict` for a rejected Default. 
 the owner and scan code against the confirmed values before offering navigation. Older replies
 keep the general conflict message. Each retry reads the current default again.
 
+## Settings browser shortcuts
+
+The flat menu opens Narrators in the configured dashboard without switching speakers. Settings offers fixed Web links. Selected profiles, group members and verified Known details use the current native snapshot. Finish drafts before leaving Settings.
+
 ## Flat NPC search
 
 The [NPC directory](CONTROL-MENU-PARITY.md#flat-npc-directory) opens on the wheel group.
@@ -110,7 +119,7 @@ returns to the draft. Discard leaves Settings open.
 If a save is unconfirmed, Close and Escape keep the reload instructions visible.
 Globals shows eight Background Life switches. Save requires a matching edit acknowledgement.
 Common shows the dashboard's starred switches in order and shares the Background Life draft.
-Manage stars on the dashboard. A missing list hides Common. An empty list shows guidance.
+A star saves immediately when the server supports it. A missing list hides Common. An empty list shows guidance.
 Profiles shows the target assignment or display default above a read-only summary of
 profile slots 1–4. Use all returned rows for the summary, including those on other pages.
 Browsing a card leaves the assignment unchanged. Refresh follows the selected ID across
@@ -118,8 +127,8 @@ pages. If the ID disappears, check the notice and the newly displayed current ca
 It cannot change the NPC. Both pages require a current direct connection and a flat v2 menu grant.
 Closing retires pending results. If a save reply is lost, choose Discard to reload the stored values.
 
-The [private Common fixture](CONTROL-MENU-PARITY.md#settings-and-response-ownership) has no
-production host or view binding. After an unconfirmed star change, even a successful Globals
+The [Common editor](CONTROL-MENU-PARITY.md#settings-and-response-ownership) keeps switch drafts
+separate from star changes. After an unconfirmed star change, even a successful Globals
 read from an unsupported peer cannot restore editing. Renegotiate and read Common successfully
 before continuing. Never retry the change automatically.
 

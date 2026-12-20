@@ -119,14 +119,18 @@ final class FavoriteSettings {
 
     /** Both surfaces compare against the full list before changing any membership. */
     private function edit(string $expected, \Closure $operation, bool $join = false): array {
-        $row = ConfigSetting::changeFavorites(function (?array $row) use ($expected, $operation): string {
+        $row = ConfigSetting::changeFavorites(function (?array $row) use ($expected, $operation, $join): string {
             if (!hash_equals($this->snapshot($row)['revision'], $expected)) {
                 throw new \DomainException();
             }
             $keys = $this->sequence($row);
             $next = $operation($keys);
             $value = implode(',', $next);
-            if ($next === $keys || count($next) > 60 || strlen($value) > 3840) {
+            if (count($next) > 60 || strlen($value) > 3840) {
+                // Only the native adapter distinguishes capacity from a malformed command.
+                throw $join ? new \LengthException() : new \InvalidArgumentException();
+            }
+            if ($next === $keys) {
                 throw new \InvalidArgumentException();
             }
             return $value;

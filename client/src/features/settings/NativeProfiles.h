@@ -12,7 +12,12 @@ struct NativeProfiles {
     std::string expected, edit;
     std::uint64_t profile{};
     bool memory{};
-    // Only the last acknowledged assignment can be changed.
+    std::vector<std::uint64_t> editorIds;
+    bool models{};
+    std::string selection;
+    std::uint64_t choice{};
+    json::Value catalog; // Retain only the validated display projection for the next command.
+    // Bind each save to the last acknowledged assignment or model catalog.
     [[nodiscard]] bool accept(std::string_view argCommand, const NativeProfiles* argPrevious);
     std::atomic<std::shared_ptr<const std::string>> result{};
 

@@ -1,10 +1,11 @@
 <?php
 
-// POST /api/v1/settings/profiles is a native menu read. No browser, proxy or remote dashboard session.
+// POST /api/v1/settings/profiles handles native inspection and model choices. No browser, proxy or remote dashboard session.
 declare(strict_types=1);
 
 use Synth\Lib\LocalAccess;
 use Synth\Lib\RequestBody;
+use Synth\Managers\ConfigManager\NativeModels;
 use Synth\Managers\ConfigManager\NativeProfiles;
 
 ini_set('display_errors', '0');
@@ -20,12 +21,21 @@ try {
     if (!is_string($body) || $_GET !== []) {
         throw new \InvalidArgumentException();
     }
-    $input = NativeProfiles::parse($body);
+    $models = ($_SERVER['HTTP_X_SYNTH_MODELS'] ?? '') === 'selection-v1';
+    if ($models) {
+        require_once dirname(__DIR__, 3) . '/lib/SameOriginRequest.php';
+        if (($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api' || !LocalAccess::allows($_SERVER)
+            || \Synth\Lib\SameOriginRequest::refusal($_SERVER, true) !== null) {
+            synthApiRefuse(403, 'Direct management request required', 'invalid_origin');
+            return;
+        }
+    }
+    $input = $models ? NativeModels::parse($body) : NativeProfiles::parse($body);
     $root = dirname(__DIR__, 3);
     require_once $root . '/lib/runtime_bootstrap.php';
     synthRuntimeBootstrap($root, ['run_db_updates' => false, 'rotate_logs' => false, 'load_stt_connector' => false,
         'throw_db_connection_errors' => true]);
-    synthApiSend(200, NativeProfiles::read($input));
+    synthApiSend(200, $models ? NativeModels::exchange($input) : NativeProfiles::read($input));
 } catch (\InvalidArgumentException | \JsonException) {
     synthApiRefuse(400, 'Invalid settings request');
 } catch (\DomainException) {

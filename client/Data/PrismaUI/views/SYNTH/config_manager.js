@@ -349,6 +349,7 @@
         const command = pending;
         pending = null;
         if (!confirmed) {
+            if (byId('web-links')) byId('web-links').hidden = data.web !== true;
             scope.hidden = data.knownNpcs !== true;
             knownProfiles = !scope.hidden && data.knownProfiles === true && !!profileField?.contains(profileFilter) &&
                 getComputedStyle(profileFilter).getPropertyValue('--known-profiles-ready').trim() === '1';
@@ -736,7 +737,7 @@
     const keys = Object.keys(switches);
     let draft, saving = false, uncertain = false;
 
-    // Only the offline fixture implements this separate port. Native MCM traffic stays unchanged.
+    // Use the existing Settings listener only after the host acknowledges draft support.
     let port, unconfirmedBits, starWork, starTimer, starFocus, ticket, display = 0, lastDisplay = 0;
     let recovery = false, conflict = false, discardOnRead = false;
     const bits = values => keys.map(key => values[key] ? '1' : '0').join('');
@@ -758,7 +759,7 @@
         starWork = { ...command, values, focusKey, deadline: performance.now() + 10000 };
         showGlobals();
         starTimer = setTimeout(() => receiveDraft(command), 10000);
-        try { port.edit(JSON.stringify(command)); }
+        try { window.synthMcmCommand(JSON.stringify(command)); }
         catch { receiveDraft(command); }
     }
 
@@ -803,7 +804,7 @@
         starWork = command;
         showGlobals();
         starTimer = setTimeout(() => receiveCommon(command), 10000);
-        try { port.send(JSON.stringify(command)); }
+        try { window.synthMcmCommand(JSON.stringify(command)); }
         catch { receiveCommon(command); }
     }
 
@@ -831,6 +832,8 @@
             recovery = true;
         }
         showGlobals();
+        if (work.position && data.ok === false && data.capacity === true)
+            message('Common is full. Refresh, then remove a favorite here or on the dashboard.', true);
         if (!starFocus && document.activeElement === document.body && (recovery || restoreRefresh)) {
             refresh.focus({ preventScroll: true });
         }
@@ -887,7 +890,7 @@
         saveGlobals.disabled = !dirty || busy || uncertain || recovery || conflict || snapshot?.editable !== true;
         discardGlobals.disabled = !dirty || busy;
         refresh.disabled = busy || (!!dirty && !port) || expired || (conflict && !recovery) || uncertain;
-        npcTab.disabled = profilesTab.disabled = localTab.disabled = !!dirty || saving || !!starWork || (!!port && busy);
+        npcTab.disabled = profilesTab.disabled = localTab.disabled = !!dirty || saving || recovery || uncertain || !!starWork || (!!port && busy);
         close.disabled = saving || !!starWork;
         if (waiting && !saving && port) message('Reading global settings…');
         else if (starWork?.type === 'settings.draft.v1') message('Confirming switch draft…');
@@ -1028,7 +1031,7 @@
                         requestCommon(keys.indexOf(key) + 1, !active);
                     };
                     const line = element('div', 'starred-line');
-                    line.append(toggle, star);
+                    line.append(star, toggle);
                     card.append(line);
                 }
                 globalRows.append(card);
@@ -1061,7 +1064,8 @@
             recovery = !saved && !!port;
             showGlobals();
             if (focusAfterSave) discardGlobals.focus();
-            if (!saved) message('Global settings unavailable. Refresh or return to SYNTH MCM.', true);
+            if (!saved) message(recovery ? 'Global settings unavailable. Refresh to reconcile changes.' :
+                'Global settings unavailable. Refresh or return to SYNTH MCM.', true);
             return;
         }
         // Only an accepted read supplies positions. A save acknowledges the same draft owner.
@@ -1072,10 +1076,10 @@
             favorites = [...positions].map(position => keys[Number(position) - 1]);
         }
         // Refresh keeps the original draft until the stored values have been compared.
+        const renew = saved && !!ticket;
         const retained = !saved && port && dirtyGlobals();
-        const fixture = window.synthCommonTest;
         const negotiated = !saved && data.editable === true && data.draftSequence === 0 &&
-            typeof fixture?.send === 'function' && typeof fixture.edit === 'function' &&
+            typeof window.synthMcmCommand === 'function' &&
             [data.opening, data.generation].every(id => /^[1-9][0-9]{0,19}$/.test(id));
         // A reopened view has no DOM baseline. Check the session before any automatic edit.
         const discard = discardOnRead;
@@ -1096,7 +1100,7 @@
         if (!saved && !port) common = !!favorites && !search.value.trim();
         resetCommon();
         if (negotiated) {
-            port = fixture;
+            port = true;
             ticket = favorites && positive(data.commonTicket) ? data.commonTicket : 0;
             conflict = data.conflict;
         }
@@ -1115,6 +1119,7 @@
         showGlobals();
         if (conflict) globalRows.querySelector('.draft-review button').focus();
         if (saved) {
+            if (renew) return requestGlobals();
             message('Global settings saved.');
             if (focusAfterSave) (globalRows.querySelector('button:not([hidden])') || search).focus();
         }
@@ -1290,8 +1295,12 @@
         if (data.state === 'detail' && command.action === 'detail' && label(data.label)) {
             if (knownDialog?.open) {
                 identity.textContent = data.label;
+                addEditor(identity, 'known:' + knownRequest);
                 identity.scrollTop = 0;
-            } else npcDetail.textContent = data.label;
+            } else {
+                npcDetail.textContent = data.label;
+                addEditor(npcDetail, 'known:' + knownRequest);
+            }
             if (npcGrid.contains(document.activeElement)) npcDetail.scrollIntoView({ block: 'nearest' });
             message('Read only · Back to results to choose another NPC.');
             return;
@@ -1412,6 +1421,7 @@
                 if (card.parentNode !== npcGrid) return;
                 for (const item of npcGrid.children) item.setAttribute('aria-pressed', String(item === card));
                 npcDetail.textContent = row.name + ' · ' + role.textContent + ' · Read only';
+                addEditor(npcDetail, 'group:' + npcRequest + ':' + row.index);
             };
             npcGrid.append(card);
         }
@@ -1464,12 +1474,130 @@
     const panelTabs = [globalsTab, profilesTab, npcTab, localTab];
     let profileRequest = 0, awaitingProfile = 0, profileTimer, inspection;
 
+    const modelButton = byId('profile-models');
+    let modelView = false, modelGroup = 0, modelDraft = null;
+    if (modelButton) modelButton.onclick = () => {
+        if (awaitingProfile || profileDirty || pending || expired) return;
+        modelGroup = 0;
+        modelView = !modelView;
+        readProfiles();
+    };
+
+    // Edit a single selection against its displayed owner. A slot never evicts another profile.
+    function showModels(values, saved) {
+        const groups = values.groups;
+        const group = groups.find(item => item.id === modelGroup) || groups[0];
+        modelGroup = group.id;
+        const picker = element('select', '');
+        picker.setAttribute('aria-label', 'Model settings for');
+        for (const item of groups) {
+            const option = element('option', '', item.id ? item.label + ' · #' + item.id +
+                (item.fields.slot ? ' · Slot ' + item.fields.slot : '') : 'Global');
+            option.value = String(item.id);
+            picker.append(option);
+        }
+        picker.value = String(group.id);
+        picker.onchange = () => {
+            if (profileDirty || awaitingProfile) return;
+            modelGroup = Number(picker.value);
+            showModels(values, false);
+            list.querySelector('select').focus();
+        };
+        list.replaceChildren(picker);
+        detail.replaceChildren(element('h2', '', group.id ? group.label + ' · #' + group.id : 'Global models'));
+        const save = element('button', 'button', 'Save selection');
+        const discard = element('button', 'button secondary', 'Discard');
+        discard.id = 'profile-discard';
+        const controls = new Map();
+        const labels = { slot: 'Profile quick slot', speech: 'Speech to text', player: 'Player voice',
+            voice: 'NPC voice', vision: group.id ? 'NPC vision' : 'Default PipVision', life: 'Background Life model',
+            primary: 'Primary chat', secondary: 'Chat 2', tertiary: 'Chat 3', fourth: 'Chat 4', fallback: 'Dialogue fallback 1',
+            second: 'Dialogue fallback 2', third: 'Dialogue fallback 3' };
+        const note = element('p', '');
+        const actions = element('div', 'global-pages');
+        actions.append(save, discard);
+        detail.append(note, actions);
+        // Keep the original selection visible until the user confirms or discards the proposed replacement.
+        const update = () => {
+            lockProfile(!!modelDraft);
+            picker.disabled = !!modelDraft;
+            save.disabled = !modelDraft || profileSaving || profileUncertain;
+            discard.disabled = !modelDraft || profileSaving;
+            for (const [key, control] of controls) {
+                control.disabled = profileSaving || profileUncertain || (!!modelDraft && modelDraft.field !== key);
+            }
+            note.textContent = modelDraft ? labels[modelDraft.field] + ' · ' + modelDraft.before + ' → ' + modelDraft.after +
+                '. Applies across saves and can change the provider for future requests.' :
+                'Save one change at a time. These settings apply across saves and can route future requests to a different provider.';
+        };
+        for (const [key, current] of Object.entries(group.fields)) {
+            const mode = values.modes.find(item => 'mode' + item[0] === key);
+            if (mode) labels[key] = 'NPC chat · ' + mode[1];
+            const row = element('label', 'field');
+            const control = element('select', '');
+            controls.set(key, control);
+            const options = new Map();
+            const add = (id, name, disabled = false) => {
+                const option = element('option', '', name);
+                option.value = String(id);
+                option.disabled = disabled;
+                options.set(id, name);
+                control.append(option);
+            };
+            if (key === 'slot') {
+                add(0, 'No slot');
+                for (let number = 1; number <= 4; ++number) {
+                    const owner = groups.find(item => item.id !== group.id && item.fields.slot === number);
+                    add(number, owner ? number + ' · ' + owner.label + ' (#' + owner.id + ')' : String(number), !!owner);
+                }
+            } else {
+                const kind = ['voice', 'player'].includes(key) ? 'tts' : key === 'vision' ? 'itt' : key === 'speech' ? 'stt' : 'llm';
+                if (key !== 'primary') add(0, group.id && (mode || key === 'vision') ? 'Use global' :
+                    mode ? (mode[2] ? 'Use primary' : 'Use Standard') : key === 'life' ? 'Use Dynamic Profile' : 'Not selected');
+                for (const [id, label] of values[kind]) add(id, (label || 'Connector') + ' · #' + id);
+            }
+            if (!options.has(current)) add(current, current ? 'Unavailable · #' + current : 'Not selected', true);
+            control.value = String(current);
+            control.onchange = () => {
+                if (profileSaving || profileUncertain || (modelDraft && modelDraft.field !== key)) return;
+                const choice = Number(control.value);
+                modelDraft = choice === current ? null : { profile: group.id, field: key, choice,
+                    before: options.get(current), after: options.get(choice) };
+                update();
+                message(modelDraft ? 'Review and save your selection or discard it.' : 'No selection changes.');
+            };
+            row.append(element('span', '', labels[key]), control);
+            detail.append(row);
+            if (key === 'third') detail.append(element('p', '', 'Fallback chain ' + (group.enabled ? 'on' : 'off') +
+                '. Changing a backup leaves the switch unchanged.'));
+            if (key === 'life') detail.append(element('p', '', 'Background Life requires a JSON driver. Profile overrides take priority over global choices.'));
+        }
+        discard.onclick = () => {
+            const uncertain = profileUncertain;
+            modelDraft = null;
+            lockProfile(false);
+            if (uncertain) return readProfiles();
+            showModels(values, false);
+            list.querySelector('select').focus();
+        };
+        save.onclick = () => {
+            if (!modelDraft || profileSaving || profileUncertain) return;
+            profileSaving = true;
+            update();
+            readProfiles(true);
+        };
+        update();
+        picker.focus();
+        message(saved ? 'Selection saved.' : 'Choose Global or a profile.');
+    }
+
     let inspectedProfileId = null;
     let profileDirty = false, profileSaving = false, profileUncertain = false, profileEditable = false;
 
     // Keep navigation and close from dropping an unconfirmed draft.
     function lockProfile(dirty) {
         profileDirty = dirty;
+        if (modelButton) modelButton.disabled = dirty || !!awaitingProfile;
         refresh.disabled = globalsTab.disabled = npcTab.disabled = localTab.disabled = dirty;
         list.querySelectorAll('button').forEach(card => card.disabled = dirty);
     }
@@ -1492,6 +1620,7 @@
         const summary = byId('profile-summary');
         summary.textContent = (assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
             profileName(current);
+        addEditor(summary, 'profile:' + profileRequest + ':' + row.id);
         // Profile placements come from the whole snapshot, independently of the stored model slot.
         for (let position = 1; position <= 4; position++) {
             const matches = profiles.filter(item => item.slot === position);
@@ -1618,6 +1747,11 @@
         clearTimeout(profileTimer);
         back.onclick = forward.onclick = null;
         awaitingProfile = 0;
+        modelDraft = null;
+        if (modelButton) {
+            modelButton.disabled = false;
+            modelButton.textContent = modelView ? 'Back to profiles' : 'Models & quick slots';
+        }
         inspection = null;
         if (profileDirty) lockProfile(false);
         profileSaving = profileUncertain = profileEditable = false;
@@ -1631,6 +1765,24 @@
         if (!awaitingProfile || profilesPanel.hidden || expired || data.request !== awaitingProfile ||
             data.opening !== confirmed.opening || data.generation !== confirmed.generation) return;
         const wasSaving = profileSaving;
+        if (modelView) {
+            clearTimeout(profileTimer);
+            awaitingProfile = 0;
+            const values = data.models;
+            const selected = values?.groups?.find(item => item.id === modelDraft?.profile);
+            if (data.ok !== true || !values?.groups?.length || (wasSaving &&
+                (!modelDraft || selected?.fields?.[modelDraft.field] !== modelDraft.choice))) {
+                if (wasSaving) return unconfirmedProfile();
+                clearProfiles();
+                restoreReadFocus();
+                message('Models unavailable. Check the paired server and management access or return to profiles.', true);
+                return;
+            }
+            clearProfiles();
+            restoreReadFocus();
+            showModels(values, wasSaving);
+            return;
+        }
         const rows = data.values?.profiles;
         const old = inspection?.profiles.find(row => row.current);
         const current = Array.isArray(rows) && rows.find(row => row?.current);
@@ -1684,7 +1836,14 @@
         refresh.disabled = true;
         const command = { type: 'settings.profiles.v1', opening: confirmed.opening,
             generation: confirmed.generation, request: ++profileRequest };
-        if (save) {
+        if (modelButton) modelButton.disabled = true;
+        if (modelView) command.models = true;
+        if (save && modelView) {
+            command.base = profileRequest - 1;
+            command.profile = modelDraft.profile;
+            command.field = modelDraft.field;
+            command.choice = modelDraft.choice;
+        } else if (save) {
             command.base = profileRequest - 1;
             command.memory = !inspection.profiles.find(row => row.current).memory;
         }
@@ -1695,7 +1854,7 @@
     }
 
     function selectPanel(target) {
-        if (profileDirty || starWork || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
+        if (profileDirty || starWork || recovery || uncertain || (port && waiting) || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
         hideHelp();
         if (keyConflict) {
             keyConflict = null;
@@ -1712,6 +1871,7 @@
         search.value = '';
         showGlobals();
         clearNpcs();
+        modelView = false;
         clearProfiles();
         refresh.disabled = false;
         for (const tab of panelTabs) {
@@ -1739,6 +1899,42 @@
             target.focus();
         };
     }
+    // The browser takes focus. Keep every draft mounted until the user finishes it here.
+    const webLinks = byId('web-links');
+    function openWeb(event, destination) {
+        if (!event.isTrusted || !event.currentTarget.isConnected || !document.hasFocus() || !webLinks ||
+            webLinks.hidden || !confirmed || retired || expired) return;
+        if (pending || capture || keyConflict || drafts.size || profileDirty || profileSaving || profileUncertain ||
+            saving || dirtyGlobals() || starWork || waiting || uncertain || recovery || npcPending || awaitingProfile) {
+            message('Finish or discard your changes before opening the browser.', true);
+            return;
+        }
+        const { opening, generation, revision } = confirmed;
+        try {
+            window.synthMcmCommand(JSON.stringify({ type: 'settings.web.v1', opening, generation, revision, destination }));
+        } catch { message('Browser unavailable.', true); }
+    }
+
+    // Bind detail links to the displayed snapshot, even when labels repeat.
+    function addEditor(parent, destination) {
+        if (!webLinks || webLinks.hidden) return;
+        const link = element('button', 'button secondary compact', 'Edit on the web');
+        link.type = 'button';
+        link.dataset.editor = destination;
+        link.onclick = event => openWeb(event, destination);
+        parent.append(' ', link);
+    }
+    webLinks?.querySelectorAll('[data-web]').forEach(button => {
+        button.onclick = event => {
+            let destination = button.dataset.web;
+            if (destination === 'profiles' && !profilesPanel.hidden && inspection && inspectedProfileId)
+                destination = 'profile:' + profileRequest + ':' + inspectedProfileId;
+            if (destination === 'npcs' && !npcPanel.hidden)
+                destination = npcDetail.querySelector('[data-editor]')?.dataset.editor ?? destination;
+            openWeb(event, destination);
+        };
+    });
+
     refresh.onclick = () => !npcPanel.hidden ? (knownActive ? lookup(knownOffset) : readNpcs()) : !profilesPanel.hidden ? readProfiles() : globalPanel.hidden ? send('read') : requestGlobals();
     close.onclick = () => send('close');
     window.addEventListener('pagehide', () => {

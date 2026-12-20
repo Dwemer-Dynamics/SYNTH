@@ -27,7 +27,7 @@ No extra grant, retry, request member, preference revision or write authority is
 Switch saves ignore the header and never include this field. Keep the projection scoped
 to the accepted read and discard it when its owner retires.
 
-The direct flat host requests edit negotiation with X-Synth-Request: edit-api on this route alone.
+The direct flat host requests edit negotiation with X-Synth-Request: edit-api on this route and on direct Common operations.
 The server requires the native direct-local gate, management access, same-origin checks, all eight
 editable definitions and the latest completed flat init. A matching response can then add "edit",
 a 64-character lowercase hex comparison revision bound to that load, publication, opening, stored
@@ -54,18 +54,18 @@ lock and reports HTTP 409 `portrait_exists` if another selection won. Manual cap
 field and keep replacement behavior.
 Both handlers verify the stored session listing under the current context lock.
 
-### Flat Common stars (private CLI fixture only)
+### Flat Common stars
 
 Direct POST `/api/v1/settings/star` uses the Globals owner, paired flat session, publication,
 direct native and management checks, same-origin checks and `X-Synth-Request: edit-api`.
 Require JSON with Content-Length, no query, at most 1024 request bytes and 2048 response bytes.
-Keep HTTP and native dispatch disabled. No new capability, init field, VR access or proxy fallback.
+No new capability, init field, VR access or proxy fallback.
 
 On the direct editable Globals read only, alongside the positions preference, opt in with
-`X-Synth-Globals-Stars: independent-v1`. Only the CLI fixture with a registered independent
-handler, verified migration and compatible drained worker set may add `"stars":"independent-v1"`
-to the correlated editable response with favorites. Default readiness is false. Never echo the
-preference blindly. Absent acknowledgement preserves ordinary switch edits and positions.
+`X-Synth-Globals-Stars: independent-v1`. A registered handler and verified receipt storage allow
+the server to add `stars` to an editable response with positions. Its exact value is
+`independent-v1:` followed by a 64-character lowercase hexadecimal offer bound to the current
+switch edit and session nonce. Keep the offer in the host. Absent acknowledgement preserves ordinary switch edits and positions.
 Reject unexpected values, extra fields and acknowledgements on saves. Forget support on refresh,
 owner loss, save or failed star read. Retain acknowledged switch drafts independently. A declined
 star read can leave switches editable only without an uncertain write. After an uncertain star save,
@@ -74,10 +74,12 @@ require both fresh negotiation and a successful star read, even across a downgra
 Send exactly type, opening, request_id, generation, context_sequence, session_id, playthrough_id,
 context_request_id and expected. Use fresh increasing request IDs. The four numeric fields are
 integers 1 through 9007199254740991. Each name matches `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`.
-Read with `settings.star.v1` and expected equal to the current Globals edit. Save once with
+Read with `settings.star.v1` and expected equal to the offer without its prefix. Save once with
 `settings.star.save.v1`, expected equal to the last star receipt and two additional fields,
 position (integer 1 through 8 in switch order) and favorite (boolean). Reject unchanged membership.
 Append on add and remove in place on delete. Preserve hidden keys and their relative order.
+The full list allows 60 entries and 3840 bytes. HTTP 422 indicates capacity and 409 a stale
+or unavailable owner. Refresh before trying another change. Never replay a write automatically.
 
 Accept only timely HTTP 200 for the pending request and current owner. Require exactly the eight
 echoed owner fields including type, ok=true and positions (same grammar as favorites, including
@@ -86,15 +88,15 @@ duplicate keys, extra fields, coercion and mismatched echoes. Save must return e
 order. Consume the receipt on submission. Read again before another change. After an uncertain
 save, fence writes and reconcile with a fresh editable Globals read and star read before proceeding.
 
-Each committed star read rotates only the session favorite nonce under the Globals lock. Bind star
+Each committed star read or change rotates only the session favorite nonce under the Globals lock. Bind star
 to that nonce, the current switch edit and the full preference revision, including hidden changes.
 Switch edit replacement or a changed revision invalidates outstanding saves. Star operations preserve
 the switch draft and edit. Removing the route alone cannot revoke receipts. Close admission, drain
 reads and writes, retire old handlers and clear favorite nonces before reactivation or after restore.
 
-Neither favorites nor edit proves star support. Use only a known compatible fixture pair. Older or
+Neither favorites nor edit proves star support. Older or
 unknown peers keep ordinary Globals and any read-only favorites. A missing route grants nothing.
-Never infer receipt rotation from the reply shape. Keep edit, star, backend identifiers and revisions
+Never infer receipt rotation from the reply shape. Keep edit, star, offers, backend identifiers and preference revisions
 out of the view. Local Common tickets and display IDs correlate one read and change. A sequenced
 draft acknowledgement confirms host retention only. No local message grants server write access.
 
@@ -1684,6 +1686,23 @@ request and reply shapes. The filter is read-only.
   filter on overflow or disappearance. Never silently broaden the request.
 - Detail keeps the original selector. The page digest also covers the assignments,
   choices and overflow state. Reject stale picks and require a fresh page on return.
+
+### Flat model selection
+
+POST `settings/profiles` with `X-Synth-Models: selection-v1` and `X-Synth-Request: edit-api`.
+The [schema](schemas/settings-models.schema.json) reuses the eight flat publication fields.
+Read with `settings.models.v1`. Save one selection with `settings.models.save.v1`, the next
+request number, `expected` from the previous edit, `profile` (zero for Global), `field` and
+`choice`. Zero clears an optional selection. A quick slot accepts 1–4 or zero, never an
+occupied slot. The primary connector cannot be cleared. Requests are limited to 1 KiB.
+
+A successful reply echoes the owner and includes `ok`, `edit` and `values`. Catalog entries
+are ID and display label pairs (200 per kind). Up to eight modes add a Standard flag.
+The first group is Global. Up to 256 profile groups follow. Each group's mode fields use
+`mode` followed by the saved mode ID. The profile's `enabled` describes its fallback chain.
+The server compares the publication, load, opening, nonce and row versions, then rotates
+the nonce on each read or successful save. Limit replies to 512 KiB. A refusal or lost reply
+never confirms a save. Older peers keep ordinary inspection and reject unknown messages.
 
 ### Flat profile inspection and assigned memory flag
 
