@@ -16,21 +16,27 @@ class VisualContextDao
     /** Read the same unique player load for the summary, gallery and locked writes. */
     private function portraitLoad(bool $lock): array|false {
         return $this->connection()->fetchAssociative(<<<'SQL'
-            SELECT r.session_id, r.active_generation, r.playthrough_id
+            SELECT r.session_id, r.active_generation, r.playthrough_id, player.display_name
             FROM public.core_runtime_session r
+            JOIN LATERAL (
+                SELECT c.context_payload#>>'{player,display_name}' AS display_name
+                FROM public.core_runtime_context c
+                WHERE c.session_id = r.session_id AND c.generation = r.active_generation
+                  AND c.playthrough_id = r.playthrough_id AND c.player_identity_id IS NOT NULL
+                ORDER BY c.snapshot_sequence DESC LIMIT 1
+            ) player ON true
             WHERE r.state = 'active'
               AND r.session_id = (SELECT min(session_id) FROM public.core_runtime_session
                                   WHERE state = 'active' HAVING count(*) = 1)
-              AND EXISTS (SELECT 1 FROM public.core_runtime_context c
-                          WHERE c.session_id = r.session_id AND c.generation = r.active_generation
-                            AND c.playthrough_id = r.playthrough_id AND c.player_identity_id IS NOT NULL)
-            SQL . ($lock ? ' FOR UPDATE' : ''));
+            SQL . ($lock ? ' FOR UPDATE OF r' : ''));
     }
 
     /** Keep session and generation private and independent of pin changes. */
-    public function playerPortraitScope(): ?string {
+    public function playerPortraitScope(?string $displayedName = null): ?string {
         $load = $this->portraitLoad(false);
-        return $load ? self::portraitScope($load) : null;
+        $name = trim($load['display_name'] ?? '');
+        return $name !== '' && ($displayedName === null || $displayedName === $name)
+            ? self::portraitScope($load) : null;
     }
 
     /** Identify one load even when the same playthrough is reopened. */

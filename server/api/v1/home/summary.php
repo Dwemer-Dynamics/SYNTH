@@ -121,7 +121,7 @@ if (!isset($route, $method)) {
                 'quests' => Quest::activeList(50),
                 'readables' => ContextEvent::readingEvents(25),
             ];
-            $answer['portrait_scope'] = $scope !== null && $scope === VisualContext::playerPortraitScope()
+            $answer['portrait_scope'] = $scope !== null && $scope === VisualContext::playerPortraitScope($answer['player']['name'])
                 ? $scope : null;
         }
     } catch (\Throwable $error) {

@@ -21,8 +21,8 @@ final class VisualContext extends AbstractVisualContext
     }
 
     /** Bind the Player summary without loading images or reading the pin. */
-    public static function playerPortraitScope(): ?string {
-        return VisualContextDao::current()->playerPortraitScope();
+    public static function playerPortraitScope(?string $displayedName = null): ?string {
+        return VisualContextDao::current()->playerPortraitScope($displayedName);
     }
 
     /** The Player page never edits the underlying gallery record. */
