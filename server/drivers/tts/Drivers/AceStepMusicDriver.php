@@ -83,8 +83,9 @@ final class AceStepMusicDriver {
         if (!$input || !$output || fwrite($input, $mp3) !== strlen($mp3) || !rewind($input)) {
             throw new RuntimeException('Cannot stage music');
         }
+        // Reopen the staged descriptor as a seekable file so the decoder can trim MP3 padding.
         $process = proc_open(['/usr/bin/ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-f', 'mp3',
-            '-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-vn', '-t', '181', '-ac', '1', '-ar', '24000',
+            '-protocol_whitelist', 'file', '-i', '/proc/self/fd/0', '-vn', '-t', '181', '-ac', '1', '-ar', '24000',
             '-f', 's16le', 'pipe:1'], [$input, $output, ['file', '/dev/null', 'w']], $pipes);
         if (!is_resource($process)) {
             throw new RuntimeException('Cannot start FFmpeg');
@@ -103,6 +104,9 @@ final class AceStepMusicDriver {
             }
             $pcm = stream_get_contents($output);
             $size = strlen($pcm);
+            if ($size < 3 * 24000 * 2) {
+                throw new RuntimeException('Generated recording shorter than three seconds');
+            }
             return 'RIFF'.pack('V', 36 + $size).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 24000, 48000, 2, 16)
                 .'data'.pack('V', $size).$pcm;
         } finally {

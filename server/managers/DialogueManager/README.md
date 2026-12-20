@@ -44,7 +44,7 @@ Use a single operator account and a setgid directory with the server's read grou
    (10 to 180). For example, `{"style":"acoustic swing","lyrics":"[verse]\nDown the blue road","seconds":30}`.
    The file limit is 16 KiB, with 512 bytes for style and 6000 for lyrics.
    Use only authorized material. The flag consents to one submission and its compute costs.
-   No cloud key is sent. An interrupted or timed-out job may still run locally. Check the
+   Generated audio must last 3 to 180 seconds. No cloud key is sent. An interrupted or timed-out job may still run locally. Check the
    service before submitting again. No automatic submission retry occurs.
 3. Listen to the printed draft path. Approve only the reviewed digest to enable
    `/talk /song westbound`. Use `discard` instead to delete a draft. Use `remove` for
