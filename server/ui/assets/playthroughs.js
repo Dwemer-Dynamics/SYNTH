@@ -41,7 +41,7 @@ SynthUi.page('playthroughs', ctx => {
         "plugin_manifest_revision": "Plugin manifests"
     };
     const panel = root.querySelector('[data-timeline]');
-    if (!panel?.querySelector('[data-restore]')) {
+    if (!panel?.querySelector('[data-branch]')) {
         status(panel?.querySelector('[data-status]') || message, 'Refresh the page to load the updated archive controls.', 'error');
         details.inert = true;
         return;
@@ -145,8 +145,8 @@ SynthUi.page('playthroughs', ctx => {
     function updateTimelineButtons() {
         snapshotButton.disabled = !checked || saving || reading;
         const row = catalogue.get(archive.value);
-        field('state').disabled = !checked || saving || reading;
-        field('restore').disabled = !checked || row?.kind !== 'state' || row.source_scope !== checked.id || saving || reading;
+        field('branch').disabled = field('state').disabled = !checked || saving || reading;
+        field('restore').disabled = !checked || !['state', 'branch'].includes(row?.kind) || row.source_scope !== checked.id || saving || reading;
         field('copy').disabled = row?.kind !== 'transcript' || row.snapshot_id !== null || saving || reading;
     }
 
@@ -181,6 +181,7 @@ SynthUi.page('playthroughs', ctx => {
             if (!ownsReply()) return;
             if (body.action === 'commit') {
                 const keys = expected.state ? ['locations', 'rules', 'oldLocations', 'oldRules'] : ['total'];
+                if (expected.branch) keys.push('places', 'oldPlaces');
                 if (data.id !== expected.id || keys.some(key => !Number.isSafeInteger(data[key]) ||
                     data[key] < (expected.state ? 0 : 1) || data[key] !== expected[key])) {
                     throw new Error('Invalid archive receipt.');
@@ -219,6 +220,7 @@ SynthUi.page('playthroughs', ctx => {
                 catalogue.set(row.archive_id, row);
                 after = row.archive_id;
                 archive.append(h('option', {value: after, text: [
+                    row.kind === 'branch' ? (row.snapshot_id ? 'Branch undo' : 'Branch') :
                     row.kind === 'state' ? (row.snapshot_id ? 'Undo' : 'State') :
                         (row.snapshot_id ? 'Transcript copy' : 'Transcript'), row.label, row.source_scope, row.created_at, after
                 ].join(' · ')}));
@@ -240,7 +242,7 @@ SynthUi.page('playthroughs', ctx => {
     function readArchive(offset) {
         resetTimeline();
         const row = catalogue.get(archive.value);
-        if (!row || row.kind === 'state') {
+        if (!row || row.kind !== 'transcript') {
             readRevision++;
             reading = false;
             resetTimeline();
@@ -283,7 +285,7 @@ SynthUi.page('playthroughs', ctx => {
         });
     }
     // A restore always creates a named undo copy in the same transaction.
-    function previewState(restore) {
+    function previewState(restore, branch = false) {
         resetTimeline();
         const source = checked?.id;
         const snapshot = restore ? archive.value : null;
@@ -294,20 +296,26 @@ SynthUi.page('playthroughs', ctx => {
             name.focus();
             return;
         }
-        requestTimeline({action: 'state', source, snapshot, label}, data => {
-            reviewed = {...data, state: true, restore};
-            const summary = data.locations + ' locations and ' + data.rules + ' NPC rules';
+        if (restore) branch = catalogue.get(snapshot)?.kind === 'branch';
+        requestTimeline({action: branch ? 'branch' : 'state', source, snapshot, label}, data => {
+            if (branch && ![data.places, data.oldPlaces].every(n => Number.isSafeInteger(n) && n >= 0)) {
+                throw new Error('Invalid server branch review.');
+            }
+            reviewed = {...data, state: true, restore, branch};
+            const summary = data.locations + ' locations and ' + data.rules + ' NPC rules' +
+                (branch ? ' and ' + data.places + ' remembered places on this saved context' : '');
             status(feedback, restore
                 ? 'Replace ' + source + ' (' + data.oldLocations + ' locations and ' + data.oldRules +
-                    ' NPC rules) with ' + summary + ' from ' + snapshot + '. Undo copy “' + label + '” · ' + data.id
+                    ' NPC rules' + (branch ? ' and ' + data.oldPlaces + ' remembered places' : '') + ') with ' + summary + ' from ' + snapshot + '. Undo copy “' + label + '” · ' + data.id
                 : 'Copy ' + summary + ' from ' + source + ' as “' + label + '” · ' + data.id);
             field('review').hidden = false;
             field('verify').hidden = !restore;
             field('save').disabled = restore;
-            field('save').textContent = restore ? 'Restore and save undo copy' : 'Save state copy';
+            field('save').textContent = restore ? 'Restore and save undo copy' : (branch ? 'Save server branch' : 'Save state copy');
             field(restore ? 'word' : 'save').focus();
         });
     }
+    field('branch').addEventListener('click', () => previewState(false, true));
     field('state').addEventListener('click', () => previewState(false));
     field('restore').addEventListener('click', () => previewState(true));
     field('word').addEventListener('input', () => {
