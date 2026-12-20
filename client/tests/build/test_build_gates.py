@@ -448,8 +448,8 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("speech_.try_submit(", speculative)
         self.assertNotIn("playback_.enqueue(", speculative)
         self.assertNotIn("captions_.enqueue(", speculative)
-        self.assertIn("prefetch->finish_media(std::move(bytes))", speculative)
-        self.assertIn("prefetch->prepared_media(line.line_id)", speech)
+        self.assertIn("prefetch->finish_media(std::move(bytes), std::move(animation))", speculative)
+        self.assertIn("prefetch->prepared_media(line.line_id, &animation)", speech)
         self.assertIn("{ return speech_.discard_pending(); }", delivery)
         self.assertIn("{ return speech_.discard_cancelled(); }", delivery)
         hard_halt = session.split("void hard_halt() noexcept", 1)[1].split("const auto submitted", 1)[0]
@@ -1033,7 +1033,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertEqual(requests.count("input_outcome_(outcome);"), 2)
         self.assertIn("context_.note_possible_input_history(*possible, cancellation_.token());", session)
         rechat = read("src/client/rechat_continuation.hpp")
-        self.assertIn("pending_->receipt_gated = said && said->receipt_required && client_.delivery_receipts_ready();", rechat)
+        self.assertIn("pending_->receipt_gated = said && (said->receipt_required || said->native_turn);", rechat)
         self.assertIn("speech_.receipt_settled(rechat.binding.generation, rechat.parent.request_id,", rechat)
         self.assertNotIn("send_speech_receipt(", delivery)
         self.assertIn("context_.note_heard_receipt(generation, cancellation);", session)
@@ -1150,11 +1150,11 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn('retained_target(*snapshot,retained)', release)
         self.assertIn('return dialogue_.selected_target(snapshot, false, &retained).has_value();', rechat)
         self.assertNotIn('selected_target(snapshot, false, &retained)', session)
-        self.assertLess(release.index('snapshot->captured_at()>std::chrono::seconds{2}'), release.index('prefetch->release('))
+        self.assertLess(release.index('release_time - snapshot->captured_at() > std::chrono::seconds{2}'), release.index('prefetch->release('))
         self.assertLess(release.index('prefetch->release('), release.index('route_line_('))
         self.assertIn('!available(action->actor)', release)
         self.assertIn('!available(*action->target)', release)
-        self.assertIn('prefetch->cancel(); return;', release)
+        self.assertIn('prefetch->invalid(release_time)) { prefetch->cancel(); return; }', ' '.join(release.split()))
         self.assertIn("audio_.post_clip_ms, cancellation", read("src/client/speech_delivery.hpp"))
         admission = session.split("core::CancellationToken begin_player_turn(std::string actor = {}, bool close_capture = false,", 1)[1].split(
             "request_timeout_ms()", 1)[0]
