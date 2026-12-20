@@ -228,6 +228,10 @@ VrDashboard::Result VrDashboard::sample(std::uint32_t argKeyboard, bool argKeyDo
     const auto pad = readController(argButton);
     // Tracking changes invalidate motion gestures without stealing an unrelated keyboard tap.
     if ((motionOwner_ || pad.down) && (pad.token != previous_.token || pad.device != previous_.device)) reset();
+    if (retiredOverlay_) {
+        if (pad.token && pad.token != retiredToken_) retiredOverlay_ = 0;
+        else retireOverlay();
+    }
     previous_ = pad;
     const bool busy = gesture_.pending() || browsing_;
     if (pad.blocked || (pad.down && argKeyDown) ||
@@ -240,7 +244,7 @@ VrDashboard::Result VrDashboard::sample(std::uint32_t argKeyboard, bool argKeyDo
     // A button alone is a valid binding even with keyboard input disabled.
     const auto result = poll(argKeyboard | (argButton << 24), argKeyDown || pad.down, argNow);
     if (!overlay_ && (result.local != Local::panel || !result.label.empty())) return result;
-    if (argSession && motionOwner_ && pad.token) return updatePanel(*argSession, result.local);
+    if (!retiredOverlay_ && argSession && motionOwner_ && pad.token) return updatePanel(*argSession, result.local);
     reset();
     return {{}, {}, Local::unavailable};
 }
@@ -248,12 +252,11 @@ VrDashboard::Result VrDashboard::sample(std::uint32_t argKeyboard, bool argKeyDo
 // Discard both the pending gesture and the selection on interruption.
 void VrDashboard::reset() noexcept {
     if (overlay_) {
-        if (const auto* api = overlayApi(previous_.token)) {
-            api->HideOverlay(overlay_);
-            api->DestroyOverlay(overlay_);
-        }
-        overlay_ = 0;
+        retiredOverlay_ = std::exchange(overlay_, 0);
+        retiredToken_ = previous_.token;
     }
+    retireOverlay();
+    tapBeforeHold_ = false;
     stage_ = Stage::browse;
     row_ = draft_ = 0;
     motionOwner_ = false;
@@ -262,6 +265,16 @@ void VrDashboard::reset() noexcept {
     wasDown_ = false;
     browsing_ = false;
     index_ = 0;
+}
+
+void VrDashboard::retireOverlay() noexcept {
+    // A temporary interface failure must not orphan a visible panel.
+    if (retiredOverlay_) {
+        if (const auto* api = overlayApi(retiredToken_)) {
+            api->HideOverlay(retiredOverlay_);
+            if (!api->DestroyOverlay(retiredOverlay_)) retiredOverlay_ = 0;
+        }
+    }
 }
 
 // A skipped game update cannot count as uninterrupted input.
@@ -295,6 +308,8 @@ VrDashboard::Result VrDashboard::poll(std::uint32_t argBinding, bool argDown, Cl
     // PressGesture checks holds only while down. Check the release timestamp before
     // consuming the up edge so a hold crossing the threshold between frames wins.
     const bool released = wasDown_ && !argDown;
+    // A second press can swallow a pending Back tap. Never interpret it as Apply.
+    if (overlay_ && argDown && !wasDown_) tapBeforeHold_ = gesture_.pending();
     wasDown_ = argDown;
     auto event = gesture_.update(argDown || released, argNow);
     if (released) {
@@ -307,7 +322,8 @@ VrDashboard::Result VrDashboard::poll(std::uint32_t argBinding, bool argDown, Cl
         armed_ = true;  // The second release already provided a neutral sample.
         return {};
     }
-    if (overlay_) return {{}, {}, event == input::PressGestureEvent::tap ? Local::next : Local::select};
+    if (overlay_) return {{}, {}, (tapBeforeHold_ || event == input::PressGestureEvent::tap)
+        ? Local::next : Local::select};
     if (!browsing_ && event == input::PressGestureEvent::tap) {
         if (motionOwner_) return {{}, {}, Local::chat};
         return {Page::home, {}};
@@ -346,7 +362,9 @@ bool VrDashboard::display(const Controls& argState) {
         std::string{"Audience    "} + (argState.audience_unconfirmed ? "unconfirmed" :
                                         argState.everyone ? "everyone" : "normal"),
         "Chat mode   " + argState.selection.mode,
-        "Model slot  " + std::to_string(argState.selection.model_slot), "Refresh server settings"};
+        "Model slot  " + std::to_string(argState.selection.model_slot) +
+                (argState.selection.model_mode.empty() ? "" : " / " + argState.selection.model_mode),
+            "Refresh server settings"};
     std::string text = "SYNTH   /   Server controls\n\n";
     for (std::size_t i = 0; i < rows.size(); ++i)
         text += (i == row_ ? "> " : "  ") + rows[i] + "\n";
@@ -355,12 +373,15 @@ bool VrDashboard::display(const Controls& argState) {
         text += argState.status + "\nTap next  /  Hold select";
     } else {
         text += std::string{stage_ == Stage::edit ? "Draft   " : "Apply   "} + options(row_)[draft_];
-        if (row_ == 2) text += std::string{" / "} + ui::llm_models[draft_].label;
+        if (row_ == 2) {
+            text += std::string{" / "} + ui::llm_models[draft_].label;
+            text += "\nApplying a slot clears any named model mode.";
+        }
         text += stage_ == Stage::edit ? "\nTap change  /  Hold review" : "\nTap back  /  Hold apply";
     }
     text += "\nDouble tap closes and discards drafts";
 
-    constexpr int WIDTH = 920, HEIGHT = 440;
+    constexpr int WIDTH = 920, HEIGHT = 540;
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = WIDTH;

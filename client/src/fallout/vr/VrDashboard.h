@@ -40,8 +40,12 @@ private:
     using Controls = client::PluginSession::ControlState;
     enum class Stage { browse, edit, review };
     Result updatePanel(client::PluginSession& argSession, Local argEvent);
+    void retireOverlay() noexcept;
     bool display(const Controls& argState);
     std::uint64_t overlay_{};
+    std::uint64_t retiredOverlay_{};
+    std::uint32_t retiredToken_{};
+    bool tapBeforeHold_{};
     std::uint64_t revision_{};
     std::size_t row_{};
     std::size_t draft_{};
