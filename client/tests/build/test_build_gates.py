@@ -640,7 +640,11 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertEqual(drain.count("submit_text("), 2)
         self.assertIn('target.manual_chat', drain)
         self.assertIn('session->submit_text(std::move(snapshot), std::move(submission->text), nullptr, chat_composing)', drain)
-        self.assertIn('if (session.get() != owner || runtime->generation() != generation) return;', drain)
+        targeted, automatic = drain.split('if (submission->target) {', 1)[1].split('} else {', 1)
+        guard = 'if (session.get() != owner || runtime->generation() != generation) return;'
+        for branch in (targeted, automatic):
+            self.assertLess(branch.rindex('runtime->capture'), branch.index(guard))
+            self.assertLess(branch.index(guard), branch.index('session->submit_'))
         self.assertNotIn('session->submit_text(runtime->capture_snapshot', drain)
         session = read("src/client/plugin_session.hpp")
         prompt = session[session.index("bool submit_prompt(") : session.index("private:", session.index("bool submit_prompt("))]
@@ -1622,7 +1626,8 @@ class WaitPackageGates(unittest.TestCase):
         self.assertRegex(bound, r'return \{\};\s*(?://[^\n]*)?\s*\}\s*$')
         selection = dialogue.split('std::optional<context::TargetContext> selected_target(', 1)[1]
         retained = selection.split('if (retained) {', 1)[1].split('if (snapshot.variant()', 1)[0]
-        for guard in ('session.is_cancelled()', 'retained->matches(actor)', 'eligible(actor)', 'maximum_distance'):
+        for guard in ('retained->session.is_cancelled()', 'retained->session.generation() != snapshot.generation()',
+                      'snapshot.generation() != session_.generation()', 'retained->matches(actor)', 'eligible(actor)', 'maximum_distance'):
             self.assertIn(guard, retained)
         self.assertIn('return {}; // Never silently retarget', retained)
         self.assertIn('request_npc_diary(std::move(snapshot), retained)', session)
@@ -1718,6 +1723,9 @@ class ConversationApproachGates(unittest.TestCase):
         self.assertIn('auto& queue = early ? early_actions_ : pending_actions_;', queue)
         self.assertEqual(2,queue.count('std::scoped_lock lock{action_mutex_};'))
         locks=[index for index in range(len(queue)) if queue.startswith('std::scoped_lock lock{action_mutex_};',index)]
+        # Both locks belong to inner scopes. Social release must run in the outer function scope.
+        for position, depth in ((locks[0], 2), (queue.index('release_social_(*actor, runtime)'), 1), (locks[1], 2)):
+            self.assertEqual(queue[:position].count('{') - queue[:position].count('}'), depth)
         self.assertLess(locks[0], queue.index('front = queue.front().serial;'))
         self.assertLess(queue.index('front = queue.front().serial;'), queue.index('release_social_(*actor, runtime)'))
         self.assertLess(queue.index('release_social_(*actor, runtime)'), queue.index('runtime.conversation_actions_ready()'))
