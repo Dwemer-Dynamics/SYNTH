@@ -2,6 +2,8 @@
 
 ## Saved songs
 
+- [ ] With operator approval, generate a local draft, audition it, approve its exact digest and play it on flat and VR. Check that drafts and revoked tracks cannot be selected, and a curated namesake always wins.
+
 - [ ] On flat and VR separately, select two saved tracks, verify exact speaker and mix, pause and resume via menus, then interrupt, load another save and check for stale audio or music attenuation.
 - [ ] Verify missing media, combat, another profile and a same-name NPC fail closed. Check text fallback, interrupted delivery and natural completion against stored receipts.
 

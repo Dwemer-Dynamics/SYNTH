@@ -9,7 +9,8 @@ No native menu price is available. Keep menu quotes separate from these sources.
 ## Saved songs
 
 [Saved songs](../managers/DialogueManager/README.md#saved-songs) use an operator-supplied
-repertoire and a single ready native speech line. No database migration or provider is required.
+repertoire and a single ready native speech line. Optional [local authoring](../managers/DialogueManager/README.md#local-song-authoring)
+requires operator consent and approval. Playback needs no music provider or migration.
 
 ## Resurrection ownership
 
