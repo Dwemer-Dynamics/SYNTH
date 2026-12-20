@@ -246,7 +246,7 @@ SynthUi.page('playthroughs', ctx => {
             readRevision++;
             reading = false;
             resetTimeline();
-            if (row) status(feedback, 'State copy for ' + row.source_scope + '. Select that inactive runtime ID to review a restore.');
+            if (row) status(feedback, (row.kind === 'branch' ? 'Server branch for ' : 'State copy for ') + row.source_scope + '. Select that inactive runtime ID to review a restore.');
             return;
         }
         requestTimeline({action: 'read', archive: archive.value, offset}, data => {
@@ -298,8 +298,11 @@ SynthUi.page('playthroughs', ctx => {
         }
         if (restore) branch = catalogue.get(snapshot)?.kind === 'branch';
         requestTimeline({action: branch ? 'branch' : 'state', source, snapshot, label}, data => {
-            if (branch && ![data.places, data.oldPlaces].every(n => Number.isSafeInteger(n) && n >= 0)) {
-                throw new Error('Invalid server branch review.');
+            const counts = [data.locations, data.oldLocations, data.rules, data.oldRules];
+            if (branch) counts.push(data.places, data.oldPlaces);
+            if (typeof data.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.id)
+                || data.id === snapshot || !counts.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 10000)) {
+                throw new Error('Invalid server state review.');
             }
             reviewed = {...data, state: true, restore, branch};
             const summary = data.locations + ' locations and ' + data.rules + ' NPC rules' +
@@ -352,7 +355,10 @@ SynthUi.page('playthroughs', ctx => {
         resetTimeline();
         await requestTimeline({action: 'commit', confirm}, data => {
             if (state) {
-                status(feedback, (restore ? 'Restored server state. Undo copy ' : 'Saved state copy ') + data.id +
+                const result = expected.branch
+                    ? (restore ? 'Restored server branch. Undo copy ' : 'Saved server branch ')
+                    : (restore ? 'Restored server state. Undo copy ' : 'Saved state copy ');
+                status(feedback, result + data.id +
                     '. Refresh archives to browse. Refresh inactive counts before deleting.');
                 return;
             }
