@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -43,9 +44,11 @@ struct GameClock final {
     return std::nullopt;
 }
 
-// Local transitions only. Neither counter participates in the meeting receipt.
+// Local transitions only. No counter participates in the meeting receipt.
 struct ScheduleEvidence {
     std::size_t estimates_due{}, holds_verified{}, holds_finished{};
+    std::uint64_t simulated_stay_minutes{};
+    std::size_t walk_handoffs{};
 };
 
 class NpcScheduleBook final {
@@ -123,23 +126,28 @@ public:
             sample.form = entry.location_form;
             sample.form_plugin = entry.location_plugin;
             sample.observe_place = true;
+            if (progress.hold && !progress.hold->verified && now >= progress.hold->deadline)
+                progress.hold.reset();
             if (progress.hold) sample.wait_session = progress.hold->owner.token();
             const auto result = runtime.execute_action(sample);
             const bool valid = !result.pending && result.status == runtime::RuntimeActionStatus::succeeded && result.observed_marker;
             const auto marker = valid && result.at_place ? result.observed_marker : 0U;
             progress.at_marker = marker;
             progress.loaded = valid && result.schedule_loaded;
-            if (closing || progress.arrived || !valid || progress.loaded || marker || !result.estimated_walk_minutes) {
-                progress.trip.reset();
+            auto& trip = progress.trip;
+            if (!closing && !progress.arrived && valid && !marker && !progress.loaded && result.schedule_leg) {
+                // A changed physical reference supersedes the old projection, even at the same marker ID.
+                if (!trip || trip->marker != result.observed_marker || trip->leg != *result.schedule_leg)
+                    trip.emplace(result.observed_marker, *result.schedule_leg, minute);
+                trip->advance(minute, evidence);
             } else {
-                // Anchor once at the first eligible unloaded sample. A clock jump can mature an estimate only.
-                auto& trip = progress.trip;
-                if (!trip || trip->marker != result.observed_marker)
-                    trip = Trip{result.observed_marker, minute + result.estimated_walk_minutes};
-                if (!trip->due && minute >= trip->eta) {
-                    trip->due = true;
-                    if (evidence) ++evidence->estimates_due;
+                // A virtual stop cannot satisfy a visit. Reconcile against the loaded actor and let
+                // the normal action path check ownership again, even if an earlier walk is cooling down.
+                if (trip && trip->stopped && day && progress.loaded && !marker && trip->marker == result.observed_marker) {
+                    if (progress.walk_started) progress.next_travel = {};
+                    if (evidence) ++evidence->walk_handoffs;
                 }
+                trip.reset();
             }
             if (pending_ && pending_->key == entry.key && (marker || !progress.loaded)) {
                 cancel_pending();
@@ -153,7 +161,7 @@ public:
                 else if (minute < last_minute_ || minute > last_minute_ + 1 || marker != progress.marker) progress.marker = 0;
                 if (progress.hold) {
                     if (!progress.loaded || marker != progress.hold->marker ||
-                        (!result.schedule_held && (progress.hold->verified || now >= progress.hold->deadline))) {
+                        (progress.hold->verified && !result.schedule_held)) {
                         progress.hold.reset();
                     } else if (progress.hold->verified) {
                         if (minute > last_minute_ + 1) progress.hold->continuous = false;
@@ -204,8 +212,8 @@ public:
                     return completed;
                 }
             }
-            // Sleep is tried first; when the NPC is not at its place yet it is sent there, at most every 90 seconds. Work
-            // sends it back after a departure.
+            // Sleep is tried first; when the NPC is not at its place yet it is sent there, normally every 90 seconds. Work
+            // sends it back after a departure. A completed offscreen leg can shorten the normal walk interval.
             const bool place = entry.location_form != 0;
             const bool travel = place && now >= progress.next_travel && (!entry.sleep || progress.tried_sleep);
             if (!travel && !entry.sleep) continue;
@@ -246,9 +254,30 @@ public:
 
 private:
     struct Trip {
-        std::uint32_t marker{};
-        std::uint64_t eta{};
-        bool due{};
+        std::uint32_t marker;
+        runtime::RuntimeActionResult::ScheduleLeg leg;
+        std::uint64_t last;
+        double remaining;
+        bool stopped{};
+
+        Trip(std::uint32_t target, runtime::RuntimeActionResult::ScheduleLeg route, std::uint64_t minute)
+            : marker{target}, leg{route}, last{minute},
+              remaining{std::hypot(leg.from.x - leg.to.x, leg.from.y - leg.to.y, leg.from.z - leg.to.z) - leg.radius} {}
+
+        // One radius per game minute. Charge the final partial step before counting virtual time on site.
+        void advance(std::uint64_t minute, ScheduleEvidence* evidence) {
+            const auto elapsed = minute - last;
+            last = minute;
+            if (!elapsed) return;
+            const auto walking = std::min<double>(static_cast<double>(elapsed), std::ceil(remaining / leg.radius));
+            remaining = std::max(0.0, remaining - walking * leg.radius);
+            if (remaining > 0) return;
+            if (evidence) {
+                if (!stopped) ++evidence->estimates_due;
+                evidence->simulated_stay_minutes += elapsed - static_cast<std::uint64_t>(walking);
+            }
+            stopped = true;
+        }
     };
     // Identical context refreshes share the lease. Dropping the last occurrence revokes only its own Wait.
     struct Hold {
@@ -265,7 +294,7 @@ private:
         std::optional<Trip> trip;
         std::shared_ptr<Hold> hold;
         std::uint32_t at_marker{};
-        bool loaded{}, hold_attempted{};
+        bool loaded{}, hold_attempted{}, walk_started{};
         core::SnapshotClock::time_point next_try{}, next_travel{};
         bool tried_sleep{}, done{}, sampled{}, arrived{}, sent{};
         std::optional<std::uint32_t> day;
@@ -345,6 +374,7 @@ private:
             progress.done = succeeded;
             return;
         }
+        progress.walk_started = succeeded;
         progress.next_travel = now + std::chrono::seconds{succeeded ? 90 : 30};
     }
 

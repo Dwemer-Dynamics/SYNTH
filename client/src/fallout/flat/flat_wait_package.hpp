@@ -328,9 +328,9 @@ public:
         return it!=leases_.end()&&(!it->command.empty()||it->dirty||!it->waiting||it->settling);
     }
     static std::optional<bool> explicit_wait_observation(std::uint32_t form) {
-        return wait_observation(form,false);
+        return wait_observation(form,nullptr);
     }
-    static std::optional<bool> wait_observation(std::uint32_t form,bool scheduled) {
+    static std::optional<bool> wait_observation(std::uint32_t form,const runtime::RuntimeActionRequest* sample) {
         {
             std::scoped_lock lock{job_mutex_};
             if(!initialized_||recovery_requested_||(job_&&job_->timed_out))return {};
@@ -344,9 +344,18 @@ public:
             if(owned&&*owned!=0){request_recovery(actor);return {};}
             return owned&&*owned==0?std::optional{false}:std::nullopt;
         }
-        if(it->scheduled!=scheduled)return {};
-        if(!it->waiting||it->dirty||!it->verified||it->cancellation.is_cancelled()||it->hold_clock.expired(core::SnapshotClock::now()))return {};
-        return proof(*it).held()?std::optional{true}:std::nullopt;
+        if(it->scheduled!=(sample!=nullptr))return {};
+        const auto now=core::SnapshotClock::now();
+        if(!it->waiting||it->dirty||!it->verified||it->cancellation.is_cancelled()||it->hold_clock.expired(now)||
+            !proof(*it).held())return {};
+        // Extend only this live, stationary schedule slot. Never reinstall or refresh an explicit Wait.
+        if(sample) {
+            if(!sample->observe_place||sample->actor.form_id!=form||!sample->wait_session||
+                !it->cancellation.same_owner(*sample->wait_session)||sample->cancellation.is_cancelled()||
+                now>=sample->deadline)return {};
+            it->hold_clock.start(now);
+        }
+        return true;
     }
     static bool conversation_actions_ready() {
         return std::ranges::none_of(leases_,[](const auto& lease){return lease.conversational&&lease.actor;});

@@ -358,8 +358,10 @@ See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
 ## NPC tasks, places and routines
 
-- [ ] Flat in game: let an unloaded estimate expire. Confirm no move or arrival until physically observed.
-  Load halfway through and verify ordinary walking resumes. Check frame time with a full roster.
+- [ ] Flat in game: advance an unloaded trip through simulated time on site. Confirm no teleport or receipt.
+  Load halfway through and after a projected stop. Verify actual walking, failure backoff and frame time with a full roster.
+- [ ] Keep a verified work package for over 180 unpaused seconds. Check the same alias throughout,
+  expiry without fresh samples and the original 90-second player Wait timeout.
 - [ ] Flat in game: observe the work Wait alias, package and stationary position. Interrupt with combat,
   a player Wait, an overnight meeting, schedule edit and reload. Verify only the schedule lease drains,
   no broken interval counts and an existing player Wait survives.

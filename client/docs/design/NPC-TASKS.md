@@ -71,16 +71,21 @@ reuses Return Home's walk. The legacy meeting move script is no longer called by
 Flat work and meeting windows can start a local travel estimate when both references are unloaded
 in the same cell or exterior worldspace. Budget one game minute per 1024 units beyond the arrival
 radius, rounded up. This is a straight-line estimate, without navmesh or time-scale information.
-The first eligible sample starts the clock. The flat log reports when the estimate comes due.
-A loaded actor resumes ordinary walking based on its actual position, even before the estimate expires.
-A marker change, lost eligibility, rewind, override, replacement or load discards the estimate.
+Each game minute advances a local trip. After the final rounded step, the flat log counts simulated
+minutes on site across the roster. Neither total proves arrival. Changed coordinates or marker restart
+the trip. Lost eligibility, rewind, override, replacement or loading a save clears it.
+When the actor loads away from a projected stop, the scheduler can shorten a successful walk's
+90-second interval. The normal 15-second action delay, failure backoff and ownership checks still apply.
+Only the actual position can trigger a work hold or meeting receipt. No reference is teleported.
 
 Once per work occurrence, a loaded actor sampled at its marker can take a free SYNTH Wait slot.
 The schedule owns a separate cancellation token. It cannot renew a player's Wait or issue Release Wait.
 Only the matching lease with current alias, active package and stopped position counts as a verified hold.
 The log distinguishes acquisition from a hold sampled through work end for at least one game minute.
 A sample gap disqualifies that interval. Departure, unload, interruption, replacement or end revokes
-the lease. Existing 90-second unpaused Wait timeout, cleanup and player override still apply. No automatic renewal.
+the lease. The first verification must arrive within 20 seconds. Each subsequent matching physical
+check refreshes the same slot's 90-second unpaused timeout. A lost or expired hold is never reinstalled
+during that occurrence. Player Wait timeouts and cleanup are unchanged.
 
 ## Work stays and visit evidence
 
