@@ -327,6 +327,7 @@ void bind_runtime_to_game_thread() {
     synth::adapters::commonlib::conversation_hold_observer=synth::adapters::commonlib::FlatWaitPackage::conversation_held;
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatWaitPackage::explicit_wait_observation;
     runtime->set_speech_pump(synth::adapters::FlatSpeechAnimation::update);
+    runtime->set_rechat_owner_pump(synth::adapters::FlatRechatExclusion::update);
     runtime->set_speech_owner_pump(synth::adapters::FlatSpeechExclusion::update);
     runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
     runtime->set_speech_spatial_pump([](const auto& owner) {
@@ -682,6 +683,9 @@ void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFac
     synth::adapters::FlatSpeechExclusion::configure_hold(configuration.audio.vanilla_voice_restore_seconds,
                                                          configuration.audio.mute_listener_voice);
     synth::adapters::FlatSpeechExclusion::pump_holds(now);
+    synth::adapters::FlatRechatExclusion::configure_hold(configuration.audio.vanilla_voice_restore_seconds,
+                                                         configuration.audio.mute_listener_voice);
+    synth::adapters::FlatRechatExclusion::pump_holds(now);
     auto& tracking = synth::HeadTracking::get();
     tracking.configure(configuration.audio.head_tracking,
                        std::chrono::seconds{configuration.audio.head_tracking_release_seconds});
@@ -721,6 +725,7 @@ void pump_runtime_impl() {
     synth::adapters::NativeFaultRecorder::phase("apply deferred lifecycle");
     bind_runtime_to_game_thread();
     apply_lifecycle(deferred_lifecycle.take());
+    synth::adapters::commonlib::FlatInteractInspection::reconcile();
     if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->restore_music_safely();
     if (pip_vision_pending) {
         if (lifecycle.state() != synth::adapters::LifecycleState::ready || !runtime || session.get() != pip_vision_pending->owner ||
@@ -1511,7 +1516,12 @@ void pump_runtime_impl() {
         const auto menu_owner = session.get();
         const auto menu_generation = runtime->generation();
         const bool was_open = flat_menu::active();
-        auto fallback = flat_menu::pump(*session, menu_generation,
+        // Only the dedicated picker may process input during its own pause. Preserve all unrelated blockers.
+        const bool interacting = flat_menu::pumpInteract(*session, *runtime,
+            player_in_combat || synth::ui::MenuFramework::input_captured() || synth::ui::Chatbox::is_open() ||
+            synth::ui::ControlMenu::is_open() || controls.everyone || controls.pending_audience == "everyone" ||
+            !session->connection_ready() || (!menu_mode && regular_dialogue_blocked));
+        auto fallback = interacting ? std::optional<flat_menu::Fallback>{} : flat_menu::pump(*session, menu_generation,
             menu_mode || regular_dialogue_blocked || synth::ui::MenuFramework::input_captured() ||
             synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open() ||
             controls.everyone || controls.pending_audience == "everyone" || !session->connection_ready(),
@@ -2096,6 +2106,7 @@ void apply_lifecycle(LifecycleAction action) {
 #if defined(SYNTH_PRISMA_F4)
         flat_menu::stop_startup_probe();
 #endif
+        synth::adapters::commonlib::FlatInteractInspection::shutdown();
         EngineMainUpdatePump::request_stop();
         if (dispatcher != nullptr) {
             dispatcher->stop_accepting(true);

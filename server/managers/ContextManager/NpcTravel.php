@@ -143,6 +143,37 @@ final class NpcTravel
     }
 
     /**
+     * Only a committed, single-use errand claim can send a line or visit this NPC.
+     * Check again after channel discovery. Never retry or infer success from an unanswered call.
+     */
+    public function runErrand(array $ids, ?string $line, Closure $authorized): string
+    {
+        $method = $line === null ? GameRpcMethods::NPC_TRAVEL : GameRpcMethods::NPC_SAY;
+        if (!($this->onlyBound)($ids['session_id']) || ($this->paused)()) {
+            return 'unavailable';
+        }
+        $client = ($this->clientFor)($ids['session_id']);
+        if (!(new AdvertisedMethods($client))->supports($method) || !$authorized()) {
+            return 'unavailable';
+        }
+        if ($line !== null && !($this->admitSay)()) {
+            return 'rate_limited';
+        }
+        $params = $ids + ($line === null ? ['action' => 'visit'] : ['text' => $line]);
+        $reply = $this->call($client, $method, $params, $line === null ? self::TRAVEL_TIMEOUT_MS : self::SAY_TIMEOUT_MS);
+        if (isset($reply['state']) || ($reply['errand_generation'] ?? null) !== $ids['errand_generation']) {
+            return 'unknown';
+        }
+        if ($line !== null) {
+            return count($reply) === 7 && in_array($reply['state_reply'] ?? null, ['sent', 'not_sent'], true)
+                ? $reply['state_reply'] : 'unknown';
+        }
+
+        return count($reply) === 9 && ($reply['action'] ?? null) === 'visit' && is_bool($reply['can_return'] ?? null)
+            && in_array($reply['outcome'] ?? null, self::OUTCOMES, true) ? $reply['outcome'] : 'unknown';
+    }
+
+    /**
      * The loaded session, the NPC's actor and a client that offers the method, with the call's ids; or the refusal.
      *
      * @return array<string, mixed>
@@ -192,6 +223,9 @@ final class NpcTravel
             return ['state' => self::UNAVAILABLE, 'reason' => $failed->errorCode];
         } catch (GameRpcException $failed) {
             return ['state' => self::UNAVAILABLE, 'reason' => (new \ReflectionClass($failed))->getShortName()];
+        }
+        if (array_key_exists('state_reply', $reply) || ($method === GameRpcMethods::NPC_TRAVEL && array_key_exists('state', $reply))) {
+            return ['state' => self::UNAVAILABLE, 'reason' => 'invalid_reply'];
         }
         foreach (self::ECHO_KEYS as $key) {
             if (($reply[$key] ?? null) !== $params[$key]) {

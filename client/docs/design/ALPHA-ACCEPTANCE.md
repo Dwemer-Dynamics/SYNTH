@@ -1,5 +1,11 @@
 # SYNTH open-alpha acceptance
 
+## Barter quantity offers
+
+On each supported flat build, compare the server command with both lists after sorting and filtering,
+including duplicate labels, price perks and changing quantities. Check rejection after cancel, vendor
+switch, pending transfer, pause and reload. Confirm older clients and VR return no offer.
+
 ## VR companion orders
 
 - [ ] Verify missing or stale scripts and missing mappings keep orders unavailable without losing dialogue.
@@ -95,6 +101,14 @@
 - [ ] Check combat, furniture, menus, scenes, busy actors and distant speakers skip attempts. Check sober replies,
   expiry, death, unloading, save changes and rollback retire the timer. Verify each switch off and VR leave speech intact.
 
+## Flat Interact comparison
+
+- Check a matching and an absent base item, quantity bounds, alias, equipped and split stacks.
+- Verify actual pause during choice, then resumed simulation before one comparison. Test delayed
+  menu creation, Escape, focus loss, another menu, save, load, Stop, disconnect, frozen calendar,
+  stale authorization and same-count stack replacement. Require no result after interruption.
+- Verify inventory conservation, focus restoration, older peers and unchanged Exchange.
+
 ## Compact chat drawer
 
 - [ ] At 640 by 480, open Advanced with a long recipient name and an ordinary caption.
@@ -119,6 +133,10 @@
       a disabled current choice. Check locked, empty and read-only states.
 - [ ] Try switching with unsaved Roleplay edits. Confirm the draft survives and no assignment
       is sent. Test a failed change, reread and retry with the new revision.
+
+## Overlapping replies
+
+- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
 
 ## Flat Settings Status
 

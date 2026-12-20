@@ -29,6 +29,9 @@
 - [ ] Flat, anchored save with meetings enabled. Start a two-place errand, observe each arrival,
   delay and answer a question. Check cancellation, conflicting meetings, cooldown, reload,
   missed travel and an unloaded actor. Verify no duplicate movement or invented stay.
+- [ ] Arm morning, evening and peaceful observation triggers. Verify wait for peace in combat.
+  Confirm Visit and a fixed line separately. Check player position and audible speech independently.
+  Reload during dispatch, lose a reply and cancel. Verify no replay and no credit for a late response.
 - [ ] Check unsupported clients, disabled meetings and VR receive no errand entry.
 
 ## Room rentals
@@ -72,6 +75,11 @@
 - [ ] Delete one selected event and fail the next list read. Verify the acknowledgement and Undo
   remain visible. Retry and confirm only the list is read. Undo and verify the event returns.
 
+## Interact comparison
+
+Reject stale, partial, changed and ambiguous published stacks and active dialogue turns.
+Confirm an authorized comparison changes neither inventory nor dialogue history.
+
 ## Event Log auto refresh
 
 - [ ] Start Auto refresh from a filtered page. Check Pause, Resume and Stop. Hide the tab and
@@ -100,6 +108,10 @@
       Check both portraits clear, stale buttons cannot write and unsaved text survives.
 - [ ] Pin a picture with an unsaved biography. Verify the Player and diary images change together.
       Switch saves before another write and check rejection. Reset and verify the picture survives.
+
+## Overlapping replies
+
+- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
 
 ## Missing NPC portraits
 

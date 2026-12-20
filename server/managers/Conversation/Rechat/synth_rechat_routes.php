@@ -507,6 +507,13 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             && synth_rechat_receipt_candidate($event,$metadata,$speaker,$context)) {
             $marked=json_decode($wire,true,flags:JSON_THROW_ON_ERROR);
             $marked['payload']['receipt_required']=true;
+            // Only the enrolled wire may carry a timing offer. Rollback leaves ordinary delivery unchanged.
+            if (synth_protocol_owns_rechat($event) && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)
+                && !$spectating && !isset($marked['payload']['gesture']) && !isset($marked['payload']['drunk_until_ticks'])
+                && strlen($marked['payload']['text'] ?? '') <= 160) {
+                $mood = strtolower(trim(strval($metadata['metadata']['mood'] ?? '')));
+                $marked['payload']['rechat_timing'] = $mood === 'angry' ? 'interrupt' : 'overlap';
+            }
             $marked=json_encode($marked,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)."\n";
             if (\Synth\Core\DbManager\Dao\SavepointDao::open($connection,'synth_delivery_receipt')===false) throw new RuntimeException('Unable to open receipt enrolment');
             $persist($marked);

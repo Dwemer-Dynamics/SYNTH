@@ -35,9 +35,8 @@ or a line the server did not queue, the client polls `GET /api/v1/messages/<cach
 ## Rechat during playback
 
 A final playing voice without a receipt gate can overlap the next response's preparation.
-The speech worker can prepare one verified WAV and its mouth shapes. The child stays silent
-and invisible until that exact voice finishes, the response completes and a fresh scene
-admits its actors. The first line reuses both together. A failed voice may still show its
+The speech worker can prepare one verified WAV and its mouth shapes. The child normally waits
+until that exact voice finishes, the response completes and a fresh scene admits its actors. The first line reuses both together. A failed voice may still show its
 own fallback caption, but that caption cannot release the speculative response.
 
 A pause before release retains the buffer within its original deadline and requires a new
@@ -47,5 +46,15 @@ the saved runtime ID for dynamic actors. An omitted listener needs no extra targ
 No second trigger is sent. Ordinary receipt-owned and native turn
 parents wait for accepted delivery. Explicit playback interruption reports a started NPC
 line as interrupted and a queued one as skipped, even before token cancellation. Neither
-outcome grants delivery. NPC voices
-remain serial, with one active speaker, subtitle and audio clock.
+outcome grants delivery.
+
+Flat clients offering `speech.rechat_timing.v1` with a `rechat_timing_enabled` init grant
+can play one prepared, receipt-enrolled Rechat reply over an ungated voice. The completed
+response must contain one spoken line and no actions. The game thread checks the exact
+parent, turn, different actors, mouth holds and scene before lending the second source the
+same XAudio2 mixer. The last 400 ms are eligible after 200 ms of playback. A late reply
+plays in order. Both voices keep their own pose, lease and clock. While both are audible,
+master gain halves and the new speaker takes the subtitle and mouth animation. A server
+interrupt can cut only that parent after successful incoming playback. The original
+emission-time history of an unmarked line is unchanged. The child reports its own outcome.
+VR, older peers and receipt-gated parents keep serial playback.

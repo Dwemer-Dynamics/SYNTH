@@ -160,22 +160,27 @@ public:
         }
         playback_.cancel_filler();
     }
-    void interrupt_playback() noexcept { playback_.interrupt(); }
-    void halt_playback() noexcept { playback_.halt(); }
+    void interrupt_playback() noexcept { playback_.interrupt(); rechat_voice_.interrupt(); }
+    void halt_playback() noexcept { rechat_voice_.halt(); playback_.halt(); }
 
     [[nodiscard]] bool jobs_active() const noexcept { return speech_jobs_.load(std::memory_order_acquire) != 0; }
-    [[nodiscard]] bool playback_idle() const noexcept { return playback_.idle(); }
+    [[nodiscard]] bool playback_idle() const noexcept { return playback_.idle() && rechat_voice_.idle(); }
     [[nodiscard]] bool captions_idle() { return captions_.idle(); }
-    [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept { return playback_.active_frame(); }
-    void set_paused(bool paused) noexcept { playback_.set_paused(paused); }
+    [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept {
+        // Fallout presents a single mouth/subtitle at a time. The new audible voice owns both.
+        if (auto incoming = rechat_voice_.active_frame()) return incoming;
+        return playback_.active_frame();
+    }
+    void set_paused(bool paused) noexcept { playback_.set_paused(paused); rechat_voice_.set_paused(paused); }
     // Scales every SYNTH voice line (1 = full volume) for the open mic barge-in duck.
-    void set_duck(float factor) noexcept { playback_.set_duck(factor); }
+    void set_duck(float factor) noexcept { playback_.set_duck(factor); rechat_voice_.set_duck(factor); }
 
     // Copied presentation ownership for the host's native capture, which runs outside the session.
     [[nodiscard]] presentation::DialogueCaptions::Caption presentation_capture_candidate(
         core::SnapshotClock::time_point now, bool suspended) {
         if (terminal_.load(std::memory_order_acquire) || suspended) return {};
-        auto candidate = playback_.validation_candidate(now);
+        auto candidate = rechat_voice_.validation_candidate(now);
+        if (!candidate) candidate = playback_.validation_candidate(now);
         return candidate && !candidate->waiting_for_player() ? candidate : captions_.validation_candidate(now);
     }
 
@@ -303,27 +308,48 @@ public:
         try {
             runtime.assert_game_thread();
             runtime.restore_music_safely();
+            const bool retired = rechat_voice_.stop_on_game_thread([&runtime](const auto& owner, bool forget) {
+                return runtime.set_rechat_owner(owner, forget);
+            }, discard);
             return playback_.stop_on_game_thread([&runtime](const auto& owner, bool forget) {
                 return runtime.set_speech_owner(owner, forget);
-            }, discard);
+            }, discard) && retired;
         } catch (...) { return false; }
     }
 
     // Game-thread presentation pump: start/retire clips, surface failed audio as text, refresh the
     // active spatial frame and trigger one bounded receipt drain.
     void pump(std::uint64_t generation, runtime::IFalloutRuntime& runtime, bool menu_open = false) {
-        playback_.set_game_mix(runtime.speech_gain(), menu_open, audio_.muffle);
+        const auto gain = runtime.speech_gain();
+        playback_.set_game_mix(mixing_ ? gain * 0.5F : gain, menu_open, audio_.muffle);
+        rechat_voice_.set_game_mix(gain, menu_open, audio_.muffle);
         MouthBusy::get().open(generation);
         captions_.enqueue_failed(failed_playback_caption_);
         if (!failed_playback_caption_ && !playback_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
-            &failed_playback_caption_)) {
-            notify_("SYNTH voice playback failed; dialogue remains available as text");
+            &failed_playback_caption_, core::SnapshotClock::now(), !rechat_voice_.idle())) {
+            notify_(failed_playback_caption_ ? "SYNTH voice playback failed; dialogue remains available as text"
+                                             : "SYNTH voice playback failed");
         }
-        if (playback_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
+        if (!menu_open) refresh_active_speech_spatial(playback_, primary_pose_, generation, runtime);
+        if (!menu_open && client_.timed_rechat_ready()) playback_.offer_rechat(rechat_voice_, generation);
+        if (!rechat_voice_.pump(generation,
+            [&runtime](const auto& owner, bool discard) { return runtime.set_rechat_owner(owner, discard); }))
+            notify_("SYNTH reply playback failed");
+        if (!menu_open) {
+            refresh_active_speech_spatial(rechat_voice_, rechat_pose_, generation, runtime);
+            const auto [speaker, interrupted] = playback_.commit_rechat(rechat_voice_);
+            if (speaker && interrupted) notify_(speaker->speaker + " interrupts " + interrupted->speaker);
+        }
+        if (playback_.take_hold_skipped() || rechat_voice_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
         // If menu pause is disabled, keep the running mix. Never capture actors in a menu.
-        if (!menu_open) refresh_active_speech_spatial(generation, runtime);
-        runtime.duck_music(audio_.duck_music && playback_.audible_foreground(generation));
+        const bool original = playback_.audible_foreground(generation);
+        const bool reply = rechat_voice_.audible_foreground(generation);
+        if (mixing_ != (original && reply)) {
+            mixing_ = original && reply;
+            playback_.set_game_mix(mixing_ ? gain * 0.5F : gain, menu_open, audio_.muffle);
+        }
+        runtime.duck_music(audio_.duck_music && (original || reply));
         captions_.enqueue_failed(failed_playback_caption_);
         flush_speech_receipts(generation);
     }
@@ -450,6 +476,7 @@ private:
                     if (tasks::TaskLanes::Clock::now() < deadline) {
                         // An engaged null pointer means preparation failed. Do not fetch the result again.
                         if (prefetch) prepared = prefetch->prepared_media(line.line_id, &animation);
+                        if (stopped(cancellation)) return;
                         bytes = prepared ? *prepared : prepare_speech_media(line, *dialogue.speech, cancellation, deadline);
                     }
                     if (stopped(cancellation)) return;
@@ -468,7 +495,7 @@ private:
                     if (prepared) trace_->record(diagnostics::ConversationStage::media_reused,
                         line.generation,line.context_sequence,line.request_id,line.line_id);
                     enqueue_prepared_speech(line, dialogue, std::move(bytes), snapshot, cancellation, deadline, caption,
-                                            std::move(animation));
+                                            std::move(animation), prefetch ? prefetch->timed_parent() : nullptr);
                 } catch (const std::exception& error) {
                     if (stopped(cancellation)) return;
                     trace_->record(diagnostics::ConversationStage::media_failed,
@@ -596,7 +623,8 @@ private:
                                 const Snapshot& snapshot, const core::CancellationToken& cancellation,
                                 tasks::TaskLanes::Clock::time_point deadline,
                                 presentation::DialogueCaptions::Caption caption,
-                                std::shared_ptr<const audio::SpeechAnimation> animation) {
+                                std::shared_ptr<const audio::SpeechAnimation> animation,
+                                presentation::DialogueCaptions::Caption timed_parent) {
 
         float volume = static_cast<float>(audio_.head_voice_volume_percent) / 100.0F;
         float pan{};
@@ -695,6 +723,12 @@ private:
         auto facing = bind_speech_facing(line, dialogue, *snapshot, cancellation);
         // The flat adapter may also silence the addressed NPC's vanilla voice ([Audio] MuteListenerVoice).
         if (speech_owner && facing && facing->listener.form_id != 0x14) speech_owner->listener = facing->listener;
+        const auto parent_state = timed_parent ? timed_parent->delivery->load() : presentation::DialogueDelivery::spoken;
+        if (timed_parent && (timed_parent->scene_rejected() || timed_parent->cancellation.is_cancelled() ||
+            (parent_state != presentation::DialogueDelivery::spoken && parent_state != presentation::DialogueDelivery::playing))) {
+            if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            return;
+        }
         if (!playback_.enqueue(audio::NativeClip{line.generation, line.request_id, line.turn_id,
                                                  dialogue.speech->utterance_id, std::move(speaker_id),
                                                  std::move(shared), volume, pan,
@@ -702,25 +736,29 @@ private:
                                                  audio_.post_clip_ms, cancellation,
                                                  std::move(facing),
                                                  caption, std::move(animation), std::move(speech_owner), std::move(spatial_settings),
-                                                 std::move(hold)})) {
+                                                 std::move(hold), std::move(timed_parent),
+                                                 dialogue.timing == protocol_native::Dialogue::Timing::interrupt})) {
             throw std::runtime_error{"native playback queue rejected speech"};
         }
         trace_->record(diagnostics::ConversationStage::audio_queued,line.generation,line.context_sequence,line.request_id,line.line_id);
     }
 
-    void refresh_active_speech_spatial(std::uint64_t generation, runtime::IFalloutRuntime& runtime) {
-        const auto request = playback_.active_spatial_request(generation);
+    struct PoseClock {
+        core::SnapshotClock::time_point last{};
+        std::uint64_t session{}, token{};
+    };
+
+    void refresh_active_speech_spatial(audio::NativeAudioPlayback& lane, PoseClock& pose,
+                                       std::uint64_t generation, runtime::IFalloutRuntime& runtime) {
+        const auto request = lane.active_spatial_request(generation);
         if (!request) {
-            spatial_playback_session_ = 0;
-            spatial_playback_token_ = 0;
+            pose = {};
             return;
         }
         const auto now = core::SnapshotClock::now();
-        const bool new_clip = spatial_playback_session_ != request->playback_session || spatial_playback_token_ != request->playback_token;
-        if (!new_clip && now - last_spatial_capture_ < std::chrono::milliseconds{50}) return;
-        spatial_playback_session_ = request->playback_session;
-        spatial_playback_token_ = request->playback_token;
-        last_spatial_capture_ = now;
+        const bool new_clip = pose.session != request->playback_session || pose.token != request->playback_token;
+        if (!new_clip && now - pose.last < std::chrono::milliseconds{50}) return;
+        pose = {now, request->playback_session, request->playback_token};
         std::optional<audio::SpatialMix> mix;
         try {
             if (const auto captured = runtime.capture_speech_spatial(request->owner)) {
@@ -735,7 +773,7 @@ private:
             }
         } catch (const std::exception&) {}
         // The request's generation and exact clip token are checked again after native capture.
-        (void)playback_.set_spatial_mix(*request, mix, generation);
+        (void)lane.set_spatial_mix(*request, mix, generation);
     }
 
     const config::AudioConfig audio_;
@@ -752,6 +790,7 @@ private:
     std::atomic_size_t speech_jobs_{};
     std::shared_ptr<SpeechReceiptOutbox> speech_receipts_{std::make_shared<SpeechReceiptOutbox>()};
     audio::NativeAudioPlayback playback_;
+    audio::NativeAudioPlayback rechat_voice_{1}; // Borrower must retire before playback_ releases XAudio2.
     std::mutex filler_mutex_;
     std::atomic<std::shared_ptr<FillerAdmission>> filler_{};
     std::unique_ptr<tasks::TaskLanes> filler_lane_;
@@ -759,8 +798,8 @@ private:
     std::vector<std::weak_ptr<const presentation::DialogueCaption>> queued_players_;
     presentation::DialogueCaptions captions_;
     presentation::DialogueCaptions::Caption failed_playback_caption_;
-    core::SnapshotClock::time_point last_spatial_capture_{};
-    std::uint64_t spatial_playback_session_{}, spatial_playback_token_{};
+    PoseClock primary_pose_, rechat_pose_;
+    bool mixing_{}; // Game thread only.
     // A single delivery worker preserves streamed sentence order while network/control work continues independently.
     tasks::TaskLanes speech_{{tasks::LaneConfig{"speech", 16, 4, 3}}, 1};
 };

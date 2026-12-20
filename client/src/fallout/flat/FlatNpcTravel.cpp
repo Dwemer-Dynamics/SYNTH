@@ -93,6 +93,8 @@ namespace synth {
     }
 
     RE::Actor* FlatNpcTravel::speaker(const NpcTravel::Request& argRequest) {
+        // The dispatcher can run before this frame's cached menu flags refresh.
+        if (adapters::commonlib::menu_mode_active()) return nullptr;
         auto* actor = namedActor(argRequest);
         if (!actor || actor->IsDisabled() || actor->IsDead(false) || !actor->Get3D()) return nullptr;
         return actor;

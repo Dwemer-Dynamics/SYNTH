@@ -10,7 +10,7 @@
     "serial": {"type":"integer","minimum":1,"maximum":9007199254740991}
   },
   "properties": {
-    "type": {"enum":["exchange.offer.v1","exchange.confirm.v1"]},
+    "type": {"enum":["exchange.offer.v1","exchange.confirm.v1","interact.offer.v1","interact.compare.v1"]},
     "session_id": {"$ref":"#/$defs/id"},
     "playthrough_id": {"$ref":"#/$defs/id"},
     "context_request_id": {"$ref":"#/$defs/id"},
@@ -20,8 +20,18 @@
     "request_id": {"$ref":"#/$defs/serial"},
     "form_id": {"type":"string","pattern":"^0x(?!FF|00000000|00000014)[A-F0-9]{8}$"},
     "origin_plugin": {"type":"string","maxLength":255,"pattern":"^[^/\\\\:\\u0000-\\u001f]+\\.[Ee][Ss][MmPpLl]$"},
+    "item": {"type":"string","pattern":"^0x(?!FF|00000000|0000000F)[A-F0-9]{8}$"},
+    "plugin": {"$ref":"#/properties/origin_plugin"},
+    "quantity": {"type":"integer","minimum":1,"maximum":2147483647},
+    "amount": {"type":"integer","minimum":1,"maximum":1000000},
+    "stack_base": {"type":"integer","minimum":1,"maximum":4294967295},
+    "unique_id": {"type":"integer","minimum":1,"maximum":65535},
+    "lifetime": {"$ref":"#/$defs/serial"},
     "authorized": {"const":true}
   },
+  "if": {"properties":{"type":{"const":"interact.compare.v1"}}},
+  "then": {"required":["item","plugin","quantity","amount","stack_base","unique_id","lifetime"]},
+  "else": {"properties":{"item":false,"plugin":false,"quantity":false,"amount":false,"stack_base":false,"unique_id":false,"lifetime":false}},
   "examples": [
     {"type":"exchange.confirm.v1","session_id":"sess","playthrough_id":"pt","context_request_id":"ctx","generation":1,
      "context_sequence":3,"opening":2,"request_id":2,"form_id":"0x00000ABC","origin_plugin":"A.esp"}

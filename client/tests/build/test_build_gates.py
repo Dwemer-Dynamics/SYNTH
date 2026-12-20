@@ -1143,7 +1143,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn('open_mic_passive_recording_ = true;', passive_voice)
         self.assertNotIn('is_cancelled() || runtime_paused()', capture_target)
         self.assertIn('diagnostics::ConversationStage::prefetch_received', rechat)
-        deferred = rechat.split('else if (auto lines = deferred.prefetch->take(now))', 1)[1].split('return true;', 1)[0]
+        deferred = rechat.split('else if (auto lines = deferred.prefetch->take(now, !deferred.receipt_gated && client_.timed_rechat_ready()))', 1)[1].split('return true;', 1)[0]
         self.assertIn('capture_ = std::move(deferred)', deferred)
         self.assertNotIn('route_line_(', deferred)
         release = rechat.split('if (rechat->prefetched_lines) {', 1)[1].split('rechat->snapshot=std::move(snapshot)', 1)[0]

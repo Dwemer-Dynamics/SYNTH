@@ -87,7 +87,7 @@ public:
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
         std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
         Id exchange_confirm{};
-        bool exchange_cancel{};
+        bool exchange_cancel{}, interact{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -243,6 +243,11 @@ public:
         chat_parent_.clear();
         if (action == "close" && count == 7) return revoke();
         if (!chat_) {
+            if (action == "interact" && count == 7 && bridge_.wheel(now, opening_)) {
+                Event event;
+                event.interact = true;
+                return event;
+            }
             if (action == "exchangeConfirm" || action == "exchangeCancel") {
                 if (count != 7 || !bridge_.wheel(now, opening_)) return revoke();
                 Event event;
@@ -555,6 +560,30 @@ public:
         if (outcome == Bridge::Outcome::drop || cmd.request != profile_) return {};
         editable_ = outcome == Bridge::Outcome::apply && data && !data->locked;
         return outcome == Bridge::Outcome::apply ? reply : failure(cmd);
+    }
+
+    // While paused the only valid command is a single frozen row and quantity. No scene capture here.
+    Id selectInteract(std::string_view raw, const core::CancellationToken& session) {
+        const auto data = parse(raw);
+        if (!data || chat_ || data->as_object().size() != 9 || field(*data, "action") != "compare" ||
+            field(*data, "page") != page_ || field(*data, "token") != token_ ||
+            field(*data, "generation") != std::to_string(opening_.generation.value()) ||
+            field(*data, "opening") != std::to_string(opening_.serial)) return 0;
+        const auto request = number(*data, "request"), row = number(*data, "row"), amount = number(*data, "amount");
+        if (request <= last_ || row > 256 || amount > 1000000 ||
+            !bridge_.select_interact(opening_, session, static_cast<std::uint32_t>(row),
+                                     static_cast<std::uint32_t>(amount))) return 0;
+        return last_ = request;
+    }
+
+    Bridge& interactBridge() { return bridge_; }
+    std::string interactState(const char* state, const Bridge::InteractRows& rows = {}, Id count = 0) const {
+        Array items;
+        for (const auto& item : rows) {
+            if (items.size() == 256) break;
+            items.emplace_back(Object{{"name", item.display_name}, {"count", Id{item.count}}});
+        }
+        return message("interactState", {{"state", state}, {"items", std::move(items)}, {"count", count}});
     }
 
     [[nodiscard]] std::string exchange_state(bool available) const {

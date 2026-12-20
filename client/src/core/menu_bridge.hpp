@@ -207,6 +207,11 @@ public:
         return true;
     }
 
+    // The worker receives only a copy of the proposed binding. Execution still consumes confirm_interact.
+    [[nodiscard]] std::shared_ptr<const InteractChoice> pendingInteract() const {
+        return interact_ ? interact_->choice : nullptr;
+    }
+
     // Consume the matching attempt even on failure. A stale caller cannot spend a successor's choice.
     template <class Inspect>
     [[nodiscard]] std::shared_ptr<const InteractChoice> confirm_interact(

@@ -1,5 +1,14 @@
 # SYNTH protocol v2
 
+## Barter quantity observation
+
+For one vendor, scoped `actors.positions` may include `barter: "quantity"` alongside
+`merchant_generation`, `session_id`, `request_id` and `playthrough_id`. Success requires a single
+loaded living vendor and top-level `barter_quote` with `side` (vendor sells or player sells),
+zero-based list `index`, display `name`, selected `count` and displayed `total_caps`.
+The flat client reads the open quantity dialog only. No stock, persistent item identity, guaranteed
+future price or completed transaction is implied. Failures and unsupported clients yield no quote.
+
 ## Paired chat menu routes
 
 A flat v2 client may list `menu.profile_scene.v1`. Only an accepted init with that listing returns
@@ -612,7 +621,9 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   (a positive integer) and `mode`: `deliver` also takes `from_name` (1 to 128 characters), `title` (1 to 120) and `body` (1 to
   4000), `status` none of them. `npc.travel` and `npc.say` take exactly `playthrough_id`, `session_id`, `request_id`,
   `form_id` and `origin_plugin`, then `action` (`visit`, `teleport` or `return`) or `text` (1 to 500 characters). The
-  snapshot parameters are defined below. The others take none.
+  two NPC methods also accept an optional positive safe integer `errand_generation`. Errands require it and its
+  exact echo. The dispatcher uses that generation or rejects the call. Older clients reject the extra key.
+  The snapshot parameters are defined below. The others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 
