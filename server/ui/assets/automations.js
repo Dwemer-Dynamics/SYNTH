@@ -407,6 +407,7 @@ SynthUi.page('automations', ctx => {
         if (key === errandKey) return;
         errandKey = key;
         const previous = panels;
+        const focused = document.activeElement;
         panels = new Map();
         errands.replaceChildren();
         if (!data.errands?.length) {
@@ -491,6 +492,8 @@ SynthUi.page('automations', ctx => {
             panels.set(identity, panel);
             errands.append(panel);
         }
+        // Only unchanged panels still contain the original control after polling.
+        if (focused && errands.contains(focused)) focused.focus({preventScroll: true});
     }
 
     // After an uncertain reply, only a fresh overview can authorize another operation.
