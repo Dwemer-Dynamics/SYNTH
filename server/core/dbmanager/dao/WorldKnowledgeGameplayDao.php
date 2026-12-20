@@ -577,7 +577,7 @@ final class WorldKnowledgeGameplayDao
     {
         $connection = $this->connection();
 
-        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $gamesPerDay, $maxLines): ?array {
+        return $this->inTransaction(function () use ($connection, $load, $gamesPerDay, $maxLines): ?array {
             $connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
             $parameters = ['lsession' => $load['session_id'], 'lgeneration' => $load['generation'], 'lsequence' => $load['sequence'],
                 'playthrough' => $load['playthrough_id']];
