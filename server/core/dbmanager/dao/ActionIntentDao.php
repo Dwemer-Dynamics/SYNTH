@@ -142,7 +142,9 @@ class ActionIntentDao
         try {
             $row = $this->connection()->fetchAssociative(
                 "SELECT e.canonical_event->>'context_sequence' AS context_sequence,
-                        e.canonical_event->>'protocol_version' AS protocol_version
+                        e.canonical_event->>'protocol_version' AS protocol_version,
+                        CASE WHEN e.event_type='trigger' AND e.canonical_event#>>'{payload,kind}'='rechat'
+                            THEN e.canonical_event END AS rechat_owner
                    FROM public.core_action_intent i
                    JOIN public.core_protocol_event e ON e.session_id=i.session_id AND e.request_id=i.request_id AND e.generation=i.generation
                   WHERE i.action_id = ? AND i.session_id = ? AND i.generation = ?",

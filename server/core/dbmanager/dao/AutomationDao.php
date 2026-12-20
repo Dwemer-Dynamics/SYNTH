@@ -34,7 +34,8 @@ final class AutomationDao {
     public function context(array $load, bool $lock = false): ?array {
         $row = $this->connection()->fetchAssociative(
             "SELECT c.snapshot_sequence, c.received_at, r.runtime_variant, r.capabilities,
-                    c.player_identity_id, c.history_event_id, c.context_payload->'loaded_context' AS anchor,
+                    c.player_identity_id, c.history_event_id, CASE WHEN c.history_parent IS DISTINCT FROM 'null'::jsonb
+                        THEN c.context_payload->'loaded_context' END AS anchor,
                     CASE WHEN jsonb_typeof(c.context_payload#>'{world,game_time_ticks}') = 'number'
                          THEN c.context_payload#>>'{world,game_time_ticks}' END AS ticks
              FROM public.core_runtime_session r JOIN public.core_runtime_context c
@@ -69,7 +70,9 @@ final class AutomationDao {
 
     /** Lock the exact task first. A competing close or a load change during the wait invalidates confirmation. */
     public function drop(array $load, string $id, string $revision): bool {
-        return $this->inTransaction(function () use ($load, $id, $revision): bool {
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use (
+            $load, $id, $revision
+        ): bool {
             $playthrough = $load['playthrough_id'];
             $row = $this->connection()->fetchAssociative(
                 self::TASK . ' AND id = ? FOR UPDATE', [$playthrough, $id]
@@ -124,7 +127,9 @@ final class AutomationDao {
 
     /** Lock only the selected slot and its verified owner. Never use the dialogue clear-all path. */
     public function cancelRoutine(array $load, string $id, string $revision): bool {
-        return $this->inTransaction(function () use ($load, $id, $revision): bool {
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use (
+            $load, $id, $revision
+        ): bool {
             $playthrough = $load['playthrough_id'];
             // Keep the slot wait before load verification, then follow context order: session, player, NPC.
             if (!$this->connection()->fetchOne(
@@ -177,7 +182,9 @@ final class AutomationDao {
             return null;
         }
 
-        return $this->inTransaction(function () use ($db, $sessions, $load, $id, $input, $review, $expected, $placeLimit): ?array {
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use (
+            $db, $sessions, $load, $id, $input, $review, $expected, $placeLimit
+        ): ?array {
             $play = $load['playthrough_id'];
             // A reconnect must never let the final update escape the original transaction.
             $transaction = $db->fetchOne('SELECT pg_current_xact_id()::text');

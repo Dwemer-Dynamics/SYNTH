@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/snapshot.hpp"
+#include "core/quest_choices.hpp"
 #include "features/bgl/BglLetterInbox.h"
 #include "features/bgl/BglPositions.h"
 #include "features/npcs/NpcTravel.h"
@@ -649,14 +650,25 @@ namespace game_rpc_detail {
         });
         table.add("quests.active", [reader, session = reads.session_id, tracking = reads.quest_tracking](
                                        const json::Value& params, std::chrono::milliseconds deadline) {
-            if (!only_keys(params, {"playthrough_id", "request_id"})) return RpcResult::failure("invalid_params");
+            if (!only_keys(params, {"playthrough_id", "request_id", "dialogue"})) return RpcResult::failure("invalid_params");
+            const auto* dialogue = params.find("dialogue");
+            if (dialogue && (!dialogue->is_string() || dialogue->as_string() != "choices.v1" ||
+                !params.find("request_id") || !params.find("playthrough_id"))) return RpcResult::failure("invalid_params");
             const auto* playthrough = params.find("playthrough_id");
             const auto* request = params.find("request_id");
             if ((playthrough && !valid_scoped_id(*playthrough)) || (request && !valid_scoped_id(*request)))
                 return RpcResult::failure("invalid_params");
+            if (dialogue) core::quest_choices.request(core::QuestChoices::Clock::now());
             const auto read = reader(GameRead::scene, 0, deadline);
             if (read.status != GameReadStatus::ok) return read_failure(read.status);
             if (playthrough && read.snapshot->player().playthrough_id() != playthrough->as_string()) return RpcResult::failure("failed");
+            if (dialogue) {
+                const auto now = core::QuestChoices::Clock::now();
+                const auto generation = read.snapshot->generation().value();
+                return RpcResult::success(json::Value::Object{{"session_id", session}, {"generation", generation},
+                    {"request_id", request->as_string()}, {"playthrough_id", playthrough->as_string()},
+                    {"quests", json::Value::Array{}}, {"dialogue", core::quest_choices.read(now, generation, playthrough->as_string())}});
+            }
             return RpcResult::success(active_quests_result(*read.snapshot, session, request_id(params), tracking && tracking()));
         });
         table.add("actor.inventory", [reader](const json::Value& params, std::chrono::milliseconds deadline) {
@@ -709,7 +721,8 @@ namespace game_rpc_detail {
             const auto* generation = params.find("merchant_generation");
             const auto* owner = params.find("session_id");
             const auto* barter = params.find("barter");
-            if (barter && (!generation || !barter->is_string() || (barter->as_string() != "quantity" && barter->as_string() != "recent") || actors->as_array().size() != 1))
+            if (barter && (!generation || !barter->is_string() || (barter->as_string() != "quantity" && barter->as_string() != "recent" &&
+                barter->as_string() != "history" && barter->as_string() != "selection") || actors->as_array().size() != 1))
                 return RpcResult::failure("invalid_params");
             if (generation || owner) {
                 if (!generation || !owner || !valid_scoped_id(*owner) || owner->as_string() != session || !request ||
@@ -730,7 +743,8 @@ namespace game_rpc_detail {
                 if (generation && (!*form_id || *form_id == 0x14 || *form_id >= 0xFF000000 ||
                     (!targets.empty() && targets.front().formId == *form_id))) return RpcResult::failure("invalid_params");
                 targets.push_back({*form_id, plugin->as_string(), generation ? generation->as_uint64() : 0,
-                    barter && barter->as_string() == "quantity", barter && barter->as_string() == "recent"});
+                    barter && barter->as_string() == "quantity", barter && barter->as_string() != "quantity",
+                    barter && barter->as_string() == "history", barter && barter->as_string() == "selection"});
             }
             const auto read = read_positions(std::move(targets), deadline);
             if (read.status != GameReadStatus::ok) return read_failure(read.status);
@@ -739,16 +753,30 @@ namespace game_rpc_detail {
             if (generation) {
                 auto object = result.as_object();
                 if (barter) {
-                    if (!read.read->quote || read.read->samples.size() != 1 || !read.read->missing.empty() ||
+                    if (read.read->samples.size() != 1 || !read.read->missing.empty() ||
                         result.find("truncated")->as_bool()) return RpcResult::failure("failed");
-                    const auto& quote = *read.read->quote;
-                    if ((barter->as_string() == "recent") != quote.ageMs.has_value()) return RpcResult::failure("failed");
-                    json::Value::Object lot{
-                        {"name", quote.name}, {"side", std::string{quote.vendorSells ? "vendor" : "player"}},
-                        {"index", static_cast<std::uint64_t>(quote.index)}, {"count", static_cast<std::uint64_t>(quote.count)},
-                        {"total_caps", static_cast<std::uint64_t>(quote.total)}};
-                    if (quote.ageMs) lot.emplace_back("age_ms", static_cast<std::uint64_t>(*quote.ageMs));
-                    object.emplace_back("barter_quote", std::move(lot));
+                    const auto encode = [](const BglPositions::Quote& quote) {
+                        json::Value::Object lot{
+                            {"name", quote.name}, {"side", std::string{quote.vendorSells ? "vendor" : "player"}},
+                            {"index", static_cast<std::uint64_t>(quote.index)}, {"count", static_cast<std::uint64_t>(quote.count)},
+                            {"total_caps", static_cast<std::uint64_t>(quote.total)}};
+                        if (quote.ageMs) lot.emplace_back("age_ms", static_cast<std::uint64_t>(*quote.ageMs));
+                        return lot;
+                    };
+                    if (barter->as_string() == "history") {
+                        const auto& sample = read.read->samples.front();
+                        if (!sample.loaded || sample.dead || read.read->history.size() > 4) return RpcResult::failure("failed");
+                        json::Value::Array history;
+                        for (const auto& quote : read.read->history) {
+                            if (!quote.ageMs) return RpcResult::failure("failed");
+                            history.emplace_back(encode(quote));
+                        }
+                        object.emplace_back("barter_history", std::move(history));
+                    } else {
+                        if (!read.read->quote || (barter->as_string() != "quantity") != read.read->quote->ageMs.has_value())
+                            return RpcResult::failure("failed");
+                        object.emplace_back("barter_quote", encode(*read.read->quote));
+                    }
                 }
                 object.emplace_back("merchant_generation", generation->as_uint64());
                 object.emplace_back("session_id", session);

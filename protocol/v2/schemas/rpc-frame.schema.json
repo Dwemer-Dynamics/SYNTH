@@ -525,7 +525,9 @@
       "quests.active": {
         "type": "object",
         "additionalProperties": false,
+        "dependentRequired": {"dialogue": ["playthrough_id", "request_id"]},
         "properties": {
+          "dialogue": {"const": "choices.v1"},
           "playthrough_id": {
             "$ref": "#/$defs/scoped_id"
           },
@@ -624,7 +626,7 @@
             "$ref": "#/$defs/scoped_id"
           },
           "barter": {
-            "enum": ["quantity", "recent"]
+            "enum": ["quantity", "recent", "history", "selection"]
           }
         },
         "dependentRequired": {
@@ -1161,7 +1163,7 @@
             "type": "array",
             "maxItems": 64,
             "items": {
-              "$ref": "quest-state.schema.json"
+              "allOf": [{"$ref": "quest-state.schema.json"}, {"not": {"required": ["vr_journal"]}}]
             }
           },
           "active_quests_observation": {
@@ -1289,6 +1291,14 @@
           "session_id": {
             "$ref": "#/$defs/scoped_id"
           },
+          "barter_history": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/$defs/result/actor_positions/properties/barter_quote",
+              "required": ["age_ms"]
+            }
+          },
           "barter_quote": {
             "type": "object",
             "additionalProperties": false,
@@ -1371,6 +1381,19 @@
           }
         },
         "dependentSchemas": {
+          "barter_history": {
+            "required": ["merchant_generation"],
+            "not": {"required": ["barter_quote"]},
+            "properties": {
+              "positions": {
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {"properties": {"loaded": {"const": true}, "dead": {"const": false}}}
+              },
+              "missing": {"maxItems": 0},
+              "truncated": {"const": false}
+            }
+          },
           "barter_quote": {
             "required": [
               "merchant_generation"

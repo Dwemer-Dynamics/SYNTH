@@ -91,6 +91,14 @@ function synth_autochat_rewrite($db, array $event, ?string $transcript): array
     if ($key === null || !is_array($responder) || Synth\Core\CharacterKey::of($responder) !== $key) {
         throw new DomainException('rewrite_target_mismatch');
     }
+    // A native-held draft already contains the final words. Keep the same owned Auto Chat
+    // history, utterance and configured player voice, without making a second model call.
+    if (($event['payload']['selected_reply'] ?? false) === true) {
+        $player = trim(strval($context['player']['display_name'] ?? ''));
+        require_once dirname(__DIR__, 2).'/ListenerManager/Native/request.php';
+        \Synth\Managers\Conversation\AutoChatSuggestions::validateLine($intent, $player);
+        return ['text' => $intent, 'target' => $target, 'player' => $player];
+    }
     $request = new Synth\Core\TurnRequest($event, $context);
     $placed = new Synth\Core\PlacedCharacter($key, $target, 0, [], [], []);
     $history = synth_autochat_pair_history($saves->conversationRows($event, $placed->displayName(),

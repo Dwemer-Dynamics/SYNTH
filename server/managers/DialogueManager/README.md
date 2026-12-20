@@ -3,7 +3,7 @@
 ## Saved songs
 
 Address one registered NPC in Standard mode and type `/talk /song blue-road`.
-Only this explicit native conversation command selects a recording. Ordinary requests
+This explicitly selects a recording. Ordinary requests
 and generated text cannot start playback. No music service, filler or speech synthesis runs.
 
 To opt in, install a recording you may share with game clients in
@@ -29,6 +29,29 @@ be nonhostile, standing and unarmed or holstered. An owned conversation hold is 
 Missing evidence or invalid media rejects the command. The existing NPC speech queue owns
 menu pause, interruption, spatial mix and cancellation. A caption identifies the request.
 Only an audio completion receipt records spoken delivery. Text fallback records presentation.
+
+## Scheduled reprises
+
+Off by default. Use the existing idle NPC schedule. It needs a quiet client, automatic
+activation, Standard mode, an eligible nearby pair and audio support. A song replaces
+one ambient exchange when the scheduled speaker matches. There is no separate timer.
+Ordinary ambient dialogue, including its usual model costs, remains enabled when no
+reprise qualifies. Playback uses no model, generation, speech synthesis or follow-up reply.
+
+1. Once per installation, create a regular file at `/var/lib/synth/songs/.ambient-plays`
+   containing exactly `plays-v1` and a line feed. Give the server group read/write access
+   (0660). Keep this ledger across restarts. Never overwrite it to enable another performer.
+2. In the exact performer directory, create an operator-owned, server-readable regular
+   file named `.ambient-song`. Write one track name, one space and its reviewed lowercase
+   SHA-256 from `php bin/songs.php list` with the performer arguments. Use no extension.
+   Only curated or approved recordings qualify. A different digest requires fresh consent.
+3. Remove `.ambient-song` to opt out. Coordinate edits while idle. Previously started
+   playback and explicit commands are independent.
+
+One performer can start at most once every five minutes across profile changes. All
+performers together get five starts per UTC day. The ledger counts reservations even
+on failure or cancellation. A busy, missing or malformed ledger prevents a reprise.
+These limits apply only to scheduled playback. Generation still needs separate consent.
 
 ## Request a new song
 
@@ -59,13 +82,69 @@ claimed request. If a write was interrupted and pending cannot parse the file, i
 and empty it offline. Listen and approve the separate audio digest as below. Request
 playback in a new turn with `/talk /song westbound`.
 
+## Compose from a refrain
+
+Type `/talk /song compose dusk 30 Bring the lantern home` to suggest an acoustic folk
+song. Supply an original refrain of 1 to 120 characters without brackets or pipes.
+Include a letter or number. Try an imperative like `Carry the water` for a
+question and answer, `Moonlight over Quincy` for a returning image, or
+`Fog lifts; bells ring; we sail` for a round. Longer durations let the singer
+return through the phrases. Other lines use echoes, including a repeated hook
+or spelling chant for one word. Try `We crossed the river` to turn a memory into a promise. This is local wordplay with a small English verb vocabulary.
+Use `/song request` for exact lyrics. The slot stores the expanded words.
+Review older pending songs as saved, even if a new composition would differ.
+
+Preview either command from standard input with `php bin/songs.php preview "$@" < dusk.txt`.
+This only prints the name, seconds, style and lyrics. Check them before commissioning.
+For exact approval of an existing request use its `pending` digest.
+
+An operator can also prepare a draft without a game session. Save the command
+without `/talk` in a private text file and use the identifiers above. Choose **one**
+of these modes.
+
+```sh
+printf '%s\n' '/song compose dusk 30 Bring the lantern home' > dusk.txt
+php bin/songs.php compose "$@" dusk --accept-generation-cost < dusk.txt
+```
+
+To preapprove one matching in-game request instead, run this one-shot worker.
+It accepts an existing or incoming request for up to 60 seconds in this example.
+
+```sh
+php bin/songs.php await "$@" 60 --accept-generation-cost < dusk.txt &
+```
+
+The window is 1 to 300 seconds. Either `/song compose` or `/song request` input
+works with `await`. The name, duration, style and expanded lyrics must all match.
+A mismatch stops the worker without submitting. If the performer is busy, the worker
+retries within the original consent window. Inspect the slot
+with `pending`. Stop the worker before submission to withdraw consent. Closing the
+game does not cancel a saved request or a separate operator job. The deadline limits
+submission, not the time a local job may run. Listen and approve the digest separately.
+
+Keep `.submission-*` alongside `.claimed-*` in generated. All generation modes
+reserve the exact style, lyrics and duration once per performer, even across renames,
+timeouts, discards and removals. A failure after reservation can block that input
+even if the service received nothing. Inspect the local queue and files before
+commissioning different material. Earlier jobs have no retroactive content receipt.
+
+## Search a performer’s recordings
+
+Run `printf '%s' lantern | php bin/songs.php search "$@"` to match part of a name,
+style or lyric. This operator command includes drafts and prints matching request
+text. Keep the output private. New jobs retain the submitted words and settings
+in an operator-only `generated/.synth-song-NAME.json` file until discard or removal. Keep
+these files private in backups. Missing or mismatched notes and curated recordings
+allow name lookup only. A leftover notes file blocks reuse of its name. Inspect it
+and move it aside privately before reuse. Search never generates, approves or plays a recording.
+
 ## Local song authoring
 
 Run from the server directory on Linux with Composer dependencies, PHP curl, FFmpeg at
 `/usr/bin/ffmpeg` and a trusted local ACE-Step instance at `http://127.0.0.1:8026`.
 Only generation needs the music service. Provision the exact actor directory above first.
 Use a single operator account and a setgid directory with the server's read group, mode
-2750 and umask 0027. Only the optional request file allows server writes. Do not edit files concurrently.
+2750 and umask 0027. Only the optional request file and shared playback ledger need server writes. Do not edit files concurrently.
 
 1. Substitute the registry identifiers below. List curated, draft and generated files with
    durations and SHA-256 digests. Review any invalid file manually.

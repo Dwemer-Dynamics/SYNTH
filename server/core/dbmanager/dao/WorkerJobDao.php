@@ -886,7 +886,7 @@ class WorkerJobDao
         $row = $this->connection()->fetchAssociative(
             "SELECT j.payload,j.memory_batch_id,
                 encode(sha256(convert_to(b.input_payload::text,'UTF8')),'hex') AS input_sha256
-            FROM public.core_worker_job j JOIN public.core_memory_batch b ON b.id=j.memory_batch_id
+            FROM public.core_worker_job j JOIN public.core_memory_batch b ON b.id=j.memory_batch_id AND NOT b.history_hidden
             WHERE j.id=? AND j.job_type='memory' AND j.session_id=? AND j.request_id=? AND j.generation=?
                 AND j.turn_id=? AND j.payload->>'context_sequence'=? AND j.state='running' AND j.lease_token=?
                 AND j.lease_until>clock_timestamp() AND j.deadline_at>clock_timestamp() FOR UPDATE OF j",

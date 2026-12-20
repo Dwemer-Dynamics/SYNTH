@@ -8,7 +8,8 @@ One private slot handles marker navigation and location work. Verify actual low-
 ## Barter quantity offers
 
 The flat position reader supports an explicit, single-vendor [quantity observation](../../../server/docs/PROTOCOL.md#barter-quantity-offers).
-Only the displayed lot is copied. Never use a list index as an inventory handle or trade instruction.
+The separate selection read copies a focused row and its engine unit price after two stable frames.
+It requires a closed quantity dialog, valid inventories and an empty cart. Never use a list index as an inventory handle or trade instruction.
 
 ## VR companion orders
 
@@ -51,9 +52,10 @@ Native acceptance remains open.
 
 ## Room rentals
 
-An innkeeper referral leaves payment and bed ownership with the game. Use Talk to confirm. On flat, Tony and Clair can show a live rate and observed caps removal with bed assignment.
-A new inquiry checks current ownership after interruption without reconstructing an old payment. Yefim and VR
-remain referral only. Only the game grants access, charges, expires the room and restores ownership.
+An innkeeper referral leaves payment and bed ownership with the game. Use Talk to confirm. On flat, Tony, Clair and Yefim can show a live rate and observed caps removal with bed assignment.
+A new inquiry checks current ownership after interruption without reconstructing an old payment. VR remains referral only.
+The Dugout Inn bed starts with the inn faction and can return to Yefim after a stay.
+A matching caps credit is reported as movement only. SYNTH never issues a refund. Only the game grants access, charges, expires the room and restores ownership.
 
 ## Manual conversation groups
 
@@ -121,7 +123,7 @@ stylesheets retain four-card paging. Browsing does not change the target assignm
 
 ## Overlapping replies
 
-Flat Rechat can overlap a short enrolled reply with an ungated parent. See the queued speech design. Receipt-owned parents still wait for accepted delivery.
+Flat and VR Rechat can overlap one enrolled reply. See the queued speech design for pending parent receipts and action barriers.
 
 ## Background Life from the NPC wheel
 
@@ -542,7 +544,7 @@ verified in game. See ALPHA-ACCEPTANCE.md.
 
 ## Rechat during playback
 
-See [queued speech](QUEUED-SPEECH.md#rechat-during-playback) for cancellation and scene checks. A pause invalidates the release capture. Recapture checks explicit listeners too. Only preparation can overlap playback. Voices remain sequential.
+See [queued speech](QUEUED-SPEECH.md#rechat-during-playback) for cancellation and scene checks. A pause invalidates the release capture. Recapture checks explicit listeners too. Only negotiated single-voice replies may start early.
 
 ## Speech receipt checkpoint contract
 

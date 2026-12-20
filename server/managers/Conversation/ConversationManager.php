@@ -80,9 +80,26 @@ final class ConversationManager
         return self::isValidId($id) ? $id : null;
     }
 
+    // A buffered intent alone cannot establish that its parent played in this turn.
+    public static function validateActionParent($db, string $owner, array $event, string $sessionId, int $generation): void {
+        $issuer = json_decode($owner, true, flags: JSON_THROW_ON_ERROR);
+        if (!synth_protocol_owns_rechat($issuer) || !in_array('speech.rechat_actions.v1', $issuer['capabilities'], true)) {
+            return;
+        }
+        require_once __DIR__.'/Rechat/synth_rechat_routes.php';
+        $proof = synth_rechat_completed_parent_evidence($db->getCatalogueSqlConnection(), $issuer);
+        if (!$proof || $issuer['turn_id'] !== $event['turn_id'] || $issuer['runtime_variant'] !== $event['runtime_variant']
+            || (($proof['line']['payload']['receipt_required'] ?? false) === true
+                && !\Synth\Core\Entities\System\DialogueUtterance::wasHeard(
+                    $sessionId, $proof['request']['request_id'], $proof['line']['line_id'],
+                    $generation, $event['context_sequence'], $event['turn_id']))) {
+            throw new \DomainException('rechat_action_parent_unavailable');
+        }
+    }
+
     // Keep the init grant and later enrolled replies on the same timing contract.
     public static function supportsRechatTiming(array $event): bool {
-        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        return ($event['protocol_version'] ?? 1) === 2 && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
             && !array_diff(['dialogue.turn_ownership', 'dialogue.rechat.ownership', 'dialogue.rechat.scene',
                 'dialogue.delivery_receipts', 'speech.rechat_timing.v1'], $event['capabilities'] ?? []);
     }

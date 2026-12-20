@@ -22,6 +22,7 @@
 #include "fallout/flat/flat_pickup_inspection.hpp" // Read-only preparation; not a pickup capability.
 #include "fallout/flat/flat_actor_event_capture.hpp"
 #include "fallout/flat/flat_vanilla_dialogue.hpp"
+#include "fallout/flat/flat_quest_choices.hpp"
 #include "fallout/flat/flat_reading_events.hpp"
 #include "fallout/flat/flat_world_events.hpp"
 #include "fallout/flat/flat_detail_events.hpp"
@@ -450,6 +451,7 @@ void retire_session(bool discard_speech = false) noexcept {
     if (runtime && !session->stop_local_speech(*runtime, discard_speech))
         REX::WARN("SYNTH speech: local ownership cleanup failed during retirement");
     synth::FlatActorPositions::observeBarter(0);
+    synth::core::quest_choices.cancel();
     session_save_epoch = 0;
     session->request_stop();
     log_conversation_trace();
@@ -1070,6 +1072,7 @@ void pump_runtime_impl(bool& dub_checked) {
             return;
         }
         if (session->halting()) {
+            synth::core::quest_choices.cancel();
             flat_menu::close();
             synth::adapters::FlatInventoryChanges::invalidate();
             synth::adapters::FlatActorEvents::invalidate();actor_event_binder.reset();actor_event_epoch=0;
@@ -1206,7 +1209,14 @@ void pump_runtime_impl(bool& dub_checked) {
         using Vanilla = synth::adapters::FlatVanillaDialogue;
         const bool observe = session->observed_dialogue_ready();
         const bool dub = session->dubs_enabled();
-        const auto dialogue_sample = observe || dub ? Vanilla::sample(dub) : Vanilla::Sample{};
+        const bool choices = synth::core::quest_choices.wanted(now);
+        const auto dialogue_sample = observe || dub || choices ? Vanilla::sample(dub) : Vanilla::Sample{};
+        if (choices) {
+            if (stop_requested || session->runtime_paused() || !observe ||
+                !synth::adapters::commonlib::save_context_store.vanilla_dialogue(session_save_epoch).value_or(false))
+                synth::core::quest_choices.cancel();
+            else synth::adapters::FlatQuestChoices::sample(now, runtime->generation().value(), dialogue_sample);
+        }
         if (dub) {
             session->observe_dub(runtime->generation().value(),
                 dialogue_sample.status == Vanilla::Status::present ? &dialogue_sample.line : nullptr,
@@ -1548,15 +1558,16 @@ void pump_runtime_impl(bool& dub_checked) {
             [](std::uint32_t form) {
                 return runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form);
             },
-            [](flat_menu::Snapshot scene, const flat_menu::Target& recipient, std::string text) {
+            [](flat_menu::Snapshot scene, const flat_menu::Target& recipient, std::string text, bool suggested) {
                 const auto current = session->control_state();
                 if (current.pending || current.everyone || current.selection.mode == "NARRATOR" ||
                     current.selection.mode == "INJECTION_LOG") return false;
                 // Typed admission retains the opening controls. Refresh only those fields on the same actor.
                 auto draft = recipient;
+                if (suggested && current.selection.mode != "AUTOCHAT") return false;
                 draft.conversation_mode = current.selection.mode;
                 draft.conversation_model_slot = current.selection.model_slot;
-                return session->submit_text(std::move(scene), std::move(text), &draft);
+                return session->submit_text(std::move(scene), std::move(text), &draft, nullptr, suggested);
             },
             [](std::uint32_t argForm) {
                 return runtime->capture_background_actor_snapshot(synth::core::SnapshotClock::now(), argForm);

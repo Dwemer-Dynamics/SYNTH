@@ -132,6 +132,9 @@ final class RpcLoopback
 
         // Preserve the legacy associative rows for journal readers. Only confirmation rejects a non-list wire shape.
         if ($questRead && is_array($decoded['result'] ?? null)) {
+            if (isset($decoded['result']['dialogue']) && !is_array(json_decode($body)->result->dialogue->options ?? null)) {
+                return null;
+            }
             if (!is_array($quests)) {
                 $decoded['result']['invalid_quest_lists'] = true;
             } else {

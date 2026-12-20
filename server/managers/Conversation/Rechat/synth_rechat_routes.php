@@ -8,10 +8,12 @@ final class SYNTHRechatSceneChanged extends LogicException {}
 // This refusal occurs before a round is consumed. A fresh serial request may follow delivery.
 final class SYNTHRechatWaitForReceipt extends LogicException {}
 
-// Only a verified player input can offer preparation. Its enrolled wire is the per-line grant.
+// Action results need an upgraded peer. Admission proves the complete action ancestry before reservation.
 function synth_rechat_can_prepare(array $event): bool
 {
-    return in_array($event['type'] ?? '', ['input_text','input_audio'], true)
+    return (in_array($event['type'] ?? '', ['input_text','input_audio'], true)
+            || (($event['type'] ?? '') === 'action_result'
+                && in_array('speech.rechat_actions.v1', $event['capabilities'] ?? [], true)))
         && !isset($event['payload']['intent'])
         && in_array('speech.rechat_prepare.v1', $event['capabilities'] ?? [], true)
         && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event);

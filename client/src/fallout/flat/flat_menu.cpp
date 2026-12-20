@@ -147,6 +147,24 @@ std::optional<MenuRequest> host_request;
 std::optional<Codec::ControlChange> control_change;
 std::optional<Codec::Controls> controls_sent;
 
+// A reply is valid only on the opening and recent context that requested it.
+struct Suggestions {
+    core::CancellationSource child;
+    client::SynthClient::ContextReceipt receipt;
+    std::uint64_t opening, request;
+    Clock::time_point deadline{Clock::now() + std::chrono::seconds{10}};
+    std::shared_ptr<client::PluginSession::SuggestionRead> read{std::make_shared<client::PluginSession::SuggestionRead>()};
+    bool displayed{};
+    ChatPanel::Recent recent;
+    Suggestions(const core::CancellationToken& parent, client::SynthClient::ContextReceipt publication,
+                std::uint64_t page, std::uint64_t id)
+        : child(parent), receipt(std::move(publication)), opening(page), request(id),
+          recent(ChatPanel::get().recent(parent.generation().value())) {}
+    ~Suggestions() { child.cancel(); }
+};
+std::optional<Suggestions> suggestions;
+bool directOpening{};
+
 // Preserve the profile-filtered publication order, including same-name actors.
 void start_portraits(bool group) {
     portraits.close();
@@ -426,6 +444,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                     it->alive() && !it->disabled() && Panels::placed(receipt, {row.form, it->base_form_id(),
                     it->origin_plugin(), it->base_origin_plugin(), {}});
             };
+            allowed.suggestions = owner->suggestions_ready() && exchangeTarget(receipt, target, *scene);
             if (eligible(rows.front())) {
                 if (allowed.manual_group) {
                     // Keep real scene actors visible even without a profile grant.
@@ -558,6 +577,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return create_view();
     }
     if (event.saved) {
+        suggestions.reset();
         const auto reply = saved_step(*owner, target, *scene, &*event.saved);
         return reply.empty() || publish(epoch, reply);
     }
@@ -611,6 +631,26 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         return members;
     };
+    if (previous != codec.opening()) directOpening = !target.nearest_fallback;
+    if (event.dismiss_suggestions || event.control || event.choose_listener || event.toggle_member ||
+        previous != codec.opening()) suggestions.reset();
+    const auto eligibleReply = [&](const auto& receipt) {
+        return directOpening && owner->suggestions_allowed() &&
+            receipt == owner->menu_receipt(target.session) && exchangeTarget(receipt, target, *scene);
+    };
+    if (event.suggest) {
+        const auto receipt = owner->menu_receipt(target.session);
+        std::vector<std::string> prior;
+        if (suggestions && suggestions->displayed && suggestions->receipt == receipt)
+            prior = suggestions->read->replies;
+        if (eligibleReply(receipt) && (!suggestions || suggestions->displayed)) {
+            suggestions.emplace(target.session, receipt, previous.serial, event.suggest);
+            if (owner->queue_suggestions(receipt, suggestions->child.token(), previous.serial, event.suggest,
+                                         std::move(prior), suggestions->read)) return true;
+            suggestions.reset();
+        }
+        return publish(epoch, codec.suggestions(event.suggest, {}));
+    }
     if (event.choose_listener || event.toggle_member || previous != codec.opening()) {
         bool accepted = true;
         if (event.choose_listener) {
@@ -623,6 +663,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 accepted = member && owner->toggle_member(*scene, *member);
             }
         }
+        if (accepted && event.choose_listener) directOpening = *event.choose_listener == 1;
         const auto reply = codec.membership(visible_members(), target.nearest_fallback, accepted,
                                             event.choose_listener, owner->group_size(), event.group_request);
         if (!reply.empty() && !publish(epoch, reply)) return false;
@@ -647,7 +688,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     try {
         const auto* chosen = event.listener && *event.listener ? choice(*event.listener) : &target;
         accepted = false;
-        if (chosen) {
+        const bool approved = !event.pair || (suggestions && suggestions->displayed &&
+            suggestions->request == event.pair && suggestions->opening == previous.serial &&
+            suggestions->recent == ChatPanel::get().recent(target.session.generation().value()) &&
+            !suggestions->child.is_cancelled() && eligibleReply(suggestions->receipt) &&
+            std::ranges::find(suggestions->read->replies, ticket.command.text) != suggestions->read->replies.end());
+        suggestions.reset();
+        if (chosen && approved) {
             auto draft = *chosen;
             if (event.listener) {
                 draft.automatic = *event.listener == 0;
@@ -655,7 +702,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             }
             // A hidden member must never receive an Auto message, even from older menu assets.
             if (!draft.nearest_fallback || visible_members().size() == owner->group_size())
-                accepted = submit(scene, draft, ticket.command.text);
+                accepted = submit(scene, draft, ticket.command.text, event.pair != 0);
         }
     } catch (...) {
         (void)codec.finish_send(*scene, ticket, Codec::Decision::refused);
@@ -902,6 +949,7 @@ std::optional<core::CancellationToken> chat_session() noexcept {
 // Game thread. Publish only a changed state; the chat opening sends the latest one itself.
 void publish_controls(Codec::Controls state) {
     if (settings_session || !focused || !view || state == controls_sent) return;
+    if (state.pending || state.mode != "AUTOCHAT") suggestions.reset();
     controls_sent = state;
     const auto epoch = serial;
     if (const auto message = codec.controls(std::move(state)); !message.empty()) (void)publish(epoch, message);
@@ -952,6 +1000,7 @@ void close() noexcept {
     knownSettings.close();
     npcDirectory = {};
     portrait_receipt.reset();
+    suggestions.reset();
     panels.close(codec);
     diary = {};
     life.back();
@@ -1392,6 +1441,26 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
         try {
             const auto epoch = serial;
             const auto recent = codec.recent_context();
+            if (!recent.empty()) suggestions.reset();
+            if (suggestions && owner && recipient) {
+                const auto& pending = *suggestions;
+                const bool invalid = pending.child.is_cancelled() || pending.opening != codec.opening().serial ||
+                    pending.receipt != owner->menu_receipt(recipient->session) || !owner->suggestions_allowed() ||
+                    (!pending.displayed && Clock::now() >= pending.deadline);
+                if (invalid || (!pending.displayed && pending.read->complete.load(std::memory_order_acquire))) {
+                    const auto id = pending.request;
+                    const auto now = capture(recipient->form_id);
+                    if (!view || epoch != serial || !suggestions || suggestions->request != id || !recipient) return {};
+                    auto& job = *suggestions;
+                    job.displayed = !invalid && now && codec.saved_editable() && directOpening &&
+                        job.recent == ChatPanel::get().recent(recipient->session.generation().value()) &&
+                        exchangeTarget(job.receipt, *recipient, *now) && job.read->replies.size() == 2;
+                    const auto reply = codec.suggestions(job.request,
+                        job.displayed ? job.read->replies : std::vector<std::string>{});
+                    if (!job.displayed) suggestions.reset();
+                    if (!publish(epoch, reply) || !view || epoch != serial) return failure();
+                }
+            }
             if (!recent.empty() && !publish(epoch, recent)) return failure();
             if (!view || serial != epoch) return {};
         } catch (...) {

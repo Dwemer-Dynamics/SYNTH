@@ -29,7 +29,8 @@ final class HistoryRollbackDao
                     GREATEST(a.history_event_id, COALESCE((SELECT CASE WHEN k.config_value ~ '^[0-9]{1,16}$' THEN k.config_value::bigint END
                     FROM public.core_config_setting k WHERE k.scope = :scope AND k.config_key = r.playthrough_id), 0)) AS frontier
                FROM public.core_runtime_session r
-               JOIN LATERAL (SELECT c.snapshot_sequence, c.context_payload->'loaded_context' AS anchor FROM public.core_runtime_context c
+               JOIN LATERAL (SELECT c.snapshot_sequence, CASE WHEN c.history_parent IS DISTINCT FROM 'null'::jsonb
+                        THEN c.context_payload->'loaded_context' END AS anchor FROM public.core_runtime_context c
                      WHERE c.session_id = r.session_id AND c.generation = r.active_generation AND c.playthrough_id = r.playthrough_id
                      ORDER BY c.snapshot_sequence LIMIT 1 FOR SHARE OF c) first ON jsonb_typeof(first.anchor) = 'object'
                JOIN public.core_runtime_context a ON a.session_id = first.anchor->>'session_id'

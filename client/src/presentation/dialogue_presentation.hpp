@@ -45,11 +45,11 @@ struct DialogueCaption final {
     // Optional copy-only sink for the first terminal delivery (spoken, text_complete or discarded).
     // It runs inside playback/presentation teardown and must only enqueue a bounded copy.
     std::function<void(DialogueDelivery terminal, bool cancelled)> on_terminal;
-    // Copies share one publication boundary. A prepared parent can owe one completed reply.
+    // Copies share one publication boundary. A prepared parent can owe one terminal reply.
     struct TerminalState {
         std::atomic_bool reported{};
         std::mutex mutex;
-        bool published{};
+        bool published{}, reply_interrupted{};
         std::shared_ptr<const DialogueCaption> reply;
     };
     std::shared_ptr<TerminalState> terminal_state{std::make_shared<TerminalState>()};
@@ -104,18 +104,20 @@ struct DialogueCaption final {
         return previous;
     }
 
-    // Freeze a drained reply now. A later cancellation cannot change what already played.
-    void complete_reply(const std::shared_ptr<const DialogueCaption>& child) const noexcept {
-        child->record_delivery(DialogueDelivery::spoken);
+    // Freeze playback now, but publish after the parent even when the borrowed voice must halt first.
+    void finish_reply(const std::shared_ptr<const DialogueCaption>& child, bool interrupted) const noexcept {
+        const auto state = interrupted ? DialogueDelivery::discarded : DialogueDelivery::spoken;
+        child->record_delivery(state);
         if (!child->on_terminal || child->terminal_state->reported.exchange(true)) return;
         {
             std::scoped_lock lock{terminal_state->mutex};
             if (on_terminal && !terminal_state->published) {
                 terminal_state->reply = child;
+                terminal_state->reply_interrupted = interrupted;
                 return;
             }
         }
-        try { child->on_terminal(DialogueDelivery::spoken, false); } catch (...) {}
+        try { child->on_terminal(state, interrupted); } catch (...) {}
     }
 
     // An explicit playback cut can precede cancellation of the owning request.
@@ -125,15 +127,20 @@ struct DialogueCaption final {
             state == DialogueDelivery::discarded) && !terminal_state->reported.exchange(true, std::memory_order_acq_rel)) {
             const auto reported = state == DialogueDelivery::discarded && previous == DialogueDelivery::pending
                 ? DialogueDelivery::skipped : state;
-            try { on_terminal(reported, interrupted || cancellation.is_cancelled() || scene_rejected()); } catch (...) {}
+            // Playback already observed an empty buffer after Start. A turn replacement before
+            // the next pump cannot retroactively interrupt that completed parent.
+            const bool drained = prepare_rechat && state == DialogueDelivery::spoken;
+            try { on_terminal(reported, !drained && (interrupted || cancellation.is_cancelled() || scene_rejected())); } catch (...) {}
             if (prepare_rechat) {
                 std::shared_ptr<const DialogueCaption> reply;
+                bool cut{};
                 {
                     std::scoped_lock lock{terminal_state->mutex};
                     terminal_state->published = true;
                     reply = std::move(terminal_state->reply);
+                    cut = terminal_state->reply_interrupted;
                 }
-                if (reply) try { reply->on_terminal(DialogueDelivery::spoken, false); } catch (...) {}
+                if (reply) try { reply->on_terminal(cut ? DialogueDelivery::discarded : DialogueDelivery::spoken, cut); } catch (...) {}
             }
         }
     }

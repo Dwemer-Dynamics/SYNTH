@@ -408,6 +408,11 @@ $turnState->timing?->mark('game_reads');
 // Check if this event has been disabled before either direct or model responses.
 if (!empty(\Synth\Bootstrap::config('PROMPTS')[$gameRequest[0]]['extra']['dontuse'])) terminate();
 
+// A scheduled reprise uses the admitted ambient pair and ends before the dialogue model.
+if ($gameRequest[0] === 'bored' && (new \Synth\Managers\DialogueManager\SongLibrary($db))->ambient($turnContext->wireEvent)) {
+    \Synth\Managers\DialogueManager\TurnResponse::finishDirectReply();
+}
+
 // The no-model turn shortcuts, in order (managers/ActionsManager, managers/ReadingManager): a general gift offer
 // opens the exchange menu; the player's line is classified against the action catalog and a clear wait command
 // completes as an action-only response; an exact combat identification question and a companion reading passage get

@@ -395,8 +395,12 @@ function synth_protocol_persist_context($db, array $event, string $sessionId, ar
     // claim_request holds the same transaction lock used by native event insertions.
     // This is an insertion frontier, not a delivery or mutable-history revision frontier.
     if (!$contexts->insertSnapshot($sessionId, $generation, $sequence, $playthroughId, $playerId, $targetId, strval($audienceJson),
-        strval($contextJson), ($event['protocol_version'] ?? 1) === 2)) {
+        strval($contextJson), ($event['protocol_version'] ?? 1) === 2, $rejectedAnchor)) {
         throw new RuntimeException('Unable to persist acknowledged context and history frontier');
+    }
+    // Only the local event loses a rejected anchor. Preserve the stored wire payload for retries.
+    if ($rejectedAnchor) {
+        unset($event['payload']['loaded_context']);
     }
     \Synth\Core\DbManager\Dao\RuntimeSessionDao::current($db)->setPlaythrough($sessionId, $playthroughId);
     if (is_array($payload['world'] ?? null)) {
@@ -567,6 +571,9 @@ function synth_protocol_prompt_quests(array $payload): array
     if (count($quests)>16 && $quality==='complete') $quality='partial';
     $quests=array_slice($quests,0,16);
     foreach ($quests as &$quest) {
+        if (isset($quest['vr_journal'])) {
+            usort($quest['vr_journal']['rows'], static fn(array $a, array $b): int => $a['index'] <=> $b['index']);
+        }
         $quest['tracked'] = is_bool($quest['tracked'] ?? null) ? $quest['tracked'] : null;
         $observation=$quest['objectives_observation'] ?? (!empty($quest['objectives']) || !empty($quest['active_objectives']) ? 'partial' : 'unavailable');
         if (!in_array($observation,['complete','partial','unavailable'],true)) $observation='unavailable';
@@ -663,6 +670,12 @@ function synth_protocol_persist_quest_history($db, array $event): void
         $description = $quest['display_name'].' [stage '.$quest['current_stage'].'; objectives '.$quest['objectives_observation'].']';
         $description .= $quest['tracked'] === true ? ' [tracked by player]' :
             ($quest['tracked'] === false ? ' [not tracked by player]' : ' [tracking unavailable]');
+        if (isset($quest['vr_journal'])) {
+            $description .= $quest['vr_journal']['active'] ? ' [quest active]' : ' [quest inactive]';
+            foreach ($quest['vr_journal']['rows'] as $row) {
+                $description .= ' [objective '.$row['index'].' '.$row['state'].']';
+            }
+        }
         if ($quest['objectives_observation'] !== 'unavailable') {
             $description .= ' (observed count '.$quest['active_objectives'].')';
             if ($quest['objectives']) $description .= ': '.implode('; ', $quest['objectives']);
@@ -1050,6 +1063,10 @@ function synth_protocol_persist_action_result($db, array $event, string $session
             || intval($origin['context_sequence']) !== $event['context_sequence']) {
             throw new DomainException('action_context_mismatch');
         }
+        if (isset($origin['rechat_owner'])) {
+            \Synth\Managers\Conversation\ConversationManager::validateActionParent(
+                $db, $origin['rechat_owner'], $event, $sessionId, $generation);
+        }
     }
     // A player-confirmed action is answered only by a confirm result with its receipt, and only it may be.
     $declared = synth_protocol_declared_action(strval($intent['action_name'] ?? ''));
@@ -1160,6 +1177,9 @@ function synth_protocol_persist_action_result($db, array $event, string $session
     if (!$results->insertResult($actionId, strval($result['idempotency_key']), strval($result['status']), $resultJson))
         throw new RuntimeException('Unable to persist action terminal result.');
     if (!$intents->markComplete($actionId)) throw new RuntimeException('Unable to complete action intent.');
+    if ($transferReceipt && $capability === 'action.barter' && $result['status'] === 'succeeded') {
+        $results->anchorBarterReceipt($event, $owner['playthrough_id']);
+    }
     if($waitOutcome!==null){
         synth_wait_record_consequence($db,$event,$waitOutcome);
         \Synth\Bootstrap::set('SYNTH_WAIT_ADMITTED_OUTCOME', $waitOutcome);
@@ -1314,6 +1334,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
                 throw new DomainException('runtime_variant_mismatch');
             }
             \Synth\Managers\ContextManager\ActorObservations::checkSession($event, $sessionRow);
+            \Synth\Managers\QuestManager\VrQuestStage::checkSession($event, $sessionRow);
             $registeredCapabilities = is_array($sessionRow['capabilities'] ?? null)
                 ? $sessionRow['capabilities']
                 : json_decode(strval($sessionRow['capabilities'] ?? ''), true);

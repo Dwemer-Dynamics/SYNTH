@@ -7,6 +7,7 @@ namespace Synth\Core\DbManager\Dao;
 
 final class TimelineStateDao {
     use UsesEntityManager;
+    use TimelineProgress;
 
     /** Fence new loads and writers. Never guess which scope an unbound worker owns. */
     private function lockOwner(string $source): ?array {
@@ -27,25 +28,7 @@ final class TimelineStateDao {
             || $db->fetchOne("SELECT 1 FROM public.core_request_execution WHERE state IN ('claimed', 'streaming') LIMIT 1")) {
             return null;
         }
-        // Replacing whole rows must never erase an extension column or cascade into dependants.
-        if ($db->fetchOne(<<<'SQL'
-            SELECT 1 FROM pg_constraint WHERE confrelid IN
-                ('public.core_location_state'::regclass, 'public.core_bgl_npc_rule'::regclass)
-            UNION ALL
-            SELECT 1 FROM pg_attribute WHERE attnum > 0 AND NOT attisdropped AND (
-                (attrelid = 'public.core_location_state'::regclass AND attname NOT IN
-                    ('playthrough_id', 'location_id', 'cleared', 'discovered', 'updated_at'))
-                OR (attrelid = 'public.core_bgl_npc_rule'::regclass AND attname NOT IN
-                    ('id', 'playthrough_id', 'npc_form_id', 'drive', 'job', 'merchant', 'updated_at')))
-            LIMIT 1
-            SQL)) {
-            return null;
-        }
-        if ($db->fetchOne(<<<'SQL'
-            SELECT 1 FROM public.core_bgl_npc_rule r
-            LEFT JOIN public.core_bgl_enrollment e USING (playthrough_id, npc_form_id)
-            WHERE r.playthrough_id = ? AND e.id IS NULL LIMIT 1
-            SQL, [$source])) {
+        if (!$this->portable($source)) {
             return null;
         }
         $sessions = $db->fetchAllAssociative(<<<'SQL'
@@ -98,6 +81,7 @@ final class TimelineStateDao {
         return [
             'owner' => hash('sha256', json_encode([$source, $anchor['id'], $anchor['full_form_id'],
                 $anchor['origin_plugin'], $anchor['first_seen']], JSON_THROW_ON_ERROR)),
+            'player' => (int)$anchor['id'],
             'sequence' => $anchor['snapshot_sequence'],
             'session' => $anchor['session_id'], 'generation' => $anchor['generation'],
             'load' => hash('sha256', json_encode([$sessions, $anchor], JSON_THROW_ON_ERROR)),
@@ -110,18 +94,7 @@ final class TimelineStateDao {
         $db->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$source]);
         $db->executeStatement('LOCK TABLE public.core_actor_identity, public.core_protocol_event IN SHARE MODE NOWAIT');
         $db->executeStatement('LOCK TABLE public.core_npc_place IN SHARE ROW EXCLUSIVE MODE NOWAIT');
-        // Replacing remembered places must not lose unknown fields or strand another owner's records.
-        if ($db->fetchOne(<<<'SQL'
-            SELECT 1 FROM pg_constraint WHERE confrelid = 'public.core_npc_place'::regclass
-            UNION ALL SELECT 1 FROM pg_attribute WHERE attrelid = 'public.core_npc_place'::regclass
-                AND attnum > 0 AND NOT attisdropped AND attname NOT IN ('id', 'playthrough_id', 'npc_form_id',
-                    'npc_plugin', 'npc_name', 'place_name', 'location_form_id', 'location_plugin', 'location_name',
-                    'gamets', 'created_at', 'updated_at')
-            UNION ALL SELECT 1 FROM public.core_npc_place n WHERE n.playthrough_id = ?
-                AND NOT EXISTS (SELECT 1 FROM public.core_actor_identity a WHERE a.playthrough_id = n.playthrough_id
-                    AND a.game = 'fo4' AND upper(a.full_form_id) = upper(n.npc_form_id) AND lower(a.origin_plugin) = lower(n.npc_plugin))
-            LIMIT 1
-            SQL, [$source])) {
+        if (!$this->portablePlaces($source)) {
             return null;
         }
         return $this->anchorProof($source, $binding['session'], (int)$binding['generation'], true);
@@ -170,6 +143,7 @@ final class TimelineStateDao {
                 HAVING count(*) = 2 AND count(DISTINCT (c.session_id, c.generation)) = 2
             ) proof ON true
             WHERE f.playthrough_id = ? AND f.history_event_id IS NOT NULL
+                AND f.history_parent IS DISTINCT FROM 'null'::jsonb
                 AND jsonb_exists(r.capabilities, 'context.saved_anchor')
                 AND f.context_payload->'loaded_context' = jsonb_build_object('session_id', a.session_id,
                     'generation', a.generation, 'context_sequence', a.snapshot_sequence, 'playthrough_id', a.playthrough_id)
@@ -182,24 +156,173 @@ final class TimelineStateDao {
         return count($rows) === 1 ? hash('sha256', json_encode($rows[0], JSON_THROW_ON_ERROR)) : null;
     }
 
-    /** Load only a reviewed parent. The first accepted context freezes the choice for this generation. */
-    public function historyParent(string $session, int $generation, string $source, int $player, string $payload): ?string {
-        if (!preg_match('/:save:([a-f0-9-]{36})$/D', $session, $match)) {
-            return null;
-        }
+    /** Management and runtime swaps must reject the same schema and ownership changes. */
+    private function portable(string $source): bool {
         $db = $this->connection();
+        // Replacing whole rows must never erase an extension column or cascade into dependants.
+        if ($db->fetchOne(<<<'SQL'
+            SELECT 1 FROM pg_constraint WHERE confrelid IN
+                ('public.core_location_state'::regclass, 'public.core_bgl_npc_rule'::regclass)
+            UNION ALL
+            SELECT 1 FROM pg_attribute WHERE attnum > 0 AND NOT attisdropped AND (
+                (attrelid = 'public.core_location_state'::regclass AND attname NOT IN
+                    ('playthrough_id', 'location_id', 'cleared', 'discovered', 'updated_at'))
+                OR (attrelid = 'public.core_bgl_npc_rule'::regclass AND attname NOT IN
+                    ('id', 'playthrough_id', 'npc_form_id', 'drive', 'job', 'merchant', 'updated_at')))
+            LIMIT 1
+            SQL)) {
+            return false;
+        }
+        if ($db->fetchOne(<<<'SQL'
+            SELECT 1 FROM public.core_bgl_npc_rule r
+            LEFT JOIN public.core_bgl_enrollment e USING (playthrough_id, npc_form_id)
+            WHERE r.playthrough_id = ? AND e.id IS NULL LIMIT 1
+            SQL, [$source])) {
+            return false;
+        }
+        return true;
+    }
+
+    /** Confirm all remembered places still belong to identified actors. */
+    private function portablePlaces(string $source): bool {
+        $db = $this->connection();
+        // Replacing remembered places must not lose unknown fields or strand another owner's records.
+        if ($db->fetchOne(<<<'SQL'
+            SELECT 1 FROM pg_constraint WHERE confrelid = 'public.core_npc_place'::regclass
+            UNION ALL SELECT 1 FROM pg_attribute WHERE attrelid = 'public.core_npc_place'::regclass
+                AND attnum > 0 AND NOT attisdropped AND attname NOT IN ('id', 'playthrough_id', 'npc_form_id',
+                    'npc_plugin', 'npc_name', 'place_name', 'location_form_id', 'location_plugin', 'location_name',
+                    'gamets', 'created_at', 'updated_at')
+            UNION ALL SELECT 1 FROM public.core_npc_place n WHERE n.playthrough_id = ?
+                AND NOT EXISTS (SELECT 1 FROM public.core_actor_identity a WHERE a.playthrough_id = n.playthrough_id
+                    AND a.game = 'fo4' AND upper(a.full_form_id) = upper(n.npc_form_id) AND lower(a.origin_plugin) = lower(n.npc_plugin))
+            LIMIT 1
+            SQL, [$source])) {
+            return false;
+        }
+        return true;
+    }
+
+    /** Bind an edit before it can queue behind a switch. The second read must see the lock holder's commit.
+     * Keep the conflicting lock through the write, including when the caller owns the transaction.
+     */
+    public function editWorld(?string $source, \Closure $edit): mixed {
+        $db = $this->connection();
+        // Quest steps carry only a quest ID, and a journal wipe spans all playthroughs.
+        // Capture every active owner for those edits before any other lookup can queue.
+        $active = static fn () => $source === null
+            ? $db->fetchFirstColumn('SELECT archive_id FROM public.core_timeline_archive
+                WHERE natural_state IS NOT NULL ORDER BY archive_id')
+            : $db->fetchOne('SELECT archive_id FROM public.core_timeline_archive
+                WHERE source_scope = ? AND natural_state IS NOT NULL', [$source]);
+        $expected = $active();
+        $write = static function () use ($db, $active, $expected, $edit): mixed {
+            $db->executeStatement('LOCK TABLE public.core_timeline_archive IN ROW EXCLUSIVE MODE');
+            if ($db->fetchOne('SHOW transaction_isolation') !== 'read committed'
+                || $active() !== $expected) {
+                throw new \DomainException('World changed during edit. Reload before retrying.');
+            }
+            return $edit();
+        };
+        $driver = $db->getDriver();
+        if ($db->isTransactionActive()
+            || ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver && !$driver->session()->isTransactionIdle())) {
+            return $write();
+        }
+        return $this->inTransaction($write);
+    }
+
+    /** Resolve a world once per load inside the caller's context transaction.
+     * Keep the wire anchor unchanged even when the history parent is overridden.
+     */
+    public function admitHistory(string $session, int $generation, string $source, int $player, string $payload, bool $v2): array {
+        $db = $this->connection();
+        $stamped = $v2 && preg_match('/:save:([a-f0-9-]{36})$/D', $session, $match);
+        // Take the management fence before reading selection, even for a natural or repeat load.
+        // No swap may outlive a failed context insert.
+        $inTransaction = $db->getDriver() instanceof \Synth\Core\Doctrine\SharedSessionDriver
+            ? pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
+            : $db->isTransactionActive();
+        if (!$inTransaction || $db->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+            throw new \DomainException('World admission needs a current transaction.');
+        }
+        $db->executeStatement("SET LOCAL lock_timeout = '1s'");
+        $db->fetchOne("SELECT pg_advisory_xact_lock_shared(hashtextextended('recent:save:' || ?, 0))", [$source]);
+        $active = $db->fetchOne('SELECT archive_id FROM public.core_timeline_archive
+            WHERE source_scope = ? AND natural_state IS NOT NULL', [$source]) ?: null;
+        if (!$stamped && !$active && !$db->fetchOne('SELECT 1 FROM public.core_timeline_archive
+            WHERE source_scope = ? AND world_state IS NOT NULL LIMIT 1', [$source])) {
+            return [null, null];
+        }
+        if (!$db->fetchOne("SELECT 1 FROM public.core_runtime_session WHERE session_id = ? AND active_generation = ?
+            AND state = 'active' AND game = 'fo4' AND playthrough_id IN (?, 'unbound:' || runtime_variant) FOR SHARE",
+            [$session, $generation, $source])) {
+            throw new \DomainException('Stale world admission.');
+        }
         $prior = $db->fetchAssociative(<<<'SQL'
-            SELECT history_parent::text AS parent, (player_identity_id = ? AND playthrough_id = ? AND context_payload->'loaded_context'
+            SELECT history_parent::text AS parent, history_world, (player_identity_id = ? AND playthrough_id = ? AND context_payload->'loaded_context'
                 IS NOT DISTINCT FROM CAST(? AS jsonb)->'loaded_context')::int AS same
             FROM public.core_runtime_context WHERE session_id = ? AND generation = ?
             ORDER BY snapshot_sequence LIMIT 1
             SQL, [$player, $source, $payload, $session, $generation]);
         if ($prior) {
-            if (!$prior['same']) {
-                throw new \DomainException('Save changed within a load.');
+            if (($v2 && !$prior['same']) || $active !== $prior['history_world']) {
+                throw new \DomainException('Save or world changed within a load.');
             }
-            return $prior['parent'];
+            return [$prior['parent'], $active];
         }
+        [$parent, $world] = $stamped
+            ? $this->selectedHistory($session, $generation, $source, $player, $payload, $match[1])
+            : [null, null];
+        if ($v2 && !$parent) {
+            // A replacement session loses the disk stamp after acknowledgement. Follow the wire anchor only.
+            $world = $db->fetchOne(<<<'SQL'
+                SELECT c.history_world FROM public.core_runtime_context c
+                JOIN public.core_runtime_session r USING (session_id, playthrough_id)
+                JOIN public.core_runtime_session n ON n.session_id = ? AND n.active_generation = ? AND n.state = 'active'
+                    AND n.playthrough_id IN (c.playthrough_id, 'unbound:' || n.runtime_variant)
+                    AND n.game = 'fo4' AND n.game = r.game AND n.runtime_variant = r.runtime_variant
+                    AND n.client_version = r.client_version AND n.runtime_version = r.runtime_version
+                    AND jsonb_exists(n.capabilities, 'context.saved_anchor')
+                WHERE c.playthrough_id = ? AND c.player_identity_id = ? AND c.history_event_id IS NOT NULL
+                    AND c.history_world IS NOT NULL
+                    AND EXISTS (
+                        SELECT 1 FROM public.core_protocol_event p
+                        JOIN public.core_request_execution e USING (session_id, generation, request_id, turn_id, event_type)
+                        WHERE p.session_id = c.session_id AND p.generation = c.generation AND p.event_type = 'context'
+                            AND p.canonical_event->'payload' = c.context_payload
+                            AND p.canonical_event @> '{"protocol_version":2}'::jsonb
+                            AND e.request_sha256 = p.event_sha256 AND e.state = 'complete' AND e.error_code IS NULL
+                    )
+                    AND c.session_id = CAST(? AS jsonb)#>>'{loaded_context,session_id}'
+                    AND CAST(? AS jsonb)->'loaded_context' = jsonb_build_object('session_id', c.session_id,
+                        'generation', c.generation, 'context_sequence', c.snapshot_sequence, 'playthrough_id', c.playthrough_id)
+                SQL, [$session, $generation, $source, $player, $payload, $payload]) ?: null;
+        }
+        // SQL NULL permits wire ancestry. JSON null explicitly ends it on both recursive paths,
+        // including later snapshots of this load. Keep the original payload for receipt comparison.
+        if (!$parent && !$world && $db->fetchOne(<<<'SQL'
+            SELECT 1 FROM public.core_runtime_context c
+            CROSS JOIN (SELECT CAST(? AS jsonb)->'loaded_context' AS anchor) wire
+            WHERE c.session_id = wire.anchor->>'session_id' AND c.generation::text = wire.anchor->>'generation'
+                AND c.snapshot_sequence::text = wire.anchor->>'context_sequence'
+                AND c.playthrough_id = ? AND c.history_world IS NOT NULL
+            SQL, [$payload, $source])) {
+            $parent = 'null';
+        }
+        if ($world !== $active) {
+            // Refuse an upgrade while another load or memory freeze still owns the previous world.
+            if (!$db->fetchOne("SELECT pg_try_advisory_xact_lock(hashtextextended('recent:save:' || ?, 0))::int", [$source])) {
+                throw new \DomainException('World is busy.');
+            }
+            $this->switchWorld($source, $session, $generation, $player, $active, $world);
+        }
+        return [$parent, $world];
+    }
+
+    /** Legacy bookmarks still switch only the parent. */
+    private function selectedHistory(string $session, int $generation, string $source, int $player, string $payload, string $stamp): array {
+        $db = $this->connection();
         $row = $db->fetchAssociative(<<<'SQL'
             SELECT t.state_copy::text AS copy, t.archive_id, t.state_digest
             FROM public.core_timeline_archive t
@@ -211,18 +334,146 @@ final class TimelineStateDao {
                 AND t.state_copy->'save' = CAST(? AS jsonb)->'loaded_context'
                 AND t.state_copy->'identity' = jsonb_build_array(a.id, a.full_form_id, a.origin_plugin,
                     a.first_seen_at AT TIME ZONE 'UTC', r.runtime_variant, r.client_version, r.runtime_version)
-            SQL, [$session, $player, $match[1], $source, $generation, $payload]);
+            SQL, [$session, $player, $stamp, $source, $generation, $payload]);
         if (!$row) {
-            return null;
+            return [null, null];
         }
         $copy = json_decode($row['copy'], true, 12, JSON_THROW_ON_ERROR);
-        if ($copy['stamp'] !== $match[1] || $copy['head']['session_id'] === $session
+        if ($copy['stamp'] !== $stamp || $copy['head']['session_id'] === $session
             || !hash_equals($row['state_digest'], hash('sha256', 'history:' . $row['archive_id'] . $row['copy']))
             || !$this->intact($copy)) {
             // An explicit deletion must not prevent the game from loading its original context.
-            return null;
+            return [null, null];
         }
-        return json_encode($copy['head'], JSON_THROW_ON_ERROR);
+        return [json_encode($copy['head'], JSON_THROW_ON_ERROR), $copy['world'] ?? null];
+    }
+
+    /** Save only the reviewed mutable sets. A world never owns work queues, receipts or actor records. */
+    private function worldProjection(string $source, int $player, bool $fork = false): string {
+        $db = $this->connection();
+        $db->executeStatement('LOCK TABLE public.core_location_place, public.core_worldspace IN SHARE MODE NOWAIT');
+        if ($db->fetchOne(<<<'SQL'
+            SELECT 1 FROM pg_constraint WHERE confrelid = 'public.core_location_place'::regclass
+            UNION ALL SELECT 1 FROM pg_attribute WHERE attrelid = 'public.core_location_place'::regclass
+                AND attnum > 0 AND NOT attisdropped AND attname NOT IN ('place_id', 'playthrough_id', 'name',
+                    'description', 'map_worldspace_id', 'map_x', 'map_y', 'radius', 'tags', 'created_at', 'updated_at')
+            LIMIT 1
+            SQL)) {
+            throw new \DomainException('Map storage changed.');
+        }
+        // Preserve the database representation of coordinates and arbitrary JSON tags through PHP.
+        $state = $db->fetchOne(<<<'SQL'
+            SELECT (CAST(? AS jsonb) || jsonb_build_object('map', COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.name), '[]'::jsonb)))::text
+            FROM (SELECT p.name, p.description, p.tags::text, p.map_worldspace_id, w.plugin, w.baseid,
+                    p.map_x::text, p.map_y::text, p.radius::text
+                FROM public.core_location_place p JOIN public.core_worldspace w ON w.worldspace_id = p.map_worldspace_id
+                WHERE p.playthrough_id = ? LIMIT 10001) m
+            SQL, [$this->branchProjection($source, '', $this->projection($source)), $source]);
+        if (strlen($state) > 4194304) {
+            throw new \DomainException('World exceeds the snapshot limit.');
+        }
+        $data = json_decode($state, true, 8, JSON_THROW_ON_ERROR);
+        unset($data['versions'], $data['branch']);
+        foreach ($data as $rows) {
+            if (count($rows) > 10000) {
+                throw new \DomainException('World exceeds the row limit.');
+            }
+        }
+        $data['progress'] = $this->progressSnapshot($source, $player, $fork);
+        $encoded = json_encode($data, JSON_THROW_ON_ERROR);
+        if (strlen($encoded) > 4194304) {
+            throw new \DomainException('World exceeds the snapshot limit.');
+        }
+        return $encoded;
+    }
+
+    /** Bind parked data to the player and world even when a different bookmark selects it. */
+    private function seal(string $world, string $owner, string $state): string {
+        return json_encode(['state' => $state, 'digest' => hash('sha256', $world . $owner . $state)], JSON_THROW_ON_ERROR);
+    }
+
+    /** Reject damaged or recycled ownership before replacing any live data. */
+    private function openWorld(string $world, string $owner, string $envelope): string {
+        $data = json_decode($envelope, true, 4, JSON_THROW_ON_ERROR);
+        if (!hash_equals($data['digest'], hash('sha256', $world . $owner . $data['state']))) {
+            throw new \DomainException('World ownership or contents changed.');
+        }
+        return $data['state'];
+    }
+
+    /** Park outgoing edits and restore the destination under the same transaction as the first context.
+     * The unique active row carries the original world until a natural load resumes it.
+     */
+    private function switchWorld(string $source, string $session, int $generation, int $player, ?string $active, ?string $world): void {
+        $db = $this->connection();
+        $db->executeStatement(<<<'SQL'
+            LOCK TABLE public.core_timeline_archive, public.core_location_state, public.core_bgl_npc_rule,
+                public.core_npc_place, public.core_location_place IN SHARE ROW EXCLUSIVE MODE NOWAIT
+            SQL);
+        $db->executeStatement(<<<'SQL'
+            LOCK TABLE public.core_runtime_session, public.core_runtime_context, public.core_worker_job,
+                public.core_request_execution, public.core_location, public.core_bgl_enrollment,
+                public.core_actor_identity IN SHARE MODE NOWAIT
+            SQL);
+        if ($db->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+            throw new \DomainException('World switch needs a current snapshot.');
+        }
+        $previous = $db->fetchAssociative('SELECT archive_id, natural_state FROM public.core_timeline_archive
+            WHERE source_scope = ? AND natural_state IS NOT NULL', [$source]);
+        if (($previous['archive_id'] ?? null) !== $active || !$this->portable($source) || !$this->portablePlaces($source)
+            || $db->fetchOne(<<<'SQL'
+                SELECT 1 FROM public.core_runtime_session WHERE playthrough_id = ? AND session_id <> ?
+                    AND state NOT IN ('halted', 'expired')
+                UNION ALL SELECT 1 FROM public.core_worker_job WHERE state IN ('pending', 'running')
+                UNION ALL SELECT 1 FROM public.core_request_execution WHERE state IN ('claimed', 'streaming')
+                    AND (session_id <> ? OR generation <> ? OR event_type <> 'context')
+                LIMIT 1
+                SQL, [$source, $session, $session, $generation])) {
+            throw new \DomainException('World is busy or incompatible.');
+        }
+        $actor = $db->fetchAssociative("SELECT id, full_form_id, origin_plugin, first_seen_at AT TIME ZONE 'UTC' AS first_seen
+            FROM public.core_actor_identity WHERE playthrough_id = ? AND id = ? AND game = 'fo4'", [$source, $player]);
+        if (!$actor) {
+            throw new \DomainException('Missing world owner.');
+        }
+        $owner = hash('sha256', json_encode([$source, $actor['id'], $actor['full_form_id'],
+            $actor['origin_plugin'], $actor['first_seen']], JSON_THROW_ON_ERROR));
+        $live = $this->worldProjection($source, $player);
+        $natural = $active ? $this->openWorld('natural', $owner, $previous['natural_state']) : $live;
+        $target = $natural;
+        if ($world) {
+            $parked = $db->fetchOne('SELECT world_state FROM public.core_timeline_archive
+                WHERE archive_id = ? AND source_scope = ?', [$world, $source]);
+            if (!$parked) {
+                throw new \DomainException('Missing saved world.');
+            }
+            $target = $this->openWorld($world, $owner, $parked);
+        }
+        if ($active && $db->executeStatement('UPDATE public.core_timeline_archive
+            SET world_state = CAST(? AS jsonb), natural_state = NULL WHERE archive_id = ?',
+            [$this->seal($active, $owner, $live), $active]) !== 1) {
+            throw new \RuntimeException('Could not park outgoing world.');
+        }
+        if ($world && $db->executeStatement('UPDATE public.core_timeline_archive
+            SET natural_state = CAST(? AS jsonb) WHERE archive_id = ?',
+            [$this->seal('natural', $owner, $natural), $world]) !== 1) {
+            throw new \RuntimeException('Could not preserve original world.');
+        }
+        $this->restoreProgress($source, json_decode($live, true, 8, JSON_THROW_ON_ERROR)['progress'],
+            json_decode($target, true, 8, JSON_THROW_ON_ERROR)['progress'] ?? []);
+        $this->replace($source, $target);
+        $this->replacePlaces($source, $target);
+        $db->executeStatement('DELETE FROM public.core_location_place WHERE playthrough_id = ?', [$source]);
+        $db->executeStatement(<<<'SQL'
+            INSERT INTO public.core_location_place (playthrough_id, name, description, tags, map_worldspace_id, map_x, map_y, radius)
+            SELECT ?, m.name, m.description, m.tags::jsonb, m.map_worldspace_id, m.map_x, m.map_y, m.radius
+            FROM jsonb_to_recordset(CAST(? AS jsonb)->'map') AS m(name text, description text, tags text,
+                map_worldspace_id integer, plugin text, baseid integer, map_x float8, map_y float8, radius float8)
+            JOIN public.core_worldspace w ON w.worldspace_id = m.map_worldspace_id AND w.plugin = m.plugin AND w.baseid = m.baseid
+            SQL, [$source, $target]);
+        if ($target !== $this->worldProjection($source, $player) || !$this->portable($source) || !$this->portablePlaces($source)) {
+            throw new \RuntimeException('World restore verification failed.');
+        }
     }
 
     /** Fingerprint retained events through the frozen context only. No receipt or work row is recreated. */
@@ -343,7 +594,24 @@ final class TimelineStateDao {
             }
             $counts = ['saveTag' => substr($stamp, 0, 8), 'events' => (int)$target['evidence']['total'],
                 'oldEvents' => (int)$current['evidence']['total']];
-            $digest = hash('sha256', json_encode(['history', $binding, $previous, $archive, $label, $current, $target], JSON_THROW_ON_ERROR));
+            $player = $binding['player'];
+            $seed = $archive === null ? $this->worldProjection($source, $player, true) : null;
+            $destination = $seed;
+            if (isset($target['world'])) {
+                $row = $db->fetchAssociative('SELECT world_state, (natural_state IS NOT NULL)::int AS active
+                    FROM public.core_timeline_archive WHERE archive_id = ? AND source_scope = ?', [$target['world'], $source]);
+                if (!$row || !$row['world_state']) {
+                    return null;
+                }
+                $destination = $row['active']
+                    ? $this->worldProjection($source, $player)
+                    : $this->openWorld($target['world'], $binding['owner'], $row['world_state']);
+            }
+            if ($destination !== null && !isset(json_decode($destination, true, 8, JSON_THROW_ON_ERROR)['progress'])) {
+                return null;
+            }
+            $counts['world'] = $destination !== null;
+            $digest = hash('sha256', json_encode(['history', $destination, $binding, $previous, $archive, $label, $current, $target], JSON_THROW_ON_ERROR));
             if ($review === null) {
                 return $counts + ['id' => $db->fetchOne('SELECT gen_random_uuid()'), 'digest' => $digest];
             }
@@ -351,12 +619,19 @@ final class TimelineStateDao {
                 return null;
             }
             $id = $review['id'];
+            if ($seed !== null) {
+                $current['world'] = $id;
+            }
             $payload = $db->fetchOne('SELECT CAST(? AS jsonb)::text', [json_encode($current, JSON_THROW_ON_ERROR)]);
             $db->executeStatement(<<<'SQL'
                 INSERT INTO public.core_timeline_archive
                     (archive_id, source_scope, snapshot_id, label, entries, state_copy, state_digest)
                 VALUES (?, ?, ?, ?, '[]', CAST(? AS jsonb), ?)
                 SQL, [$id, $source, $archive, $label, $payload, hash('sha256', 'history:' . $id . $payload)]);
+            if ($seed !== null && $db->executeStatement('UPDATE public.core_timeline_archive SET world_state = CAST(? AS jsonb) WHERE archive_id = ?',
+                    [$this->seal($id, $binding['owner'], $seed), $id]) !== 1) {
+                throw new \RuntimeException('Could not save world.');
+            }
             if ($archive !== null) {
                 $db->executeStatement('UPDATE public.core_timeline_archive SET selected_save = NULL WHERE selected_save = ?', [$stamp]);
                 if ($target['head'] != $save && $db->executeStatement(
@@ -473,15 +748,7 @@ final class TimelineStateDao {
                 $this->replace($source, $target);
                 $state = $this->projection($source);
                 if ($branch) {
-                    $db->executeStatement('DELETE FROM public.core_npc_place WHERE playthrough_id = ?', [$source]);
-                    $db->executeStatement(<<<'SQL'
-                        INSERT INTO public.core_npc_place (playthrough_id, npc_form_id, npc_plugin, npc_name, place_name,
-                            location_form_id, location_plugin, location_name, gamets)
-                        SELECT ?, npc_form_id, npc_plugin, npc_name, place_name, location_form_id, location_plugin,
-                            location_name, gamets FROM jsonb_to_recordset(CAST(? AS jsonb)->'places')
-                            AS p(npc_form_id text, npc_plugin text, npc_name text, place_name text, location_form_id text,
-                                location_plugin text, location_name text, gamets bigint)
-                        SQL, [$source, $target]);
+                    $this->replacePlaces($source, $target);
                     $state = $this->branchProjection($source, $anchor, $state);
                 }
                 $actual = json_decode($state, true, 8, JSON_THROW_ON_ERROR);
@@ -494,6 +761,20 @@ final class TimelineStateDao {
             }
             return $counts + ['id' => $id];
         });
+    }
+
+    /** Allocate fresh identities for restored place rows. */
+    private function replacePlaces(string $source, string $target): void {
+        $db = $this->connection();
+        $db->executeStatement('DELETE FROM public.core_npc_place WHERE playthrough_id = ?', [$source]);
+        $db->executeStatement(<<<'SQL'
+            INSERT INTO public.core_npc_place (playthrough_id, npc_form_id, npc_plugin, npc_name, place_name,
+                location_form_id, location_plugin, location_name, gamets)
+            SELECT ?, npc_form_id, npc_plugin, npc_name, place_name, location_form_id, location_plugin,
+                location_name, gamets FROM jsonb_to_recordset(CAST(? AS jsonb)->'places')
+                AS p(npc_form_id text, npc_plugin text, npc_name text, place_name text, location_form_id text,
+                    location_plugin text, location_name text, gamets bigint)
+            SQL, [$source, $target]);
     }
 
     /** Resolve location identity again and allocate fresh rule IDs. A mismatch rolls back the undo row too. */

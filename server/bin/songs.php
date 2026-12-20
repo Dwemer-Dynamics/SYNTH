@@ -6,6 +6,7 @@ declare(strict_types=1);
 use Synth\Drivers\Tts\Drivers\AceStepMusicDriver;
 use Synth\Managers\DialogueManager\SongAuthoring;
 
+$started = hrtime(true);
 if (PHP_SAPI !== 'cli') {
     exit(1);
 }
@@ -13,12 +14,32 @@ require_once dirname(__DIR__).'/managers/ListenerManager/Native/synth_ingress.ph
 require_once dirname(__DIR__).'/core/contracts/dialogue.php';
 
 try {
-    $input = ($argv[1] ?? '') === 'generate' ? stream_get_contents(STDIN, 16385) : '';
+    $input = '';
+    if (($argv[1] ?? '') === 'await') {
+        // A partial pipe write does not grant another consent window while we wait for EOF.
+        $deadline = SongAuthoring::deadline($argv[5] ?? '', $started);
+        while (!feof(STDIN) && strlen($input) <= 16384) {
+            $read = [STDIN];
+            $write = $except = null;
+            $remaining = $deadline - hrtime(true);
+            if ($remaining <= 0 || !stream_select($read, $write, $except,
+                intdiv($remaining, 1_000_000_000), intdiv($remaining % 1_000_000_000, 1000))) {
+                throw new RuntimeException('Consent expired');
+            }
+            $chunk = fread(STDIN, 16385 - strlen($input));
+            if ($chunk === false || ($chunk === '' && !feof(STDIN))) {
+                throw new RuntimeException('Invalid song input');
+            }
+            $input .= $chunk;
+        }
+    } elseif (in_array($argv[1] ?? '', ['generate', 'compose', 'preview', 'search'], true)) {
+        $input = stream_get_contents(STDIN, 16385);
+    }
     if (!is_string($input) || strlen($input) > 16384) {
         throw new RuntimeException('Invalid song input');
     }
     $songs = new SongAuthoring(new AceStepMusicDriver());
-    echo json_encode($songs->run(array_slice($argv, 1), $input), JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL;
+    echo json_encode($songs->run(array_slice($argv, 1), $input, $started), JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL;
 } catch (Throwable $error) {
     // Never print provider responses, lyrics or stack traces.
     fwrite(STDERR, "Song command failed. Check the performer directory, consent, digest and local music service.\n");

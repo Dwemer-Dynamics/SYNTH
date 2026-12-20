@@ -43,6 +43,25 @@ class ActionResultDao
         );
     }
 
+    /** Save the admission boundary once, in the receipt transaction. No dialogue, price or sale claim. */
+    public function anchorBarterReceipt(array $event, string $playthrough): void
+    {
+        $now = time();
+        $this->connection()->executeStatement(<<<'SQL'
+            WITH marker AS (
+                INSERT INTO public.core_context_event (type, data, sess, gamets, localts, ts, people, location, party,
+                    delivery_state, synth_session_id, synth_generation, synth_context_sequence, synth_request_id)
+                VALUES ('barter_receipt', '', ?, 0, ?, ?, '', '', '', 'derived', ?, ?, ?, ?) RETURNING *
+            )
+            INSERT INTO public.core_history_event
+                (session_id, generation, context_sequence, request_id, playthrough_id, eventlog_rowid, event_payload)
+            SELECT synth_session_id, synth_generation, synth_context_sequence, synth_request_id, sess, rowid,
+                to_jsonb(marker) || jsonb_build_object('barter_action_id', CAST(? AS text))
+            FROM marker
+            SQL, [$playthrough, $now, $now, $event['session_id'], $event['generation'], $event['context_sequence'],
+                $event['request_id'], $event['payload']['result']['action_id']]);
+    }
+
     /** Rows ordered by primary key, at most $limit. @return list<AbstractActionResult> */
     public function findAll(int $limit = 1000): array
     {

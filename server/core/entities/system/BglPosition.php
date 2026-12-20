@@ -17,6 +17,12 @@ final class BglPosition
         return BglPositionDao::current()->pin($session, $playthrough, $actors, $noWait);
     }
 
+    /** Candidates only. The trade manager must still verify both sides of every transfer. */
+    public static function merchantReceipts(string $session, string $playthrough, string $form, array $pin): array
+    {
+        return BglPositionDao::current()->merchantReceipts($session, $playthrough, $form, $pin);
+    }
+
     /** Publish only while the entire original selection remains eligible. */
     public static function retain(string $session, string $playthrough, array $actors, array $pin, string $request,
         array $samples, int $keep): void {

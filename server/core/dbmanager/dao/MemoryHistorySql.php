@@ -237,7 +237,7 @@ final class MemoryHistorySql
             WHERE COALESCE(delivery_state,'spoken') IN ('emitted','spoken','presented')
         ), native_memory_owned_batches AS MATERIALIZED (
             SELECT b.id FROM public.core_memory_batch b
-            WHERE EXISTS (SELECT 1 FROM native_history_scopes s
+            WHERE NOT b.history_hidden AND EXISTS (SELECT 1 FROM native_history_scopes s
                 WHERE s.reader_identity_id=b.actor_identity_id AND s.playthrough_id=b.playthrough_id)
         ), native_memory_source_counts AS MATERIALIZED (
             SELECT d.batch_id,count(*) AS source_count,count(h.history_event_id) AS visible_count,
@@ -285,7 +285,7 @@ final class MemoryHistorySql
             SELECT id FROM embedding_roots
             UNION SELECT r.batch_id FROM public.core_memory_batch_rebuild r JOIN embedding_roots root ON root.id=r.root_batch_id
         ), embedding_batches AS MATERIALIZED (
-            SELECT b.*,r.runtime_variant FROM embedding_family f JOIN public.core_memory_batch b ON b.id=f.id
+            SELECT b.*,r.runtime_variant FROM embedding_family f JOIN public.core_memory_batch b ON b.id=f.id AND NOT b.history_hidden
             JOIN public.core_runtime_session r ON r.session_id=b.session_id AND r.playthrough_id=b.playthrough_id
             WHERE b.input_payload->>'schema'='synth.memory.input.v1'
         ) ".NativeHistorySql::embeddingSources().", embedding_evidence AS MATERIALIZED (

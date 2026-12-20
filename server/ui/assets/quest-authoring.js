@@ -185,6 +185,8 @@ SynthUi.page('questgen', ctx => {
             || (owner.saved && (!selected || !Number.isSafeInteger(selected.revision) || selected.revision < owner.saved)))) {
             throw new Error('The refreshed quests do not match the change.');
         }
+        clearChoices();
+        $('[data-dialogue]').hidden = body.playthrough_id !== body.loaded_playthrough_id;
         pt = body.playthrough_id;
         ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,
             text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · last reported' : '')})));
@@ -219,6 +221,59 @@ SynthUi.page('questgen', ctx => {
             if (owner && !owner.saved) address(selected?.quest_id);
         }
     };
+
+    const choiceStatus = $('[data-choice-status]');
+    const choiceList = $('[data-choices]');
+    const suggest = $('[data-suggest-choice]');
+    let offer = null;
+    let expiry;
+    const clearChoices = () => {
+        clearTimeout(expiry);
+        offer = null;
+        choiceList.replaceChildren();
+        choiceStatus.textContent = '';
+        suggest.disabled = true;
+    };
+    signal.addEventListener('abort', clearChoices, {once: true});
+    const readChoices = async body => {
+        if (pending || recovery || !pt) return;
+        clearChoices();
+        lock(true);
+        choiceStatus.textContent = 'Checking the loaded conversation…';
+        try {
+            const result = await api.json(base() + '/dialogue', {method: 'POST', purpose: api.EDIT, signal, body});
+            if (signal.aborted) return;
+            const live = result.dialogue;
+            if (!live) {
+                choiceStatus.textContent = 'No verified lines. Check the conversation, observation settings and hourly limit.';
+                return;
+            }
+            for (const option of live.options) {
+                const prefix = option.info === live.selected ? 'Observed' : option.info === result.suggested ? 'Suggested' : '';
+                choiceList.append(h('li', {text: [prefix, option.words].filter(Boolean).join(' · ')}));
+            }
+            choiceStatus.textContent = live.selected
+                ? (live.replied ? 'Player line followed by a matching NPC line. A dialogue link is unverified.' : 'Player line observed. No matching NPC line observed yet.')
+                : (body.intent && !result.suggested ? 'No clear match. ' : '') +
+                    'Candidate lines only. Check which buttons are enabled and choose in the game.';
+            offer = live.selected || body.intent ? null : result.offer;
+            suggest.disabled = !offer;
+            expiry = setTimeout(() => {
+                clearChoices();
+                choiceStatus.textContent = 'Snapshot expired. Read the conversation again.';
+            }, 15000);
+        } catch (error) {
+            if (!signal.aborted) choiceStatus.textContent = error.message || 'Could not check the conversation.';
+        } finally {
+            lock(false);
+        }
+    };
+    $('[data-read-choices]').addEventListener('click', () => readChoices({}));
+    suggest.addEventListener('click', () => {
+        if (!offer || pending || recovery) return;
+        const intent = window.prompt('What do you want to say? This sends your intent and the displayed lines to the decision model and may incur a charge. Press OK to request a suggestion.')?.trim();
+        if (intent && offer) readChoices({intent, offer, confirm: 'SUGGEST'});
+    });
 
     stopAll.addEventListener('click', async () => {
         if (!activationFingerprint || stopAll.disabled) return;

@@ -1,0 +1,4 @@
+column|public|core_runtime_context|history_world|uuid|uuid|YES||
+column|public|core_timeline_archive|natural_state|jsonb|jsonb|YES||
+column|public|core_timeline_archive|world_state|jsonb|jsonb|YES||
+index|public|core_timeline_archive|timeline_active_world|CREATE UNIQUE INDEX timeline_active_world ON public.core_timeline_archive USING btree (source_scope) WHERE (natural_state IS NOT NULL)

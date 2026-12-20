@@ -7,7 +7,7 @@
 //
 // Visibility follows the saved history: a run or entry was written in one load (session, generation, newest context
 // sequence then), and a reader sees it only when that load is in the ancestry of the reader's own load, at or before the
-// context the ancestry passes through. The ancestry is the chain of `loaded_context` anchors every context carries, as
+// context the ancestry passes through. Use the frozen history parent or the natural saved context, as
 // NativeHistorySql walks it, in the reader's runtime lane only. Loading an earlier save so hides what was written after it,
 // and playing on past that game time does not bring it back.
 
@@ -508,7 +508,7 @@ final class BglLifeDao
     public static function lineage(): string
     {
         return self::lineageFrom("
-            SELECT c.session_id, c.generation, c.snapshot_sequence, c.context_payload, r.runtime_variant, 1 AS depth
+            SELECT c.session_id, c.generation, c.snapshot_sequence, c.context_payload, c.history_parent, r.runtime_variant, 1 AS depth
               FROM public.core_runtime_context c JOIN public.core_runtime_session r ON r.session_id = c.session_id
              WHERE c.session_id = :lsession AND c.generation = :lgeneration AND c.snapshot_sequence = :lsequence
                AND c.playthrough_id = :playthrough");
@@ -517,7 +517,7 @@ final class BglLifeDao
     // Resolve ownership before joining snapshots. A second active session with no context is still ambiguous.
     private static function activeMapContext(): string
     {
-        return "SELECT c.session_id, c.generation, c.snapshot_sequence, c.context_payload, r.runtime_variant, 1 AS depth
+        return "SELECT c.session_id, c.generation, c.snapshot_sequence, c.context_payload, c.history_parent, r.runtime_variant, 1 AS depth
                   FROM public.core_runtime_session r
                   JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
                        AND c.playthrough_id = r.playthrough_id
@@ -559,15 +559,15 @@ final class BglLifeDao
     // Both readers walk the same bounded chain. The map resolves its root in the same statement as its observations.
     private static function lineageFrom(string $root): string
     {
-        $anchor = static fn (string $field): string => "CASE WHEN n.context_payload->'loaded_context'->>'{$field}' ~ '^[1-9][0-9]{0,15}$'
-            THEN (n.context_payload->'loaded_context'->>'{$field}')::bigint END";
+        $anchor = static fn (string $field): string => "CASE WHEN COALESCE(n.history_parent, n.context_payload->'loaded_context')->>'{$field}' ~ '^[1-9][0-9]{0,15}$'
+            THEN (COALESCE(n.history_parent, n.context_payload->'loaded_context')->>'{$field}')::bigint END";
 
         return "WITH RECURSIVE bgl_lineage AS (
             ($root)
             UNION ALL
-            SELECT p.session_id, p.generation, p.snapshot_sequence, p.context_payload, n.runtime_variant, n.depth + 1
+            SELECT p.session_id, p.generation, p.snapshot_sequence, p.context_payload, p.history_parent, n.runtime_variant, n.depth + 1
               FROM bgl_lineage n
-              JOIN public.core_runtime_context p ON p.session_id = n.context_payload->'loaded_context'->>'session_id'
+              JOIN public.core_runtime_context p ON p.session_id = COALESCE(n.history_parent, n.context_payload->'loaded_context')->>'session_id'
                    AND p.generation = ({$anchor('generation')}) AND p.snapshot_sequence = ({$anchor('context_sequence')})
                    AND p.playthrough_id = :playthrough
               JOIN public.core_runtime_session r ON r.session_id = p.session_id AND r.runtime_variant = n.runtime_variant

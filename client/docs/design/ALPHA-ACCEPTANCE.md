@@ -70,8 +70,8 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 
 ## Room rentals
 
-- [ ] Flat Tony and Clair only. Compare live rate, one caps removal, balance and bed assignment. Check stock
-  expiry and death restore the original NPC owner. Test a changed script binding, split or extra payment,
+- [ ] Flat Tony, Clair and Yefim. Compare live rate, one caps removal, balance and bed assignment. Check stock
+  expiry and death restore the NPC owner, including Yefim replacing the inn faction. Test a changed script binding, split or extra payment,
   stale status, insufficient caps and reload mid-dialogue. A new inquiry must never debit or replay a receipt.
 
 - [ ] On flat and VR check the Talk hint, decline without payment, rent through the game and check caps, bed, reload, expiry and proprietor death.
@@ -149,7 +149,9 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 
 ## Overlapping replies
 
-- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
+- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers.
+- [ ] On flat and VR separately, check action-result replies, late child actions, parent rejection and both voices draining before Stop. Confirm parent-first receipts and no early action.
+- [ ] In VR, start vanilla speech during overlap. Check that only its actor yields, the other voice keeps its headset mix and no native sound is stopped.
 
 ## Flat Settings Status
 

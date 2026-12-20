@@ -44,14 +44,16 @@ final class BglActivityDao
         return $this->rules($playthroughId)[$npcFormId] ?? self::RULE_DEFAULTS;
     }
 
-    /** Stores one NPC's rules (callers check the values against the lists first). One statement. */
+    /** Stores one NPC's rules (callers check the values against the lists first). */
     public function setRule(string $playthroughId, string $npcFormId, string $drive, string $job, string $merchant): void
     {
-        $this->connection()->executeStatement(
-            'INSERT INTO public.core_bgl_npc_rule (playthrough_id, npc_form_id, drive, job, merchant) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (playthrough_id, npc_form_id) DO UPDATE SET drive = EXCLUDED.drive, job = EXCLUDED.job,
-                merchant = EXCLUDED.merchant, updated_at = now()',
-            [$playthroughId, $npcFormId, $drive, $job, $merchant]
+        TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'INSERT INTO public.core_bgl_npc_rule (playthrough_id, npc_form_id, drive, job, merchant) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT (playthrough_id, npc_form_id) DO UPDATE SET drive = EXCLUDED.drive, job = EXCLUDED.job,
+                    merchant = EXCLUDED.merchant, updated_at = now()',
+                [$playthroughId, $npcFormId, $drive, $job, $merchant]
+            )
         );
     }
 

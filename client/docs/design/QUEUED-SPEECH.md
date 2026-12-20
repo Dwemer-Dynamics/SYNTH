@@ -43,12 +43,12 @@ A pause before release retains the buffer within its original deadline and requi
 scene check even if the menu closed before the worker ran. Each explicit listener must
 still match the original player or an available actor with the same identity, including
 the saved runtime ID for dynamic actors. An omitted listener needs no extra target.
-No second trigger is sent. Ordinary receipt-owned and native turn
+No second trigger is sent. Unprepared receipt-owned and native turn
 parents wait for accepted delivery. Explicit playback interruption reports a started NPC
 line as interrupted and a queued one as skipped, even before token cancellation. Neither
 outcome grants delivery.
 
-Flat clients offering `speech.rechat_timing.v1` with a `rechat_timing_enabled` init grant
+Flat and VR clients offering `speech.rechat_timing.v1` with a `rechat_timing_enabled` init grant
 can play one prepared, receipt-enrolled Rechat reply over an ungated voice. The completed
 response must contain one spoken line and no actions. The game thread checks the exact
 parent, turn, different actors, mouth holds and scene before lending the second source the
@@ -57,4 +57,9 @@ plays in order. Both voices keep their own pose, lease and clock. While both are
 master gain halves and the new speaker takes the subtitle and mouth animation. A server
 interrupt can cut only that parent after successful incoming playback. The original
 emission-time history of an unmarked line is unchanged. The child reports its own outcome.
-VR, older peers and receipt-gated parents keep serial playback.
+With `speech.rechat_prepare.v1`, an enrolled parent can admit a short overlapping
+reply. Its own receipt goes first even if both voices finish between pumps.
+`speech.rechat_actions.v1` also allows preparation with actions enabled and
+after an action result. A child containing any action waits for accepted parent
+delivery and fresh actors. The wait consumes the action start window. Older
+peers retain their negotiated behavior.

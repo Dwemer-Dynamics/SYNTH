@@ -147,7 +147,7 @@ namespace director { class DirectorSceneRequest; }
 
 class SynthClient final {
     friend class director::DirectorSceneRequest;
-    struct MenuGrant { core::CancellationToken token; bool portraits; bool knownProfiles{}; };
+    struct MenuGrant { core::CancellationToken token; bool portraits; bool knownProfiles{}; bool suggestions{}; };
 public:
     // Identities and sequence come from the same encoded publication, including negotiated runtime IDs.
     struct ContextActor {
@@ -192,6 +192,11 @@ public:
     [[nodiscard]] bool uses_rechat_scene_contract() const noexcept {
         return uses_rechat_parent_contract() &&
             std::ranges::find(options_.capabilities, "dialogue.rechat.scene") != options_.capabilities.end();
+    }
+    [[nodiscard]] bool suggestions_ready() const noexcept {
+        const auto grant = paired_menu_grant_.load(std::memory_order_acquire);
+        return grant && grant->suggestions && !halted_.load(std::memory_order_acquire) &&
+            (!grant->token.generation().valid() || !grant->token.is_cancelled());
     }
     [[nodiscard]] bool manual_group_ready() const noexcept {
         return rechat_scene_ready() && manual_group_.load(std::memory_order_acquire);
@@ -397,6 +402,9 @@ public:
     }
     [[nodiscard]] bool ambient_npc_ready() const noexcept {
         return ambient_npc_negotiated_.load(std::memory_order_acquire) && rechat_scene_ready();
+    }
+    [[nodiscard]] bool vr_journal_ready() const noexcept {
+        return quest_events_ready() && vr_journal_negotiated_.load(std::memory_order_acquire);
     }
     [[nodiscard]] bool quest_events_ready() const noexcept {
         return quest_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -729,6 +737,7 @@ public:
                 ack_messages_.clear();
             }
             ambient_npc_negotiated_.store(false, std::memory_order_release);
+            vr_journal_negotiated_.store(false, std::memory_order_release);
             quest_events_negotiated_.store(false, std::memory_order_release);
             player_events_negotiated_.store(false, std::memory_order_release);
             actor_events_negotiated_.store(false, std::memory_order_release);
@@ -797,7 +806,7 @@ public:
             delivery_receipts_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->delivery_receipts && uses_delivery_receipts_contract(),
                 std::memory_order_release);
-            timed_rechat_.store(supported_init && status->rechat_timing &&
+            timed_rechat_.store((supported_init || vr_runtime) && status->rechat_timing &&
                 std::ranges::find(options_.capabilities, "speech.rechat_timing.v1") != options_.capabilities.end());
             conversation_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->conversation && uses_conversation_contract(),
@@ -1022,6 +1031,9 @@ public:
             vr_wait_negotiated_.store(vr_init && status->vr_wait && native_turn_ready(), std::memory_order_release);
             const bool vr_quests = vr_init && status->vr_quest_stage &&
                 std::ranges::find(options_.capabilities, "context.vr_quest_stage.v1") != options_.capabilities.end();
+            vr_journal_negotiated_.store(vr_quests && status->vr_journal &&
+                std::ranges::find(options_.capabilities, "context.vr_journal.v1") != options_.capabilities.end(),
+                std::memory_order_release);
             quest_events_negotiated_.store(vr_quests || (supported_init &&
                 (action_inventory_support || inventory_support || actor_support || status->code == "init_quest_events_accepted" || status->code == "init_quest_events_tracking_accepted" || status->code == "init_quest_reactions_accepted" || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
                 std::ranges::find(options_.capabilities, "context.quest_events") != options_.capabilities.end()),
@@ -1075,7 +1087,8 @@ public:
                     (cancellation.generation().value() == generation && !cancellation.is_cancelled())))
                 paired_menu_grant_.store(std::make_shared<const MenuGrant>(MenuGrant{cancellation,
                     status->menu_portraits && std::ranges::find(options_.capabilities, "menu.portrait.v1") != options_.capabilities.end(),
-                    status->menu_known_profiles && std::ranges::find(options_.capabilities, "menu.known_profiles.v2") != options_.capabilities.end()}),
+                    status->menu_known_profiles && std::ranges::find(options_.capabilities, "menu.known_profiles.v2") != options_.capabilities.end(),
+                    status->chat_suggestions && std::ranges::find(options_.capabilities, "dialogue.suggestions.v1") != options_.capabilities.end()}),
                     std::memory_order_release);
         }
         // Capabilities must match init: an unacknowledged scene contract cannot silently downgrade.
@@ -1118,7 +1131,7 @@ public:
         std::string body;
         std::uint64_t generation{};
         protocol_native::EventContext publication_context;
-        bool tracking_supported{};
+        bool tracking_supported{}, vr_journal_supported{};
         bool inventory_supported{};
         bool combat_targets_supported{};
         bool companion_supported{};
@@ -1188,6 +1201,7 @@ public:
             generation = generation_;
             publication_context = context(request_id, turn_id);
             tracking_supported = quest_tracking_ready();
+            vr_journal_supported = vr_journal_ready();
             inventory_supported = extended_inventory_ready();
             combat_targets_supported = combat_targets_ready();
             combat_contacts_supported = combat_contacts_ready();
@@ -1203,6 +1217,15 @@ public:
         // Game-thread readiness/interruption shares state_mutex_: do not hold it for snapshot copies or encoding.
         // request_mutex_ still serializes publication and initialization; send_event rechecks cancellation/retirement.
         auto negotiated_quests = active_quests;
+        // Legacy observers report only one positive witness, never a terminal state.
+        if (!vr_journal_supported || active_quests_observation != "partial") {
+            for (auto& quest : negotiated_quests) {
+                if (!quest.vr_journal) continue;
+                quest.vr_journal.reset();
+                if (quest.active_objectives) quest.active_objectives = 1;
+                else quest.objectives_observation = "unavailable";
+            }
+        }
         if (!tracking_supported) for (auto& quest : negotiated_quests) quest.tracked.reset();
         auto negotiated_world = world;
         if (negotiated_world && !location_ancestry_supported) negotiated_world->location_ancestry.reset();
@@ -1350,6 +1373,8 @@ public:
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
             if (text.empty() || text.size() > 4096) throw std::invalid_argument{"dialogue text is out of bounds"};
+            if (intent == protocol_native::TextIntent::suggestion && !suggestions_ready())
+                throw std::invalid_argument{"the server did not acknowledge Auto Chat suggestions"};
             if (intent == protocol_native::TextIntent::conversation && !native_turn_ready())
                 throw std::invalid_argument{"the server did not accept native conversation turns"};
             if (!selection.mood.key().empty() && !player_mood_ready())
@@ -1714,21 +1739,23 @@ private:
 #endif
         const auto grant = globals ? paired_menu_grant_.load() : nullptr;
         if (globals && (!grant || !globalsAllowed())) return {409, {}};
+        const bool suggestions = route == "dialogue/suggestions";
+        if (suggestions && !suggestions_ready()) return {409, {}};
         const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "context/exchange";
         if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
         if (route == "bgl/page" && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if ((reader || profile || route == "dialogue/scene-note") && !expected) return {409, {}};
+            if ((reader || profile || suggestions || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
                 expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U : reader ? 1024U : profile ? 20480U : 4096U) ||
-                (!reader && !profile && route != "dialogue/scene-note"))) return {409, {}};
+                (!reader && !profile && !suggestions && route != "dialogue/scene-note"))) return {409, {}};
         }
-        if (!reader && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
+        if (!reader && !suggestions && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
             throw std::invalid_argument{"unknown chat panel route"};
         try {
-            const bool direct = reader || profile || route == "dialogue/scene-note";
+            const bool direct = reader || profile || suggestions || route == "dialogue/scene-note";
             if (direct && (!paired_menu_routes_ready() || !transport_.supports_direct_menu())) return {0, {}};
             if (expected && !token.generation().valid()) return {409, {}};
             HttpRequest request{
@@ -2701,6 +2728,8 @@ private:
                     if (wire.empty()) continue;
                     if (ended) throw std::invalid_argument{"response continues after terminal line"};
                     auto line = protocol_native::decode_line(wire);
+                    if (std::holds_alternative<protocol_native::Action>(line.payload))
+                        line.action_received = std::chrono::steady_clock::now();
                     if(std::holds_alternative<protocol_native::SocialTaskOffer>(line.payload)&&!social_tasks_ready())
                         throw std::invalid_argument{"unnegotiated saved social task"};
                     if ((std::holds_alternative<protocol_native::NarratorReply>(line.payload) ||
@@ -3099,6 +3128,7 @@ private:
     std::uint64_t publication_sequence_{};
     std::uint64_t id_counter_{};
     bool initialized_{};
+    std::atomic_bool vr_journal_negotiated_{};
     std::atomic_bool quest_events_negotiated_{};
     std::atomic_bool player_events_negotiated_{};
     std::atomic_bool actor_events_negotiated_{};

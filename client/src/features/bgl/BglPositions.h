@@ -26,6 +26,8 @@ namespace synth {
             std::uint64_t merchantGeneration{};
             bool quantityDialog{};
             bool recentOffer{};
+            bool merchantHistory{};
+            bool selectedPrice{};
         };
 
         // A sampled stack in the faction chest. Its value is never a barter quote.
@@ -75,6 +77,7 @@ namespace synth {
             // Indexes into the request of the NPCs this game does not have (gone, another plugin, not an actor).
             std::vector<std::size_t> missing;
             std::optional<Quote> quote{};
+            std::vector<Quote> history{};
         };
 
         // Whether a sample's coordinates are finite and inside MAX_COORDINATE; a sample that is not is reported missing.

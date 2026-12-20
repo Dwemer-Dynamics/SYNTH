@@ -4,10 +4,8 @@
  * Shadow quest decisions: after an NPC answers the player, asks the decision model which displayed quest, if any, the
  * exchange moved on, and logs the answer. Nothing is ever sent to the game.
  *
- * chevo's VanillaQuestDecision picks one of the quest lines the game's own dialogue menu offers and, in live mode, runs
- * it. The SYNTH client does not read Fallout 4's dialogue menu, so the options here are the quests the player's
- * journal displays (core_quest, at most MAX_OPTIONS), and there is no live mode at all: the decision is only stored in
- * core_quest_shadow_decision, so the log shows what a model would pick. It never changes quest state.
+ * This journal-only analysis is independent of NativeChoices. It never dispatches a dialogue response,
+ * changes quest state or enables the optional live dialogue reader.
  *
  * Off unless QUEST_SHADOW_DECIDE_ENABLED is on, and only with a dedicated or Small model. It
  * runs once per v2 player turn answered by an NPC, after the reply was sent (TurnPostRequest), with "none" allowed and

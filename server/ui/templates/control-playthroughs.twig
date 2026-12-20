@@ -54,11 +54,13 @@
     <p>To restore, select the same runtime ID and a state copy below. Enter a name above for the undo copy. Restore replaces both sets, including any rows added since the copy.</p>
     <p>A server branch also copies remembered NPC places, including names. These copies survive runtime deletion. Restoring requires the same saved context on reload.
         Restore replaces all three sets. It never changes history, schedules or game saves.</p>
-    <h3>Saved history</h3>
-    <p>After loading a stamped save, play until a context is acknowledged and halt. Bookmark its history through that context.
-        Restore a bookmark to use it on future loads of that same save. Each restore saves the previous selection for undo.
-        Keep the original history. Deletion can break bookmarks. This changes dialogue ancestry only.
-        Shared NPC state, locations, quests and game files stay unchanged.</p>
+    <h3>Saved history and worlds</h3>
+    <p>Load a stamped save, wait for an acknowledged context and halt. A new bookmark copies current location flags, named map places,
+        Background Life rules, remembered NPC places, schedules, commitments, errand scripts, quest progress and native memory batches. Its dialogue history ends at the acknowledged context.</p>
+    <p>Restore a bookmark, then load that same save. Switching preserves edits and interrupts active errands. Start them again manually.
+        A new save made after an acknowledgement inherits its world. Undo restores the previous selection on load.
+        Older bookmarks have no independent world. Keep the original history. Deleting it can break bookmarks.
+        NPC profiles, authored quest definitions and memory removal controls stay shared. Game files are unchanged.</p>
     <button type="button" data-history disabled>Review history bookmark</button>
     <button type="button" data-branch disabled>Review server branch</button>
     <button type="button" data-state disabled>Review state copy</button>

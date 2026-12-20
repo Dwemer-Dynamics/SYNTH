@@ -59,6 +59,10 @@ final class GameRpcMethods
     public static function cleanParams(string $method, array $params): ?array
     {
         if ($method === self::QUESTS_ACTIVE) {
+            if (array_key_exists('dialogue', $params)) {
+                return $params['dialogue'] === 'choices.v1'
+                    ? self::cleanScoped($params, ['playthrough_id', 'request_id', 'dialogue'], []) : null;
+            }
             return self::cleanScoped($params, [], ['playthrough_id', 'request_id']);
         }
         if ($method === self::ACTOR_INVENTORY || $method === self::ACTOR_PERCEPTION) {
@@ -107,7 +111,7 @@ final class GameRpcMethods
             // Only an explicitly scoped single vendor may request a live or recent quantity display.
             $barter = array_key_exists('barter', $params);
             $mode = $params['barter'] ?? null;
-            if ($barter && !in_array($mode, ['quantity', 'recent'], true)) {
+            if ($barter && !in_array($mode, ['quantity', 'recent', 'history', 'selection'], true)) {
                 return null;
             }
             unset($params['merchant_generation'], $params['session_id'], $params['barter']);

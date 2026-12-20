@@ -37,6 +37,8 @@ public:
     enum class Status : unsigned char { unavailable, absent, excluded, present };
     struct Sample final {
         Status status{Status::unavailable};
+        bool partial{}; // A missing half of a subtitle cannot establish silence between quest lines.
+        unsigned player_info{}; // Identity only, never forwarded as an NPC line.
         bool eligible{}; // A present but ineligible line still occupies residency; it is never delivered.
         core::DialogueLine line;
         std::string_view topic_kind{"misc"};
@@ -158,6 +160,7 @@ public:
             if (!display.owns_lock()) return result;
             const auto& shown = manager->subtitleDisplayData.optionalValue;
             if (!current || !shown) {
+                result.partial = current || shown;
                 result.status = Status::absent;
                 return result;
             }
@@ -184,6 +187,7 @@ public:
         auto* actor = speaker->As<RE::Actor>();
         if (!actor || actor == player) {
             // Player-voiced or non-actor lines are outside this slice, but they are a positive transition.
+            if (actor == player) result.player_info = info->GetFormID();
             result.status = Status::excluded;
             result.line = {};
             return result;

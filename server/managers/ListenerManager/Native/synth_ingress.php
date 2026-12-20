@@ -500,7 +500,7 @@ function synth_protocol_validate_quest_state($value, string $field, int $version
     synth_protocol_expect_exact_keys(
         $value,
         ['form_id', 'origin_plugin', 'display_name', 'editor_id', 'current_stage', 'active_objectives', 'objectives'],
-        $version === 2 ? ['objectives_observation','tracked'] : ['objectives_observation'],
+        $version === 2 ? ['objectives_observation','tracked','vr_journal'] : ['objectives_observation'],
         $field
     );
     $valid = is_string($value['form_id'] ?? null)
@@ -701,7 +701,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             synth_protocol_fail('invalid_control', 422);
     } elseif ($type === 'input_text') {
         synth_protocol_expect_exact_keys($payload, ['text'],
-            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'audience_intent', 'audience_reset_epoch', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'selected_reply', 'audience_intent', 'audience_reset_epoch', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
         if (!is_string($payload['text']) || trim($payload['text']) === '' || strlen($payload['text']) > 4096) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.text', 'issue' => 'invalid']]);
         }
@@ -1268,6 +1268,14 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='input_audio' && is_array($event['payload']) && array_key_exists('name_candidates',$event['payload'])
         && (!\Synth\Managers\ListenerManager\TurnAdmission::nameTargetingSupported($event) || intval($event['context_sequence'] ?? 0)<1))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'name_targeting_capability_required']]);
+    if ($event['type'] === 'input_text' && is_array($event['payload']) && array_key_exists('selected_reply', $event['payload'])
+        && ($event['payload']['selected_reply'] !== true || ($event['protocol_version'] ?? null) !== 2
+            || ($event['runtime_variant'] ?? null) !== 'flat' || !isset($seen['dialogue.suggestions.v1'], $seen['menu.profile_scene.v1'])
+            || ($event['payload']['control']['mode'] ?? null) !== 'AUTOCHAT' || isset($event['payload']['intent'])
+            || ($event['payload']['text_origin'] ?? 'typed') !== 'typed' || ($event['context_sequence'] ?? 0) < 1
+            || array_key_exists('audience_intent', $event['payload']))) {
+        synth_protocol_fail('invalid_payload', 422, [['field'=>'payload.selected_reply','issue'=>'invalid']]);
+    }
     $originIssue = \Synth\Managers\ListenerManager\TurnAdmission::textOriginIssue($event);
     if ($originIssue !== null) synth_protocol_fail('invalid_payload',422,[$originIssue]);
     // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.
@@ -1465,6 +1473,10 @@ function synth_protocol_validate_event(array $event): array
         && !\Synth\Managers\QuestManager\VrQuestStage::admits($event))
         synth_protocol_fail('invalid_quest_events',422,[['field'=>'capabilities','issue'=>'quest_event_contract_required']]);
     if ($event['type']==='context') foreach ($event['payload']['active_quests'] as $quest) {
+        if (array_key_exists('vr_journal', $quest)
+            && !\Synth\Managers\QuestManager\VrQuestStage::admitsJournal($event, $quest)) {
+            synth_protocol_fail('invalid_quest_state', 422, [['field'=>'vr_journal','issue'=>'invalid_observation']]);
+        }
         if (array_key_exists('tracked',$quest) && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
             || !in_array('context.quest_tracking',$event['capabilities'],true))) {
             synth_protocol_fail('invalid_quest_state',422,[['field'=>'capabilities','issue'=>'flat_quest_tracking_required']]);

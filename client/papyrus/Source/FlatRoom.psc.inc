@@ -6,6 +6,18 @@ Bool Function RoomOwner(ObjectReference bed, ActorBase expected) Global
     Return expected && bed.GetActorOwner() == expected && !bed.GetFactionOwner() && !bed.GetActorRefOwner()
 EndFunction
 
+; Dugout Inn starts faction-owned. Stock ClearRoom instead assigns Yefim's actor base.
+Bool Function RoomVacantOwner(ObjectReference bed, ActorBase original) Global
+    If RoomOwner(bed, original)
+        Return True
+    EndIf
+    If bed != (Game.GetForm(0x1395C6) as ObjectReference)
+        Return False
+    EndIf
+    Faction inn = Game.GetForm(0x60C16) as Faction
+    Return inn && bed.GetFactionOwner() == inn && !bed.GetActorOwner() && !bed.GetActorRefOwner()
+EndFunction
+
 ; Check the live script properties, not a name or an assumed room associated with this actor.
 Bool Function RoomBinding(RentRoomScript host, ActorBase original, ObjectReference bed, GlobalVariable price, GlobalVariable hours, ActorValue rented) Global
     Return host && original && bed && price && hours && rented && host.GetActorBase() == original && host.Bed == bed && host.RentRoomCost == price && host.RentRoomHours == hours && host.RentRoomAV == rented
@@ -20,6 +32,9 @@ Function ObserveRoom(String ticket, Int hostId) Global
     If hostId == 0x226DD
         ownerId = 0x226DC
         bedId = 0x10C651
+    ElseIf hostId == 0x2EFF
+        ownerId = 0x2EFE
+        bedId = 0x1395C6
     ElseIf hostId != 0x5FD2F
         Return
     EndIf
@@ -43,7 +58,7 @@ Function ObserveRoom(String ticket, Int hostId) Global
         ObserveRoomReturn(ticket, host, original, guest, bed, price, hours, rented, 168.0)
         Return
     EndIf
-    If host.GetValue(rented) != 0 || !RoomOwner(bed, original)
+    If host.GetValue(rented) != 0 || !RoomVacantOwner(bed, original)
         If RoomWatch(ticket, 0)
             Debug.Notification("Room state unclear. Check the bed and your caps before renting.")
         EndIf
@@ -69,7 +84,7 @@ Function ObserveRoom(String ticket, Int hostId) Global
     If !RoomWatch(ticket, 0) || !host.IsInDialogueWithPlayer() || before < fee || host.IsDead() || host.IsDisabled() || bed.IsDisabled() || bed.IsFurnitureInUse(False)
         Return
     EndIf
-    If !RoomBinding(host, original, bed, price, hours, rented) || price.GetValue() != fee || hours.GetValue() != duration || host.GetValue(rented) != 0 || !RoomOwner(bed, original) || !RoomWatch(ticket, fee)
+    If !RoomBinding(host, original, bed, price, hours, rented) || price.GetValue() != fee || hours.GetValue() != duration || host.GetValue(rented) != 0 || !RoomVacantOwner(bed, original) || !RoomWatch(ticket, fee)
         Return
     EndIf
     ; Allow OnEnd to finish after dialogue closes. Never retry a late or interrupted charge.
@@ -83,18 +98,40 @@ Function ObserveRoom(String ticket, Int hostId) Global
     If !RoomWatch(ticket, 0)
         Return
     EndIf
+    ; Allow queued caps events and stock ownership writes to settle before sampling.
+    Utility.WaitMenuMode(0.5)
+    If !RoomWatch(ticket, 0)
+        Return
+    EndIf
     Bool assigned = host.GetValue(rented) == 1 && RoomOwner(bed, guest)
     Bool unchanged = RoomBinding(host, original, bed, price, hours, rented) && price.GetValue() == fee && hours.GetValue() == duration
     Int paid = before - player.GetItemCount(Game.GetCaps())
     If !RoomWatch(ticket, 0)
         Return
     EndIf
-    Bool debit = RoomWatch(ticket, -fee)
-    If assigned && unchanged && debit && paid == fee && !host.IsDead() && !bed.IsDisabled() && !bed.IsFurnitureInUse(False)
+    Bool accessible = assigned && unchanged && !host.IsDead() && !host.IsDisabled() && !bed.IsDisabled() && !bed.IsFurnitureInUse(False)
+    Bool debit = False
+    Bool balanced = False
+    If paid == fee
+        debit = RoomWatch(ticket, -fee)
+    ElseIf paid == 0
+        balanced = RoomWatch(ticket, -100001)
+    Else
+        RoomWatch(ticket, 100002) ; Stop watching caps without claiming a result.
+    EndIf
+    If !RoomWatch(ticket, 0)
+        Return
+    EndIf
+    If balanced
+        Debug.Notification(fee + " caps removed and added back. Cause unknown.")
+    EndIf
+    If debit && accessible
         Debug.Notification("Bed assigned to you. " + fee + " caps removed.")
-        ObserveRoomReturn(ticket, host, original, guest, bed, price, hours, rented, duration)
-    ElseIf paid != 0 || assigned || !RoomOwner(bed, original)
+    ElseIf !(balanced && accessible) && (paid != 0 || host.GetValue(rented) != 0 || !RoomVacantOwner(bed, original))
         Debug.Notification("Room payment or access unclear. Check your caps and bed before trying again.")
+    EndIf
+    If accessible
+        ObserveRoomReturn(ticket, host, original, guest, bed, price, hours, rented, duration)
     EndIf
 EndFunction
 
@@ -107,10 +144,17 @@ Function ObserveRoomReturn(String ticket, RentRoomScript host, ActorBase origina
         If !RoomWatch(ticket, 0) || !RoomBinding(host, original, bed, price, hours, rented)
             Return
         EndIf
-        If host.GetValue(rented) == 0 && RoomOwner(bed, original) && RoomWatch(ticket, 0)
-            Debug.Notification("Room returned to its original owner.")
+        If host.GetValue(rented) == 0 && RoomVacantOwner(bed, original) && RoomWatch(ticket, 0)
+            If bed == (Game.GetForm(0x1395C6) as ObjectReference) && RoomOwner(bed, original)
+                Debug.Notification("Room cleared. Yefim owns the bed instead of the inn faction.")
+            Else
+                Debug.Notification("Room returned to its original owner.")
+            EndIf
             Return
         ElseIf host.GetValue(rented) != 1 || !RoomOwner(bed, guest)
+            If RoomWatch(ticket, 0)
+                Debug.Notification("Room ownership changed unexpectedly. Check the bed.")
+            EndIf
             Return
         EndIf
     EndWhile

@@ -10,8 +10,8 @@ from build_wait_script import COMPILER_SHA256, ROOT, digest
 
 NAME = 'SYNTHVRObservations'
 # Keep the optional pair tied to the reviewed source and canonical compiler output.
-SOURCE_SHA256 = 'c62f596511721aa130c58dea2efc4dc6b62e4bae26957e948283ff17e2639d28'
-PEX_SHA256 = '4966a6da08ebff72b67f50c810dde6c28127dc854cdca8cbbe595c09432fbf71'
+SOURCE_SHA256 = '68b511a5af9cfd16dcc297e37e0160be818380f2d052abd75121c02d87c14720'
+PEX_SHA256 = '01127a768869f388dcd56f040e6e0d6e1d2df96d1347af0bd4a1e80edba34015'
 ESP_SHA256 = 'e89e7b510b65482a893ff2fdcf6069daab620e210705c4efb4492f757317f599'
 
 

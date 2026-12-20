@@ -19,6 +19,14 @@ final class DialogueUtterance extends AbstractDialogueUtterance
         return \Synth\Core\DbManager\Dao\DialogueUtteranceDao::current()->awaitingReceipt($event, $parent, $line);
     }
 
+    /** Require positive delivery evidence for the exact turn and context. */
+    public static function wasHeard(string $sessionId, string $requestId, string $lineId,
+        int $generation, int $contextSequence, string $turnId): bool
+    {
+        return (bool) \Synth\Core\DbManager\Dao\DialogueUtteranceDao::current()->heardLine(
+            $sessionId, $requestId, $lineId, $generation, $contextSequence, $turnId);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractDialogueUtterance $mapped): self
     {

@@ -61,7 +61,7 @@ final class MemoryBatchDao
         $row = $this->connection()->fetchAssociative(
             "SELECT input_payload,packed_message,
             encode(sha256(convert_to(input_payload::text,'UTF8')),'hex') AS input_sha256
-            FROM public.core_memory_batch WHERE id=?",
+            FROM public.core_memory_batch WHERE NOT history_hidden AND id=?",
             [$batchId]
         );
 
@@ -189,6 +189,25 @@ final class MemoryBatchDao
         return $row === false ? null : $row;
     }
 
+    /** A delayed freeze must not attach work to a load that has already been parked. */
+    private function checkWorld(string $playthrough, string $session, int|string $generation, int|string $sequence): void
+    {
+        $db = $this->connection();
+        // Share management's fence and hold the session until the batch and its dependencies commit.
+        $db->fetchOne("SELECT pg_advisory_xact_lock_shared(hashtextextended('recent:save:' || ?, 0))", [$playthrough]);
+        if ($db->fetchOne('SELECT 1 FROM public.core_timeline_archive WHERE source_scope = ? AND world_state IS NOT NULL LIMIT 1',
+            [$playthrough]) && !$db->fetchOne(<<<'SQL'
+                SELECT 1 FROM public.core_runtime_session r JOIN public.core_runtime_context c USING (session_id, playthrough_id)
+                WHERE r.playthrough_id = ? AND r.session_id = ? AND r.active_generation = ? AND r.state = 'active'
+                    AND c.generation = r.active_generation AND c.snapshot_sequence = ?
+                    AND c.history_world IS NOT DISTINCT FROM (SELECT archive_id FROM public.core_timeline_archive
+                        WHERE source_scope = r.playthrough_id AND natural_state IS NOT NULL)
+                FOR SHARE OF r
+                SQL, [$playthrough, $session, $generation, $sequence])) {
+            throw new \DomainException('Memory load is no longer active.');
+        }
+    }
+
     /**
      * Freezes a batch input unless the actor already froze identical input (same source hash); the new id, or null when it already
      * existed.
@@ -196,11 +215,12 @@ final class MemoryBatchDao
     public function insertFrozenBatch(int|string $actorId, string $playthroughId, string $sessionId, int|string $generation, int|string $contextSequence,
         string $sourceHash, string $inputJson, string $packedMessage, int|string $firstGamets, int|string $lastGamets): ?int
     {
+        $this->checkWorld($playthroughId, $sessionId, $generation, $contextSequence);
         $id = $this->connection()->fetchOne(
             'INSERT INTO public.core_memory_batch (actor_identity_id,playthrough_id,session_id,generation,
                 context_sequence,source_hash,input_payload,packed_message,first_gamets,last_gamets)
              VALUES (?,?,?,?,?,?,CAST(? AS jsonb),?,?,?)
-             ON CONFLICT (actor_identity_id,source_hash) DO NOTHING RETURNING id',
+             ON CONFLICT ON CONSTRAINT memory_batches_actor_identity_id_source_hash_key DO NOTHING RETURNING id',
             [$actorId, $playthroughId, $sessionId, $generation, $contextSequence, $sourceHash, $inputJson, $packedMessage, $firstGamets, $lastGamets]
         );
 
@@ -211,6 +231,7 @@ final class MemoryBatchDao
     public function insertRebuiltBatch(int|string $actorId, string $playthroughId, string $sessionId, int|string $generation, int|string $contextSequence,
         string $sourceHash, string $inputJson, string $packedMessage, int|string $firstGamets, int|string $lastGamets): int
     {
+        $this->checkWorld($playthroughId, $sessionId, $generation, $contextSequence);
         return (int) $this->connection()->fetchOne(
             'INSERT INTO public.core_memory_batch
             (actor_identity_id,playthrough_id,session_id,generation,context_sequence,source_hash,input_payload,packed_message,first_gamets,last_gamets)
@@ -222,7 +243,7 @@ final class MemoryBatchDao
     /** The id of the actor's batch with this source hash, or null. */
     public function findBatchIdBySourceHash(int|string $actorId, string $sourceHash): ?int
     {
-        $id = $this->connection()->fetchOne('SELECT id FROM public.core_memory_batch WHERE actor_identity_id=? AND source_hash=?', [$actorId, $sourceHash]);
+        $id = $this->connection()->fetchOne('SELECT id FROM public.core_memory_batch WHERE NOT history_hidden AND actor_identity_id=? AND source_hash=?', [$actorId, $sourceHash]);
 
         return $id === false ? null : (int) $id;
     }

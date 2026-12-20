@@ -64,10 +64,6 @@ final class NpcScheduleDao
     {
         $overlap = null;
         $db = $this->connection();
-        $active = $db->getDriver() instanceof \Synth\Core\Doctrine\SharedSessionDriver
-            ? pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
-            : $db->isTransactionActive();
-
         $write = function () use ($db, $playthroughId, $npcFormId, $npcPlugin, $npcName, $activity,
             $startMinute, $endMinute, $place, &$overlap, $onceDay): bool {
             // Lock both slots even before the first insert. The following read needs a fresh snapshot after waiting.
@@ -99,7 +95,7 @@ final class NpcScheduleDao
                 $onceDay);
         };
 
-        return $active ? $write() : $this->inTransaction($write);
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId, $write);
     }
 
     /** Write the checked activity while the transaction still holds both routine slots. */
@@ -143,10 +139,6 @@ final class NpcScheduleDao
     public function clear(string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity): int
     {
         $db = $this->connection();
-        $active = $db->getDriver() instanceof \Synth\Core\Doctrine\SharedSessionDriver
-            ? pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
-            : $db->isTransactionActive();
-
         $clear = function () use ($db, $playthroughId, $npcFormId, $npcPlugin, $activity): int {
             // Take the same lock as set and hours before DELETE can visit the slots in either order.
             $db->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-schedule:' || ? || ':' || ?, 0))",
@@ -159,7 +151,7 @@ final class NpcScheduleDao
             );
         };
 
-        return $active ? $clear() : $this->inTransaction($clear);
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId, $clear);
     }
 
     /** The game time [from, to) of a meeting window on game day $day; a window that crosses midnight ends the next day. */
@@ -185,10 +177,6 @@ final class NpcScheduleDao
             return 0;
         }
         $db = $this->connection();
-        $active = $db->getDriver() instanceof \Synth\Core\Doctrine\SharedSessionDriver
-            ? pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
-            : $db->isTransactionActive();
-
         $close = function () use ($db, $playthroughId, $now, $load, $npcFormId): int {
             $closed = 0;
             foreach ($db->fetchAllAssociative(
@@ -217,32 +205,34 @@ final class NpcScheduleDao
             return $closed;
         };
 
-        return $active ? $close() : $this->inTransaction($close);
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId, $close);
     }
 
     /** Stores the game's report that the NPC reached the place of meeting $id (that revision and day), once. */
     public function recordArrival(string $playthroughId, int $id, int $revision, int $day, int $gamets): bool
     {
-        return $this->connection()->executeStatement(
-            "UPDATE public.core_npc_schedule SET meeting_arrived_gamets = ?, updated_at = now()
-              WHERE playthrough_id = ? AND id = ? AND revision = ? AND activity = 'meet' AND once_day = ?
-                AND meeting_outcome IS NULL AND meeting_arrived_gamets IS NULL",
-            [max(1, $gamets), $playthroughId, $id, $revision, $day]
-        ) > 0;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                "UPDATE public.core_npc_schedule SET meeting_arrived_gamets = ?, updated_at = now()
+                  WHERE playthrough_id = ? AND id = ? AND revision = ? AND activity = 'meet' AND once_day = ?
+                    AND meeting_outcome IS NULL AND meeting_arrived_gamets IS NULL",
+                [max(1, $gamets), $playthroughId, $id, $revision, $day]
+            ) > 0);
     }
 
     /** Forgets the meeting outcomes and arrivals a save loaded at game time $gamets never reached; returns the rows changed. */
     public function rewind(string $playthroughId, int $gamets): int
     {
-        return $this->connection()->executeStatement(
-            "UPDATE public.core_npc_schedule
-                SET meeting_outcome = CASE WHEN meeting_outcome_gamets > ? THEN NULL ELSE meeting_outcome END,
-                    meeting_outcome_gamets = CASE WHEN meeting_outcome_gamets > ? THEN NULL ELSE meeting_outcome_gamets END,
-                    meeting_arrived_gamets = CASE WHEN meeting_arrived_gamets > ? THEN NULL ELSE meeting_arrived_gamets END,
-                    updated_at = now()
-              WHERE playthrough_id = ? AND activity = 'meet' AND (meeting_outcome_gamets > ? OR meeting_arrived_gamets > ?)",
-            [$gamets, $gamets, $gamets, $playthroughId, $gamets, $gamets]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                "UPDATE public.core_npc_schedule
+                    SET meeting_outcome = CASE WHEN meeting_outcome_gamets > ? THEN NULL ELSE meeting_outcome END,
+                        meeting_outcome_gamets = CASE WHEN meeting_outcome_gamets > ? THEN NULL ELSE meeting_outcome_gamets END,
+                        meeting_arrived_gamets = CASE WHEN meeting_arrived_gamets > ? THEN NULL ELSE meeting_arrived_gamets END,
+                        updated_at = now()
+                  WHERE playthrough_id = ? AND activity = 'meet' AND (meeting_outcome_gamets > ? OR meeting_arrived_gamets > ?)",
+                [$gamets, $gamets, $gamets, $playthroughId, $gamets, $gamets]
+            ));
     }
 
     /** @return list<array<string, mixed>> */

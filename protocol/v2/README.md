@@ -14,6 +14,17 @@ quantity display includes an integer `age_ms` from 0 to 29999. Reject a quote if
 lookup time reaches 30 seconds, or if the vendor or load changes. Treat the result as a past
 display only. Older clients may reject this mode and dialogue continues without a quote.
 
+For a focused unit price, `barter: "selection"` uses the recent quote shape with `count` equal to
+one. The price comes from the flat barter menu for its selected list index and direction while
+the quantity dialog is closed. The same age and owner checks apply. A missing selection can
+still leave an independent popup observation available within the request deadline.
+
+For stock and previous prices, `barter: "history"` returns `barter_history` in the same scope.
+It holds zero to four distinct recent displays, newest first, each with its own required `age_ms`.
+The one living vendor row may also include the usual `merchant_stacks` sample. Missing stacks
+mean unknown stock. Never join by label, infer a paid price or use a popup as a transfer identity.
+Only an explicit `invalid_params` may trigger a fresh `recent` request within the original deadline.
+
 ## Paired chat menu routes
 
 A flat v2 client may list `menu.profile_scene.v1`. Only an accepted init with that listing returns
@@ -334,6 +345,11 @@ example two NPCs named Nick), continues the turn unchanged. There is no model ca
 the game thread and re-sends the transcript as an ordinary `input_text` to it, or to the original listener when the
 candidate can no longer hear; speech-to-text never runs twice.
 
+Flat clients offering `menu.profile_scene.v1` and `dialogue.suggestions.v1` show Auto Chat suggestions only
+after init grants `chat_suggestions: true`. Selecting a native-held reply sends one bound `input_text` with
+`control.mode` set to `AUTOCHAT` and `selected_reply: true`. This direct text uses the configured player voice
+and normal Auto Chat history without another rewrite. Omit the flag for typed instructions and older peers.
+
 Flat v2 clients listing `speech.name_targeting.v1` may also list `speech.text_origin.v1`. Only after an
 init status grants `text_origin: true` do they include `payload.text_origin` on every `input_text`.
 Use `voice` for a resent transcript (including fallback) and `typed` for ordinary text. The grant is independent
@@ -646,6 +662,13 @@ Results (`$defs/result`, each a closed object):
   `actor` identity and echoes `request_id`; an actor that is not loaded, or whose identity or playthrough differs, is `failed`.
 - `world.nearby_items`: `items` (reference and base form, plugin, name, distance, count, value, weight, stealing, looking at,
   held), `nearby_items_observation` and `truncated`. At most 50 items; the client's own capture holds at most 32.
+- The optional `quests.active` request field `dialogue: "choices.v1"` requires both scoped IDs. This read returns
+  `session_id`, `playthrough_id`, `request_id`, `generation`, empty `quests` and `dialogue` instead of journal data.
+  A null dialogue means unavailable. Otherwise the snapshot carries a serial, speaker, scene, quest, stage,
+  one to four options (slot, player INFO, same-slot NPC INFO, words), selected player INFO or zero and a reply flag.
+  Options are candidates, without individual button state. The flag records a subsequent matching NPC subtitle
+  in the same phase and stage, without proving a dialogue link. Polling cannot extend a serial beyond 45 seconds.
+  All form IDs in this snapshot are numeric and restricted to this runtime generation. Older clients can refuse the read.
 - `quests.active`: `session_id`, `playthrough_id`, `quests` (`quest-state.schema.json`), `active_quests_observation`,
   `truncated`, and `request_id` when the request carried one. A `playthrough_id` that is not the running playthrough is `failed`.
   The client includes `generation` from the same game-thread snapshot as the player. Older replies without this field
@@ -1438,10 +1461,21 @@ VR 1.2.72 clients with the optional observer offer context.vr_quest_stage.v1.
 Only a correlated v2 init status granting vr_quest_stage enables that feed.
 Each quest_events batch carries one OnStageSet stage and item with visibility_sequence
 zero. The same partial journal must contain the exact quest, plugin and current
-stage with one observed active objective, partial visibility, no tracking and no
-objective text. One is a lower bound. No start, stop, failure, inferred change,
-historical witness, companion learning or automatic reaction is authorized.
+stage with at least one displayed objective, partial visibility, no flat tracking
+flag and no objective text. Without the journal extension the count stays at one.
+No quest start, stop, failure, inferred change, historical witness, companion
+learning or automatic reaction is authorized.
 The ordinary batch retry and save ownership rules below apply.
+
+With both context.vr_quest_stage.v1 and context.vr_journal.v1 offered and both
+vr_quest_stage and vr_journal granted, a partial context quest can also carry
+vr_journal. Its active boolean records Quest.IsActive() separately from running.
+Its rows contain one to four distinct 16-bit objective indices and their sampled
+state (displayed, completed or failed). Only previously displayed indices can
+report an outcome. active_objectives counts displayed rows only, a lower bound.
+Terminal rows alone cannot witness a stage. A missing row proves nothing.
+Reload, menu and grant loss clear local evidence. A new observation starts
+from displayed rows. No historical objective is replayed into the new session.
 
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated

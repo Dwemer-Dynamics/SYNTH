@@ -11,6 +11,14 @@ Session admission for the v2 wire and inactive timeline reviews.
   The branch digest separates these archives from two-set restores, including on older servers.
   Transcript IDs never select state. The API returns counts and labels without state payloads.
 
+- A history bookmark pairs a frozen dialogue parent with a mutable copy of the three branch sets plus named map places.
+  The first context transaction parks outgoing edits, restores and checks the destination, and records
+  its world ID. A later context carries the same ID. Descendants inherit the acknowledged world unless
+  explicitly redirected. The original rows are parked while a bookmark is live. An undo selects the
+  previous world, including edits since its creation. A busy or incompatible swap aborts admission.
+  Halt competing sessions and let jobs finish before retrying. Existing bookmarks lack independent rows.
+  History deletion and private narrator state still use the actual save anchor.
+
 - `SessionManager`: admission of an explicit conversation-intent (`/talk`) turn and of speech receipts against the
   claimed snapshot of the active save, and the `save_created` signal (with `SaveState`).
 - `SessionEvents`: the acknowledgement of the session state events `init`, `context`, `activate`, `cancel` and `halt`.

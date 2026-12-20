@@ -1114,7 +1114,10 @@ class PowerShellBuildScriptTests(unittest.TestCase):
                       'said->timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready();',
                       " ".join(rechat.split()))
         client = read("src/client/synth_client.hpp")
-        self.assertIn('timed_rechat_.store(supported_init && status->rechat_timing && '
+        self.assertIn('const bool supported_init = framed_init && options_.runtime_variant == "flat";', client)
+        self.assertIn('const bool vr_runtime = framed_init && options_.runtime_variant == "vr" && '
+                      'options_.runtime_version == "1.2.72";', " ".join(client.split()))
+        self.assertIn('timed_rechat_.store((supported_init || vr_runtime) && status->rechat_timing && '
                       'std::ranges::find(options_.capabilities, "speech.rechat_timing.v1") != options_.capabilities.end());',
                       " ".join(client.split()))
         self.assertIn('return timed_rechat_.load() && rechat_scene_ready() && delivery_receipts_ready();', client)
@@ -1785,7 +1788,9 @@ class ConversationApproachGates(unittest.TestCase):
             self.assertEqual(body.count('actions_.enqueue('), 1)
             self.assertLess(body.index(f'conversation_holds_.suspend({token})'), body.index('actions_.enqueue('))
         self.assertIn('actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner), '
-                      'early ? line.request_id : std::string{});', sections[2])
+                      'early ? line.request_id : std::string{}, '
+                      'prefetch ? prefetch->action_received() : line.action_received.value_or(tasks::TaskLanes::Clock::now()));',
+                      " ".join(sections[2].split()))
         # The queue lock never spans the social release's native call; dispatch requires the same front.
         pump=source[source.index('void pump(std::uint64_t generation'):source.index('// Return copied presentation ownership')]
         self.assertNotIn('drain_social_action(',pump)

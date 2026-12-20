@@ -183,7 +183,9 @@ trait ErrandStorage {
         };
 
         if ($task === null) {
-            return $work();
+            return $event && !$status
+                ? TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], $work)
+                : $work();
         }
         // A nested savepoint cannot attest a management commit.
         $db = $this->connection();
@@ -191,6 +193,6 @@ trait ErrandStorage {
             return null;
         }
 
-        return $this->inTransaction($work);
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], $work);
     }
 }

@@ -410,6 +410,8 @@ public:
         // Keep the entire VR Wait grant together without displacing an existing order or observation.
         if (variant==core::RuntimeVariant::vr && orders_available && vr_wait && result.size()+4<=capabilities_max)
             append_wait_capabilities(result, variant, true);
+        if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
+            result.push_back("context.vr_journal.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
@@ -419,17 +421,21 @@ public:
         }
         // A saturated flat init can lose both the gesture offer and the next session's larger limit.
         // Only trade descriptive labels that gate no grants. Keep Exchange, ownership and every action intact.
-        if (variant == core::RuntimeVariant::flat && result.size() == capabilities_max) {
-            if (speech_gestures && std::ranges::find(result, "speech.gesture.v1") == result.end())
+        if (result.size() == capabilities_max) {
+            if (variant == core::RuntimeVariant::flat && speech_gestures && std::ranges::find(result, "speech.gesture.v1") == result.end())
                 std::ranges::replace(result, "context.points_of_interest", "speech.gesture.v1");
             if (std::ranges::find(result, "protocol.capabilities_max.v1") == result.end())
                 std::ranges::replace(result, "context.nearby_items", "protocol.capabilities_max.v1");
         }
         // Optional tail only. Older sessions and full manifests keep serial delivery.
-        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+        if (result.size() < capabilities_max)
             result.push_back("speech.rechat_timing.v1");
-        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+        if (result.size() < capabilities_max)
             result.push_back("speech.rechat_prepare.v1");
+        if (result.size() < capabilities_max)
+            result.push_back("speech.rechat_actions.v1");
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("dialogue.suggestions.v1");
         return result;
     }
 
@@ -831,7 +837,7 @@ public:
             std::snprintf(form_id, sizeof(form_id), "0x%08X", quest.form_id);
             active_quests.push_back(protocol_native::QuestState{
                 form_id, quest.origin_plugin, quest.display_name, quest.editor_id,
-                quest.current_stage, quest.active_objectives, quest.objectives, quest.objectives_observation, quest.tracked});
+                quest.current_stage, quest.active_objectives, quest.objectives, quest.objectives_observation, quest.tracked, quest.vr_journal});
         }
         const auto form_id = [](std::uint32_t value) {
             char encoded[11]{};

@@ -52,10 +52,11 @@ class QuestDao
             return false;
         }
         try {
-            $this->connection()->executeStatement(
-                'INSERT INTO public.core_quest ('.implode(', ', array_keys($row)).') VALUES ('.implode(', ', array_fill(0, count($row), '?')).')',
-                array_values($row)
-            );
+            TimelineStateDao::using($this->entityManager)->editWorld($row['sess'] ?? null,
+                fn () => $this->connection()->executeStatement(
+                    'INSERT INTO public.core_quest ('.implode(', ', array_keys($row)).') VALUES ('.implode(', ', array_fill(0, count($row), '?')).')',
+                    array_values($row)
+                ));
         } catch (DbalException $error) {
             return false;
         }
@@ -67,7 +68,8 @@ class QuestDao
     public function deleteBySession(string $sess): bool
     {
         try {
-            $this->connection()->executeStatement('DELETE FROM public.core_quest WHERE sess = ?', [$sess]);
+            TimelineStateDao::using($this->entityManager)->editWorld($sess,
+                fn () => $this->connection()->executeStatement('DELETE FROM public.core_quest WHERE sess = ?', [$sess]));
         } catch (DbalException $error) {
             return false;
         }
@@ -79,10 +81,11 @@ class QuestDao
     public function deleteObserved(string $sess, string $formIdUpper, string $originPlugin): bool
     {
         try {
-            $this->connection()->executeStatement(
-                'DELETE FROM public.core_quest WHERE sess = ? AND upper(id_quest) = ? AND lower(mod) = lower(?)',
-                [$sess, $formIdUpper, $originPlugin]
-            );
+            TimelineStateDao::using($this->entityManager)->editWorld($sess,
+                fn () => $this->connection()->executeStatement(
+                    'DELETE FROM public.core_quest WHERE sess = ? AND upper(id_quest) = ? AND lower(mod) = lower(?)',
+                    [$sess, $formIdUpper, $originPlugin]
+                ));
         } catch (DbalException $error) {
             return false;
         }
@@ -94,7 +97,8 @@ class QuestDao
     public function deleteAll(): bool
     {
         try {
-            $this->connection()->executeStatement('DELETE FROM public.core_quest');
+            TimelineStateDao::using($this->entityManager)->editWorld(null,
+                fn () => $this->connection()->executeStatement('DELETE FROM public.core_quest'));
         } catch (DbalException $error) {
             return false;
         }

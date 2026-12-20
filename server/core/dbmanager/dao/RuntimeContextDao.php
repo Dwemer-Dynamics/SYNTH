@@ -620,7 +620,8 @@ class RuntimeContextDao
      * Stores an acknowledged context snapshot. With $freezeHistoryFrontier its history_event_id is the newest history event id of
      * this playthrough in the session generation (0 when none); otherwise NULL. False when the statement fails.
      */
-    public function insertSnapshot(string $sessionId, int $generation, int $sequence, string $playthroughId, int $playerIdentityId, ?int $targetIdentityId, string $audienceJson, string $contextJson, bool $freezeHistoryFrontier): bool
+    public function insertSnapshot(string $sessionId, int $generation, int $sequence, string $playthroughId, int $playerIdentityId, ?int $targetIdentityId, string $audienceJson, string $contextJson, bool $freezeHistoryFrontier,
+        ?bool &$rejectedAnchor = null): bool
     {
         $frontier = $freezeHistoryFrontier
             ? '(SELECT COALESCE(MAX(id),0) FROM public.core_history_event WHERE session_id = ? AND generation = ? AND playthrough_id = ?)'
@@ -630,14 +631,16 @@ class RuntimeContextDao
             array_push($parameters, $sessionId, $generation, $playthroughId);
         }
 
-        $parameters[] = $freezeHistoryFrontier && str_contains($sessionId, ':save:')
-            ? TimelineStateDao::using($this->entityManager)->historyParent($sessionId, $generation, $playthroughId, $playerIdentityId, $contextJson)
-            : null;
+        [$parent, $world] = TimelineStateDao::using($this->entityManager)
+            ->admitHistory($sessionId, $generation, $playthroughId, $playerIdentityId, $contextJson, $freezeHistoryFrontier);
+        // Also fence admission consumers that use the event directly instead of a history query.
+        $rejectedAnchor = $parent === 'null';
+        array_push($parameters, $parent, $world);
         return $this->tryStatement(
             "INSERT INTO public.core_runtime_context
                 (session_id, generation, snapshot_sequence, playthrough_id, player_identity_id,
-                 target_identity_id, audience_identity_ids, context_payload, history_event_id, history_parent)
-             VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), {$frontier}, CAST(? AS jsonb))",
+                 target_identity_id, audience_identity_ids, context_payload, history_event_id, history_parent, history_world)
+             VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), {$frontier}, CAST(? AS jsonb), ?)",
             $parameters
         );
     }

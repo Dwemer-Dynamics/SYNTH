@@ -40,24 +40,26 @@ final class LocationPlaceDao
      */
     public function create(string $playthroughId, string $name, ?string $description, float $radius, int $mapWorldspaceId, float $x, float $y): array|string
     {
-        return $this->inTransaction(function () use ($playthroughId, $name, $description, $radius, $mapWorldspaceId, $x, $y): array|string {
-            $this->lock($playthroughId);
-            $connection = $this->connection();
-            if ((int) $connection->fetchOne('SELECT count(*) FROM public.core_location_place WHERE playthrough_id = ?', [$playthroughId])
-                >= self::MAX_PER_PLAYTHROUGH) {
-                return 'limit';
-            }
-            if ($this->nameTaken($playthroughId, $name, null)) {
-                return 'name_taken';
-            }
-            $id = (int) $connection->fetchOne(
-                'INSERT INTO public.core_location_place (playthrough_id, name, description, map_worldspace_id, map_x, map_y, radius)
-                 VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING place_id',
-                [$playthroughId, $name, $description, $mapWorldspaceId, $x, $y, $radius]
-            );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $name, $description, $radius, $mapWorldspaceId, $x, $y): array|string {
+                $this->lock($playthroughId);
+                $connection = $this->connection();
+                if ((int) $connection->fetchOne('SELECT count(*) FROM public.core_location_place WHERE playthrough_id = ?', [$playthroughId])
+                    >= self::MAX_PER_PLAYTHROUGH) {
+                    return 'limit';
+                }
+                if ($this->nameTaken($playthroughId, $name, null)) {
+                    return 'name_taken';
+                }
+                $id = (int) $connection->fetchOne(
+                    'INSERT INTO public.core_location_place (playthrough_id, name, description, map_worldspace_id, map_x, map_y, radius)
+                     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING place_id',
+                    [$playthroughId, $name, $description, $mapWorldspaceId, $x, $y, $radius]
+                );
 
-            return $this->one($playthroughId, $id) ?? throw new \RuntimeException('The new place could not be read back.');
-        });
+                return $this->one($playthroughId, $id) ?? throw new \RuntimeException('The new place could not be read back.');
+            }
+        );
     }
 
     /**
@@ -69,48 +71,52 @@ final class LocationPlaceDao
      */
     public function update(string $playthroughId, int $placeId, array $changes, string $expectedUpdatedAt): array|string
     {
-        return $this->inTransaction(function () use ($playthroughId, $placeId, $changes, $expectedUpdatedAt): array|string {
-            $this->lock($playthroughId);
-            $connection = $this->connection();
-            $current = $connection->fetchAssociative(
-                'SELECT updated_at = CAST(? AS timestamptz) AS same FROM public.core_location_place WHERE playthrough_id = ? AND place_id = ? FOR UPDATE',
-                [$expectedUpdatedAt, $playthroughId, $placeId]
-            );
-            if ($current === false) {
-                return 'not_found';
-            }
-            if (!in_array($current['same'], [true, 't', 1, '1'], true)) {
-                return 'stale';
-            }
-            if (array_key_exists('name', $changes) && $this->nameTaken($playthroughId, $changes['name'], $placeId)) {
-                return 'name_taken';
-            }
-            $sets = [];
-            $parameters = [];
-            foreach (['name', 'radius', 'description'] as $column) {
-                if (array_key_exists($column, $changes)) {
-                    $sets[] = $column . ' = ?';
-                    $parameters[] = $changes[$column];
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $placeId, $changes, $expectedUpdatedAt): array|string {
+                $this->lock($playthroughId);
+                $connection = $this->connection();
+                $current = $connection->fetchAssociative(
+                    'SELECT updated_at = CAST(? AS timestamptz) AS same FROM public.core_location_place WHERE playthrough_id = ? AND place_id = ? FOR UPDATE',
+                    [$expectedUpdatedAt, $playthroughId, $placeId]
+                );
+                if ($current === false) {
+                    return 'not_found';
                 }
-            }
-            // clock_timestamp(): two changes in one transaction still get distinct versions.
-            $connection->executeStatement(
-                'UPDATE public.core_location_place SET ' . implode(', ', [...$sets, 'updated_at = clock_timestamp()'])
-                . ' WHERE playthrough_id = ? AND place_id = ?',
-                [...$parameters, $playthroughId, $placeId]
-            );
+                if (!in_array($current['same'], [true, 't', 1, '1'], true)) {
+                    return 'stale';
+                }
+                if (array_key_exists('name', $changes) && $this->nameTaken($playthroughId, $changes['name'], $placeId)) {
+                    return 'name_taken';
+                }
+                $sets = [];
+                $parameters = [];
+                foreach (['name', 'radius', 'description'] as $column) {
+                    if (array_key_exists($column, $changes)) {
+                        $sets[] = $column . ' = ?';
+                        $parameters[] = $changes[$column];
+                    }
+                }
+                // clock_timestamp(): two changes in one transaction still get distinct versions.
+                $connection->executeStatement(
+                    'UPDATE public.core_location_place SET ' . implode(', ', [...$sets, 'updated_at = clock_timestamp()'])
+                    . ' WHERE playthrough_id = ? AND place_id = ?',
+                    [...$parameters, $playthroughId, $placeId]
+                );
 
-            return $this->one($playthroughId, $placeId) ?? 'not_found';
-        });
+                return $this->one($playthroughId, $placeId) ?? 'not_found';
+            }
+        );
     }
 
     /** Removes one place of a playthrough; true when a row was removed. */
     public function delete(string $playthroughId, int $placeId): bool
     {
-        return $this->connection()->executeStatement(
-            'DELETE FROM public.core_location_place WHERE playthrough_id = ? AND place_id = ?',
-            [$playthroughId, $placeId]
-        ) === 1;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'DELETE FROM public.core_location_place WHERE playthrough_id = ? AND place_id = ?',
+                [$playthroughId, $placeId]
+            ) === 1
+        );
     }
 
     /**

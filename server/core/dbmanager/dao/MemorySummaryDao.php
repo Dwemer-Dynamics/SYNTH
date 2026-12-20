@@ -40,7 +40,7 @@ final class MemorySummaryDao
                 FROM public.core_memory_batch b
                 WHERE j.id=:job AND j.job_type='memory' AND j.session_id=:session AND j.request_id=:request AND j.generation=:generation
                     AND j.state='running' AND j.lease_token=:token AND j.lease_until>clock_timestamp() AND j.deadline_at>clock_timestamp()
-                    AND j.payload->>'context_sequence'=:sequence AND b.id=j.memory_batch_id
+                    AND j.payload->>'context_sequence'=:sequence AND b.id=j.memory_batch_id AND NOT b.history_hidden
                     AND COALESCE(jsonb_array_length(b.input_payload->'conversation_starts'),1)=CAST(:count AS integer)
                 RETURNING j.id,j.memory_batch_id,j.session_id,j.request_id,j.turn_id,j.generation,j.actor_identity_id,b.playthrough_id
              ), entries AS (

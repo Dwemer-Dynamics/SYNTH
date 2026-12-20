@@ -114,7 +114,9 @@ final class AiQuestDao
     {
         $connection = $this->connection();
 
-        return $this->inTransaction(function () use ($connection, $playthroughId, $questId, $revision): array {
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId, function () use (
+            $connection, $playthroughId, $questId, $revision
+        ): array {
             $this->lockPlaythrough($playthroughId);
             $exists = $connection->fetchOne(
                 'SELECT 1 FROM public.core_ai_quest q JOIN public.core_ai_quest_definition d ON d.quest_id = q.quest_id
@@ -144,10 +146,11 @@ final class AiQuestDao
     /** Stops a quest of the playthrough; its revisions and progress stay. Whether it was active. */
     public function stop(string $playthroughId, string $questId): bool
     {
-        return $this->connection()->executeStatement(
-            'DELETE FROM public.core_ai_quest_activation WHERE quest_id = ? AND playthrough_id = ?',
-            [$questId, $playthroughId]
-        ) === 1;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'DELETE FROM public.core_ai_quest_activation WHERE quest_id = ? AND playthrough_id = ?',
+                [$questId, $playthroughId]
+            ) === 1);
     }
 
     // A newer session still supersedes older ones after it halts. Context identifies the candidate load,
@@ -201,7 +204,9 @@ final class AiQuestDao
     /** Prepare a token or stop the confirmed activations. Both paths must match the load verified before locking. */
     public function stopAll(array $verifiedSession, string $fingerprint, ?string $token): ?array
     {
-        return $this->inTransaction(function () use ($verifiedSession, $fingerprint, $token): ?array {
+        return TimelineStateDao::using($this->entityManager)->editWorld($verifiedSession['playthrough_id'], function () use (
+            $verifiedSession, $fingerprint, $token
+        ): ?array {
             $playthroughId = $verifiedSession['playthrough_id'];
             $this->lockPlaythrough($playthroughId);
             $session = $this->loadedSession(true);
@@ -246,20 +251,22 @@ final class AiQuestDao
     /** Deletes a quest of the playthrough with its revisions, activation and progress. Whether it existed. */
     public function delete(string $playthroughId, string $questId): bool
     {
-        return $this->connection()->executeStatement(
-            'DELETE FROM public.core_ai_quest WHERE quest_id = ? AND playthrough_id = ?',
-            [$questId, $playthroughId]
-        ) === 1;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'DELETE FROM public.core_ai_quest WHERE quest_id = ? AND playthrough_id = ?',
+                [$questId, $playthroughId]
+            ) === 1);
     }
 
     /** Forgets every step the quest's active revision reached; the number of steps forgotten. */
     public function restart(string $playthroughId, string $questId): int
     {
-        return $this->connection()->executeStatement(
-            'DELETE FROM public.core_ai_quest_progress p USING public.core_ai_quest_activation a
-              WHERE a.quest_id = ? AND a.playthrough_id = ? AND p.quest_id = a.quest_id AND p.revision = a.revision',
-            [$questId, $playthroughId]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            fn () => $this->connection()->executeStatement(
+                'DELETE FROM public.core_ai_quest_progress p USING public.core_ai_quest_activation a
+                  WHERE a.quest_id = ? AND a.playthrough_id = ? AND p.quest_id = a.quest_id AND p.revision = a.revision',
+                [$questId, $playthroughId]
+            ));
     }
 
     /**
@@ -383,17 +390,18 @@ final class AiQuestDao
     public function recordStep(string $questId, int $revision, string $activatedAt, int $stepIndex, string $stepId,
         int $characterId, string $source, string $requestId, int $gamets): bool
     {
-        return $this->connection()->executeStatement(
-            'WITH active AS (
-                 SELECT quest_id, revision FROM public.core_ai_quest_activation
-                  WHERE quest_id = ? AND revision = ? AND activated_at = CAST(? AS timestamptz) FOR SHARE
-             )
-             INSERT INTO public.core_ai_quest_progress
-                (quest_id, revision, step_index, step_id, character_id, source, request_id, gamets)
-             SELECT quest_id, revision, ?, ?, ?, ?, ?, ? FROM active
-             ON CONFLICT (quest_id, revision, step_index, gamets) DO NOTHING',
-            [$questId, $revision, $activatedAt, $stepIndex, $stepId, $characterId, $source, $requestId, $gamets]
-        ) === 1;
+        return TimelineStateDao::using($this->entityManager)->editWorld(null,
+            fn () => $this->connection()->executeStatement(
+                'WITH active AS (
+                     SELECT quest_id, revision FROM public.core_ai_quest_activation
+                      WHERE quest_id = ? AND revision = ? AND activated_at = CAST(? AS timestamptz) FOR SHARE
+                 )
+                 INSERT INTO public.core_ai_quest_progress
+                    (quest_id, revision, step_index, step_id, character_id, source, request_id, gamets)
+                 SELECT quest_id, revision, ?, ?, ?, ?, ?, ? FROM active
+                 ON CONFLICT (quest_id, revision, step_index, gamets) DO NOTHING',
+                [$questId, $revision, $activatedAt, $stepIndex, $stepId, $characterId, $source, $requestId, $gamets]
+            ) === 1);
     }
 
     /** The core_actor_identity id of a Fallout 4 actor of the playthrough (form and plugin ignoring case), or null. */

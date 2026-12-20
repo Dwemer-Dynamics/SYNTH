@@ -12,6 +12,11 @@
 
 ## Saved songs
 
+- [ ] Check flat and VR idle playback with two eligible NPCs, menu pause, cancellation, changed bindings,
+  opt-out, cooldown, shared daily limit and no model or music submission on playback or continuation.
+
+- [ ] Compose from a refrain. Check a matching one-shot worker, expiry, mismatch, cancellation and duplicate content after a timeout. Confirm a separate audio review before playback.
+
 - [ ] Request a song on flat and VR. Check pending input, decline, stale consent, concurrent fulfillment and timeout replay. Verify one submission per approved request and browse the repertoire before and after audio approval.
 
 - [ ] With operator approval, generate a local draft, audition it, approve its exact digest and play it on flat and VR. Check that drafts and revoked tracks cannot be selected, and a curated namesake always wins.
@@ -441,6 +446,9 @@ See `managers/BglManager/README.md`, "Drive mode" and "Caps economy and merchant
   change past `BGL_SUSPEND_NET_CAPS` is refused once as `caps_anomaly` (or `merchant_anomaly`) and suspends that purse for 24
   game hours; later suspended attempts do not extend it.
 - [ ] A visit or a merchant deal stores a meeting, and with conversations on the two hold a trade talk.
+- [ ] Flat merchant dialogue. Compare stock and previous unit prices after closing barter. Test both
+  directions, identical labels, a single unit, cancellation, vendor change, reload and expiry. Check
+  that a chest value or declined offer never becomes a paid price.
 - [ ] Dialogue: `<background_life>` lists the NPC's activity and purse; a merchant may offer Barter and the player's box decides.
 - [ ] Save rollback: activity stored after the loaded save is gone from the purse, the prompt and the page.
 
@@ -851,6 +859,11 @@ See [the feature note](COMPANION-COMBAT-COMMENTS.md). No deployment or gameplay 
 
 
 ## Confirmed NPC trade
+
+- [ ] On both flat builds, compare focused single-item prices in both directions after sorting,
+  filtering and changing perks. Check rapid focus changes, duplicate names, pending carts,
+  vendor switches, expiry and older peers. Verify a paid purchase with the same seller after
+  reload. A pre-sale save, different seller, declined offer or cancelled request must omit it.
 
 Contract and boundaries: [CONFIRMED-TRADE.md](CONFIRMED-TRADE.md). Server checks use a disposable PostgreSQL and synthetic
 receipts only; nothing below has been seen in the game or with a live model.

@@ -111,13 +111,27 @@ final class NativeHistorySql
                             AND identity->>'playthrough_id'=reader.playthrough_id))";
     }
 
+    /** Anchor receipt reads at the exact enrolled responder and the captured player's save. */
+    public static function merchantScopes(): string
+    {
+        return "WITH RECURSIVE ".self::ancestry('c.target_identity_id', "
+            WHERE c.session_id=? AND c.generation=? AND c.snapshot_sequence=? AND c.playthrough_id=?
+                AND c.target_identity_id=? AND c.player_identity_id=? AND c.history_event_id IS NOT NULL
+                AND r.runtime_variant='flat' AND r.state='active' AND r.active_generation=c.generation
+                AND r.playthrough_id=c.playthrough_id", "'flat'", true).",
+        scopes AS (
+            SELECT session_id,generation,playthrough_id,reader_identity_id,reader_player_id,MIN(history_event_id) AS cutoff
+            FROM native_ancestry GROUP BY session_id,generation,playthrough_id,reader_identity_id,reader_player_id
+        ) ";
+    }
+
     /** Follow the same bounded save anchors for live readers and background embedding captures. */
-    private static function ancestry(string $readerSql, string $selection, ?string $liveVariant = null): string
+    private static function ancestry(string $readerSql, string $selection, ?string $liveVariant = null, bool $samePlayer = false): string
     {
         // A live request supplies one escaped variant. Offline batches carry their own through each hop.
         $batch = $liveVariant === null ? 'b.id AS batch_id,r.runtime_variant,' : '';
         $parentBatch = $liveVariant === null ? 'n.batch_id,n.runtime_variant,' : '';
-        $parentPlayer = $liveVariant === null ? ' AND p.player_identity_id=n.reader_player_id' : '';
+        $parentPlayer = $liveVariant === null || $samePlayer ? ' AND p.player_identity_id=n.reader_player_id' : '';
         $variant = $liveVariant ?? 'n.runtime_variant';
         // Stored anchors passed ingress validation. CASE also contains malformed legacy/manual JSON before casting.
         $parentGeneration = "CASE WHEN n.context_payload->'loaded_context'->>'generation' ~ '^[1-9][0-9]{0,15}$'

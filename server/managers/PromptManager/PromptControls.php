@@ -17,6 +17,8 @@ final class PromptControls
     // Label, original output budget (null follows the connector), editable frame, related wording keys.
     // Keep quoted inputs, evidence, mandatory instructions and response schemas in the callers.
     private const REQUESTS = [
+        'player_auto_chat_suggestions' => ['Auto Chat suggestions', 128,
+            'You are roleplaying as {player} in the Commonwealth. You are speaking to {target}. Offer two distinct, natural responses to the conversation.', []],
         'player_auto_chat' => ['Auto Chat rewrite', null,
             'You are roleplaying as {player} in Fallout 4. You are currently speaking to {target}.', []],
         'player_respeech' => ['Player re-speech', 4000, 'You are roleplaying as {player}.',
@@ -105,7 +107,7 @@ final class PromptControls
     {
         return match ($request) {
             'vision' => [64, 4096],
-            'private_narrator', 'player_auto_chat' => [16, 2048],
+            'private_narrator', 'player_auto_chat', 'player_auto_chat_suggestions' => [16, 2048],
             default => [1, 32000],
         };
     }

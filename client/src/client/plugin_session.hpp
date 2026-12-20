@@ -769,6 +769,67 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
+    [[nodiscard]] bool suggestions_ready() const noexcept { return client_.suggestions_ready(); }
+
+    // Check live input ownership before asking, displaying or sending a draft.
+    [[nodiscard]] bool suggestions_allowed() const {
+        const auto state = control_state();
+        return suggestions_ready() && !state.pending && !state.everyone && state.selection.mode == "AUTOCHAT" &&
+            !narrator_.talking() && !smart_wait_held() && !player_voice_active() &&
+            !spectator_.acknowledged() && requests_.responses() == 0;
+    }
+
+    // One cancellable local POST. Only the game thread may offer or send the result.
+    struct SuggestionRead {
+        std::atomic_bool complete{};
+        std::vector<std::string> replies;
+    };
+
+    [[nodiscard]] bool queue_suggestions(SynthClient::ContextReceipt receipt, core::CancellationToken child,
+        std::uint64_t opening, std::uint64_t request, std::vector<std::string> previous,
+        std::shared_ptr<SuggestionRead> work) {
+        if (!receipt || !receipt->target || menu_receipt(child) != receipt) return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            core::SnapshotClock::now() + std::chrono::seconds{9}, child,
+            [this, receipt, child, opening, request, previous = std::move(previous), work](const core::CancellationToken&) {
+                try {
+                    json::Value::Object fields{
+                        {"type", "chat.suggestions.v1"}, {"session_id", receipt->session_id},
+                        {"playthrough_id", receipt->playthrough_id}, {"context_request_id", receipt->context_request_id},
+                        {"generation", receipt->generation.value()}, {"context_sequence", receipt->sequence},
+                        {"opening", opening}, {"request_id", request}, {"form_id", receipt->target->first},
+                        {"origin_plugin", receipt->target->second}};
+                    json::Value::Array prior;
+                    for (const auto& line : previous) prior.emplace_back(line);
+                    fields.emplace_back("previous", std::move(prior));
+                    const auto [status, body] = client_.post_chat_panel("dialogue/suggestions",
+                        json::write(fields), receipt, child);
+                    fields.pop_back();
+                    if (status == 200 && menu_receipt(child) == receipt) {
+                        const auto data = json::parse(body, {16384, 3, 512, 2, 12});
+                        fields.emplace_back("ok", true);
+                        const auto* pair = data.find("replies");
+                        if (pair && pair->is_array() && pair->as_array().size() == 2 &&
+                            data.as_object().size() == fields.size() + 1 &&
+                            std::ranges::all_of(fields, [&](const auto& field) {
+                                const auto* actual = data.find(field.first);
+                                return actual && *actual == field.second;
+                            })) {
+                            const auto& a = pair->as_array()[0].as_string();
+                            const auto& b = pair->as_array()[1].as_string();
+                            const auto safe = [](const std::string& line) {
+                                return !line.empty() && line.front() != '/' && line.front() != ' ' && line.back() != ' ' &&
+                                    line.find_first_of("|<>*") == std::string::npos &&
+                                    std::ranges::none_of(line, [](unsigned char ch) { return ch < 32 || ch == 127; });
+                            };
+                            if (a != b && safe(a) && safe(b)) work->replies = {a, b};
+                        }
+                    }
+                } catch (...) {} // Never retry a possibly billed request.
+                work->complete.store(true, std::memory_order_release);
+            }) == tasks::SubmitResult::accepted;
+    }
+
     [[nodiscard]] bool queue_menu_panel(std::shared_ptr<MenuPanels<SynthClient::ContextReceipt>::Work> work) {
         const auto token = work->cancellation.token();
         if (menu_receipt(token) != work->receipt) return false;
@@ -2027,7 +2088,8 @@ public:
 
     [[nodiscard]] bool submit_text(Snapshot snapshot, std::string text,
                                   const integration::PromptTarget* retained = nullptr,
-                                  bool (*chat_composing)() noexcept = nullptr) {
+                                  bool (*chat_composing)() noexcept = nullptr, bool suggested = false) {
+        if (suggested && (!retained || narrator_.talking() || text.empty() || text.front() == '/')) return false;
         if (!snapshot || !PlayerDialogue::text_within_bounds(text) ||
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) {
             return false;
@@ -2066,6 +2128,11 @@ public:
         auto turn = dialogue_.admit_text(*snapshot, std::move(text), retained, client_.native_turn_ready(),
                                          current_controls());
         if (!turn) return false;
+        // A suggested line must still resolve to its exact direct recipient after ordinary admission.
+        if (suggested && (!suggestions_allowed() || turn->object_npc || !turn->target ||
+            turn->controls.mode != "AUTOCHAT" || turn->intent != protocol_native::TextIntent::unmarked ||
+            turn->target->identity().form().form_id() != retained->form_id)) return false;
+        if (suggested) turn->intent = protocol_native::TextIntent::suggestion;
         switch (turn->command) {
         case PlayerDialogue::TextCommand::diary_npc: return request_npc_diary(std::move(snapshot), retained);
         case PlayerDialogue::TextCommand::diary_narrator: return request_diary(std::move(snapshot), protocol_native::DiaryRole::narrator);
@@ -2705,6 +2772,7 @@ private:
             rechat_.drop_direct_parent(line);
             push_notification("Use Talk and choose the room option if offered. SYNTH has not charged you.");
             const auto host = status->detail == "0x0005fd2f" ? 0x5FD2Fu :
+                              status->detail == "0x00002eff" ? 0x2EFFu :
                               status->detail == "0x000226dd" ? 0x226DDu : 0u;
             if (host && line.protocol_version == 2 && client_.runtime_variant() == "flat") {
                 (void)dispatcher_.try_enqueue(snapshot->generation(), [host, cancellation](runtime::IFalloutRuntime& game) {
@@ -2779,7 +2847,8 @@ private:
         // Only the combat actions CombatDecideFirst may choose use the early lane; anything else waits as before.
         const bool early = line.before_reply && action->capability == "action." + action->name &&
             (action->name == "attack" || action->name == "surrender" || action->name == "consume" || action->name == "equip_item");
-        actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner), early ? line.request_id : std::string{});
+        actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner), early ? line.request_id : std::string{},
+                         prefetch ? prefetch->action_received() : line.action_received.value_or(tasks::TaskLanes::Clock::now()));
     }
 
     // Continuations retain the same rollback owner without reading the latest selected actor.

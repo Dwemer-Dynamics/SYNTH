@@ -42,8 +42,7 @@ the player's journal, and `read_quests` stays narrator-only. Loading an earlier 
 
 ## Shadow quest decisions (chevo `QuestEngine/VanillaQuestDecision`)
 
-chevo picks one of the quest lines the game's dialogue menu offers and can run it. The SYNTH client does not read
-Fallout 4's dialogue menu, and the owner allowed shadow mode only (2026-12-11), so:
+The automatic journal analysis remains shadow-only.
 
 - the options are the quests the journal displays (`core_quest`, at most 12), with `none` allowed;
 - the decision runs after an NPC answered a v2 player turn (`TurnPostRequest`), through `DecisionManager`'s Jev lane
@@ -52,6 +51,20 @@ Fallout 4's dialogue menu, and the owner allowed shadow mode only (2026-12-11), 
   probabilities and the outcome, never the exchange text. Nothing reaches the game.
 
 Off unless `QUEST_SHADOW_DECIDE_ENABLED` is on (default off: each answer costs one decision call).
+
+## Live dialogue in AI Quest Manager
+
+With desktop dialogue observations enabled, open a conversation in the game, then use **Read candidates or check subtitles**.
+The local editor requests a snapshot for the loaded playthrough. Only **Suggest a response** with explicit confirmation
+sends the typed intent and candidate spoken lines to the decision model. Each request can incur a charge.
+A snapshot expires within 45 seconds despite polling. One confirmation consumes the offer even on failure.
+The model can abstain. The game must still report the same options after the decision.
+
+Choose the matching button in the game to activate the line. Button labels can differ from recorded words.
+Global visibility does not establish individual button availability. Refresh to check observed subtitle order.
+A matching NPC line after the player line proves neither a linked followup nor quest progression.
+Only simple one-to-one topic pairs qualify. The client stops offering assistance after six observed selections
+in a rolling hour across the game process. Stock dialogue remains available. VR has no live reader.
 
 ## Quest comment speakers
 

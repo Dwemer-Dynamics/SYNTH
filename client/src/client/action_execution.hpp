@@ -165,14 +165,15 @@ public:
     // Freeze the start window on receipt. The caller suspends holds and filters social-owned lines. A non-empty
     // `early_request` (action.before_reply.v1) puts the action in the early lane, which pump(runtime, true) starts while
     // that request's reply still streams or plays; its result is posted only once that response closed.
-    void enqueue(const protocol_native::Action& action, Snapshot snapshot, ContextBinding binding, std::string early_request = {}) {
+    void enqueue(const protocol_native::Action& action, Snapshot snapshot, ContextBinding binding, std::string early_request = {},
+                 tasks::TaskLanes::Clock::time_point received = tasks::TaskLanes::Clock::now()) {
         // Human menu selection has its own bounded window, independent of the HTTP timeout.
         const auto action_budget=action.name=="open_inventory" && action.capability=="action.open_inventory" && client_.gift_menu_ready()
             ? std::uint64_t{120000} : request_timeout_ms();
         // A player-confirmed action keeps its own 60 s confirm window, independent of the HTTP timeout.
         const auto action_deadline = protocol_native::is_player_confirm_action(action.name)
-            ? tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{std::min<std::uint64_t>(action.deadline_ms, 60000)}
-            : runtime::action_start_deadline(action.deadline_ms, action_budget);
+            ? received + std::chrono::milliseconds{std::min<std::uint64_t>(action.deadline_ms, 60000)}
+            : runtime::action_start_deadline(action.deadline_ms, action_budget, received);
         std::scoped_lock lock{action_mutex_};
         auto& queue = early_request.empty() ? pending_actions_ : early_actions_;
         if (queue.size() >= (early_request.empty() ? 32U : 4U)) {

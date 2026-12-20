@@ -15,7 +15,7 @@ namespace synth::adapters::flat_menu {
 using Target = integration::PromptTarget;
 using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
 using Capture = Snapshot (*)(std::uint32_t);
-using Submit = bool (*)(Snapshot, const Target&, std::string);
+using Submit = bool (*)(Snapshot, const Target&, std::string, bool);
 
 // Keep the original native choices independent of the optional menu's filtered rows.
 struct Fallback {

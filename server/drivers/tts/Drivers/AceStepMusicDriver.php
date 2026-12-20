@@ -13,14 +13,21 @@ final class AceStepMusicDriver {
     public function __construct(private readonly ?Closure $transport = null) {}
 
     // Submit exactly once. Only poll the returned job and never follow a provider-selected origin.
-    public function generate(string $style, string $lyrics, int $seconds): string {
+    public function generate(string $style, string $lyrics, int $seconds, ?Closure $beforeSubmit = null): string {
         if (!is_executable('/usr/bin/ffmpeg')) {
             throw new RuntimeException('FFmpeg is required before submission');
         }
         $request = $this->transport ?? $this->request(...);
         $payload = ['prompt' => $style, 'lyrics' => $lyrics, 'audio_duration' => $seconds,
             'batch_size' => 1, 'audio_format' => 'mp3', 'use_format' => false];
-        $job = json_decode($request('/release_task', $payload), true, 16, JSON_THROW_ON_ERROR);
+        // Check consent after preparation, immediately before handing off to the transport.
+        if ($this->transport !== null) {
+            $beforeSubmit?->__invoke();
+            $response = $request('/release_task', $payload);
+        } else {
+            $response = $this->request('/release_task', $payload, $beforeSubmit);
+        }
+        $job = json_decode($response, true, 16, JSON_THROW_ON_ERROR);
         $id = $job['data']['task_id'] ?? null;
         if (!is_string($id) || $id === '' || strlen($id) > 256) {
             throw new RuntimeException('Music request refused');
@@ -51,7 +58,7 @@ final class AceStepMusicDriver {
     }
 
     // Bypass environment proxies. Bound both JSON and audio before buffering them.
-    private function request(string $path, ?array $payload): string {
+    private function request(string $path, ?array $payload, ?Closure $beforeSubmit = null): string {
         $handle = curl_init('http://127.0.0.1:8026'.$path);
         $body = '';
         $limit = $payload === null ? 10_000_000 : 262144;
@@ -70,6 +77,7 @@ final class AceStepMusicDriver {
             curl_setopt_array($handle, [CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
                 CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR)]);
         }
+        $beforeSubmit?->__invoke();
         if (!curl_exec($handle) || curl_getinfo($handle, CURLINFO_RESPONSE_CODE) !== 200) {
             throw new RuntimeException('Local music service unavailable');
         }
