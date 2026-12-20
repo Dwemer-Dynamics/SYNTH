@@ -27,6 +27,19 @@ LOST = {'fo4_jackson_automatron', 'fo4_zoe_automatron', 'fo4_liza_automatron', '
 LOST_CLOSING = "Ada's memories are the main surviving account of the caravan."
 # Pack templates without a person article, with the reason.
 EXCLUDED = {
+    'fo4_zeke': 'biography only; no public person article',
+    'fo4_rowdy': 'biography only; no public person article',
+    'fo4_duke': 'biography only; no public person article',
+    'fo4_roxy': 'biography only; no public person article',
+    'fo4_johnny_d': 'biography only; no public person article',
+    'fo4_bluejay': 'biography only; no public person article',
+    'fo4_jake_finch': 'biography only; no public person article',
+    'fo4_bill_sutton': 'biography only; no public person article',
+    'fo4_wally_warwick': 'biography only; no public person article',
+    'fo4_janey_warwick': 'biography only; no public person article',
+    'fo4_erin_reische': 'biography only; no public person article',
+    'fo4_phil_wallace': 'biography only; no public person article',
+    'fo4_gavin_everitts': 'biography only; no public person article',
     'fo4_dogmeat': 'the catalogue already ships the dogmeat person article',
     'fo4_deacon_cover_bunkerhill': 'disguise role; a generic name and a hidden identity',
     'fo4_deacon_cover_diamondcity': 'disguise role; a generic name and a hidden identity',

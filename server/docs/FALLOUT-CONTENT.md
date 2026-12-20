@@ -1,7 +1,14 @@
 # Fallout 4 character and object content
 
-The current catalog contains **204 templates**, 318 world articles and 83 object
-descriptions. The listed character backlog has been researched and authored:
+The current catalog contains **217 named templates**, 318 world articles and 201 object
+descriptions. Thirteen additional biographies cover six Atom Cats, Jake Finch,
+Bill Sutton, Wally and Janey Warwick, and three Diamond City pupils. Each has
+one unique base and one corroborating placement in Fallout4.esm. Only the base
+is mapped. Their speech, personality, goals and expertise are original roleplay
+guidance. They add no public person articles or special knowledge tags.
+The separate creature seed adds 14 templates and 70 mappings.
+
+The listed character backlog has been researched and authored:
 19 base-game, 24 Far Harbor, 20 Nuka-World, and 13 Automatron/Vault 88 actor rows
 (the two unnamed candidates are separate actors). Shades, Turing, Ahab and Grun
 were added as four further DLC gaps. Of these 80 researched actors, 76 have safe
@@ -98,7 +105,7 @@ The shipped lore CSV matches its header-based uploader. The named biography CSV,
 `data/fallout4_named_bios.csv`, matches the biography uploader's fifteen positional
 columns: `npc_name, core, worldknowledge_tags, npc_static_bio, personality,
 appearance, relationships, occupation, skills, speechstyle, goals, voiceid,
-gender, race, refid`. All 204 CSV rows match their nine authored source fields. Relationships,
+gender, race, refid`. All 217 CSV rows match their nine authored source fields. Relationships,
 voice ID, gender, race and RefID are blank because the factory pack does not supply
 those overrides. Uploading creates custom templates and replaces matching custom
 entries, including their optional fields; it does not preserve existing custom

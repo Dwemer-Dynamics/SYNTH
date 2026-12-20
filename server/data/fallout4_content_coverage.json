@@ -2,7 +2,8 @@
   "schema": "synth.fallout4-content-coverage.v1",
   "source_version": "2026-10-09-rare-equipment-1",
   "status": "reviewed_selected_content",
-  "template_count": 204,
+  "template_count": 217,
+  "local_identity_additions": {"Fallout4.esm": 13},
   "old_template_count": 124,
   "new_template_count": 80,
   "new_by_plugin": {
@@ -97,6 +98,7 @@
     "research_review": "data/fallout4_character_completion_review.json"
   },
   "source_verification": {
+    "scope": "Historical 204-row batch before the local identity additions",
     "phpunit_tests": 613,
     "phpunit_assertions": 14291,
     "php_files_linted": 442,

@@ -9,8 +9,8 @@ verify with `--check` after editing the pack and matching CSV.
 
 `data/fallout4_catalogue_sql_manifest.json` records the SQL checksum, six
 source checksums including the character attribution records, catalog identity
-and counts. The release contains 204 character templates,
-207 stable actor mappings, 201 equipment descriptions and 318 lore articles
+and counts. The release contains 217 character templates,
+220 stable actor mappings, 201 equipment descriptions and 318 lore articles
 (125 topic articles and 193 NPC person articles).
 Apply the database migrations before importing reference-only mappings.
 
