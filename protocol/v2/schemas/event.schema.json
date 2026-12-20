@@ -918,17 +918,18 @@
         }
       },
       "then": {
+        "anyOf": [
+          {"properties": {"runtime_variant": {"const": "flat"}, "capabilities": {"contains": {"const": "context.reading_events"}}}},
+          {"properties": {
+            "runtime_variant": {"const": "vr"},
+            "runtime_version": {"const": "1.2.72"},
+            "capabilities": {"contains": {"const": "context.vr_observations.v1"}},
+            "payload": {"properties": {"reading_event": {"properties": {"kind": {"const": "magazine"}, "text_truncated": {"const": false}}, "not": {"required": ["text"]}}}}
+          }}
+        ],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "protocol_version": {
             "const": 2
-          },
-          "capabilities": {
-            "contains": {
-              "const": "context.reading_events"
-            }
           }
         }
       }
@@ -947,17 +948,33 @@
         }
       },
       "then": {
-        "properties": {
-          "runtime_variant": {
-            "const": "flat"
+        "anyOf": [
+          {"properties": {"runtime_variant": {"const": "flat"}, "capabilities": {"contains": {"const": "context.world_events"}}}},
+          {"properties": {
+            "runtime_variant": {"const": "vr"},
+            "runtime_version": {"const": "1.2.72"}
           },
+            "anyOf": [
+              {"properties": {
+                "capabilities": {"contains": {"const": "context.vr_observations.v1"}},
+                "payload": {"properties": {"world_events": {"maxItems": 1, "items": {"properties": {"kind": {"const": "mod_event"}, "source": {"const": "synthvr"}}, "oneOf": [{"properties": {"name": {"const": "sleep_completed"}, "text": {"const": "The player finished sleeping."}}}, {"properties": {"name": {"const": "sleep_interrupted"}, "text": {"const": "The player's sleep was interrupted."}}}, {"properties": {"name": {"const": "wait_completed"}, "text": {"const": "The player finished waiting."}}}, {"properties": {"name": {"const": "wait_interrupted"}, "text": {"const": "The player's wait was interrupted."}}}]}}}}
+              }},
+              {
+                "properties": {
+                  "capabilities": {"allOf": [
+                    {"contains": {"const": "context.world_events"}},
+                    {"contains": {"const": "context.world_events.vr.v1"}},
+                    {"contains": {"const": "context.world_events.activation.v1"}}
+                  ]},
+                  "payload": {"properties": {"world_events": {"items": {"properties": {"kind": {"enum": ["furniture_used", "object_activated"]}}}}}}
+                }
+              }
+            ]
+          }
+        ],
+        "properties": {
           "protocol_version": {
             "const": 2
-          },
-          "capabilities": {
-            "contains": {
-              "const": "context.world_events"
-            }
           }
         }
       }

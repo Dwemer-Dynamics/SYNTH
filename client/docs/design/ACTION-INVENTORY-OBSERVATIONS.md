@@ -236,3 +236,17 @@ Cancel retires the opening's child request locally. Neither read queues work on 
 Only the game thread can consume confirmation, once, after focus returns and the
 same actor passes fresh inspection. Fallout controls item choice. Script admission
 says nothing about a transfer, a gift or an NPC reaction. No VR or stack picker.
+
+## VR container close receipt
+
+When you open Fallout's own container menu for a living NPC, SYNTHVR can show
+net units out of and into your inventory on close. It compares the first open
+frame with the closed frame. Both inventories must be complete (up to 32 rows
+each) and every named form must balance across the pair. Equipment changes
+alone and unchanged totals produce no notice. The same reference handle, NPC
+base, plugins, cell, playthrough and runtime generation must survive the window.
+A failed read or a window longer than two minutes drops the receipt.
+
+This is a local count comparison. It identifies neither unique instances nor
+intent. It sends no gift, consumption or transfer action result to the server.
+SYNTHVR does not open the menu or move items.

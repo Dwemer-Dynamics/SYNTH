@@ -27,9 +27,9 @@ namespace synth::client {
 // Set Pace's closed argument: default (the Follow package as authored), walk, jog or run.
 inline constexpr std::array<std::string_view, 4> kOrderPaces{"default", "walk", "jog", "run"};
 
-// Advertised only by a flat runtime whose adapter applies and observes the orders (orders_ready()).
+// Advertised only by a runtime whose adapter applies and observes the orders (orders_ready()).
 inline void append_order_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant, bool orders_ready) {
-    if (variant == core::RuntimeVariant::flat && orders_ready) {
+    if ((variant == core::RuntimeVariant::flat || variant == core::RuntimeVariant::vr) && orders_ready) {
         capabilities.push_back("action.follow_player");
         capabilities.push_back("action.stop_following");
         capabilities.push_back("action.take_a_seat");
@@ -141,7 +141,7 @@ private:
 // applied.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_order_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn, core::SnapshotClock::time_point deadline) {
-    if (snapshot.game() != core::Game::fallout4 || snapshot.variant() != core::RuntimeVariant::flat ||
+    if (snapshot.game() != core::Game::fallout4 || (snapshot.variant() != core::RuntimeVariant::flat && snapshot.variant() != core::RuntimeVariant::vr) ||
         turn.is_cancelled() || snapshot.generation() != turn.generation() || snapshot.frame() == 0 ||
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||
         !is_order_action(action.name) || action.capability != "action." + action.name ||

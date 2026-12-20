@@ -140,14 +140,77 @@ final class WorldEvent
     }
 
     /**
-     * Tells whether an event may carry world events: v2, flat and negotiated.
+     * Tells whether an event may carry world events: negotiated v2, with a restricted VR subset.
      *
      * @param array<string, mixed> $event The decoded wire event.
      */
     public static function isAllowedOn(array $event): bool
     {
-        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
-            && in_array('context.world_events', $event['capabilities'] ?? [], true);
+        $caps = $event['capabilities'] ?? [];
+        if (($event['protocol_version'] ?? 1) !== 2) {
+            return false;
+        }
+        if (($event['runtime_variant'] ?? '') === 'flat') {
+            return in_array('context.world_events', $caps, true);
+        }
+        if (($event['runtime_variant'] ?? '') !== 'vr' || ($event['runtime_version'] ?? '') !== '1.2.72') {
+            return false;
+        }
+        $observer = in_array('context.vr_observations.v1', $caps, true);
+        $pair = in_array('context.world_events', $caps, true)
+            && in_array('context.world_events.vr.v1', $caps, true)
+            && in_array(self::ACTIVATION_CAPABILITY, $caps, true);
+        foreach ($caps as $cap) {
+            if (str_starts_with($cap, 'context.world_events.')
+                && (!$pair || !in_array($cap, ['context.world_events.vr.v1', self::ACTIVATION_CAPABILITY], true))) {
+                return false;
+            }
+        }
+        if (($event['type'] ?? '') === 'init') {
+            return $observer || $pair;
+        }
+        $batch = $event['payload']['world_events'] ?? [];
+        if (($event['type'] ?? '') !== 'context' || !$batch) {
+            return false;
+        }
+        if ($pair && ($batch[0]['kind'] ?? '') !== 'mod_event') {
+            $player = $event['payload']['player'] ?? [];
+            if (($player['form_id'] ?? '') !== '0x00000014'
+                || ($player['origin_plugin'] ?? '') !== 'Fallout4.esm') {
+                return false;
+            }
+            $seen = [];
+            foreach ($batch as $entry) {
+                $id = strtolower($entry['object']['form_id'] ?? '');
+                if ($id === '' || str_starts_with($id, '0xff') || isset($seen[$id])) {
+                    return false;
+                }
+                $seen[$id] = true;
+                if (($entry['kind'] ?? '') === 'object_activated') {
+                    continue;
+                }
+                if (($entry['kind'] ?? '') !== 'furniture_used'
+                    || ($entry['actor']['form_id'] ?? '') !== $player['form_id']
+                    || ($entry['actor']['origin_plugin'] ?? '') !== $player['origin_plugin']
+                    || ($entry['actor']['display_name'] ?? '') !== ($player['display_name'] ?? '')) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (!$observer || count($batch) !== 1) {
+            return false;
+        }
+        // Match each terminal outcome exactly, including the interruption flag encoded by the name.
+        $outcomes = [
+            'sleep_completed' => "The player finished sleeping.",
+            'sleep_interrupted' => "The player's sleep was interrupted.",
+            'wait_completed' => "The player finished waiting.",
+            'wait_interrupted' => "The player's wait was interrupted.",
+        ];
+        $row = $batch[0];
+        return ($row['kind'] ?? '') === 'mod_event' && ($row['source'] ?? '') === 'synthvr'
+            && isset($outcomes[$row['name'] ?? '']) && $outcomes[$row['name']] === ($row['text'] ?? null);
     }
 
     /**
@@ -157,7 +220,7 @@ final class WorldEvent
      */
     public static function isDetailOffered(array $event): bool
     {
-        return self::isOffered($event) && in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true);
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**
@@ -179,7 +242,7 @@ final class WorldEvent
      */
     public static function isDetailV2Offered(array $event): bool
     {
-        return self::isOffered($event) && in_array(self::DETAIL_V2_CAPABILITY, $event['capabilities'] ?? [], true);
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::DETAIL_V2_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**
@@ -201,7 +264,7 @@ final class WorldEvent
      */
     public static function isDetailV3Offered(array $event): bool
     {
-        return self::isOffered($event) && in_array(self::DETAIL_V3_CAPABILITY, $event['capabilities'] ?? [], true);
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::DETAIL_V3_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**
@@ -245,7 +308,7 @@ final class WorldEvent
      */
     public static function isPerkOffered(array $event): bool
     {
-        return self::isOffered($event) && in_array(self::PERK_CAPABILITY, $event['capabilities'] ?? [], true);
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::PERK_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**
@@ -267,7 +330,7 @@ final class WorldEvent
      */
     public static function isMagazineOffered(array $event): bool
     {
-        return self::isOffered($event) && in_array(self::MAGAZINE_CAPABILITY, $event['capabilities'] ?? [], true);
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::MAGAZINE_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**
@@ -289,7 +352,7 @@ final class WorldEvent
      */
     public static function isSpeechOffered(array $event): bool
     {
-        return self::isOffered($event) && in_array(self::SPEECH_CAPABILITY, $event['capabilities'] ?? [], true);
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::SPEECH_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**
@@ -311,7 +374,7 @@ final class WorldEvent
      */
     public static function isIllnessOffered(array $event): bool
     {
-        return self::isOffered($event) && in_array(self::ILLNESS_CAPABILITY, $event['capabilities'] ?? [], true);
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::ILLNESS_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**

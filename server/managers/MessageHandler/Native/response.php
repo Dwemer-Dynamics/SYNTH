@@ -693,10 +693,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // First-observed vanilla dialogue is flat-only; VR and older clients never receive the acknowledgement.
     $observedDialogue=$status==='init_accepted' && ($event['type'] ?? '')==='init' && ($event['protocol_version'] ?? 1)===2
         && ($event['runtime_variant'] ?? '')==='flat' && in_array('context.observed_dialogue',$event['capabilities'] ?? [],true);
-    // Reading context (terminals, magazines, holotape titles, mod books) is flat-only; computed before the status chain below.
+    // VR can offer only magazine titles through its additional observation capability.
     require_once dirname(__DIR__, 3).'/lib'.'/../managers/ReadingManager/ReadingEvent.php';
     $readingEvents=$status==='init_accepted' && \Synth\Managers\ReadingManager\ReadingEvent::isOffered($event);
-    // World events (crime seen, fast travel, furniture, pickups, companion exchanges, downed) are flat-only.
+    // VR negotiates rest outcomes separately from furniture and activator events.
     require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEvent.php';
     $worldEvents=$status==='init_accepted' && \Synth\Managers\ContextManager\WorldEvent::isOffered($event);
     // Small deeds (lock picked, terminal hacked, items crafted, location cleared): only for a client that listed them, since

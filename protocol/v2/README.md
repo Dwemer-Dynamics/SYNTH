@@ -424,8 +424,13 @@ on and due, status `companion_reading_stopped` when nothing is left, or `reading
 
 ## World events (2026-12-09)
 
-Capability `context.world_events`, flat and v2 only. Only an init whose status carries `world_events: true` grants it; VR
-and older servers never do, so no `world_events` key reaches a closed context schema without that grant. A context may
+Capability `context.world_events` requires v2 and an accepted init with `world_events: true`.
+VR 1.2.72 also requires `context.world_events.vr.v1`, `context.world_events.activation.v1` and `activation_events: true`.
+This VR pair admits only `object_activated` and `furniture_used` with the exact player as actor. Objects must be static base forms.
+Separately, `context.vr_observations.v1` allows one exact synthvr sleep or wait outcome with
+the world grant, or a magazine title without text with the reading grant. The two offers may
+coexist. Never mix a rest outcome and the typed events in one batch.
+Other world subtypes are flat only. A context may
 carry `world_events` (`world-events.schema.json`): 1 to 8 events, each with `event_id` `world:<n>` (unique in the list,
 wire-safe), a `kind` from a closed list and `age_ms`. Forms are `{form_id, origin_plugin, display_name}` (never `0x00000000`
 or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without control characters). Per kind, exactly:

@@ -1,6 +1,6 @@
 # World events
 
-Flat-only `context.world_events` (protocol v2). The client sends things that happened around the player as one closed
+`context.world_events` (protocol v2). The client sends things that happened around the player as one closed
 list of 1 to 8 events on its own context: `crime_witnessed`, `fast_travel`, `furniture_used`, `item_picked_up`,
 `container_exchange`, `downed` and `mod_event` (a line another mod reported through the client's public mod API). The server admits them, writes one history row per event and lets the NPCs present
 refer to them. The client side and its hook evidence are in the SYNTH repository's `docs/design/WORLD-EVENTS.md`; the
@@ -14,8 +14,12 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
 
 ## Behavior
 
-- The grant: an init that is v2, flat and lists `context.world_events` receives `status.world_events: true`. VR and
-  older clients never do, and `world_events` from either is rejected before it touches storage (HTTP 422).
+- The grant: an init that is v2, flat and lists `context.world_events` receives `status.world_events: true`. VR 1.2.72
+  needs v2, that same capability, `context.world_events.vr.v1` and `context.world_events.activation.v1`.
+  For this offer only player furniture entry and named activator use qualify. Both status grants are required by the VR client.
+  Independently, `context.vr_observations.v1` with the world grant permits one closed synthvr sleep
+  or wait outcome per batch. Mixed batches and duplicate base forms are rejected.
+  Additional world subtypes, dynamic bases, other actors and mixed unsupported batches are refused.
 - Validation is closed per kind (see `protocol/v2/README.md`): unknown kinds, missing or foreign fields, empty
   exchanges, crimes without witnesses, zero form IDs, duplicate event IDs and more than 8 events are refused (HTTP 422).
 - Storage reuses the observation timeline: one `world_event` history row per event, written inside context admission's

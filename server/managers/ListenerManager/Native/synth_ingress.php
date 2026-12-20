@@ -1407,13 +1407,11 @@ function synth_protocol_validate_event(array $event): array
         && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'payload.schedule_arrival','issue'=>'capability_required']]);
     if ($event['type']==='context' && array_key_exists('reading_event',$event['payload'])
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
-            || !in_array('context.reading_events',$event['capabilities'],true)))
-        synth_protocol_fail('invalid_reading_event',422,[['field'=>'capabilities','issue'=>'flat_reading_events_required']]);
+        && !\Synth\Managers\ReadingManager\ReadingEvent::isAllowedOn($event))
+        synth_protocol_fail('invalid_reading_event',422,[['field'=>'capabilities','issue'=>'reading_events_required']]);
     if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
-            || !in_array('context.world_events',$event['capabilities'],true)))
-        synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'flat_world_events_required']]);
+        && !\Synth\Managers\ContextManager\WorldEvent::isAllowedOn($event))
+        synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_required']]);
     // Lock picked, terminal hacked, items crafted and location cleared need their own listing (detail_events grant).
     if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
         && \Synth\Managers\ContextManager\WorldEvent::needsDetail($event['payload']['world_events'],$event))

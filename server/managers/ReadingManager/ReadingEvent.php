@@ -66,14 +66,30 @@ final class ReadingEvent
     }
 
     /**
-     * Tells whether an event may use readings: v2, flat and negotiated.
+     * Tells whether an event may use readings: negotiated v2, with a restricted VR subset.
      *
      * @param array<string, mixed> $event The decoded wire event.
      */
     public static function isAllowedOn(array $event): bool
     {
-        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
-            && in_array('context.reading_events', $event['capabilities'] ?? [], true);
+        $caps = $event['capabilities'] ?? [];
+        if (($event['protocol_version'] ?? 1) !== 2) {
+            return false;
+        }
+        if (($event['runtime_variant'] ?? '') === 'flat') {
+            return in_array('context.reading_events', $caps, true);
+        }
+        if (($event['runtime_variant'] ?? '') !== 'vr' || ($event['runtime_version'] ?? '') !== '1.2.72'
+            || !in_array('context.vr_observations.v1', $caps, true)) {
+            return false;
+        }
+        if (($event['type'] ?? '') === 'init') {
+            return true;
+        }
+        // A remote magazine read proves identity only. Private notes and body text stay local.
+        $reading = $event['payload']['reading_event'] ?? [];
+        return ($reading['kind'] ?? '') === 'magazine' && !array_key_exists('text', $reading)
+            && ($reading['text_truncated'] ?? null) === false;
     }
 
     /**

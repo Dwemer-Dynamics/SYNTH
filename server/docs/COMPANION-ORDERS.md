@@ -4,9 +4,9 @@
 `take_a_seat` and `set_pace` actions. The server names the order; the game applies it. Paired client note: `client/docs/design/COMPANION-ORDERS.md`.
 Source and disposable-test checks only; nothing here was run in the game.
 
-- **Negotiation.** The catalogue offers an order only for flat protocol-v2 owned player text/audio input whose
+- **Negotiation.** The catalogue offers an order only for flat or VR protocol-v2 owned player text/audio input whose
   client advertised `dialogue.turn_ownership`, `action.order_verified` and the order's own capability
-  (`managers/ActionsManager/CompanionOrders.php`). VR, autonomous turns, narration and older clients never see them.
+  (`managers/ActionsManager/CompanionOrders.php`). Autonomous turns, narration and older clients never see them.
 - **No arguments.** Except Set Pace's pace, the model leaves every parameter blank. A target, argument, seat or place is refused when the
   command is encoded and again when the intent is emitted. The order addresses only the captured NPC.
 - **Set Pace.** `SetPace` is offered only while the captured NPC holds a SYNTH Follow order: this session's newest
@@ -80,7 +80,7 @@ is on (see Willingness below).
   (`CompanionOrders::groupAnswerSection()`, from `TurnPromptBuilder`): one public phrase per member ("Nick Valentine
   will not do it.", "Codsworth needs it explained.", "You will do it."), no reasons. With no decision at all it only
   says nobody agreed.
-- **Limits.** The flat game holds 4 SYNTH orders at once, so a fifth member is answered `every order slot is in use`.
+- **Limits.** Each runtime holds 4 SYNTH orders at once, so a fifth member is answered `every order slot is in use`.
   A late or refused member is reported as unconfirmed, never as success. Not run in the game.
 
 Tests: `CompanionOrdersTest` (database-free) was deleted in R04 as a slow root test. Not covered here: the database-backed emission and result path

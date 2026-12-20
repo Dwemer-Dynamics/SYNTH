@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "plugin"))
 from audit_release_tree import AuditError, LANES, MENU_FILES, MENU_TARGET, audit_path, build_file_manifest, _directory_entries  # noqa: E402
 from verify_papyrus_pex import verify_bundle
 from build_gameplay import build_plugin
-from build_wait_script import FILES as WAIT_FILES, verify_wait_bundle
+from build_wait_script import FILES as WAIT_FILES, controller_source, verify_wait_bundle
 
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 
@@ -41,17 +41,18 @@ def stage_release(lane: str, dll: Path, stage: Path, papyrus_build: Path | None 
     if lane == "flat":
         for file in MENU_FILES:
             _copy(REPOSITORY_ROOT / "Data/PrismaUI/views/SYNTH" / file, stage / MENU_TARGET / file)
-        (stage / 'Data/SYNTH.esp').write_bytes(build_plugin())
-        wait_build = REPOSITORY_ROOT / 'out/wait-papyrus'
-        wait_data = ((wait_build / 'SYNTHWait.pex').read_bytes(),
-                     (REPOSITORY_ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes(),
-                     (wait_build / 'wait-build-manifest.json').read_bytes(),
-                     (REPOSITORY_ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes())
-        verify_wait_bundle(wait_data[0], wait_data[2], wait_data[1], wait_data[3])
-        for name, data in zip(WAIT_FILES, wait_data):
-            target = stage / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+    vr = lane == "vr"
+    (stage / 'Data/SYNTH.esp').write_bytes(build_plugin())
+    wait_build = REPOSITORY_ROOT / ('out/vr-orders' if vr else 'out/wait-papyrus')
+    wait_data = ((wait_build / 'SYNTHWait.pex').read_bytes(),
+                 controller_source(vr),
+                 (wait_build / 'wait-build-manifest.json').read_bytes(),
+                 (REPOSITORY_ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes())
+    verify_wait_bundle(wait_data[0], wait_data[2], wait_data[1], wait_data[3], vr)
+    for name, data in zip(WAIT_FILES, wait_data):
+        target = stage / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
     for license_name in lane_config["licenses"]:
         _copy(REPOSITORY_ROOT / "packaging/licenses" / license_name, stage / "LICENSES" / license_name)
     _copy(REPOSITORY_ROOT / "LICENSE", stage / "LICENSE")

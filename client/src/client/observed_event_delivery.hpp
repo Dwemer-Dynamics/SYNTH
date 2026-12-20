@@ -108,10 +108,11 @@ public:
           actor_events_{client_.runtime_session_id(),session_.generation(),dependencies.variant},
           observed_dialogue_enabled_{dependencies.variant == core::RuntimeVariant::flat && dependencies.observed_dialogue_available},
           dialogue_observations_{session_.generation()},
-          reading_events_enabled_{dependencies.variant == core::RuntimeVariant::flat && dependencies.reading_events_available},
+          reading_events_enabled_{dependencies.reading_events_available},
           reading_events_{session_.generation()},
-          world_events_enabled_{dependencies.variant == core::RuntimeVariant::flat && dependencies.world_events_available},
-          world_events_{session_.generation()},
+          world_events_enabled_{dependencies.world_events_available ||
+              (dependencies.variant == core::RuntimeVariant::vr && dependencies.reading_events_available)},
+          world_events_{session_.generation(), dependencies.variant},
           player_events_{session_.generation(), dependencies.variant} {
         if (!busy_ || !current_turn_ || !notify_)
             throw std::invalid_argument{"observed event delivery requires busy, turn and notification sinks"};
@@ -380,6 +381,11 @@ public:
     // Game pump only: one serial per observed world event of this session, consumed even if capture fails.
     [[nodiscard]] std::uint64_t next_world_event_serial() noexcept { return ++world_event_serial_; }
     [[nodiscard]] bool observe_world_events(Snapshot scene, std::vector<core::WorldEvent> events) {
+        if (scene && scene->variant() == core::RuntimeVariant::vr) {
+            for (const auto& event : events) {
+                if (core::vr_rest_event(event) ? !client_.vr_rest_ready() : !client_.activation_events_ready()) return false;
+            }
+        }
         return world_event_capture_ready() && world_events_.enqueue(std::move(scene), std::move(events));
     }
 
@@ -405,7 +411,8 @@ public:
                         std::nullopt, {}, {}, nullptr, {}, {}, capture);
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                     if (result.status == RequestStatus::complete) {
-                        if (world_events_.finish(capture, true)) note_world_reaction(capture->events);
+                        if (world_events_.finish(capture, true) && capture->scene->variant() == core::RuntimeVariant::flat)
+                            note_world_reaction(capture->events);
                         world_event_failure_reported_.store(false, std::memory_order_release);
                     } else if (result.status == RequestStatus::http_failure && result.http_status >= 400 &&
                         result.http_status < 500 && result.http_status != 408 && result.http_status != 429) {

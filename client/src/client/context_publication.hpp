@@ -239,9 +239,9 @@ public:
                 result.push_back("context.observed_dialogue");
                 result.push_back("context.dialogue_topic");
             }
-            // Reading capture is an audited flat adapter; VR never advertises it.
+            // Full reading capture is flat only. VR offers a restricted subset below.
             if (reading_events_available) result.push_back("context.reading_events");
-            // World events come from audited flat observers only; VR never advertises them.
+            // Full world observation is flat only.
             if (world_events_available) result.push_back("context.world_events");
             // Only a flat adapter that can read the BGSLocation set offers the catalog export; VR never does yet.
             if (location_catalog_available) result.push_back("world.location_catalog");
@@ -313,8 +313,8 @@ public:
         if (variant == core::RuntimeVariant::flat && name_targeting && result.size() < capabilities_max)
             result.push_back("speech.name_targeting.v1");
         // Follow a named nearby actor, a fifth companion order ([Actions] CompanionOrders and the order adapter). Listed
-        // last so a full manifest drops it instead of an existing capability; VR never lists it.
-        if (variant == core::RuntimeVariant::flat && orders_available && result.size() < capabilities_max)
+        // last so a full manifest drops it instead of an existing capability.
+        if (orders_available && result.size() < capabilities_max)
             result.push_back("action.follow");
         // Use PipVision ([Actions] UsePipVision): an NPC may choose one PipVision look on a direct player line. VR never
         // lists it (no proven headset capture for this path). Listed last so a full manifest drops it.
@@ -393,6 +393,13 @@ public:
         // Older servers reject the desktop token on VR. Keep this optional after all single-item grants.
         if (vr_equipment_offered && result.size() < capabilities_max)
             result.push_back("action.vr_worn_gear.v1");
+        if (variant == core::RuntimeVariant::vr && reading_events_available && result.size() < capabilities_max)
+            result.push_back("context.vr_observations.v1");
+        if (variant == core::RuntimeVariant::vr && world_events_available && result.size() + 3 <= capabilities_max) {
+            result.push_back("context.world_events");
+            result.push_back("context.world_events.vr.v1");
+            result.push_back("context.world_events.activation.v1");
+        }
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

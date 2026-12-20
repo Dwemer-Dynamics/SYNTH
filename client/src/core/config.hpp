@@ -49,6 +49,7 @@ struct InputConfig {
     bool operator==(const InputConfig&) const = default;
     bool push_to_talk_enabled{true};
     bool open_microphone{false};
+    std::uint32_t vr_dashboard_button{};
 };
 
 struct HotkeysConfig {
@@ -400,6 +401,8 @@ inline void apply(Config& config,
         config.input.push_to_talk_enabled = parse_bool(value, qualified);
     else if (section == "Input" && key == "OpenMicrophone")
         config.input.open_microphone = parse_bool(value, qualified);
+    else if (section == "Input" && key == "VRDashboardButton")
+        config.input.vr_dashboard_button = parse_range(value, 0, 4, qualified);
     else if (section == "Hotkeys" && key == "TalkToNPC")
         config.hotkeys.talk_to_npc = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "ToggleVoice")

@@ -49,7 +49,7 @@ enum class RuntimeActionName : unsigned char {
     follow_player,
     stop_following,
     take_a_seat,
-    // Set the pace of a held SYNTH Follow order (pace: 0 default, 1 walk, 2 jog, 3 run); flat only.
+    // Set the pace of a held SYNTH Follow order (pace: 0 default, 1 walk, 2 jog, 3 run).
     set_pace,
     // Player-confirmed actions (action.player_confirm), run only after the player's Yes; flat only.
     spawn_caps,
@@ -73,7 +73,7 @@ enum class RuntimeActionName : unsigned char {
     go_to_place,
     // Walk to one named nearby NPC (form = that actor's FormID); flat only.
     move_to,
-    // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player; flat only.
+    // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player.
     follow_actor,
 };
 

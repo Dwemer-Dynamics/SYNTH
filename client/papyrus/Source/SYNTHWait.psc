@@ -737,25 +737,22 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
         ReferenceAlias actorAlias = owner.GetAlias(24 + slot) as ReferenceAlias
         ReferenceAlias targetAlias = owner.GetAlias(28 + slot) as ReferenceAlias
         If owner.IsRunning() && followAlias && sitAlias && seatAlias && walkAlias && jogAlias && runAlias && actorAlias && targetAlias && CurrentOrder(ticket)
-            ObjectReference previous = followAlias.GetReference()
-            ObjectReference pacing = walkAlias.GetReference()
-            If !pacing
-                pacing = jogAlias.GetReference()
-            EndIf
-            If !pacing
-                pacing = runAlias.GetReference()
-            EndIf
-            If !previous
-                previous = pacing
-            EndIf
-            If !previous
-                previous = sitAlias.GetReference()
-            EndIf
-            If !previous
-                previous = actorAlias.GetReference()
-            EndIf
-            ; Never clear a slot another actor holds.
-            If !previous || previous.GetFormID() == actorId
+            ; Check every package holder before touching any alias, including a partially filled slot.
+            ObjectReference previous = None
+            Bool ours = True
+            Int kind = 0
+            While ours && kind < 7
+                If kind != 2
+                    ReferenceAlias holder = owner.GetAlias(kind * 4 + slot) as ReferenceAlias
+                    ObjectReference occupant = holder.GetReference()
+                    If occupant
+                        ours = occupant.GetFormID() == actorId
+                        previous = occupant
+                    EndIf
+                EndIf
+                kind += 1
+            EndWhile
+            If ours && CurrentOrder(ticket)
                 If mode == 2 || !subject || subject.IsDead() || subject.IsDisabled() || subject == Game.GetPlayer()
                     followAlias.Clear()
                     sitAlias.Clear()
@@ -828,8 +825,8 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
                     sitAlias.ForceRefTo(subject)
                     success = sitAlias.GetReference() == subject && seatAlias.GetReference() == seat
                 EndIf
-                If subject && CurrentOrder(ticket)
-                    subject.EvaluatePackage(True)
+                If subject && CurrentOrder(ticket) && (success || previous)
+                    subject.EvaluatePackage(False)
                 EndIf
                 If success && mode == 2
                     success = followAlias.GetReference() == None && sitAlias.GetReference() == None && seatAlias.GetReference() == None && walkAlias.GetReference() == None && jogAlias.GetReference() == None && runAlias.GetReference() == None && actorAlias.GetReference() == None && targetAlias.GetReference() == None
@@ -863,11 +860,16 @@ Function ResetOrdersByFormId(String ticket) Global
             ReferenceAlias held = owner.GetAlias(alias) as ReferenceAlias
             Actor previous = None
             If held
-                previous = held.GetActorReference()
-                held.Clear()
+                ; Seat and follow-target aliases carry no package. Leave their actors alone.
+                If (alias < 8 || alias >= 12) && alias < 28
+                    previous = held.GetActorReference()
+                EndIf
+                If CurrentOrder(ticket)
+                    held.Clear()
+                EndIf
             EndIf
-            If previous
-                previous.EvaluatePackage(True)
+            If previous && CurrentOrder(ticket)
+                previous.EvaluatePackage(False)
             EndIf
             success = held && held.GetReference() == None
             alias += 1

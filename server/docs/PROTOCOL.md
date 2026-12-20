@@ -888,7 +888,9 @@ docs/READING-EVENTS.md and schemas/reading-event.schema.json.
 
 Flat sessions that register context.world_events receive status.world_events and may send one optional
 context.world_events list of 1 to 8 closed events (crime witnessed, fast travel, furniture used, item picked up,
-container exchange, downed). The server stores one history row per event for the NPCs present; VR is rejected. See
+container exchange, downed). The server stores one history row per event for the NPCs present.
+VR 1.2.72 can negotiate magazine titles and paired sleep/wait outcomes via `context.vr_observations.v1`
+with reading and world grants respectively. It has a separate negotiated subset for player furniture use and activations. See
 docs/WORLD-EVENTS.md and schemas/world-events.schema.json.
 
 Quest-aware NPC prompts project only that responder's save-visible, directly addressed

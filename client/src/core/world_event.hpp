@@ -260,4 +260,28 @@ struct WorldEvent final {
     }
 };
 
+// Closed VR subset of mod_event. No caller-supplied prose is admitted.
+struct VrRestOutcome { int signal; std::string_view name, text; };
+inline constexpr VrRestOutcome vr_rest_outcomes[]{
+    {2, "sleep_completed", "The player finished sleeping."},
+    {-1, "sleep_interrupted", "The player's sleep was interrupted."},
+    {4, "wait_completed", "The player finished waiting."},
+    {-3, "wait_interrupted", "The player's wait was interrupted."}
+};
+
+inline bool vr_rest_event(const WorldEvent& event) {
+    if (event.kind != WorldEventKind::mod_event || event.source != "synthvr") return false;
+    for (const auto& outcome : vr_rest_outcomes)
+        if (outcome.name == event.name && outcome.text == event.text) return true;
+    return false;
+}
+
+// Only the player can be the subject of the two VR subscriptions.
+[[nodiscard]] inline bool vr_world_event(const WorldEvent& event) {
+    if (!event.object || (event.object->form_id >> 24) == 0xff) return false;
+    return event.kind == WorldEventKind::object_activated ||
+        (event.kind == WorldEventKind::furniture_used && event.actor && event.actor->form_id == 0x14 &&
+            event.actor->origin_plugin == "Fallout4.esm");
+}
+
 }  // namespace synth::core

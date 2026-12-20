@@ -224,6 +224,14 @@ public:
             std::ranges::find(options_.capabilities, "dialogue.native_turn") != options_.capabilities.end() &&
             std::ranges::find(options_.capabilities, "dialogue.turn_ownership") != options_.capabilities.end();
     }
+    // VR orders ride an acknowledged owned turn and must survive manifest truncation individually.
+    [[nodiscard]] bool vr_order_ready(std::string_view capability) const noexcept {
+        const auto listed=[&](std::string_view name) {
+            return std::ranges::find(options_.capabilities,name)!=options_.capabilities.end();
+        };
+        return options_.runtime_variant=="vr" && options_.runtime_version=="1.2.72" && native_turn_ready() &&
+            listed("action.order_verified") && listed(capability);
+    }
     [[nodiscard]] bool native_turn_ready() const noexcept {
         return native_turn_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -418,6 +426,10 @@ public:
     }
     [[nodiscard]] bool world_events_ready() const noexcept {
         return world_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool vr_rest_ready() const noexcept {
+        return world_events_ready() && options_.runtime_variant == "vr" &&
+            std::ranges::find(options_.capabilities, "context.vr_observations.v1") != options_.capabilities.end();
     }
     // Small deeds (lock picked, terminal hacked, items crafted, location cleared): world events plus the detail_events grant.
     [[nodiscard]] bool detail_events_ready() const noexcept {
@@ -848,15 +860,23 @@ public:
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->observed_dialogue &&
                 std::ranges::find(options_.capabilities,"context.observed_dialogue")!=options_.capabilities.end(),
                 std::memory_order_release);
-            // Reading context is flat-only and needs both the capability and the server's explicit grant.
-            reading_events_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+            const bool vr_observations = vr_init &&
+                std::ranges::find(options_.capabilities, "context.vr_observations.v1") != options_.capabilities.end();
+            // Reading context is restricted on VR and needs both the capability and the server's explicit grant.
+            reading_events_negotiated_.store((supported_init || vr_observations) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->reading_events &&
-                std::ranges::find(options_.capabilities,"context.reading_events")!=options_.capabilities.end(),
+                (vr_observations || (options_.runtime_variant == "flat" &&
+                    std::ranges::find(options_.capabilities,"context.reading_events")!=options_.capabilities.end())),
                 std::memory_order_release);
-            // World events are flat-only and need both the capability and the server's explicit grant.
-            world_events_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+            // World events are restricted on VR and need both the capability and the server's explicit grant.
+            const bool vr_world = vr_init && status->activation_events &&
+                std::ranges::find(options_.capabilities, "context.world_events.vr.v1") != options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities, "context.world_events.activation.v1") != options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities, "context.world_events") != options_.capabilities.end();
+            world_events_negotiated_.store((supported_init || vr_observations || vr_world) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->world_events &&
-                std::ranges::find(options_.capabilities,"context.world_events")!=options_.capabilities.end(),
+                (vr_observations || vr_world || (options_.runtime_variant == "flat" &&
+                    std::ranges::find(options_.capabilities,"context.world_events")!=options_.capabilities.end())),
                 std::memory_order_release);
             // Older servers refuse an unknown kind for the whole list, so the small deeds wait for their own grant.
             detail_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->detail_events &&
@@ -869,6 +889,7 @@ public:
                 std::ranges::find(options_.capabilities,"context.world_events.detail.v3")!=options_.capabilities.end(),
                 std::memory_order_release);
             activation_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->activation_events &&
+                (supported_init || vr_world) &&
                 std::ranges::find(options_.capabilities,"context.world_events.activation.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
             perk_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->perk_events &&
@@ -1103,6 +1124,9 @@ public:
                 throw std::invalid_argument{"server did not acknowledge reading event support"};
             if (!world_events.empty() && !world_events_ready())
                 throw std::invalid_argument{"server did not acknowledge world event support"};
+            if (options_.runtime_variant == "vr" && std::ranges::any_of(world_events, [&](const auto& value) {
+                    return core::vr_rest_event(value.event) ? !vr_rest_ready() : !activation_events_ready(); }))
+                throw std::invalid_argument{"server did not acknowledge this VR observation"};
             if (!detail_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_detail_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge detail world event support"};

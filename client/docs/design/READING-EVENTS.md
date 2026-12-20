@@ -1,10 +1,10 @@
-# Player reading events (flat candidate)
+# Player reading events
 
-Flat-only, negotiated `context.reading_events`: when the player reads a terminal entry or a magazine, a
+On flat, negotiated `context.reading_events`: when the player reads a terminal entry or a magazine, a
 terminal launches a holotape, or (with mods) the player reads a book, the client copies its title and text (bounded) and publishes
 it as one `payload.reading_event` on its own context. The server records it so **only the addressed
 (target) NPC** can recall it. It is copied game text and the fact that the player opened it. It never
-claims that anyone else read, heard or understood it. VR does not offer the capability.
+claims that anyone else read, heard or understood it.
 
 **Paper notes are private and are never captured by this feature.** They stay under the readable-notes
 design ([READABLE-NOTES.md](READABLE-NOTES.md): shared only by an explicit `/share-note` to the one addressed NPC).
@@ -64,3 +64,25 @@ Source: `src/fallout/flat/flat_reading_events.hpp`, `src/core/reading_event.hpp`
 
 No gameplay evidence exists. Everything above the adapter is covered by native unit tests and
 the golden fixtures; the adapter compiles in the flat lane only.
+
+## Optional VR observations
+
+From the client directory, run
+`python plugin/build_vr_observations.py --compiler <Caprica.exe> --imports <local-pex-directory>`
+with the pinned 0.1.5 compiler and original game script imports. The independent add-on in
+`out/vr-observations/Data` contains SYNTHVRObservations.esp and Scripts/SYNTHVRObservations.pex.
+The builder checks the source and both output hashes and reads back each file. A source change
+requires reviewing and updating the canonical hashes together.
+Keep both together. Its start-enabled quest registers for player sleep and wait and watches up
+to 16 nearby perk magazine references every three seconds. Runtime qualification is pending.
+
+On VR 1.2.72 the loaded plugin and both VM bindings permit offering `context.vr_observations.v1`
+for title and rest history only. Each feed waits for its own accepted v2 init grant.
+OnRead from a watched reference sends only the resolved magazine title and base identity.
+Discovery can miss fast reads. No Pip-Boy, notes, terminals, body text or automatic narration.
+The usual ten-minute repeat suppression and addressed actor or private narrator scope apply.
+
+A matching stop reports sleep or wait as completed or interrupted through a fixed `synthvr`
+mod_event. A start alone, a menu cancellation before start and a clock change report nothing.
+The history audience is the captured scene after closing the menu. Ignoring mod_event suppresses
+these rows too. There is no Smart Wait, diary trigger or public mod event submission on VR.

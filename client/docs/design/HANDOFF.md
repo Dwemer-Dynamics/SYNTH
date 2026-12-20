@@ -1,5 +1,7 @@
 # SYNTH developer handoff
 
+VR companion orders require the order-only script build and verified reset described in [Companion orders](COMPANION-ORDERS.md). Headset acceptance remains open.
+
 See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
 Only observed meeting arrivals enter context. Simulated stops can prompt a loaded walk.
 Verified work packages stay active while the same owner and stationary actor keep passing checks.
@@ -12,7 +14,7 @@ not identify a missing voice resource or authorize synthesis.
 
 ## VR dashboard shortcuts
 
-The VR keyboard binding uses [HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) and existing desktop dashboard routes. Motion-controller navigation and in-headset editing remain unsupported.
+[VR HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) shares one gesture owner between the keyboard and an optional OpenVR motion button. The headset can display chat and refresh server status. Editing still uses the desktop dashboard. Controller profiles, overlay recovery and headset visibility need runtime qualification.
 
 ## Speech mix and music restoration
 
@@ -20,6 +22,12 @@ See [game audio and speech](NPC-SPEECH-OWNERSHIP.md#game-audio-and-speech).
 Only the runtime adapter reads sound categories and actor state. Playback reports audible
 foreground state after the game-thread pump. Verify attenuation units, slider response,
 collision and restoration independently on flat and VR.
+
+## VR container observations
+
+[Local close receipts](ACTION-INVENTORY-OBSERVATIONS.md#vr-container-close-receipt)
+require inventory mappings plus the VR menu map lock and reference handle resolver.
+Automated transfers, gift attribution and consumption stay disabled.
 
 ## VR equipment
 
@@ -288,14 +296,18 @@ queue pressure remain in-game checks. There is no model-answer review, game run 
 
 ## Player reading candidate
 
-Flat-only `context.reading_events` carries the bounded title and text of a book, magazine,
+See [optional VR observations](READING-EVENTS.md#optional-vr-observations) for magazine titles and paired rest stops.
+
+On flat, `context.reading_events` carries the bounded title and text of a book, magazine,
 terminal entry or terminal-launched holotape the player just read, one per context, through the existing
 observation timeline on the server. The off-game contract, codec and queue are tested; the adapter is
 not checked in game, and Pip-Boy inventory reads are not captured. See [READING-EVENTS.md](READING-EVENTS.md).
 
 ## World events candidate
 
-Flat-only `context.world_events` sends furniture used, items picked up, exchanges with a companion and the player or a
+VR can send player furniture entry and activator use with both mapped sources and grants.
+
+On flat, `context.world_events` sends furniture used, items picked up, exchanges with a companion and the player or a
 teammate going down as one closed list on its own context; witnessed crimes are behind `[RpgEvents] CrimeEvents`
 (off). Fast travel and the package procedure are not sent. Nothing is checked in game. See
 [WORLD-EVENTS.md](WORLD-EVENTS.md).
