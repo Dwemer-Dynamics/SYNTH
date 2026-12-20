@@ -190,7 +190,7 @@ public:
             if (!entry.sleep) {
                 if (!progress.loaded) continue;
                 if (progress.at_marker) {
-                    if (entry.meet || progress.hold_attempted) continue;
+                    if (entry.meet || progress.hold_attempted || !runtime.conversation_actions_ready()) continue;
                     // Submit once per occurrence. An interrupted or manually released hold stays released.
                     progress.hold_attempted = true;
                     const auto deadline = now + std::chrono::seconds{20};
