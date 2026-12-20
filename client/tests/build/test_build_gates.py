@@ -435,7 +435,9 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("dialogue_.cancel_microphone();", stop)
         fallback = delivery.split("~SpeechDelivery() {", 1)[1].split("}", 1)[0]
         self.assertLess(fallback.index("join_jobs();"), fallback.index("halt_playback();"))
-        self.assertIn("void join_jobs() noexcept { speech_.shutdown(tasks::ShutdownMode::cancel_pending); }", delivery)
+        self.assertIn("void join_jobs() noexcept { { std::scoped_lock lock{filler_mutex_}; cancel_filler(); "
+                      "if (filler_lane_) filler_lane_->shutdown(tasks::ShutdownMode::cancel_pending); } "
+                      "speech_.shutdown(tasks::ShutdownMode::cancel_pending); }", " ".join(delivery.split()))
         self.assertIn('tasks::TaskLanes speech_{{tasks::LaneConfig{"speech", 16, 4, 3}}, 1};', delivery)
         self.assertIn("SpeechDelivery speech_;", session)
         self.assertLess(session.index("presentation::NotificationQueue notifications_;"), session.index("SpeechDelivery speech_;"))
@@ -562,8 +564,9 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("if (count != nullptr) return std::nullopt;", metadata)
         self.assertIn("if (value == 0) return std::nullopt;", metadata)
         discovery = capture.split("inline NearbyActorSnapshots nearby_actors(", 1)[1].split("return captured;", 1)[0]
+        handle = r", candidate\.handle" if "with_observation_handle(" in capture else ""
         self.assertRegex(discovery, r"actor_snapshot\(\*candidate\.reference, playthrough,\s*"
-                         r"const_cast<RE::PlayerCharacter\*>\(&player\),\s*false, false\)")
+                         r"const_cast<RE::PlayerCharacter\*>\(&player\),\s*false, false" + handle + r"\)")
         selected = capture.split("selected_actor_details(", 1)[1].split("struct NearbyActorSnapshots", 1)[0]
         self.assertIn("actor_snapshot(*actor, selected.playthrough_id(), player, true, true)", selected)
         self.assertIn("if (!bootstrap && !isolated)", flat)
@@ -636,7 +639,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("SYNTH targeted prompt is no longer valid; no message was sent", drain)
         self.assertEqual(drain.count("submit_text("), 2)
         self.assertIn('target.manual_chat', drain)
-        self.assertIn('session->submit_text(std::move(snapshot), std::move(submission->text))', drain)
+        self.assertIn('session->submit_text(std::move(snapshot), std::move(submission->text), nullptr, chat_composing)', drain)
         self.assertIn('if (session.get() != owner || runtime->generation() != generation) return;', drain)
         self.assertNotIn('session->submit_text(runtime->capture_snapshot', drain)
         session = read("src/client/plugin_session.hpp")
@@ -660,8 +663,14 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         # Refused visibly before enrichment, request submission or turn replacement; never rerouted to Standard.
         self.assertLess(refusal, queue.index("enrich_selected_actor("))
         self.assertLess(refusal, queue.index("requests_.submit_text("))
-        self.assertIn("push_notification(", queue[refusal : queue.index("return false;", refusal)])
-        self.assertNotIn('"STANDARD"', queue)
+        rejected = queue[refusal : queue.index("}", refusal)]
+        self.assertLess(rejected.index("push_notification("), rejected.index("return false;"))
+        self.assertLess(refusal, queue.index("begin_player_turn("))
+        self.assertIn("const auto controls = retained_controls.value_or(server_control_.state().selection);", queue)
+        # Only a comparison for retained conversation filler may mention Standard.
+        filler = 'controls.mode == "STANDARD" && controls.audience == protocol_native::AudienceIntent::normal'
+        self.assertIn(filler, queue.split("if (FillerAdmission::available(filler_variant_) && retained_controls &&", 1)[1].split("{", 1)[0])
+        self.assertNotIn('"STANDARD"', queue.replace(filler, "", 1))
         self.assertIn("if (retained_controls) dialogue_.watch_autochat(", queue)
         # A text-only queued caption keeps the watched flow busy.
         probe = session[session.index("autochat_departure_probe(") : session.index("void submit_autochat_departure(")]
@@ -923,7 +932,12 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("conversation_target(*snapshot, controls, &*retained,", recording)
         self.assertIn("const auto controls = voice_controls_", recording)
         self.assertIn("std::exchange(voice_turn_, {})", recording)
-        self.assertIn("selected, turn};", recording)
+        self.assertIn('const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";', recording)
+        missing = recording.split("if (!selected && !untargeted) {", 1)[1].split("}", 1)[0]
+        self.assertIn("return std::nullopt;", missing)
+        self.assertIn("VoiceTurn result{std::move(*wave), controls, untargeted ? std::nullopt : selected, turn, {}};", recording)
+        self.assertIn("return result;", recording)
+        self.assertIn("const auto target = voice->target ? identity(*voice->target) : identity(snapshot->player());", voice)
         self.assertNotIn("current_controls()", recording)
         for lane in ("flat", "vr"):
             entry = read(f"src/{lane}/plugin_entry.cpp")
@@ -948,7 +962,8 @@ class PowerShellBuildScriptTests(unittest.TestCase):
             self.assertIn("session->cancel_voice_capture()", capture)
             self.assertIn("voice_capture_down = false", capture)
         text_admission = session.split("bool submit_text(", 1)[1].split("bool external_ready()", 1)[0]
-        self.assertIn("if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent))", text_admission)
+        self.assertIn("if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, "
+                      "turn->intent, chat_composing, turn->object_npc))", " ".join(text_admission.split()))
         self.assertIn("dialogue_.admit_text(*snapshot, std::move(text), retained, client_.native_turn_ready(),", text_admission)
         text_turn = session.split("bool queue_text_for_actor(", 1)[1].split("static std::optional<std::string> clipboard_text", 1)[0]
         self.assertLess(text_turn.index("enrich_selected_actor(snapshot, target)"), text_turn.index("requests_.submit_text("))
@@ -1065,8 +1080,11 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("invalidate_response(owner)", session)
         self.assertIn("{line.request_id, line.line_id}", rechat)
         self.assertIn("client_.uses_rechat_parent_contract() ? std::optional{rechat.parent}", rechat)
-        self.assertIn('deadline, begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line)))', text_turn)
-        self.assertIn("deadline, voice->turn))", voice)
+        owner = 'const auto owner = begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line);'
+        self.assertLess(text_turn.index(owner), text_turn.index("requests_.submit_text("))
+        self.assertIn("requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner)", text_turn)
+        self.assertIn("requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, "
+                      "voice->turn, std::move(voice->name_candidates)))", " ".join(voice.split()))
         self.assertEqual(dialogue.count("voice_turn_ = begin_turn();"), 2)
         self.assertEqual(session.count("[this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }"), 1)
         self.assertEqual(session.count("[this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); }"), 1)
@@ -1167,7 +1185,10 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertNotIn("mutex", cancel)
         self.assertIn("WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING", transport)
         self.assertIn("now >= deadline", transport)
-        self.assertIn("context_.publish(snapshot, subject, cancellation)", read("src/client/visual_capture.hpp"))
+        describe = read("src/client/visual_capture.hpp").split("std::optional<Described> describe(", 1)[1].split("bool react(", 1)[0]
+        self.assertLess(describe.index("context_.publish(frozen.snapshot, frozen.subject, cancellation)"),
+                        describe.index("client_.send_visual_capture("))
+        self.assertIn("context_outcome.context_binding, action_id, background_portrait", describe)
 
     def test_windows_detection_is_powershell_51_safe(self) -> None:
         for relative in self.scripts:
@@ -1235,11 +1256,24 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertLess(session.index("    ActivationTriggers activation_;"), session.index("    DiaryRequests diary_;"))
         self.assertLess(session.index("    DiaryRequests diary_;"), session.index("    VisualCapture vision_;"))
         submit = vision.split("bool submit(", 1)[1].split("private:", 1)[0]
-        self.assertLess(submit.index("observations_.enrich_selected_actor("), submit.index("capture_game_window_pixels()"))
-        self.assertLess(submit.index("capture_game_window_pixels()"), submit.index("network_.try_submit("))
-        self.assertLess(submit.index("media_capture::encode_jpeg(*pixels)"), submit.index("client_.upload_media("))
-        self.assertIn("tasks::TaskLanes::track_activity(visual_tasks_,", submit)
-        self.assertIn("line_(line, snapshot, cancellation);", submit)
+        diary_request = session.split("return diary_.request(", 1)[1].split("});", 1)[0]
+        self.assertIn("retained ? dialogue_.selected_target(current, false, retained)", diary_request)
+        portrait = session.split("bool submit_visual_capture(", 1)[1].split("});", 1)[0]
+        retained = portrait.split("if (retained) {", 1)[1].split("}", 1)[0]
+        self.assertIn("if (auto target = dialogue_.selected_target(current, false, retained)) return identity(*target);", retained)
+        self.assertIn("return std::nullopt;", retained)
+        self.assertIn("std::forward<Pointed>(pointed)(*snapshot)", submit)
+        self.assertLess(submit.index("auto frozen = freeze("), submit.index("if (!frozen) return false;"))
+        self.assertLess(submit.index("if (!frozen) return false;"), submit.index("network_.try_submit("))
+        self.assertIn("tasks::TaskLanes::track_activity(background_portrait ? automatic_tasks_ : visual_tasks_,", submit)
+        worker = submit.split("frozen = std::move(*frozen)", 1)[1]
+        self.assertLess(worker.index("describe(frozen, cancellation,"), worker.index("react(frozen, *described, cancellation)"))
+        freeze, rest = vision.split("std::optional<Frozen> freeze(", 1)[1].split("std::optional<Described> describe(", 1)
+        describe, react = rest.split("bool react(", 1)
+        self.assertLess(freeze.index("observations_.enrich_selected_actor(snapshot, *subject)"),
+                        freeze.index("media_capture::capture_game_window_pixels(read_window)"))
+        self.assertLess(describe.index("media_capture::encode_jpeg(*frozen.pixels)"), describe.index("client_.upload_media("))
+        self.assertIn("line_(line, snapshot, cancellation);", react)
 
     def test_diary_hotkey_keeps_crosshair_identity_and_blocks_menu_input(self) -> None:
         entry = read("src/flat/plugin_entry.cpp")
@@ -1472,7 +1506,15 @@ class WaitPackageGates(unittest.TestCase):
             self.assertNotIn('SetRestrained',function)
             self.assertNotIn('ReleaseRestraint(',function)
         self.assertEqual(script.count('ReleaseRestraint(ticket, restraintOwner)'),1)
-        for forbidden in ('subject.MoveTo','anchor.MoveTo','SetPlayerTeammate','SetFactionRank'):
+        # Only the separate meeting and editor travel entry points can teleport. No wait helper can call them.
+        for name, moves in (('MeetArriveByFormIds', ['subject.MoveTo(spot']),
+                            ('TravelByFormIds', ['player.MoveTo(subject', 'subject.MoveTo(player', 'subject.MoveTo(spot'])):
+            self.assertNotIn(name.lower(), adapter.lower())
+            self.assertEqual(len(re.findall(rf'(?i)\b{name}\s*\(', script)), 1)
+            body = script.split('Function ' + name + '(', 1)[1].split('EndFunction', 1)[0]
+            self.assertEqual(re.findall(r'(?i)\w+\s*\.\s*MoveTo\s*\(\w+', body), moves)
+        self.assertEqual(len(re.findall(r'(?i)\.\s*MoveTo', script)), 4)
+        for forbidden in ('anchor.MoveTo','SetPlayerTeammate','SetFactionRank'):
             self.assertNotIn(forbidden,script)
 
     def test_wait_dispatch_is_scalar_and_release_preserves_original_identity(self):
@@ -1562,11 +1604,23 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('auto nearby = target && !untargeted ? session->prepare_chat_targets(snapshot)', hotkey)
         self.assertIn('Chatbox::request_open(*target, std::move(nearby))', hotkey)
         self.assertIn('target.manual_chat', host)
-        self.assertIn('session->submit_text(snapshot, std::move(submission->text), &target)', host)
+        self.assertIn('target.manual_chat ? session->submit_text(snapshot, std::move(submission->text), &target, chat_composing)',
+                      ' '.join(host.split()))
         self.assertIn('capture_actor_snapshot(now,target.form_id)', host)
         session = read('src/client/plugin_session.hpp')
         self.assertNotIn('std::optional<context::TargetContext> selected_target(', session)
-        selection = read('src/client/player_dialogue.hpp').split('std::optional<context::TargetContext> selected_target(', 1)[1]
+        dialogue = read('src/client/player_dialogue.hpp')
+        # Normal manual speech retains its listener. Commands use the separate pointed selector below.
+        admission = dialogue.split('std::optional<TextTurn> admit_text(', 1)[1].split('void watch_autochat(', 1)[0]
+        self.assertIn('const bool automatic = !everyone && retained && retained->automatic;', admission)
+        self.assertIn('conversation_target(snapshot, controls, everyone || automatic ? nullptr : retained, &nearby, automatic)', admission)
+        talk = dialogue.split('std::optional<context::TargetContext> conversation_target(', 1)[1]
+        bound = talk.split('if (retained) {', 1)[1].split('if (everyone) {', 1)[0]
+        for guard in ('retained->session.is_cancelled()', 'retained->session.generation() != snapshot.generation()',
+                      '!retained->matches(actor)', '!direct_eligible(actor)', 'if (distance > range) return {};'):
+            self.assertIn(guard, bound)
+        self.assertRegex(bound, r'return \{\};\s*(?://[^\n]*)?\s*\}\s*$')
+        selection = dialogue.split('std::optional<context::TargetContext> selected_target(', 1)[1]
         retained = selection.split('if (retained) {', 1)[1].split('if (snapshot.variant()', 1)[0]
         for guard in ('session.is_cancelled()', 'retained->matches(actor)', 'eligible(actor)', 'maximum_distance'):
             self.assertIn(guard, retained)
@@ -1627,10 +1681,6 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('retained->conversation_mode', dialogue)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ConversationApproachGates(unittest.TestCase):
     def test_owned_cleanup_pumps_without_a_network_session_after_world_dwell(self):
         source=read('src/flat/plugin_entry.cpp')
@@ -1650,20 +1700,30 @@ class ConversationApproachGates(unittest.TestCase):
         self.assertEqual(2,requests.count('hold_conversation_actor(target,cancellation,controls.mode)'))
         self.assertIn('conversation_approach_mode(mode)',requests)
         self.assertNotIn('hold_conversation_actor',source)
-        actions=source[source.index('const auto* action = std::get_if<protocol_native::Action>'):source.index('// Continuations retain the same rollback owner')]
-        self.assertLess(actions.index('conversation_holds_.suspend(cancellation)'),actions.index('actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner))'))
+        # Check each dispatch site independently so one callback cannot satisfy the other's guard.
+        sections = source.split('// Continuations retain the same rollback owner', 1)[0].split(
+            'const auto* action = std::get_if<protocol_native::Action>')
+        self.assertEqual(len(sections), 3)
+        for body, token in zip(sections[1:], ('token', 'cancellation')):
+            self.assertEqual(body.count('actions_.enqueue('), 1)
+            self.assertLess(body.index(f'conversation_holds_.suspend({token})'), body.index('actions_.enqueue('))
+        self.assertIn('actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner), '
+                      'early ? line.request_id : std::string{});', sections[2])
         # The queue lock never spans the social release's native call; dispatch requires the same front.
         pump=source[source.index('void pump(std::uint64_t generation'):source.index('// Return copied presentation ownership')]
         self.assertNotIn('drain_social_action(',pump)
         self.assertIn('if (actions_.pump(runtime) != ActionExecution::Pump::idle) return;',pump)
         queue=read('src/client/action_execution.hpp')
-        queue=queue[queue.index('Pump pump(runtime::IFalloutRuntime& runtime) {'):queue.index('private:')]
+        queue=queue[queue.index('Pump pump(runtime::IFalloutRuntime& runtime, bool early = false) {'):queue.index('private:')]
+        self.assertIn('auto& queue = early ? early_actions_ : pending_actions_;', queue)
         self.assertEqual(2,queue.count('std::scoped_lock lock{action_mutex_};'))
         locks=[index for index in range(len(queue)) if queue.startswith('std::scoped_lock lock{action_mutex_};',index)]
-        self.assertLess(locks[0],queue.index('release_social_(*actor, runtime)'))
+        self.assertLess(locks[0], queue.index('front = queue.front().serial;'))
+        self.assertLess(queue.index('front = queue.front().serial;'), queue.index('release_social_(*actor, runtime)'))
+        self.assertLess(queue.index('release_social_(*actor, runtime)'), queue.index('runtime.conversation_actions_ready()'))
         self.assertLess(queue.index('runtime.conversation_actions_ready()'),locks[1])
-        self.assertLess(locks[1],queue.index('pending_actions_.front().serial != *front) return Pump::blocked;'))
-        self.assertLess(queue.index('pending_actions_.front().serial != *front'),queue.index('pending_actions_.pop_front()'))
+        self.assertLess(locks[1],queue.index('queue.front().serial != *front) return Pump::blocked;'))
+        self.assertLess(queue.index('queue.front().serial != *front'),queue.index('queue.pop_front()'))
         modes=read('src/client/conversation_holds.hpp')
         self.assertIn('entry.hold.approach_player=entry.hold.approach_player || approach_player',modes)
 
@@ -1725,3 +1785,7 @@ class ReadableNoteGates(unittest.TestCase):
         self.assertLess(retire.index("pending_note_reads.retire(session->unconfirmed_note_read());"), retire.index("session_host->retire(std::move(session));"))
         self.assertLess(retire.index("if (!session) return;"), retire.index("pending_note_reads.retire("))
         self.assertIn("return session->inherit_unconfirmed_note_read(generation);", host)
+
+
+if __name__ == "__main__":
+    unittest.main()
