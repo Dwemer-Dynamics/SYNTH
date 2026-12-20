@@ -112,17 +112,33 @@ final class NativeHistorySql
     }
 
     /** Anchor receipt reads at the exact enrolled responder and the captured player's save. */
-    public static function merchantScopes(): string
+    public static function merchantScopes(bool $meeting = false): string
     {
+        // A meeting can recall stock for enrolled participants only, independently of the dialogue target.
+        $target = $meeting ? '' : 'AND c.target_identity_id=?';
         return "WITH RECURSIVE ".self::ancestry('c.target_identity_id', "
             WHERE c.session_id=? AND c.generation=? AND c.snapshot_sequence=? AND c.playthrough_id=?
-                AND c.target_identity_id=? AND c.player_identity_id=? AND c.history_event_id IS NOT NULL
+                {$target} AND c.player_identity_id=? AND c.history_event_id IS NOT NULL
                 AND r.runtime_variant='flat' AND r.state='active' AND r.active_generation=c.generation
                 AND r.playthrough_id=c.playthrough_id", "'flat'", true).",
         scopes AS (
             SELECT session_id,generation,playthrough_id,reader_identity_id,reader_player_id,MIN(history_event_id) AS cutoff
             FROM native_ancestry GROUP BY session_id,generation,playthrough_id,reader_identity_id,reader_player_id
         ) ";
+    }
+
+    /** Resolve the unique loaded player's ancestry for attitude reads outside a scene. */
+    public static function attitudeAncestry(): string {
+        return self::ancestry('CAST(:actor AS bigint)', "
+            WHERE r.state = 'active' AND r.active_generation = c.generation
+                AND r.playthrough_id = c.playthrough_id AND c.playthrough_id = :playthrough
+                AND c.player_identity_id = :subject AND c.history_event_id IS NOT NULL
+                AND c.snapshot_sequence = (SELECT max(x.snapshot_sequence) FROM public.core_runtime_context x
+                    WHERE x.session_id = c.session_id AND x.generation = c.generation)
+                AND NOT EXISTS (SELECT 1 FROM public.core_runtime_session other
+                    WHERE other.playthrough_id = r.playthrough_id AND other.state = 'active'
+                        AND other.session_id <> r.session_id)",
+            "(SELECT runtime_variant FROM public.core_runtime_session WHERE session_id = n.session_id)", true);
     }
 
     /** Follow the same bounded save anchors for live readers and background embedding captures. */

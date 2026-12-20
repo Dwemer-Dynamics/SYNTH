@@ -29,6 +29,10 @@ final class AutoChatSuggestions {
         $ids = ['session_id', 'playthrough_id', 'context_request_id'];
         $numbers = ['generation', 'context_sequence', 'opening', 'request_id'];
         $keys = [...$ids, ...$numbers, 'type', 'form_id', 'origin_plugin', 'previous'];
+        $headset = ($input['runtime_variant'] ?? null) === 'vr';
+        if ($headset) {
+            $keys[] = 'runtime_variant';
+        }
         if (count($input) !== count($keys) || array_diff($keys, array_keys($input))
             || $input['type'] !== 'chat.suggestions.v1' || !is_array($input['previous'])
             || !is_string($input['form_id']) || !preg_match('/^0x(?!FF|00000000|00000014)[A-F0-9]{8}$/D', $input['form_id'])
@@ -46,8 +50,8 @@ final class AutoChatSuggestions {
             }
         }
         $settings = ConfigManager::shared();
-        $active = static function () use ($input, $settings): void {
-            if (connection_aborted() || !RuntimeContext::canReadGlobals($input)
+        $active = static function () use ($input, $settings, $headset): void {
+            if (connection_aborted() || !RuntimeContext::canReadGlobals($input, vrSuggestions: $headset)
                 || $settings->get('conf', 'synth_mode') !== 'AUTOCHAT'
                 || $settings->getBool('general', 'player.spectator')) {
                 throw new \DomainException();
@@ -70,7 +74,7 @@ final class AutoChatSuggestions {
         if (!is_array($connector)) {
             throw new \UnexpectedValueException();
         }
-        $event = ['protocol_version' => 2, 'type' => 'context', 'runtime_variant' => 'flat',
+        $event = ['protocol_version' => 2, 'type' => 'context', 'runtime_variant' => $headset ? 'vr' : 'flat',
             'session_id' => $input['session_id'], 'generation' => $input['generation'],
             'context_sequence' => $input['context_sequence'], 'capabilities' => [], 'payload' => []];
         $rows = ChatPanel::suggestionHistory($db, $event, $name, SaveState::CONTEXT_STATES, ContextManager::HISTORY_ROWS);

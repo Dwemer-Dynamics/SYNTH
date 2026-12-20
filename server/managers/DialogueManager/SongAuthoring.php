@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Synth\Managers\DialogueManager;
 
 use RuntimeException;
+use Synth\Drivers\Llm\ModelBusy;
 use Synth\Drivers\Tts\Drivers\AceStepMusicDriver;
 
 final class SongAuthoring {
@@ -21,10 +22,8 @@ final class SongAuthoring {
         return $started + (int) $seconds * 1_000_000_000;
     }
 
-    // Serialize edits and generation for this binding without locking any gameplay reads.
-    public function run(array $args, string $input = '', ?int $started = null): array {
-        $started ??= hrtime(true);
-        [$action, $save, $profile, $actor, $name, $proof] = array_pad($args, 6, '');
+    // Both the terminal player and authoring commands require a provisioned binding.
+    public function folder(string $save, string $profile, string $actor): string {
         if (!\synth_protocol_valid_id($save) || !preg_match('/^[1-9][0-9]{0,18}$/D', $profile)
             || !preg_match('/^[1-9][0-9]{0,18}$/D', $actor)) {
             throw new RuntimeException('Invalid performer');
@@ -33,6 +32,14 @@ final class SongAuthoring {
         if (realpath($folder) !== $folder || !is_dir($folder)) {
             throw new RuntimeException('No performer directory');
         }
+        return $folder;
+    }
+
+    // Serialize edits and generation for this binding without locking any gameplay reads.
+    public function run(array $args, string $input = '', ?int $started = null): array {
+        $started ??= hrtime(true);
+        [$action, $save, $profile, $actor, $name, $proof] = array_pad($args, 6, '');
+        $folder = $this->folder($save, $profile, $actor);
         if ($action === 'preview' && count($args) === 4) {
             return SongLibrary::parseRequest(rtrim($input, "\r\n"));
         }
@@ -95,6 +102,9 @@ final class SongAuthoring {
                 && (realpath($generated) !== $generated || !is_dir($generated))) {
                 throw new RuntimeException('Invalid generated directory');
             }
+            if ($action === 'browse' && count($args) === 4) {
+                return self::catalog($folder, $generated, '');
+            }
             if ($action === 'list' && count($args) === 4) {
                 return self::catalog($folder, $generated);
             }
@@ -105,6 +115,42 @@ final class SongAuthoring {
                 }
                 return self::catalog($folder, $generated, $query);
             }
+            if ($action === 'lyrics') {
+                $topic = trim(rtrim($input, "\r\n"), ' ');
+                $deadline = $started + 60_000_000_000;
+                if (count($args) !== 7 || $args[6] !== '--accept-lyrics-cost'
+                    || !preg_match('/^[1-9][0-9]{0,8}$/D', $name)
+                    || !preg_match('/^[1-9][0-9]{1,2}$/D', $proof) || (int) $proof > 180
+                    || strlen($topic) > 320 || !preg_match('/[\p{L}\p{N}]/u', $topic)
+                    || preg_match('/\p{C}/u', $topic) || hrtime(true) >= $deadline) {
+                    throw new RuntimeException('Invalid lyric request');
+                }
+                $receipt = $folder.'/.lyrics-'.hash('sha256', $proof."\n".$topic);
+                self::reserve($receipt);
+                $transportStarted = false;
+                try {
+                    $reply = SongLyrics::write((int) $name, $topic, (int) $proof, $deadline, $transportStarted);
+                } catch (ModelBusy $error) {
+                    // A scheduler interruption can also arrive after the first send.
+                    if (!$transportStarted) {
+                        unlink($receipt);
+                    }
+                    throw $error;
+                }
+                $lines = explode("\n", rtrim(str_replace("\r\n", "\n", $reply), "\n"));
+                if (count($lines) !== 4) {
+                    throw new RuntimeException('Expected four lines');
+                }
+                foreach ($lines as $line) {
+                    if (strlen($line) > 240 || !preg_match('/[\p{L}\p{N}]/u', $line)
+                        || preg_match('/[\p{C}<>\[\]{}|\x60]/u', $line)) {
+                        throw new RuntimeException('Invalid lyric line');
+                    }
+                }
+                return ['style' => 'acoustic folk', 'lyrics' => implode("\n", $lines), 'seconds' => (int) $proof];
+            }
+            // Only a direct operator request may change the style. Never alter a pending ticket.
+            $match = $action === 'generate' && count($args) === 7 ? array_pop($args) : null;
             $ticket = null;
             if (in_array($action, ['pending', 'decline', 'fulfill', 'await'], true)) {
                 $slot = $folder.'/request.txt';
@@ -178,6 +224,27 @@ final class SongAuthoring {
                 throw new RuntimeException('Cannot create generated directory');
             }
             $spec = self::validate($input);
+            $checkVoice = null;
+            if ($match !== null) {
+                $checkVoice = static function () use ($folder, $match): string {
+                    clearstatcache(true);
+                    $path = $folder.'/.singing-voice';
+                    $voice = substr($match, strlen('--match-voice='));
+                    if (!preg_match('/^--match-voice=(bass|baritone|tenor|alto|mezzo|soprano)-(warm|clear|raspy|airy)$/D', $match)
+                        || realpath($path) !== $path || !is_file($path) || (fileperms($path) & 0022)
+                        || fileowner($path) !== fileowner($folder)
+                        || file_get_contents($path, false, null, 0, 64) !== $voice."\n") {
+                        throw new RuntimeException('Unapproved performer voice');
+                    }
+                    return $voice;
+                };
+                $voice = $checkVoice();
+                [$range, $tone] = explode('-', $voice);
+                $spec['style'] = "$tone $range solo vocals, ".$spec['style'];
+                if (strlen($spec['style']) > 512) {
+                    throw new RuntimeException('Vocal style too long');
+                }
+            }
             // Keep a second claim across names, transport IDs and operator entry points.
             $content = [$spec['style'], $spec['lyrics'], $spec['seconds']];
             $fingerprint = hash('sha256', json_encode($content, JSON_THROW_ON_ERROR));
@@ -185,7 +252,7 @@ final class SongAuthoring {
             if (file_exists($receipt) || is_link($receipt)) {
                 throw new RuntimeException('Already submitted');
             }
-            return $this->generate($spec, $draft, $notes, $receipt, $deadline, $ticket);
+            return $this->generate($spec, $draft, $notes, $receipt, $deadline, $ticket, $checkVoice);
         } finally {
             fclose($lock);
         }
@@ -285,9 +352,20 @@ final class SongAuthoring {
         return $spec;
     }
 
+    // A crash or uncertain transport outcome must never authorize a second charge.
+    private static function reserve(string $receipt): void {
+        $claim = @fopen($receipt, 'x');
+        $directory = fopen(dirname($receipt), 'r');
+        if (!$claim || !$directory || !fsync($claim) || !fsync($directory)) {
+            throw new RuntimeException('Cannot reserve submission');
+        }
+        fclose($claim);
+        fclose($directory);
+    }
+
     // Stage only canonical audio. An incomplete write must never become a selectable recording.
     private function generate(array $spec, string $draft, string $notes, string $receipt, ?int $deadline,
-        ?string $ticket): array {
+        ?string $ticket, ?\Closure $checkVoice): array {
         $temp = tempnam(dirname($draft), '.pending-');
         if (!$temp || dirname($temp) !== dirname($draft)) {
             if ($temp) {
@@ -304,16 +382,10 @@ final class SongAuthoring {
                 }
                 fclose($request);
             }
-            // Fail closed even after a timeout or crash. Sync the directory entry before submission.
-            $claim = @fopen($receipt, 'x');
-            $directory = fopen(dirname($receipt), 'r');
-            if (!$claim || !$directory || !fsync($claim) || !fsync($directory)) {
-                throw new RuntimeException('Cannot reserve submission');
-            }
-            fclose($claim);
-            fclose($directory);
+            self::reserve($receipt);
             $started = false;
-            $beforeSubmit = static function () use ($deadline, &$started): void {
+            $beforeSubmit = static function () use ($deadline, $checkVoice, &$started): void {
+                $checkVoice?->__invoke();
                 if ($deadline !== null && hrtime(true) >= $deadline) {
                     throw new RuntimeException('Consent expired');
                 }

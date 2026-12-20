@@ -24,7 +24,7 @@ final class WorldKnowledgeGameplayDao
     {
         $connection = $this->connection();
 
-        return $this->inTransaction(function () use ($connection, $load, $factId, $revision, $suppressed): bool {
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $factId, $revision, $suppressed): bool {
             if (!self::loadHeld($connection, $load)) {
                 return false;
             }
@@ -154,13 +154,16 @@ final class WorldKnowledgeGameplayDao
     public function addAcquaintance(string $playthroughId, string $subjectTag, string $subjectName, string $readerTag,
         string $level, string $rule, int $gamets): bool
     {
-        return $this->connection()->executeStatement(
-            'INSERT INTO public.core_worldknowledge_acquaintance
-                (playthrough_id, subject_tag, subject_name, reader_tag, level, rule, gamets)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (playthrough_id, subject_tag, reader_tag, level) DO NOTHING',
-            [$playthroughId, $subjectTag, $subjectName, $readerTag, $level, $rule, $gamets]
-        ) > 0;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $subjectTag, $subjectName, $readerTag, $level, $rule, $gamets) {
+                return $this->connection()->executeStatement(
+                    'INSERT INTO public.core_worldknowledge_acquaintance
+                        (playthrough_id, subject_tag, subject_name, reader_tag, level, rule, gamets)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT (playthrough_id, subject_tag, reader_tag, level) DO NOTHING',
+                    [$playthroughId, $subjectTag, $subjectName, $readerTag, $level, $rule, $gamets]
+                ) > 0;
+            });
     }
 
     /**
@@ -170,19 +173,22 @@ final class WorldKnowledgeGameplayDao
     public function countMeeting(string $playthroughId, string $subjectTag, string $subjectName, string $readerTag,
         string $rule, int $gamets, int $day): int
     {
-        $this->addAcquaintance($playthroughId, $subjectTag, $subjectName, $readerTag, 'basic', $rule, $gamets);
-        $this->connection()->executeStatement(
-            "UPDATE public.core_worldknowledge_acquaintance SET contact_days = contact_days + 1, last_contact_day = ?
-             WHERE playthrough_id = ? AND subject_tag = ? AND reader_tag = ? AND level = 'basic'
-               AND (last_contact_day IS NULL OR last_contact_day < ?)",
-            [$day, $playthroughId, $subjectTag, $readerTag, $day]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $subjectTag, $subjectName, $readerTag, $rule, $gamets, $day) {
+                $this->addAcquaintance($playthroughId, $subjectTag, $subjectName, $readerTag, 'basic', $rule, $gamets);
+                $this->connection()->executeStatement(
+                    "UPDATE public.core_worldknowledge_acquaintance SET contact_days = contact_days + 1, last_contact_day = ?
+                     WHERE playthrough_id = ? AND subject_tag = ? AND reader_tag = ? AND level = 'basic'
+                       AND (last_contact_day IS NULL OR last_contact_day < ?)",
+                    [$day, $playthroughId, $subjectTag, $readerTag, $day]
+                );
 
-        return (int) $this->connection()->fetchOne(
-            "SELECT contact_days FROM public.core_worldknowledge_acquaintance
-             WHERE playthrough_id = ? AND subject_tag = ? AND reader_tag = ? AND level = 'basic'",
-            [$playthroughId, $subjectTag, $readerTag]
-        );
+                return (int) $this->connection()->fetchOne(
+                    "SELECT contact_days FROM public.core_worldknowledge_acquaintance
+                     WHERE playthrough_id = ? AND subject_tag = ? AND reader_tag = ? AND level = 'basic'",
+                    [$playthroughId, $subjectTag, $readerTag]
+                );
+            });
     }
 
     /**
@@ -252,21 +258,24 @@ final class WorldKnowledgeGameplayDao
     public function addFact(string $playthroughId, string $subjectTag, string $subjectName, string $rule, string $text,
         array $audienceTags, array $spread, string $sourceKey, int $gamets, ?array $rating = null, ?string $renewKey = null): bool
     {
-        $spreadTags = [];
-        foreach ($spread as $step) {
-            $spreadTags = array_merge($spreadTags, $step['tags']);
-        }
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $subjectTag, $subjectName, $rule, $text, $audienceTags, $spread, $sourceKey, $gamets, $rating, $renewKey) {
+                $spreadTags = [];
+                foreach ($spread as $step) {
+                    $spreadTags = array_merge($spreadTags, $step['tags']);
+                }
 
-        return $this->connection()->executeStatement(
-            'INSERT INTO public.core_worldknowledge_fact
-                (playthrough_id, subject_tag, subject_name, rule, fact_text, audience_tags, spread, spread_tags, source_key, gamets,
-                 severity, score, expires_gamets, renew_key)
-             VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS jsonb), CAST(? AS text[]), ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (playthrough_id, source_key) DO NOTHING',
-            [$playthroughId, $subjectTag, $subjectName, $rule, $text, self::textArray($audienceTags),
-             json_encode($spread, JSON_THROW_ON_ERROR), self::textArray(array_values(array_unique($spreadTags))), $sourceKey, $gamets,
-             $rating['severity'] ?? null, $rating['score'] ?? null, $rating['expires'] ?? null, $renewKey]
-        ) > 0;
+                return $this->connection()->executeStatement(
+                    'INSERT INTO public.core_worldknowledge_fact
+                        (playthrough_id, subject_tag, subject_name, rule, fact_text, audience_tags, spread, spread_tags, source_key, gamets,
+                         severity, score, expires_gamets, renew_key)
+                     VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS jsonb), CAST(? AS text[]), ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT (playthrough_id, source_key) DO NOTHING',
+                    [$playthroughId, $subjectTag, $subjectName, $rule, $text, self::textArray($audienceTags),
+                     json_encode($spread, JSON_THROW_ON_ERROR), self::textArray(array_values(array_unique($spreadTags))), $sourceKey, $gamets,
+                     $rating['severity'] ?? null, $rating['score'] ?? null, $rating['expires'] ?? null, $renewKey]
+                ) > 0;
+            });
     }
 
     /**
@@ -283,41 +292,44 @@ final class WorldKnowledgeGameplayDao
     public function renewFact(string $playthroughId, string $renewKey, int $gamets, array $audienceTags, int $gamesPerDay,
         int $windowDays, \Closure $lifetime, ?string $supersededBy = null): bool
     {
-        $connection = $this->connection();
-        // Two admissions of one repeat must not both miss the live fact and add two.
-        $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-wk-renew:' || ? || ':' || ?, 0))",
-            [$playthroughId, $renewKey]);
-        $fact = $connection->fetchAssociative(
-            "SELECT f.id, f.severity, f.gamets, f.renewed_gamets FROM public.core_worldknowledge_fact f
-              WHERE f.playthrough_id = ? AND f.renew_key = ? AND (f.suppressed OR f.judge IS DISTINCT FROM 'none')
-                AND (f.expires_gamets >= ? OR (f.expires_gamets IS NULL AND f.gamets >= ?))
-                AND NOT EXISTS (SELECT 1 FROM public.core_worldknowledge_fact o
-                                 WHERE o.playthrough_id = f.playthrough_id AND o.renew_key = CAST(? AS text) AND o.gamets > f.gamets)
-              ORDER BY f.gamets DESC, f.id DESC LIMIT 1 FOR UPDATE OF f",
-            [$playthroughId, $renewKey, $gamets, $gamets - $windowDays * $gamesPerDay, $supersededBy]
-        );
-        if (!is_array($fact)) {
-            return false;
-        }
-        // A renewal after the repeat's time belongs to a timeline an earlier save left behind.
-        $renewed = (int) ($fact['renewed_gamets'] ?? 0);
-        $last = max((int) $fact['gamets'], $renewed <= $gamets ? $renewed : 0);
-        if (intdiv($last, $gamesPerDay) >= intdiv($gamets, $gamesPerDay)) {
-            return true;
-        }
-        // Consume a matching repeat without extending a hidden rumor or creating a visible duplicate.
-        $connection->executeStatement(
-            'UPDATE public.core_worldknowledge_fact f SET renewed_gamets = ?,
-                expires_gamets = GREATEST(COALESCE(f.expires_gamets, f.gamets + CAST(? AS bigint)), CAST(? AS bigint)),
-                audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
-                                      GROUP BY u.t ORDER BY min(u.n) LIMIT 16)
-              WHERE f.id = ? AND NOT f.suppressed',
-            [$gamets, $windowDays * $gamesPerDay,
-             $gamets + $lifetime($fact['severity'] === null ? null : (string) $fact['severity']) * $gamesPerDay,
-             self::textArray($audienceTags), (int) $fact['id']]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $renewKey, $gamets, $audienceTags, $gamesPerDay, $windowDays, $lifetime, $supersededBy) {
+                $connection = $this->connection();
+                // Two admissions of one repeat must not both miss the live fact and add two.
+                $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-wk-renew:' || ? || ':' || ?, 0))",
+                    [$playthroughId, $renewKey]);
+                $fact = $connection->fetchAssociative(
+                    "SELECT f.id, f.severity, f.gamets, f.renewed_gamets FROM public.core_worldknowledge_fact f
+                      WHERE f.playthrough_id = ? AND f.renew_key = ? AND (f.suppressed OR f.judge IS DISTINCT FROM 'none')
+                        AND (f.expires_gamets >= ? OR (f.expires_gamets IS NULL AND f.gamets >= ?))
+                        AND NOT EXISTS (SELECT 1 FROM public.core_worldknowledge_fact o
+                                         WHERE o.playthrough_id = f.playthrough_id AND o.renew_key = CAST(? AS text) AND o.gamets > f.gamets)
+                      ORDER BY f.gamets DESC, f.id DESC LIMIT 1 FOR UPDATE OF f",
+                    [$playthroughId, $renewKey, $gamets, $gamets - $windowDays * $gamesPerDay, $supersededBy]
+                );
+                if (!is_array($fact)) {
+                    return false;
+                }
+                // A renewal after the repeat's time belongs to a timeline an earlier save left behind.
+                $renewed = (int) ($fact['renewed_gamets'] ?? 0);
+                $last = max((int) $fact['gamets'], $renewed <= $gamets ? $renewed : 0);
+                if (intdiv($last, $gamesPerDay) >= intdiv($gamets, $gamesPerDay)) {
+                    return true;
+                }
+                // Consume a matching repeat without extending a hidden rumor or creating a visible duplicate.
+                $connection->executeStatement(
+                    'UPDATE public.core_worldknowledge_fact f SET renewed_gamets = ?,
+                        expires_gamets = GREATEST(COALESCE(f.expires_gamets, f.gamets + CAST(? AS bigint)), CAST(? AS bigint)),
+                        audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
+                                              GROUP BY u.t ORDER BY min(u.n) LIMIT 16)
+                      WHERE f.id = ? AND NOT f.suppressed',
+                    [$gamets, $windowDays * $gamesPerDay,
+                     $gamets + $lifetime($fact['severity'] === null ? null : (string) $fact['severity']) * $gamesPerDay,
+                     self::textArray($audienceTags), (int) $fact['id']]
+                );
 
-        return true;
+                return true;
+            });
     }
 
     /**
@@ -333,7 +345,7 @@ final class WorldKnowledgeGameplayDao
     {
         $connection = $this->connection();
 
-        return $this->inTransaction(function () use ($connection, $load, $subjectTag, $subjectName, $text, $audienceTags,
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $subjectTag, $subjectName, $text, $audienceTags,
             $sourceKey, $days, $gamesPerDay): ?int {
             if (!self::loadHeld($connection, $load)) {
                 return null;
@@ -364,7 +376,7 @@ final class WorldKnowledgeGameplayDao
     {
         $connection = $this->connection();
 
-        return $this->inTransaction(function () use ($connection, $load, $factId, $days, $gamesPerDay, $windowDays, $maxDays): array|string|null {
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $factId, $days, $gamesPerDay, $windowDays, $maxDays): array|string|null {
             if (!self::loadHeld($connection, $load)) {
                 return null;
             }
@@ -406,7 +418,7 @@ final class WorldKnowledgeGameplayDao
     {
         $connection = $this->connection();
 
-        return $this->inTransaction(function () use ($connection, $load, $days, $gamesPerDay, $limit): ?int {
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $days, $gamesPerDay, $limit): ?int {
             if (!self::loadHeld($connection, $load)) {
                 return null;
             }
@@ -445,33 +457,36 @@ final class WorldKnowledgeGameplayDao
         ?string $subjectName, ?string $text, array $audienceTags, array $spread = [], ?array $rating = null,
         ?string $deathKey = null): bool
     {
-        $spreadTags = [];
-        foreach ($spread as $step) {
-            array_push($spreadTags, ...$step['tags']);
-        }
-        $score = $rating['score'] ?? null;
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $rule, $textEnd, $from, $to, $subjectTag, $subjectName, $text, $audienceTags, $spread, $rating, $deathKey) {
+                $spreadTags = [];
+                foreach ($spread as $step) {
+                    array_push($spreadTags, ...$step['tags']);
+                }
+                $score = $rating['score'] ?? null;
 
-        return $this->connection()->executeStatement(
-            "UPDATE public.core_worldknowledge_fact f SET rule = 'crime',
-                renew_key = COALESCE(CAST(? AS text), f.renew_key),
-                subject_tag = COALESCE(CAST(? AS text), f.subject_tag), subject_name = COALESCE(CAST(? AS text), f.subject_name),
-                fact_text = COALESCE(CAST(? AS text), f.fact_text),
-                audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
-                                      GROUP BY u.t ORDER BY min(u.n) LIMIT 16),
-                severity = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS text) ELSE f.severity END,
-                spread = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS jsonb) ELSE f.spread END,
-                spread_tags = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS text[]) ELSE f.spread_tags END,
-                expires_gamets = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS bigint) ELSE f.expires_gamets END,
-                score = GREATEST(f.score, CAST(? AS smallint))
-             WHERE f.id = (SELECT id FROM public.core_worldknowledge_fact
-                            WHERE playthrough_id = ? AND rule = ? AND gamets BETWEEN ? AND ?
-                              AND right(fact_text, length(CAST(? AS text))) = ?
-                            ORDER BY gamets DESC, id DESC LIMIT 1 FOR UPDATE)",
-            [$deathKey, $subjectTag, $subjectName, $text, self::textArray($audienceTags),
-             $score, $rating['severity'] ?? null, $score, json_encode($spread, JSON_THROW_ON_ERROR),
-             $score, self::textArray(array_values(array_unique($spreadTags))), $score, $rating['expires'] ?? null, $score,
-             $playthroughId, $rule, $from, $to, $textEnd, $textEnd]
-        ) > 0;
+                return $this->connection()->executeStatement(
+                    "UPDATE public.core_worldknowledge_fact f SET rule = 'crime',
+                        renew_key = COALESCE(CAST(? AS text), f.renew_key),
+                        subject_tag = COALESCE(CAST(? AS text), f.subject_tag), subject_name = COALESCE(CAST(? AS text), f.subject_name),
+                        fact_text = COALESCE(CAST(? AS text), f.fact_text),
+                        audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
+                                              GROUP BY u.t ORDER BY min(u.n) LIMIT 16),
+                        severity = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS text) ELSE f.severity END,
+                        spread = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS jsonb) ELSE f.spread END,
+                        spread_tags = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS text[]) ELSE f.spread_tags END,
+                        expires_gamets = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS bigint) ELSE f.expires_gamets END,
+                        score = GREATEST(f.score, CAST(? AS smallint))
+                     WHERE f.id = (SELECT id FROM public.core_worldknowledge_fact
+                                    WHERE playthrough_id = ? AND rule = ? AND gamets BETWEEN ? AND ?
+                                      AND right(fact_text, length(CAST(? AS text))) = ?
+                                    ORDER BY gamets DESC, id DESC LIMIT 1 FOR UPDATE)",
+                    [$deathKey, $subjectTag, $subjectName, $text, self::textArray($audienceTags),
+                     $score, $rating['severity'] ?? null, $score, json_encode($spread, JSON_THROW_ON_ERROR),
+                     $score, self::textArray(array_values(array_unique($spreadTags))), $score, $rating['expires'] ?? null, $score,
+                     $playthroughId, $rule, $from, $to, $textEnd, $textEnd]
+                ) > 0;
+            });
     }
 
     /**
@@ -482,12 +497,15 @@ final class WorldKnowledgeGameplayDao
      */
     public function endDeathFacts(string $playthroughId, int $actorIdentityId, int $gamets): int
     {
-        return $this->connection()->executeStatement(
-            "UPDATE public.core_worldknowledge_fact SET expires_gamets = CAST(? AS bigint) - 1
-              WHERE playthrough_id = ? AND starts_with(renew_key, ?) AND rule IN ('death', 'crime') AND source = 'game'
-                AND gamets <= ? AND (expires_gamets IS NULL OR expires_gamets >= ?)",
-            [$gamets, $playthroughId, 'actor-death:' . $actorIdentityId . ':', $gamets, $gamets]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $actorIdentityId, $gamets) {
+                return $this->connection()->executeStatement(
+                    "UPDATE public.core_worldknowledge_fact SET expires_gamets = CAST(? AS bigint) - 1
+                      WHERE playthrough_id = ? AND starts_with(renew_key, ?) AND rule IN ('death', 'crime') AND source = 'game'
+                        AND gamets <= ? AND (expires_gamets IS NULL OR expires_gamets >= ?)",
+                    [$gamets, $playthroughId, 'actor-death:' . $actorIdentityId . ':', $gamets, $gamets]
+                );
+            });
     }
 
     /**
@@ -498,19 +516,22 @@ final class WorldKnowledgeGameplayDao
      */
     public function forgetFactsAfter(string $playthroughId, int $gamets): int
     {
-        $this->connection()->executeStatement(
-            'UPDATE public.core_worldknowledge_fact SET renewed_gamets = NULL WHERE playthrough_id = ? AND renewed_gamets > ?',
-            [$playthroughId, $gamets]
-        );
-        $this->connection()->executeStatement(
-            'DELETE FROM public.core_worldknowledge_rumor_scan WHERE playthrough_id = ? AND gamets > ?',
-            [$playthroughId, $gamets]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $gamets) {
+                $this->connection()->executeStatement(
+                    'UPDATE public.core_worldknowledge_fact SET renewed_gamets = NULL WHERE playthrough_id = ? AND renewed_gamets > ?',
+                    [$playthroughId, $gamets]
+                );
+                $this->connection()->executeStatement(
+                    'DELETE FROM public.core_worldknowledge_rumor_scan WHERE playthrough_id = ? AND gamets > ?',
+                    [$playthroughId, $gamets]
+                );
 
-        return $this->connection()->executeStatement(
-            "DELETE FROM public.core_worldknowledge_fact WHERE playthrough_id = ? AND gamets > ? AND source = 'game'",
-            [$playthroughId, $gamets]
-        );
+                return $this->connection()->executeStatement(
+                    "DELETE FROM public.core_worldknowledge_fact WHERE playthrough_id = ? AND gamets > ? AND source = 'game'",
+                    [$playthroughId, $gamets]
+                );
+            });
     }
 
     /**
@@ -628,7 +649,7 @@ final class WorldKnowledgeGameplayDao
     {
         $connection = $this->connection();
 
-        return (bool) $this->inTransaction(function () use ($connection, $load, $day, $gamets, $write, $factIds): bool {
+        return (bool) TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $day, $gamets, $write, $factIds): bool {
             $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-rumor-scan:' || ?, 0))",
                 [$load['playthrough_id']]);
             if (!self::loadHeld($connection, $load)) {
@@ -693,7 +714,7 @@ final class WorldKnowledgeGameplayDao
     {
         $connection = $this->connection();
 
-        return $this->inTransaction(function () use ($connection, $load, $verdicts): ?int {
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $verdicts): ?int {
             if (!self::loadHeld($connection, $load)) {
                 return null;
             }

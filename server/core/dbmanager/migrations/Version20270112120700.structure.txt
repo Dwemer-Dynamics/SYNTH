@@ -1,0 +1,18 @@
+column|public|core_bgl_merchant_sample|actor_id|bigint|int8|NO||
+column|public|core_bgl_merchant_sample|context_hash|text|text|NO||
+column|public|core_bgl_merchant_sample|context_request|text|text|NO||
+column|public|core_bgl_merchant_sample|context_sequence|bigint|int8|NO||
+column|public|core_bgl_merchant_sample|displays|jsonb|jsonb|NO||
+column|public|core_bgl_merchant_sample|generation|bigint|int8|NO||
+column|public|core_bgl_merchant_sample|input_request|text|text|YES||
+column|public|core_bgl_merchant_sample|observed_at|timestamp with time zone|timestamptz|NO|clock_timestamp()|
+column|public|core_bgl_merchant_sample|player_id|bigint|int8|NO||
+column|public|core_bgl_merchant_sample|playthrough_id|text|text|NO||
+column|public|core_bgl_merchant_sample|sample_id|text|text|NO||
+column|public|core_bgl_merchant_sample|session_id|text|text|NO||
+column|public|core_bgl_merchant_sample|stock|jsonb|jsonb|NO||
+constraint|public|core_bgl_merchant_sample|core_bgl_merchant_sample_check|c|t|CHECK ((((jsonb_array_length(stock) >= 0) AND (jsonb_array_length(stock) <= 6)) AND ((jsonb_array_length(displays) >= 0) AND (jsonb_array_length(displays) <= 4)) AND ((stock <> '[]'::jsonb) OR (displays <> '[]'::jsonb)) AND ((input_request IS NOT NULL) OR (displays = '[]'::jsonb))))
+constraint|public|core_bgl_merchant_sample|core_bgl_merchant_sample_pkey|p|t|PRIMARY KEY (sample_id, actor_id)
+index|public|core_bgl_merchant_sample|bgl_merchant_recent|CREATE INDEX bgl_merchant_recent ON public.core_bgl_merchant_sample USING btree (playthrough_id, actor_id, player_id, observed_at DESC)
+index|public|core_bgl_merchant_sample|core_bgl_merchant_sample_pkey|CREATE UNIQUE INDEX core_bgl_merchant_sample_pkey ON public.core_bgl_merchant_sample USING btree (sample_id, actor_id)
+table|public|core_bgl_merchant_sample|BASE TABLE

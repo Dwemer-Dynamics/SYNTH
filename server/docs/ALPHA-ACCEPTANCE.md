@@ -12,6 +12,8 @@
 
 ## Saved songs
 
+- [ ] Check the terminal menu with an approved performer, stale recording and missing voice approval. Confirm one consented lyric call, separate music consent and no generation during playback.
+
 - [ ] Check flat and VR idle playback with two eligible NPCs, menu pause, cancellation, changed bindings,
   opt-out, cooldown, shared daily limit and no model or music submission on playback or continuation.
 

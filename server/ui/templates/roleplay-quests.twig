@@ -17,7 +17,7 @@
 <p class="synth-status" data-status role="status">Loading quests…</p>
 <details class="synth-card" data-dialogue hidden>
     <summary>In-game dialogue candidates</summary>
-    <p>Open a conversation in the desktop game with dialogue observations enabled. Candidate lines come from scene topics. They can differ from button labels or be unavailable. Only the game shows which buttons are enabled. One suggestion per offer.</p>
+    <p>Open a conversation in the desktop game with dialogue observations enabled. Candidate lines come from scene topics. They can differ from button labels or be unavailable. Button status requires a unique exact text match. Marking a line checks it again. Press the button yourself in the game. One suggestion per offer.</p>
     <button type="button" data-read-choices>Read candidates or check subtitles</button>
     <button type="button" data-suggest-choice disabled>Suggest a response</button>
     <p data-choice-status role="status"></p>
@@ -92,4 +92,4 @@
 </template>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/quest-authoring.js?v=choices2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/quest-authoring.js?v=choices3" defer></script>{% endblock %}

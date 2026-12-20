@@ -227,8 +227,10 @@ SynthUi.page('questgen', ctx => {
     const suggest = $('[data-suggest-choice]');
     let offer = null;
     let expiry;
+    let mark = null;
     const clearChoices = () => {
         clearTimeout(expiry);
+        mark = null;
         offer = null;
         choiceList.replaceChildren();
         choiceStatus.textContent = '';
@@ -237,6 +239,7 @@ SynthUi.page('questgen', ctx => {
     signal.addEventListener('abort', clearChoices, {once: true});
     const readChoices = async body => {
         if (pending || recovery || !pt) return;
+        const prior = mark;
         clearChoices();
         lock(true);
         choiceStatus.textContent = 'Checking the loaded conversation…';
@@ -248,14 +251,37 @@ SynthUi.page('questgen', ctx => {
                 choiceStatus.textContent = 'No verified lines. Check the conversation, observation settings and hourly limit.';
                 return;
             }
-            for (const option of live.options) {
-                const prefix = option.info === live.selected ? 'Observed' : option.info === result.suggested ? 'Suggested' : '';
-                choiceList.append(h('li', {text: [prefix, option.words].filter(Boolean).join(' · ')}));
+            // A mark is local to this view. It cannot activate or approve a later offer.
+            if (body.confirm === 'SELECT' && result.subject === body.offer && result.marked === body.info) {
+                mark = {subject: result.subject, info: result.marked, until: Date.now() + 15000};
+            } else if (prior && prior.subject === result.subject && Date.now() < prior.until) {
+                mark = prior;
             }
-            choiceStatus.textContent = live.selected
-                ? (live.replied ? 'Player line followed by a matching NPC line. A dialogue link is unverified.' : 'Player line observed. No matching NPC line observed yet.')
+            for (const option of live.options) {
+                const prefix = option.info === live.selected ? 'Observed' : option.info === mark?.info ? 'Marked'
+                    : option.info === result.suggested ? 'Suggested' : '';
+                const state = option.button === true ? 'Matching button enabled' :
+                    option.button === false ? 'Matching button unavailable' : '';
+                const row = h('li', {text: [prefix, option.words, state].filter(Boolean).join(' · ')});
+                if (!live.selected && result.subject && option.button !== false) {
+                    const choose = h('button', {type: 'button', text: 'Mark for manual selection'});
+                    choose.addEventListener('click', () => {
+                        if (pending || recovery || !choose.isConnected) return;
+                        if (window.confirm('Mark “' + option.words + '”? You still need to press the button in the game.')) {
+                            readChoices({confirm: 'SELECT', offer: result.subject, info: option.info});
+                        }
+                    });
+                    row.append(choose);
+                }
+                choiceList.append(row);
+            }
+            const link = live.previous ? 'The previous reply linked to this scene. ' : '';
+            const match = mark ? (live.selected === mark.info ? 'Marked player line observed. ' :
+                'A different player line was observed. ') : 'Player line observed. ';
+            choiceStatus.textContent = link + (live.selected
+                ? match + (live.replied ? 'Matching NPC subtitle observed. Quest progress is unverified.' : 'Waiting for a matching NPC subtitle.')
                 : (body.intent && !result.suggested ? 'No clear match. ' : '') +
-                    'Candidate lines only. Check which buttons are enabled and choose in the game.';
+                    'Candidate lines only. Check which buttons are enabled and choose in the game.');
             offer = live.selected || body.intent ? null : result.offer;
             suggest.disabled = !offer;
             expiry = setTimeout(() => {

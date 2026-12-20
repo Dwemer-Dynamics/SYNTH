@@ -779,6 +779,14 @@ public:
             !spectator_.acknowledged() && requests_.responses() == 0;
     }
 
+    // VR has no profile grant. Keep the direct route tied to the live session and publication.
+    [[nodiscard]] SynthClient::ContextReceipt suggestion_receipt(const core::CancellationToken& token) const {
+        if (client_.runtime_variant() != "vr") return menu_receipt(token);
+        if (terminal_.load() || runtime_paused_.load() || halting_.load() || token.is_cancelled() ||
+            !cancellation_.contains(token) || !transport_.supports_direct_menu() || !suggestions_ready()) return {};
+        return client_.latest_context(token.generation());
+    }
+
     // One cancellable local POST. Only the game thread may offer or send the result.
     struct SuggestionRead {
         std::atomic_bool complete{};
@@ -788,7 +796,7 @@ public:
     [[nodiscard]] bool queue_suggestions(SynthClient::ContextReceipt receipt, core::CancellationToken child,
         std::uint64_t opening, std::uint64_t request, std::vector<std::string> previous,
         std::shared_ptr<SuggestionRead> work) {
-        if (!receipt || !receipt->target || menu_receipt(child) != receipt) return false;
+        if (!receipt || !receipt->target || suggestion_receipt(child) != receipt) return false;
         return network_.try_submit("network", tasks::TaskClass::background,
             core::SnapshotClock::now() + std::chrono::seconds{9}, child,
             [this, receipt, child, opening, request, previous = std::move(previous), work](const core::CancellationToken&) {
@@ -799,14 +807,15 @@ public:
                         {"generation", receipt->generation.value()}, {"context_sequence", receipt->sequence},
                         {"opening", opening}, {"request_id", request}, {"form_id", receipt->target->first},
                         {"origin_plugin", receipt->target->second}};
+                    if (client_.runtime_variant() == "vr") fields.emplace_back("runtime_variant", "vr");
                     json::Value::Array prior;
                     for (const auto& line : previous) prior.emplace_back(line);
                     fields.emplace_back("previous", std::move(prior));
                     const auto [status, body] = client_.post_chat_panel("dialogue/suggestions",
                         json::write(fields), receipt, child);
                     fields.pop_back();
-                    if (status == 200 && menu_receipt(child) == receipt) {
-                        const auto data = json::parse(body, {16384, 3, 512, 2, 12});
+                    if (status == 200 && suggestion_receipt(child) == receipt) {
+                        const auto data = json::parse(body, {16384, 3, 512, 2, 13});
                         fields.emplace_back("ok", true);
                         const auto* pair = data.find("replies");
                         if (pair && pair->is_array() && pair->as_array().size() == 2 &&

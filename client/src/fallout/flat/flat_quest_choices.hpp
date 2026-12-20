@@ -29,6 +29,39 @@ class FlatQuestChoices final {
         return info;
     }
 
+    // Sample the stock hints once. A caption is only UI evidence, never proof of an INFO.
+    static void readButtons(const RE::DialogueMenu& menu, Choices::Scene& scene) {
+        using Value = Scaleform::GFx::Value;
+        Value fade;
+        if (!menu.menuObj.IsDisplayObject() || !menu.menuObj.GetMember("FadeHolder_mc", &fade) ||
+            !fade.IsDisplayObject()) return;
+
+        // The stock menu builds its hint list in player response order. Avoid the
+        // private list and the unspecified order of the native shader targets.
+        constexpr const char* names[]{"Positive", "Negative", "Neutral", "Question"};
+        Value captions[4];
+        bool disabled[4]{};
+        for (unsigned i = 0; i < 4; ++i) {
+            Value animation, holder, hint, visible, blocked;
+            if (!fade.GetMember(names[i], &animation) || !animation.IsDisplayObject() ||
+                !animation.GetMember("Holder", &holder) || !holder.IsDisplayObject() ||
+                !holder.GetMember("Button_mc", &hint) || !hint.IsDisplayObject()) return;
+            // Only the visibility getter tolerates an unbound hint.
+            if (!hint.GetMember("ButtonVisible", &visible) || !visible.IsBoolean() || !visible.GetBoolean() ||
+                !hint.GetMember("ButtonText", &captions[i]) || !captions[i].IsString() || !captions[i].GetString() ||
+                !hint.GetMember("ButtonDisabled", &blocked) || !blocked.IsBoolean()) return;
+            disabled[i] = blocked.GetBoolean();
+        }
+        for (auto& option : scene.options) {
+            if (option.slot >= 4 || option.words != captions[option.slot].GetString()) continue;
+            const auto matches = std::ranges::count_if(captions, [&](const Value& caption) {
+                return option.words == caption.GetString();
+            });
+            if (matches == 1 && std::ranges::count(scene.options, option.words, &Choices::Option::words) == 1)
+                option.button = !disabled[option.slot];
+        }
+    }
+
     static Choices::Scene capture() {
         if (!FlatVanillaDialogue::supported() || !commonlib::world_ready_for_capture() ||
             !FlatVanillaDialogue::player_dialogue_open()) return {};
@@ -53,7 +86,8 @@ class FlatQuestChoices final {
         if (!ui) return {};
         const auto menu = ui->GetMenu<RE::DialogueMenu>();
         if (!menu || ui->GetMenuOpen("LoadingMenu"sv)) return {};
-        if (!menu->areButtonsShown || !manager->allowInput) return out;
+        if (!menu->areButtonsShown) return out;
+        if (!manager->allowInput || !menu->inputEventHandlingEnabled) return {};
         RE::BGSSceneActionPlayerDialogue* choice{};
         for (auto* action : scene->actions) {
             if (!action || action->GetActionType() != RE::SCENE_ACTION_TYPE::kPlayerDialogue ||
@@ -77,8 +111,16 @@ class FlatQuestChoices final {
             for (unsigned j = 0; j < 4; ++j)
                 if (i != j && (choice->responseTopics[j] == info->parentTopic ||
                     choice->pNPCResponseTopics[j] == reply->parentTopic)) return {};
-            out.options.push_back({i, info->GetFormID(), reply->GetFormID(), std::string(words)});
+            unsigned nextScene{};
+            if (reply->IsStartSceneOnEnd() && !info->IsStartSceneOnEnd()) {
+                auto* next = reply->GetScene();
+                if (next && next != scene && !next->IsDeleted() && next->parentQuest == quest)
+                    nextScene = next->GetFormID();
+            }
+            out.options.push_back({i, info->GetFormID(), reply->GetFormID(), std::string(words),
+                nextScene, {}});
         }
+        if (!out.options.empty()) readButtons(*menu, out);
         return out.options.empty() ? Choices::Scene{} : out;
     }
 

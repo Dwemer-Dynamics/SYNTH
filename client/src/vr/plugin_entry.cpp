@@ -693,7 +693,7 @@ void pump_runtime_impl() {
             dashboard.reset();
             exchange_receipt.reset();
         }
-        if (session && halt) {
+        const auto haltSession = [&] {
             world_events.reset();
             synth::adapters::vrJournal.enable(false);
             synth::adapters::vrObservations.enable(false, false);
@@ -701,6 +701,9 @@ void pump_runtime_impl() {
             session->hard_halt();
             voice_capture_down = false;
             pip_vision_gesture.reset();
+        };
+        if (session && halt) {
+            haltSession();
             return;
         }
         if (!interrupted && (keyboard || button) && !menu_mode &&
@@ -709,14 +712,38 @@ void pump_runtime_impl() {
             const bool dashboardDown = keyboard && (GetAsyncKeyState(static_cast<int>(dashboardKey)) & 0x8000) != 0;
             const auto sample = synth::core::SnapshotClock::now();
             const auto binding = keyboard ? keys.synth_control | (dashboardKey << 8) : 0U;
-            const auto choice = dashboard.sample(binding, dashboardDown, button, sample, VrInventory::prompting() ? nullptr : session.get());
+            auto choice = dashboard.sample(binding, dashboardDown, button, sample, VrInventory::prompting() ? nullptr : session.get());
             using Local = synth::adapters::VrDashboard::Local;
+            if (choice.local == Local::capture) {
+                const auto* owner = session.get();
+                const auto generation = runtime->generation();
+                const auto current = [&] {
+                    return session.get() == owner && runtime->generation() == generation &&
+                        GetForegroundWindow() == window && !VrInventory::prompting();
+                };
+                if (regular_dialogue_blocked || !current()) {
+                    dashboard.reset();
+                    return;
+                }
+                auto paste = dashboard.wantsPaste() ? synth::client::PluginSession::clipboard_text(current).value_or("") : std::string{};
+                if (!current()) { dashboard.reset(); return; }
+                auto scene = runtime->capture_snapshot(now);
+                if (!current()) { dashboard.reset(); return; }
+                choice = dashboard.captured(*session, std::move(scene), std::move(paste));
+            }
             if (VrInventory::prompting()) {
                 bool reset{};
                 const auto notice = VrInventory::prompt(!choice.label.empty(), choice.label.empty() &&
                     (dashboard.pendingTap() || choice.open.has_value() || choice.local != Local::none), reset);
                 if (reset) dashboard.reset();
                 if (!notice.empty()) present_notification(notice);
+            } else if (choice.local == Local::halt) {
+                VrInventory::cancel();
+                exchange_receipt.reset();
+                haltSession();
+                return;
+            } else if (choice.local == Local::submitted) {
+                return;
             } else if (choice.open) {
                 (void)session->request_control();
                 session->open_control_panel(*choice.open);

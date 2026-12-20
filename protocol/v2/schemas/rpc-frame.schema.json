@@ -527,7 +527,7 @@
         "additionalProperties": false,
         "dependentRequired": {"dialogue": ["playthrough_id", "request_id"]},
         "properties": {
-          "dialogue": {"const": "choices.v1"},
+          "dialogue": {"enum": ["choices.v1", "choices.v2"]},
           "playthrough_id": {
             "$ref": "#/$defs/scoped_id"
           },

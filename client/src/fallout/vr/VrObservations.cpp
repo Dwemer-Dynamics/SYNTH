@@ -25,11 +25,19 @@ bool bindVrObserver(RE::BSScript::IVirtualMachine& argVm) {
     const auto sample = +[](std::monostate, int ticket, int id, int stage, bool active, int a, int b, int c, int d) {
         vrJournal.sample(ticket, static_cast<std::uint32_t>(id), stage, active, {a, b, c, d});
     };
+    const auto sample8 = +[](std::monostate, int ticket, int id, int stage, bool active,
+                             int a, int b, int c, int d, int e, int f, int g, int h) {
+        vrJournal.sample8(ticket, static_cast<std::uint32_t>(id), stage, active, {a, b, c, d, e, f, g, h});
+    };
     vrJournalBound.store(bound && argVm.BindNativeMethod(new RE::BSScript::NativeFunction(
         "SYNTHVRObservations", "JournalEpoch", journalEpoch, false)) &&
         argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "JournalTarget", target, false)) &&
         argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "VisibleQuest", visible, false)) &&
         argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "JournalSample", sample, false)));
+    // An older script can bind the original methods without declaring the wider sample.
+    if (vrJournalBound.load()) {
+        (void)argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "JournalSample8", sample8, false));
+    }
     vrObserverBound.store(bound);
     return bound;
 }

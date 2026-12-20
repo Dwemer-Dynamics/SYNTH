@@ -652,7 +652,8 @@ namespace game_rpc_detail {
                                        const json::Value& params, std::chrono::milliseconds deadline) {
             if (!only_keys(params, {"playthrough_id", "request_id", "dialogue"})) return RpcResult::failure("invalid_params");
             const auto* dialogue = params.find("dialogue");
-            if (dialogue && (!dialogue->is_string() || dialogue->as_string() != "choices.v1" ||
+            if (dialogue && (!dialogue->is_string() || (dialogue->as_string() != "choices.v1" &&
+                dialogue->as_string() != "choices.v2") ||
                 !params.find("request_id") || !params.find("playthrough_id"))) return RpcResult::failure("invalid_params");
             const auto* playthrough = params.find("playthrough_id");
             const auto* request = params.find("request_id");
@@ -667,7 +668,8 @@ namespace game_rpc_detail {
                 const auto generation = read.snapshot->generation().value();
                 return RpcResult::success(json::Value::Object{{"session_id", session}, {"generation", generation},
                     {"request_id", request->as_string()}, {"playthrough_id", playthrough->as_string()},
-                    {"quests", json::Value::Array{}}, {"dialogue", core::quest_choices.read(now, generation, playthrough->as_string())}});
+                    {"quests", json::Value::Array{}}, {"dialogue", core::quest_choices.read(
+                        now, generation, playthrough->as_string(), dialogue->as_string() == "choices.v2")}});
             }
             return RpcResult::success(active_quests_result(*read.snapshot, session, request_id(params), tracking && tracking()));
         });

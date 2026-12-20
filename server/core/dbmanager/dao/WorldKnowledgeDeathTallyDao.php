@@ -20,19 +20,22 @@ final class WorldKnowledgeDeathTallyDao
     /** Adds one death unless its event key is held already; returns whether it was new. */
     public function record(string $playthroughId, string $place, int $gamets, bool $byPlayer, string $eventKey, int $gamesPerDay): bool
     {
-        $added = $this->connection()->executeStatement(
-            'INSERT INTO public.core_worldknowledge_death_tally (playthrough_id, place, gamets, by_player, event_key)
-             VALUES (?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING',
-            [$playthroughId, $place, $gamets, $byPlayer ? 't' : 'f', $eventKey]
-        ) > 0;
-        if ($added) {
-            $this->connection()->executeStatement(
-                'DELETE FROM public.core_worldknowledge_death_tally WHERE playthrough_id = ? AND place = ? AND gamets < ?',
-                [$playthroughId, $place, $gamets - self::KEEP_DAYS * $gamesPerDay]
-            );
-        }
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $place, $gamets, $byPlayer, $eventKey, $gamesPerDay) {
+                $added = $this->connection()->executeStatement(
+                    'INSERT INTO public.core_worldknowledge_death_tally (playthrough_id, place, gamets, by_player, event_key)
+                     VALUES (?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING',
+                    [$playthroughId, $place, $gamets, $byPlayer ? 't' : 'f', $eventKey]
+                ) > 0;
+                if ($added) {
+                    $this->connection()->executeStatement(
+                        'DELETE FROM public.core_worldknowledge_death_tally WHERE playthrough_id = ? AND place = ? AND gamets < ?',
+                        [$playthroughId, $place, $gamets - self::KEEP_DAYS * $gamesPerDay]
+                    );
+                }
 
-        return $added;
+                return $added;
+            });
     }
 
     /**
@@ -64,9 +67,12 @@ final class WorldKnowledgeDeathTallyDao
     /** Removes the deaths after game time $gamets, which a loaded earlier save never reached; returns how many. */
     public function forgetAfter(string $playthroughId, int $gamets): int
     {
-        return $this->connection()->executeStatement(
-            'DELETE FROM public.core_worldknowledge_death_tally WHERE playthrough_id = ? AND gamets > ?',
-            [$playthroughId, $gamets]
-        );
+        return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
+            function () use ($playthroughId, $gamets) {
+                return $this->connection()->executeStatement(
+                    'DELETE FROM public.core_worldknowledge_death_tally WHERE playthrough_id = ? AND gamets > ?',
+                    [$playthroughId, $gamets]
+                );
+            });
     }
 }

@@ -650,7 +650,7 @@ public:
     // The client owns one immutable session ID. Retain its init token so replacement revokes the grant immediately.
     [[nodiscard]] bool paired_menu_routes_ready(bool portrait = false) const noexcept {
         const auto grant = paired_menu_grant_.load(std::memory_order_acquire);
-        return grant && !halted_.load(std::memory_order_acquire) &&
+        return options_.runtime_variant == "flat" && grant && !halted_.load(std::memory_order_acquire) &&
             (!portrait || grant->portraits) && (!grant->token.generation().valid() || !grant->token.is_cancelled());
     }
 
@@ -737,6 +737,7 @@ public:
                 ack_messages_.clear();
             }
             ambient_npc_negotiated_.store(false, std::memory_order_release);
+            vr_journal_v2_.store(false, std::memory_order_release);
             vr_journal_negotiated_.store(false, std::memory_order_release);
             quest_events_negotiated_.store(false, std::memory_order_release);
             player_events_negotiated_.store(false, std::memory_order_release);
@@ -1031,6 +1032,9 @@ public:
             vr_wait_negotiated_.store(vr_init && status->vr_wait && native_turn_ready(), std::memory_order_release);
             const bool vr_quests = vr_init && status->vr_quest_stage &&
                 std::ranges::find(options_.capabilities, "context.vr_quest_stage.v1") != options_.capabilities.end();
+            vr_journal_v2_.store(vr_quests && status->vr_journal && status->vr_journal_v2 &&
+                std::ranges::find(options_.capabilities, "context.vr_journal.v2") != options_.capabilities.end(),
+                std::memory_order_release);
             vr_journal_negotiated_.store(vr_quests && status->vr_journal &&
                 std::ranges::find(options_.capabilities, "context.vr_journal.v1") != options_.capabilities.end(),
                 std::memory_order_release);
@@ -1079,6 +1083,14 @@ public:
                     status->code.ends_with("_accepted") && status->capabilities_max == 256 &&
                     std::ranges::find(options_.capabilities, "protocol.capabilities_max.v1") != options_.capabilities.end() ? 256U : 128U);
             // Publish only after all mandatory init checks, including the continuation contract.
+            // A headset grant permits only the direct draft route, never desktop menu access.
+            if (vr_init && status->chat_suggestions && generation_ == generation && !halted_.load() &&
+                cancellation.generation().value() == generation && !cancellation.is_cancelled() &&
+                (!uses_rechat_scene_contract() || rechat_scene_ready()) &&
+                std::ranges::contains(options_.capabilities, "control.menu") &&
+                std::ranges::contains(options_.capabilities, "dialogue.vr_suggestions.v1"))
+                paired_menu_grant_.store(std::make_shared<const MenuGrant>(MenuGrant{cancellation, false, false, true}),
+                    std::memory_order_release);
             if (supported_init && status->paired_menu_routes && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && (!uses_rechat_scene_contract() || rechat_scene_ready()) &&
                 std::ranges::find(options_.capabilities, "menu.profile_scene.v1") != options_.capabilities.end() &&
@@ -1131,7 +1143,7 @@ public:
         std::string body;
         std::uint64_t generation{};
         protocol_native::EventContext publication_context;
-        bool tracking_supported{}, vr_journal_supported{};
+        bool tracking_supported{}, vr_journal_supported{}, extended_journal{};
         bool inventory_supported{};
         bool combat_targets_supported{};
         bool companion_supported{};
@@ -1202,6 +1214,7 @@ public:
             publication_context = context(request_id, turn_id);
             tracking_supported = quest_tracking_ready();
             vr_journal_supported = vr_journal_ready();
+            extended_journal = vr_journal_v2_.load(std::memory_order_acquire);
             inventory_supported = extended_inventory_ready();
             combat_targets_supported = combat_targets_ready();
             combat_contacts_supported = combat_contacts_ready();
@@ -1224,6 +1237,16 @@ public:
                 quest.vr_journal.reset();
                 if (quest.active_objectives) quest.active_objectives = 1;
                 else quest.objectives_observation = "unavailable";
+            }
+        } else if (!extended_journal) {
+            // Keep a displayed witness for stage delivery even if lower indices are terminal.
+            for (auto& quest : negotiated_quests) {
+                if (!quest.vr_journal || quest.vr_journal->rows.size() <= 4) continue;
+                auto& rows = quest.vr_journal->rows;
+                std::stable_partition(rows.begin(), rows.end(), [](const auto& row) { return row.second == "displayed"; });
+                rows.resize(4);
+                std::ranges::sort(rows);
+                quest.active_objectives = std::min<std::uint64_t>(quest.active_objectives, 4);
             }
         }
         if (!tracking_supported) for (auto& quest : negotiated_quests) quest.tracked.reset();
@@ -1300,7 +1323,7 @@ public:
                     if (state.alive && !state.disabled && !state.in_combat && !state.hostile_to_player &&
                         id->runtime_actor_id.empty() && state.actor.runtime_actor_id.empty())
                         director_actors.push_back(actor);
-                    if (runtime_variant() == "flat") actors.push_back(std::move(actor));
+                    if (runtime_variant() == "flat" || suggestions_ready()) actors.push_back(std::move(actor));
                 }
             }
             pending = std::make_shared<const AcknowledgedContext>(AcknowledgedContext{
@@ -1756,7 +1779,7 @@ private:
             throw std::invalid_argument{"unknown chat panel route"};
         try {
             const bool direct = reader || profile || suggestions || route == "dialogue/scene-note";
-            if (direct && (!paired_menu_routes_ready() || !transport_.supports_direct_menu())) return {0, {}};
+            if (direct && (!(suggestions ? suggestions_ready() : paired_menu_routes_ready()) || !transport_.supports_direct_menu())) return {0, {}};
             if (expected && !token.generation().valid()) return {409, {}};
             HttpRequest request{
                 .method = HttpMethod::post,
@@ -1784,7 +1807,7 @@ private:
             if (expected) {
                 std::scoped_lock lock{state_mutex_};
                 if (expected != published_context_ || expected->sequence != context_sequence_ ||
-                    token.is_cancelled() || !paired_menu_routes_ready() ||
+                    token.is_cancelled() || !(suggestions ? suggestions_ready() : paired_menu_routes_ready()) ||
                     (globals && grant != paired_menu_grant_.load())) return {409, {}};
             }
             if (!result.delivered()) return {0, {}};
@@ -3128,6 +3151,7 @@ private:
     std::uint64_t publication_sequence_{};
     std::uint64_t id_counter_{};
     bool initialized_{};
+    std::atomic_bool vr_journal_v2_{};
     std::atomic_bool vr_journal_negotiated_{};
     std::atomic_bool quest_events_negotiated_{};
     std::atomic_bool player_events_negotiated_{};
@@ -3191,7 +3215,7 @@ private:
         recent_offer_.reset();
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();
-        if (!allowed || !receipt || !grant || !opening.child_of(grant->token) ||
+        if (runtime_variant() != "flat" || !allowed || !receipt || !grant || !opening.child_of(grant->token) ||
             std::ranges::find(options_.capabilities, "control.menu") == options_.capabilities.end() ||
             (prior && (recent_grant_.lock() != grant || prior->receipt_ != receipt ||
                        !prior->opening_.same_owner(opening) || start >= prior->expires_))) return {};

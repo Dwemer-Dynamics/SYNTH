@@ -15,13 +15,15 @@ namespace synth::adapters {
 // The VM sees only IDs from this generation's target journal. No engine pointers cross threads.
 class VrJournal final {
     using Clock = core::SnapshotClock;
+    using Rows = std::array<int, 8>;
+    static constexpr Rows emptyRows{-1, -1, -1, -1, -1, -1, -1, -1};
     struct Entry {
         std::uint32_t id{};
         std::uint16_t stage{};
         Clock::time_point shown{};
-        std::array<int, 4> rows{-1, -1, -1, -1};
+        Rows rows = emptyRows;
         bool active{};
-        std::array<int, 4> witnessed{-1, -1, -1, -1};
+        Rows witnessed = emptyRows;
     };
     struct Pending {
         core::QuestEvent event;
@@ -55,9 +57,16 @@ public:
         return static_cast<int>(targets_[slot].id);
     }
 
+    // A legacy observer has no evidence for the additional slots.
+    void sample(int ticket, std::uint32_t id, int stage, bool active, std::array<int, 4> rows) {
+        auto extended = emptyRows;
+        std::ranges::copy(rows, extended.begin());
+        sample8(ticket, id, stage, active, extended);
+    }
+
     // Replace the entire sample atomically. Only an index witnessed displayed in this
     // ticket may transition to completed or failed. Empty scans revoke the old witness.
-    void sample(int ticket, std::uint32_t id, int stage, bool active, std::array<int, 4> rows) {
+    void sample8(int ticket, std::uint32_t id, int stage, bool active, Rows rows) {
         if (!id || stage < 0 || stage > 65535) return;
         std::scoped_lock lock{mutex_};
         if (!enabled_ || ticket != epoch_) return;

@@ -56,11 +56,11 @@
         Restore replaces all three sets. It never changes history, schedules or game saves.</p>
     <h3>Saved history and worlds</h3>
     <p>Load a stamped save, wait for an acknowledged context and halt. A new bookmark copies current location flags, named map places,
-        Background Life rules, remembered NPC places, schedules, commitments, errand scripts, quest progress and native memory batches. Its dialogue history ends at the acknowledged context.</p>
+        Background Life rules, remembered NPC places, schedules, commitments, errand scripts, quest progress, native memory batches, runtime actors, sampled positions, faction observations, acquaintances, facts, rumors and death tallies. Its dialogue history ends at the acknowledged context.</p>
     <p>Restore a bookmark, then load that same save. Switching preserves edits and interrupts active errands. Start them again manually.
         A new save made after an acknowledgement inherits its world. Undo restores the previous selection on load.
-        Older bookmarks have no independent world. Keep the original history. Deleting it can break bookmarks.
-        NPC profiles, authored quest definitions and memory removal controls stay shared. Game files are unchanged.</p>
+        Some older bookmarks contain only history. Older worlds share NPC observations and world knowledge with the original save. Keep the original history. Deleting it can break bookmarks.
+        NPC profiles, authored relationships, authored quest definitions and memory removal controls stay shared. Game files are unchanged.</p>
     <button type="button" data-history disabled>Review history bookmark</button>
     <button type="button" data-branch disabled>Review server branch</button>
     <button type="button" data-state disabled>Review state copy</button>
@@ -99,4 +99,4 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
-<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-9" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-10" defer></script>{% endblock %}

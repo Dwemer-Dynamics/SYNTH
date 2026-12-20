@@ -265,6 +265,7 @@
     "vr_wait": {"const": true},
     "vr_quest_stage": {"type": "boolean"},
     "vr_journal": {"type": "boolean"},
+    "vr_journal_v2": {"type": "boolean"},
     "activation_events": {
       "$comment": "context.world_events.activation.v1 (flat): object_activated world events",
       "type": "boolean"

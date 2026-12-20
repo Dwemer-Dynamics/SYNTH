@@ -1270,7 +1270,9 @@ function synth_protocol_validate_event(array $event): array
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'name_targeting_capability_required']]);
     if ($event['type'] === 'input_text' && is_array($event['payload']) && array_key_exists('selected_reply', $event['payload'])
         && ($event['payload']['selected_reply'] !== true || ($event['protocol_version'] ?? null) !== 2
-            || ($event['runtime_variant'] ?? null) !== 'flat' || !isset($seen['dialogue.suggestions.v1'], $seen['menu.profile_scene.v1'])
+            || ($event['runtime_variant'] === 'vr'
+                ? $event['runtime_version'] !== '1.2.72' || !isset($seen['dialogue.vr_suggestions.v1'], $seen['control.menu'])
+                : !isset($seen['dialogue.suggestions.v1'], $seen['menu.profile_scene.v1']))
             || ($event['payload']['control']['mode'] ?? null) !== 'AUTOCHAT' || isset($event['payload']['intent'])
             || ($event['payload']['text_origin'] ?? 'typed') !== 'typed' || ($event['context_sequence'] ?? 0) < 1
             || array_key_exists('audience_intent', $event['payload']))) {

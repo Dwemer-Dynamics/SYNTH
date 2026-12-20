@@ -568,6 +568,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             if "vr_journal" not in quest:
                 continue
             rows = quest["vr_journal"]["rows"]
+            if len(rows) > 4 and "context.vr_journal.v2" not in value.get("capabilities", []):
+                raise ValidationError(f"{path}: extended VR journal requires v2 offer")
             if (value.get("protocol_version") != 2 or value.get("runtime_variant") != "vr"
                     or value.get("runtime_version") != "1.2.72"
                     or not {"context.vr_quest_stage.v1", "context.vr_journal.v1"}.issubset(value.get("capabilities", []))

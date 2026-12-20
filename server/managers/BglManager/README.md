@@ -398,14 +398,20 @@ visit or deal. It gives a unit price only for exact whole caps and leaves remain
 For a meeting in the current session, generation, context sequence and game time, the conversation worker
 checks that the client advertises `actors.positions` through `session.info` before requesting the
 participants' faction chest samples once (flat only, 800 ms sampling timeout). The completed
-context and enrolled actor identities must match before and after the read. Samples never enter the position
-history, drive economy or player trade actions. Each participant gets up to six separate stacks, including
-the count and any positive inventory value. This is a base value. Only recorded deals supply historical unit prices.
+context and enrolled actor identities must match before and after the read. Samples stay separate from position
+history, simulated settlement and player trade actions. Each participant gets up to six separate stacks, including
+the count and any positive inventory value. This is a base value. Only recorded deals prove paid prices.
 The merchant's own dialogue can also show the current off-screen NPC purchase rates for its configured
 categories when the economy runs. These come from the settlement rules and imply neither stock nor a
 player quote. Recent deals use actual signed movements and show whole-cap unit prices only when exact.
 The prompt omits a rate list or deal that would be cut short.
-No cached goods, inferred sale list or price fallback is used. Older clients leave the prompt unchanged.
+Validated chest samples and displayed terms can be recalled for 24 hours after a later snapshot
+in the same saved history covers the observation. Dialogue history uses up to eight recent samples.
+A selected unit price and a price calculated from a quantity display retain their direction and source.
+Neither proves a purchase or a current quote. Only completed inputs contribute dialogue observations.
+Meetings with a loaded participant but no new stacks can recall earlier chest samples. Driven NPCs
+can see samples for up to two local merchants. Neither path receives the player's displays.
+Item labels never identify goods for settlement. Configured category prices still govern simulated trades.
 
 ## Caps economy and merchants
 

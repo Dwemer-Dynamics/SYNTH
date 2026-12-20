@@ -60,7 +60,7 @@ final class GameRpcMethods
     {
         if ($method === self::QUESTS_ACTIVE) {
             if (array_key_exists('dialogue', $params)) {
-                return $params['dialogue'] === 'choices.v1'
+                return in_array($params['dialogue'], ['choices.v1', 'choices.v2'], true)
                     ? self::cleanScoped($params, ['playthrough_id', 'request_id', 'dialogue'], []) : null;
             }
             return self::cleanScoped($params, [], ['playthrough_id', 'request_id']);

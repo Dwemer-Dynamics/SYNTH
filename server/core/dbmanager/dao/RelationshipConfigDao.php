@@ -459,7 +459,7 @@ final class RelationshipConfigDao
     }
 
     /**
-     * The evaluator's newest published state of one directed pair whose history row still exists in that playthrough, or null.
+     * The evaluator's newest published state of one directed pair visible through the loaded save frontier, or null.
      * A reset revision reads as affinity and type null.
      *
      * @return array{affinity: ?int, type: ?string}|null
@@ -467,9 +467,12 @@ final class RelationshipConfigDao
     public function latestEvaluatedState(string $playthroughId, int $actorId, int $subjectId): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            'SELECT r.affinity, r.relationship_type FROM public.core_relationship_revision r
+            'WITH RECURSIVE ' . NativeHistorySql::attitudeAncestry() . '
+             SELECT r.affinity, r.relationship_type FROM public.core_relationship_revision r
                JOIN public.core_history_event h ON h.id = r.history_event_id
-              WHERE h.playthrough_id = :playthrough AND r.actor_identity_id = :actor AND r.subject_identity_id = :subject
+               JOIN native_ancestry n USING (session_id, generation, playthrough_id)
+              WHERE r.actor_identity_id = n.reader_identity_id AND r.subject_identity_id = n.reader_player_id
+                AND h.id <= n.history_event_id
               ORDER BY r.history_event_id DESC LIMIT 1',
             ['playthrough' => $playthroughId, 'actor' => $actorId, 'subject' => $subjectId]
         );

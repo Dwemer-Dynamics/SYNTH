@@ -8,6 +8,7 @@ namespace Synth\Core\DbManager\Dao;
 final class TimelineStateDao {
     use UsesEntityManager;
     use TimelineProgress;
+    use TimelineObservations;
 
     /** Fence new loads and writers. Never guess which scope an unbound worker owns. */
     private function lockOwner(string $source): ?array {
@@ -203,6 +204,34 @@ final class TimelineStateDao {
         return true;
     }
 
+    /** Active saved world UUID for $source, or null for the natural world. */
+    public function activeWorld(string $source): ?string {
+        $world = $this->connection()->fetchOne(
+            'SELECT archive_id FROM public.core_timeline_archive WHERE source_scope = ? AND natural_state IS NOT NULL',
+            [$source]
+        );
+        return is_string($world) && $world !== '' ? $world : null;
+    }
+
+    /** Hold the world switch lock and require $source to still own $expected (null for natural) before $edit runs. */
+    public function editExpectedWorld(string $source, ?string $expected, \Closure $edit): mixed {
+        $db = $this->connection();
+        $write = function () use ($db, $source, $expected, $edit): mixed {
+            $db->executeStatement('LOCK TABLE public.core_timeline_archive IN ROW EXCLUSIVE MODE');
+            if ($db->fetchOne('SHOW transaction_isolation') !== 'read committed'
+                || $this->activeWorld($source) !== $expected) {
+                throw new \DomainException('World changed during edit. Reload before retrying.');
+            }
+            return $edit();
+        };
+        $driver = $db->getDriver();
+        if ($db->isTransactionActive()
+            || ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver && !$driver->session()->isTransactionIdle())) {
+            return $write();
+        }
+        return $this->inTransaction($write);
+    }
+
     /** Bind an edit before it can queue behind a switch. The second read must see the lock holder's commit.
      * Keep the conflicting lock through the write, including when the caller owns the transaction.
      */
@@ -380,6 +409,7 @@ final class TimelineStateDao {
             }
         }
         $data['progress'] = $this->progressSnapshot($source, $player, $fork);
+        $data['observations'] = $this->observations($source);
         $encoded = json_encode($data, JSON_THROW_ON_ERROR);
         if (strlen($encoded) > 4194304) {
             throw new \DomainException('World exceeds the snapshot limit.');
@@ -418,7 +448,7 @@ final class TimelineStateDao {
         if ($db->fetchOne('SHOW transaction_isolation') !== 'read committed') {
             throw new \DomainException('World switch needs a current snapshot.');
         }
-        $previous = $db->fetchAssociative('SELECT archive_id, natural_state FROM public.core_timeline_archive
+        $previous = $db->fetchAssociative('SELECT archive_id, natural_state, world_state FROM public.core_timeline_archive
             WHERE source_scope = ? AND natural_state IS NOT NULL', [$source]);
         if (($previous['archive_id'] ?? null) !== $active || !$this->portable($source) || !$this->portablePlaces($source)
             || $db->fetchOne(<<<'SQL'
@@ -440,6 +470,20 @@ final class TimelineStateDao {
             $actor['origin_plugin'], $actor['first_seen']], JSON_THROW_ON_ERROR));
         $live = $this->worldProjection($source, $player);
         $natural = $active ? $this->openWorld('natural', $owner, $previous['natural_state']) : $live;
+        $current = json_decode($live, true, 8, JSON_THROW_ON_ERROR);
+        $original = json_decode($natural, true, 8, JSON_THROW_ON_ERROR);
+        $outgoing = $current;
+        // Earlier worlds shared these observations with natural. Keep that contract without
+        // attributing the shared rows to a specific historical branch during an upgrade.
+        if ($active && !isset(json_decode($this->openWorld($active, $owner, $previous['world_state']),
+            true, 8, JSON_THROW_ON_ERROR)['observations'])) {
+            $original['observations'] = $current['observations'];
+            unset($outgoing['observations']);
+            $natural = json_encode($original, JSON_THROW_ON_ERROR);
+            if (strlen($natural) > 4194304) {
+                throw new \DomainException('Original world exceeds the snapshot limit.');
+            }
+        }
         $target = $natural;
         if ($world) {
             $parked = $db->fetchOne('SELECT world_state FROM public.core_timeline_archive
@@ -451,7 +495,7 @@ final class TimelineStateDao {
         }
         if ($active && $db->executeStatement('UPDATE public.core_timeline_archive
             SET world_state = CAST(? AS jsonb), natural_state = NULL WHERE archive_id = ?',
-            [$this->seal($active, $owner, $live), $active]) !== 1) {
+            [$this->seal($active, $owner, json_encode($outgoing, JSON_THROW_ON_ERROR)), $active]) !== 1) {
             throw new \RuntimeException('Could not park outgoing world.');
         }
         if ($world && $db->executeStatement('UPDATE public.core_timeline_archive
@@ -459,8 +503,12 @@ final class TimelineStateDao {
             [$this->seal('natural', $owner, $natural), $world]) !== 1) {
             throw new \RuntimeException('Could not preserve original world.');
         }
-        $this->restoreProgress($source, json_decode($live, true, 8, JSON_THROW_ON_ERROR)['progress'],
-            json_decode($target, true, 8, JSON_THROW_ON_ERROR)['progress'] ?? []);
+        $destination = json_decode($target, true, 8, JSON_THROW_ON_ERROR);
+        $destination['observations'] ??= $original['observations'];
+        $this->restoreObservations($source, $current['observations'], $destination['observations']);
+        $target = json_encode($destination, JSON_THROW_ON_ERROR);
+        $this->restoreProgress($source, $current['progress'],
+            $destination['progress'] ?? []);
         $this->replace($source, $target);
         $this->replacePlaces($source, $target);
         $db->executeStatement('DELETE FROM public.core_location_place WHERE playthrough_id = ?', [$source]);
@@ -596,22 +644,22 @@ final class TimelineStateDao {
                 'oldEvents' => (int)$current['evidence']['total']];
             $player = $binding['player'];
             $seed = $archive === null ? $this->worldProjection($source, $player, true) : null;
-            $destination = $seed;
+            $destination = $recorded = $seed;
             if (isset($target['world'])) {
                 $row = $db->fetchAssociative('SELECT world_state, (natural_state IS NOT NULL)::int AS active
                     FROM public.core_timeline_archive WHERE archive_id = ? AND source_scope = ?', [$target['world'], $source]);
                 if (!$row || !$row['world_state']) {
                     return null;
                 }
-                $destination = $row['active']
-                    ? $this->worldProjection($source, $player)
-                    : $this->openWorld($target['world'], $binding['owner'], $row['world_state']);
+                $recorded = $this->openWorld($target['world'], $binding['owner'], $row['world_state']);
+                $destination = $row['active'] ? $this->worldProjection($source, $player) : $recorded;
             }
             if ($destination !== null && !isset(json_decode($destination, true, 8, JSON_THROW_ON_ERROR)['progress'])) {
                 return null;
             }
             $counts['world'] = $destination !== null;
-            $digest = hash('sha256', json_encode(['history', $destination, $binding, $previous, $archive, $label, $current, $target], JSON_THROW_ON_ERROR));
+            $counts['observations'] = $recorded !== null && isset(json_decode($recorded, true, 8, JSON_THROW_ON_ERROR)['observations']);
+            $digest = hash('sha256', json_encode(['history', $counts['observations'], $destination, $binding, $previous, $archive, $label, $current, $target], JSON_THROW_ON_ERROR));
             if ($review === null) {
                 return $counts + ['id' => $db->fetchOne('SELECT gen_random_uuid()'), 'digest' => $digest];
             }

@@ -19,7 +19,7 @@ final class SynthProviderStream
 
     // $assertActive is an extra explicit owner check for callers that hold no global request claim.
     public function __construct(string $url, $context, private int $maxBytes = 16 * 1024 * 1024,
-        private ?Closure $assertActive = null, ?int $connectorId = null)
+        private ?Closure $assertActive = null, ?int $connectorId = null, private ?Closure $beforeTransport = null)
     {
         $this->assertActive();
         if (!in_array(strtolower(strval(parse_url($url, PHP_URL_SCHEME))), ['http','https'], true)) {
@@ -98,6 +98,11 @@ final class SynthProviderStream
             }
             if (!$this->done) $this->slot?->check();
             if ($this->done) return;
+            // Scheduler checks can block. Validate once at the first possible send, even without a slot.
+            if ($this->beforeTransport !== null) {
+                ($this->beforeTransport)();
+                $this->beforeTransport = null;
+            }
             \Synth\Drivers\Llm\ModelSlot::markTransportStarted();
             do { $code = curl_multi_exec($this->multi, $running); } while ($code === CURLM_CALL_MULTI_PERFORM);
             if ($code !== CURLM_OK) { $this->failed = true; $this->done = true; }
