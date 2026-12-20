@@ -17,7 +17,7 @@
         <summary>Gameplay settings · Open a value in Global Settings</summary>
         <dl data-settings></dl>
     </details>
-    <small class="synth-muted">Stored history can outlast a setting change. NPCs only hear eligible facts that reach them.</small>
+    <small class="synth-muted">Stored history can outlast a setting change. Suppressed records stay here until normal cleanup. Restore keeps the original expiry and audience.</small>
 </section>
 {% endif %}
 {% if knowledge_view == 'rumors' %}
@@ -38,7 +38,7 @@
         <button type="button" data-refresh>Refresh</button>
         <label>Search all records <input type="search" name="q" maxlength="120"></label>
         {% if knowledge_view in ['facts', 'rumors'] %}
-        <label>State <select name="state"><option value="">All</option><option value="live">Live</option><option value="expired">Expired</option></select></label>
+        <label>State <select name="state"><option value="">All</option><option value="live">Live</option><option value="expired">Expired</option><option value="suppressed">Suppressed</option></select></label>
         <label>Source <select name="origin"><option value="">All</option><option value="gameplay">Gameplay</option><option value="manual">Hand-written</option></select></label>
         <label>Severity <select name="severity"><option value="">All</option>
             {% for level in ['minor', 'notable', 'major', 'legendary'] %}<option value="{{ level }}">{{ level|capitalize }}</option>{% endfor %}
@@ -52,4 +52,4 @@
     <div data-records></div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-play.js?v=dynamic-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-play.js?v=dynamic-3" defer></script>{% endblock %}

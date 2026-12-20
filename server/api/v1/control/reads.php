@@ -131,7 +131,7 @@ if (!isset($route, $method)) {
         'severity' => $_GET['severity'] ?? '', 'origin' => $_GET['origin'] ?? ''];
     if ($route === 'control/worldknowledge-play' && (!in_array($view, GameplayKnowledge::VIEWS, true)
         || !preg_match('/\A[^\x00]{0,120}\z/us', $filters['q'])
-        || !in_array($filters['state'], ['', 'live', 'expired'], true)
+        || !in_array($filters['state'], ['', 'live', 'expired', 'suppressed'], true)
         || !in_array($filters['severity'], ['', 'minor', 'notable', 'major', 'legendary'], true)
         || !in_array($filters['origin'], ['', 'manual', 'gameplay'], true))) {
         synthApiRefuse(400, 'Unknown knowledge view or filter.', 'invalid');

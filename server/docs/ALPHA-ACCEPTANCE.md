@@ -565,6 +565,8 @@ See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). Disposable c
 
 - [ ] Search across pages, combine rumor filters, and open a gameplay setting from the dashboard.
 - [ ] Check earlier saves hide future facts. Confirm a witness-only verdict never displays reached regions.
+- [ ] Suppress a rumor in Facts and restore it in Rumors. Check witnesses, delayed spread, judge,
+      prewar exclusions and original expiry. Repeat on flat and VR. Reject edits after reloading a save.
 - [ ] Switch playthroughs before Add rumor or Extend and verify refusal. Confirm expired rows have no Extend.
 - [ ] In game verify only the appropriate audience hears a hand-written rumor and authored articles stay intact.
 
