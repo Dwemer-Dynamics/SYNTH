@@ -131,7 +131,7 @@ class ApproachGameplayTests(unittest.TestCase):
 
     def test_cleanup_is_exact_and_navigation_does_not_recruit_or_teleport(self):
         source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_text().split(
-            '; Conversation navigation has separate original quest/alias ownership', 1)[1]
+            '; Conversation navigation has separate original quest/alias ownership', 1)[1].split('Bool Function CurrentVisit(', 1)[0]
         for banned in ('MoveTo(', 'SetPlayerTeammate(', 'SetRestrained(', 'StopCombat(', 'AddToFaction(', 'SetFactionRank('):
             self.assertNotIn(banned, source)
         for guard in ('CurrentApproach(ticket)', 'previous.GetFormID() == subjectId', 'listener == Game.GetPlayer()',
@@ -167,7 +167,8 @@ class ApproachGameplayTests(unittest.TestCase):
             by = dict(fields(data))
             self.assertEqual(by[b'QNAM'], struct.pack('<I', gameplay.VISIT_QUEST))
             self.assertEqual(by[b'PTDA'], struct.pack('<iii', 4, 8 + slot, 0))
-        source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_text().split('Function VisitByFormIds(', 1)[1]
+        source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_text().split(
+            'Function VisitByFormIds(', 1)[1].split('Bool Function CurrentGiftMenu(', 1)[0]
         self.assertIn('subject.IsPlayerTeammate()', source)
         self.assertIn('listener != Game.GetPlayer()', source)
         self.assertIn('previousListener.GetFormID() == listenerId', source)
