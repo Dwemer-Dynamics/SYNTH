@@ -1,14 +1,14 @@
 # SYNTH developer handoff
 
-## VR dashboard shortcuts
-
-The VR keyboard binding uses [HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) and existing desktop dashboard routes. Motion-controller navigation and in-headset editing remain unsupported.
-
 ## Native dialogue captions
 
 On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an identical
 game caption. Keep the native text when voice availability is unknown. A subtitle does
 not identify a missing voice resource or authorize synthesis.
+
+## VR dashboard shortcuts
+
+The VR keyboard binding uses [HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) and existing desktop dashboard routes. Motion-controller navigation and in-headset editing remain unsupported.
 
 ## Speech mix and music restoration
 
