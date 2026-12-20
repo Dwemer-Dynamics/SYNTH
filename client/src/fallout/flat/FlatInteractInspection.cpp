@@ -6,8 +6,144 @@
 #include "fallout/flat/flat_fallout_runtime.hpp"
 #include "fallout/commonlib_capture.hpp"
 #include <RE/M/Main.h>
+#include <RE/U/UIMessageQueue.h>
 
 namespace synth::adapters::commonlib {
+
+namespace {
+// Serialize queue requests until the exact factory instance has left the stack. No shared pause count writes.
+constexpr auto pauseName = "SYNTHInteractPause";
+std::atomic<const char*> interned{};
+std::atomic<RE::IMenu*> instance{};
+std::atomic_uint64_t openings{}, closings{}, interruptions{};
+RE::UI* registeredUi{};
+std::uint64_t holder{}, opened{}, closed{}, interrupted{};
+bool releasing{}, hideSent{}, activeChoice{}, shuttingDown{};
+core::SnapshotClock::time_point keepAlive{};
+float playerUpdate{};
+
+class InteractPause final : public RE::IMenu {
+public:
+    InteractPause() {
+        menuName = pauseName;
+        menuFlags.set(RE::UI_MENU_FLAGS::kPausesGame);
+        instance.store(this);
+    }
+    bool ShouldHandleEvent(const RE::InputEvent*) override { return false; }
+    RE::UI_MESSAGE_RESULTS ProcessMessage(RE::UIMessage&) override { return RE::UI_MESSAGE_RESULTS::kHandled; }
+};
+
+RE::IMenu* createPause(const RE::UIMessage&) { return new InteractPause{}; }
+
+struct PauseEvents final : RE::BSTEventSink<RE::MenuOpenCloseEvent> {
+    RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent& event,
+                                         RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override {
+        if (event.menuName.data() != interned.load()) ++interruptions;
+        else if (event.opening) ++openings;
+        else ++closings;
+        return RE::BSEventNotifyControl::kContinue;
+    }
+} pauseEvents;
+
+// Do not close a different registration even if it uses our name.
+bool ownsRegistration(RE::UI* ui) {
+    if (!ui || ui != registeredUi) return false;
+    RE::BSAutoReadLock lock{RE::UI::GetMenuMapRWLock()};
+    const auto it = ui->menuMap.find(RE::BSFixedString{pauseName});
+    return it != ui->menuMap.end() && it->second.create == createPause;
+}
+}
+
+bool FlatInteractInspection::acquire(std::uint64_t opening) {
+    auto* ui = RE::UI::GetSingleton();
+    auto* queue = RE::UIMessageQueue::GetSingleton();
+    if (shuttingDown || !opening || holder || !ui || !queue || ui->menuMode || ui->closingAllMenus) return false;
+    if (!registeredUi) {
+        const RE::BSFixedString name{pauseName};
+        {
+            RE::BSAutoReadLock lock{RE::UI::GetMenuMapRWLock()};
+            if (ui->menuMap.find(name) != ui->menuMap.end()) return false;
+        }
+        ui->RegisterMenu(pauseName, createPause);
+        registeredUi = ui;
+        interned.store(name.data());
+        ui->RegisterSink<RE::MenuOpenCloseEvent>(&pauseEvents);
+    }
+    if (!ownsRegistration(ui) || ui->GetMenuOpen(pauseName)) return false;
+    opened = openings.load();
+    closed = closings.load();
+    interrupted = interruptions.load();
+    keepAlive = core::SnapshotClock::now() + std::chrono::milliseconds{500};
+    holder = opening;
+    activeChoice = true;
+    releasing = hideSent = false;
+    queue->AddMessage(pauseName, RE::UI_MESSAGE_TYPE::kShow);
+    return true;
+}
+
+FlatInteractInspection::Pause FlatInteractInspection::observe(std::uint64_t opening) {
+    auto* ui = RE::UI::GetSingleton();
+    if (!activeChoice || !opening || holder != opening || !ownsRegistration(ui) || ui->closingAllMenus ||
+        ui->freezeFramePause || interruptions.load() != interrupted || openings.load() > opened + 1 ||
+        closings.load() > closed + 1) return Pause::invalid;
+    const auto menu = ui->GetMenu(pauseName);
+    if (menu && (menu.get() != instance.load() || !menu->menuFlags.all(RE::UI_MENU_FLAGS::kPausesGame)))
+        return Pause::invalid;
+    keepAlive = core::SnapshotClock::now() + std::chrono::milliseconds{500};
+    // A queued hide can leave the exact pause on the stack for another pump.
+    if (menu && menu->OnStack() && ui->menuMode == 1 && openings.load() == opened + 1 &&
+        closings.load() == closed) return Pause::held;
+    if (releasing) {
+        if (hideSent && openings.load() == opened + 1 && closings.load() == closed + 1 &&
+            (!menu || !menu->OnStack()) && !ui->menuMode) return Pause::released;
+        return Pause::waiting;
+    }
+    if (closings.load() != closed || ui->menuMode > 1) return Pause::invalid;
+    return Pause::waiting;
+}
+
+// Called even after cancellation. A late show must drain before another acquisition is allowed.
+void FlatInteractInspection::reconcile() {
+    if (!holder) return;
+    if (core::SnapshotClock::now() >= keepAlive) activeChoice = false;
+    if (!activeChoice) releasing = true;
+    if (!releasing) return;
+    auto* ui = RE::UI::GetSingleton();
+    if (!ownsRegistration(ui)) return;
+    const auto menu = ui->GetMenu(pauseName);
+    // On teardown queue a matching hide behind a pending show even if no further pump will run.
+    const bool pendingShow = shuttingDown && openings.load() == opened &&
+        (!menu || (menu.get() == instance.load() && !menu->OnStack()));
+    if (!hideSent && (pendingShow || (menu && menu.get() == instance.load() && menu->OnStack()))) {
+        if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+            hideSent = true;
+            queue->AddMessage(pauseName, RE::UI_MESSAGE_TYPE::kForceHide);
+        }
+    }
+    if ((!menu || !menu->OnStack()) && openings.load() > opened && closings.load() > closed && !activeChoice)
+        holder = 0;
+}
+
+void FlatInteractInspection::shutdown() {
+    shuttingDown = true;
+    release(0);
+}
+
+void FlatInteractInspection::release(std::uint64_t opening) {
+    if (!holder || (opening && opening != holder)) return;
+    if (!opening) activeChoice = false;
+    releasing = true;
+    reconcile();
+}
+
+std::uint64_t FlatInteractInspection::resumedTicks(std::string_view playthrough, bool baseline) {
+    if (!exchangeLifetime(playthrough) || !RE::Main::QGameSystemsShouldUpdate()) return 0;
+    const auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!player || !std::isfinite(player->lastUpdate)) return 0;
+    if (baseline) playerUpdate = player->lastUpdate;
+    else if (player->lastUpdate <= playerUpdate) return 0;
+    return game_time_ticks();
+}
 
 // A player-controlled exchange never acquires a pause or reads a selected stack.
 std::uint64_t FlatInteractInspection::exchangeLifetime(std::string_view playthrough) {

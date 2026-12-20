@@ -72,6 +72,11 @@
 - [ ] Delete one selected event and fail the next list read. Verify the acknowledgement and Undo
   remain visible. Retry and confirm only the list is read. Undo and verify the event returns.
 
+## Interact comparison
+
+Reject stale, partial, changed and ambiguous published stacks and active dialogue turns.
+Confirm an authorized comparison changes neither inventory nor dialogue history.
+
 ## Event Log auto refresh
 
 - [ ] Start Auto refresh from a filtered page. Check Pause, Resume and Stop. Hide the tab and

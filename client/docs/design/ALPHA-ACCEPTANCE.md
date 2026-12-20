@@ -78,6 +78,14 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 - [ ] Check combat, furniture, menus, scenes, busy actors and distant speakers skip attempts. Check sober replies,
   expiry, death, unloading, save changes and rollback retire the timer. Verify each switch off and VR leave speech intact.
 
+## Flat Interact comparison
+
+- Check a matching and an absent base item, quantity bounds, alias, equipped and split stacks.
+- Verify actual pause during choice, then resumed simulation before one comparison. Test delayed
+  menu creation, Escape, focus loss, another menu, save, load, Stop, disconnect, frozen calendar,
+  stale authorization and same-count stack replacement. Require no result after interruption.
+- Verify inventory conservation, focus restoration, older peers and unchanged Exchange.
+
 ## Compact chat drawer
 
 - [ ] At 640 by 480, open Advanced with a long recipient name and an ordinary caption.

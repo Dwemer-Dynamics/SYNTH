@@ -8,9 +8,16 @@ class FlatFalloutRuntime;
 
 namespace commonlib {
 
-// Game-thread read only. The caller owns the runtime and enriched snapshot for this call.
+// Game-thread inventory inspection and dedicated picker pause. No inventory mutation.
 struct FlatInteractInspection final {
     using Bridge = core::MenuBridge;
+    enum class Pause { waiting, held, released, invalid };
+    static bool acquire(std::uint64_t opening);
+    static Pause observe(std::uint64_t opening);
+    static void release(std::uint64_t opening);
+    static void reconcile();
+    static void shutdown();
+    static std::uint64_t resumedTicks(std::string_view playthrough, bool baseline);
     inline static std::atomic_uint64_t exchangeEpoch{1};
     [[nodiscard]] static std::uint64_t exchangeLifetime(std::string_view playthrough);
     [[nodiscard]] static Bridge::InteractEvidence inspect(

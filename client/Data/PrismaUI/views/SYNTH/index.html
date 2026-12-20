@@ -147,6 +147,7 @@
                 <p id="npc-wheel-chips"><span>Managed</span><span id="companion">Companion</span></p>
                 <p class="npc-wheel-actions">
                     <button id="npc-wheel-activate" hidden>Activate</button>
+                    <button id="npc-wheel-interact" hidden>Interact</button>
                     <button id="npc-wheel-exchange" hidden>Exchange</button>
                     <button id="npc-wheel-refresh" hidden>New portrait</button>
                 </p>
@@ -293,6 +294,16 @@
             </aside>
         </div>
     </main>
+    <dialog id="interact-dialog" class="panel" aria-labelledby="interact-title">
+        <h2 id="interact-title">Compare supplies</h2>
+        <p id="interact-status" role="status"></p>
+        <div id="interact-fields" hidden>
+            <label>Item <select id="interact-item"></select></label>
+            <label>Quantity <input id="interact-amount" type="number" min="1" step="1" value="1"></label>
+            <button id="interact-compare">Resume and compare</button>
+        </div>
+        <button id="interact-close" autofocus>Cancel</button>
+    </dialog>
     <dialog id="exchange-dialog" class="panel" aria-labelledby="exchange-title">
         <h2 id="exchange-title"></h2>
         <p id="exchange-detail" role="status"></p>
