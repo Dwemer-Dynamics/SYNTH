@@ -427,6 +427,8 @@ SynthUi.page('automations', ctx => {
             const identity = JSON.stringify([scope, task, row]);
             if (previous.has(identity)) {
                 const panel = previous.get(identity);
+                // A saved source may have changed or disappeared. Keep the destination draft.
+                panel.querySelector('[data-script-copies]')?.replaceChildren();
                 panels.set(identity, panel);
                 errands.append(panel);
                 continue;
@@ -444,8 +446,10 @@ SynthUi.page('automations', ctx => {
             const panel = h('details', {}, h('summary', {}, who + ' · ' + phase),
                 h('p', {}, task.task_text), list, actions);
             const triggers = {ARM: 'targeting this NPC', ARM_SAFE: 'observing this NPC peaceful and out of combat',
-                ARM_TARGET_SAFE: 'targeting this NPC while observed peaceful and out of combat',
-                ARM_NIGHT: 'a night snapshot (00:00–06:00)', ARM_AFTERNOON: 'an afternoon snapshot (12:00–18:00)',
+                ...(row.options['if-safe'] ? {
+                    ARM_TARGET_SAFE: 'targeting this NPC while observed peaceful and out of combat',
+                    ARM_NIGHT: 'a night snapshot (00:00–06:00)', ARM_AFTERNOON: 'an afternoon snapshot (12:00–18:00)',
+                } : {}),
                 ARM_MORNING: 'a morning snapshot (06:00–12:00)', ARM_EVENING: 'an evening snapshot (18:00–24:00)'};
             if (row.trigger) panel.append(h('p', {}, 'Repeat on ' + triggers[row.condition === 'target' || !row.condition
                 ? 'ARM' : 'ARM_' + row.condition.toUpperCase()] + ' after a full game day of cooldown.'));
@@ -518,7 +522,7 @@ SynthUi.page('automations', ctx => {
                     panel.append(h('p', {}, 'Choose 2–12 steps including a destination. After If, add one step for each outcome. '
                         + 'Missing or ambiguous NPC evidence waits for another observation.'));
                     // Copy only step codes from the displayed load. Each travel leg needs a destination on this task.
-                    const copies = h('div');
+                    const copies = h('div', {'data-script-copies': 'true'});
                     button('Copy another script', () => {
                         copies.replaceChildren();
                         const sources = data.errands.filter(other => other.id !== row.id && other.steps.length
@@ -533,6 +537,7 @@ SynthUi.page('automations', ctx => {
                         }));
                         const preview = h('div');
                         const review = () => {
+                            if (!source.isConnected) return;
                             const other = sources.find(item => item.id === source.value);
                             const draft = [...other.steps];
                             const apply = h('button', {type: 'button'}, 'Replace draft with these steps');
@@ -552,6 +557,7 @@ SynthUi.page('automations', ctx => {
                                 preview.append(h('label', {}, title, place));
                             });
                             apply.addEventListener('click', () => {
+                                if (!apply.isConnected || apply.disabled) return;
                                 steps.splice(0, steps.length, ...draft);
                                 copies.replaceChildren();
                                 update();
