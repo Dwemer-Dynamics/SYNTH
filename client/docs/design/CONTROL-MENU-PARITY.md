@@ -9,7 +9,11 @@ Keep Fallout in the foreground and close game menus. Choose either or both input
 - **Keyboard** — Bind `SYNTHControl` to a dedicated key. Sharing a Windows virtual key with another SYNTH binding disables that shortcut, including Enter and keypad Enter. Tap to refresh status and open Home in the desktop browser. Hold for Settings.
 - **Motion controller** — In the existing `[Input]` section of `SYNTH_custom.ini`, set `VRDashboardButton` to 1 for left A, 2 for right A, 3 for left Grip or 4 for right Grip. Omit it or use 0 to disable polling. These are OpenVR logical buttons. Reserve an unused button in your controller profile first. SYNTH cannot detect game or other mod conflicts and does not consume the press. Tap to show chat status. Hold to start at Chat status.
 
-Release after holding for 600 ms. Tap to cycle and wait for each HUD label (300 ms double-tap window). Hold again to select. **HUD** shows chat status or refreshes server settings in the headset. **Web** refreshes status and opens the selected desktop page. Double tap to cancel or wait ten seconds. The picker does not pause gameplay or edit settings. Switching inputs mid-gesture cancels the selection.
+Release after holding for 600 ms. Tap to cycle and wait for each HUD label (300 ms double-tap window). Hold again to select. **HUD** shows chat status or refreshes server settings in the headset. **Web** refreshes status and opens the selected desktop page. Double tap to cancel or wait ten seconds. The picker does not pause gameplay. Switching inputs mid-gesture cancels the selection.
+
+With the motion button, tap twice with a pause between taps from Chat status to reach **Headset controls**. Hold to open a persistent panel. It requires IVROverlay_018. If unavailable, use the existing HUD and Web rows.
+
+Tap to cycle Audience, Chat mode, Model slot and Refresh. Hold to start editing a confirmed setting. Tap to change the draft, hold to review, then hold again to submit or tap to go back. Double tap closes without sending a draft. A menu, lost focus, tracking interruption or reload closes the panel. A changed server revision discards the draft. Closing cannot recall a submitted request. Check the server response before using the new value. Refresh after a failure. The panel does not write INI files.
 
 Controller input requires the game's loaded OpenVR runtime, IVRSystem_019, the selected hand, a reported supported button and a valid tracked pose. Missing support leaves the keyboard available. With controller polling enabled, reported overlay focus or runtime pause suspends both inputs. Release before retrying after a menu, focus change, tracking loss or reload. Remove the optional key before reverting to an older client with a strict INI parser.
 
@@ -186,7 +190,7 @@ Older hosts omit these shortcuts.
 
 ## Everyone audience
 
-The flat root menu has an Audience row: Normal is the existing automatic and targeted behavior; Everyone addresses eligible NPCs within Standard or Shout hearing range, and one NPC replies. VR has no in-game picker: choose the audience in the server dashboard, then press `SYNTHControl`; each completed refresh reports the acknowledged audience, and the `Server settings confirmed` status that opens VR dialogue is unchanged.
+The flat root menu has an Audience row: Normal is the existing automatic and targeted behavior; Everyone addresses eligible NPCs within Standard or Shout hearing range, and one NPC replies. In VR, use Headset controls or choose the audience in the server dashboard, then press `SYNTHControl`; each completed refresh reports the acknowledged audience, and the `Server settings confirmed` status that opens VR dialogue is unchanged.
 
 - The client offers Everyone only after the init acknowledgement carries `control_audience` (`dialogue.everyone`). An older server, or Whisper, Close or an untargeted mode, is refused on the status line; nothing falls back to Normal silently.
 - Typed and voice input read one acknowledged `ServerControl` state. Push-to-talk keydown, open-microphone speech start and typed Send freeze the intent, reset epoch and anchor; later crosshair moves and menu changes do not alter that turn.

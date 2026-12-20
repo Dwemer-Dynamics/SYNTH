@@ -17,7 +17,7 @@ class VrDashboard final {
     using Clock = input::PressGesture::Clock;
 
 public:
-    enum class Local { none, chat, refresh };
+    enum class Local { none, chat, refresh, panel, next, select, unavailable, busy };
     struct Controller {
         std::uint32_t token{};
         std::uint32_t device{};
@@ -31,12 +31,22 @@ public:
     };
 
     [[nodiscard]] Result sample(std::uint32_t argKeyboard, bool argKeyDown, std::uint32_t argButton,
-                                Clock::time_point argNow) noexcept;
+                                Clock::time_point argNow, client::PluginSession* argSession = nullptr);
     void reset() noexcept;
     void finishFrame() noexcept;
     [[nodiscard]] Result poll(std::uint32_t argBinding, bool argDown, Clock::time_point argNow) noexcept;
 
 private:
+    using Controls = client::PluginSession::ControlState;
+    enum class Stage { browse, edit, review };
+    Result updatePanel(client::PluginSession& argSession, Local argEvent);
+    bool display(const Controls& argState);
+    std::uint64_t overlay_{};
+    std::uint64_t revision_{};
+    std::size_t row_{};
+    std::size_t draft_{};
+    Stage stage_{};
+    bool dirty_{};
     Controller previous_{};
     bool motionOwner_{};
     input::PressGesture gesture_;

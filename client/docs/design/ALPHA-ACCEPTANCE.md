@@ -31,6 +31,7 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 
 ## VR dashboard shortcuts
 
+- [ ] Keep Headset controls open beyond ten seconds. Verify legibility, head tracking, each setting and its server acknowledgement. Test back, double tap, refusal, timeout, refresh and loss of focus during review. Require no stale submission, no configuration writes and no lingering overlay after reload. Check HUD and Web fallback without IVROverlay_018.
 - [ ] Test left and right A and Grip with dedicated OpenVR bindings. Check controller tap for chat, hold for HUD, both HUD choices without a browser and all ten Web pages. Confirm no duplicate game action. Try unsupported buttons, absent runtime, role swaps, lost tracking, overlay, mixed keyboard input, chords and reload while held. Require neutral recovery and verify keyboard fallback. Check text clipping and HUD delays during speech.
 - [ ] In Fallout 4 VR, verify a keyboard tap refreshes status and opens Home once. Hold for the HUD, check readability and wraparound, then open each desktop destination. Check browser refusal and server outage. Double tap, wait ten seconds, switch focus, open the Pip-Boy, halt and reload while holding. Verify no stale selection or delayed launch and require a fresh press after each interruption.
 
