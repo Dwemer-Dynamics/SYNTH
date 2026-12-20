@@ -72,19 +72,20 @@ final class SongLibrary {
         $name = $parts[1];
         $path = $this->root.'/'.$save.'/'.$profile.'/'.$character->identityId.'/'.$name.'.wav';
         // A curated entry always wins, including a broken link or invalid recording.
-        if (!file_exists($path) && !is_link($path)) {
+        $generated = !file_exists($path) && !is_link($path);
+        if ($generated) {
             $path = dirname($path).'/generated/'.$name.'.wav';
         }
-        return [$name, self::read($path)];
+        return [$name, self::read($path, $generated)];
     }
 
     // Apply the identical media policy to operator previews and game requests.
-    public static function read(string $path): string {
+    public static function read(string $path, bool $requireGeneratedDuration = false): string {
         // Reject symlinks and special files. Read at most one byte beyond a canonical three-minute clip.
         if (realpath($path) !== $path || !is_file($path)) throw new TurnRejected('song_unavailable');
         $wav = @file_get_contents($path, false, null, 0, 45 + self::MAX_PCM);
         $size = is_string($wav) ? strlen($wav) - 44 : 0;
-        if ($size < 2 || $size > self::MAX_PCM || $size % 2 !== 0
+        if ($size < ($requireGeneratedDuration ? 48000 * 3 : 2) || $size > self::MAX_PCM || $size % 2 !== 0
             || substr($wav, 0, 44) !== 'RIFF'.pack('V', 36 + $size).'WAVEfmt '
                 .pack('VvvVVvv', 16, 1, 1, 24000, 48000, 2, 16).'data'.pack('V', $size)
             || WaveSilence::isSilent($wav)) {

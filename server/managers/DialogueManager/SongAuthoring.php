@@ -57,7 +57,7 @@ final class SongAuthoring {
                 }
             }
             if ($action === 'approve') {
-                self::reviewed($draft, $proof);
+                self::reviewed($draft, $proof, true);
                 if (!chmod($draft, 0640) || !rename($draft, $active)) {
                     throw new RuntimeException('Cannot publish recording');
                 }
@@ -77,8 +77,8 @@ final class SongAuthoring {
     }
 
     // Only an exact digest authorizes publication or deletion of a generated file.
-    private static function reviewed(string $path, string $digest): void {
-        if (!hash_equals(hash('sha256', SongLibrary::read($path)), $digest)) {
+    private static function reviewed(string $path, string $digest, bool $approve = false): void {
+        if (!hash_equals(hash('sha256', SongLibrary::read($path, $approve)), $digest)) {
             throw new RuntimeException('Recording changed');
         }
     }
@@ -136,7 +136,7 @@ final class SongAuthoring {
             if (file_put_contents($temp, $wav) !== strlen($wav)) {
                 throw new RuntimeException('Cannot write recording');
             }
-            $digest = hash('sha256', SongLibrary::read($temp));
+            $digest = hash('sha256', SongLibrary::read($temp, true));
             if (!rename($temp, $draft)) {
                 throw new RuntimeException('Cannot save draft');
             }
