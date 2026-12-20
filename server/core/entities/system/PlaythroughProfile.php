@@ -41,8 +41,8 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
     }
 
     /** Review or commit a state copy or a restore with an undo copy. */
-    public static function timelineState(string $source, ?string $archive, string $label, ?array $review): ?array {
-        return \Synth\Core\DbManager\Dao\TimelineStateDao::shared()->change($source, $archive, $label, $review);
+    public static function timelineState(string $source, ?string $archive, string $label, ?array $review, bool $branch = false): ?array {
+        return \Synth\Core\DbManager\Dao\TimelineStateDao::shared()->change($source, $archive, $label, $review, $branch);
     }
 
     /** Why deleting an inactive runtime playthrough would be refused now ('active', 'not_found', 'stale'), or null. */

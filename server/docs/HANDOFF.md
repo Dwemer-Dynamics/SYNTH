@@ -54,6 +54,12 @@ runtime ID and name a server state copy. This saves discovered and cleared locat
 Background Life drive, job and merchant rules only. Each set allows 10,000 rows, with 4 MiB combined.
 To restore, select the original runtime ID and a state copy, name the undo copy, review both counts
 and type RESTORE. The undo copy can itself be restored. This replaces both sets, including additions.
+Review server branch also includes remembered NPC places and their names. This requires a completed
+reload with the exact saved context, player, lane and versions. After another load, return to that
+same saved context and halt before reviewing a restore. Each branch and undo owns all three sets.
+This is a copy of server values at confirmation time. It cannot recover earlier values from a game
+save, switch runtime IDs, restore history or start gameplay. Unavailable evidence blocks restoration.
+
 Original rule IDs and update timestamps are not restored. Later game observations can update flags.
 
 The server requires an intact player binding and completed latest context, halted or expired sessions,

@@ -98,8 +98,95 @@ final class TimelineStateDao {
         return [
             'owner' => hash('sha256', json_encode([$source, $anchor['id'], $anchor['full_form_id'],
                 $anchor['origin_plugin'], $anchor['first_seen']], JSON_THROW_ON_ERROR)),
+            'session' => $anchor['session_id'], 'generation' => $anchor['generation'],
             'load' => hash('sha256', json_encode([$sessions, $anchor], JSON_THROW_ON_ERROR)),
         ];
+    }
+
+    /** Bind branches to the first context's exact saved reference, never a timestamp or a save notice. */
+    private function branchAnchor(string $source, array $binding): ?string {
+        $db = $this->connection();
+        $db->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$source]);
+        $db->executeStatement('LOCK TABLE public.core_actor_identity, public.core_protocol_event IN SHARE MODE NOWAIT');
+        $db->executeStatement('LOCK TABLE public.core_npc_place IN SHARE ROW EXCLUSIVE MODE NOWAIT');
+        // Replacing remembered places must not lose unknown fields or strand another owner's records.
+        if ($db->fetchOne(<<<'SQL'
+            SELECT 1 FROM pg_constraint WHERE confrelid = 'public.core_npc_place'::regclass
+            UNION ALL SELECT 1 FROM pg_attribute WHERE attrelid = 'public.core_npc_place'::regclass
+                AND attnum > 0 AND NOT attisdropped AND attname NOT IN ('id', 'playthrough_id', 'npc_form_id',
+                    'npc_plugin', 'npc_name', 'place_name', 'location_form_id', 'location_plugin', 'location_name',
+                    'gamets', 'created_at', 'updated_at')
+            UNION ALL SELECT 1 FROM public.core_npc_place n WHERE n.playthrough_id = ?
+                AND NOT EXISTS (SELECT 1 FROM public.core_actor_identity a WHERE a.playthrough_id = n.playthrough_id
+                    AND a.game = 'fo4' AND upper(a.full_form_id) = upper(n.npc_form_id) AND lower(a.origin_plugin) = lower(n.npc_plugin))
+            LIMIT 1
+            SQL, [$source])) {
+            return null;
+        }
+        // Both endpoints need completed v2 evidence. Repeated loads may have different session IDs.
+        $rows = $db->fetchAllAssociative(<<<'SQL'
+            WITH first AS (
+                SELECT * FROM public.core_runtime_context WHERE session_id = ? AND generation = ?
+                ORDER BY snapshot_sequence LIMIT 1
+            )
+            SELECT a.session_id, a.generation, a.snapshot_sequence, a.history_event_id, r.runtime_variant,
+                r.runtime_version, r.client_version, proof.event_sha256
+            FROM first f
+            JOIN public.core_runtime_session r ON r.session_id = f.session_id AND r.playthrough_id = f.playthrough_id
+            JOIN public.core_runtime_context a ON a.session_id = f.context_payload#>>'{loaded_context,session_id}'
+                AND a.generation::text = f.context_payload#>>'{loaded_context,generation}'
+                AND a.snapshot_sequence::text = f.context_payload#>>'{loaded_context,context_sequence}'
+                AND a.playthrough_id = f.playthrough_id AND a.player_identity_id = f.player_identity_id
+                AND a.received_at < f.received_at AND a.history_event_id IS NOT NULL
+                AND (a.session_id <> f.session_id OR a.generation < f.generation)
+            JOIN public.core_runtime_session s ON s.session_id = a.session_id AND s.runtime_variant = r.runtime_variant
+                AND s.game = r.game AND s.client_version = r.client_version AND s.runtime_version = r.runtime_version
+            JOIN LATERAL (
+                SELECT max(p.event_sha256) FILTER (WHERE c.session_id = a.session_id AND c.generation = a.generation)
+                    AS event_sha256
+                FROM (VALUES (a.session_id, a.generation, a.snapshot_sequence, a.context_payload),
+                             (f.session_id, f.generation, f.snapshot_sequence, f.context_payload))
+                    AS c(session_id, generation, sequence, payload)
+                JOIN public.core_protocol_event p USING (session_id, generation)
+                JOIN public.core_request_execution e USING (session_id, generation, request_id, turn_id, event_type)
+                JOIN public.core_actor_identity player ON player.id = f.player_identity_id
+                WHERE p.event_type = 'context' AND p.canonical_event->'payload' = c.payload
+                    AND c.payload @> jsonb_build_object('snapshot_sequence', c.sequence, 'playthrough_id', f.playthrough_id)
+                    AND c.payload#>>'{player,playthrough_id}' = f.playthrough_id
+                    AND upper(c.payload#>>'{player,form_id}') = upper(player.full_form_id)
+                    AND lower(c.payload#>>'{player,origin_plugin}') = lower(player.origin_plugin)
+                    AND p.canonical_event @> jsonb_build_object('protocol_version', 2, 'type', 'context', 'game', 'fo4',
+                        'session_id', p.session_id, 'request_id', p.request_id, 'turn_id', p.turn_id,
+                        'generation', p.generation, 'runtime_variant', r.runtime_variant,
+                        'client_version', r.client_version, 'runtime_version', r.runtime_version)
+                    AND e.request_sha256 = p.event_sha256 AND e.state = 'complete' AND e.error_code IS NULL
+                HAVING count(*) = 2 AND count(DISTINCT (c.session_id, c.generation)) = 2
+            ) proof ON true
+            WHERE f.playthrough_id = ? AND f.history_event_id IS NOT NULL
+                AND jsonb_exists(r.capabilities, 'context.saved_anchor')
+                AND f.context_payload->'loaded_context' = jsonb_build_object('session_id', a.session_id,
+                    'generation', a.generation, 'context_sequence', a.snapshot_sequence, 'playthrough_id', a.playthrough_id)
+                AND s.playthrough_id = f.playthrough_id AND jsonb_exists(s.capabilities, 'context.saved_anchor')
+                AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context c WHERE c.playthrough_id = f.playthrough_id
+                    AND (c.session_id, c.generation) <> (f.session_id, f.generation)
+                    AND c.received_at >= f.received_at)
+            LIMIT 2
+            SQL, [$binding['session'], $binding['generation'], $source]);
+        return count($rows) === 1 ? hash('sha256', json_encode($rows[0], JSON_THROW_ON_ERROR)) : null;
+    }
+
+    /** Preserve authored names and locations, with identity evidence but no reusable row IDs. */
+    private function branchProjection(string $source, string $anchor, string $state): string {
+        return $this->connection()->fetchOne(<<<'SQL'
+            SELECT (CAST(? AS jsonb) || jsonb_build_object('branch', CAST(? AS text),
+                'places', COALESCE(jsonb_agg(to_jsonb(place) ORDER BY npc_form_id, npc_plugin, place_name), '[]'::jsonb)))::text
+            FROM (SELECT n.npc_form_id, n.npc_plugin, n.npc_name, n.place_name, n.location_form_id,
+                    n.location_plugin, n.location_name, n.gamets, a.id AS actor, a.first_seen_at AT TIME ZONE 'UTC' AS first_seen
+                FROM public.core_npc_place n LEFT JOIN public.core_actor_identity a
+                    ON a.game = 'fo4' AND a.playthrough_id = n.playthrough_id AND upper(a.full_form_id) = upper(n.npc_form_id)
+                    AND lower(a.origin_plugin) = lower(n.npc_plugin)
+                WHERE n.playthrough_id = ? LIMIT 10001) place
+            SQL, [$state, $anchor, $source]);
     }
 
     /** Only mutable location flags and authored rules are portable. No text, jobs or runtime row IDs. */
@@ -121,14 +208,23 @@ final class TimelineStateDao {
     }
 
     /** Save the preimage on restore. The reviewed UUID also makes an accidental replay fail atomically. */
-    public function change(string $source, ?string $archive, string $label, ?array $review): ?array {
-        return $this->inTransaction(function () use ($source, $archive, $label, $review): ?array {
+    public function change(string $source, ?string $archive, string $label, ?array $review, bool $branch = false): ?array {
+        return $this->inTransaction(function () use ($source, $archive, $label, $review, $branch): ?array {
             $db = $this->connection();
             $binding = $this->lockOwner($source);
             if (!$binding) {
                 return null;
             }
             $current = $this->projection($source);
+            if ($branch) {
+                $anchor = $this->branchAnchor($source, $binding);
+                if ($anchor === null) {
+                    return null;
+                }
+                $current = $this->branchProjection($source, $anchor, $current);
+                // Older two-set restores must reject a branch even if they are given its UUID.
+                $binding['owner'] = hash('sha256', 'branch:' . $anchor . $binding['owner']);
+            }
             $target = $current;
             if ($archive !== null) {
                 $row = $db->fetchAssociative(<<<'SQL'
@@ -158,6 +254,12 @@ final class TimelineStateDao {
                 'locations' => count($after['locations']), 'rules' => count($after['rules']),
                 'oldLocations' => count($before['locations']), 'oldRules' => count($before['rules']),
             ];
+            if ($branch) {
+                if ($after['branch'] !== $anchor) {
+                    return null;
+                }
+                $counts += ['places' => count($after['places']), 'oldPlaces' => count($before['places'])];
+            }
             if (max($counts) > 10000 || ($archive === null && array_sum($counts) === 0)) {
                 return null;
             }
@@ -176,7 +278,23 @@ final class TimelineStateDao {
                 SQL, [$id, $source, $archive, $label, $current, hash('sha256', $id . $binding['owner'] . $current)]);
             if ($archive !== null) {
                 $this->replace($source, $target);
-                $actual = json_decode($this->projection($source), true, 8, JSON_THROW_ON_ERROR);
+                $state = $this->projection($source);
+                if ($branch) {
+                    $db->executeStatement('DELETE FROM public.core_npc_place WHERE playthrough_id = ?', [$source]);
+                    $db->executeStatement(<<<'SQL'
+                        INSERT INTO public.core_npc_place (playthrough_id, npc_form_id, npc_plugin, npc_name, place_name,
+                            location_form_id, location_plugin, location_name, gamets)
+                        SELECT ?, npc_form_id, npc_plugin, npc_name, place_name, location_form_id, location_plugin,
+                            location_name, gamets FROM jsonb_to_recordset(CAST(? AS jsonb)->'places')
+                            AS p(npc_form_id text, npc_plugin text, npc_name text, place_name text, location_form_id text,
+                                location_plugin text, location_name text, gamets bigint)
+                        SQL, [$source, $target]);
+                    $state = $this->branchProjection($source, $anchor, $state);
+                }
+                $actual = json_decode($state, true, 8, JSON_THROW_ON_ERROR);
+                if ($branch && $actual['places'] !== $after['places']) {
+                    throw new \RuntimeException('Remembered place ownership changed.');
+                }
                 if ($actual['locations'] !== $after['locations'] || $actual['rules'] !== $after['rules']) {
                     throw new \RuntimeException('State verification failed.');
                 }

@@ -52,6 +52,9 @@
     <h3>Server state copies</h3>
     <p>Copy discovered and cleared location flags and Background Life NPC rules for the selected inactive runtime ID. Wait for requests and workers to finish. This excludes conversations, memories, quests and game saves.</p>
     <p>To restore, select the same runtime ID and a state copy below. Enter a name above for the undo copy. Restore replaces both sets, including any rows added since the copy.</p>
+    <p>A server branch also copies remembered NPC places, including names. These copies survive runtime deletion. Restoring requires the same saved context on reload.
+        Restore replaces all three sets. It never changes history, schedules or game saves.</p>
+    <button type="button" data-branch disabled>Review server branch</button>
     <button type="button" data-state disabled>Review state copy</button>
     <button type="button" data-restore disabled>Review restore</button>
     <h3>Inactive archives</h3>
@@ -88,4 +91,4 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
-<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-7" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-9" defer></script>{% endblock %}

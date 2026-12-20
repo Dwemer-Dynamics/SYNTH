@@ -29,6 +29,9 @@
 
 ## Timeline archive review
 
+- [ ] On disposable flat and VR loads, branch after a confirmed reload and halt. Change a remembered
+  place. Reject a different saved context. Reload the original, halt, restore and undo. Check all
+  three sets, unchanged history, independent rollback consent and unaffected tasks.
 - [ ] Copy location flags and Background Life rules on a disposable inactive ID. Change both,
       review and restore, then restore the undo copy. Verify the original player on flat and VR,
       a second ID untouched, new rule IDs and no game save changes.
