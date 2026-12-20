@@ -13,6 +13,9 @@
 
 ## Manual conversation groups
 
+- [ ] Interrupt initialization before the status arrives. Verify the client stays running and group
+      controls remain unavailable until a complete initialization grants them.
+
 - [ ] In Scene, choose two same-name actors. Check the nearer bystander stays out. Verify six choices,
       removal, End group, a new joining after removal, and reset on loading a save.
 - [ ] Aim, use Talk, and try a unique opening name with Name Addressing on. Verify one speaker and
