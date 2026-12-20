@@ -118,6 +118,10 @@ handler's logic behind a manager as its domain moves (see `docs/CHEVO-PARITY.md`
 
 ### Player portrait
 
+GET player/summary includes portrait_scope, an opaque token for one session, generation and
+playthrough, or null without a stable load. Player requires a matching portrait.scope on
+every gallery reply. Missing tokens leave the background editor available.
+
 GET player/portrait returns the sole active load's selection and up to 100 completed
 PipVision pictures with matching stored context, pinned first. Without a unique loaded
 player the portrait is null. PATCH uses the edit gate and requires the returned

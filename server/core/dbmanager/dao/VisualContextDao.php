@@ -13,20 +13,36 @@ class VisualContextDao
 {
     use UsesEntityManager;
 
+    /** Read the same unique player load for the summary, gallery and locked writes. */
+    private function portraitLoad(bool $lock): array|false {
+        return $this->connection()->fetchAssociative(<<<'SQL'
+            SELECT r.session_id, r.active_generation, r.playthrough_id
+            FROM public.core_runtime_session r
+            WHERE r.state = 'active'
+              AND r.session_id = (SELECT min(session_id) FROM public.core_runtime_session
+                                  WHERE state = 'active' HAVING count(*) = 1)
+              AND EXISTS (SELECT 1 FROM public.core_runtime_context c
+                          WHERE c.session_id = r.session_id AND c.generation = r.active_generation
+                            AND c.playthrough_id = r.playthrough_id AND c.player_identity_id IS NOT NULL)
+            SQL . ($lock ? ' FOR UPDATE' : ''));
+    }
+
+    /** Keep session and generation private and independent of pin changes. */
+    public function playerPortraitScope(): ?string {
+        $load = $this->portraitLoad(false);
+        return $load ? self::portraitScope($load) : null;
+    }
+
+    /** Identify one load even when the same playthrough is reopened. */
+    private static function portraitScope(array $load): string {
+        return hash('sha256', json_encode($load, JSON_THROW_ON_ERROR));
+    }
+
     /** Bind the preview and every write to one loaded save. A session can change playthroughs. */
     public function playerPortrait(?string $expected = null, ?string $choice = null): ?array {
         $db = $this->connection();
-        return $this->inTransaction(static function () use ($db, $expected, $choice): ?array {
-            $load = $db->fetchAssociative(<<<'SQL'
-                SELECT r.session_id, r.active_generation, r.playthrough_id
-                FROM public.core_runtime_session r
-                WHERE r.state = 'active'
-                  AND r.session_id = (SELECT min(session_id) FROM public.core_runtime_session
-                                      WHERE state = 'active' HAVING count(*) = 1)
-                  AND EXISTS (SELECT 1 FROM public.core_runtime_context c
-                              WHERE c.session_id = r.session_id AND c.generation = r.active_generation
-                                AND c.playthrough_id = r.playthrough_id AND c.player_identity_id IS NOT NULL)
-                SQL . ($expected === null ? '' : ' FOR UPDATE'));
+        return $this->inTransaction(function () use ($db, $expected, $choice): ?array {
+            $load = $this->portraitLoad($expected !== null);
             if (!$load) {
                 if ($expected !== null) {
                     throw new \DomainException();
@@ -47,7 +63,7 @@ class VisualContextDao
             }
 
             // Require the original capture's exact snapshot, never a name or the session's current owner.
-            $items = $db->fetchAllAssociative(<<<'SQL'
+            $gallerySql = <<<'SQL'
                 SELECT v.id::text AS id, v.media_id, v.captured_at, v.subject_name, v.location_name
                 FROM public.core_visual_context v
                 JOIN public.core_runtime_context c ON c.session_id = v.session_id AND c.generation = v.generation
@@ -58,9 +74,19 @@ class VisualContextDao
                   AND m.content_type IN ('image/jpeg', 'image/png', 'image/webp')
                   AND v.media_id ~ '^media/[a-f0-9]{64}$'
                 ORDER BY (v.id = CAST(? AS bigint)) DESC, v.id DESC LIMIT 100
-                SQL, [$scope, $current]);
+                SQL;
+            $items = $db->fetchAllAssociative($gallerySql, [$scope, $current]);
             if ($expected !== null) {
-                if ($choice !== null && !in_array($choice, array_column($items, 'id'), true)) {
+                // A concurrent delete must either finish first or wait until the foreign key is installed.
+                if ($choice !== null && (!in_array($choice, array_column($items, 'id'), true)
+                    || !$db->fetchOne('SELECT 1 FROM public.core_visual_context WHERE id = ? FOR SHARE', [$choice]))) {
+                    throw new \DomainException();
+                }
+                // Deleting the previous pin can clear it without advancing the revision.
+                if ($db->fetchAssociative(
+                    'SELECT capture_row::text, revision FROM public.core_player_portrait WHERE playthrough_id = ? FOR UPDATE',
+                    [$scope]
+                ) !== $pin) {
                     throw new \DomainException();
                 }
                 $db->executeStatement(<<<'SQL'
@@ -68,8 +94,16 @@ class VisualContextDao
                     ON CONFLICT (playthrough_id) DO UPDATE SET capture_row = EXCLUDED.capture_row, revision = EXCLUDED.revision
                     SQL, [$scope, $choice, ++$revision]);
                 $current = $choice;
+                // Rebuild the bounded list even on clear, when an old pin may drop out of the first 100.
+                $items = $db->fetchAllAssociative($gallerySql, [$scope, $current]);
+                // READ COMMITTED takes a fresh snapshot here, after every lock wait, including the upsert.
+                if ($this->portraitLoad(false) !== $load
+                    || ($current !== null && ($items[0]['id'] ?? null) !== $current)) {
+                    throw new \DomainException();
+                }
             }
-            return ['playthrough' => $scope, 'revision' => $token($current, $revision), 'selected' => $current, 'items' => $items];
+            return ['playthrough' => $scope, 'scope' => self::portraitScope($load),
+                'revision' => $token($current, $revision), 'selected' => $current, 'items' => $items];
         });
     }
 

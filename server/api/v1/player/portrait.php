@@ -8,7 +8,7 @@ require_once dirname(__DIR__, 3) . '/lib/management_request_guard.php';
 require_once dirname(__DIR__, 3) . '/lib/RequestBody.php';
 require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
-use Synth\Core\Entities\System\VisualContext;
+use Synth\Managers\VisualContext\PlayerPortrait;
 use Synth\Lib\RequestBody;
 
 if (!isset($route, $method)) {
@@ -38,10 +38,7 @@ if (!isset($route, $method)) {
         RequestBody::limit(1024);
         $raw = RequestBody::read();
         $body = is_string($raw) && strlen($raw) <= 1024 ? json_decode($raw, true, 3) : null;
-        if (!is_array($body) || count($body) !== 2 || !array_key_exists('selected', $body)
-            || !is_string($body['revision'] ?? null) || !preg_match('/\A[a-f0-9]{64}\z/', $body['revision'])
-            || ($body['selected'] !== null && (!is_string($body['selected'])
-                || !preg_match('/\A[1-9][0-9]{0,18}\z/', $body['selected'])))) {
+        if (!PlayerPortrait::validSelection($body)) {
             synthApiRefuse(400, 'Send a gallery selection and revision.', 'bad_selection');
             return;
         }
@@ -49,7 +46,7 @@ if (!isset($route, $method)) {
     try {
         synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
-        $portrait = VisualContext::playerPortrait($body['revision'] ?? null, $body['selected'] ?? null);
+        $portrait = PlayerPortrait::gallery($body);
     } catch (\DomainException) {
         synthApiRefuse(409, 'The load, portrait or gallery changed. Check the gallery again.', 'revision_conflict');
         return;

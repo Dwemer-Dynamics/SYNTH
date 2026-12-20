@@ -20,6 +20,11 @@ final class VisualContext extends AbstractVisualContext
         return self::copyOf($mapped);
     }
 
+    /** Bind the Player summary without loading images or reading the pin. */
+    public static function playerPortraitScope(): ?string {
+        return VisualContextDao::current()->playerPortraitScope();
+    }
+
     /** The Player page never edits the underlying gallery record. */
     public static function playerPortrait(?string $expected = null, ?string $choice = null): ?array {
         return VisualContextDao::current()->playerPortrait($expected, $choice);

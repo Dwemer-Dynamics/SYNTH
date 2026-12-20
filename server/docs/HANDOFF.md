@@ -67,7 +67,8 @@ list request. A missing key stays unselected until the user chooses another prom
 ## Player portraits
 
 Player pins a saved PipVision picture for one loaded playthrough. The gallery requires the original
-capture snapshot and ready media. Reset clears the selection without deleting the capture.
+capture snapshot and ready media. Player checks the same session, generation and playthrough
+on the summary and gallery. Reload Player after a load change. Reset clears the selection without deleting the capture.
 
 ## Missing NPC portraits
 

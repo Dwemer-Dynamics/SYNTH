@@ -123,6 +123,7 @@ SynthUi.page('player', ctx => {
         try {
             const data = await api.json(url.root('/player/summary'), {signal});
             if (signal.aborted) return;
+            if (gallery && displayedScope && data?.portrait_scope !== displayedScope) invalidateGallery();
             if (!validSummary(data)) throw new Error();
             const rows = [];
             for (const key of Object.keys(pending.values)) {
@@ -417,36 +418,57 @@ SynthUi.page('player', ctx => {
     const refresh = $('[data-refresh-gallery]');
     const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
     let selection = null;
-    let changing = false;
     let displayedScope = null;
+    let request = null;
 
-    // Only let the owner choose an image after it has loaded successfully.
-    async function showGallery(selected = undefined) {
-        if (changing || signal.aborted) return;
-        changing = true;
-        reset.disabled = refresh.disabled = true;
+    // Remove both previews and all write authority before waiting for a reply.
+    const clearGallery = () => {
+        selection = null;
+        reset.disabled = true;
         gallery.replaceChildren();
+        for (const img of [portrait, diaryPortrait]) {
+            img.hidden = true;
+            img.removeAttribute('src');
+        }
+    };
+    const invalidateGallery = () => {
+        displayedScope = null;
+        request?.abort();
+        clearGallery();
+        refresh.disabled = true;
+        status(portraitLine, 'Gallery unavailable. Save or copy your edits before reloading Player with one active playthrough.', 'error');
+    };
+
+    // Only the original summary can establish the load, never a later gallery response.
+    async function showGallery(selected = undefined) {
+        if (request || !displayedScope || signal.aborted || (selected !== undefined && !selection)) return;
+        const revision = selection?.revision;
+        const current = new AbortController();
+        request = current;
+        const cancel = () => current.abort();
+        signal.addEventListener('abort', cancel, {once: true});
+        refresh.disabled = true;
+        clearGallery();
         status(portraitLine, selected === undefined ? 'Loading gallery…' : 'Saving portrait…');
+        const timeout = setTimeout(() => {
+            cancel();
+            signal.removeEventListener('abort', cancel);
+            request = null;
+            refresh.disabled = !displayedScope || signal.aborted;
+            if (displayedScope && !signal.aborted) status(portraitLine, 'Request timed out. Refresh the gallery to check.', 'error');
+        }, 15000);
         try {
-            const options = selected === undefined ? {signal} : {
-                method: 'PATCH', purpose: api.EDIT, signal, body: {selected, revision: selection.revision},
-            };
+            const options = {signal: current.signal};
+            if (selected !== undefined) Object.assign(options, {
+                method: 'PATCH', purpose: api.EDIT, body: {selected, revision},
+            });
             const answer = await api.json(url.root('/player/portrait'), options);
-            if (signal.aborted) return;
+            if (current.signal.aborted) return;
+            if (answer?.ok !== true || answer.portrait?.scope !== displayedScope) return invalidateGallery();
+            if (typeof answer.portrait.revision !== 'string' || !/^[a-f0-9]{64}$/.test(answer.portrait.revision)
+                || !Array.isArray(answer.portrait.items)
+                || (selected !== undefined && answer.portrait.selected !== selected)) throw new Error();
             selection = answer.portrait;
-            for (const img of [portrait, diaryPortrait]) {
-                img.hidden = true;
-                img.removeAttribute('src');
-            }
-            if (!selection) {
-                status(portraitLine, 'Load one playthrough to choose a portrait.');
-                return;
-            }
-            if (displayedScope !== null && displayedScope !== selection.playthrough) {
-                status(portraitLine, 'Playthrough changed. Reload Player before choosing a picture.', 'error');
-                return;
-            }
-            displayedScope = selection.playthrough;
             reset.disabled = selection.selected === null;
             const items = selection.items;
             const pinned = items.find(item => item.id === selection.selected);
@@ -467,23 +489,29 @@ SynthUi.page('player', ctx => {
                 const button = h('button', {type: 'button', class: 'btn-sm'}, image,
                     h('span', {text: (item === pinned ? 'Pinned · ' : 'Pin · ') + label}));
                 button.disabled = true;
-                image.onload = () => { button.disabled = item === pinned; };
+                image.onload = () => { button.disabled = item === pinned || !gallery.contains(button); };
                 image.onerror = () => { button.textContent = 'Unavailable · ' + label; };
                 image.src = media(item);
-                button.addEventListener('click', () => showGallery(item.id));
+                button.addEventListener('click', () => { if (gallery.contains(button)) showGallery(item.id); });
                 gallery.append(button);
             }
         } catch (error) {
-            if (!signal.aborted) {
-                portrait.hidden = diaryPortrait.hidden = true;
+            if (!current.signal.aborted && displayedScope) {
+                clearGallery();
                 status(portraitLine, 'Could not confirm the portrait. Refresh the gallery to check.', 'error');
             }
         } finally {
-            changing = false;
-            refresh.disabled = false;
+            clearTimeout(timeout);
+            signal.removeEventListener('abort', cancel);
+            if (request === current) {
+                request = null;
+                refresh.disabled = !displayedScope || signal.aborted;
+            }
         }
     }
     if (gallery) {
+        refresh.disabled = true;
+        signal.addEventListener('abort', clearGallery, {once: true});
         refresh.addEventListener('click', () => showGallery());
         reset.addEventListener('click', () => showGallery(null));
     }
@@ -497,6 +525,7 @@ SynthUi.page('player', ctx => {
         try {
             const [summary, connectors] = await Promise.all([api.json(url.root('/player/summary'), {signal}),
                 api.json(url.edit('/tts-connector') + '?limit=500&order=id', {signal}).catch(() => ({items: []}))]);
+            if (signal.aborted) return;
             data = summary;
             for (const item of connectors.items ?? []) {
                 drivers.set(String(item.id), String(item.driver ?? ''));
@@ -518,7 +547,12 @@ SynthUi.page('player', ctx => {
         if (check && review && load && keep && validSummary(data)) revisions = data.revisions;
         else status($('[data-save-status]'), 'Saving unavailable. Reload with matching Player assets and server.', 'error');
         form.hidden = false;
-        if (gallery) showGallery();
+        if (gallery) {
+            if (validSummary(data) && typeof data.portrait_scope === 'string' && /^[a-f0-9]{64}$/.test(data.portrait_scope)) {
+                displayedScope = data.portrait_scope;
+                showGallery();
+            } else invalidateGallery();
+        }
         syncEleven();
         refreshSave();
         if (transfer && revisions) bindTransfer();

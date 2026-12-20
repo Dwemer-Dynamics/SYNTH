@@ -47,6 +47,8 @@
 
 ## Player portraits
 
+- [ ] Open Player before loading a save, switch loads during gallery refresh and lose a pin reply.
+      Check both portraits clear, stale buttons cannot write and unsaved text survives.
 - [ ] Pin a picture with an unsaved biography. Verify the Player and diary images change together.
       Switch saves before another write and check rejection. Reset and verify the picture survives.
 
