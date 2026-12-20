@@ -204,6 +204,12 @@ final class TradeOffer
     {
         $offer = ['item' => strval($arguments['item'] ?? ''), 'count' => intval($arguments['count'] ?? 0),
             'price_caps' => intval($arguments['price'] ?? 0)];
+        // The original quote is for the lot. Only a conserved receipt proves the price was paid.
+        $paid = ($result['status'] ?? '') === 'succeeded' && $verification['verified'];
+        $offer['price_basis'] = $paid ? 'verified_sale_total' : 'past_offer_total';
+        if ($paid && $offer['count'] > 0 && $offer['price_caps'] > 0 && $offer['price_caps'] % $offer['count'] === 0) {
+            $offer['paid_caps_each'] = intdiv($offer['price_caps'], $offer['count']);
+        }
         $detail = strval($result['detail'] ?? '');
         $status = strval($result['status'] ?? '');
         if ($status === 'succeeded') {

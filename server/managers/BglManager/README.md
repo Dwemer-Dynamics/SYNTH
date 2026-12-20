@@ -400,7 +400,11 @@ checks that the client advertises `actors.positions` through `session.info` befo
 participants' faction chest samples once (flat only, 800 ms sampling timeout). The completed
 context and enrolled actor identities must match before and after the read. Samples never enter the position
 history, drive economy or player trade actions. Each participant gets up to six separate stacks, including
-the count and any positive inventory value. This is a base value. Only recorded deals supply unit prices.
+the count and any positive inventory value. This is a base value. Only recorded deals supply historical unit prices.
+The merchant's own dialogue can also show the current off-screen NPC purchase rates for its configured
+categories when the economy runs. These come from the settlement rules and imply neither stock nor a
+player quote. Recent deals use actual signed movements and show whole-cap unit prices only when exact.
+The prompt omits a rate list or deal that would be cut short.
 No cached goods, inferred sale list or price fallback is used. Older clients leave the prompt unchanged.
 
 ## Caps economy and merchants

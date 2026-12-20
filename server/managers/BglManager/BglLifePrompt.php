@@ -139,9 +139,23 @@ final class BglLifePrompt
                     . ($encounter['summary'] === null ? '.' : '; you talked: ' . self::escape(mb_substr($encounter['summary'], 0,
                         self::MAX_TALK, 'UTF-8'))));
         }
-        if ($done !== []) {
-            $body .= "\nWhat you did on your own lately, newest first:\n" . implode("\n", array_map(static fn (array $row): string => '- ('
-                . ($journal->dateTimeOf($row['gamets']) ?? 'recently') . ') ' . self::escape(BglDrive::describe($row)), $done));
+        $heading = "\nWhat you did on your own lately, newest first:";
+        foreach ($done as $row) {
+            if ($row['status'] === 'done' && in_array($row['action'], ['buy', 'sell'], true)) {
+                $text = BglEconomy::recordedDeal($row);
+                if ($text === '') {
+                    continue;
+                }
+            } else {
+                $text = BglDrive::describe($row);
+            }
+            // Keep totals and their quantities together at the prompt boundary.
+            $line = $heading . "\n- (" . ($journal->dateTimeOf($row['gamets']) ?? 'recently') . ') ' . self::escape($text);
+            if (strlen($body . $line) > self::MAX_BYTES) {
+                break;
+            }
+            $body .= $line;
+            $heading = '';
         }
         if ($caps !== null) {
             $body .= "\nCaps you have put by on your own: about {$caps}.";
@@ -155,6 +169,17 @@ final class BglLifePrompt
                 ? "{$player} wrote you a letter (" . ($journal->dateTimeOf($received['gamets']) ?? 'recently') . '), which you have read: "'
                     . self::escape(mb_substr($received['body'], 0, self::MAX_LETTER, 'UTF-8')) . '"'
                 : "{$player} has sent you a letter that you have not read yet; you do not know what it says.");
+        }
+
+        // Never displace letters or split a price. These category rates apply only to off-screen NPC purchases.
+        if ($caps !== null && isset(BglEconomy::MERCHANTS[$shop])) {
+            $rates = array_map(static fn (string $kind): string => BglEconomy::GOODS_NAMES[$kind] . ' '
+                . BglEconomy::GOODS[$kind], BglEconomy::MERCHANTS[$shop]);
+            $line = "\nYour current selling rates to other NPCs only (caps per unit). These imply no stock or player quote. "
+                . implode(', ', $rates) . '.';
+            if (strlen($body . $line) <= self::MAX_BYTES) {
+                $body .= $line;
+            }
         }
 
         return "\n\n<background_life>\n" . mb_strcut($body, 0, self::MAX_BYTES, 'UTF-8') . "\n</background_life>";

@@ -1,5 +1,11 @@
 # SYNTH server developer handoff
 
+## Merchant dialogue
+
+Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's
+Barter follow-up labels the original offer total and gives exact paid unit prices only on verified sales.
+No native menu price is available. Keep menu quotes separate from these sources.
+
 ## Resurrection ownership
 
 Flat and VR returns share one registration check. Keep the victim identity in the renewal key through both murder arrival orders.
