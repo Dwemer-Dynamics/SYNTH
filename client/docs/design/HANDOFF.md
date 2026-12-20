@@ -457,7 +457,7 @@ verified in game. See ALPHA-ACCEPTANCE.md.
 
 ## Rechat during playback
 
-See [queued speech](QUEUED-SPEECH.md#rechat-during-playback) for cancellation and scene checks. Only preparation can overlap playback. Voices remain sequential.
+See [queued speech](QUEUED-SPEECH.md#rechat-during-playback) for cancellation and scene checks. A pause invalidates the release capture. Recapture checks explicit listeners too. Only preparation can overlap playback. Voices remain sequential.
 
 ## Speech receipt checkpoint contract
 

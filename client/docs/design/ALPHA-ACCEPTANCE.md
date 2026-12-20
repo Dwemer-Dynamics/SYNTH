@@ -581,7 +581,7 @@ Check flat and VR separately.
 
 ## Rechat during playback
 
-- [ ] Interrupt a playing parent and confirm no buffered reply starts. Check interrupted and skipped receipts separately. Pause just before release, change the listener, then resume. Verify fresh scene admission, no duplicate request and matching mouth movement on flat and VR.
+- [ ] Interrupt a playing parent and confirm no buffered reply starts. Check interrupted and skipped receipts separately. Open and close a menu between capture and release. Try a missing listener and a reused dynamic reference, then repeat with the player and an omitted listener. Verify fresh scene admission, no duplicate request and matching mouth movement on flat and VR.
 
 ## Speech receipt checkpoints
 

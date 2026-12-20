@@ -1337,6 +1337,7 @@ public:
             cancel_companion_remark();
         }
         const auto previous = runtime_paused_.exchange(paused, std::memory_order_acq_rel);
+        if (paused && !previous) rechat_.on_pause_started();
         speech_.set_paused(paused || composing_.load(std::memory_order_acquire));
         if (previous == paused) return;
         // Menu pause drops any in-flight capture; resuming moves the bored clock past the paused span.

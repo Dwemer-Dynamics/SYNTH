@@ -276,6 +276,9 @@ public:
         return true;
     }
 
+    // A menu may close again before the network lane observes the paused flag.
+    void on_pause_started() noexcept { pause_revision_.fetch_add(1, std::memory_order_release); }
+
     // The host captures outside the session: a game-thread capture can retire the whole session.
     [[nodiscard]] std::optional<integration::PromptTarget> capture_target() {
         std::scoped_lock lock{mutex_};
@@ -284,6 +287,7 @@ public:
             if (capture_->prefetch) capture_->prefetch->cancel();
             capture_.reset();
         }
+        if (capture_) capture_->pause_revision = pause_revision_.load(std::memory_order_acquire);
         if (runtime_paused() || dialogue_.voice_active()) return {};
         return capture_ ? std::optional{capture_->target} : std::nullopt;
     }
@@ -326,7 +330,7 @@ public:
             return;
         }
         if (rechat->prefetched_lines) {
-            // Revalidate every copied speaker/action actor against the release capture, without retargeting.
+            // Revalidate every copied speaker, listener and action actor against the release capture, without retargeting.
             const auto available = [&](const protocol_native::Identity& actor) {
                 const auto key = actor_key(actor);
                 if (key == actor_key(identity(previous.player()))) return true;
@@ -345,7 +349,8 @@ public:
             };
             for (const auto& line : *rechat->prefetched_lines) {
                 if (const auto* speech = std::get_if<protocol_native::Dialogue>(&line.payload)) {
-                    if (const auto* actor = std::get_if<protocol_native::Identity>(&speech->speaker); actor && !available(*actor)) {
+                    const auto* speaker = std::get_if<protocol_native::Identity>(&speech->speaker);
+                    if ((speaker && !available(*speaker)) || (speech->listener && !available(*speech->listener))) {
                         rechat->prefetch->cancel();
                         return;
                     }
@@ -373,7 +378,8 @@ public:
                         }
                         // A menu can open after the release capture but before this worker runs.
                         // Retain the completed response and recapture on resume. Never repeat its RPC.
-                        if (runtime_paused() || release_time - snapshot->captured_at() > std::chrono::seconds{2}) {
+                        if (runtime_paused() || deferred.pause_revision != pause_revision_.load(std::memory_order_acquire) ||
+                            release_time - snapshot->captured_at() > std::chrono::seconds{2}) {
                             defer_capture(std::move(deferred));
                             return;
                         }
@@ -416,6 +422,7 @@ private:
         bool receipt_gated{};
         std::optional<tasks::TaskLanes::Clock::time_point> delivered_at;
         std::unordered_map<std::uint32_t, std::string> runtime_ids;
+        std::uint64_t pause_revision{};
     };
 
     [[nodiscard]] bool runtime_paused() const noexcept { return paused_.load(std::memory_order_acquire); }
@@ -583,6 +590,7 @@ private:
     diagnostics::ConversationTrace& trace_;
     const std::atomic_bool& terminal_;
     const std::atomic_bool& paused_;
+    std::atomic<std::uint64_t> pause_revision_{};
     RouteLine route_line_;
     Notify notify_;
     std::mutex mutex_;

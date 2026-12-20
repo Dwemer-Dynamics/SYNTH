@@ -41,7 +41,10 @@ admits its actors. The first line reuses both together. A failed voice may still
 own fallback caption, but that caption cannot release the speculative response.
 
 A pause before release retains the buffer within its original deadline and requires a new
-scene check on resume. No second trigger is sent. Ordinary receipt-owned and native turn
+scene check even if the menu closed before the worker ran. Each explicit listener must
+still match the original player or an available actor with the same identity, including
+the saved runtime ID for dynamic actors. An omitted listener needs no extra target.
+No second trigger is sent. Ordinary receipt-owned and native turn
 parents wait for accepted delivery. Explicit playback interruption reports a started NPC
 line as interrupted and a queued one as skipped, even before token cancellation. Neither
 outcome grants delivery. NPC voices
