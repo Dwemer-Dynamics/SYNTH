@@ -20,6 +20,12 @@ Only the runtime adapter reads sound categories and actor state. Playback report
 foreground state after the game-thread pump. Verify attenuation units, slider response,
 collision and restoration independently on flat and VR.
 
+## VR equipment
+
+See [single-item equipment](ACTION-INVENTORY-OBSERVATIONS.md#vr-single-item-equipment).
+The VR adapter checks mappings at startup and negotiates the existing equipment receipt.
+Native acceptance remains open.
+
 ## Manual conversation groups
 
 Flat Prisma chat uses the session's copied Scene rows. Check up to six members, choose Talk for a
@@ -946,8 +952,9 @@ See [README](../../README.md#build-and-test) for the commands. Points to know:
 - `PickupItem` is disabled. Native approach, transfer and cleanup are unproven. See
   [PICKUP-ACTION.md](PICKUP-ACTION.md).
 - VR 1.2.72 samples loaded NPC returns on the periodic world capture. The same handle, reference,
-  base and save must survive a dead sample and two alive samples. Only the negotiated return
-  record is enabled. The current location can include its acknowledged parent chain. SYNTH Control
+  base and save must survive a dead sample and two alive samples. A separately granted death
+  requires consecutive living and dead samples (see PROTOCOL.md). No killer or weapon is inferred.
+  The current location can include its acknowledged parent chain. SYNTH Control
   reports confirmed mode, slot and audience in the headset. The VR client recognizes negotiated
   plugin actions and early delivery without granting any additional native combat orders.
 - VR has no wait/restraint controller and no Menu Framework pages. VR presentation, input,
@@ -1012,3 +1019,8 @@ the GNU GPL v3.0 (root `LICENSE`, chosen 2026-10-06). Both release packages ship
 and the release audit requires its exact bytes. `LICENSES/DIALECTIC-MIT.txt` covers the reused
 Dialectic material, and every third-party notice keeps its own terms. History and publication
 decisions remain open.
+
+## Worn gear
+
+Flat v2 supports negotiated multi-piece UnequipItem. Keep the legacy single-item path on older peers.
+Native acceptance remains open.

@@ -4,7 +4,9 @@
 #include "actions/equipment.hpp"
 #include "fallout/flat/detail/flat_consumption_call.hpp"
 #include "fallout/fallout_runtime.hpp"
-#if !defined(SYNTH_WITH_F4SEVR)
+#if defined(SYNTH_WITH_F4SEVR)
+#include "fallout/vr/VrEquipment.h"
+#else
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
 #include "fallout/flat/flat_npc_action.hpp"
@@ -351,8 +353,7 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::unequip_item:
     case runtime::RuntimeActionName::consume: {
 #if defined(SYNTH_WITH_F4SEVR)
-        return {runtime::RuntimeActionStatus::unsupported_runtime,
-                "VR inventory mutations are not implemented; capabilities are disabled"};
+        return apply_vr_equipment(*actor, request);
 #else
         using Status = runtime::RuntimeActionStatus;
         const bool consume = request.name == runtime::RuntimeActionName::consume;
@@ -407,6 +408,17 @@ struct EquipmentInventory final {
         const auto& item = before->items[*selected];
         const auto& stack = before->stacks[*selected];
         const bool equip = request.name == runtime::RuntimeActionName::equip_item;
+        if (request.worn_batch) {
+            if (equip || consume || player->IsInCombat() || !object->Is(RE::ENUM_FORM_ID::kARMO) ||
+                before->items.size() != 1 || item.count != 1 || !item.equipped || !request.item->equipped ||
+                request.item->count != 1 || request.item->form_type != 0x1D)
+                return {Status::rejected, "worn armor is no longer eligible"};
+            if (stack.extra) {
+                const TryReadLock lock{stack.extra->extraRWLock};
+                if (!lock.owns_lock() || stack.extra->extraData.HasType(RE::ExtraAliasInstanceArray::TYPE))
+                    return {Status::rejected, "worn gear is busy or quest-bound"};
+            }
+        }
         if (consume && item.equipped) return {Status::rejected, "equipped items cannot be consumed"};
         if (!consume && item.equipped) {
             if (equip) return finish({Status::succeeded, "item is already equipped; live state verified"});
@@ -472,6 +484,8 @@ struct EquipmentInventory final {
             return {Status::unavailable, "inventory action turn or native load boundary changed"};
         if (core::SnapshotClock::now() >= request.deadline)
             return {Status::timed_out, "inventory action expired before mutation"};
+        if (request.worn_batch && (actor->IsInCombat() || player->IsInCombat()))
+            return {Status::rejected, "combat interrupted gear removal"};
         // No inventory/extra-data lock is held across mutation; equipment keeps its non-forcing native restrictions.
         runtime::RuntimeActionResult result{Status::failed, "inventory operation failed; runtime outcome is unconfirmed"};
         try {

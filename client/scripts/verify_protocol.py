@@ -445,6 +445,19 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             raise ValidationError(f"{path}: location ancestry is not the plugin-local chain of location_ref")
     wait_caps={"context.wait_state", "action.wait_verified"}
     caps=set(value.get("capabilities", []))
+    if "action.worn_gear.v1" in caps and (not supported_context or vr or
+            not {"action.unequip_item", "action.inventory_observation", "dialogue.turn_ownership"} <= caps):
+        raise ValidationError(f"{path}: worn gear requires owned flat v2 equipment observations")
+    if payload_type == "action" and "worn" in payload.get("action", {}).get("arguments", {}):
+        if not supported_context or vr or not value.get("context_sequence"):
+            raise ValidationError(f"{path}: worn gear needs a bound flat v2 action")
+    if payload_type == "status":
+        code = payload.get("code", "")
+        if payload.get("observed_deaths") and (not vr or not payload.get("actor_resurrections")
+                or code not in {"init_accepted", "init_action_inventory_accepted"}):
+            raise ValidationError(f"{path}: observed deaths require an acknowledged VR return watch")
+        if payload.get("worn_gear") and (vr or not code.startswith("init_") or not code.endswith("_inventory_accepted")):
+            raise ValidationError(f"{path}: worn gear requires a flat inventory acknowledgement")
     if wait_caps & caps and (value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat"
                             or "dialogue.turn_ownership" not in caps):
         raise ValidationError(f"{path}: native wait observations require owned v2 flat capability")
@@ -477,11 +490,12 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         if not supported_context or "context.actor_events" not in caps:
             raise ValidationError(f"{path}: native actor events require v2 actor capability on flat or VR 1.2.72")
         if vr:
+            seen_transitions = set()
             player = payload["player"]
             if ("context.actor_events.resurrected.v1" not in caps or int(player["form_id"], 16) != 0x14
                     or player["playthrough_id"] != payload["playthrough_id"]
                     or int(payload.get("world", {}).get("game_time_ticks", 0)) < 1):
-                raise ValidationError(f"{path}: VR returns require negotiated, owned context with game time")
+                raise ValidationError(f"{path}: VR transitions require negotiated, owned context with game time")
         if int(batch["batch_id"][6:]) > 9007199254740991:
             raise ValidationError(f"{path}: actor batch ID exceeds wire-safe integer")
         for record in batch["events"]:
@@ -489,16 +503,19 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
                 # Match server ingress against the entire snapshot before checking the single subject's state.
                 actor = record["actor"]
                 form = int(actor["form_id"], 16)
-                if (record["kind"] != "resurrected" or form == 0x14 or form >> 24 == 0xFF
+                death = record["kind"] == "death" and "context.actor_events.observed_death.v1" in caps
+                if (form in seen_transitions or (not death and record["kind"] != "resurrected")
+                        or any(record[key] is not None for key in ("other_form_id", "other_actor", "item")) or form == 0x14 or form >> 24 == 0xFF
                         or actor["playthrough_id"] != payload["playthrough_id"]):
-                    raise ValidationError(f"{path}: VR actor events require a persistent NPC return")
+                    raise ValidationError(f"{path}: VR actor events require a persistent NPC transition")
+                seen_transitions.add(form)
                 matches = [state for state in payload.get("actor_states", [])
                            if state["actor"]["form_id"].lower() == actor["form_id"].lower()
                            and state["actor"]["origin_plugin"].lower() == actor["origin_plugin"].lower()
                            and state["actor"]["playthrough_id"] == actor["playthrough_id"]]
-                if (len(matches) != 1 or matches[0]["disabled"] or not matches[0]["alive"]
-                        or matches[0].get("life_state") != "alive"):
-                    raise ValidationError(f"{path}: VR return requires one enabled, living subject")
+                if (len(matches) != 1 or matches[0]["disabled"] or matches[0]["alive"] == death
+                        or matches[0].get("life_state") != ("dead" if death else "alive")):
+                    raise ValidationError(f"{path}: VR transition requires one enabled subject in the reported state")
             other = record["other_actor"]
             if other and (other["form_id"].upper() != str(record["other_form_id"]).upper() or other["playthrough_id"] != record["actor"]["playthrough_id"]):
                 raise ValidationError(f"{path}: secondary identity differs from original evidence")

@@ -23,6 +23,19 @@
       Walk behind a wall, submerge each actor, emerge and clear the wall. Verify Muffle
       off and nonspatial voices stay clear. Check VR headset movement and missing mappings.
 
+## VR equipment
+
+- [ ] On VR 1.2.72, verify single weapon and armor equip and removal, exact inventory
+  receipts and unchanged counts. Check duplicate stacks, locked gear, wrong actors,
+  combat, menu entry, interrupted loads, missing mappings and older server responses.
+  Confirm no gifts, transfers, consumption or companion orders are offered.
+
+## VR life transitions
+
+- [ ] Verify VR 1.2.72 with and without the observed death grant. Check one nearby death,
+      no killer or weapon, no first-seen corpse event and one subsequent return. Test menus,
+      save changes, missing actors, replaced handles, reanimation and a busy delivery queue.
+
 ## Manual conversation groups
 
 - [ ] Interrupt initialization before the status arrives. Verify the client stays running and group
@@ -996,3 +1009,9 @@ the frozen origin capture.
   NPC's next lines follow it. `/hypnosis undo` puts the old profile back; a second undo answers that nothing is left to undo.
 - [ ] Looking at nothing answers "look at the NPC first"; a locked profile answers locked; the text never appears in history.
 - [ ] VR: session capabilities never list `npc.hypnosis.v1`.
+
+## Worn gear
+
+- [ ] On flat, remove two worn armor pieces by text and audio. Verify both remain in inventory.
+- [ ] Change the second piece, enter combat, cancel or load during removal. Check partial results and stale work.
+- [ ] Check single weapons on older peers and absence of batch offers on VR.

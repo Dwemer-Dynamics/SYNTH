@@ -233,7 +233,8 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
 void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot>& snapshot, std::uint64_t lifetime) {
     if (snapshot && session_host && !pending_session_request && !runtime_disabled)
         pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
-            false, false, true); // Only sampled returns, no flat rest or quest callbacks.
+            false, false, true, false, false, false, false, false, false,
+            synth::adapters::commonlib::vr_equipment_ready);
 }
 
 void adopt_session_result(synth::core::SnapshotClock::time_point now) {
@@ -405,7 +406,7 @@ void pump_runtime_impl() {
             session->submit_filler_capture(admission, live);
         }
         session->pump(runtime->generation().value(), *runtime);
-        if (menu_mode || !session->actor_resurrections_ready()) returns.reset();
+        if (menu_mode || session->runtime_paused() || !session->actor_resurrections_ready()) returns.reset();
         else session->pump_actor_events();
         // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
         synth::adapters::commonlib::pump_runtime_actors();
@@ -630,7 +631,7 @@ void pump_runtime_impl() {
             if (periodic && !menu_mode && session->actor_resurrections_ready()) {
                 returns.observe(snapshot, session->actor_event_session_id(), [](auto bound) {
                     return session->observe_actor_events(std::move(bound));
-                });
+                }, session->observed_deaths_ready());
             }
             const auto combat_bark = periodic && !manual && control_status_confirmed &&
                                      session->maybe_trigger_combat_bark(snapshot, now);
@@ -872,6 +873,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
         capture_values, present_notification, execute_runtime_action);
     runtime->set_actor_detail_pump(synth::adapters::commonlib::selected_actor_details);
     synth::adapters::commonlib::check_vr_speech_support();
+    synth::adapters::commonlib::check_vr_equipment_support();
     if (synth::adapters::commonlib::vr_speech_categories)
         runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
     runtime->set_speech_spatial_pump([](const auto& owner) {

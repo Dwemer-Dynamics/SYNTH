@@ -1454,3 +1454,8 @@ Adventure Log month navigation skips months without entries. Browsing months lea
 
 The Settings menu searches the pages present in the rendered navigation. Only the Settings editor
 adds editable rows. Page selection reuses existing links and preserves the unsaved changes prompt.
+
+## Worn gear
+
+Flat v2 supports negotiated multi-piece UnequipItem. Older peers retain single-item behavior.
+Native acceptance remains open.

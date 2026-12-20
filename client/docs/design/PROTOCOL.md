@@ -171,8 +171,12 @@ and incomplete native/prompt coverage boundaries.
 ## Native actor-event source contract (2026-09-06)
 
 Optional v2 capability `context.actor_events` permits `payload.actor_events`.
-VR 1.2.72 accepts only `resurrected` with both capabilities and an explicit `actor_resurrections`
-grant on `init_accepted`. VR never reports a death or equipment change.
+VR 1.2.72 requires `context.actor_events.resurrected.v1` and the `actor_resurrections` grant on
+`init_accepted` or the negotiated VR equipment reply `init_action_inventory_accepted`.
+Only peers also negotiating `context.actor_events.observed_death.v1` and
+`observed_deaths: true` may report a death. Consecutive living and dead samples must agree on
+cell, reference, handle, base and plugins. First-seen corpses can start a return watch only. No killer,
+weapon, equipment change or player knowledge is inferred. Events between samples may be missed.
 The following source contract is extended by the negotiated delivery checkpoint
 in protocol/v2/README.md. Flat host capture is wired behind exact native
 availability, negotiation and lifecycle ownership; reactions remain unimplemented.
@@ -345,7 +349,8 @@ For an admitted v2 flat init, the server acknowledges requested support:
 | Quest tracking only | `init_quest_tracking_accepted` |
 | Both | `init_quest_events_tracking_accepted` |
 
-No opt-in, legacy and VR retain `init_accepted`. The client requires the complete
+VR equipment may receive `init_action_inventory_accepted` without any quest grant.
+Legacy peers without opt-ins retain `init_accepted`. The client requires the complete
 correlated start/status/end acknowledgement and its requested capability before
 sending tracking. An older server's quest-events acknowledgement still enables
 quest capture, but tracking is stripped from contexts and read-quests results.

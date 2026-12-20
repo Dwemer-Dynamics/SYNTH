@@ -412,7 +412,8 @@ For an admitted v2 flat init, the server acknowledges requested support:
 | Quest tracking only | `init_quest_tracking_accepted` |
 | Both | `init_quest_events_tracking_accepted` |
 
-No opt-in, legacy and VR retain `init_accepted`. The client requires the complete
+VR equipment may receive `init_action_inventory_accepted` without any quest grant.
+Legacy peers without opt-ins retain `init_accepted`. The client requires the complete
 correlated start/status/end acknowledgement and its requested capability before
 sending tracking. An older server's quest-events acknowledgement still enables
 quest capture, but tracking is stripped from contexts and read-quests results.

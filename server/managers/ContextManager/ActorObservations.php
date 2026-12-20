@@ -1,6 +1,6 @@
 <?php
 
-// Gate actor returns and location ancestry on the runtime that supplied the scene.
+// Gate actor transitions and location ancestry on the runtime that supplied the scene.
 declare(strict_types=1);
 
 namespace Synth\Managers\ContextManager;
@@ -29,29 +29,37 @@ final class ActorObservations {
             throw new DomainException('invalid_actor_events');
         }
         if ($event['runtime_variant'] === 'vr') {
-            self::validateReturns($event);
+            self::validateTransitions($event);
             \synthBindActorEvents($event['payload']['actor_events'], $event['payload'], true);
         }
     }
 
-    // VR can report only a stable non-player reference observed returning to life.
-    public static function validateReturns(array $event): void {
+    // A sampled death never identifies a killer or weapon.
+    public static function validateTransitions(array $event): void {
         if (!self::supported($event)
             || !in_array('context.actor_events.resurrected.v1', $event['capabilities'] ?? [], true)) {
             throw new DomainException('actor_resurrections_capability_required');
         }
+        // Each reference contributes at most one transition per scene.
+        $seen = [];
         foreach ($event['payload']['actor_events']['events'] as $record) {
             $form = strtoupper($record['actor']['form_id']);
-            if ($record['kind'] !== 'resurrected' || $form === '0X00000014' || str_starts_with($form, '0XFF')) {
-                throw new DomainException('invalid_actor_resurrection');
+            $death = $record['kind'] === 'death'
+                && in_array('context.actor_events.observed_death.v1', $event['capabilities'], true)
+                && $record['other_form_id'] === null && $record['other_actor'] === null && $record['item'] === null;
+            if ((!$death && $record['kind'] !== 'resurrected') || isset($seen[$form])
+                || $form === '0X00000014' || str_starts_with($form, '0XFF')) {
+                throw new DomainException($record['kind'] === 'death' ? 'invalid_actor_death' : 'invalid_actor_resurrection');
             }
+            $seen[$form] = true;
         }
     }
 
-    // The exact actor resolved in this scene must still be alive.
-    public static function requireLivingActor(array $state): void {
-        if (($state['alive'] ?? false) !== true || ($state['life_state'] ?? '') !== 'alive') {
-            throw new DomainException('invalid_actor_resurrection');
+    // Both engine observations must agree with the transition.
+    public static function requireLifeState(array $state, string $kind): void {
+        $alive = $kind === 'resurrected';
+        if (($state['alive'] ?? null) !== $alive || ($state['life_state'] ?? '') !== ($alive ? 'alive' : 'dead')) {
+            throw new DomainException($alive ? 'invalid_actor_resurrection' : 'invalid_actor_death');
         }
     }
 }

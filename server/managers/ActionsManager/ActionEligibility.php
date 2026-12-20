@@ -55,6 +55,15 @@ final class ActionEligibility
         return max(0, $cooldownSeconds - ($nowGameSeconds - $lastGameSeconds));
     }
 
+    /** VR only acknowledges single-actor gear. No paired transfer or extended inventory is implied. */
+    public static function vrEquipmentAvailable(array $event): bool
+    {
+        return ($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2
+            && ($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'
+            && array_diff(['dialogue.turn_ownership', 'action.inventory_observation', 'action.equip_item', 'action.unequip_item'],
+                $event['capabilities'] ?? []) === [];
+    }
+
     /**
      * True when the game in this request can ask the player to confirm: v2, flat, and the init negotiated
      * action.player_confirm (the ingress checks its prerequisites).

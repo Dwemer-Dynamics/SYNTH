@@ -313,10 +313,12 @@
     "name_targeting": {
       "type": "boolean"
     },
+    "observed_deaths": {"const": true},
     "actor_resurrections": {
       "$comment": "context.actor_events.resurrected.v1 (flat and VR): the server records a dead NPC seen alive again",
       "const": true
     },
+    "worn_gear": {"const": true},
     "nearby_equipment": {
       "$comment": "context.nearby_equipment.v1 (flat): equipped-only gear of nearby NPCs may ride later dialogue contexts",
       "type": "boolean"

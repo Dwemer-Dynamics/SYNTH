@@ -91,7 +91,7 @@ class ActionIntentDao
 
     /**
      * The intent of this action in this generation locked FOR UPDATE until the caller's open transaction ends: id, idempotency key,
-     * state, action name and whether its deadline passed more than five minutes ago ('expired'); null when none or the statement fails
+     * state, action name, arguments and whether its deadline passed more than five minutes ago ('expired'); null when none or the statement fails
      * (the legacy fetchOne contract: the caller rejects the receipt as unknown_or_stale_action).
      *
      * @return array<string, mixed>|null
@@ -100,7 +100,7 @@ class ActionIntentDao
     {
         try {
             $row = $this->connection()->fetchAssociative(
-                "SELECT action_id, idempotency_key, state, action_name, (deadline_at + INTERVAL '5 minutes' < NOW()) AS expired
+                "SELECT action_id, idempotency_key, state, action_name, arguments, (deadline_at + INTERVAL '5 minutes' < NOW()) AS expired
                    FROM public.core_action_intent WHERE action_id = ? AND session_id = ? AND generation = ? FOR UPDATE",
                 [$actionId, $sessionId, $generation]
             );

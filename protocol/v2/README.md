@@ -1119,6 +1119,11 @@ This contract is not proof of native consumption, magic effects or game stabilit
 
 ## Acknowledged post-action inventory (2026-09-08)
 
+VR 1.2.72 v2 may request `action.equip_item` and `action.unequip_item` together with
+`action.inventory_observation` and `dialogue.turn_ownership`. Only that complete set
+and `init_action_inventory_accepted` enable VR single-actor equipment receipts (32 rows).
+The VR acknowledgement grants no extended inventory, event, transfer or consumption features.
+
 For v2 flat init requesting both `action.inventory_observation` and
 `dialogue.turn_ownership`, `init_action_inventory_accepted` acknowledges the
 accepted receipt and mixed action/rechat inventory consumer contract. Like the
@@ -1128,7 +1133,7 @@ absent from that init's capabilities.
 
 The client requires a complete, exactly correlated three-line start/status/end
 reply before allowing a typed inventory receipt. Requested capabilities alone,
-older ACKs, v1, VR, failed/truncated/cross-owner responses do not grant readiness.
+older ACKs, v1, failed/truncated/cross-owner responses do not grant readiness.
 A new initialization resets readiness; hard halt disables it. Explicit attempts
 to send typed inventory before readiness fail locally, without network traffic.
 Flat PluginSession advertises the equipment inventory capability; Consume has its
@@ -1205,13 +1210,17 @@ fresh owned scene, drains on the game pump and invalidates immediately on load o
 retirement. Event-only captures bypass dialogue caches and nearby discovery; exact
 loaded actor states use one nonblocking form-table lease and shallow copying.
 Manual flat acceptance is still required; host wiring is not gameplay proof.
-VR samples returns independently on its periodic world capture.
+VR samples life transitions independently on its periodic world capture.
 
 ## Native actor-event source contract (2026-09-06)
 
 Optional v2 capability `context.actor_events` permits `payload.actor_events`.
-VR 1.2.72 accepts only `resurrected` with both capabilities and an explicit `actor_resurrections`
-grant on `init_accepted`. VR never reports a death or equipment change.
+VR 1.2.72 requires `context.actor_events.resurrected.v1` and the `actor_resurrections` grant on
+`init_accepted` or the negotiated VR equipment reply `init_action_inventory_accepted`.
+Only peers also negotiating `context.actor_events.observed_death.v1` and
+`observed_deaths: true` may report a death. Consecutive living and dead samples must agree on
+cell, reference, handle, base and plugins. First-seen corpses can start a return watch only. No killer,
+weapon, equipment change or player knowledge is inferred. Events between samples may be missed.
 Encoding, admission and persistence now have the negotiated delivery path above.
 Flat host capture is wired behind exact native availability and negotiation.
 Actor-event reactions remain unimplemented; raw source is not NPC knowledge.
@@ -1244,11 +1253,11 @@ It carries no secondary actor, item, reference or unique ID and stays
 `unavailable` knowledge. The server records "<name> has returned from the dead." once and stops telling that NPC's
 death fact and its rumor.
 
-VR observes up to 32 loaded, enabled, non-runtime NPC references in the current area.
+VR retains up to 32 living and 32 return candidates among loaded, enabled, non-runtime NPCs in the current area.
 One dead sample followed by two consecutive alive samples must agree on the save, generation,
 reference, base and opaque handle. The handle stays local. A menu, missing sample, delay over
 five seconds, clock rollback or jump of an hour clears continuity. VR requires the matching
-actor state to be alive and rejects player, dynamic and non-return records.
+actor state to agree with the reported transition and rejects player, dynamic and equipment records.
 
 Admission resolves every named identity against exactly one enabled actor state
 in the owned context. Only the player's own equip/unequip can claim
@@ -1409,7 +1418,7 @@ remain client milestones; publishing this contract does not enable game hooks.
 
 Quest-support handshake: an admitted v2 flat init advertising context.quest_events
 receives exactly start/status/end with status code init_quest_events_accepted and
-the init's unchanged correlation/sequence-zero owner. Other init requests retain
+the init's unchanged correlation/sequence-zero owner. An init without negotiated features retains
 init_accepted. A native client must receive this complete, correctly correlated
 three-line acknowledgement before arming quest capture or publishing batches.
 Ordinary dialogue remains available when an older server omits the support marker.
@@ -1751,3 +1760,12 @@ Each profile contains positive id, label (128 characters), slot (zero for unslot
 rotation and memory booleans, models (four connector presence booleans) and backups (0–3 configured
 distinct alternatives to primary). One current row, the assignment or display default. Up to 256
 slotted choices plus the current row. Page locally within one revision. No dialogue is executed.
+
+## Worn gear
+
+A flat v2 init listing action.worn_gear.v1, action.unequip_item, action.inventory_observation
+and dialogue.turn_ownership can receive worn_gear=true in its inventory acknowledgement.
+Only then may unequip_item use arguments.worn, an ordered array of 2 to 10 distinct exact
+0xXXXXXXXX:Name selectors with no target or other arguments. Single item strings remain unchanged.
+One synth.action.result.v2 covers the batch. Failure can include verified earlier transitions
+and an unavailable observation. Only complete evidence of every piece off and retained permits success.

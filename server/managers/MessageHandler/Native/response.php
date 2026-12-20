@@ -496,6 +496,11 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         }
         $arguments=[];
     }
+    if ($capability === 'action.unequip_item') {
+        $arguments = \Synth\Managers\ActionsManager\WornGear::resolve($db, $event, $actor, $arguments,
+            trim(strval($line['item'] ?? $line['metadata']['item'] ?? '')));
+        if ($arguments === null) return null;
+    }
     if ($capability==='action.barter') {
         // The sale is an offer only: the captured player is its buyer and the client asks before anything moves.
         $captured=$captured ?? synth_protocol_current_context($db,$event);
@@ -782,6 +787,11 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     }
     $body = synth_protocol_encode_response_line('response_start', synth_protocol_start_payload($wire), 'start', $wire);
     $statusPayload = ['code' => $status];
+    if ($status === 'init_accepted' && \Synth\Managers\ActionsManager\ActionEligibility::vrEquipmentAvailable($event)) {
+        $statusPayload['code'] = 'init_action_inventory_accepted';
+    }
+    if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($status, '_inventory_accepted')
+        && \Synth\Managers\ActionsManager\WornGear::supported($event)) $statusPayload['worn_gear'] = true;
     if ($pairedMenuRoutes) {
         $statusPayload['paired_menu_routes'] = true;
         if (in_array('menu.known_profiles.v2', $event['capabilities'], true)) $statusPayload['menu_known_profiles'] = true;
@@ -849,6 +859,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($textOrigin) $statusPayload['text_origin'] = true;
     if ($nameTargeting) $statusPayload['name_targeting'] = true;
     if ($actorResurrections) $statusPayload['actor_resurrections'] = true;
+    if ($actorResurrections && $event['runtime_variant'] === 'vr'
+        && in_array('context.actor_events.observed_death.v1', $event['capabilities'], true)) {
+        $statusPayload['observed_deaths'] = true;
+    }
     // Nearby equipment (context.nearby_equipment.v1): a flat v2 init that listed it, only while its prompt subsection is on.
     if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')

@@ -164,6 +164,7 @@ struct RuntimeActionRequest final {
     bool observe_place{};
     // Internal work hold only. A schedule may never renew another owner's Wait.
     bool schedule_hold{};
+    bool worn_batch{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.

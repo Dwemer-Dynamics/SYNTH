@@ -1,5 +1,14 @@
 # Post-action inventory observation work
 
+## VR single-item equipment
+
+VR 1.2.72 requires the equipment manager, instance constructor and inventory mappings,
+a v2 equipment acknowledgement, an exact same-cell NPC and complete inventory reads.
+Only one unlocked, non-temporary stack of one weapon or armor piece qualifies.
+Success requires the same named base and count with the requested worn state after
+the call. Pending loads, ambiguous stacks and incomplete evidence cannot grant success.
+Transfers, consumption, gift menus and companion orders stay unavailable on VR.
+
 ## Installed player-to-NPC gift transfer
 
 TakeItemFromPlayer now reverses the existing exact-stack transfer safely: the
@@ -130,7 +139,7 @@ and eventual validated terminal receipt must provide that authority. No engine p
 7. Deploy the matched producer/codec/server consumer only after these gates pass. Use the
    compatibility server branch based on the installed runtime to avoid accidentally deploying
    the pending embedding changes. Then request manual flat equipment/dialogue/save-load tests.
-   VR equipment remains disabled until its independent safe instance-access path is implemented.
+   See VR single-item equipment above for the separate VR adapter and its requirements.
 
 ## Evidence boundary
 
@@ -205,3 +214,11 @@ action-inventory-receipt-probe.php. No live game database or provider was used.
 Producer unit/build proof does not establish fresh AI replies, actual native capture timing,
 gameplay equipment behavior, long-session stability or VR headset acceptance. Do not advertise
 the new capability or deploy this producer alone. Full Dialectic parity remains the objective.
+
+## Removing several worn pieces
+
+Flat v2 can negotiate action.worn_gear.v1 alongside UnequipItem and inventory observations.
+A batch names two to ten distinct, uniquely held armor or clothing bases in the listener's complete capture.
+Each native call rechecks the actor, combat, retained stack, deadline and ownership. Quest aliases are refused.
+A failed step stops the batch. Earlier pieces may already be off. Never retry or automatically equip them.
+Success requires all selected pieces to remain present, unworn and unchanged in count at the final read.

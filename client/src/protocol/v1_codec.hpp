@@ -286,6 +286,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     // speech.name_targeting.v1 (flat): the init grant, and the terminal `speech_retarget` answer to a voice turn.
     bool name_targeting{}, text_origin{}; std::optional<SpeechRetarget> speech_retarget;
     bool actor_resurrections{};
+    bool observed_deaths{};
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{};
     // context.nearby_equipment.v1 (flat): the init grant for equipped-only samples of nearby NPCs.
@@ -294,7 +295,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool place_vision{};
     // Beside place_vision: the lowercase worldspace|location keys of places that already have a look; none when unsaid.
     std::optional<std::vector<std::string>> place_vision_known;
-    bool manual_group{}; };
+    bool manual_group{}; bool worn_gear{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -901,7 +902,7 @@ inline Line decode_line(std::string_view wire) {
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
                                   "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin",
-                                  "pace"});
+                                  "pace", "worn"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -929,6 +930,13 @@ inline Line decode_line(std::string_view wire) {
                 (decoded.name != "follow_player" && decoded.name != "stop_following" && decoded.name != "take_a_seat"))
                 throw std::invalid_argument{"invalid group order marker"};
             decoded.group = true;
+        }
+        if (const auto* worn = arguments.find("worn")) {
+            if (line.protocol_version != 2 || line.runtime_variant != "flat" || !line.context_sequence ||
+                decoded.name != "unequip_item" || decoded.capability != "action.unequip_item" ||
+                decoded.target || arguments.as_object().size() != 1 || !worn->is_array() ||
+                worn->as_array().size() < 2 || worn->as_array().size() > 10)
+                throw std::invalid_argument{"invalid worn gear selection"};
         }
         // Set Pace alone carries a pace; the order adapter checks the closed word.
         if (arguments.find("pace") && decoded.name != "set_pace") throw std::invalid_argument{"pace argument on another action"};
@@ -964,7 +972,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1090,6 +1098,10 @@ inline Line decode_line(std::string_view wire) {
         // context.actor_events.resurrected.v1: the server records a dead NPC seen alive again.
         if (payload.find("actor_resurrections"))
             std::get<Status>(line.payload).actor_resurrections = boolean(payload, "actor_resurrections");
+        if (payload.find("observed_deaths"))
+            std::get<Status>(line.payload).observed_deaths = boolean(payload, "observed_deaths");
+        if (payload.find("worn_gear"))
+            std::get<Status>(line.payload).worn_gear = boolean(payload, "worn_gear");
         if (payload.find("nearby_equipment"))
             std::get<Status>(line.payload).nearby_equipment = boolean(payload, "nearby_equipment");
         if (payload.find("manual_group"))
@@ -2664,7 +2676,10 @@ inline json::Value actor_events_value(const NativeActorBatch& batch,const EventC
         const auto delay=std::chrono::duration_cast<std::chrono::milliseconds>(batch.capture->scene->captured_at()-event.observed_at).count();
         const bool death=event.kind==core::ActorEventKind::death;
         const bool resurrected=event.kind==core::ActorEventKind::resurrected;
-        if (context.runtime_variant=="vr" && (!resurrected || event.actor==owner.form_id()))
+        if (context.runtime_variant=="vr" && (event.actor==owner.form_id() || (event.actor>>24)==0xFF ||
+            (!resurrected && (!death || bound.item || bound.other || event.other_actor || event.base_object ||
+                std::ranges::find(context.capabilities,"context.actor_events.observed_death.v1")==context.capabilities.end() ||
+                std::ranges::find(context.capabilities,"context.actor_events.resurrected.v1")==context.capabilities.end()))))
             throw std::invalid_argument{"unsupported VR actor event"};
         const bool self_equipment=!death && !resurrected && event.actor==owner.form_id();
         if (!event.valid() || event.observed_at==core::SnapshotClock::time_point{} ||

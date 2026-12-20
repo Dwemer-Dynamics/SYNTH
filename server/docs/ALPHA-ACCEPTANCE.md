@@ -1425,3 +1425,9 @@ See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
 
 - [ ] Open search on Profiles and Settings with Ctrl+K or Command+K. Check arrows, Enter, Escape,
       focus return and narrow screens. Cancel navigation with an unsaved draft and verify it survives.
+
+## Worn gear
+
+- [ ] On flat, remove two worn armor pieces by text and audio. Verify both remain in inventory.
+- [ ] Change the second piece, enter combat, cancel or load during removal. Check partial results and stale work.
+- [ ] Check single weapons on older peers and absence of batch offers on VR.

@@ -171,7 +171,8 @@ public:
                   bool quest_events_available = false, bool actor_events_available = false,
                   bool observed_dialogue_available = false, bool orders_available = false,
                   bool reading_events_available = false, bool location_catalog_available = false,
-                  bool world_events_available = false, bool readable_notes_available = false)
+                  bool world_events_available = false, bool readable_notes_available = false,
+                  bool vr_equipment = false)
         : dispatcher_{dispatcher},
           filler_variant_{variant},
           configuration_{std::move(configuration)},
@@ -195,7 +196,7 @@ public:
                           configuration_.behavior.name_addressing,
                           configuration_.behavior.background_places,
                           ContextPublication::capabilities_max_for(configuration_.server.base_url),
-                          configuration_.audio.drunk_stumbles),
+                          configuration_.audio.drunk_stumbles, vr_equipment),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -829,6 +830,7 @@ public:
     [[nodiscard]] bool actor_event_capture_ready() const noexcept { return observations_.actor_event_capture_ready(); }
     // A dead NPC seen alive again is sent only while the server granted context.actor_events.resurrected.v1.
     [[nodiscard]] bool actor_resurrections_ready() const noexcept { return actor_events_ready() && client_.actor_resurrections_ready(); }
+    [[nodiscard]] bool observed_deaths_ready() const noexcept { return actor_resurrections_ready() && client_.observed_deaths_ready(); }
     [[nodiscard]] const std::string& actor_event_session_id() const noexcept { return observations_.actor_event_session_id(); }
     [[nodiscard]] std::uint64_t dropped_actor_events() const noexcept { return observations_.dropped_actor_events(); }
     [[nodiscard]] bool observe_actor_events(ActorEventDelivery::Capture capture) {

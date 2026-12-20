@@ -386,7 +386,10 @@ public:
     [[nodiscard]] bool actor_events_ready() const noexcept {
         return actor_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
-    // context.actor_events.resurrected.v1: granted by an actor-events init whose status carried actor_resurrections.
+    // Observed deaths require their own grant in addition to the return watcher.
+    [[nodiscard]] bool observed_deaths_ready() const noexcept {
+        return observed_deaths_negotiated_.load(std::memory_order_acquire) && actor_resurrections_ready();
+    }
     [[nodiscard]] bool actor_resurrections_ready() const noexcept {
         return actor_resurrections_negotiated_.load(std::memory_order_acquire) && actor_events_ready();
     }
@@ -523,10 +526,13 @@ public:
             std::ranges::find(options_.capabilities,"action.inventory_observation")!=options_.capabilities.end() &&
             std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end();
     }
+    [[nodiscard]] bool worn_gear_ready() const noexcept {
+        return worn_gear_negotiated_.load(std::memory_order_acquire) && action_inventory_ready();
+    }
     // Opted-in equipment must not mutate the game when its resulting inventory cannot be acknowledged.
     // Legacy sessions retain their existing execution path; cancellation still governs every dispatch.
     [[nodiscard]] bool equipment_actions_ready() const noexcept {
-        return !uses_action_inventory_contract() || action_inventory_ready();
+        return (options_.runtime_variant == "flat" && !uses_action_inventory_contract()) || action_inventory_ready();
     }
     // Consumption has no legacy fallback: an equipment-only ACK cannot authorize its mutation or receipt.
     [[nodiscard]] bool uses_consumption_contract() const noexcept {
@@ -695,9 +701,11 @@ public:
             quest_events_negotiated_.store(false, std::memory_order_release);
             player_events_negotiated_.store(false, std::memory_order_release);
             actor_events_negotiated_.store(false, std::memory_order_release);
+            observed_deaths_negotiated_.store(false, std::memory_order_release);
             actor_resurrections_negotiated_.store(false, std::memory_order_release);
             extended_inventory_negotiated_.store(false, std::memory_order_release);
             action_inventory_negotiated_.store(false, std::memory_order_release);
+            worn_gear_negotiated_.store(false, std::memory_order_release);
             consumption_negotiated_.store(false, std::memory_order_release);
             transfer_negotiated_.store(false, std::memory_order_release);
             caps_negotiated_.store(false, std::memory_order_release);
@@ -732,8 +740,12 @@ public:
                 std::holds_alternative<protocol_native::Start>(outcome.lines.front().payload) &&
                 std::holds_alternative<protocol_native::End>(outcome.lines.back().payload);
             const bool supported_init = framed_init && options_.runtime_variant == "flat";
-            const bool vr_init = framed_init && options_.runtime_variant == "vr" && options_.runtime_version == "1.2.72" &&
-                status->code == "init_accepted";
+            const bool vr_runtime = framed_init && options_.runtime_variant == "vr" && options_.runtime_version == "1.2.72";
+            const bool vr_equipment = vr_runtime && status->code == "init_action_inventory_accepted" &&
+                uses_action_inventory_contract() &&
+                std::ranges::find(options_.capabilities, "action.equip_item") != options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities, "action.unequip_item") != options_.capabilities.end();
+            const bool vr_init = vr_equipment || (vr_runtime && status->code == "init_accepted");
             actor_stats_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->actor_stats &&
                 std::ranges::find(options_.capabilities,"context.actor_stats")!=options_.capabilities.end(),std::memory_order_release);
@@ -757,7 +769,7 @@ public:
             private_narrator_object_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->private_narrator && status->narrator_object &&
                 uses_private_narrator_object_contract(), std::memory_order_release);
-            player_mood_negotiated_.store(framed_init && status->player_mood && (supported_init || status->code == "init_accepted") &&
+            player_mood_negotiated_.store(framed_init && status->player_mood && (supported_init || vr_init) &&
                 std::ranges::find(options_.capabilities, "control.menu") != options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities, "control.player_mood") != options_.capabilities.end(),
                 std::memory_order_release);
@@ -933,7 +945,11 @@ public:
             consumption_negotiated_.store(consumption_support, std::memory_order_release);
             const bool action_inventory_support = supported_init && (transfer_support || consumption_support || status->code == "init_action_inventory_accepted") &&
                 uses_action_inventory_contract();
-            action_inventory_negotiated_.store(action_inventory_support, std::memory_order_release);
+            action_inventory_negotiated_.store(action_inventory_support || vr_equipment, std::memory_order_release);
+            worn_gear_negotiated_.store(action_inventory_support && status->worn_gear && options_.runtime_variant == "flat" &&
+                std::ranges::find(options_.capabilities, "action.worn_gear.v1") != options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities, "action.unequip_item") != options_.capabilities.end(),
+                std::memory_order_release);
             const bool inventory_support = supported_init && (action_inventory_support || status->code == "init_inventory_512_accepted") &&
                 std::ranges::find(options_.capabilities, "context.inventory_512") != options_.capabilities.end();
             extended_inventory_negotiated_.store(inventory_support, std::memory_order_release);
@@ -943,6 +959,9 @@ public:
             const bool vr_returns = vr_init && status->actor_resurrections &&
                 std::ranges::find(options_.capabilities, "context.actor_events") != options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities, "context.actor_events.resurrected.v1") != options_.capabilities.end();
+            observed_deaths_negotiated_.store(vr_returns && status->observed_deaths &&
+                std::ranges::find(options_.capabilities, "context.actor_events.observed_death.v1") != options_.capabilities.end(),
+                std::memory_order_release);
             actor_events_negotiated_.store(actor_support || vr_returns, std::memory_order_release);
             actor_resurrections_negotiated_.store((actor_support || vr_returns) && status->actor_resurrections &&
                 std::ranges::find(options_.capabilities, "context.actor_events.resurrected.v1") != options_.capabilities.end(),
@@ -1060,6 +1079,10 @@ public:
                 throw std::invalid_argument{"server did not acknowledge native quest support"};
             if (player_event && !player_events_ready())
                 throw std::invalid_argument{"server did not acknowledge native player event support"};
+            if (actor_events && options_.runtime_variant == "vr" && actor_events->capture && !observed_deaths_ready() &&
+                std::ranges::any_of(actor_events->capture->events, [](const auto& record) {
+                    return record.evidence.kind == core::ActorEventKind::death;
+                })) throw std::invalid_argument{"server did not acknowledge observed deaths"};
             if (actor_events && !actor_events_ready())
                 throw std::invalid_argument{"server did not acknowledge native actor event support"};
             if (observed_dialogue && observed_dialogue->topic_kind && !dialogue_topic_ready())
@@ -3014,6 +3037,7 @@ private:
     std::atomic_bool quest_events_negotiated_{};
     std::atomic_bool player_events_negotiated_{};
     std::atomic_bool actor_events_negotiated_{};
+    std::atomic_bool observed_deaths_negotiated_{};
     std::atomic_bool actor_resurrections_negotiated_{};
     std::atomic_bool extended_inventory_negotiated_{};
     std::atomic_bool combat_targets_negotiated_{};
@@ -3156,6 +3180,7 @@ private:
     transport::WakeSignal wake_signal_;
     std::atomic_bool ambient_npc_negotiated_{};
     std::atomic_bool action_inventory_negotiated_{};
+    std::atomic_bool worn_gear_negotiated_{};
     std::atomic_bool consumption_negotiated_{};
     std::atomic_bool transfer_negotiated_{};
     std::atomic_bool caps_negotiated_{};

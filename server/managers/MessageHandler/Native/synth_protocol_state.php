@@ -1035,6 +1035,8 @@ function synth_protocol_persist_action_result($db, array $event, string $session
     if (($declared !== null && $declared->needsPlayerConfirm()) !== (($result['schema'] ?? '') === 'synth.action.confirm-result.v2')) {
         throw new DomainException('action_confirm_mismatch');
     }
+    if (($intent['action_name'] ?? '') === 'UnequipItem')
+        \Synth\Managers\ActionsManager\WornGear::validateReceipt($db, $event, $intent);
     $waitOutcome=null;
     if (($event['protocol_version']??1)===2 && in_array($intent['action_name']??'',['WaitHere','wait_here','ReleaseWait','release_wait'],true))
         $waitOutcome=synth_wait_result_context($db,$event);
@@ -1799,7 +1801,7 @@ function synth_protocol_bind_action_result($db, array $wireEvent, array &$gameRe
         // These tool arguments name the recorded item, not the actor restored above.
         $arguments = is_array($row['arguments'] ?? null) ? $row['arguments']
             : json_decode(strval($row['arguments'] ?? '{}'), true, flags: JSON_THROW_ON_ERROR);
-        $item = $arguments['item'] ?? null;
+        $item = isset($arguments['worn']) ? implode(', ', $arguments['worn']) : ($arguments['item'] ?? null);
         if (!is_string($item) || trim($item) === '') throw new RuntimeException('action_equipment_item_unavailable');
         $row['target_name'] = $item;
     }

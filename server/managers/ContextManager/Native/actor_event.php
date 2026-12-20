@@ -73,7 +73,7 @@ function synthBindActorEvents(array $batch,array $payload, bool $vr = false): ar
     $known=[];
     foreach ($batch['events'] as $index=>$record) {
         $state=$resolve($record['actor']);
-        if ($vr) \Synth\Managers\ContextManager\ActorObservations::requireLivingActor($state);
+        if ($vr) \Synth\Managers\ContextManager\ActorObservations::requireLifeState($state, $record['kind']);
         if ($record['other_actor']!==null) $resolve($record['other_actor']);
         $self=$same($player,$record['actor']) && in_array($record['kind'],['equipped','unequipped'],true);
         if (($record['player_knowledge']==='player_equipment')!==$self) throw new DomainException('actor_event_knowledge_unproven');
@@ -95,7 +95,7 @@ function synthPersistActorEvents($db,array $event): bool
         && !in_array('context.actor_events.resurrected.v1',$event['capabilities']??[],true))
         throw new DomainException('actor_resurrections_capability_required');
     $vr = $event['runtime_variant'] === 'vr';
-    if ($vr) \Synth\Managers\ContextManager\ActorObservations::validateReturns($event);
+    if ($vr) \Synth\Managers\ContextManager\ActorObservations::validateTransitions($event);
     $input=$batch;unset($input['age_ms']);
     $player=array_intersect_key($payload['player'],array_flip(['form_id','origin_plugin','playthrough_id']));
     $owner=[$event['session_id'],$event['generation'],$payload['playthrough_id'],$batch['batch_id']];
