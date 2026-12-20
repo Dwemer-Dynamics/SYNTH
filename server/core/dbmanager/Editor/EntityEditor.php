@@ -303,18 +303,30 @@ final class EntityEditor
     private function eventPortraits(array $ids): array
     {
         $rows = $this->db()->fetchAllAssociative(<<<'SQL'
-            SELECT e.rowid, a.display_name, max(n.metadata->>'portrait') AS picture,
+            SELECT e.rowid, recorded.display_name, max(n.metadata->>'portrait') AS picture,
                 max(n.metadata->>'portrait_media_id') AS media
             FROM public.core_context_event e
             JOIN public.core_runtime_context c ON c.session_id=e.synth_session_id AND c.generation=e.synth_generation
                 AND c.snapshot_sequence=e.synth_context_sequence AND c.playthrough_id=e.sess
-            JOIN public.core_actor_identity a ON a.game='fo4' AND a.playthrough_id=c.playthrough_id
-                AND (a.id=c.player_identity_id OR a.id=c.target_identity_id OR c.audience_identity_ids @> jsonb_build_array(a.id))
-                AND a.display_name=ANY(string_to_array(e.people, '|'))
-            LEFT JOIN public.core_npc n ON n.actor_identity_id=a.id AND a.id<>c.player_identity_id
+            -- A target may also appear in the audience. Collapse only identical name and identity pairs.
+            JOIN LATERAL (
+                SELECT c.context_payload#>>'{player,display_name}', c.player_identity_id::text
+                UNION
+                SELECT c.context_payload#>>'{target,display_name}', c.target_identity_id::text
+                UNION
+                SELECT entry.actor->>'display_name', c.audience_identity_ids->>(entry.ordinality::int - 1)
+                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.context_payload->'audience')='array'
+                    THEN c.context_payload->'audience' ELSE '[]'::jsonb END) WITH ORDINALITY AS entry(actor, ordinality)
+            ) AS recorded(display_name, identity_id) ON recorded.display_name=ANY(string_to_array(e.people, '|'))
+            LEFT JOIN public.core_actor_identity a ON a.game='fo4' AND a.playthrough_id=c.playthrough_id
+                AND a.id<>c.player_identity_id
+                AND a.id=CASE WHEN recorded.identity_id ~ '^[1-9][0-9]{0,18}$'
+                    AND (length(recorded.identity_id)<19 OR recorded.identity_id<='9223372036854775807')
+                    THEN recorded.identity_id::bigint END
+            LEFT JOIN public.core_npc n ON n.actor_identity_id=a.id
                 AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id=c.playthrough_id)
             WHERE e.rowid=ANY(CAST(? AS bigint[]))
-            GROUP BY e.rowid, a.display_name HAVING count(*)=1
+            GROUP BY e.rowid, recorded.display_name HAVING count(*)=1
             SQL, ['{' . implode(',', array_map('intval', $ids)) . '}']);
 
         $pictures = [];
