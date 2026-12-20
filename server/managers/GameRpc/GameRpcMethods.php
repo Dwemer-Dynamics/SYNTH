@@ -215,6 +215,14 @@ final class GameRpcMethods
      */
     private static function cleanNpcEditor(string $method, array $params): ?array
     {
+        // Errands require a generation even when a reload retains the same session and actor.
+        if (array_key_exists('errand_generation', $params)) {
+            $generation = $params['errand_generation'];
+            if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991) {
+                return null;
+            }
+            unset($params['errand_generation']);
+        }
         $extra = $method === self::NPC_TRAVEL ? 'action' : 'text';
         $keys = ['playthrough_id', 'session_id', 'request_id', 'form_id', 'origin_plugin', $extra];
         if (count($params) !== count($keys) || array_diff($keys, array_keys($params)) !== []) {
@@ -224,6 +232,9 @@ final class GameRpcMethods
         if ($clean === null || !self::validActor($clean['form_id'], $clean['origin_plugin'])
             || $clean['form_id'] === '0x00000014' || str_starts_with($clean['form_id'], '0xFF')) {
             return null;
+        }
+        if (isset($generation)) {
+            $clean['errand_generation'] = $generation;
         }
         $value = $params[$extra];
         if ($method === self::NPC_TRAVEL) {
