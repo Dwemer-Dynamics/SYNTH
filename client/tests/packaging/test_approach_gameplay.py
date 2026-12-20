@@ -173,7 +173,8 @@ class ApproachGameplayTests(unittest.TestCase):
         self.assertIn('listener != Game.GetPlayer()', source)
         self.assertIn('previousListener.GetFormID() == listenerId', source)
         self.assertIn('If newOwner', source)
-        for banned in ('SetPlayerTeammate(', 'SetRestrained(', 'StopCombat(', 'MoveTo('):
+        self.assertIn('Function ResetVisitByFormId(', source)
+        for banned in ('MoveTo(', 'SetPlayerTeammate(', 'SetRestrained(', 'StopCombat(', 'AddToFaction(', 'SetFactionRank('):
             self.assertNotIn(banned, source)
 
     def test_plugin_rejects_unreviewed_template_mutation(self):
