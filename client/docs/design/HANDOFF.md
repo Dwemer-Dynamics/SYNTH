@@ -58,6 +58,11 @@ At up to 700 pixels wide and 540 pixels high, the Advanced drawer uses at most
 Open Profiles → Models & quick slots. Select Global or an exact saved profile, review one
 change and save. The menu does not assign an NPC. See [ownership and recovery](CONTROL-MENU-PARITY.md#model-selection).
 
+## Player portraits
+
+The flat Player shortcut opens the dashboard character section through the existing dashboard grant.
+The dashboard owns gallery changes. The shortcut does not request a capture.
+
 ## Flat Profile sidebar
 
 Matching Settings assets show the full profile list in one scrollable column. Older

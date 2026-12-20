@@ -54,6 +54,13 @@
   Confirm the same prompt opens and no edits are submitted. Cancel switching away
   from an unsaved draft and verify both the draft and address stay unchanged.
 
+## Player portraits
+
+- [ ] Open Player before loading a save, switch loads during gallery refresh and lose a pin reply.
+      Check both portraits clear, stale buttons cannot write and unsaved text survives.
+- [ ] Pin a picture with an unsaved biography. Verify the Player and diary images change together.
+      Switch saves before another write and check rejection. Reset and verify the picture survives.
+
 ## Missing NPC portraits
 
 - [ ] Check missing and existing picture paths and media selections on a bound flat scene.

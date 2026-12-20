@@ -97,6 +97,7 @@ $synthApiRoutes = [
     'home/stats' => [['GET', 'HEAD'], 'home/summary.php'],
     'home/summary' => [['GET', 'HEAD'], 'home/summary.php'],
     'player/summary' => [['GET', 'HEAD'], 'home/summary.php'],
+    'player/portrait' => [['GET', 'HEAD', 'PATCH'], 'player/portrait.php'],
     'player/background' => [['PATCH'], 'player/background.php'],
     // The Player page's AI Generate of the speech style (R13c): one LLM call, only when pressed.
     'player/speech-style' => [['POST'], 'player/speech-style.php'],

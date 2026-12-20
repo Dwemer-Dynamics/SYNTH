@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_visual_context. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Gallery captures and the playthrough-specific Player selection.
 
 declare(strict_types=1);
 
@@ -12,6 +12,108 @@ use Synth\Core\Entities\Base\AbstractVisualContext;
 class VisualContextDao
 {
     use UsesEntityManager;
+
+    /** Read the same unique player load for the summary, gallery and locked writes. */
+    private function portraitLoad(bool $lock): array|false {
+        return $this->connection()->fetchAssociative(<<<'SQL'
+            SELECT r.session_id, r.active_generation, r.playthrough_id, player.display_name
+            FROM public.core_runtime_session r
+            JOIN LATERAL (
+                SELECT c.context_payload#>>'{player,display_name}' AS display_name
+                FROM public.core_runtime_context c
+                WHERE c.session_id = r.session_id AND c.generation = r.active_generation
+                  AND c.playthrough_id = r.playthrough_id AND c.player_identity_id IS NOT NULL
+                ORDER BY c.snapshot_sequence DESC LIMIT 1
+            ) player ON true
+            WHERE r.state = 'active'
+              AND r.session_id = (SELECT min(session_id) FROM public.core_runtime_session
+                                  WHERE state = 'active' HAVING count(*) = 1)
+            SQL . ($lock ? ' FOR UPDATE OF r' : ''));
+    }
+
+    /** Keep session and generation private and independent of pin changes. */
+    public function playerPortraitScope(?string $displayedName = null): ?string {
+        $load = $this->portraitLoad(false);
+        $name = trim($load['display_name'] ?? '');
+        return $name !== '' && ($displayedName === null || $displayedName === $name)
+            ? self::portraitScope($load) : null;
+    }
+
+    /** Identify one load even when the same playthrough is reopened. */
+    private static function portraitScope(array $load): string {
+        return hash('sha256', json_encode($load, JSON_THROW_ON_ERROR));
+    }
+
+    /** Bind the preview and every write to one loaded save. A session can change playthroughs. */
+    public function playerPortrait(?string $expected = null, ?string $choice = null): ?array {
+        $db = $this->connection();
+        return $this->inTransaction(function () use ($db, $expected, $choice): ?array {
+            $load = $this->portraitLoad($expected !== null);
+            if (!$load) {
+                if ($expected !== null) {
+                    throw new \DomainException();
+                }
+                return null;
+            }
+            $scope = $load['playthrough_id'];
+            $pin = $db->fetchAssociative(
+                'SELECT capture_row::text, revision FROM public.core_player_portrait WHERE playthrough_id = ?',
+                [$scope]
+            );
+            $current = $pin['capture_row'] ?? null;
+            $revision = (int) ($pin['revision'] ?? 0);
+            $token = static fn (?string $id, int $version): string =>
+                hash('sha256', json_encode([$load, $id, $version], JSON_THROW_ON_ERROR));
+            if ($expected !== null && !hash_equals($token($current, $revision), $expected)) {
+                throw new \DomainException();
+            }
+
+            // Require the original capture's exact snapshot, never a name or the session's current owner.
+            $gallerySql = <<<'SQL'
+                SELECT v.id::text AS id, v.media_id, v.captured_at, v.subject_name, v.location_name
+                FROM public.core_visual_context v
+                JOIN public.core_runtime_context c ON c.session_id = v.session_id AND c.generation = v.generation
+                    AND c.snapshot_sequence::text = v.metadata->>'context_sequence'
+                JOIN public.core_media_object m ON m.media_id = v.media_id
+                WHERE c.playthrough_id = ? AND v.metadata->>'schema' = 'synth.visual_context.capture.v2'
+                  AND v.response_payload->'ok' = 'true'::jsonb AND m.state = 'ready'
+                  AND m.content_type IN ('image/jpeg', 'image/png', 'image/webp')
+                  AND v.media_id ~ '^media/[a-f0-9]{64}$'
+                ORDER BY (v.id = CAST(? AS bigint)) DESC, v.id DESC LIMIT 100
+                SQL;
+            $items = $db->fetchAllAssociative($gallerySql, [$scope, $current]);
+            if ($expected !== null) {
+                // A concurrent delete must either finish first or wait until the foreign key is installed.
+                if ($choice !== null && (!in_array($choice, array_column($items, 'id'), true)
+                    || !$db->fetchOne('SELECT 1 FROM public.core_visual_context WHERE id = ? FOR SHARE', [$choice]))) {
+                    throw new \DomainException();
+                }
+                // Deleting the previous pin can clear it without advancing the revision.
+                if ($db->fetchAssociative(
+                    'SELECT capture_row::text, revision FROM public.core_player_portrait WHERE playthrough_id = ? FOR UPDATE',
+                    [$scope]
+                ) !== $pin) {
+                    throw new \DomainException();
+                }
+                $db->executeStatement(<<<'SQL'
+                    INSERT INTO public.core_player_portrait (playthrough_id, capture_row, revision) VALUES (?, ?, ?)
+                    ON CONFLICT (playthrough_id) DO UPDATE SET capture_row = EXCLUDED.capture_row, revision = EXCLUDED.revision
+                    SQL, [$scope, $choice, ++$revision]);
+                $current = $choice;
+                // Rebuild the bounded list even on clear, when an old pin may drop out of the first 100.
+                $items = $db->fetchAllAssociative($gallerySql, [$scope, $current]);
+                // READ COMMITTED takes a fresh snapshot here, after every lock wait, including the upsert.
+                if ($this->portraitLoad(false) !== $load
+                    || ($current !== null && ($items[0]['id'] ?? null) !== $current)) {
+                    throw new \DomainException();
+                }
+            } elseif ($this->portraitLoad(false) !== $load) {
+                return null;
+            }
+            return ['playthrough' => $scope, 'scope' => self::portraitScope($load),
+                'revision' => $token($current, $revision), 'selected' => $current, 'items' => $items];
+        });
+    }
 
     /** One row by its primary key, or null. */
     public function find(int|string $id): ?AbstractVisualContext

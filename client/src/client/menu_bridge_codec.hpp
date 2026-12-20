@@ -52,7 +52,7 @@ public:
         bool profile{true};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
-    enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, server_home, server_plugins, server_narrators, server_life, server_life_history };
+    enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
     struct SavedAction {
         std::string action;
         Id request{}, previous{}, count{};
@@ -325,12 +325,14 @@ public:
                 return result;
             }
             if ((action == "npcActivate" && allowed_.activate) || (action == "npcPortrait" && allowed_.portrait) ||
-                (allowed_.dashboard && (action == "browserHome" || action == "serverNarrators" || action == "serverPlugins" ||
+                (allowed_.dashboard && (action == "browserHome" || action == "serverPlayer" ||
+                    action == "serverNarrators" || action == "serverPlugins" ||
                     (allowed_.background_life && (action == "serverLife" || action == "serverLifeHistory"))))) {
                 if (count != 7) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 auto event = revoke();
                 if (action == "browserHome") event.host = HostAction::server_home;
+                else if (action == "serverPlayer") event.host = HostAction::server_player;
                 else if (action == "serverNarrators") event.host = HostAction::server_narrators;
                 else if (action == "serverPlugins") event.host = HostAction::server_plugins;
                 else if (action == "serverLife") event.host = HostAction::server_life;
@@ -732,6 +734,7 @@ private:
             result.emplace_back("browserHome");
             result.emplace_back("serverPlugins");
             result.emplace_back("serverNarrators");
+            result.emplace_back("serverPlayer");
             if (allowed_.background_life) result.emplace_back("lifeDashboard");
             return result;
         }
