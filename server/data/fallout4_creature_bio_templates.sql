@@ -21,21 +21,7 @@ INSERT INTO public.core_npc_biography_template (
 ('creature_feral_ghoul', 'feral ghoul,creature,ghoul,commonwealth', 'A mindless feral ghoul.', 'Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.', 'A decayed humanoid body marked by severe radiation damage.', 'Driven by agitation, hunger, and pack aggression without coherent human reasoning.', '', 'Ruins-dwelling predator.', 'Sudden lunges, relentless pursuit, and pack attacks.', 'Communicates through snarls, cries, and interpreted instinct; it cannot hold a reasoned conversation.', 'Pursue nearby living targets and survive.', NULL, '', 'GhoulRace', NULL),
 ('creature_mongrel', 'mongrel,creature,dog,commonwealth', 'A feral mongrel dog.', 'Feral mongrels roam the Commonwealth in packs and attack vulnerable targets.', 'A lean irradiated dog with patchy fur and visible scarring.', 'Pack-oriented, territorial, hungry, and wary of stronger threats.', '', 'Pack predator and scavenger.', 'Tracking, flanking, biting, and pack coordination.', 'Communicates through barking, growling, posture, and interpreted canine intent.', 'Protect the pack, find food, and repel intruders.', NULL, '', 'DogRace', NULL),
 ('creature_mutant_hound', 'mutant hound,creature,dog,super mutant,commonwealth', 'A mutant hound.', 'Mutant hounds are heavily mutated canines commonly used by super mutants as trackers and attack animals.', 'A massive hairless green canine with powerful jaws.', 'Aggressive, pack-loyal, territorial, and responsive to familiar handlers.', '', 'Tracker and attack animal.', 'Scent tracking, pursuit, mauling, and coordinated attacks.', 'Communicates through growls, howls, posture, and interpreted canine intent.', 'Track prey, defend the pack, and obey familiar handlers.', NULL, '', 'FEVHoundRace', NULL)
-ON CONFLICT (npc_name) DO UPDATE SET
-    worldknowledge_tags=EXCLUDED.worldknowledge_tags,
-    core=EXCLUDED.core,
-    npc_static_bio=EXCLUDED.npc_static_bio,
-    appearance=EXCLUDED.appearance,
-    personality=EXCLUDED.personality,
-    relationships=EXCLUDED.relationships,
-    occupation=EXCLUDED.occupation,
-    skills=EXCLUDED.skills,
-    speechstyle=EXCLUDED.speechstyle,
-    goals=EXCLUDED.goals,
-    voiceid=EXCLUDED.voiceid,
-    gender=EXCLUDED.gender,
-    race=EXCLUDED.race,
-    refid=EXCLUDED.refid;
+ON CONFLICT (npc_name) DO NOTHING;
 
 INSERT INTO public.core_npc_biography_template_actor (
     template_name, base_plugin, base_local_formid, exact_name, is_nonverbal_creature
@@ -110,9 +96,6 @@ INSERT INTO public.core_npc_biography_template_actor (
 ('creature_feral_ghoul','Fallout4.esm','0011669D','Feral Ghoul Roamer',TRUE),
 ('creature_mongrel','Fallout4.esm','001324D9','Feral Mongrel',TRUE),
 ('creature_mutant_hound','Fallout4.esm','00090C37','Mutant Hound',TRUE)
-ON CONFLICT (lower(base_plugin), upper(base_local_formid)) DO UPDATE SET
-    template_name=EXCLUDED.template_name,
-    exact_name=EXCLUDED.exact_name,
-    is_nonverbal_creature=EXCLUDED.is_nonverbal_creature;
+ON CONFLICT (lower(base_plugin), upper(base_local_formid)) DO NOTHING;
 
 COMMIT;

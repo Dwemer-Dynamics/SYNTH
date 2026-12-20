@@ -1,25 +1,30 @@
 # Fallout 4 catalogue SQL release
 
-The authored Fallout 4 character, equipment and lore catalogue ships as
-`data/fallout4_catalogue_seed.sql`, applied automatically by
-`debug/db_updates.php` at `fallout4_catalogue_sql` version `20261009002`.
-Fresh installs and existing databases use the same additive release.
-The JSON and CSV authoring/upload files remain available; SQL is generated
-from those reviewed sources rather than from a user's database.
+The PHP installer loads the reviewed JSON through
+`tools/install-fallout-content.php`. Bootstrap also calls the bundle installer
+for a pristine starter catalog. An existing installation needs an explicit
+content reinstall to pick up biography repairs. The generated SQL is a separate
+artifact. Rebuild it with `python tools/build-fallout-content-sql.py` and
+verify with `--check` after editing the pack and matching CSV.
 
-`data/fallout4_catalogue_sql_manifest.json` records the SQL checksum, five
-fixed source-file checksums, catalogue identity and source counts. The
-installer validates these files and the character/lore schemas before
-starting database writes. The release contains 204 character templates,
+`data/fallout4_catalogue_sql_manifest.json` records the SQL checksum, six
+source checksums including the character attribution records, catalog identity
+and counts. The release contains 204 character templates,
 207 stable actor mappings, 201 equipment descriptions and 318 lore articles
 (125 topic articles and 193 NPC person articles).
-The SQL payload also contains the reference-only mapping schema upgrade.
+Apply the database migrations before importing reference-only mappings.
 
 ## Existing data
 
 Character templates, actor mappings and equipment descriptions use conflict
 preservation. Existing standard edits and custom overlays keep precedence.
-Six Vault 118 factory templates have one narrow correction: the old exclusive
+The installer and generated SQL refresh nine biographies only when the entire
+prior factory row matches. The pack records only changed values in
+`previous_factory_fields`. The other authored fields must still match and the
+five optional columns must remain NULL. A deliberate empty string blocks the
+repair. No custom template or encountered profile is rewritten by this step.
+
+The generated SQL also corrects six Vault 118 factory templates. The old exclusive
 `prewar` tag is removed only when all nine authored fields still exactly match
 the known earlier factory row. Changes to tags, core text or any other authored
 field prevent that repair; custom templates and encountered profiles are untouched.
