@@ -709,7 +709,7 @@ namespace game_rpc_detail {
             const auto* generation = params.find("merchant_generation");
             const auto* owner = params.find("session_id");
             const auto* barter = params.find("barter");
-            if (barter && (!generation || !barter->is_string() || barter->as_string() != "quantity" || actors->as_array().size() != 1))
+            if (barter && (!generation || !barter->is_string() || (barter->as_string() != "quantity" && barter->as_string() != "recent") || actors->as_array().size() != 1))
                 return RpcResult::failure("invalid_params");
             if (generation || owner) {
                 if (!generation || !owner || !valid_scoped_id(*owner) || owner->as_string() != session || !request ||
@@ -729,7 +729,8 @@ namespace game_rpc_detail {
                 if (!form_id) return RpcResult::failure("invalid_params");
                 if (generation && (!*form_id || *form_id == 0x14 || *form_id >= 0xFF000000 ||
                     (!targets.empty() && targets.front().formId == *form_id))) return RpcResult::failure("invalid_params");
-                targets.push_back({*form_id, plugin->as_string(), generation ? generation->as_uint64() : 0, barter != nullptr});
+                targets.push_back({*form_id, plugin->as_string(), generation ? generation->as_uint64() : 0,
+                    barter && barter->as_string() == "quantity", barter && barter->as_string() == "recent"});
             }
             const auto read = read_positions(std::move(targets), deadline);
             if (read.status != GameReadStatus::ok) return read_failure(read.status);
@@ -741,10 +742,13 @@ namespace game_rpc_detail {
                     if (!read.read->quote || read.read->samples.size() != 1 || !read.read->missing.empty() ||
                         result.find("truncated")->as_bool()) return RpcResult::failure("failed");
                     const auto& quote = *read.read->quote;
-                    object.emplace_back("barter_quote", json::Value::Object{
+                    if ((barter->as_string() == "recent") != quote.ageMs.has_value()) return RpcResult::failure("failed");
+                    json::Value::Object lot{
                         {"name", quote.name}, {"side", std::string{quote.vendorSells ? "vendor" : "player"}},
                         {"index", static_cast<std::uint64_t>(quote.index)}, {"count", static_cast<std::uint64_t>(quote.count)},
-                        {"total_caps", static_cast<std::uint64_t>(quote.total)}});
+                        {"total_caps", static_cast<std::uint64_t>(quote.total)}};
+                    if (quote.ageMs) lot.emplace_back("age_ms", static_cast<std::uint64_t>(*quote.ageMs));
+                    object.emplace_back("barter_quote", std::move(lot));
                 }
                 object.emplace_back("merchant_generation", generation->as_uint64());
                 object.emplace_back("session_id", session);

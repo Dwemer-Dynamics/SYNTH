@@ -14,16 +14,28 @@ final class BglPositionDao
     private const FORMS = ['cell', 'worldspace', 'location'];
 
     /** Capture the receipt and every requested membership before dispatch. */
-    public function pin(string $session, string $playthrough, array $actors): array {
-        return $this->inTransaction(fn (): array => $this->lockSnapshot($session, $playthrough, $actors));
+    public function pin(string $session, string $playthrough, array $actors, bool $noWait = false): array {
+        return $this->inTransaction(fn (): array => $this->lockSnapshot($session, $playthrough, $actors, $noWait));
     }
 
     // Serialize with context publication and membership edits. Both passes release locks before returning.
-    private function lockSnapshot(string $session, string $playthrough, array $actors): array {
+    private function lockSnapshot(string $session, string $playthrough, array $actors, bool $noWait = false): array {
         $db = $this->connection();
-        $db->executeStatement('SELECT pg_advisory_xact_lock(hashtext(?))', [$session]);
-        $db->fetchOne('SELECT session_id FROM public.core_runtime_session WHERE session_id = ? FOR UPDATE', [$session]);
-        BglEnrollmentDao::using($this->entityManager)->lockRoster($playthrough);
+        // Optional dialogue reads must yield to context publication and enrollment edits.
+        if ($noWait) {
+            if ((int) $db->fetchOne('SELECT pg_try_advisory_xact_lock(hashtext(?))::int', [$session]) !== 1) {
+                throw new \DomainException('Busy session');
+            }
+            $db->fetchOne('SELECT session_id FROM public.core_runtime_session WHERE session_id = ? FOR UPDATE NOWAIT', [$session]);
+            $roster = "SELECT pg_try_advisory_xact_lock(hashtextextended('synth-bgl-roster:' || ?, 0))::int";
+            if ((int) $db->fetchOne($roster, [$playthrough]) !== 1) {
+                throw new \DomainException('Busy roster');
+            }
+        } else {
+            $db->executeStatement('SELECT pg_advisory_xact_lock(hashtext(?))', [$session]);
+            $db->fetchOne('SELECT session_id FROM public.core_runtime_session WHERE session_id = ? FOR UPDATE', [$session]);
+            BglEnrollmentDao::using($this->entityManager)->lockRoster($playthrough);
+        }
         // Owner checks guard each form until commit. Never wait for rows while holding those guards.
         $rows = $db->fetchAllAssociative(<<<'SQL'
             SELECT c.generation, c.snapshot_sequence, c.history_event_id, c.player_identity_id,

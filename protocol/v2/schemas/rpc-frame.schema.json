@@ -624,7 +624,7 @@
             "$ref": "#/$defs/scoped_id"
           },
           "barter": {
-            "const": "quantity"
+            "enum": ["quantity", "recent"]
           }
         },
         "dependentRequired": {
@@ -1321,6 +1321,11 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 2147483647
+              },
+              "age_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 29999
               },
               "total_caps": {
                 "type": "integer",

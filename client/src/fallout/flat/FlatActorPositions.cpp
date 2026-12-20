@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <exception>
 #include <string_view>
 
@@ -14,6 +15,17 @@ namespace synth {
 
     namespace {
         namespace commonlib = adapters::commonlib;
+
+        using Clock = std::chrono::steady_clock;
+        struct DisplayedOffer {
+            std::uint64_t generation, lifetime;
+            std::uint32_t vendor;
+            std::string plugin, playthrough;
+            Clock::time_point observed;
+            BglPositions::Quote lot;
+        };
+        std::optional<DisplayedOffer> recent;
+        bool inBarter{};
 
         bool samePlugin(std::string_view argLeft, std::string_view argRight) {
             const auto fold = [](unsigned char argChar) { return argChar >= 'A' && argChar <= 'Z' ? argChar + ('a' - 'A') : argChar; };
@@ -118,6 +130,48 @@ namespace synth {
         }
     }
 
+    // Dialogue normally pauses here. Keep only a copied observation, never a menu or actor pointer.
+    void FlatActorPositions::observeBarter(std::uint64_t argGeneration) {
+        using namespace std::string_view_literals;
+        const auto now = Clock::now();
+        if (recent && (recent->generation != argGeneration || now - recent->observed >= std::chrono::seconds{30}))
+            recent.reset();
+        auto* ui = argGeneration ? RE::UI::GetSingleton() : nullptr;
+        if (!ui || !ui->GetMenuOpen("BarterMenu"sv)) {
+            inBarter = false;
+            return;
+        }
+        if (!inBarter) recent.reset();
+        inBarter = true;
+        const auto menu = ui->GetMenu<RE::BarterMenu>();
+        if (!menu || !commonlib::world_ready_for_capture()) {
+            recent.reset();
+            return;
+        }
+        const auto vendor = menu->vendorActor.get();
+        const auto lifetime = commonlib::save_context_store.lifetime();
+        if (!vendor || !lifetime) {
+            recent.reset();
+            return;
+        }
+        const auto id = vendor->GetFormID();
+        auto* actor = RE::TESForm::GetFormByID<RE::Actor>(id);
+        if (!actor || actor != vendor.get() || actor->IsDeleted() || actor->IsDisabled() || !actor->Get3D() || actor->IsDead(false)) {
+            recent.reset();
+            return;
+        }
+        if (recent && (recent->vendor != id || recent->lifetime != lifetime)) recent.reset();
+        // Closing the quantity popup leaves the last observed offer as history only.
+        if (auto lot = barterQuote(*actor)) {
+            try {
+                recent = DisplayedOffer{argGeneration, lifetime, id, commonlib::origin_plugin(*actor),
+                    commonlib::playthrough_id(), now, *lot};
+            } catch (const std::exception&) {
+                recent.reset();
+            }
+        }
+    }
+
     std::optional<BglPositions::Read> FlatActorPositions::read(std::span<const BglPositions::Target> argTargets) {
         BglPositions::Read result;
         const auto lifetime = commonlib::save_context_store.lifetime();
@@ -159,7 +213,17 @@ namespace synth {
                 continue;
             }
             if (target.merchantGeneration && commonlib::origin_plugin(*actor) == target.originPlugin) {
-                if (!barter) merchantStacks(*actor, sample);
+                if (target.recentOffer) {
+                    if (recent && sample.loaded && !sample.dead && recent->generation == target.merchantGeneration &&
+                        recent->lifetime == lifetime && recent->vendor == target.formId &&
+                        recent->plugin == target.originPlugin && recent->playthrough == result.playthroughId) {
+                        const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - recent->observed);
+                        if (age.count() >= 0 && age.count() < 30000) {
+                            result.quote = recent->lot;
+                            result.quote->ageMs = static_cast<std::uint32_t>(age.count());
+                        }
+                    }
+                } else if (!barter) merchantStacks(*actor, sample);
                 else if (sample.loaded && !sample.dead) result.quote = barterQuote(*actor);
             }
             result.samples.push_back(std::move(sample));

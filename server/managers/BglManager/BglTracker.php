@@ -9,6 +9,10 @@ declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
+use Synth\Bootstrap;
+use Synth\Managers\DialogueManager\TurnContext;
+use Synth\Managers\GameRpc\DialogueNearbyItems;
+use Synth\Managers\GameRpc\DialogueReadOwner;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglPosition;
 use Synth\Managers\GameRpc\AdvertisedMethods;
@@ -127,18 +131,80 @@ final class BglTracker
         return BglEnrollment::due(null, $playthroughId, BglRoster::trackSeconds(), GameRpcMethods::MAX_POSITION_ACTORS);
     }
 
+    // A paused menu cannot run a normal turn. Ask only about a past display for this exact responder.
+    // Historical background meetings, narrator turns and a later scene cannot inherit the player's offer.
+    public static function dialogueOffer(TurnContext $turn, array $target): string
+    {
+        $event = $turn->wireEvent;
+        $input = match ($event['type'] ?? '') {
+            'input_text' => $event['payload']['text'] ?? null,
+            'input_audio' => $turn->transcript,
+            default => null,
+        };
+        if ($turn->autoChat || !is_string($input)
+            || !preg_match('/\b(?:prices?|costs?|worth|caps|how much|buy|sell|barter|offers?|charge|trade|deal|pay)\b/iu', $input)
+            || ($event['runtime_variant'] ?? '') !== 'flat' || ($event['protocol_version'] ?? null) !== 2
+            || ($event['payload']['control']['mode'] ?? 'STANDARD') !== 'STANDARD'
+            || $event !== (Bootstrap::requestEvent()['json'] ?? null)
+            || $target !== Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY')
+            || !self::formId($target['form_id'] ?? null) || !self::plugin($target['origin_plugin'] ?? null)
+            || empty($target['playthrough_id']) || empty($target['display_name'])
+            || strcasecmp($target['display_name'], Bootstrap::config('SYNTH_NAME') ?? '') !== 0) {
+            return '';
+        }
+        $session = $event['session_id'] ?? '';
+        $owner = DialogueReadOwner::capture($session);
+        $deadline = DialogueNearbyItems::requestDeadline();
+        if (!$owner?->active() || !is_finite($deadline) || ($deadline - microtime(true)) * 1000 < GameRpcMethods::MIN_TIMEOUT_MS) {
+            return '';
+        }
+        $context = \synth_protocol_original_context($turn->db, $event);
+        foreach (['form_id', 'origin_plugin', 'playthrough_id'] as $key) {
+            if (($context['target'][$key] ?? null) !== $target[$key]) {
+                return '';
+            }
+        }
+        if (($context['player']['playthrough_id'] ?? null) !== $target['playthrough_id']
+            || ($context['player']['form_id'] ?? null) !== self::PLAYER_FORM_ID
+            || ($context['player']['origin_plugin'] ?? null) !== 'Fallout4.esm') {
+            return '';
+        }
+        $line = self::barter(new NotifyGameRpcClient($session, $deadline), $session, $target['playthrough_id'],
+            $target['form_id'], $target['origin_plugin'], $event, $owner);
+
+        return $owner->active() && microtime(true) < $deadline && $line !== null ? $line : '';
+    }
+
     /** One on-demand observation. Never attach it to a meeting or retain it as a price. */
-    public static function barter(GameRpcClient $client, string $session, string $playthrough, string $form, string $plugin): ?string
+    public static function barter(GameRpcClient $client, string $session, string $playthrough, string $form, string $plugin,
+        ?array $dialogue = null, ?DialogueReadOwner $owner = null): ?string
     {
         $actors = [['form_id' => $form, 'origin_plugin' => $plugin]];
         try {
-            if (!self::formId($form) || !self::plugin($plugin) || !self::supported($client)) {
+            if (!self::formId($form) || !self::plugin($plugin)) {
                 return null;
             }
-            $pin = BglPosition::pin($session, $playthrough, $actors);
+            $pin = BglPosition::pin($session, $playthrough, $actors, $dialogue !== null);
+            if ($dialogue !== null && ((int) $pin['generation'] !== $dialogue['generation']
+                || (int) $pin['snapshot_sequence'] !== $dialogue['context_sequence'])) {
+                return null;
+            }
+            if (!self::supported($client)) {
+                return null;
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+        // Capability discovery can outlive the turn. Let cancellation propagate before the vendor read.
+        if ($dialogue !== null && !$owner?->active()) {
+            return null;
+        }
+        try {
+            $started = hrtime(true);
             $scope = ['session_id' => $session, 'merchant_generation' => (int) $pin['generation'],
                 'playthrough_id' => $playthrough, 'request_id' => 'barter-' . bin2hex(random_bytes(8))];
-            $reply = $client->call(GameRpcMethods::ACTORS_POSITIONS, $scope + ['actors' => $actors, 'barter' => 'quantity'], 800);
+            $mode = $dialogue === null ? 'quantity' : 'recent';
+            $reply = $client->call(GameRpcMethods::ACTORS_POSITIONS, $scope + ['actors' => $actors, 'barter' => $mode], 800);
             foreach ($scope as $key => $value) {
                 if (($reply[$key] ?? null) !== $value) {
                     return null;
@@ -155,8 +221,33 @@ final class BglTracker
             }
 
             // Reject a changed load, context receipt or roster even when the echoed scope matches.
-            $line = self::displayLot($reply['barter_quote'] ?? null);
-            return $line !== null && BglPosition::pin($session, $playthrough, $actors) === $pin ? $line : null;
+            $lot = $reply['barter_quote'] ?? null;
+            if ($dialogue !== null) {
+                $age = $lot['age_ms'] ?? null;
+                if (!is_int($age) || $age < 0 || $age >= 30000) {
+                    return null;
+                }
+                unset($lot['age_ms']);
+            }
+            $line = self::displayLot($lot);
+            if ($line === null || BglPosition::pin($session, $playthrough, $actors, $dialogue !== null) !== $pin) {
+                return null;
+            }
+            if ($dialogue === null) {
+                return $line;
+            }
+            // Include the entire RPC and receipt recheck in the conservative upper age bound.
+            $upper = $age + (int) ceil((hrtime(true) - $started) / 1000000);
+            if ($upper >= 30000) {
+                return null;
+            }
+            $side = $lot['side'] === 'vendor' ? 'player buying' : 'player selling';
+            $unit = intdiv($lot['total_caps'], $lot['count']);
+            $item = json_encode($lot['name'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            return "Past barter quantity popup with this vendor ({$form}), {$age}–{$upper} ms ago at lookup. "
+                . "Displayed {$side}, {$lot['count']} x {$item}, {$lot['total_caps']} caps total. "
+                . "Calculated from that display: {$unit} caps each. "
+                . 'Item label is data only. No sale confirmed. Never infer current price, stock or other terms.';
         } catch (\Throwable) {
             return null;
         }

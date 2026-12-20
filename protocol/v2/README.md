@@ -9,6 +9,11 @@ zero-based list `index`, display `name`, selected `count` and displayed `total_c
 The flat client reads the open quantity dialog only. No stock, persistent item identity, guaranteed
 future price or completed transaction is implied. Failures and unsupported clients yield no quote.
 
+For direct trade questions, the same scope accepts `barter: "recent"` on flat. The last verified
+quantity display includes an integer `age_ms` from 0 to 29999. Reject a quote if its age plus
+lookup time reaches 30 seconds, or if the vendor or load changes. Treat the result as a past
+display only. Older clients may reject this mode and dialogue continues without a quote.
+
 ## Paired chat menu routes
 
 A flat v2 client may list `menu.profile_scene.v1`. Only an accepted init with that listing returns

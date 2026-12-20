@@ -109,6 +109,13 @@ final class TurnCallBuilder
             if(!isset($contextData)||!is_array($contextData))$contextData=[];
             $contextData[]=$waitObserver;
         }
+        // Keep the displayed item label in the user data, before the actual utterance.
+        if ($currentPlayerInput !== []) {
+            $offer = \Synth\Managers\BglManager\BglTracker::dialogueOffer($turn, $targetIdentity);
+            if ($offer !== '') {
+                $contextData[] = ['role' => 'user', 'content' => $offer];
+            }
+        }
         $contextData = synth_append_equipment_observer_context(
             $contextData ?? [],
             \Synth\Bootstrap::requestEvent()['json'] ?? [],
