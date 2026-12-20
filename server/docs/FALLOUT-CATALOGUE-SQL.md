@@ -65,28 +65,17 @@ It does not add prompt, action, inventory or history projections.
 
 ## Transactions and verification
 
-The installer requires an idle PostgreSQL connection and owns one transaction
-for the SQL payload, source-key/count assertions and version recording.
-The installer pins the original PostgreSQL backend and never reconnects after
-BEGIN. A dropped connection or reset session aborts the import before it can
-write outside that transaction. Statement and lock waits are bounded.
-The payload contains no top-level transaction commands. Migration and
-catalogue locks serialize application. An installed newer migration version
-rejects this older release before its SQL can change catalogue selection.
-Version recording supports older databases without a unique key on
-`public.core_catalog_version`.
+Run `php tools/install-fallout-content.php` from the server directory to
+validate the content pack, world knowledge catalog and access tags without
+connecting to the database. With `--apply`, the PHP installer loads the JSON
+bundle and world knowledge data on an idle PostgreSQL connection. It locks
+the bundle and records the content version in the same transaction as the
+imports. On failure it attempts rollback. If commit acknowledgement is lost,
+inspect the catalog and version before retrying.
 
-Pre-commit failures roll back the release and its version record together.
-If the database does not acknowledge COMMIT, the installer reports an
-uncertain outcome; it does not claim that rollback restored the database.
-Inspect the catalogue and migration version before retrying that case.
-
-Disposable PostgreSQL tests cover empty catalogue tables, populated upgrades,
-custom and inactive content, foreign catalogue selection, stable reference
-and alias routing, repeated application, malformed/tampered release files,
-failed SQL, failed version recording, guarded appearance updates and the runtime
-startup migration scheduling check, backend termination and same-handle reset. Automated source/database checks
-do not establish Fallout 4/VR gameplay or voice-provider acceptance.
+Check the separate generated SQL and its manifest with
+`python tools/build-fallout-content-sql.py --check`. That check compares
+files only and does not install data.
 
 This follows the inherited versioned SQL seed convention while retaining
 SYNTH's additive ownership rules. Keep the root MIT notice and the authored
