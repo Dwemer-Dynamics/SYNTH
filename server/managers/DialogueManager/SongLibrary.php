@@ -71,6 +71,15 @@ final class SongLibrary {
 
         $name = $parts[1];
         $path = $this->root.'/'.$save.'/'.$profile.'/'.$character->identityId.'/'.$name.'.wav';
+        // A curated entry always wins, including a broken link or invalid recording.
+        if (!file_exists($path) && !is_link($path)) {
+            $path = dirname($path).'/generated/'.$name.'.wav';
+        }
+        return [$name, self::read($path)];
+    }
+
+    // Apply the identical media policy to operator previews and game requests.
+    public static function read(string $path): string {
         // Reject symlinks and special files. Read at most one byte beyond a canonical three-minute clip.
         if (realpath($path) !== $path || !is_file($path)) throw new TurnRejected('song_unavailable');
         $wav = @file_get_contents($path, false, null, 0, 45 + self::MAX_PCM);
@@ -81,7 +90,7 @@ final class SongLibrary {
             || WaveSilence::isSilent($wav)) {
             throw new TurnRejected('song_media_invalid');
         }
-        return [$name, $wav];
+        return $wav;
     }
 
     // Publish immutable media through the normal speech transport. The line owns delivery, even for a cache hit.
