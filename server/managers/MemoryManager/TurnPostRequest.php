@@ -43,7 +43,8 @@ final class TurnPostRequest
         $minimeEnabled = isMinimeT5Enabled();
         $worldknowledgeInfiniumEnabled = \Synth\Managers\WorldKnowledgeManager\TurnWorldKnowledge::settingEnabled(\Synth\Bootstrap::config("WORLDKNOWLEDGE_INFINIUM") ?? false);
 
-        if ($minimeEnabled) {
+        $native = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2;
+        if (!$native && $minimeEnabled) {
             // Use the managed WORLDKNOWLEDGE_INFINIUM global setting.
             if ($worldknowledgeInfiniumEnabled) {
                 if (in_array($gameRequest[0], ["inputtext", "inputtext_s", "rechat", "continue"])) {
@@ -57,12 +58,12 @@ final class TurnPostRequest
                 }
             }
         }
-        // POST MEMORY
-        if ($minimeEnabled) {
+        // Native post-reply text recall remains available when the embedding service is offline.
+        if ($native || $minimeEnabled) {
             if (in_array($gameRequest[0], ["inputtext", "inputtext_s"])) {
                 if (sizeof($memoryInjectionCtx) == 0 && empty(\Synth\Bootstrap::config('MEMORY_STRICT_FALLBACK_ATTEMPTED'))) {
                     \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'POST MEMORY SEARCH', "");
-                    if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
+                    if ($native) {
                         $reply = implode(' ', array_filter((array) \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar, 'is_string'));
                         $memoryInjection = offerMemory($gameRequest, $reply);
                     } else {
@@ -81,6 +82,10 @@ final class TurnPostRequest
 
                 }
 
+                // Keep the original scene classifier eligibility independent of the text fallback.
+                if (!$minimeEnabled) {
+                    return;
+                }
                 $historyData  = "";
                 $lastPlace    = "";
                 $lastListener = "";

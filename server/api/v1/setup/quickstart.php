@@ -9,7 +9,7 @@
  *                                       Only submitted choices change. Blank keys keep saved ones; keys are never answered.
  *                                       use_openrouter: true fills the empty decision, two-step and vision slots with
  *                                       connectors on the shared OpenRouter key and answers {openrouter: {slot: filled|kept|off}}.
- * - POST setup/minime-probe             {csrf_token}: whether MiniMe answers at its default local address.
+ * - POST setup/minime-probe             {csrf_token}: whether both MiniMe v2 endpoints work at its default local address.
  * - POST setup/local-llm/{test|save}    {csrf_token, server_type, url, model, api_key, clear_api_key, timeout, scope,
  *                                       disable_streaming}: Test sends one prompt to the local server and saves nothing;
  *                                       Apply saves the local connector. Each runs only when pressed, at most once per
