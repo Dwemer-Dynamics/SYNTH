@@ -1,5 +1,8 @@
 # SYNTH developer handoff
 
+See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
+Only observed meeting arrivals enter context. Work and estimated travel remain local.
+
 ## Speech mix and music restoration
 
 See [game audio and speech](NPC-SPEECH-OWNERSHIP.md#game-audio-and-speech).
