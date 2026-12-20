@@ -1,7 +1,5 @@
 # SYNTH open-alpha acceptance
 
-- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
-
 ## Native dialogue captions
 
 - [ ] On flat, replace a SYNTH caption with a game line using identical speaker and text.
@@ -94,6 +92,10 @@
       a disabled current choice. Check locked, empty and read-only states.
 - [ ] Try switching with unsaved Roleplay edits. Confirm the draft survives and no assignment
       is sent. Test a failed change, reread and retry with the new revision.
+
+## Overlapping replies
+
+- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
 
 ## Flat Settings Status
 

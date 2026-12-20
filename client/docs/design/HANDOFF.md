@@ -1,7 +1,5 @@
 # SYNTH developer handoff
 
-Flat Rechat can overlap a short enrolled reply with an ungated parent. See the queued speech design. Receipt-owned parents still wait for accepted delivery.
-
 See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
 Only observed meeting arrivals enter context. Work and estimated travel remain local.
 
@@ -82,6 +80,10 @@ The dashboard owns gallery changes. The shortcut does not request a capture.
 
 Matching Settings assets show the full profile list in one scrollable column. Older
 stylesheets retain four-card paging. Browsing does not change the target assignment.
+
+## Overlapping replies
+
+Flat Rechat can overlap a short enrolled reply with an ungated parent. See the queued speech design. Receipt-owned parents still wait for accepted delivery.
 
 ## Background Life from the NPC wheel
 

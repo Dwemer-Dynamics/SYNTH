@@ -508,8 +508,7 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             $marked=json_decode($wire,true,flags:JSON_THROW_ON_ERROR);
             $marked['payload']['receipt_required']=true;
             // Only the enrolled wire may carry a timing offer. Rollback leaves ordinary delivery unchanged.
-            if (synth_protocol_owns_rechat($event) && ($event['runtime_variant'] ?? '') === 'flat'
-                && in_array('speech.rechat_timing.v1', $event['capabilities'], true)
+            if (synth_protocol_owns_rechat($event) && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)
                 && !$spectating && !isset($marked['payload']['gesture']) && !isset($marked['payload']['drunk_until_ticks'])
                 && strlen($marked['payload']['text'] ?? '') <= 160) {
                 $mood = strtolower(trim(strval($metadata['metadata']['mood'] ?? '')));

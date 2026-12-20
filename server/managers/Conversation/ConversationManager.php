@@ -80,6 +80,13 @@ final class ConversationManager
         return self::isValidId($id) ? $id : null;
     }
 
+    // Keep the init grant and later enrolled replies on the same timing contract.
+    public static function supportsRechatTiming(array $event): bool {
+        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+            && !array_diff(['dialogue.turn_ownership', 'dialogue.rechat.ownership', 'dialogue.rechat.scene',
+                'dialogue.delivery_receipts', 'speech.rechat_timing.v1'], $event['capabilities'] ?? []);
+    }
+
     // The init acknowledgement: granted to the init that asked for the capability with its prerequisite.
     public static function initGranted(array $event): bool
     {

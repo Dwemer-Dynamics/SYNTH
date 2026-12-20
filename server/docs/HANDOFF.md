@@ -1,7 +1,5 @@
 # SYNTH server developer handoff
 
-Flat Rechat can overlap a short enrolled reply with an ungated parent. See the queued speech design. Receipt-owned parents still wait for accepted delivery.
-
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's
@@ -106,6 +104,10 @@ Continue Speaking, continuation, interrupted replies, inventory and surroundings
 and authored quest progression have instruction-only controls. Existing action-specific wording wins.
 Shared wording entries lead to the same settings. Clear each override to restore the built-in behavior.
 See [PromptManager](../managers/PromptManager/README.md#fixed-instructions-and-output-tokens) for limits and scope.
+
+## Overlapping replies
+
+Flat Rechat can overlap a short enrolled reply with an ungated parent. See the queued speech design. Receipt-owned parents still wait for accepted delivery.
 
 ## Prompt bookmarks and recovery
 
