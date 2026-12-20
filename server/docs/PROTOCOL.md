@@ -1,14 +1,5 @@
 # SYNTH protocol contract
 
-## Read-only Interact comparison
-
-The native exchange route also accepts separate interact.offer.v1 and interact.compare.v1
-reads under the player-exchange schema. Both require the Exchange publication and grants
-plus action.check_inventory and action.player_item_inventory. Compare requires the published
-player’s single matching unequipped base, plugin and count. Amount cannot exceed that count.
-The server echoes the stack binding. Only the game can verify the unique ID and lifetime.
-The result is a local comparison of base counts. Neither read permits transfer or trade.
-
 The optional `actors.positions` vendor read binds up to two participants to a session and generation.
 See [vendor chest samples](../managers/BglManager/README.md#vendor-chest-samples) for prompt limits.
 
@@ -107,6 +98,15 @@ Unverified in game: the radiation ratio and the limb rule (limb condition value 
 base is positive) have not been compared with the HUD; addictions are recognised by numeric spell type 10
 because the pinned CommonLibF4 only forward-declares the enum; the VR adapter does not read the active-effect
 list and reports `truncated: true`; chems are alchemy-item sources that are not food.
+
+## Read-only Interact comparison
+
+The native exchange route also accepts separate interact.offer.v1 and interact.compare.v1
+reads under the player-exchange schema. Both require the Exchange publication and grants
+plus action.check_inventory and action.player_item_inventory. Compare requires the published
+player’s single matching unequipped base, plugin and count. Amount cannot exceed that count.
+The server echoes the stack binding. Only the game can verify the unique ID and lifetime.
+The result is a local comparison of base counts. Neither read permits transfer or trade.
 
 ## Installed generic gift menu
 
