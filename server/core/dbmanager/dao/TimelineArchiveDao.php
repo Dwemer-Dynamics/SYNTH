@@ -12,7 +12,8 @@ final class TimelineArchiveDao {
     public function catalogue(string $after, bool $includeState = false): array {
         return $this->connection()->fetchAllAssociative(<<<'SQL'
             SELECT archive_id, source_scope, snapshot_id, label, created_at,
-                CASE WHEN state_copy IS NULL THEN 'transcript' WHEN jsonb_exists(state_copy, 'branch') THEN 'branch' ELSE 'state' END AS kind, jsonb_array_length(entries) AS total
+                CASE WHEN state_copy IS NULL THEN 'transcript' WHEN jsonb_exists(state_copy, 'head') THEN 'history'
+                    WHEN jsonb_exists(state_copy, 'branch') THEN 'branch' ELSE 'state' END AS kind, jsonb_array_length(entries) AS total
             FROM public.core_timeline_archive WHERE archive_id > CAST(? AS uuid)
               AND (state_copy IS NULL OR CAST(? AS boolean)) ORDER BY archive_id LIMIT 51
             SQL, [$after ?: '00000000-0000-0000-0000-000000000000', $includeState ? 'true' : 'false']);

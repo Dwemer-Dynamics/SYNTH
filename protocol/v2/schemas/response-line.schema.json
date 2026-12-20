@@ -84,11 +84,13 @@
         "social_tasks": {
           "type": "boolean"
         },
+        "vr_wait": {"const": true},
+        "vr_quest_stage": {"type": "boolean"},
         "native_turn": {
           "type": "boolean"
         },
         "rechat_timing_enabled": {"type": "boolean"},
-        "rechat_timing": {"enum": ["overlap", "interrupt"]},
+        "rechat_timing": {"enum": ["overlap", "interrupt", "prepare"]},
         "receipt_required": {
           "const": true
         },
@@ -328,10 +330,10 @@
         }
       },
       "then": {
+        "if": {"properties": {"runtime_variant": {"const": "vr"}}},
+        "then": {"properties": {"payload": {"properties": {"action": {"required": ["reply_line_id"], "properties": {"deadline_ms": {"const": 30000}}}}}}},
+        "else": {"properties": {"payload": {"properties": {"action": {"not": {"required": ["reply_line_id"]}}}}}},
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "context_sequence": {
             "minimum": 1
           },

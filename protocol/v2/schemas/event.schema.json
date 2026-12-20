@@ -1365,16 +1365,16 @@
         }
       },
       "then": {
-        "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
-          "capabilities": {
-            "contains": {
-              "const": "context.quest_events"
-            }
-          }
-        }
+        "anyOf": [
+          {"properties": {"runtime_variant": {"const": "flat"}, "capabilities": {"contains": {"const": "context.quest_events"}}}},
+          {"properties": {
+            "runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"},
+            "capabilities": {"contains": {"const": "context.vr_quest_stage.v1"}},
+            "payload": {"properties": {"quest_events": {"properties": {"events": {
+              "maxItems": 1, "items": {"properties": {"kind": {"const": "stage"}, "visibility_sequence": {"const": 0}}}
+            }}}}}
+          }}
+        ]
       }
     },
     {
@@ -1574,7 +1574,7 @@
         "properties": {
           "capabilities": {
             "contains": {
-              "const": "action.transfer_inventory"
+              "enum": ["action.transfer_inventory", "action.vr_exchange.v1"]
             }
           }
         }
@@ -2537,14 +2537,22 @@
         "properties": {
           "capabilities": {
             "contains": {
-              "const": "context.wait_state"
+              "enum": ["context.wait_state", "context.vr_wait_state.v1"]
             }
           }
         }
       }
     },
     {
-      "$comment": "verified-wait-flat",
+      "if": {"properties": {"capabilities": {"contains": {"enum": ["context.wait_state", "action.wait_verified"]}}}},
+      "then": {"properties": {"runtime_variant": {"const": "flat"}}}
+    },
+    {
+      "if": {"properties": {"capabilities": {"contains": {"enum": ["context.vr_wait_state.v1", "action.vr_wait_verified.v1"]}}}},
+      "then": {"properties": {"runtime_variant": {"const": "vr"}}}
+    },
+    {
+      "$comment": "verified-wait",
       "if": {
         "properties": {
           "capabilities": {
@@ -2558,16 +2566,23 @@
                 "contains": {
                   "const": "action.wait_verified"
                 }
-              }
+              },
+              {"contains": {"enum": ["action.wait_here", "action.release_wait", "context.vr_wait_state.v1", "action.vr_wait_verified.v1"]}}
             ]
           }
         }
       },
       "then": {
+        "if": {"properties": {"runtime_variant": {"const": "vr"}}},
+        "then": {"properties": {"runtime_version": {"const": "1.2.72"}, "capabilities": {"allOf": [
+          {"contains": {"const": "dialogue.native_turn"}},
+          {"contains": {"const": "action.order_verified"}},
+          {"contains": {"const": "action.wait_here"}},
+          {"contains": {"const": "action.release_wait"}},
+          {"contains": {"const": "action.vr_wait_verified.v1"}},
+          {"contains": {"const": "context.vr_wait_state.v1"}}
+        ]}}},
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "contains": {
               "const": "dialogue.turn_ownership"
@@ -3384,6 +3399,81 @@
             "contains": {
               "const": "note.read.v1"
             }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "action.vr_exchange.v1"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "vr"
+          },
+          "runtime_version": {
+            "const": "1.2.72"
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "action.consume"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.give_item_to"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.give_caps_to"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.take_caps_from_player"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.take_item_from_player"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.open_inventory"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.inventory_observation"
+                }
+              },
+              {
+                "contains": {
+                  "const": "dialogue.turn_ownership"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.equip_item"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.unequip_item"
+                }
+              }
+            ]
           }
         }
       }

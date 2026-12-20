@@ -7,6 +7,7 @@
 #include "fallout/fallout_runtime.hpp"
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/VrEquipment.h"
+#include "fallout/vr/VrInventory.h"
 #else
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <string_view>
 
 namespace synth::adapters::commonlib {
@@ -121,14 +123,16 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::wait_here:
     case runtime::RuntimeActionName::release_wait: {
 #if defined(SYNTH_WITH_F4SEVR)
-        return {runtime::RuntimeActionStatus::unsupported_runtime, "Wait Here requires the flat wait-package adapter"};
+        return FlatOrderAction::apply(*actor,request);
 #else
+        if (request.schedule_hold && !FlatNpcAction::free_for_schedule(*actor))
+            return {runtime::RuntimeActionStatus::unavailable, "the NPC has another owner"};
         return FlatWaitPackage::apply(*actor, request);
 #endif
     }
     case runtime::RuntimeActionName::open_inventory: {
 #if defined(SYNTH_WITH_F4SEVR)
-        return {runtime::RuntimeActionStatus::unsupported_runtime,"VR gift menus are not implemented"};
+        return VrInventory::apply(*actor, request);
 #else
         return FlatGiftMenu::apply(*actor,request);
 #endif
@@ -138,8 +142,7 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::give_caps:
     case runtime::RuntimeActionName::give_item: {
 #if defined(SYNTH_WITH_F4SEVR)
-        return {runtime::RuntimeActionStatus::unsupported_runtime,
-                "VR inventory transfers are not implemented; capabilities are disabled"};
+        return VrInventory::apply(*actor, request);
 #else
         using Status = runtime::RuntimeActionStatus;
         const auto epoch = FlatPickedReference::stamp();
@@ -261,9 +264,22 @@ struct EquipmentInventory final {
             const auto metadata = inventory_metadata(*object, stack.extra);
             if (!metadata || metadata->name != item.display_name || !object->GetPlayable(metadata->instance.get()))
                 return runtime::RuntimeActionResult{Status::rejected, "transfer instance is unavailable or not playable"};
+            if (request.selected_stack && (!stack.extra || stack.index != 0 || before->items.size() != 1 ||
+                request.name != runtime::RuntimeActionName::take_item || item.count != request.item->count))
+                return runtime::RuntimeActionResult{Status::rejected, "selected stack became ambiguous"};
             if (stack.extra) {
                 const TryReadLock lock{stack.extra->extraRWLock};
                 if (!lock.owns_lock()) return runtime::RuntimeActionResult{Status::unavailable, "transfer extra data is busy"};
+                if (request.selected_stack) {
+                    // Apply the picker's lone ExtraUniqueID rule to the retained removal stack.
+                    const RE::BSExtraData* head{};
+                    std::memcpy(&head, &stack.extra->extraData, sizeof(head));
+                    if (!head || head->next || head->GetExtraType() != RE::ExtraUniqueID::TYPE)
+                        return runtime::RuntimeActionResult{Status::rejected, "selected stack metadata changed"};
+                    const auto* id = static_cast<const RE::ExtraUniqueID*>(head);
+                    if (id->baseID != request.selected_stack->base || id->uniqueID != request.selected_stack->unique)
+                        return runtime::RuntimeActionResult{Status::rejected, "selected stack was replaced"};
+                }
                 if (stack.extra->extraData.HasType(RE::ExtraAliasInstanceArray::TYPE))
                     return runtime::RuntimeActionResult{Status::rejected, "quest-alias inventory cannot be transferred by SYNTH"};
             }
@@ -277,7 +293,11 @@ struct EquipmentInventory final {
                     if (entry.object != object) continue;
                     auto candidate = entry.stackData;
                     for (std::uint32_t index = 0; candidate && index < stack.index; ++index) candidate = candidate->nextStack;
-                    current = candidate == stack.retained && candidate && candidate->extra == stack.extra &&
+                    using Flag = RE::BGSInventoryItem::Stack::Flag;
+                    current = candidate == stack.retained && candidate &&
+                        (!request.selected_stack || (!candidate->nextStack && !candidate->flags.any(
+                            Flag::kSlotMask, Flag::kEquipStateLocked, Flag::kInvShouldEquip, Flag::kTemporary))) &&
+                        candidate->extra == stack.extra &&
                         candidate->GetCount() == item.count && candidate->IsEquipped() == item.equipped;
                     break;
                 }
@@ -331,6 +351,13 @@ struct EquipmentInventory final {
             return finish({Status::unavailable, "transfer turn or native load boundary changed"});
         if (core::SnapshotClock::now() >= request.deadline)
             return finish({Status::timed_out, "transfer expired before mutation"});
+        if (request.selected_stack && (request.exchange_epoch != FlatInteractInspection::exchangeEpoch.load() ||
+            !request.selected_stack->lifetime || request.selected_stack->lifetime !=
+                FlatInteractInspection::exchangeLifetime(request.actor.playthrough_id)))
+            return {Status::unavailable, "selected stack save changed"};
+        // Native callbacks can change the permission class after the menu's final snapshot.
+        if (request.selected_stack && ((recipient->niFlags.flags & (1u << 26)) != 0) != request.selected_stack->recipient_teammate)
+            return {Status::unavailable, "selected recipient teammate status changed"};
         runtime::RuntimeActionResult result{Status::failed, "transfer outcome is unconfirmed"};
         try {
             (void)actor->RemoveItem(remove);
@@ -353,6 +380,7 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::unequip_item:
     case runtime::RuntimeActionName::consume: {
 #if defined(SYNTH_WITH_F4SEVR)
+        if (request.name == runtime::RuntimeActionName::consume) return VrInventory::apply(*actor, request);
         return apply_vr_equipment(*actor, request);
 #else
         using Status = runtime::RuntimeActionStatus;

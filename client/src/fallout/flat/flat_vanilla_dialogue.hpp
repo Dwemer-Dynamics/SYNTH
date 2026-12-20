@@ -40,6 +40,7 @@ public:
         bool eligible{}; // A present but ineligible line still occupies residency; it is never delivered.
         core::DialogueLine line;
         std::string_view topic_kind{"misc"};
+        std::string dub_voice; // Empty on any conflict or incomplete source evidence.
     };
     struct Witnesses final {
         std::vector<core::ActorSnapshot> actors; // Speaker first, then witnesses.
@@ -136,7 +137,7 @@ public:
     }
 
     // One nonblocking manager read lease and one source spin-lock attempt. Contention is unavailable, never absence.
-    [[nodiscard]] static Sample sample() {
+    [[nodiscard]] static Sample sample(bool check_dub = false) {
         using Display = RE::BSTValueEventSource<RE::HUDSubtitleDisplayEvent>;
         static_assert(offsetof(RE::SubtitleManager, subtitlePriorityArray) == 0x08);
         static_assert(offsetof(RE::SubtitleManager, currentSpeaker) == 0x20);
@@ -192,15 +193,25 @@ public:
         result.line.speaker.display_name = commonlib::bounded_label(actor->GetDisplayFullName());
         try { result.line.speaker.playthrough_id = commonlib::playthrough_id(); }
         catch (const std::runtime_error&) { return Sample{}; }
+        const bool exact = !check_dub || std::ranges::none_of(result.line.text,
+            [](unsigned char c) { return c < 0x20; });
         for (auto& character : result.line.text) if (static_cast<unsigned char>(character) < 0x20) character = ' ';
         if (!json::detail::valid_utf8(result.line.text) || !result.line.valid()) return Sample{};
         result.status = Status::present;
         const auto* cell = actor->GetParentCell();
-        result.eligible = cell && cell == player->GetParentCell() && eligible(*actor) &&
+        const bool local = cell && cell == player->GetParentCell() && eligible(*actor) &&
             !iequals(result.line.topic_info_plugin, "SYNTH.esp") && result.line.speaker.form_id >> 24 != 0xFF &&
             FlatRechatExclusion::owned_speaker() != result.line.speaker.form_id &&
-            FlatSpeechExclusion::owned_speaker() != result.line.speaker.form_id &&
-            FlatSpeechExclusion::native_dialogue_playing(*actor);
+            FlatSpeechExclusion::owned_speaker() != result.line.speaker.form_id;
+        result.eligible = local && FlatSpeechExclusion::native_dialogue_playing(*actor);
+        if (check_dub && exact && local && !result.eligible && player_dialogue_open() &&
+            FlatSpeechExclusion::permits_dub(*actor) && FlatRechatExclusion::permits_dub(*actor)) {
+            const auto* npc = actor->GetNPC();
+            if (npc && npc->voiceType) {
+                const auto voice = bounded(npc->voiceType->formEditorID.c_str());
+                if (voice) result.dub_voice.assign(*voice);
+            }
+        }
         if (result.eligible) {
             static_assert(offsetof(RE::TESTopicInfo, parentTopic) == 0x20);
             static_assert(offsetof(RE::TESTopic, data) == 0x30);

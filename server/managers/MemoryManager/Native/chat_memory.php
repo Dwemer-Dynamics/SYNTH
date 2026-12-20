@@ -796,7 +796,7 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                 'delivery_state' => 'emitted'
             ];
             // An enrolled delivery-receipt line gets heard history only from its accepted receipt.
-            if ($currentUtteranceId === null || !synth_receipt_hold_history($currentUtteranceId, [$prechatRequest, $originalRequest])) {
+            if (!synth_receipt_hold_history($currentUtteranceId ?? '', [$prechatRequest, $originalRequest])) {
                 logEvent($prechatRequest);
                 logEvent($originalRequest);
             }

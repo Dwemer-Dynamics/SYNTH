@@ -13,6 +13,12 @@ final class DialogueUtterance extends AbstractDialogueUtterance
 {
     use CopiesMappedEntity;
 
+    /** Check whether the exact parent line still awaits a delivery receipt. */
+    public static function awaitingReceipt(array $event, string $parent, string $line): bool
+    {
+        return \Synth\Core\DbManager\Dao\DialogueUtteranceDao::current()->awaitingReceipt($event, $parent, $line);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractDialogueUtterance $mapped): self
     {

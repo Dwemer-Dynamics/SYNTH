@@ -148,7 +148,7 @@ public:
                                                              bool background_places = false,
                                                              std::size_t capabilities_max = 128,
                                                              bool drunk_stumbles = false,
-                                                             bool vr_equipment = false) {
+                                                             bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -400,6 +400,16 @@ public:
             result.push_back("context.world_events.vr.v1");
             result.push_back("context.world_events.activation.v1");
         }
+        // One atomic offer. Legacy servers can ignore it without rejecting the equipment manifest.
+        if (vr_equipment_offered && vr_exchange && result.size() + 7 <= capabilities_max) {
+            result.insert(result.end(), {"action.vr_exchange.v1", "action.consume", "action.give_item_to",
+                "action.give_caps_to", "action.take_caps_from_player", "action.take_item_from_player", "action.open_inventory"});
+        }
+        if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
+            result.push_back("context.vr_quest_stage.v1");
+        // Keep the entire VR Wait grant together without displacing an existing order or observation.
+        if (variant==core::RuntimeVariant::vr && orders_available && vr_wait && result.size()+4<=capabilities_max)
+            append_wait_capabilities(result, variant, true);
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
@@ -409,8 +419,8 @@ public:
         }
         // A saturated flat init can lose both the gesture offer and the next session's larger limit.
         // Only trade descriptive labels that gate no grants. Keep Exchange, ownership and every action intact.
-        if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() == capabilities_max) {
-            if (std::ranges::find(result, "speech.gesture.v1") == result.end())
+        if (variant == core::RuntimeVariant::flat && result.size() == capabilities_max) {
+            if (speech_gestures && std::ranges::find(result, "speech.gesture.v1") == result.end())
                 std::ranges::replace(result, "context.points_of_interest", "speech.gesture.v1");
             if (std::ranges::find(result, "protocol.capabilities_max.v1") == result.end())
                 std::ranges::replace(result, "context.nearby_items", "protocol.capabilities_max.v1");
@@ -418,6 +428,8 @@ public:
         // Optional tail only. Older sessions and full manifests keep serial delivery.
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("speech.rechat_timing.v1");
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("speech.rechat_prepare.v1");
         return result;
     }
 
@@ -752,7 +764,7 @@ public:
             if (client_.actor_stats_ready()) state.actor_stats=actor.actor_stats();
             if (client_.actor_condition_ready() && actor.actor_condition()) state.actor_condition=actor.actor_condition();
             if (actor.conversation_held()) state.conversation_held=true;
-            if (snapshot.variant()==core::RuntimeVariant::flat && actor.wait_held().has_value()) state.wait_held=actor.wait_held();
+            if ((snapshot.variant()==core::RuntimeVariant::flat || client_.vr_wait_ready()) && actor.wait_held().has_value()) state.wait_held=actor.wait_held();
             append_actor_combat_observations(state, actor, client_.combat_contacts_ready(), client_.enemy_awareness_ready());
             return state;
         };

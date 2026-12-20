@@ -55,7 +55,7 @@ NPC's sleep and work entries are skipped (action ids start `schedule:meet:`):
 
 - **NPC loaded:** Go To Place walks it there. A loaded NPC is never moved by `MoveTo`.
 - **NPC unloaded:** the scheduler can read the reference at the remembered marker when both are unloaded.
-  It never moves an unloaded NPC. Setting off, estimated travel and the passage of time cannot prove arrival.
+  A private package can request movement. Setting off and elapsed time cannot prove arrival.
 - **Arrival:** the first time the game finds the NPC within 1024 units of the marker in the window, the next accepted
   context carries `schedule_arrival` (`schedule_id`, `revision`, `day`) once. The server keeps it as evidence that the NPC
   came (`no_show` when the player did not talk to it there).
@@ -63,8 +63,23 @@ NPC's sleep and work entries are skipped (action ids start `schedule:meet:`):
 ## Runtimes
 
 Flat only. VR lists neither `action.go_to_place` nor `npc.schedules`; the VR adapter answers `unsupported_runtime` if
-Go To Place arrives, and the server refuses a VR event that lists `npc.schedules`. No `SYNTH.esp` record: Go To Place
-reuses Return Home's walk. The legacy meeting move script is no longer called by schedules.
+Go To Place arrives, and the server refuses a VR event that lists `npc.schedules`. Loaded Go To Place reuses Return Home's walk. The legacy meeting move script is no longer called by schedules.
+
+## Offscreen routes and work
+
+One flat schedule at a time can use the private schedule quest (local B50). Both references must
+be unloaded in the same cell or exterior worldspace. The NPC must have a readable AI package,
+no foreign quest alias, scene, companion order, conversation, Wait or combat. A Follow procedure
+(B51) targets the exact location marker alias. The game chooses the path. A trip ends after 120 real
+seconds at most. Only a physical sample inside the 1024-unit radius admits a separate work Sandbox
+(B52), allowing nearby idle markers, sitting and wandering within 256 units of package start.
+A meeting never requests Sandbox. Neither package supplies arrival evidence.
+
+The game thread checks alias identity and active package after a five-second startup allowance.
+An interrupted phase cannot reinstall itself in that occurrence. A menu, lost eligibility, loaded
+return, schedule replacement or end cancels ownership. The controller drains the writer, clears
+only its own aliases and reevaluates the former actor. An unanswered script blocks reuse.
+Loaded walking and Wait must wait for release. Missing records leave unloaded samples read-only.
 
 ## Offscreen estimates and owned work holds
 

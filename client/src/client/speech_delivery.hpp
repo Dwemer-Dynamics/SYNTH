@@ -160,6 +160,12 @@ public:
         }
         playback_.cancel_filler();
     }
+    void prepare_dubs() noexcept { playback_.prepare_dubs(); }
+    void stop_dub() noexcept { playback_.stop_dub(); }
+    void start_dub(const core::CancellationToken& turn, const std::vector<std::int16_t>& samples) {
+        if (turn.child_of(session_) && !terminal_.load() && rechat_voice_.idle() && !failed_playback_caption_)
+            playback_.start_dub(turn, samples, audio_.voice_volume_percent / 100.0F);
+    }
     void interrupt_playback() noexcept { playback_.interrupt(); rechat_voice_.interrupt(); }
     void halt_playback() noexcept { rechat_voice_.halt(); playback_.halt(); }
 
@@ -289,7 +295,8 @@ public:
             .trace = trace_, .request_id = line.request_id, .line_id = line.line_id, .context_sequence = line.context_sequence,
             .admission = std::move(admission), .on_terminal = std::move(on_terminal),
             .recent_npc_pending = recent_npc, .preceding_player = preceding_player, .gesture = std::move(gesture),
-            .drunk_until_ticks = drunk_until});
+            .drunk_until_ticks = drunk_until,
+            .prepare_rechat = dialogue.timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready()});
         if (dialogue.speech && dialogue.speech->message_id && dialogue.speech->utterance_id.starts_with("autochat.") &&
             snapshot && std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
             wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player())))
@@ -458,11 +465,20 @@ private:
                               std::chrono::milliseconds{speech.deadline_ms},
             caption && caption->admission && caption->admission->start_by
                 ? *caption->admission->start_by : tasks::TaskLanes::Clock::time_point::max());
+        // A speculative caption cannot fall through to the independent subtitle queue.
+        const auto fallback = [this, caption, prefetch](std::string message) {
+            const auto parent = prefetch ? prefetch->timed_parent() : nullptr;
+            if (parent && parent->prepare_rechat) caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            else {
+                notify_(std::move(message));
+                captions_.enqueue(caption);
+            }
+        };
         // The lane silently drops expired tasks. Keep the media deadline inside the FIFO caption owner.
         const auto accepted = speech_.try_submit(
             "speech", tasks::TaskClass::current_turn, tasks::TaskLanes::Deadline::max(), cancellation,
             tasks::TaskLanes::track_activity(speech_jobs_,
-            [this, line, dialogue, snapshot, deadline, caption, prefetch](const core::CancellationToken& cancellation) {
+            [this, line, dialogue, snapshot, deadline, caption, prefetch, fallback](const core::CancellationToken& cancellation) {
                 if (stopped(cancellation) || session_.is_cancelled() ||
                     line.generation != cancellation.generation().value() || line.generation != session_.generation().value()) return;
                 if (caption && caption->scene_rejected()) {
@@ -488,8 +504,7 @@ private:
                         }
                         trace_->record(diagnostics::ConversationStage::media_failed,
                             line.generation,line.context_sequence,line.request_id,line.line_id);
-                        notify_("SYNTH voice failed; delivering text only");
-                        captions_.enqueue(caption);
+                        fallback("SYNTH voice failed; delivering text only");
                         return;
                     }
                     if (prepared) trace_->record(diagnostics::ConversationStage::media_reused,
@@ -500,14 +515,12 @@ private:
                     if (stopped(cancellation)) return;
                     trace_->record(diagnostics::ConversationStage::media_failed,
                         line.generation,line.context_sequence,line.request_id,line.line_id);
-                    notify_(std::string{"SYNTH voice unavailable; delivering text only: "} +
+                    fallback(std::string{"SYNTH voice unavailable; delivering text only: "} +
                             error.what());
-                    captions_.enqueue(caption);
                 }
             }));
         if (accepted != tasks::SubmitResult::accepted) {
-            notify_("SYNTH speech queue is full; delivering text only");
-            captions_.enqueue(caption);
+            fallback("SYNTH speech queue is full; delivering text only");
         }
     }
 
@@ -706,6 +719,10 @@ private:
         }
         if (stopped(cancellation)) return;
         if (tasks::TaskLanes::Clock::now() >= deadline) {
+            if (timed_parent && timed_parent->prepare_rechat) {
+                caption->mark_delivery(presentation::DialogueDelivery::discarded);
+                return;
+            }
             notify_("SYNTH voice deadline reached; delivering text only");
             captions_.enqueue(caption);
             return;
@@ -720,6 +737,18 @@ private:
             if (!since) return audio::PlaybackHold::none;
             return MouthBusy::Clock::now() - *since < wait ? audio::PlaybackHold::wait : audio::PlaybackHold::skip;
         };
+        // A missed overlap window returns to the serial receipt barrier, including a pause during recapture.
+        std::function<audio::PlaybackHold()> parent_receipt;
+        if (timed_parent && timed_parent->prepare_rechat) {
+            parent_receipt = [parent = timed_parent, receipts = speech_receipts_, deadline] {
+                if (parent->delivered()) {
+                    const auto heard = receipts->settled(parent->generation, parent->request_id, parent->line_id);
+                    if (!heard && tasks::TaskLanes::Clock::now() < deadline) return audio::PlaybackHold::wait;
+                    if (heard != true) return audio::PlaybackHold::skip;
+                }
+                return audio::PlaybackHold::none;
+            };
+        }
         auto facing = bind_speech_facing(line, dialogue, *snapshot, cancellation);
         // The flat adapter may also silence the addressed NPC's vanilla voice ([Audio] MuteListenerVoice).
         if (speech_owner && facing && facing->listener.form_id != 0x14) speech_owner->listener = facing->listener;
@@ -737,7 +766,8 @@ private:
                                                  std::move(facing),
                                                  caption, std::move(animation), std::move(speech_owner), std::move(spatial_settings),
                                                  std::move(hold), std::move(timed_parent),
-                                                 dialogue.timing == protocol_native::Dialogue::Timing::interrupt})) {
+                                                 dialogue.timing == protocol_native::Dialogue::Timing::interrupt,
+                                                 std::move(parent_receipt)})) {
             throw std::runtime_error{"native playback queue rejected speech"};
         }
         trace_->record(diagnostics::ConversationStage::audio_queued,line.generation,line.context_sequence,line.request_id,line.line_id);

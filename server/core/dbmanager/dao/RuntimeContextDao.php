@@ -231,7 +231,22 @@ class RuntimeContextDao
                          AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','43','44','48')
                          AND i->>'form_id' ~ '^0x(?!FF|00000000|0000000F)[A-F0-9]{8}$')
                 SQL;
-            if ($request['type'] === 'interact.compare.v1') {
+            if ($request['type'] === 'interact.give.v1') {
+                $recipient .= <<<'SQL'
+                     AND jsonb_exists(r.capabilities, 'action.take_item_from_player')
+                     AND (SELECT jsonb_agg(s->'teammate') FROM jsonb_array_elements(c.context_payload->'actor_states') s
+                         WHERE s->'actor' = c.context_payload->'target') = jsonb_build_array(?::boolean)
+                     AND EXISTS (SELECT 1 FROM public.core_action permission
+                         WHERE permission.code_name = 'TakeItemFromPlayer'
+                             AND permission.is_activated AND permission.game_function
+                             AND CASE WHEN ?::boolean THEN permission.available_to_followers ELSE permission.available_to_npc END
+                         FOR SHARE OF permission NOWAIT)
+                    SQL;
+                // Exactly one published target must match the boolean bound to the grant.
+                $teammate = $request['recipient_teammate'] ? 'true' : 'false';
+                $binding = [$teammate, $teammate];
+            }
+            if (in_array($request['type'], ['interact.compare.v1', 'interact.give.v1'], true)) {
                 // The native unique ID stays local authority. Require one matching unequipped published base.
                 $recipient .= <<<'SQL'
                      AND (SELECT count(*) = 1 AND bool_and(i->>'origin_plugin' = ? AND i->>'count' = ?
@@ -241,7 +256,7 @@ class RuntimeContextDao
                          WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'
                          AND i->>'form_id' = ?)
                     SQL;
-                $binding = [$request['plugin'], (string) $request['quantity'], $request['item']];
+                array_push($binding, $request['plugin'], (string) $request['quantity'], $request['item']);
             }
         }
         return (bool) $this->connection()->fetchOne(
@@ -274,6 +289,41 @@ class RuntimeContextDao
                 $request['playthrough_id'], $request['context_sequence'],
                 ...($exchange ? [$request['form_id'], $request['origin_plugin']] : []), ...$binding]
         );
+    }
+
+    // A lost response leaves a spent claim. Only an identical terminal report is idempotent.
+    public function recordInteract(array $request, bool $terminal): void {
+        $this->withGlobalsRead($request['session_id'], true, function (bool $editable) use ($request, $terminal): array {
+            if (!$editable) {
+                throw new \DomainException();
+            }
+            $db = $this->connection();
+            $key = [$request['session_id'], $request['generation'], $request['context_sequence']];
+            if ($terminal) {
+                $proof = array_intersect_key($request, array_flip(['verified', 'donor_after', 'recipient_after']));
+                $binding = ['type' => 'interact.give.v1'] + array_diff_key($request, $proof);
+                $json = json_encode($proof, JSON_THROW_ON_ERROR);
+                $changed = $db->executeStatement(
+                    'UPDATE public.core_interact_transfer SET outcome = ?::jsonb
+                     WHERE session_id = ? AND generation = ? AND sequence = ? AND binding = ?::jsonb
+                       AND (outcome IS NULL OR outcome = ?::jsonb)',
+                    [$json, ...$key, json_encode($binding, JSON_THROW_ON_ERROR), $json]
+                );
+            } else {
+                if (!$this->canReadGlobals($request, lock: true, exchange: true)) {
+                    throw new \DomainException();
+                }
+                $changed = $db->executeStatement(
+                    'INSERT INTO public.core_interact_transfer (session_id, generation, sequence, binding)
+                     VALUES (?, ?, ?, ?::jsonb) ON CONFLICT DO NOTHING',
+                    [...$key, json_encode($request, JSON_THROW_ON_ERROR)]
+                );
+            }
+            if ($changed !== 1) {
+                throw new \DomainException();
+            }
+            return [];
+        });
     }
 
     /** Read only the newest load. Never fall through to a previous save when its replacement has no observations. */
@@ -580,11 +630,14 @@ class RuntimeContextDao
             array_push($parameters, $sessionId, $generation, $playthroughId);
         }
 
+        $parameters[] = $freezeHistoryFrontier && str_contains($sessionId, ':save:')
+            ? TimelineStateDao::using($this->entityManager)->historyParent($sessionId, $generation, $playthroughId, $playerIdentityId, $contextJson)
+            : null;
         return $this->tryStatement(
             "INSERT INTO public.core_runtime_context
                 (session_id, generation, snapshot_sequence, playthrough_id, player_identity_id,
-                 target_identity_id, audience_identity_ids, context_payload, history_event_id)
-             VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), {$frontier})",
+                 target_identity_id, audience_identity_ids, context_payload, history_event_id, history_parent)
+             VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), {$frontier}, CAST(? AS jsonb))",
             $parameters
         );
     }

@@ -1152,6 +1152,8 @@ function synth_protocol_validate_event(array $event): array
     if ((isset($seen['action.worn_gear.v1']) || isset($seen['action.vr_worn_gear.v1']))
         && !\Synth\Managers\ActionsManager\WornGear::supported($event))
         synth_protocol_fail('invalid_worn_gear_capability', 422);
+    if (isset($seen['action.vr_exchange.v1']) && !\Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event))
+        synth_protocol_fail('invalid_vr_exchange_capability', 422);
     if (isset($seen['action.consume_inventory']) && ($version !== 2 || $event['runtime_variant'] !== 'flat'
         || !isset($seen['action.consume'], $seen['action.inventory_observation'], $seen['dialogue.turn_ownership'])))
         synth_protocol_fail('invalid_consumption_capability', 422);
@@ -1204,7 +1206,7 @@ function synth_protocol_validate_event(array $event): array
             || !in_array('dialogue.turn_ownership', $event['capabilities'], true))
             synth_protocol_fail('invalid_action_inventory_capability', 422);
         $transfer = $event['payload']['result']['schema'] === 'synth.action.transfer-result.v2';
-        if ($transfer && !isset($seen['action.transfer_inventory'])) synth_protocol_fail('invalid_transfer_capability', 422);
+        if ($transfer && !isset($seen['action.transfer_inventory']) && !isset($seen['action.vr_exchange.v1'])) synth_protocol_fail('invalid_transfer_capability', 422);
         foreach ($transfer ? ['inventory', 'recipient_inventory'] : ['inventory'] as $key)
             if (count($event['payload']['result'][$key]['items']) > 32 && ($event['runtime_variant'] !== 'flat'
                 || !isset($seen['context.inventory_512']))) synth_protocol_fail('invalid_action_inventory_limit', 422);
@@ -1213,12 +1215,18 @@ function synth_protocol_validate_event(array $event): array
         synth_protocol_fail('invalid_payload',422,[['field'=>'payload.world.location_ref','issue'=>'location_identity_capability_required']]);
     if ($event['type']==='context' && array_key_exists('location_ancestry',$event['payload']['world']??[]) && !synth_location_ancestry_supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'payload.world.location_ancestry','issue'=>'location_ancestry_capability_required']]);
-    if (isset($seen['context.wait_state']) || isset($seen['action.wait_verified'])) {
-        if ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat' || !isset($seen['dialogue.turn_ownership']))
+    $vrWait = isset($seen['context.vr_wait_state.v1']) || isset($seen['action.vr_wait_verified.v1']);
+    $flatWait = isset($seen['context.wait_state']) || isset($seen['action.wait_verified']);
+    if (($vrWait && $event['runtime_variant'] !== 'vr') || ($flatWait && $event['runtime_variant'] !== 'flat'))
+        synth_protocol_fail('invalid_wait_capability',422);
+    if ($vrWait || $flatWait ||
+        ($event['runtime_variant']==='vr' && (isset($seen['action.wait_here']) || isset($seen['action.release_wait'])))) {
+        require_once dirname(__DIR__,3).'/managers/ActionsManager/Native/synth_wait_actions.php';
+        if ($event['protocol_version']!==2 || !synth_wait_runtime_supported($event) || !isset($seen['dialogue.turn_ownership']))
             synth_protocol_fail('invalid_wait_capability',422);
     }
     if ($event['type']==='context') foreach($event['payload']['actor_states'] ?? [] as $state) {
-        if(array_key_exists('wait_held',$state) && !isset($seen['context.wait_state']))
+        if(array_key_exists('wait_held',$state) && !isset($seen[$event['runtime_variant']==='vr'?'context.vr_wait_state.v1':'context.wait_state']))
             synth_protocol_fail('invalid_wait_state',422,[['field'=>'capabilities','issue'=>'wait_state_capability_required']]);
     }
     $conversationIntent=$event['type']==='input_text' && is_array($event['payload']) && array_key_exists('intent',$event['payload']);
@@ -1452,9 +1460,10 @@ function synth_protocol_validate_event(array $event): array
             || !in_array('context.player_events',$event['capabilities'],true)))
         synth_protocol_fail('invalid_player_event',422,[['field'=>'capabilities','issue'=>'flat_player_events_required']]);
     if ($event['type']==='context' && array_key_exists('quest_events',$event['payload'])
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
-            || !in_array('context.quest_events',$event['capabilities'],true)))
-        synth_protocol_fail('invalid_quest_events',422,[['field'=>'capabilities','issue'=>'flat_quest_events_required']]);
+        && !($event['protocol_version']===2 && $event['runtime_variant']==='flat'
+            && in_array('context.quest_events',$event['capabilities'],true))
+        && !\Synth\Managers\QuestManager\VrQuestStage::admits($event))
+        synth_protocol_fail('invalid_quest_events',422,[['field'=>'capabilities','issue'=>'quest_event_contract_required']]);
     if ($event['type']==='context') foreach ($event['payload']['active_quests'] as $quest) {
         if (array_key_exists('tracked',$quest) && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
             || !in_array('context.quest_tracking',$event['capabilities'],true))) {

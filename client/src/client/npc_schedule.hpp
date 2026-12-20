@@ -4,7 +4,7 @@
 // accepted context; this book keeps the newest one for the runtime generation it arrived in and, on the game thread,
 // applies each entry on the game's own clock through the ordinary NPC actions: Go To Place sends the NPC to the entry's
 // place and keeps it there (sent again when it wanders off), and sleep puts it in the nearest bed once it is at its
-// place. Only loaded NPCs can be directed. A companion travelling with the player keeps no routine.
+// place. Unloaded work and meeting routes use a separate cancellable package. A companion travelling with the player keeps no routine.
 //
 // A meet entry (a one-time meeting with the player, server setting NPC_MEETINGS_ENABLED) runs like work but only on its
 // once_day. Read-only samples can see an unloaded reference at its marker. Only a meeting's first observed
@@ -82,7 +82,10 @@ public:
     // A skipped sample must not shorten the next loaded walk's cooldown.
     void invalidate_handoffs() {
         std::scoped_lock lock{mutex_};
-        for (auto& entry : entries_) entry.progress.handoff_marker = 0;
+        for (auto& entry : entries_) {
+            entry.progress.handoff_marker = 0;
+            entry.progress.route.reset();
+        }
     }
 
     // Game thread. Return newly completed work stays for the local log. Position checks cannot move actors. Only one ordinary action can be in flight.
@@ -107,6 +110,7 @@ public:
                 source_.emplace(generation);
             }
             if (minute < last_minute_) {
+                progress.route.reset();
                 progress.trip.reset();
                 progress.handoff_marker = 0;
                 progress.hold.reset();
@@ -121,6 +125,7 @@ public:
             const auto end = start + (1440 + entry.end_minute - entry.start_minute) % 1440;
             const bool closing = !entry.meet && minute == end && !preempted(entry, clock);
             if (!day && !closing) {
+                progress.route.reset();
                 progress.marker = 0;
                 progress.trip.reset();
                 progress.handoff_marker = 0;
@@ -142,8 +147,19 @@ public:
             const auto marker = valid && result.at_place ? result.observed_marker : 0U;
             progress.at_marker = marker;
             progress.loaded = valid && result.schedule_loaded;
+            progress.draining = result.schedule_draining;
             if (!progress.loaded || marker || progress.handoff_marker != result.observed_marker)
                 progress.handoff_marker = 0;
+            // A real arrival retires navigation. Work may then claim a separate activity.
+            // A missed sample, takeover or explicit cancellation never re-arms the same phase.
+            const bool activity = marker && !entry.meet;
+            progress.destination = day && valid && !progress.loaded && !progress.arrived &&
+                (activity || (!marker && result.schedule_leg)) && runtime.conversation_actions_ready()
+                ? result.observed_marker : 0U;
+            if (progress.route && (progress.destination != progress.route->marker ||
+                activity != progress.activity || now >= progress.route->deadline))
+                progress.route.reset();
+            progress.activity = activity;
             auto& trip = progress.trip;
             if (!closing && !progress.arrived && valid && !marker && !progress.loaded && result.schedule_leg) {
                 // A changed physical reference supersedes the old projection, even at the same marker ID.
@@ -206,7 +222,26 @@ public:
             auto& progress = entry.progress;
             if (progress.done || now < progress.next_try) continue;
             if (!entry.sleep) {
-                if (!progress.loaded) continue;
+                if (!progress.loaded) {
+                    auto& attempted = progress.activity ? progress.work_requested : progress.route_requested;
+                    if (!progress.destination || progress.route || attempted || now < progress.retry_route) continue;
+                    const auto expiry = progress.activity ? core::SnapshotClock::time_point::max() :
+                        now + std::chrono::seconds{120};
+                    auto route = std::make_shared<Hold>(generation, progress.destination, expiry);
+                    runtime::RuntimeActionRequest request{runtime::RuntimeActionName::go_to_place, entry.actor, {},
+                        route->owner.token(), now + std::chrono::seconds{5}, "schedule:route:" + entry.key};
+                    request.form = entry.location_form;
+                    request.form_plugin = entry.location_plugin;
+                    request.schedule_marker = progress.destination;
+                    request.schedule_activity = progress.activity;
+                    const auto result = runtime.execute_action(request);
+                    if (!result.pending && result.status == runtime::RuntimeActionStatus::succeeded) {
+                        attempted = true;
+                        progress.route = std::move(route);
+                    } else progress.retry_route = now + std::chrono::seconds{5};
+                    return completed;
+                }
+                if (progress.draining) continue;
                 if (progress.at_marker) {
                     if (entry.meet || progress.hold_attempted || !runtime.conversation_actions_ready()) continue;
                     // Submit once per occurrence. An interrupted or manually released hold stays released.
@@ -291,7 +326,7 @@ private:
             stopped = true;
         }
     };
-    // Identical context refreshes share the lease. Dropping the last occurrence revokes only its own Wait.
+    // Identical context refreshes share the lease. Dropping the last occurrence revokes only its own package.
     struct Hold {
         Hold(core::RuntimeGeneration generation, std::uint32_t target, core::SnapshotClock::time_point expiry)
             : owner{generation}, marker{target}, deadline{expiry} {}
@@ -304,7 +339,10 @@ private:
     };
     struct Progress {
         std::optional<Trip> trip;
-        std::shared_ptr<Hold> hold;
+        std::shared_ptr<Hold> hold, route;
+        std::uint32_t destination{};
+        bool activity{}, route_requested{}, work_requested{}, draining{};
+        core::SnapshotClock::time_point retry_route{};
         std::uint32_t at_marker{}, handoff_marker{};
         bool loaded{}, hold_attempted{}, walk_started{};
         core::SnapshotClock::time_point next_try{}, next_travel{};

@@ -463,7 +463,8 @@ class ActionIntentDao
                 AND i.state IN ('pending', 'dispatched', 'complete') AND source.canonical_event->>'context_sequence' = ?
                 AND receipt.event_type = 'action_result' AND accepted.state IN ('claimed', 'streaming', 'complete')
                 AND r.state = 'active' AND r.active_generation = i.generation AND r.active_turn_id = i.turn_id AND r.active_turn_sequence = c.snapshot_sequence
-                AND r.runtime_variant = 'flat' AND c.playthrough_id = a.playthrough_id",
+                AND r.runtime_variant IN ('flat','vr') AND source.canonical_event->>'runtime_variant'=r.runtime_variant
+                AND receipt.canonical_event->>'runtime_variant'=r.runtime_variant AND c.playthrough_id = a.playthrough_id",
             [$requestId, $sequence, $actionId, $idempotencyKey, $sessionId, $generation, $turnId, (string) $sequence]
         );
 

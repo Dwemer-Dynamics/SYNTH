@@ -110,6 +110,15 @@ public:
         }
     }
 
+    // An allocated dialogue sound (even pending), an unreadable slot or a mute hold vetoes a dub.
+    [[nodiscard]] static bool permits_dub(RE::Actor& actor) {
+        if (!dialogue_check_available() || !actor.currentProcess || owner_) return false;
+        for (const auto& held : hold_.active(core::SnapshotClock::now()))
+            if (held.actor.form_id == actor.GetFormID()) return false;
+        const auto* sound = dialogue_handle()(actor.currentProcess, 0);
+        return sound && sound->soundID == std::numeric_limits<std::uint32_t>::max();
+    }
+
     [[nodiscard]] static std::optional<std::uint32_t> owned_speaker() noexcept {
         return owner_ ? std::optional{owner_->speaker.form_id} : std::nullopt;
     }

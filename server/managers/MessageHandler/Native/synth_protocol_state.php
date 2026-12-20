@@ -22,9 +22,11 @@ function synth_protocol_session_id(array $event): string
     return strval($event['session_id'] ?? '');
 }
 
-// Consumption requires its own flat v2 contract; an equipment-only inventory ACK is insufficient.
+// Consumption requires its own v2 contract; an equipment-only inventory ACK is insufficient.
 function synth_protocol_supports_consumption(array $event): bool
 {
+    if (($event['runtime_variant'] ?? '') === 'vr')
+        return \Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event);
     return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
         && array_diff(['action.consume_inventory','action.consume','action.inventory_observation','dialogue.turn_ownership'],
             $event['capabilities'] ?? []) === [];
@@ -33,6 +35,8 @@ function synth_protocol_supports_consumption(array $event): bool
 // Transfers own both inventories and cannot reuse the single-actor equipment or Consume contract.
 function synth_protocol_supports_transfer(array $event): bool
 {
+    if (($event['runtime_variant'] ?? '') === 'vr')
+        return \Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event);
     return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
         && array_diff(['action.transfer_inventory','action.give_item_to','action.inventory_observation','dialogue.turn_ownership'],
             $event['capabilities'] ?? []) === [];
@@ -41,6 +45,8 @@ function synth_protocol_supports_transfer(array $event): bool
 // Currency transfers require their own acknowledgement in addition to the paired inventory contract.
 function synth_protocol_supports_caps_transfer(array $event): bool
 {
+    if (($event['runtime_variant'] ?? '') === 'vr')
+        return \Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event);
     return synth_protocol_supports_transfer($event)
         && array_diff(['action.caps_inventory','action.give_caps_to'], $event['capabilities'] ?? []) === [];
 }
@@ -48,6 +54,8 @@ function synth_protocol_supports_caps_transfer(array $event): bool
 // Player payments need an explicit contract; an NPC-giving-caps acknowledgement cannot authorize debiting the player.
 function synth_protocol_supports_player_caps(array $event): bool
 {
+    if (($event['runtime_variant'] ?? '') === 'vr')
+        return \Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event);
     return synth_protocol_supports_caps_transfer($event)
         && array_diff(['action.player_caps_inventory','action.take_caps_from_player'], $event['capabilities'] ?? []) === [];
 }
@@ -55,6 +63,8 @@ function synth_protocol_supports_player_caps(array $event): bool
 // Ordinary items debit the player only through their own explicit negotiated contract.
 function synth_protocol_supports_player_items(array $event): bool
 {
+    if (($event['runtime_variant'] ?? '') === 'vr')
+        return \Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event);
     return synth_protocol_supports_transfer($event)
         && array_diff(['action.player_item_inventory','action.take_item_from_player'], $event['capabilities'] ?? []) === [];
 }
@@ -692,8 +702,9 @@ function synth_protocol_persist_quest_events($db, array $event): void
     $payload = $event['payload'];
     $batch = $payload['quest_events'] ?? null;
     if ($batch === null) return;
-    if (($event['protocol_version'] ?? 1) !== 2 || ($event['runtime_variant'] ?? '') !== 'flat'
-        || !in_array('context.quest_events', $event['capabilities'] ?? [], true)) {
+    $vrStage = ($event['runtime_variant'] ?? '') === 'vr' && \Synth\Managers\QuestManager\VrQuestStage::admits($event);
+    if (!$vrStage && (($event['protocol_version'] ?? 1) !== 2 || ($event['runtime_variant'] ?? '') !== 'flat'
+        || !in_array('context.quest_events', $event['capabilities'] ?? [], true))) {
         throw new DomainException('quest_events_capability_required');
     }
     $owner = [$event['session_id'], $event['generation'], $payload['playthrough_id']];
@@ -741,6 +752,8 @@ function synth_protocol_persist_quest_events($db, array $event): void
         $gamets > 0 ? $gamets : intval($payload['snapshot_sequence']));
     // Quest memory: each step once per playthrough (QuestManager).
     \Synth\Managers\QuestManager\QuestMilestones::recordEvents($db, $event, $grounded);
+    // A delayed VM observation cannot place companions at the original stage transition.
+    if ($vrStage) return;
     // Companion quest memory: the teammates beside the player witnessed these steps (QUEST_COMPANION_MEMORY).
     \Synth\Managers\QuestManager\QuestMilestones::recordWitnesses($db, $event, $grounded);
     \Synth\Managers\WorldKnowledgeManager\GameplayLearning::questSteps($db, $event, $grounded);
@@ -777,7 +790,8 @@ function synth_protocol_persist_active_quests($db, array $event, array $quests):
         $briefingText = $objectives !== []
             ? implode('; ', array_slice($objectives, 0, 8))
             : 'Stage ' . $stage . '; ' . (($quest['objectives_observation'] ?? 'unavailable')==='unavailable'
-                ? 'active objective observation unavailable' : 'active objective count ' . $objectiveCount);
+                ? 'active objective observation unavailable'
+                : (($quest['objectives_observation'] ?? '') === 'partial' ? 'observed active objectives (partial) ' : 'active objective count ') . $objectiveCount);
         $objectiveJson = json_encode(
             $objectives,
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
@@ -1992,6 +2006,12 @@ function synth_protocol_commit_outcome($db, array $event, string $state, string 
     }
 }
 
+// Bind speculative history suppression to this request only, including buffered emission.
+function synth_rechat_preparing(array $event): bool
+{
+    return isset($event['request_id']) && $event['request_id'] === \Synth\Bootstrap::config('SYNTH_PREPARING_RECHAT');
+}
+
 function synth_protocol_owns_rechat(array $event): bool
 {
     return ($event['protocol_version'] ?? null)===2 && ($event['type'] ?? '')==='trigger'
@@ -2517,9 +2537,16 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
         if (!$db || !method_exists($db,'withNativeRequestLock')) throw new RuntimeException('owned_rechat_requires_claim');
         require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_prepare.php';
         try {$ownedPreparation=synth_rechat_prepare_continuation($db,$wireEvent);}
+        catch (SYNTHRechatWaitForReceipt $error) {
+            $stopReason='wait_for_receipt';
+            return false;
+        }
         catch (SYNTHRechatSceneChanged $error) {
             $stopReason='ineligible';
             return false;
+        }
+        if (!empty($ownedPreparation['reservation']['preparing'])) {
+            \Synth\Bootstrap::set('SYNTH_PREPARING_RECHAT', $wireEvent['request_id']);
         }
         if ($ownedPreparation['selection']['role']==='terminal') {
             $reason=$ownedPreparation['selection']['terminal_reason'] ?? null;

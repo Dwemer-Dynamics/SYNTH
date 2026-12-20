@@ -44,12 +44,12 @@ private:
     std::unordered_set<std::string> ids_, keys_;
 };
 
-inline void append_wait_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant) {
-    if (variant == core::RuntimeVariant::flat) {
+inline void append_wait_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant, bool orders_ready=false) {
+    if (variant == core::RuntimeVariant::flat || (variant==core::RuntimeVariant::vr && orders_ready)) {
         capabilities.push_back("action.wait_here");
         capabilities.push_back("action.release_wait");
-        capabilities.push_back("action.wait_verified");
-        capabilities.push_back("context.wait_state");
+        capabilities.push_back(variant == core::RuntimeVariant::vr ? "action.vr_wait_verified.v1" : "action.wait_verified");
+        capabilities.push_back(variant == core::RuntimeVariant::vr ? "context.vr_wait_state.v1" : "context.wait_state");
     }
 }
 
@@ -89,7 +89,8 @@ inline void append_wait_capabilities(std::vector<std::string>& capabilities, cor
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_wait_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn,
     const core::CancellationToken& session, core::SnapshotClock::time_point deadline) {
-    if (snapshot.game() != core::Game::fallout4 || snapshot.variant() != core::RuntimeVariant::flat ||
+    if (snapshot.game() != core::Game::fallout4 || (snapshot.variant() != core::RuntimeVariant::flat &&
+        (snapshot.variant()!=core::RuntimeVariant::vr || action.reply_line_id.empty() || action.deadline_ms!=30000 || action.group)) ||
         turn.is_cancelled() || session.is_cancelled() || snapshot.generation() != turn.generation() ||
         snapshot.generation() != session.generation() || snapshot.frame() == 0 ||
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||

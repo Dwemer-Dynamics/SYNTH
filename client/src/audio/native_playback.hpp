@@ -66,12 +66,14 @@ struct NativeClip final {
     std::function<PlaybackHold()> hold;
     presentation::DialogueCaptions::Caption timed_parent{};
     bool cut_parent{};
+    std::function<PlaybackHold()> parent_receipt{};
 
     // A failed parent cannot turn a prepared response into an independent line.
     [[nodiscard]] bool parent_lost() const noexcept {
         if (!timed_parent) return false;
         const auto state = timed_parent->delivery->load(std::memory_order_acquire);
-        return timed_parent->cancellation.is_cancelled() || timed_parent->scene_rejected() ||
+        return (parent_receipt && parent_receipt() == PlaybackHold::skip) ||
+            timed_parent->cancellation.is_cancelled() || timed_parent->scene_rejected() ||
             (state != presentation::DialogueDelivery::playing && state != presentation::DialogueDelivery::spoken);
     }
 };
@@ -106,6 +108,16 @@ public:
     [[nodiscard]] bool start_filler(const core::CancellationToken& turn, std::uint64_t generation,
                                     FillerSamples samples, float volume) noexcept;
     void cancel_filler() noexcept;
+    void prepare_dubs() noexcept {
+        std::scoped_lock lock{mutex_};
+        if (!terminal_ && engine_state_ == EngineState::idle) start_engine_locked();
+    }
+    void stop_dub() noexcept {
+        if (!dub_.armed.load()) return;
+        std::scoped_lock lock{mutex_};
+        dub_.clear();
+    }
+    void start_dub(const core::CancellationToken& owner, const std::vector<std::int16_t>& samples, float volume);
 
     [[nodiscard]] bool enqueue(NativeClip clip) {
         if (!clip.bytes || clip.bytes->empty() || clip.generation == 0 || clip.request_id.empty() ||
@@ -122,19 +134,11 @@ public:
         if (clip.cancellation.generation().valid() && clip.cancellation.is_cancelled()) return true;
         if (terminal_ || engine_state_ == EngineState::failed ||
             queued_.size() + (active_ ? 1U : 0U) >= capacity_) return false;
+        dub_.clear();
         filler_.clear();
         queued_.push_back(std::move(clip));
-        if (engine_state_ == EngineState::idle) {
-            engine_state_ = EngineState::initializing;
-            try {
-                engine_thread_ = std::thread{[this] { engine_loop(); }};
-            } catch (...) {
-                engine_state_ = EngineState::failed;
-                queued_.clear();
-                return false;
-            }
-        }
-        return true;
+        if (engine_state_ == EngineState::idle) start_engine_locked();
+        return engine_state_ != EngineState::failed;
     }
 
     // One mastering voice covers NPCs, head voices and fillers without changing their relative mix.
@@ -168,12 +172,13 @@ public:
         std::scoped_lock lock{mutex_, next.mutex_};
         if (terminal_ || next.terminal_ || paused_ || next.paused_ || menu_open_ || !active_ ||
             !active_->running || active_->mix_failed || !active_->clip.speech_owner || queued_.empty() ||
-            next.active_ || !next.queued_.empty() || next.engine_thread_.joinable() ||
+            active_->reply_offered || next.active_ || !next.queued_.empty() || next.engine_thread_.joinable() ||
             game_gain_ <= 0 || duck_ <= 0) return;
         const auto& parent = active_->clip;
         const auto& child = queued_.front();
         const auto now = core::SnapshotClock::now();
-        if (!child.timed_parent || child.timed_parent != parent.caption || parent.caption->on_terminal ||
+        if (!child.timed_parent || child.timed_parent != parent.caption ||
+            (parent.caption->on_terminal && (!parent.caption->prepare_rechat || child.cut_parent)) ||
             child.parent_lost() || parent.generation != generation || child.generation != generation ||
             parent.turn_id != child.turn_id || parent.request_id == child.request_id ||
             !child.speech_owner || !npc_clip(child) || !npc_clip(parent) ||
@@ -192,6 +197,7 @@ public:
             (signal.play_length - state.SamplesPlayed) * 1000ULL > 400ULL * signal.sample_rate) return;
         next.queued_.push_back(std::move(queued_.front()));
         queued_.pop_front();
+        active_->reply_offered = parent.caption->prepare_rechat;
         next.borrowed_ = true;
         next.engine_ = engine_;
         next.mastering_ = mastering_;
@@ -246,6 +252,7 @@ public:
             bool report_failure{};
             {
                 std::scoped_lock lock{mutex_};
+                dub_.retire(current_generation, now);
                 filler_.retire(current_generation, now);
                 if (engine_state_ == EngineState::failed && !terminal_) {
                     // Drain one failed clip per frame instead of discarding its dialogue text.
@@ -258,6 +265,8 @@ public:
                         report_failure = true;
                     }
                 } else if (engine_state_ == EngineState::ready && !terminal_) {
+                    if (active_ && active_->clip.generation == current_generation && prepared_reply_drained())
+                        destroy_active(VoiceEnd::completed);
                     if (active_ && (active_->clip.generation != current_generation || active_->clip.parent_lost() ||
                         (active_->clip.caption && active_->clip.caption->scene_rejected()) ||
                         (active_->clip.cancellation.generation().valid() && active_->clip.cancellation.is_cancelled()))) {
@@ -278,7 +287,8 @@ public:
                         } else {
                             XAUDIO2_VOICE_STATE state{};
                             active_->voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-                            if (state.BuffersQueued == 0) destroy_active(active_->ever_started ? VoiceEnd::completed : VoiceEnd::discarded);
+                            if (state.BuffersQueued == 0)
+                                destroy_active(active_->ever_started ? VoiceEnd::completed : VoiceEnd::discarded);
                         }
                     }
                     if (active_ && active_->awaiting_pose) {
@@ -300,7 +310,9 @@ public:
                     if (active_) playing = active_->clip;
                     else if (!block_start && !paused_ && !queued_.empty() && !(menu_open_ && queued_.front().spatial) &&
                              (!queued_.front().caption || queued_.front().caption->scene_ready(core::SnapshotClock::now()))) {
-                        const auto hold = queued_.front().hold ? queued_.front().hold() : PlaybackHold::none;
+                        const auto& front = queued_.front();
+                        auto hold = front.parent_receipt ? front.parent_receipt() : PlaybackHold::none;
+                        if (hold == PlaybackHold::none && front.hold) hold = front.hold();
                         if (hold == PlaybackHold::skip) {
                             if (queued_.front().caption)
                                 queued_.front().caption->mark_delivery(presentation::DialogueDelivery::discarded);
@@ -404,6 +416,7 @@ public:
             std::scoped_lock lock{mutex_};
             for (const auto& clip : queued_) if (clip.caption)
                 clip.caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            dub_.clear();
             filler_.clear();
             queued_.clear();
             destroy_active();
@@ -417,15 +430,16 @@ public:
         std::scoped_lock lock{mutex_};
         for (const auto& clip : queued_) if (clip.caption)
             clip.caption->mark_delivery(presentation::DialogueDelivery::discarded, true);
+        dub_.clear();
         filler_.clear();
         queued_.clear();
-        destroy_active(VoiceEnd::interrupted);
+        destroy_active(prepared_reply_drained() ? VoiceEnd::completed : VoiceEnd::interrupted);
     }
 
     void set_paused(bool paused, core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
         std::scoped_lock lock{mutex_};
         if (terminal_ || paused_ == paused) return;
-        if (paused) filler_.clear();
+        if (paused) { dub_.clear(); filler_.clear(); }
         paused_ = paused;
         if (!active_) return;
         if (paused_) {
@@ -444,7 +458,7 @@ public:
         std::scoped_lock lock{mutex_};
         factor = std::clamp(factor, 0.0F, 1.0F);
         if (terminal_ || factor == duck_) return;
-        if (factor < 1.0F) filler_.clear();
+        if (factor < 1.0F) { dub_.clear(); filler_.clear(); }
         duck_ = factor;
         if (active_) {
             const auto volume = active_->clip.spatial ? active_->spatial_volume : std::clamp(active_->clip.volume, 0.0F, 2.0F);
@@ -465,7 +479,7 @@ public:
 
     [[nodiscard]] bool idle() const noexcept {
         std::scoped_lock lock{mutex_};
-        return queued_.empty() && !active_;
+        return queued_.empty() && !active_ && !dub_.voice;
     }
 
     // Capture is performed by the host after this bounded queue inspection releases its lock.
@@ -488,6 +502,9 @@ public:
         XAUDIO2_VOICE_STATE state{};
         active_->voice->GetState(&state);
         const auto& signal = active_->signal;
+        // A drained reply may still owe a terminal receipt. Return presentation to the audible parent.
+        if (!state.BuffersQueued && active_->clip.timed_parent && active_->clip.timed_parent->prepare_rechat)
+            return std::nullopt;
         const auto level = signal_level(signal, state.SamplesPlayed);
         MouthWeights mouth{};
         if (active_->clip.lip_animation && signal.sample_rate != 0) {
@@ -538,6 +555,9 @@ public:
                 begin_spatial_wait(now);
                 return true;
             }
+            // Pose acquisition may outlast the parent's audio. Recheck before the first real Start.
+            if (!active_->ever_started && active_->clip.parent_receipt &&
+                active_->clip.parent_receipt() != PlaybackHold::none) return false;
             auto next = *mix;
             if (active_->filter && active_->muffle != next.muffle) {
                 const float step = std::max(0.0F, std::chrono::duration<float>(now - active_->filter_time).count()) / 0.08F;
@@ -660,14 +680,14 @@ private:
         bool running{}, ever_started{}, awaiting_pose{}, mix_failed{};
         core::SnapshotClock::time_point wait_sample{};
         core::SnapshotClock::duration pose_wait_elapsed{};
+        bool reply_offered{};
         bool filter{};
         float muffle{}, spatial_volume{};
         core::SnapshotClock::time_point filter_time{};
     };
 
-    // Owns COM and the XAudio2 engine for their complete lifetimes. Session
-    // startup never creates an audio device; the thread begins only after a
-    // real TTS clip is queued and cannot block Fallout's game thread.
+    // Owns COM and XAudio2 off the game thread. A valid opted-in dub pack can
+    // warm the device at session creation. Otherwise the first queued clip starts it.
     void engine_loop() noexcept {
         const auto com_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         const auto com_ready = SUCCEEDED(com_result);
@@ -941,9 +961,21 @@ private:
 
     enum class VoiceEnd { discarded, completed, interrupted };
 
+    // A replacement turn can arrive after the last buffer drains but before the next pump.
+    [[nodiscard]] bool prepared_reply_drained() const noexcept {
+        if (!active_ || !active_->ever_started || !active_->clip.timed_parent ||
+            !active_->clip.timed_parent->prepare_rechat) return false;
+        XAUDIO2_VOICE_STATE state{};
+        active_->voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+        return !state.BuffersQueued;
+    }
+
     void destroy_active(VoiceEnd end = VoiceEnd::discarded) noexcept {
         if (!active_) return;
-        if (active_->clip.caption) active_->clip.caption->mark_delivery(
+        const auto& clip = active_->clip;
+        if (end == VoiceEnd::completed && clip.caption && clip.timed_parent && clip.timed_parent->prepare_rechat)
+            clip.timed_parent->complete_reply(clip.caption);
+        else if (clip.caption) clip.caption->mark_delivery(
             end == VoiceEnd::completed ? presentation::DialogueDelivery::spoken : presentation::DialogueDelivery::discarded,
             end == VoiceEnd::interrupted);
         (void)active_->voice->Stop();
@@ -962,7 +994,18 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable engine_condition_;
     std::thread engine_thread_;
+    // The session coordinator can warm the same engine before the first authored response.
+    void start_engine_locked() noexcept {
+        engine_state_ = EngineState::initializing;
+        try {
+            engine_thread_ = std::thread{[this] { engine_loop(); }};
+        } catch (...) {
+            engine_state_ = EngineState::failed;
+            queued_.clear();
+        }
+    }
     FillerVoice filler_;
+    FillerVoice dub_;
     std::deque<NativeClip> queued_;
     std::unique_ptr<Active> active_;
     EngineState engine_state_{EngineState::idle};

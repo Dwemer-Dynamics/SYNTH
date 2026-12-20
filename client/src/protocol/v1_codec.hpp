@@ -248,7 +248,7 @@ struct Dialogue {
     // speech.gesture.v1 (flat): the speaker's gesture idle as this line starts; absent when none or malformed.
     std::optional<DialogueGesture> gesture;
     std::uint64_t drunk_until_ticks{};
-    enum class Timing { wait, overlap, interrupt };
+    enum class Timing { wait, overlap, interrupt, prepare };
     Timing timing{Timing::wait};
 };
 // dialogue.spectator.v1: the policy snapshot and this runtime's private binding, granted only by a v2 init acknowledgement.
@@ -281,7 +281,7 @@ struct AuthoredQuestNotice { std::string id, text; };
 // speech.name_targeting.v1: the spoken line opened with another offered candidate's name; nothing else ran.
 struct SpeechRetarget { Identity target; std::string transcript; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool detail_events_v2{}; bool detail_events_v3{}; bool activation_events{}; bool perk_events{}; bool action_before_reply{}; bool illness_events{}; bool magazine_events{}; bool speech_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool detail_events_v2{}; bool detail_events_v3{}; bool activation_events{}; bool vr_quest_stage{}, vr_wait{}; bool perk_events{}; bool action_before_reply{}; bool illness_events{}; bool magazine_events{}; bool speech_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
@@ -858,9 +858,10 @@ inline Line decode_line(std::string_view wire) {
         if (payload.find("rechat_timing")) {
             const auto timing = text(payload, "rechat_timing");
             if (!d.receipt_required || !d.speech || d.speech->status == "failed" || line.runtime_variant != "flat" ||
-                (timing != "overlap" && timing != "interrupt"))
+                (timing != "overlap" && timing != "interrupt" && timing != "prepare"))
                 throw std::invalid_argument{"invalid Rechat timing"};
-            d.timing = timing == "interrupt" ? Dialogue::Timing::interrupt : Dialogue::Timing::overlap;
+            d.timing = timing == "prepare" ? Dialogue::Timing::prepare :
+                       timing == "interrupt" ? Dialogue::Timing::interrupt : Dialogue::Timing::overlap;
         }
         if (payload.find("player_directed") || payload.find("spectator_revision")) {
             const auto* marker=payload.find("player_directed");
@@ -982,7 +983,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1008,7 +1009,7 @@ inline Line decode_line(std::string_view wire) {
             constexpr std::string_view accepted[]{
                 "init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted",
                 "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted",
-                "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_inventory_512_accepted",
+                "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted",
                 "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted",
                 "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted",
                 "init_quest_tracking_accepted"};
@@ -1077,6 +1078,10 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).detail_events_v2 = boolean(payload, "detail_events_v2");
         if (payload.find("detail_events_v3"))
             std::get<Status>(line.payload).detail_events_v3 = boolean(payload, "detail_events_v3");
+        if (payload.find("vr_wait"))
+            std::get<Status>(line.payload).vr_wait = boolean(payload, "vr_wait");
+        if (payload.find("vr_quest_stage"))
+            std::get<Status>(line.payload).vr_quest_stage = boolean(payload, "vr_quest_stage");
         if (payload.find("activation_events"))
             std::get<Status>(line.payload).activation_events = boolean(payload, "activation_events");
         if (payload.find("perk_events"))
@@ -2899,9 +2904,30 @@ inline std::string encode_context(const EventContext& context, std::string playt
         !schedule_arrival->schedule_id.starts_with("npc-schedule-") || schedule_arrival->schedule_id.size() > 29 ||
         schedule_arrival->revision < 1 || schedule_arrival->day > 100000))
         throw std::invalid_argument{"invalid or unnegotiated schedule arrival"};
-    if (quest_events && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
-        std::ranges::find(context.capabilities, "context.quest_events") == context.capabilities.end()))
-        throw std::invalid_argument{"native quest batches require negotiated v2 flat capability"};
+    if (quest_events) {
+        const bool vr = context.runtime_variant == "vr" && context.runtime_version == "1.2.72";
+        const auto capability = vr ? "context.vr_quest_stage.v1" : "context.quest_events";
+        if (context.protocol_version != 2 || (!vr && context.runtime_variant != "flat") ||
+            std::ranges::find(context.capabilities, capability) == context.capabilities.end())
+            throw std::invalid_argument{"native quest batches require negotiated v2 capability"};
+        if (vr && (quest_events->events.size() != 1 || quest_events->events.front().visibility_sequence ||
+            quest_events->events.front().event.kind != core::QuestEventKind::stage))
+            throw std::invalid_argument{"VR requires one currently witnessed stage"};
+        if (vr) {
+            const auto& record = quest_events->events.front();
+            char id[11]{};
+            std::snprintf(id, sizeof(id), "0x%08X", record.event.form_id);
+            const auto witness = std::ranges::find(active_quests, id, &QuestState::form_id);
+            if (player.form_id != "0x00000014" || player.origin_plugin != "Fallout4.esm" ||
+                player.playthrough_id != playthrough_id || record.event.form_id >> 24 == 0xff ||
+                std::ranges::count(active_quests, id, &QuestState::form_id) != 1 ||
+                active_quests_observation != "partial" || witness == active_quests.end() ||
+                witness->origin_plugin != record.origin_plugin || witness->current_stage != record.event.stage ||
+                witness->objectives_observation != "partial" || witness->active_objectives != 1 ||
+                !witness->objectives.empty() || witness->tracked.has_value())
+                throw std::invalid_argument{"VR quest visibility unproven"};
+        }
+    }
     if (!audience_observation.empty() && audience_observation != "complete" && audience_observation != "partial" &&
         (audience_observation != "unavailable" || !audience.empty()))
         throw std::invalid_argument{"invalid audience observation"};
@@ -2932,8 +2958,13 @@ inline std::string encode_context(const EventContext& context, std::string playt
         const std::size_t inventory_limit = context.protocol_version == 2 && context.runtime_variant == "flat" &&
             std::ranges::find(context.capabilities, "context.inventory_512") != context.capabilities.end() ? 512 : 32;
         for(const auto& state:actor_states) {
-            if (state.wait_held && (context.protocol_version!=2 || context.runtime_variant!="flat" ||
-                std::ranges::find(context.capabilities,"context.wait_state")==context.capabilities.end()))
+            if (state.wait_held && (context.protocol_version!=2 || (context.runtime_variant!="flat" &&
+                (context.runtime_variant!="vr" || context.runtime_version!="1.2.72" ||
+                 !std::ranges::all_of(std::array{"dialogue.turn_ownership","dialogue.native_turn","action.order_verified",
+                     "action.vr_wait_verified.v1","action.wait_here","action.release_wait"},[&](std::string_view capability) {
+                         return std::ranges::find(context.capabilities,capability)!=context.capabilities.end();
+                     }))) ||
+                std::ranges::find(context.capabilities,context.runtime_variant=="vr" ? "context.vr_wait_state.v1" : "context.wait_state")==context.capabilities.end()))
                 throw std::invalid_argument{"explicit wait state capability was not negotiated"};
             if (state.inventory.size() > inventory_limit)
                 throw std::invalid_argument{"inventory exceeds context capability limit"};
@@ -3279,7 +3310,9 @@ inline std::string encode_action_result(const ActionResultEvent& e) {
     }
     // A v1 result never carries a receipt; the v2 results may.
     if (e.receipt && !e.inventory && !e.transfer) throw std::invalid_argument{"a v1 action result carries no receipt"};
-    if (e.transfer && (e.runtime_variant != "flat" || !supports("action.transfer_inventory") || !supports("action.give_item_to")))
+    const bool paired = (e.runtime_variant == "flat" && supports("action.transfer_inventory")) ||
+        (e.runtime_variant == "vr" && e.runtime_version == "1.2.72" && supports("action.vr_exchange.v1"));
+    if (e.transfer && (!paired || !supports("action.give_item_to")))
         throw std::invalid_argument{"unnegotiated transfer receipt"};
     auto result=object({{"schema",e.transfer ? "synth.action.transfer-result.v2" : e.inventory ? "synth.action.result.v2" : "synth.action.result.v1"},{"action_id",e.action_id},{"idempotency_key",e.idempotency_key},{"status",e.status},{"detail",e.detail}});
     if ((e.inventory || e.transfer) && (e.protocol_version != 2 || e.context_sequence == 0 ||

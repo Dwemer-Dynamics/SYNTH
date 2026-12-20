@@ -95,12 +95,23 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
             $proof=synth_rechat_completed_parent($db,$event);
             if ($proof===null) throw new LogicException('rechat_parent_unavailable');
             $parent=$event['payload']['reply_to_request_id'];
-            // Receipt-owned parents gate reservation itself. Even a child with only legacy lines can write history.
+            // A speculative round is still charged once. It can emit only enrolled speech.
+            $preparing=false;
             if (($proof['line']['payload']['receipt_required'] ?? null)===true) {
                 $heard=\Synth\Core\DbManager\Dao\DialogueUtteranceDao::current()->heardLine($event['session_id'],$parent,$proof['line']['line_id'],
                     $event['generation'],$event['context_sequence'],$event['turn_id']);
                 if ($heard===null) throw new RuntimeException('rechat_parent_delivery_query_failed');
-                if (!$heard) throw new LogicException('rechat_parent_not_heard');
+                if (!$heard) {
+                    if (($proof['line']['payload']['rechat_timing'] ?? '')!=='prepare'
+                        || !synth_rechat_can_prepare($proof['request'])
+                        || !\Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)
+                        || !in_array('speech.rechat_prepare.v1',$event['capabilities'],true)
+                        || !isset($event['payload']['scene_context_sequence'])
+                        || !\Synth\Core\Entities\System\DialogueUtterance::awaitingReceipt(
+                            $event,$parent,$proof['line']['line_id'])) throw new LogicException('rechat_parent_not_heard');
+                    if ($proof['has_actions']) throw new SYNTHRechatWaitForReceipt();
+                    $preparing=true;
+                }
             }
             $rows=\Synth\Core\DbManager\Dao\RechatContinuationDao::current()->replayRows($event['session_id'],$event['request_id'],$parent);
             if ($rows===null) throw new RuntimeException('rechat_replay_query_failed');
@@ -115,8 +126,13 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
                 // Return only immutable per-request fields: later rounds must not change this replay.
                 unset($saved['used_rounds']);
                 $saved['policy']=json_decode($saved['policy'],true,flags:JSON_THROW_ON_ERROR);
+                if ($preparing && (($saved['policy']['allow_actions'] ?? true)!==false
+                    || ($saved['policy']['random_narration'] ?? true)!==false)) throw new LogicException('rechat_replay_policy_changed');
                 if (!\Synth\Core\DbManager\Dao\SavepointDao::release($connection,'synth_rechat_admission')) throw new RuntimeException('rechat_savepoint_release_failed');
-                return $saved;
+                return $saved+['preparing'=>$preparing];
+            }
+            if ($preparing && (($policy['allow_actions'] ?? true)!==false || ($policy['random_narration'] ?? true)!==false)) {
+                throw new SYNTHRechatWaitForReceipt();
             }
             $origin=synth_rechat_action_chain_origin($connection,$event,$proof['request']);
             $rootRequest=$origin['request_id'];
@@ -162,7 +178,7 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
             if (!\Synth\Core\DbManager\Dao\RechatChainDao::current()->updateBudget($chain['id'],$round ?? $used,
                 $terminal ?? ($round===$budget ? 'budget_exhausted' : null))) throw new RuntimeException('rechat_budget_update_failed');
             if (!\Synth\Core\DbManager\Dao\SavepointDao::release($connection,'synth_rechat_admission')) throw new RuntimeException('rechat_savepoint_release_failed');
-            return $saved+['mode'=>$chain['mode'],'policy'=>json_decode($chain['policy'],true,flags:JSON_THROW_ON_ERROR),'budget'=>$chain['budget']];
+            return $saved+['preparing'=>$preparing,'mode'=>$chain['mode'],'policy'=>json_decode($chain['policy'],true,flags:JSON_THROW_ON_ERROR),'budget'=>$chain['budget']];
         } catch (Throwable $error) {
             if (\Synth\Core\DbManager\Dao\SavepointDao::rollbackTo($connection,'synth_rechat_admission')===false
                 || \Synth\Core\DbManager\Dao\SavepointDao::release($connection,'synth_rechat_admission')===false) {

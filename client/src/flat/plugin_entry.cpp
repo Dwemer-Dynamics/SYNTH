@@ -333,6 +333,9 @@ void bind_runtime_to_game_thread() {
     runtime->set_speech_spatial_pump([](const auto& owner) {
         return synth::adapters::commonlib::speech_spatial_snapshot(owner, session && session->configuration().audio.muffle);
     });
+    runtime->set_room_observer([](std::uint32_t host, const synth::core::CancellationToken& token) {
+        if (synth::adapters::FlatWorldEvents::available()) synth::adapters::FlatRoomRental::observe(host, token);
+    });
     runtime->set_radio_probe_pumps(synth::adapters::commonlib::FlatRadioProbe::capture,
                                   synth::adapters::commonlib::FlatRadioProbe::execute);
     runtime->set_location_catalog_pumps(synth::adapters::commonlib::FlatLocationCatalog::list,
@@ -439,6 +442,7 @@ void retire_session(bool discard_speech = false) noexcept {
     synth::adapters::FlatRestEvents::invalidate();
     synth::adapters::commonlib::FlatConversationApproach::update({},false);
     synth::adapters::commonlib::FlatSocialVisit::cancel_all();
+    synth::adapters::commonlib::FlatNpcAction::cancel_route();
     synth::adapters::commonlib::FlatWaitPackage::cancel_all();
     if (!session) return;
     // A replacement of this generation must not share a note older than any read this session saw or inherited.
@@ -481,6 +485,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     cancel_control_wait();
     synth::ui::Chatbox::set_voice_session_available(false);
     synth::adapters::commonlib::FlatWaitPackage::retire();
+    synth::adapters::FlatRoomRental::retire();
     synth::adapters::commonlib::FlatAttackAction::retire();
     synth::adapters::commonlib::FlatNpcAction::retire();
     synth::adapters::commonlib::FlatOrderAction::retire();
@@ -717,7 +722,7 @@ bool chat_composing() noexcept {
     return flat_menu::active() || synth::ui::Chatbox::is_open() || synth::ui::Chatbox::has_submission();
 }
 
-void pump_runtime_impl() {
+void pump_runtime_impl(bool& dub_checked) {
     if (pump_trace == PumpTrace::armed) {
         REX::INFO("SYNTH runtime: first post-session engine-update pump entered");
         pump_trace = PumpTrace::tracing;
@@ -830,12 +835,14 @@ void pump_runtime_impl() {
     if (!session || !session->connection_ready() || session->halting()) {
         synth::adapters::commonlib::FlatConversationApproach::update({},false);
         synth::adapters::commonlib::FlatSocialVisit::cancel_all();
+        synth::adapters::commonlib::FlatNpcAction::cancel_route();
         synth::adapters::commonlib::FlatWaitPackage::cancel_all();
     }
     synth::adapters::commonlib::FlatWaitPackage::tick(now);
     synth::adapters::commonlib::FlatOrderAction::tick(now);
     synth::adapters::commonlib::FlatConversationApproach::tick(now);
     synth::adapters::commonlib::FlatSocialVisit::tick(now);
+    synth::adapters::commonlib::FlatNpcAction::tick_schedule(now, runtime->generation());
     trace_pump_phase("settings revision check");
     reload_settings_if_changed(now);
     trace_pump_phase("session adoption");
@@ -1196,7 +1203,18 @@ void pump_runtime_impl() {
             }
         }
         trace_pump_phase("vanilla dialogue");
-        if (!session->observed_dialogue_ready()) {
+        using Vanilla = synth::adapters::FlatVanillaDialogue;
+        const bool observe = session->observed_dialogue_ready();
+        const bool dub = session->dubs_enabled();
+        const auto dialogue_sample = observe || dub ? Vanilla::sample(dub) : Vanilla::Sample{};
+        if (dub) {
+            session->observe_dub(runtime->generation().value(),
+                dialogue_sample.status == Vanilla::Status::present ? &dialogue_sample.line : nullptr,
+                dialogue_sample.status == Vanilla::Status::absent || dialogue_sample.status == Vanilla::Status::excluded,
+                dialogue_sample.dub_voice, !stop_requested && !session->runtime_paused() && !menu_mode);
+            dub_checked = true;
+        }
+        if (!observe) {
             vanilla_dialogue_tracker.invalidate();vanilla_dialogue_session=nullptr;
         } else {
             const auto* owner_session=session.get();const auto generation=runtime->generation();
@@ -1205,7 +1223,7 @@ void pump_runtime_impl() {
                 vanilla_dialogue_tracker.arm(++vanilla_dialogue_epoch);
             }
             // At most one read lease per pump; the witness scan and scene capture run only on a new eligible line.
-            const auto sample=synth::adapters::FlatVanillaDialogue::sample();
+            const auto& sample = dialogue_sample;
             const auto owner=vanilla_dialogue_tracker.owner();
             using Status=synth::adapters::FlatVanillaDialogue::Status;
             if (sample.status==Status::absent) vanilla_dialogue_tracker.absent(owner);
@@ -2053,8 +2071,9 @@ void pump_runtime_impl() {
 
 // Prevents exceptions from escaping the engine-owned Main::Update callback.
 void pump_runtime() noexcept {
+    bool dub_checked{};
     try {
-        pump_runtime_impl();
+        pump_runtime_impl(dub_checked);
     } catch (const std::exception& error) {
         if (runtime) runtime->restore_music_safely();
         REX::WARN("SYNTH runtime callback failed: {}", error.what());
@@ -2064,6 +2083,8 @@ void pump_runtime() noexcept {
         REX::WARN("SYNTH runtime callback failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }
+    // Dwell, loading and exceptional exits cannot leave a borrowed response playing.
+    if (!dub_checked && session && session->dubs_enabled()) session->observe_dub(0, nullptr, false, {}, false);
     desktop_input.finish_frame(session.get());
     if (pip_vision_pending && !desktop_input.current()) drop_pip_vision_capture();
     // After the catch: a pump that threw still returned, so the frame is not the

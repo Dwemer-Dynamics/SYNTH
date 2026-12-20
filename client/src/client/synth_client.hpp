@@ -17,6 +17,7 @@
 #include "features/plugins/PluginActions.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -231,6 +232,11 @@ public:
         };
         return options_.runtime_variant=="vr" && options_.runtime_version=="1.2.72" && native_turn_ready() &&
             listed("action.order_verified") && listed(capability);
+    }
+    // Older servers acknowledge ordinary orders but cannot consume VR Wait evidence.
+    [[nodiscard]] bool vr_wait_ready() const noexcept {
+        return vr_wait_negotiated_.load(std::memory_order_acquire) && vr_order_ready("action.vr_wait_verified.v1") &&
+            vr_order_ready("context.vr_wait_state.v1") && vr_order_ready("action.wait_here") && vr_order_ready("action.release_wait");
     }
     [[nodiscard]] bool native_turn_ready() const noexcept {
         return native_turn_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -568,6 +574,9 @@ public:
             std::ranges::find(options_.capabilities, "action.give_item_to") != options_.capabilities.end() &&
             std::ranges::find(options_.capabilities, "action.transfer_inventory") != options_.capabilities.end();
     }
+    [[nodiscard]] bool vr_exchange_ready() const noexcept {
+        return options_.runtime_variant == "vr" && transfer_ready();
+    }
     [[nodiscard]] bool transfer_ready() const noexcept {
         return transfer_negotiated_.load(std::memory_order_acquire) && action_inventory_ready();
     }
@@ -665,6 +674,7 @@ public:
             rechat_scene_negotiated_.store(false, std::memory_order_release);
             social_tasks_negotiated_.store(false, std::memory_order_release);
             filler_negotiated_.store(false);
+            vr_wait_negotiated_.store(false, std::memory_order_release);
             native_turn_negotiated_.store(false, std::memory_order_release);
             timed_rechat_.store(false);
             delivery_receipts_negotiated_.store(false, std::memory_order_release);
@@ -762,7 +772,13 @@ public:
                 std::holds_alternative<protocol_native::End>(outcome.lines.back().payload);
             const bool supported_init = framed_init && options_.runtime_variant == "flat";
             const bool vr_runtime = framed_init && options_.runtime_variant == "vr" && options_.runtime_version == "1.2.72";
-            const bool vr_equipment = vr_runtime && status->code == "init_action_inventory_accepted" &&
+            const bool vr_exchange = vr_runtime && status->code == "init_vr_exchange_inventory_accepted" &&
+                uses_action_inventory_contract() && std::ranges::all_of(
+                    std::array{"action.vr_exchange.v1", "action.consume", "action.give_item_to", "action.give_caps_to",
+                     "action.take_caps_from_player", "action.take_item_from_player", "action.open_inventory",
+                     "action.equip_item", "action.unequip_item"},
+                    [&](const auto* token) { return std::ranges::find(options_.capabilities, token) != options_.capabilities.end(); });
+            const bool vr_equipment = vr_runtime && (vr_exchange || status->code == "init_action_inventory_accepted") &&
                 uses_action_inventory_contract() &&
                 std::ranges::find(options_.capabilities, "action.equip_item") != options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities, "action.unequip_item") != options_.capabilities.end();
@@ -966,19 +982,19 @@ public:
                 status->code.ends_with("_accepted") && status->ambient_npc && uses_ambient_npc_contract(),
                 std::memory_order_release);
             const bool gift_menu_support=supported_init && status->code=="init_gift_menu_inventory_accepted" && uses_gift_menu_contract();
-            gift_menu_negotiated_.store(gift_menu_support,std::memory_order_release);
+            gift_menu_negotiated_.store(vr_exchange || gift_menu_support,std::memory_order_release);
             const bool player_item_support = supported_init && (gift_menu_support || status->code == "init_player_item_inventory_accepted") && uses_player_item_contract();
-            player_item_negotiated_.store(player_item_support, std::memory_order_release);
+            player_item_negotiated_.store(vr_exchange || player_item_support, std::memory_order_release);
             const bool player_caps_support = supported_init && (player_item_support || status->code == "init_player_caps_inventory_accepted") && uses_player_caps_contract();
-            player_caps_negotiated_.store(player_caps_support, std::memory_order_release);
+            player_caps_negotiated_.store(vr_exchange || player_caps_support, std::memory_order_release);
             trade_negotiated_.store(player_caps_support && status->trade_confirmation && uses_trade_contract(), std::memory_order_release);
             const bool caps_support = supported_init && (gift_menu_support || player_item_support || player_caps_support || status->code == "init_caps_inventory_accepted") && uses_caps_contract();
-            caps_negotiated_.store(caps_support, std::memory_order_release);
+            caps_negotiated_.store(vr_exchange || caps_support, std::memory_order_release);
             const bool transfer_support = supported_init && (gift_menu_support || player_item_support || caps_support || status->code == "init_transfer_inventory_accepted") && uses_transfer_contract();
-            transfer_negotiated_.store(transfer_support, std::memory_order_release);
+            transfer_negotiated_.store(vr_exchange || transfer_support, std::memory_order_release);
             const bool consumption_support = supported_init && (transfer_support || status->code == "init_consume_inventory_accepted") &&
                 uses_consumption_contract();
-            consumption_negotiated_.store(consumption_support, std::memory_order_release);
+            consumption_negotiated_.store(vr_exchange || consumption_support, std::memory_order_release);
             const bool action_inventory_support = supported_init && (transfer_support || consumption_support || status->code == "init_action_inventory_accepted") &&
                 uses_action_inventory_contract();
             action_inventory_negotiated_.store(action_inventory_support || vr_equipment, std::memory_order_release);
@@ -1003,9 +1019,12 @@ public:
             actor_resurrections_negotiated_.store((actor_support || vr_returns) && status->actor_resurrections &&
                 std::ranges::find(options_.capabilities, "context.actor_events.resurrected.v1") != options_.capabilities.end(),
                 std::memory_order_release);
-            quest_events_negotiated_.store(supported_init &&
+            vr_wait_negotiated_.store(vr_init && status->vr_wait && native_turn_ready(), std::memory_order_release);
+            const bool vr_quests = vr_init && status->vr_quest_stage &&
+                std::ranges::find(options_.capabilities, "context.vr_quest_stage.v1") != options_.capabilities.end();
+            quest_events_negotiated_.store(vr_quests || (supported_init &&
                 (action_inventory_support || inventory_support || actor_support || status->code == "init_quest_events_accepted" || status->code == "init_quest_events_tracking_accepted" || status->code == "init_quest_reactions_accepted" || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
-                std::ranges::find(options_.capabilities, "context.quest_events") != options_.capabilities.end(),
+                std::ranges::find(options_.capabilities, "context.quest_events") != options_.capabilities.end()),
                 std::memory_order_release);
             quest_tracking_negotiated_.store(supported_init &&
                 (action_inventory_support || inventory_support || actor_support || status->code == "init_quest_tracking_accepted" || status->code == "init_quest_events_tracking_accepted" || status->code == "init_quest_reactions_accepted" || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
@@ -1703,7 +1722,7 @@ private:
             require_ready();
             if ((reader || profile || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (reader ? 1024U : profile ? 20480U : 4096U) ||
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U : reader ? 1024U : profile ? 20480U : 4096U) ||
                 (!reader && !profile && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (!reader && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
@@ -2702,7 +2721,9 @@ private:
                          || std::ranges::find(options_.capabilities, "dialogue.turn_ownership") == options_.capabilities.end()))
                         throw std::invalid_argument{"unnegotiated dialogue listener"};
                     if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload);
-                        dialogue && dialogue->timing != protocol_native::Dialogue::Timing::wait && !timed_rechat_ready())
+                        dialogue && dialogue->timing != protocol_native::Dialogue::Timing::wait &&
+                        (!timed_rechat_ready() || (dialogue->timing == protocol_native::Dialogue::Timing::prepare &&
+                            std::ranges::find(options_.capabilities, "speech.rechat_prepare.v1") == options_.capabilities.end())))
                         throw std::invalid_argument{"unnegotiated Rechat timing"};
                     if (line.before_reply && !action_before_reply_ready())
                         throw std::invalid_argument{"unnegotiated early action"};
@@ -3258,7 +3279,7 @@ private:
     std::atomic_bool rechat_scene_negotiated_{};
     std::atomic_bool social_tasks_negotiated_{};
     std::atomic_bool filler_negotiated_{};
-    std::atomic_bool native_turn_negotiated_{};
+    std::atomic_bool native_turn_negotiated_{}, vr_wait_negotiated_{};
     std::atomic_bool timed_rechat_{};
     std::atomic_bool delivery_receipts_negotiated_{};
     std::atomic_bool conversation_negotiated_{};

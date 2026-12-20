@@ -1374,6 +1374,21 @@ or the latest server row. All IDs/numbers are strictly bounded; the playthrough 
 match the new context. The first context fixes this optional value for the generation;
 later publications cannot add, remove or change it. v1 rejects the new field.
 
+For reviewed history, a client may append `:save:<lowercase UUIDv4>` to its
+otherwise fresh runtime session ID. The optional STMP version 1 record contains
+16 random UUID bytes generated separately on each co-save write. Only a restored
+identity with a valid anchor and one valid stamp can advertise it. The suffix
+distinguishes saves of one observation. Copied co-saves share it. It is a
+correlation ID visible to peers, never an authentication credential.
+
+Playthrough Manager can bookmark a halted load through its last frozen context.
+RESTORE selects a retained history parent for future matching loads and records
+the previous selection for undo. The first accepted context freezes that choice.
+Native history readers follow the selected parent under their usual visibility
+rules. The published anchor remains unchanged for rollback and game state.
+Missing or changed retained evidence disables the override. Older clients
+continue with their original ancestry. History selection never replays actions.
+
 Absence means no usable saved anchor (including legacy/missing/invalid/unsupported
 records), not permission to infer one from game time. The server preserves this
 metadata in the immutable context payload. Its explicit resolver requires the exact
@@ -1413,6 +1428,20 @@ status for a single selected role or an admission response. Partial success requ
 the same fresh acknowledged context checkpoint as ready, but the completion notice
 must say only successful entries are included in the next save. A status read itself
 never advances the saved frontier or retries failed generation.
+
+VR 1.2.72 offers action.vr_exchange.v1 with all six exchange operations, equipment,
+inventory observation and turn ownership. Only init_vr_exchange_inventory_accepted
+enables exchange. An equipment acknowledgement alone never authorizes it.
+Every operation still requires local review and a second hold to approve.
+
+VR 1.2.72 clients with the optional observer offer context.vr_quest_stage.v1.
+Only a correlated v2 init status granting vr_quest_stage enables that feed.
+Each quest_events batch carries one OnStageSet stage and item with visibility_sequence
+zero. The same partial journal must contain the exact quest, plugin and current
+stage with one observed active objective, partial visibility, no tracking and no
+objective text. One is a lower bound. No start, stop, failure, inferred change,
+historical witness, companion learning or automatic reaction is authorized.
+The ordinary batch retry and save ownership rules below apply.
 
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated
@@ -1519,7 +1548,7 @@ an opponent from nearby hostility, other actors' targets or older dialogue.
 
 ## Explicit NPC waiting
 
-`action.wait_here` and `action.release_wait` are optional flat-only capabilities for owned player text/audio input. `wait_here` and `release_wait` address only the captured NPC, have an empty arguments object and no target. They are unavailable to VR, narration and autonomous turns. Waiting is temporary (at most 90 seconds); release removes SYNTH waiting without recruiting a follower. Existing clients omit both capabilities and retain their earlier action set.
+`action.wait_here` and `action.release_wait` are optional capabilities for owned player text/audio input. `wait_here` and `release_wait` address only the captured NPC, have an empty arguments object and no target. Narration and autonomous turns cannot issue them. VR requires CompanionOrders, both verbs, dialogue.turn_ownership, dialogue.native_turn, action.order_verified, action.vr_wait_verified.v1 and context.vr_wait_state.v1. The init response must grant native_turn and vr_wait before the client sends state or accepts Wait. Each VR command names its speaker's reply_line_id and has a 30000 ms deadline. VR uses four shared order slots and Wait packages 0x900 through 0x903. Group Wait stays flat-only. Waiting is temporary (at most 90 seconds); release removes SYNTH waiting without recruiting a follower. Existing clients omit both capabilities and retain their earlier action set.
 
 ## Companion orders
 

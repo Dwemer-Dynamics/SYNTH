@@ -3,9 +3,13 @@ SYNTH Fallout 4 VR package
 Install this package with a mod manager into Fallout 4 VR Data. It contains the
 SYNTHVR.dll client, a safe loopback-only sample configuration, the GNU GPL v3.0 project
 LICENSE, dependency license notices,
-SYNTH.esp, the VR order-only SYNTHWait.pex with source and build provenance,
+SYNTH.esp, the VR order, Wait and inventory controller SYNTHWait.pex with source and build provenance,
 and a deterministic file manifest. Enable SYNTH.esp for companion orders.
-CompanionOrders in [Actions] defaults to false. Keep the VR script with this package. When built, it also includes the original
+CompanionOrders in [Actions] defaults to false. Enable it for Wait Here and Release Wait.
+For a supported inventory request, hold the dashboard control to review the details,
+release it and hold again to approve. Tap to decline. No approval means no exchange.
+Wait shares four slots with other orders and expires after 90 seconds. Keep the VR
+script with this package. When built, it also includes the original
 SYNTHNative.pex native API bridge, its source, minimal flags and build provenance.
 No game scripts or other mods' compiled scripts are included. Shared PEX structure
 does not establish VR VM or headset compatibility; those checks remain separate.

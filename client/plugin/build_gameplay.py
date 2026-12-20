@@ -22,6 +22,9 @@ APPROACH_SLOTS = 8
 FOLLOW_TEMPLATE = 0x01000B20  # Original unconditional Follow procedure, audited public five-input layout.
 VISIT_QUEST = 0x01000B30
 VISIT_PACKAGE_FIRST = 0x01000B40
+SCHEDULE_QUEST = 0x01000B50
+SCHEDULE_ROUTE = 0x01000B51
+SCHEDULE_WORK = 0x01000B52
 FOLLOW_MIN_RADIUS = 128
 FOLLOW_MAX_RADIUS = 192
 # Companion orders (Follow / Take a Seat). New range; earlier records keep their FormIDs.
@@ -72,17 +75,23 @@ def build_package(form=WAIT_FORM, marker=None):
         for event in ('POBA', 'POEA', 'POCA'):
             package += sub(event) + sub('INAM', bytes(4)) + sub('PDTO', bytes(8))
         return record('PACK', form, package)
-    # Preserve the old local-800 Sandbox record solely for saved run-once migration.
-    # Must Complete + Ignore Combat. No ambient world-interaction interrupts.
-    package += sub('PKDT', struct.pack('<IBBBBHH', 0x100004, 18, 0, 0, 0, 0, 0))
+    return build_sandbox(form, package)
+
+
+def build_sandbox(form, package):
+    """Keep the migration record byte-identical. Work permits idle markers, sitting and wandering."""
+    work = form == SCHEDULE_WORK
+    package += sub('PKDT', struct.pack('<IBBBBHH', 0 if work else 0x100004, 18, 0, 0, 0, 0, 0))
     package += sub('PSDT', bytes.fromhex('00ff00ffff00000000000000'))
+    if work:
+        package += sub('QNAM', struct.pack('<I', SCHEDULE_QUEST))
     package += sub('PKCU', struct.pack('<III', 15, WAIT_TEMPLATE, 7))
     # Preserve the migration record's original Near Package Start/radius64 input.
-    package += sub('ANAM', b'Location\0') + sub('PLDT', struct.pack('<iiii', 0 if marker else 2, marker or 0, 64, 0))
+    package += sub('ANAM', b'Location\0') + sub('PLDT', struct.pack('<iiii', 2, 0, 256 if work else 64, 0))
     # Unlock doors, eating, sleeping, conversation, idle markers, sitting, special furniture,
-    # wandering, and preferred-path wandering are all disabled. Direct dialogue still works.
-    for _ in range(9):
-        package += sub('ANAM', b'Bool\0') + sub('CNAM', b'\0')
+    # wandering and preferred-path wandering, in public input order.
+    for index in range(9):
+        package += sub('ANAM', b'Bool\0') + sub('CNAM', bytes([work and index in (4, 5, 7)]))
     package += sub('ANAM', b'Float\0') + sub('CNAM', struct.pack('<f', 50.0))  # Default energy
     for _ in range(2):  # Owned refs only; prefer preferred path.
         package += sub('ANAM', b'Bool\0') + sub('CNAM', b'\0')
@@ -251,9 +260,27 @@ def group(label, kind, data):
     return struct.pack('<4sI4sIII', b'GRUP', len(data) + 24, label, kind, 0, 0) + data
 
 
+def schedule_records():
+    """One low-priority, interruptible route and one activity, never installed together."""
+    quest = sub('EDID', b'SYNTH_ScheduleOwnership\0') + sub('DNAM', struct.pack('<HBBfI', 0, 20, 0, 0.0, 0))
+    quest += sub('NEXT') + sub('ANAM', struct.pack('<I', 3))
+    for index, (name, package) in enumerate((('Walker', SCHEDULE_ROUTE), ('Place', None), ('Worker', SCHEDULE_WORK))):
+        quest += sub('ALST', struct.pack('<I', index)) + sub('ALID', (name + '\0').encode())
+        quest += sub('FNAM', struct.pack('<I', 0x4020A if package else 0x20A))
+        if package:
+            quest += sub('ALPC', struct.pack('<I', package))
+        quest += sub('VTCK', bytes(4)) + sub('ALED')
+    route = sub('EDID', b'SYNTH_ScheduleRoute\0') + sub('PKDT', struct.pack('<IBBBBHH', 0, 18, 0, 0, 0, 0, 0))
+    route += sub('PSDT', bytes.fromhex('00ff00ffff00000000000000')) + sub('QNAM', struct.pack('<I', SCHEDULE_QUEST))
+    route += sub('PKCU', struct.pack('<III', 5, FOLLOW_TEMPLATE, 1)) + follow_inputs((4, 1, 0))
+    work = build_sandbox(SCHEDULE_WORK, sub('EDID', b'SYNTH_ScheduleWork\0'))
+    return record('QUST', SCHEDULE_QUEST, quest), record('PACK', SCHEDULE_ROUTE, route + package_events()) + work
+
+
 def build_plugin():
     """Keep original record identities while binding separate owned AI packages."""
-    header = sub('HEDR', struct.pack('<fII', 1.0, 7 + 2 * WAIT_SLOTS + 2 * APPROACH_SLOTS + 1 + (3 + len(ORDER_PACES)) * ORDER_SLOTS,
+    schedule, activities = schedule_records()
+    header = sub('HEDR', struct.pack('<fII', 1.0, 10 + 2 * WAIT_SLOTS + 2 * APPROACH_SLOTS + 1 + (3 + len(ORDER_PACES)) * ORDER_SLOTS,
                                        (ORDER_FOLLOW_ACTOR_FIRST & 0xFFFFFF) + ORDER_SLOTS))
     header += sub('CNAM', b'Dwemer Dynamics\0') + sub('SNAM', b'SYNTH owned NPC wait aliases and anchors\0')
     header += sub('MAST', b'Fallout4.esm\0') + sub('DATA', bytes(8))
@@ -294,9 +321,9 @@ def build_plugin():
     cell = record('CELL', MARKER_CELL, sub('EDID', b'SYNTH_InternalWaitAnchors\0') + sub('DATA', b'\x01\x00'))
     cell += group(MARKER_CELL, 6, group(MARKER_CELL, 8, markers))
     cells = group(b'CELL', 0, group(0, 2, group(5, 3, cell)))
-    return record('TES4', 0, header) + group(b'STAT', 0, marker_base) + group(b'PACK', 0, packages + order_packages) + \
+    return record('TES4', 0, header) + group(b'STAT', 0, marker_base) + group(b'PACK', 0, packages + activities + order_packages) + \
         group(b'QUST', 0, record('QUST', WAIT_QUEST, quest) + build_approach_quest() + build_approach_quest(visit=True) +
-                       build_order_quest()) + cells
+                       schedule + build_order_quest()) + cells
 
 
 def plugin_records(data):

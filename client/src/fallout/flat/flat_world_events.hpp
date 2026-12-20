@@ -2,6 +2,7 @@
 
 #include "fallout/commonlib_capture.hpp"
 #include "core/world_event.hpp"
+#include "fallout/flat/flat_room_rental.hpp"
 
 #include <F4SE/F4SE.h>
 #include <RE/B/BSTEvent.h>
@@ -208,6 +209,8 @@ private:
     class ContainerSink final : public RE::BSTEventSink<RE::TESContainerChangedEvent> {
     public:
         RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent& event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override {
+            if (event.baseObjectFormID == 0xF && (event.newContainerFormID == 0x14 || event.oldContainerFormID == 0x14))
+                FlatRoomRental::caps(event.oldContainerFormID, event.newContainerFormID, static_cast<std::int32_t>(event.itemCount));
             if (event.itemCount > 0 && event.baseObjectFormID != 0 &&
                 (event.newContainerFormID == 0x14 || event.oldContainerFormID == 0x14))
                 record({RawKind::container, event.oldContainerFormID, event.newContainerFormID, event.baseObjectFormID,

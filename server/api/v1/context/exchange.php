@@ -1,6 +1,6 @@
 <?php
 
-// POST /api/v1/context/exchange is a native menu read. No browser, proxy or remote dashboard session.
+// POST /api/v1/context/exchange is a native menu operation. No browser, proxy or remote dashboard session.
 declare(strict_types=1);
 
 use Synth\Lib\LocalAccess;
@@ -17,7 +17,7 @@ if (!LocalAccess::allowsNativePanel($_SERVER)) {
 
 try {
     $body = RequestBody::read();
-    if (!is_string($body) || strlen($body) > 1024 || !str_starts_with(ltrim($body), '{')) {
+    if (!is_string($body) || strlen($body) > 2048 || !str_starts_with(ltrim($body), '{')) {
         throw new \InvalidArgumentException();
     }
     $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);

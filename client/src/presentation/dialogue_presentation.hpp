@@ -45,7 +45,14 @@ struct DialogueCaption final {
     // Optional copy-only sink for the first terminal delivery (spoken, text_complete or discarded).
     // It runs inside playback/presentation teardown and must only enqueue a bounded copy.
     std::function<void(DialogueDelivery terminal, bool cancelled)> on_terminal;
-    std::shared_ptr<std::atomic_bool> terminal_reported{std::make_shared<std::atomic_bool>(false)};
+    // Copies share one publication boundary. A prepared parent can owe one completed reply.
+    struct TerminalState {
+        std::atomic_bool reported{};
+        std::mutex mutex;
+        bool published{};
+        std::shared_ptr<const DialogueCaption> reply;
+    };
+    std::shared_ptr<TerminalState> terminal_state{std::make_shared<TerminalState>()};
     // Presentation only, written by the game-thread present_caption_once: the caption has reached a
     // sink that cannot retract it. Shared like delivery so requeued or copied values keep it; it is
     // independent of delivery and receipts and never means delivered or heard.
@@ -61,6 +68,8 @@ struct DialogueCaption final {
     mutable bool gesture_attempted{};  // Game thread only, including interrupted text that resumes.
     mutable double reading_fraction{};  // Active reading time excludes pauses and voice interruptions.
     std::optional<std::uint64_t> drunk_until_ticks{};  // Only ordinary retained NPCs. Zero clears a previous reply.
+
+    bool prepare_rechat{};  // Enrolled, negotiated parent. Never eligible for a directed cut.
 
     // Both playback and captions check this without blocking the game thread or the media worker.
     [[nodiscard]] bool waiting_for_player() const noexcept {
@@ -79,8 +88,8 @@ struct DialogueCaption final {
         return admission && admission->rejected.load(std::memory_order_acquire);
     }
 
-    // An explicit playback cut can precede cancellation of the owning request.
-    void mark_delivery(DialogueDelivery state, bool interrupted = false) const noexcept {
+    // Record playback independently of the order in which receipts may be published.
+    DialogueDelivery record_delivery(DialogueDelivery state) const noexcept {
         if (admission && state == DialogueDelivery::playing) admission->started.store(true, std::memory_order_release);
         const auto previous = delivery->exchange(state, std::memory_order_acq_rel);
         if (trace && previous != state && state != DialogueDelivery::pending) {
@@ -92,11 +101,40 @@ struct DialogueCaption final {
                 trace->record(stage,generation,context_sequence,request_id,line_id);
             } catch (...) {} // Diagnostics cannot change delivery or escape an audio teardown callback.
         }
+        return previous;
+    }
+
+    // Freeze a drained reply now. A later cancellation cannot change what already played.
+    void complete_reply(const std::shared_ptr<const DialogueCaption>& child) const noexcept {
+        child->record_delivery(DialogueDelivery::spoken);
+        if (!child->on_terminal || child->terminal_state->reported.exchange(true)) return;
+        {
+            std::scoped_lock lock{terminal_state->mutex};
+            if (on_terminal && !terminal_state->published) {
+                terminal_state->reply = child;
+                return;
+            }
+        }
+        try { child->on_terminal(DialogueDelivery::spoken, false); } catch (...) {}
+    }
+
+    // An explicit playback cut can precede cancellation of the owning request.
+    void mark_delivery(DialogueDelivery state, bool interrupted = false) const noexcept {
+        const auto previous = record_delivery(state);
         if (on_terminal && (state == DialogueDelivery::spoken || state == DialogueDelivery::text_complete ||
-            state == DialogueDelivery::discarded) && !terminal_reported->exchange(true, std::memory_order_acq_rel)) {
+            state == DialogueDelivery::discarded) && !terminal_state->reported.exchange(true, std::memory_order_acq_rel)) {
             const auto reported = state == DialogueDelivery::discarded && previous == DialogueDelivery::pending
                 ? DialogueDelivery::skipped : state;
             try { on_terminal(reported, interrupted || cancellation.is_cancelled() || scene_rejected()); } catch (...) {}
+            if (prepare_rechat) {
+                std::shared_ptr<const DialogueCaption> reply;
+                {
+                    std::scoped_lock lock{terminal_state->mutex};
+                    terminal_state->published = true;
+                    reply = std::move(terminal_state->reply);
+                }
+                if (reply) try { reply->on_terminal(DialogueDelivery::spoken, false); } catch (...) {}
+            }
         }
     }
 

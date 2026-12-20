@@ -33,6 +33,8 @@ public:
     [[nodiscard]] Result sample(std::uint32_t argKeyboard, bool argKeyDown, std::uint32_t argButton,
                                 Clock::time_point argNow, client::PluginSession* argSession = nullptr);
     void reset() noexcept;
+    // Consent has no double tap. A short release declines before another press can absorb it.
+    [[nodiscard]] bool pendingTap() const noexcept { return !wasDown_ && gesture_.pending(); }
     void finishFrame() noexcept;
     [[nodiscard]] Result poll(std::uint32_t argBinding, bool argDown, Clock::time_point argNow) noexcept;
 

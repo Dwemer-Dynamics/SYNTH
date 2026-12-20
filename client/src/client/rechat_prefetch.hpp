@@ -88,21 +88,27 @@ public:
     }
 
     // Game-thread polling cannot wait for a network callback holding the buffer lock.
-    [[nodiscard]] std::optional<std::vector<protocol_native::Line>> take(Clock::time_point now, bool allow_timing = false) {
+    [[nodiscard]] std::optional<std::vector<protocol_native::Line>> take(Clock::time_point now, bool allow_timing = false,
+        bool enrolled = false, bool accepted = false) {
         std::unique_lock lock{mutex_, std::try_to_lock};
         if (!lock.owns_lock() || invalid(now) || !finished_ || taken_) return {};
-        if (!parent_->delivered()) {
-            if (!allow_timing || parent_->on_terminal || parent_->gesture || !media_ || !media_finished_) return {};
+        if (parent_->delivered()) {
+            if (enrolled && !accepted) return {};
+        } else {
+            if (enrolled && (!parent_->prepare_rechat || !parent_->on_terminal)) return {};
+            if (!allow_timing || (parent_->on_terminal && !enrolled) || parent_->gesture || !media_ || !media_finished_) return {};
             // Inspect the complete response, including late commands. No partial streaming release.
             const protocol_native::Dialogue* voice{};
             for (const auto& line : lines_) {
                 if (std::holds_alternative<protocol_native::Start>(line.payload) ||
-                    std::holds_alternative<protocol_native::Status>(line.payload) ||
+                    (!enrolled && std::holds_alternative<protocol_native::Status>(line.payload)) ||
                     std::holds_alternative<protocol_native::End>(line.payload)) continue;
                 const auto* next = std::get_if<protocol_native::Dialogue>(&line.payload);
                 if (voice || !next || !next->receipt_required || next->native_turn || !next->speech ||
                     !std::holds_alternative<protocol_native::Identity>(next->speaker) || next->spectator_revision ||
                     next->gesture || next->drunk_until_ticks || line.line_id != media_line_ ||
+                    next->timing == protocol_native::Dialogue::Timing::prepare ||
+                    (enrolled && next->timing != protocol_native::Dialogue::Timing::overlap) ||
                     next->timing == protocol_native::Dialogue::Timing::wait) return {};
                 voice = next;
             }

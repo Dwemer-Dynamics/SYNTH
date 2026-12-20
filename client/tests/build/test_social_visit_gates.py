@@ -45,7 +45,7 @@ class SocialVisitGates(unittest.TestCase):
         source = (ROOT / 'src/flat/plugin_entry.cpp').read_text()
         retirement = source.split('void retire_session(', 1)[1].split('void invalidate_sessions(', 1)[0]
         self.assertLess(retirement.index('FlatSocialVisit::cancel_all()'), retirement.index('if (!session) return;'))
-        pump = source.split('void pump_runtime_impl()', 1)[1].split('void pump_runtime() noexcept', 1)[0]
+        pump = source.split('void pump_runtime_impl(bool& dub_checked)', 1)[1].split('void pump_runtime() noexcept', 1)[0]
         cleanup = pump.index('FlatSocialVisit::tick(now)')
         self.assertLess(pump.index('world_ready_for_capture()'), cleanup)
         self.assertLess(cleanup, pump.index('adopt_session_result(now)'))

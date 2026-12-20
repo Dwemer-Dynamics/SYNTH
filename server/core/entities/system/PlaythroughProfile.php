@@ -45,6 +45,11 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
         return \Synth\Core\DbManager\Dao\TimelineStateDao::shared()->change($source, $archive, $label, $review, $branch);
     }
 
+    /** Review a history bookmark or change the matching save's future history parent. */
+    public static function timelineHistory(string $source, ?string $archive, string $label, ?array $review): ?array {
+        return \Synth\Core\DbManager\Dao\TimelineStateDao::shared()->history($source, $archive, $label, $review);
+    }
+
     /** Why deleting an inactive runtime playthrough would be refused now ('active', 'not_found', 'stale'), or null. */
     public static function deleteRefusal(string $id, string $digest): ?string
     {

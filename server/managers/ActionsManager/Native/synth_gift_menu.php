@@ -21,6 +21,8 @@ function synth_player_gift_statement_kind(string $text, ?string $addressedNpcNam
 
 function synth_protocol_supports_gift_menu(array $event): bool
 {
+    if (($event['runtime_variant'] ?? '') === 'vr')
+        return \Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event);
     return synth_protocol_supports_transfer($event)
         && array_diff(['action.open_inventory','action.gift_menu_inventory'],$event['capabilities'] ?? [])===[];
 }

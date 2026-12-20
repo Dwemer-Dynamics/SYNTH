@@ -45,7 +45,7 @@ class ApproachGameplayTests(unittest.TestCase):
         self.assertGreaterEqual(struct.unpack_from('<H', gameplay.record('PACK', 0, b''), 20)[0], 122)
         packages = [(form, dict(fields(body))[b'PSDT']) for kind, form, body in records(gameplay.build_plugin())
                     if kind == b'PACK']
-        self.assertEqual(len(packages), 274 + (3 + len(gameplay.ORDER_PACES)) * gameplay.ORDER_SLOTS)
+        self.assertEqual(len(packages), 274 + 2 + (3 + len(gameplay.ORDER_PACES)) * gameplay.ORDER_SLOTS)
         for form, schedule in packages:
             month = struct.unpack_from('<b', schedule)[0]
             for current_month in range(12):
@@ -92,7 +92,18 @@ class ApproachGameplayTests(unittest.TestCase):
         self.assertTrue(all(kind in (b'TES4', b'STAT', b'PACK', b'QUST', b'CELL', b'REFR') for kind, _, _ in rr))
         self.assertEqual(len({form for _, form, _ in rr}), len(rr))
         quests = {form: data for kind, form, data in rr if kind == b'QUST'}
-        self.assertEqual(set(quests), {gameplay.WAIT_QUEST, gameplay.APPROACH_QUEST, gameplay.VISIT_QUEST, gameplay.ORDER_QUEST})
+        self.assertEqual(set(quests), {gameplay.WAIT_QUEST, gameplay.APPROACH_QUEST, gameplay.VISIT_QUEST,
+                                       gameplay.ORDER_QUEST, 0x01000B50})
+        schedule = fields(quests[0x01000B50])
+        self.assertEqual([(tag, struct.unpack('<I', value)[0]) for tag, value in schedule if tag in (b'ALST', b'ALPC')],
+                         [(b'ALST', 0), (b'ALPC', 0x01000B51), (b'ALST', 1), (b'ALST', 2), (b'ALPC', 0x01000B52)])
+        self.assertEqual([struct.unpack('<I', value)[0] for tag, value in schedule if tag == b'FNAM'],
+                         [0x4020A, 0x20A, 0x4020A])
+        owned = {form: dict(fields(body)) for kind, form, body in rr if kind == b'PACK'
+                 and dict(fields(body)).get(b'QNAM') == struct.pack('<I', 0x01000B50)}
+        self.assertEqual(set(owned), {0x01000B51, 0x01000B52})
+        self.assertEqual(owned[0x01000B51][b'PTDA'], struct.pack('<iii', 4, 1, 0))
+        self.assertEqual(owned[0x01000B52][b'PLDT'], struct.pack('<iiii', 2, 0, 256, 0))
         wait = fields(quests[gameplay.WAIT_QUEST])
         approach = fields(quests[gameplay.APPROACH_QUEST])
         self.assertEqual(sum(tag == b'ALST' for tag, _ in wait), 512)

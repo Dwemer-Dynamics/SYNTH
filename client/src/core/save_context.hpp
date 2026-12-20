@@ -115,10 +115,13 @@ inline constexpr std::uint32_t vanilla_dialogue_record_version = 1;
 inline constexpr std::uint32_t legacy_saved_context_record_version = 1;
 using SavedRecordBytes = std::array<std::uint8_t, 18 + std::tuple_size_v<SavedContextBytes>>;
 
+inline constexpr std::uint32_t save_stamp_type = 0x53544D50; // STMP, optional per-save nonce
+
 struct SavedRecord final {
     RuntimeVariant lane{};
     PlaythroughUuid uuid{};
-    std::optional<SavedContextBytes> anchor;
+    std::optional<SavedContextBytes> anchor{};
+    std::optional<PlaythroughUuid> stamp{};
 };
 
 [[nodiscard]] inline bool anchor_owned_by(const SavedContextBytes& anchor, const PlaythroughOwner& owner) {
@@ -202,6 +205,7 @@ public:
     struct Binding final {
         std::uint64_t epoch{};
         std::optional<SavedContext> loaded_context;
+        std::optional<PlaythroughUuid> stamp{};
     };
 
     // One load callback's claim on the transaction open when it entered. It stages exactly once, into that
@@ -280,6 +284,7 @@ public:
             if (cause == LoadedIdentity::restored && staged_.record) {
                 // decode_saved_record already proved the UUID and that any anchor belongs to it.
                 commit_locked(staged_.record->uuid, staged_.record->anchor);
+                stamp_ = staged_.record->stamp;
                 vanilla_dialogue_ = staged_.vanilla_dialogue;
                 staged_ = {};
                 return {IdentityResolution::restored, LoadedIdentity::restored};
@@ -329,6 +334,7 @@ public:
     // latest ACK under a new writer epoch.
     [[nodiscard]] std::optional<Binding> bind(std::string_view playthrough, std::uint64_t lifetime) {
         std::optional<SavedContextBytes> loaded;
+        std::optional<PlaythroughUuid> stamp;
         std::uint64_t epoch;
         {
             std::scoped_lock lock{mutex_};
@@ -338,9 +344,10 @@ public:
             bound_ = true;
             // Replacements inherit the latest ACK; existing copied bindings remain immutable.
             loaded = latest_;
+            stamp = stamp_;
         }
         auto context = loaded ? decode_saved_context(*loaded) : std::nullopt;
-        return Binding{epoch, std::move(context)};
+        return Binding{epoch, std::move(context), stamp};
     }
 
     void stop_writer(std::uint64_t epoch) {
@@ -365,6 +372,8 @@ public:
             for (std::size_t i = 0; i < 8; ++i) previous |= std::uint64_t{(*latest_)[266 + i]} << (i * 8);
             if (context.context_sequence <= previous) return false;
         }
+        // The disk stamp identifies only the loaded anchor. Existing bindings keep their copy.
+        stamp_.reset();
         latest_ = bytes;
         return true;
     }
@@ -443,6 +452,7 @@ private:
         ++epoch_;
         ++serial_;
         bound_ = false;
+        stamp_.reset();
         identity_ = uuid;
         owner_ = uuid_owner(uuid);
         latest_ = std::move(anchor);
@@ -476,7 +486,7 @@ private:
     Staged staged_;
     unsigned callbacks_{};
     unsigned reading_{};
-    std::optional<PlaythroughUuid> identity_;
+    std::optional<PlaythroughUuid> identity_, stamp_;
     PlaythroughOwner owner_{};
     std::optional<SavedContextBytes> latest_;
 };
@@ -505,10 +515,19 @@ void read_saved_context(const Serialization& serialization, SaveContextStore& st
     std::optional<SavedRecord> restored;
     auto status = LoadedIdentity::missing;
     std::uint32_t type{}, version{}, length{};
-    bool dialogue_seen{}, vanilla_dialogue{true};
+    bool dialogue_seen{}, vanilla_dialogue{true}, stamp_seen{};
+    std::optional<PlaythroughUuid> stamp;
     unsigned record = 0;
     for (; record < 64; ++record) {
         if (!serialization.GetNextRecordInfo(type, version, length)) break;
+        if (type == save_stamp_type) {
+            stamp.reset();
+            PlaythroughUuid bytes{};
+            if (!std::exchange(stamp_seen, true) && version == 1 && length == bytes.size() &&
+                serialization.ReadRecordData(bytes.data(), length) == length && valid_uuid_v4(bytes))
+                stamp = bytes;
+            continue;
+        }
         if (type == vanilla_dialogue_record_type && store.flat()) {
             // Missing, malformed or repeated VDLG defaults on without poisoning the identity claim.
             vanilla_dialogue = true;
@@ -536,6 +555,7 @@ void read_saved_context(const Serialization& serialization, SaveContextStore& st
     // Too many records, duplicates, legacy, unknown versions and malformed records leave no inferred identity.
     if (record == 64) status = LoadedIdentity::malformed;
     if (status != LoadedIdentity::restored) restored.reset();
+    if (restored && restored->anchor) restored->stamp = stamp;
     callback.stage(status, std::move(restored), vanilla_dialogue);
 }
 

@@ -43,6 +43,7 @@ class FlatConversationApproach final {
         if (job_ && job_->receipt.current(ticket) && within_deadline_locked())
             job_->observation=Observation{std::bit_cast<std::uint32_t>(package),actor,listener};
     }
+public:
     // Read only the active holder's copied package type while its nonblocking lock owns the pointer.
     static std::optional<std::int8_t> package_type(RE::Actor& actor) {
         auto* process=actor.currentProcess;if (!process) return {};
@@ -56,6 +57,7 @@ class FlatConversationApproach final {
         if (!current.owns_lock() || !process->currentPackage.package) return {};
         return process->currentPackage.package->data.packType;
     }
+private:
     static runtime::ConversationApproachCandidate capture(const runtime::RuntimeConversationHold& hold) {
         runtime::ConversationApproachCandidate result;result.hold=hold;
         auto* player=RE::PlayerCharacter::GetSingleton();

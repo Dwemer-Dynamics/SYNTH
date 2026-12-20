@@ -10,7 +10,7 @@
     "serial": {"type":"integer","minimum":1,"maximum":9007199254740991}
   },
   "properties": {
-    "type": {"enum":["exchange.offer.v1","exchange.confirm.v1","interact.offer.v1","interact.compare.v1"]},
+    "type": {"enum":["exchange.offer.v1","exchange.confirm.v1","interact.offer.v1","interact.compare.v1","interact.give.v1","interact.receipt.v1"]},
     "session_id": {"$ref":"#/$defs/id"},
     "playthrough_id": {"$ref":"#/$defs/id"},
     "context_request_id": {"$ref":"#/$defs/id"},
@@ -27,11 +27,25 @@
     "stack_base": {"type":"integer","minimum":1,"maximum":4294967295},
     "unique_id": {"type":"integer","minimum":1,"maximum":65535},
     "lifetime": {"$ref":"#/$defs/serial"},
+    "verified": {"type":"boolean"},
+    "recipient_teammate": {"type":"boolean"},
+    "recipient_before": {"type":"integer","minimum":0,"maximum":1099511627776},
+    "donor_after": {"$ref":"#/properties/recipient_before"},
+    "recipient_after": {"$ref":"#/properties/recipient_before"},
     "authorized": {"const":true}
   },
-  "if": {"properties":{"type":{"const":"interact.compare.v1"}}},
+  "if": {"properties":{"type":{"enum":["interact.compare.v1","interact.give.v1","interact.receipt.v1"]}}},
   "then": {"required":["item","plugin","quantity","amount","stack_base","unique_id","lifetime"]},
   "else": {"properties":{"item":false,"plugin":false,"quantity":false,"amount":false,"stack_base":false,"unique_id":false,"lifetime":false}},
+  "allOf": [{
+    "if": {"properties":{"type":{"enum":["interact.give.v1","interact.receipt.v1"]}}},
+    "then": {"required":["recipient_before","recipient_teammate"]},
+    "else": {"properties":{"recipient_before":false,"recipient_teammate":false}}
+  }, {
+    "if": {"properties":{"type":{"const":"interact.receipt.v1"}}},
+    "then": {"required":["verified","recipient_before","donor_after","recipient_after"]},
+    "else": {"properties":{"verified":false,"donor_after":false,"recipient_after":false}}
+  }],
   "examples": [
     {"type":"exchange.confirm.v1","session_id":"sess","playthrough_id":"pt","context_request_id":"ctx","generation":1,
      "context_sequence":3,"opening":2,"request_id":2,"form_id":"0x00000ABC","origin_plugin":"A.esp"}

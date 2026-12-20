@@ -5,8 +5,9 @@ require_once __DIR__.'/synth_rechat_prepare.php';
 // Read one completed ancestor under the caller's native lock, never the global/latest eventlog.
 // Receipt-enrolled ancestry requires accepted delivery. last_npc names the final NPC line or is null when that
 // line is excluded. An earlier heard sibling cannot replace it.
-function synth_rechat_history_response($connection, array $owner, string $request, int $chainId): array
+function synth_rechat_history_response($connection, array $owner, string $request, int $chainId, ?array &$inFlight = null): array
 {
+    $inFlight=null;
     $row=\Synth\Core\DbManager\Dao\RequestExecutionDao::current()->completedResponse([$owner['session_id'],$request,$owner['context_sequence'],
         $owner['generation'],$owner['turn_id'],$owner['runtime_variant']]);
     if (!$row) throw new LogicException('rechat_history_response_unavailable');
@@ -53,6 +54,13 @@ function synth_rechat_history_response($connection, array $owner, string $reques
             $state=$delivery[$line['line_id']] ?? null;
             if ($state===null) throw new LogicException('rechat_history_receipt_line_unenrolled');
             $included=in_array($state,['spoken','presented'],true);
+            // Keep the immediate in-flight line out of heard history and memory lookups.
+            if ($state==='generated' && ($line['payload']['rechat_timing'] ?? '')==='prepare'
+                && $request===($owner['payload']['reply_to_request_id'] ?? null)
+                && $line['line_id']===($owner['payload']['reply_to_line_id'] ?? null)
+                && synth_rechat_preparing($owner)) {
+                $inFlight=['line_id'=>$line['line_id'],'speaker'=>$line['payload']['speaker'],'text'=>$line['payload']['text']];
+            }
         }
         $route=$routes[$line['line_id']] ?? null;
         $speaker=$line['payload']['speaker'] ?? [];
@@ -117,10 +125,11 @@ function synth_rechat_history($db, array $event, ?array &$playerRoot = null): ar
             } else throw new LogicException('rechat_history_unexpected_root');
             if (isset($visited[$parent])) throw new LogicException('rechat_history_cycle');
             $visited[$parent]=true;
-            $response=synth_rechat_history_response($connection,$event,$parent,$chainId);
+            $response=synth_rechat_history_response($connection,$event,$parent,$chainId,$inFlight);
+            $anchor=$inFlight ?? $response['last_npc'];
             if ($edge!==null && (!hash_equals($edge['parent_response_sha256'],$response['response_sha256'])
-                || ($response['last_npc']['line_id'] ?? null)!==$edge['parent_line_id']
-                || synth_rechat_actor_key($response['last_npc']['speaker'] ?? [])!==synth_rechat_actor_key($node['payload']['actor'] ?? []))) {
+                || ($anchor['line_id'] ?? null)!==$edge['parent_line_id']
+                || synth_rechat_actor_key($anchor['speaker'] ?? [])!==synth_rechat_actor_key($node['payload']['actor'] ?? []))) {
                 throw new LogicException('rechat_history_parent_mismatch');
             }
             if ($actionParent!==null && synth_protocol_canonical_json($actionParent)!==synth_protocol_canonical_json($response['event'])) {
@@ -157,10 +166,12 @@ function synth_rechat_history($db, array $event, ?array &$playerRoot = null): ar
                     +(($node['payload']['audience_intent'] ?? null)==='everyone' ? ['addressed'=>'everyone'] : []));
             }
         }
-        $truncated=!$reachedRoot; $size=0; $recent=[];
+        $pending=isset($inFlight) && ($reader===null || in_array($reader,$response['hearers'],true));
+        $truncated=!$reachedRoot; $recent=[];
+        $size=$pending ? strlen(json_encode($inFlight,JSON_THROW_ON_ERROR)) : 0;
         foreach (array_reverse($messages) as $message) {
             $length=strlen(json_encode($message,JSON_THROW_ON_ERROR));
-            if (count($recent)>=64 || $size+$length>65536) { $truncated=true; break; }
+            if (count($recent)>=($pending ? 63 : 64) || $size+$length>65536) { $truncated=true; break; }
             $recent[]=$message; $size+=$length;
         }
         // Keep provenance out of the serialized prompt and bind it to the retained, verified player line.
@@ -168,6 +179,10 @@ function synth_rechat_history($db, array $event, ?array &$playerRoot = null): ar
         if ($reachedRoot && ($recent[0]['role'] ?? null) === 'player' && $recent[0]['request_id'] === $node['request_id']) {
             $playerRoot = $node;
         }
-        return ['truncated'=>$truncated,'messages'=>$recent];
+        $history=['truncated'=>$truncated,'messages'=>$recent];
+        if ($pending) {
+            $history['pending_not_yet_heard']=$inFlight;
+        }
+        return $history;
     },2000);
 }

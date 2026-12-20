@@ -88,7 +88,7 @@ public:
     };
 
     [[nodiscard]] static constexpr bool quest_events_enabled(core::RuntimeVariant variant, bool available) noexcept {
-        return variant == core::RuntimeVariant::flat && available;
+        return available && (variant == core::RuntimeVariant::flat || variant == core::RuntimeVariant::vr);
     }
 
     explicit ObservedEventDelivery(Dependencies dependencies)

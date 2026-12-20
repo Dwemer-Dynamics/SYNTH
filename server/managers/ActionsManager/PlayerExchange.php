@@ -1,6 +1,6 @@
 <?php
 
-// Authorize opening a player-controlled exchange. No action queue, conversation or inventory write.
+// Authorize wheel reads and record one selected transfer per acknowledged publication.
 declare(strict_types=1);
 
 namespace Synth\Managers\ActionsManager;
@@ -8,16 +8,29 @@ namespace Synth\Managers\ActionsManager;
 use Synth\Core\Entities\System\RuntimeContext;
 
 final class PlayerExchange {
-    // The client owns cancellation. Neither phase leaves a server ticket to replay or retire.
+    // Only an explicit Give can claim a transfer. Comparison remains read-only.
     public static function read(array $input): array {
         $keys = ['type', 'session_id', 'playthrough_id', 'context_request_id', 'generation', 'context_sequence',
             'opening', 'request_id', 'form_id', 'origin_plugin'];
-        $compare = ($input['type'] ?? '') === 'interact.compare.v1';
+        $type = $input['type'] ?? '';
+        $terminal = $type === 'interact.receipt.v1';
+        $give = $terminal || $type === 'interact.give.v1';
+        $compare = $give || $type === 'interact.compare.v1';
+        if ($give) {
+            array_push($keys, 'recipient_before', 'recipient_teammate');
+            $before = $input['recipient_before'] ?? null;
+            if (!is_bool($input['recipient_teammate'] ?? null) || !is_int($before) || $before < 0 || $before > 1099511627776) {
+                throw new \InvalidArgumentException();
+            }
+        }
+        if ($terminal) {
+            array_push($keys, 'verified', 'donor_after', 'recipient_after');
+        }
         if ($compare) {
             array_push($keys, 'item', 'plugin', 'quantity', 'stack_base', 'unique_id', 'lifetime', 'amount');
         }
         if (count($input) !== count($keys) || array_diff($keys, array_keys($input))
-            || !in_array($input['type'], ['exchange.offer.v1', 'exchange.confirm.v1', 'interact.offer.v1', 'interact.compare.v1'], true)) {
+            || (!$give && !in_array($input['type'], ['exchange.offer.v1', 'exchange.confirm.v1', 'interact.offer.v1', 'interact.compare.v1'], true))) {
             throw new \InvalidArgumentException();
         }
         foreach (['session_id', 'playthrough_id', 'context_request_id'] as $key) {
@@ -51,7 +64,21 @@ final class PlayerExchange {
                 throw new \InvalidArgumentException();
             }
         }
-        if (!RuntimeContext::allowsExchange($input)) {
+        if ($terminal) {
+            foreach (['donor_after', 'recipient_after'] as $key) {
+                if (!is_int($input[$key]) || $input[$key] < 0 || $input[$key] > 1099511627776) {
+                    throw new \InvalidArgumentException();
+                }
+            }
+            if (!is_bool($input['verified']) || ($input['verified'] &&
+                ($input['donor_after'] !== $input['quantity'] - $input['amount']
+                || $input['recipient_after'] !== $input['recipient_before'] + $input['amount']))) {
+                throw new \InvalidArgumentException();
+            }
+        }
+        if ($give) {
+            RuntimeContext::recordInteract($input, $terminal);
+        } elseif (!RuntimeContext::allowsExchange($input)) {
             throw new \DomainException();
         }
         return ['authorized' => true] + $input;

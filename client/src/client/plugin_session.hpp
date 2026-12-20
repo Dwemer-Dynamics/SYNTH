@@ -1,6 +1,7 @@
 #pragma once
 
 #include "client/menu_panels.hpp"
+#include "features/speech/AuthoredDubs.h"
 #include "features/bgl/BglPage.h"
 
 #include "client/actor_state_combat.hpp"
@@ -173,7 +174,7 @@ public:
                   bool observed_dialogue_available = false, bool orders_available = false,
                   bool reading_events_available = false, bool location_catalog_available = false,
                   bool world_events_available = false, bool readable_notes_available = false,
-                  bool vr_equipment = false)
+                  bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false)
         : dispatcher_{dispatcher},
           filler_variant_{variant},
           configuration_{std::move(configuration)},
@@ -181,7 +182,9 @@ public:
                      configuration_.server.connect_timeout_ms},
           client_{transport_,
                   SessionOptions{
-                      .runtime_session_id = make_runtime_session_id(variant),
+                      .runtime_session_id = make_runtime_session_id(variant) +
+                          (save_binding.stamp && save_binding.loaded_context
+                               ? ":save:" + core::uuid_text(*save_binding.stamp) : std::string{}),
                       .runtime_variant = variant == core::RuntimeVariant::vr ? "vr" : "flat",
                       .client_version = "0.1.0",
                       .runtime_version = std::move(runtime_version),
@@ -197,7 +200,7 @@ public:
                           configuration_.behavior.name_addressing,
                           configuration_.behavior.background_places,
                           ContextPublication::capabilities_max_for(configuration_.server.base_url),
-                          configuration_.audio.drunk_stumbles, vr_equipment),
+                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -351,6 +354,10 @@ public:
                    [this](const protocol_native::Line& line, const Snapshot& snapshot,
                           const core::CancellationToken& cancellation) { handle_line(line, snapshot, cancellation); },
                    [this](std::string message) { push_notification(std::move(message)); }}} {
+        if (variant == core::RuntimeVariant::flat && configuration_.audio.authored_dubs) {
+            dubs_.load("Data/F4SE/Plugins/SYNTH/Dubs", generation.value());
+            if (dubs_.enabled()) speech_.prepare_dubs();
+        }
         portraits_.enable(variant == core::RuntimeVariant::flat && configuration_.behavior.auto_portraits);
         dialogue_.route_object_npcs({[this](const core::RuntimeSnapshot& snapshot) { return object_npcs_.aimed(snapshot); },
             [this](const core::RuntimeSnapshot& snapshot, const context::ActorIdentity& identity) {
@@ -650,6 +657,10 @@ public:
         return accepted;
     }
 
+    struct GiveReceipt {
+        bool verified{};
+        std::uint64_t donor{}, recipient{};
+    };
     struct ExchangeRead {
         std::atomic_int result{}; // 0 pending, 1 authorized, -1 refused.
     };
@@ -657,16 +668,19 @@ public:
     // Neither page input nor an older server's gift acknowledgement can authorize dispatch.
     bool read_exchange(const SynthClient::ContextReceipt& receipt, core::CancellationToken child,
                        std::uint64_t opening, std::uint64_t request, const std::shared_ptr<ExchangeRead>& work,
-                       bool compare = false, std::shared_ptr<const core::MenuBridge::InteractChoice> choice = {}) {
+                       bool compare = false, std::shared_ptr<const core::MenuBridge::InteractChoice> choice = {},
+                       std::uint64_t recipientBefore = 0, std::optional<GiveReceipt> outcome = {}) {
+        if (choice && choice->give && !client_.player_item_ready()) return false;
         if (!receipt || !receipt->target || !client_.gift_menu_ready() || !child.child_of(cancellation_.token()) ||
             child.is_cancelled() || menu_receipt(child) != receipt) return false;
         return network_.try_submit("network", tasks::TaskClass::background,
             core::SnapshotClock::now() + std::chrono::seconds{8}, child,
-            [this, receipt, child, opening, request, work, compare, choice](const core::CancellationToken&) {
+            [this, receipt, child, opening, request, work, compare, choice, recipientBefore, outcome](const core::CancellationToken&) {
                 bool accepted = false;
                 try {
                     json::Value::Object fields{
-                        {"type", compare ? (choice ? "interact.compare.v1" : "interact.offer.v1") :
+                        {"type", compare ? (choice ? (choice->give ?
+                            (outcome ? "interact.receipt.v1" : "interact.give.v1") : "interact.compare.v1") : "interact.offer.v1") :
                             (request ? "exchange.confirm.v1" : "exchange.offer.v1")},
                         {"session_id", receipt->session_id}, {"playthrough_id", receipt->playthrough_id},
                         {"context_request_id", receipt->context_request_id}, {"generation", receipt->generation.value()},
@@ -678,7 +692,22 @@ public:
                             {"stack_base", std::uint64_t{choice->stack.base}}, {"unique_id", std::uint64_t{choice->stack.unique}},
                             {"lifetime", choice->stack.lifetime}, {"amount", std::uint64_t{choice->amount}}});
                     }
-                    const auto [status, body] = client_.post_chat_panel("context/exchange", json::write(fields), receipt, child);
+                    if (choice && choice->give) {
+                        fields.emplace_back("recipient_before", recipientBefore);
+                        fields.emplace_back("recipient_teammate", choice->recipient_teammate);
+                    }
+                    if (outcome) {
+                        fields.insert(fields.end(), {{"verified", outcome->verified},
+                            {"donor_after", outcome->donor}, {"recipient_after", outcome->recipient}});
+                    }
+                    const auto payload = json::write(fields);
+                    auto [status, body] = client_.post_chat_panel("context/exchange", payload, receipt, child);
+                    // Only the immutable receipt may be resent after a lost response. Never retry the grant.
+                    if (outcome && !status && !child.is_cancelled()) {
+                        auto retry = client_.post_chat_panel("context/exchange", payload, receipt, child);
+                        status = retry.first;
+                        body = std::move(retry.second);
+                    }
                     fields.insert(fields.begin(), {"authorized", true});
                     accepted = status == 200 && body.size() <= 2048 && !child.is_cancelled() &&
                         json::write(json::parse(body)) == json::write(fields);
@@ -1363,9 +1392,24 @@ public:
         speech_.set_paused(composing || runtime_paused());
     }
 
+    [[nodiscard]] bool dubs_enabled() const noexcept { return dubs_.enabled(); }
+
+    // Only this session's game pump owns the slot. A denied start is never deferred.
+    void observe_dub(std::uint64_t generation, const core::DialogueLine* line, bool absent,
+                     std::string_view voice, bool allowed) {
+        const bool quiet = allowed && line && !voice.empty() && connection_ready() && !halting() &&
+            !runtime_paused_.load() && !composing_.load() && !dialogue_.recording() && !requests_.responses() &&
+            !speech_.jobs_active() && speech_.captions_idle() &&
+            !MouthBusy::get().is_busy(line->speaker.form_id, generation);
+        const auto decision = dubs_.observe(generation, line, absent, voice, quiet);
+        if (decision.change != AuthoredDubs::Change::keep) speech_.stop_dub();
+        if (decision.change == AuthoredDubs::Change::start) speech_.start_dub(current_turn_token(), *decision.samples);
+    }
+
     // Dialogue-only interruption leaves the connection and runtime session alive.
     void stop_dialogue() {
         if (terminal_.load(std::memory_order_acquire)) return;
+        speech_.stop_dub();
         observations_.clear_enemy_awareness();
         cancel_voice_capture();
         actions_.stop_wait();
@@ -2660,6 +2704,14 @@ private:
             status && status->code == "room_rental_dialogue") {
             rechat_.drop_direct_parent(line);
             push_notification("Use Talk and choose the room option if offered. SYNTH has not charged you.");
+            const auto host = status->detail == "0x0005fd2f" ? 0x5FD2Fu :
+                              status->detail == "0x000226dd" ? 0x226DDu : 0u;
+            if (host && line.protocol_version == 2 && client_.runtime_variant() == "flat") {
+                (void)dispatcher_.try_enqueue(snapshot->generation(), [host, cancellation](runtime::IFalloutRuntime& game) {
+                    if (!cancellation.is_cancelled() && cancellation.generation() == game.generation())
+                        game.observe_room(host, cancellation);
+                });
+            }
             return;
         }
         if (const auto* status = std::get_if<protocol_native::Status>(&line.payload);
@@ -2707,6 +2759,10 @@ private:
         if (line.generation != snapshot->generation().value()) {
             return;
         }
+        if (snapshot->variant()==core::RuntimeVariant::vr && (action->name=="wait_here" || action->name=="release_wait") &&
+            (!configuration_.behavior.companion_orders || !client_.vr_order_ready(action->capability) ||
+             !client_.vr_wait_ready() ||
+             !order_replies_.claim(line,*action,cancellation))) return;
         // A Follow/Sit/Stop order applies only for the exact reply line it rode on, once, in a live turn.
         if (is_order_action(action->name) && snapshot->variant()==core::RuntimeVariant::vr &&
             (!configuration_.behavior.companion_orders || !client_.vr_order_ready(action->capability))) return;
@@ -2869,6 +2925,7 @@ private:
     // are built on the delivering worker with the holds passed per call; presentation validation runs
     // on the game thread and returns a result the session routes.
     SpeechDelivery speech_;
+    AuthoredDubs dubs_;
     voice::SampleWorker voice_samples_;
     // Borrows configuration, client, network lane, response accounting, voice samples, quest
     // delivery, the terminal/pause flags and the save store. Its queued tasks (including profile

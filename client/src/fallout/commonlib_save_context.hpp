@@ -44,6 +44,14 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
         std::optional<std::uint8_t> dialogue;
         written = serialization && core::write_saved_context(*serialization, save_context_store, &dialogue);
         if (written) {
+            // A separate stamp distinguishes two saves of one ACK. Failure leaves ordinary saves usable.
+            core::PlaythroughUuid bytes{};
+            if (BCryptGenRandom(nullptr, bytes.data(), static_cast<unsigned long>(bytes.size()),
+                                bcrypt_use_system_preferred_rng) == 0) {
+                const auto stamp = core::uuid_v4(bytes);
+                (void)serialization->WriteRecord(core::save_stamp_type, 1, stamp.data(),
+                                                 static_cast<std::uint32_t>(stamp.size()));
+            }
             // Both optional records depend on the identity, but neither depends on the other.
             try {
                 written = core::write_runtime_actors(*serialization, core::runtime_actor_store());

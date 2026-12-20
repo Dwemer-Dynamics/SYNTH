@@ -41,7 +41,7 @@ SynthUi.page('playthroughs', ctx => {
         "plugin_manifest_revision": "Plugin manifests"
     };
     const panel = root.querySelector('[data-timeline]');
-    if (!panel?.querySelector('[data-branch]')) {
+    if (!panel?.querySelector('[data-history]') || !panel.querySelector('[data-branch]')) {
         status(panel?.querySelector('[data-status]') || message, 'Refresh the page to load the updated archive controls.', 'error');
         details.inert = true;
         return;
@@ -145,8 +145,8 @@ SynthUi.page('playthroughs', ctx => {
     function updateTimelineButtons() {
         snapshotButton.disabled = !checked || saving || reading;
         const row = catalogue.get(archive.value);
-        field('branch').disabled = field('state').disabled = !checked || saving || reading;
-        field('restore').disabled = !checked || !['state', 'branch'].includes(row?.kind) || row.source_scope !== checked.id || saving || reading;
+        field('history').disabled = field('branch').disabled = field('state').disabled = !checked || saving || reading;
+        field('restore').disabled = !checked || !['state', 'branch', 'history'].includes(row?.kind) || row.source_scope !== checked.id || saving || reading;
         field('copy').disabled = row?.kind !== 'transcript' || row.snapshot_id !== null || saving || reading;
     }
 
@@ -180,9 +180,9 @@ SynthUi.page('playthroughs', ctx => {
             });
             if (!ownsReply()) return;
             if (body.action === 'commit') {
-                const keys = expected.state ? ['locations', 'rules', 'oldLocations', 'oldRules'] : ['total'];
+                const keys = expected.history ? ['events', 'oldEvents'] : expected.state ? ['locations', 'rules', 'oldLocations', 'oldRules'] : ['total'];
                 if (expected.branch) keys.push('places', 'oldPlaces');
-                if (data.id !== expected.id || keys.some(key => !Number.isSafeInteger(data[key]) ||
+                if ((expected.history && data.saveTag !== expected.saveTag) || data.id !== expected.id || keys.some(key => !Number.isSafeInteger(data[key]) ||
                     data[key] < (expected.state ? 0 : 1) || data[key] !== expected[key])) {
                     throw new Error('Invalid archive receipt.');
                 }
@@ -220,6 +220,7 @@ SynthUi.page('playthroughs', ctx => {
                 catalogue.set(row.archive_id, row);
                 after = row.archive_id;
                 archive.append(h('option', {value: after, text: [
+                    row.kind === 'history' ? (row.snapshot_id ? 'History undo' : 'History') :
                     row.kind === 'branch' ? (row.snapshot_id ? 'Branch undo' : 'Branch') :
                     row.kind === 'state' ? (row.snapshot_id ? 'Undo' : 'State') :
                         (row.snapshot_id ? 'Transcript copy' : 'Transcript'), row.label, row.source_scope, row.created_at, after
@@ -246,7 +247,7 @@ SynthUi.page('playthroughs', ctx => {
             readRevision++;
             reading = false;
             resetTimeline();
-            if (row) status(feedback, (row.kind === 'branch' ? 'Server branch for ' : 'State copy for ') + row.source_scope + '. Select that inactive runtime ID to review a restore.');
+            if (row) status(feedback, (row.kind === 'history' ? 'History bookmark for ' : row.kind === 'branch' ? 'Server branch for ' : 'State copy for ') + row.source_scope + '. Select that inactive runtime ID to review a restore.');
             return;
         }
         requestTimeline({action: 'read', archive: archive.value, offset}, data => {
@@ -285,7 +286,7 @@ SynthUi.page('playthroughs', ctx => {
         });
     }
     // A restore always creates a named undo copy in the same transaction.
-    function previewState(restore, branch = false) {
+    function previewState(restore, branch = false, history = false) {
         resetTimeline();
         const source = checked?.id;
         const snapshot = restore ? archive.value : null;
@@ -297,27 +298,36 @@ SynthUi.page('playthroughs', ctx => {
             return;
         }
         if (restore) branch = catalogue.get(snapshot)?.kind === 'branch';
-        requestTimeline({action: branch ? 'branch' : 'state', source, snapshot, label}, data => {
-            const counts = [data.locations, data.oldLocations, data.rules, data.oldRules];
+        if (restore) history = catalogue.get(snapshot)?.kind === 'history';
+        requestTimeline({action: history ? 'history' : branch ? 'branch' : 'state', source, snapshot, label}, data => {
+            const counts = history ? [data.events, data.oldEvents] : [data.locations, data.oldLocations, data.rules, data.oldRules];
             if (branch) counts.push(data.places, data.oldPlaces);
             if (typeof data.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.id)
+                || (history && !/^[a-f0-9]{8}$/.test(data.saveTag))
                 || data.id === snapshot || !counts.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 10000)) {
                 throw new Error('Invalid server state review.');
             }
-            reviewed = {...data, state: true, restore, branch};
+            reviewed = {...data, state: true, restore, branch, history};
             const summary = data.locations + ' locations and ' + data.rules + ' NPC rules' +
                 (branch ? ' and ' + data.places + ' remembered places on this saved context' : '');
-            status(feedback, restore
+            if (history) {
+                status(feedback, 'Save ' + data.saveTag + '. ' + (restore
+                    ? 'Use history from ' + snapshot + ' on future loads of this save. Previous selection (' + data.oldEvents +
+                        ' events in its history) saved as undo '
+                    : 'Bookmark this load for ' + source + ' as ') + label + ' / ' + data.id +
+                    '. Target history contains ' + data.events + ' events through its frozen context. No effects replay.');
+            } else status(feedback, restore
                 ? 'Replace ' + source + ' (' + data.oldLocations + ' locations and ' + data.oldRules +
                     ' NPC rules' + (branch ? ' and ' + data.oldPlaces + ' remembered places' : '') + ') with ' + summary + ' from ' + snapshot + '. Undo copy “' + label + '” · ' + data.id
                 : 'Copy ' + summary + ' from ' + source + ' as “' + label + '” · ' + data.id);
             field('review').hidden = false;
             field('verify').hidden = !restore;
             field('save').disabled = restore;
-            field('save').textContent = restore ? 'Restore and save undo copy' : (branch ? 'Save server branch' : 'Save state copy');
+            field('save').textContent = restore ? 'Restore and save undo copy' : history ? 'Save history bookmark' : (branch ? 'Save server branch' : 'Save state copy');
             field(restore ? 'word' : 'save').focus();
         });
     }
+    field('history').addEventListener('click', () => previewState(false, false, true));
     field('branch').addEventListener('click', () => previewState(false, true));
     field('state').addEventListener('click', () => previewState(false));
     field('restore').addEventListener('click', () => previewState(true));
@@ -355,7 +365,9 @@ SynthUi.page('playthroughs', ctx => {
         resetTimeline();
         await requestTimeline({action: 'commit', confirm}, data => {
             if (state) {
-                const result = expected.branch
+                const result = expected.history
+                    ? (restore ? 'Selected history for the next matching load. Undo copy ' : 'Saved history bookmark ')
+                    : expected.branch
                     ? (restore ? 'Restored server branch. Undo copy ' : 'Saved server branch ')
                     : (restore ? 'Restored server state. Undo copy ' : 'Saved state copy ');
                 status(feedback, result + data.id +

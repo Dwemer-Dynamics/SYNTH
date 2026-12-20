@@ -76,7 +76,7 @@ if (preg_match('#^extensions/[^/]*/settings(?:/|$)#D', $route)) {
 $synthApiBodyLimits = [
     'speech/transcribe' => 16777216 + 65536, // a 16 MiB recording plus multipart framing
     'narrator/transcribe' => 16777216 + 65536, // the private narrator's recording, bounded like speech/transcribe
-    'context/exchange' => 1024,
+    'context/exchange' => 2048,
     'context/history' => 1024,               // a history.read request
     'context/history-delete' => 1024,        // a history.delete request: at most 50 ids
     'context/history-recent-delete' => 2048,

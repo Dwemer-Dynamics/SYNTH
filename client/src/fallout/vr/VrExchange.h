@@ -27,6 +27,8 @@ class VrExchange final {
 
 public:
     void check_support();
+    [[nodiscard]] bool ready() const noexcept { return ready_; }
+    [[nodiscard]] std::uint32_t openActor() const noexcept { return window_ ? window_->owner.reference : 0; }
     void reset() noexcept;
     void finishFrame() noexcept;
     [[nodiscard]] std::string observe(std::uint64_t generation, bool menu_mode, core::SnapshotClock::time_point now);

@@ -51,7 +51,8 @@ in VR, everything is configured through the INI.
 - Both lanes: the DLL, `Data/F4SE/Plugins/SYNTH.ini`, the project `LICENSE`, license notices,
   `THIRD_PARTY_NOTICES.md`, a README, and the dependency and file manifests.
 - Both lanes include `Data/SYNTH.esp` and the matching `SYNTHWait` script and source.
-  VR uses the companion order controller only. Wait Here and Release Wait remain flat-only.
+  VR Wait Here and Release Wait require CompanionOrders and an updated VR controller.
+  The addressed NPC can wait for up to 90 seconds. Stop or loading a save releases the hold.
 - When built, both lanes also include the original `SYNTHNative` Papyrus bridge with its source.
 
 No Bethesda, Creation Club, F4SE or other third-party plugin, script, archive or binary is

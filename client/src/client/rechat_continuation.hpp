@@ -44,7 +44,7 @@ namespace synth::client {
 // A parent is the last eligible NPC line of a followup-capable response. Only the completed
 // response's final currently playing line may promote it to one speculative child; otherwise the
 // delivered parent is captured again (scene contract) or queued directly (legacy servers). Child
-// lines require parent delivery or an explicit ungated timing offer, and a
+// lines require parent delivery or an explicit negotiated timing offer, and a
 // fresh scene revalidates every copied speaker and action actor without retargeting.
 //
 // Lock order is action queue, then rechat: the gates below run their rechat check inside
@@ -189,9 +189,11 @@ public:
             pending_ = PendingRechat{actor, snapshot,
                 std::move(binding),
                 {line.request_id, line.line_id}, caption};
-            // An enrolled parent releases its child only on its exact accepted heard receipt, not caption delivery.
+            // The per-line offer permits overlap only. Serial delivery still requires the exact accepted receipt.
             const auto* said = std::get_if<protocol_native::Dialogue>(&line.payload);
             pending_->receipt_gated = said && (said->receipt_required || said->native_turn);
+            pending_->prepare = said && said->receipt_required && !said->native_turn && caption->on_terminal &&
+                said->timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready();
             pending_->target={cancellation,current_actor->form_id(),current_actor->base_form_id(),
                 current_actor->origin_plugin(),current_actor->base_origin_plugin(),current_actor->playthrough_id(),
                 current_actor->name(),true};
@@ -210,10 +212,31 @@ public:
         const auto now = tasks::TaskLanes::Clock::now();
         if (deferred.prefetch->invalid(now)) prefetched_.reset();
         else if (runtime_paused() || dialogue_.voice_active()) return true;
-        else if (const auto released = parent_released(deferred); released != true &&
-            (deferred.receipt_gated || !client_.timed_rechat_ready())) {
-            if (released == false) { deferred.prefetch->cancel(); prefetched_.reset(); }
-        } else if (auto lines = deferred.prefetch->take(now, !deferred.receipt_gated && client_.timed_rechat_ready())) {
+        else if (const auto released = parent_released(deferred); released == false) {
+            deferred.prefetch->cancel();
+            prefetched_.reset();
+        } else if (auto lines = deferred.prefetch->take(now, client_.timed_rechat_ready(),
+                       deferred.prepare, released == true)) {
+            // Only a completed, explicit refusal before reservation permits a new serial request.
+            if (deferred.prepare && released == true && lines->size() == 3 &&
+                std::holds_alternative<protocol_native::Start>(lines->front().payload) &&
+                std::holds_alternative<protocol_native::End>(lines->back().payload)) {
+                const auto* status = std::get_if<protocol_native::Status>(&(*lines)[1].payload);
+                if (status && status->code == "rechat_complete" && status->detail == "wait_for_receipt") {
+                    if (pending_ || capture_) {
+                        deferred.prefetch->cancel();
+                        prefetched_.reset();
+                        return true;
+                    }
+                    deferred.binding.cancellation = deferred.caption->cancellation;
+                    deferred.prefetch->cancel();
+                    deferred.prefetch.reset();
+                    deferred.prepare = false;
+                    pending_ = std::move(deferred);
+                    prefetched_.reset();
+                    return true;
+                }
+            }
             deferred.prefetched_lines = std::move(*lines);
             capture_ = std::move(deferred);
             prefetched_.reset();
@@ -231,7 +254,7 @@ public:
         // Lock order is action queue, then rechat; no action may be queued while the parent is promoted.
         return actions_.while_idle([&] {
             std::scoped_lock lock{mutex_};
-            if (!capture_ && pending_ && !pending_->receipt_gated && playing &&
+            if (!capture_ && pending_ && (!pending_->receipt_gated || pending_->prepare) && playing &&
                 playing->caption == pending_->caption && pending_->response_complete &&
                 !pending_->binding.cancellation.is_cancelled() &&
                 pending_->caption->delivery->load(std::memory_order_acquire) == presentation::DialogueDelivery::playing) {
@@ -421,6 +444,7 @@ private:
         std::shared_ptr<RechatPrefetch> prefetch;
         std::optional<std::vector<protocol_native::Line>> prefetched_lines;
         bool receipt_gated{};
+        bool prepare{};
         std::optional<tasks::TaskLanes::Clock::time_point> delivered_at;
         std::unordered_map<std::uint32_t, std::string> runtime_ids;
         std::uint64_t pause_revision{};

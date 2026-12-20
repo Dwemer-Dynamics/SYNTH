@@ -150,6 +150,8 @@ public:
         InventoryItemSnapshot item;
         InteractStack stack;
         std::uint32_t amount;
+        bool give{};
+        bool recipient_teammate{};
     };
 
     using InteractRows = std::vector<InventoryItemSnapshot>;
@@ -178,6 +180,7 @@ public:
         if (rows.empty() || session.is_cancelled()) return {};
         // The synchronous reader may retire this opening. Never lend it a reference into rows_.
         const auto recipient = rows_.front();
+        const bool teammate = std::ranges::find(now.actors(), recipient.form, &ActorSnapshot::form_id)->teammate();
         const auto frame = now.frame();
         const auto ticks = now.game_time_ticks();
         const auto captured = now.captured_at();
@@ -189,20 +192,20 @@ public:
         });
         if (rows.empty()) return {};
         auto offered = std::make_shared<const InteractRows>(std::move(rows));
-        interact_.emplace(InteractState{std::move(donor), offered, std::move(evidence), frame, ticks, captured});
+        interact_.emplace(InteractState{std::move(donor), offered, std::move(evidence), frame, ticks, captured, teammate});
         return offered;
     }
 
     // The caller can supply only a one-based offered row and a bounded quantity.
     [[nodiscard]] bool select_interact(Opening page, const CancellationToken& session,
-                                       std::uint32_t row, std::uint32_t amount) {
+                                       std::uint32_t row, std::uint32_t amount, bool give = false) {
         if (!interact_ || !interact_->rows || page != opening_ || !session_.same_owner(session) ||
             session.is_cancelled() || !row || row > interact_->rows->size()) return false;
         const auto& item = (*interact_->rows)[row - 1];
         if (!amount || amount > 1'000'000 || amount > item.count) return false;
         interact_->choice = std::make_shared<const InteractChoice>(
             InteractChoice{page, session, playthrough_, scene_, interact_->donor, rows_.front(), item,
-                           interact_->evidence.at(item.form_id), amount});
+                           interact_->evidence.at(item.form_id), amount, give, interact_->recipient_teammate});
         interact_->rows.reset();
         return true;
     }
@@ -369,6 +372,7 @@ private:
         std::uint64_t frame;
         std::uint64_t game_ticks;
         SnapshotClock::time_point captured;
+        bool recipient_teammate;
         std::shared_ptr<const InteractChoice> choice{};
     };
     std::optional<InteractState> interact_;

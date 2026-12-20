@@ -125,12 +125,16 @@ final class NativeHistorySql
         $parentSequence = "CASE WHEN n.context_payload->'loaded_context'->>'context_sequence' ~ '^[1-9][0-9]{0,15}$'
             THEN (n.context_payload->'loaded_context'->>'context_sequence')::bigint ELSE NULL END";
         return "native_ancestry AS (
-            SELECT c.session_id,c.generation,c.snapshot_sequence,c.playthrough_id,c.history_event_id,c.context_payload,
+            SELECT c.session_id,c.generation,c.snapshot_sequence,c.playthrough_id,c.history_event_id,
+                CASE WHEN c.history_parent IS NULL THEN c.context_payload
+                    ELSE jsonb_set(c.context_payload, '{loaded_context}', c.history_parent) END AS context_payload,
                 {$readerSql} AS reader_identity_id,c.player_identity_id AS reader_player_id,{$batch}
                 1 AS depth, ARRAY[c.session_id||'/'||c.generation||'/'||c.snapshot_sequence] AS path
             FROM public.core_runtime_context c JOIN public.core_runtime_session r USING (session_id) {$selection}
             UNION ALL
-            SELECT p.session_id,p.generation,p.snapshot_sequence,p.playthrough_id,p.history_event_id,p.context_payload,
+            SELECT p.session_id,p.generation,p.snapshot_sequence,p.playthrough_id,p.history_event_id,
+                CASE WHEN p.history_parent IS NULL THEN p.context_payload
+                    ELSE jsonb_set(p.context_payload, '{loaded_context}', p.history_parent) END AS context_payload,
                 n.reader_identity_id,n.reader_player_id,{$parentBatch}
                 n.depth+1,n.path||(p.session_id||'/'||p.generation||'/'||p.snapshot_sequence)
             FROM native_ancestry n JOIN public.core_runtime_context p
@@ -386,15 +390,16 @@ final class NativeHistorySql
                 AND h.event_payload#>>'{synth_wait_consequence,schema}'='synth.wait.consequence.v1'
                 AND h.event_payload#>'{synth_wait_consequence,result}'=wt.result AND wt.result=wr.canonical_event#>'{payload,result}'
                 AND h.event_payload->>'data'=h.event_payload#>>'{synth_wait_consequence,message}'
-                AND wr.event_type='action_result' AND wr.canonical_event->>'protocol_version'='2' AND wr.canonical_event->>'runtime_variant'='flat'
+                AND wr.event_type='action_result' AND wr.canonical_event->>'protocol_version'='2' AND wr.canonical_event->>'runtime_variant' IN ('flat','vr')
                 AND wr.canonical_event->>'context_sequence'=wo.canonical_event->>'context_sequence'
-                AND wo.event_type IN ('input_text','input_audio') AND wo.canonical_event->>'protocol_version'='2' AND wo.canonical_event->>'runtime_variant'='flat'
+                AND wo.event_type IN ('input_text','input_audio') AND wo.canonical_event->>'protocol_version'='2' AND wo.canonical_event->>'runtime_variant'=wr.canonical_event->>'runtime_variant'
                 AND h.event_payload#>>'{synth_wait_consequence,origin_sha256}'=wo.event_sha256
                 AND ((wi.action_name IN ('WaitHere','wait_here') AND wi.capability='action.wait_here' AND h.event_payload#>>'{synth_wait_consequence,action}'='wait_here')
                     OR (wi.action_name IN ('ReleaseWait','release_wait') AND wi.capability='action.release_wait' AND h.event_payload#>>'{synth_wait_consequence,action}'='release_wait'))
                 AND ((h.event_payload#>'{synth_wait_consequence,verified}')='false'::jsonb OR
                     ((h.event_payload#>'{synth_wait_consequence,verified}')='true'::jsonb AND wt.status='succeeded'
-                        AND wr.canonical_event->'capabilities' @> '[\"action.wait_verified\"]'::jsonb AND wo.canonical_event->'capabilities' @> '[\"action.wait_verified\"]'::jsonb
+                        AND ((wr.canonical_event->>'runtime_variant'='flat' AND wr.canonical_event->'capabilities' @> '[\"action.wait_verified\"]'::jsonb AND wo.canonical_event->'capabilities' @> '[\"action.wait_verified\"]'::jsonb)
+                        OR (wr.canonical_event->>'runtime_variant'='vr' AND wr.canonical_event->'capabilities' @> '[\"action.vr_wait_verified.v1\"]'::jsonb AND wo.canonical_event->'capabilities' @> '[\"action.vr_wait_verified.v1\"]'::jsonb))
                         AND CASE WHEN octet_length(wt.result->>'detail')<=1024 AND synth_meta.json_object_has_unique_keys(wt.result->>'detail') THEN (wt.result->>'detail')::jsonb END=h.event_payload#>'{synth_wait_consequence,proof}'
                         AND h.event_payload#>>'{synth_wait_consequence,proof,schema}'='synth.action.wait.result.v1'
                         AND h.event_payload#>>'{synth_wait_consequence,proof,action_id}'=wi.action_id

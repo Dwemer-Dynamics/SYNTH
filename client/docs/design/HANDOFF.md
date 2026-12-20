@@ -1,5 +1,10 @@
 # SYNTH developer handoff
 
+## Flat offscreen schedules
+
+Ship the rebuilt gameplay plugin and flat Wait controller together. See [NPC tasks](NPC-TASKS.md#offscreen-routes-and-work).
+One private slot handles marker navigation and location work. Verify actual low-process movement in game.
+
 ## Barter quantity offers
 
 The flat position reader supports an explicit, single-vendor [quantity observation](../../../server/docs/PROTOCOL.md#barter-quantity-offers).
@@ -46,7 +51,9 @@ Native acceptance remains open.
 
 ## Room rentals
 
-An innkeeper referral leaves payment and bed ownership with Fallout. Use Talk to see whether the room is available.
+An innkeeper referral leaves payment and bed ownership with the game. Use Talk to confirm. On flat, Tony and Clair can show a live rate and observed caps removal with bed assignment.
+A new inquiry checks current ownership after interruption without reconstructing an old payment. Yefim and VR
+remain referral only. Only the game grants access, charges, expires the room and restores ownership.
 
 ## Manual conversation groups
 
@@ -315,6 +322,10 @@ wait script and compiled nothing new. A loopback prompt check with a fake provid
 reaches only the granted witness. A source review found no wrong-grant defect; audio start and
 queue pressure remain in-game checks. There is no model-answer review, game run or migration. See
 [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md).
+
+Flat also supports optional [local response dubs](VANILLA-DIALOGUE-WITNESSES.md#local-response-dubs).
+The session owns the author pack and residency. Playback owns a separate cancellable voice.
+No server or save schema changes. Native playback needs game acceptance.
 
 ## Player reading candidate
 

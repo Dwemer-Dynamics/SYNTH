@@ -22,13 +22,20 @@ def digest(data):
 
 
 def controller_source(vr=False):
-    """VR binds only the order natives. Never ship unrelated unbound entry points."""
+    """VR binds orders and the confirmed inventory controller. Never ship unrelated unbound entry points."""
     source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()
     if not vr:
-        return source
+        return source + (ROOT / 'papyrus/Source/FlatRoom.psc.inc').read_bytes()
     start = source.index(b'; Companion orders (SYNTH_OrderOwnership')
     end = source.index(b'EndFunction', source.index(b'Function ResetOrdersByFormId(', start))
-    return source.splitlines()[0] + b'\n\n' + source[start:end] + b'EndFunction\n'
+    orders = source[start:end] + b'EndFunction\n'
+    callback = orders.index(b'    FinishedOrder(ticket, success)', orders.index(b'Function ResetOrdersByFormId('))
+    orders = orders[:callback] + b'    ObservedOrder(ticket, 0, ResetVrWait(ticket), 0)\n' + orders[callback:]
+    wait = (ROOT / 'papyrus/Source/VrWait.psc.inc').read_bytes().replace(b'\r\n', b'\n')
+    reset = b'Function ResetOrdersByFormId(String ticket) Global'
+    orders = orders.replace(reset, reset + b'\n    VrInventoryReceiptReady(ticket)')
+    inventory = (ROOT / 'papyrus/Source/VrInventory.psc.inc').read_bytes().replace(b'\r\n', b'\n')
+    return source.splitlines()[0] + b'\n\n' + orders + b'\n' + wait + b'\n' + inventory
 
 
 def canonical(data, vr=False):
@@ -62,14 +69,16 @@ def canonical(data, vr=False):
     if objects != 1 or name >= len(strings) or strings[name].lower() != 'synthwait':
         raise ValueError('unowned executable script')
     required = {'CurrentOrder', 'FinishedOrder', 'ObservedOrder', 'OrderByFormIds', 'ResetOrdersByFormId'}
-    if not vr:
+    if vr:
+        required |= {'VrWaitByFormIds', 'ResetVrWait', 'VrInventoryReceiptReady', 'ClaimVrInventory', 'FinishedVrInventory', 'VrInventoryByFormIds'}
+    else:
         required |= {'Current', 'Finished', 'Observed', 'Apply', 'Reset', 'ApplyByFormIds', 'ResetByFormId',
             'RefreshByFormIds', 'HoldActor', 'ReleaseRestraint', 'ReleaseByFormIds', 'ObserveWaitState', 'CurrentAttack', 'FinishedAttack', 'AttackByFormIds',
             'CurrentApproach', 'FinishedApproach', 'ObservedApproach', 'ApproachByFormIds', 'ResetApproachByFormId', 'ApproachSameArea', 'CurrentVisit', 'FinishedVisit', 'ObservedVisit',
-            'VisitByFormIds', 'ResetVisitByFormId', 'CurrentGiftMenu', 'FinishedGiftMenu', 'GiftMenuByFormIds',
+            'VisitByFormIds', 'ResetVisitByFormId', 'CurrentSchedule', 'FinishedSchedule', 'ScheduleByFormIds', 'CurrentGiftMenu', 'FinishedGiftMenu', 'GiftMenuByFormIds',
             'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'MoveToActorByFormIds', 'SurrenderByFormId', 'ReturnHomeByFormIds',
             'SleepByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds', 'MeetArriveByFormIds', 'CurrentTravel',
-            'FinishedTravel', 'TravelByFormIds', 'GestureByFormIds'}
+            'FinishedTravel', 'TravelByFormIds', 'GestureByFormIds', 'RoomWatch', 'ObserveRoom'}
     if not required.issubset(strings) or (vr and 'ApplyByFormIds' in strings):
         raise ValueError('missing wait entry points')
     header = data[:8] + bytes(8)

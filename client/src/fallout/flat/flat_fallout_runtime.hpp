@@ -12,6 +12,16 @@ namespace synth::adapters {
 
 class FlatFalloutRuntime final : public detail::RuntimeBase {
 public:
+    using RoomObserver = std::function<void(std::uint32_t, const core::CancellationToken&)>;
+    void set_room_observer(RoomObserver observer) {
+        assert_game_thread();
+        room_observer_ = std::move(observer);
+    }
+    void observe_room(std::uint32_t host, const core::CancellationToken& token) override {
+        assert_game_thread();
+        if (room_observer_ && token.generation() == generation() && !token.is_cancelled()) room_observer_(host, token);
+    }
+
     using RadioCapturePump = std::function<radio::ProbeObservation(core::RuntimeGeneration)>;
     using RadioActionPump = std::function<radio::ProbeResult(const radio::ProbeRequest&)>;
     FlatFalloutRuntime(detail::CapturePump capture_pump,
@@ -108,6 +118,7 @@ public:
         try { return is_game_thread() && orders_ && orders_(); } catch (...) { return false; }
     }
 private:
+    RoomObserver room_observer_;
     std::function<bool()> orders_;
     TravelPump travel_;
     SayPump say_;
