@@ -1,5 +1,13 @@
 # SYNTH open-alpha acceptance
 
+## Flat offscreen schedules
+
+Track the unloaded actor, marker, B50 aliases and active B51 across several game minutes. Verify
+physical displacement and a single meeting arrival, including a blocked route with no receipt.
+At a work destination check B52, activity, departure and loaded Wait handoff. Test a saved in-flight
+call, replacement, menu, combat, quest alias, conversation and Follow takeover. Check all three
+aliases clear and the previous package ends without changing another owner's orders.
+
 ## Barter quantity offers
 
 On each supported flat build, compare the server command with both lists after sorting and filtering,
@@ -61,6 +69,10 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
   Confirm no gifts, transfers, consumption or companion orders are offered.
 
 ## Room rentals
+
+- [ ] Flat Tony and Clair only. Compare live rate, one caps removal, balance and bed assignment. Check stock
+  expiry and death restore the original NPC owner. Test a changed script binding, split or extra payment,
+  stale status, insufficient caps and reload mid-dialogue. A new inquiry must never debit or replay a receipt.
 
 - [ ] On flat and VR check the Talk hint, decline without payment, rent through the game and check caps, bed, reload, expiry and proprietor death.
 
@@ -373,6 +385,14 @@ commits of the pair combined with vanilla dialogue witnesses and the flat settin
 - [ ] Model answers: witnesses' ordinary and `/talk` answers reflect the line and non-witnesses'
   answers do not.
 - [ ] VR: builds, but capture is unavailable; implement and verify separately.
+
+- [ ] Flat with a trusted single-response pack and AuthoredDubs enabled, hear one matching
+  menu response once. Verify normal NPC volume, repeat after observed absence and no extra
+  captions, mouth changes, witness deliveries or receipts. Verify immediate cutoff on skip,
+  source change, menu exit, native takeover, pause, Stop, load and title return.
+- [ ] Confirm no start on disabled consent, mismatched speaker, voice, text or load order,
+  hidden source, mute hold, delayed or active native handle, busy mouth or unavailable device.
+  Check loose and archived overrides independently. Leave undeclared lines and VR alone.
 
 See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). No gameplay or deployment proof.
 

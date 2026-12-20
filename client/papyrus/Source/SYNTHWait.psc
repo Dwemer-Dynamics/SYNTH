@@ -708,6 +708,65 @@ Function GestureByFormIds(Int actorId, Int idleId) Global
     EndIf
 EndFunction
 
+; One private schedule slot. A reset touches only the schedule quest, including after a load.
+Bool Function CurrentSchedule(String ticket) Global Native
+Function FinishedSchedule(String ticket, Bool success) Global Native
+
+Function ScheduleByFormIds(String ticket, Int questId, Int actorId, Int markerId, Bool work) Global
+    Quest owner = Game.GetForm(questId) as Quest
+    Bool success = False
+    If owner && CurrentSchedule(ticket)
+        If !owner.IsRunning()
+            owner.Start()
+        EndIf
+        ReferenceAlias walker = owner.GetAlias(0) as ReferenceAlias
+        ReferenceAlias place = owner.GetAlias(1) as ReferenceAlias
+        ReferenceAlias worker = owner.GetAlias(2) as ReferenceAlias
+        If owner.IsRunning() && walker && place && worker && CurrentSchedule(ticket)
+            Actor moving = walker.GetReference() as Actor
+            Actor staying = worker.GetReference() as Actor
+            If actorId == 0
+                If CurrentSchedule(ticket)
+                    walker.Clear()
+                EndIf
+                If CurrentSchedule(ticket)
+                    worker.Clear()
+                EndIf
+                If !walker.GetReference() && !worker.GetReference() && CurrentSchedule(ticket)
+                    place.Clear()
+                    If moving && CurrentSchedule(ticket)
+                        moving.EvaluatePackage(False)
+                    EndIf
+                    If staying && staying != moving && CurrentSchedule(ticket)
+                        staying.EvaluatePackage(False)
+                    EndIf
+                    success = !place.GetReference() && CurrentSchedule(ticket)
+                EndIf
+            ElseIf !walker.GetReference() && !worker.GetReference() && !place.GetReference()
+                Actor subject = Game.GetForm(actorId) as Actor
+                ObjectReference spot = Game.GetForm(markerId) as ObjectReference
+                ReferenceAlias target = walker
+                If work
+                    target = worker
+                EndIf
+                If subject && spot && subject != Game.GetPlayer() && !subject.Is3DLoaded() && !spot.Is3DLoaded() && !spot.IsDisabled()
+                    If !subject.IsDead() && !subject.IsDisabled() && !subject.IsPlayerTeammate() && !subject.IsInCombat() && CurrentSchedule(ticket)
+                        place.ForceRefTo(spot)
+                        If place.GetReference() == spot && !subject.Is3DLoaded() && !spot.Is3DLoaded() && !subject.IsPlayerTeammate() && !subject.IsInCombat() && CurrentSchedule(ticket)
+                            target.ForceRefTo(subject)
+                            If target.GetReference() == subject && CurrentSchedule(ticket)
+                                subject.EvaluatePackage(False)
+                                success = target.GetReference() == subject && place.GetReference() == spot && CurrentSchedule(ticket)
+                            EndIf
+                        EndIf
+                    EndIf
+                EndIf
+            EndIf
+        EndIf
+    EndIf
+    FinishedSchedule(ticket, success)
+EndFunction
+
 ; Companion orders (SYNTH_OrderOwnership, SYNTH.esp 0xC00). Per slot: alias slot follows the player, alias 4 + slot sits
 ; on the seat in alias 8 + slot, aliases 12/16/20 + slot follow at walk/jog/run, and alias 24 + slot follows the actor in
 ; alias 28 + slot. Mode 0 follow, 1 sit, 2 release, 3 set pace (seatId carries the pace: 0 default, 1 walk, 2 jog, 3 run;

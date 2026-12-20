@@ -104,6 +104,7 @@ function synth_protocol_prepare_line($db, array $event, bool $claimed, string $t
     ?SYNTHClaimedRequest $owner = null): string
 {
     if ($claimed && in_array($type, ['action', 'social_task'], true)) {
+        if (synth_rechat_preparing($event)) throw new LogicException('rechat_preparation_action');
         \Synth\Managers\ContextManager\Spectator::assertDelivery($db, $event);
     }
     if ($type === 'dialogue' && $claimed && (synth_protocol_owns_rechat($event) || (($event['protocol_version'] ?? 1) === 2
@@ -150,6 +151,7 @@ function synth_receipt_note_route(?string $utterance, bool $enrolled): void
 // True when the caller must not log these rows now: they belong to an enrolled line or wait for its route.
 function synth_receipt_hold_history(string $utterance, array $rows): bool
 {
+    if (synth_rechat_preparing(\Synth\Bootstrap::requestEvent()['json'] ?? [])) return true;
     if ($utterance === '' || !synth_receipt_history_owner()) return false;
     if (array_key_exists($utterance, \Synth\Bootstrap::config('SYNTH_RECEIPT_ROUTED') ?? [])) return \Synth\Bootstrap::config('SYNTH_RECEIPT_ROUTED')[$utterance];
     \Synth\Bootstrap::setAt('SYNTH_RECEIPT_HELD_HISTORY', $utterance, array_merge(
@@ -529,6 +531,11 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         $action['target'] = $target;
     }
     if ($serverCode==='ReleaseWait' || ($serverCode==='WaitHere' && ($event['protocol_version'] ?? 1)===2)) {
+        if (($event['runtime_variant'] ?? '') === 'vr') {
+            $replyLine = \Synth\Managers\ActionsManager\CompanionOrders::claimReplyLine($context['request_id'],$actor);
+            if ($replyLine === null) return null;
+            $action['reply_line_id'] = $replyLine;
+        }
         try { synth_wait_action_validate($db,$event,$action); }
         catch (DomainException) { return null; }
     }
@@ -788,7 +795,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $body = synth_protocol_encode_response_line('response_start', synth_protocol_start_payload($wire), 'start', $wire);
     $statusPayload = ['code' => $status];
     if ($status === 'init_accepted' && \Synth\Managers\ActionsManager\ActionEligibility::vrEquipmentAvailable($event)) {
-        $statusPayload['code'] = 'init_action_inventory_accepted';
+        $statusPayload['code'] = \Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event)
+            ? 'init_vr_exchange_inventory_accepted' : 'init_action_inventory_accepted';
     }
     if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($statusPayload['code'], '_inventory_accepted')
         && \Synth\Managers\ActionsManager\WornGear::supported($event)) $statusPayload['worn_gear'] = true;
@@ -842,6 +850,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($detailEvents) $statusPayload['detail_events'] = true;
     if ($detailEventsV2) $statusPayload['detail_events_v2'] = true;
     if ($detailEventsV3) $statusPayload['detail_events_v3'] = true;
+    if (($event['type'] ?? '') === 'init' && in_array($status, ['init_accepted','init_action_inventory_accepted'], true)
+        && \Synth\Managers\QuestManager\VrQuestStage::offered($event)) $statusPayload['vr_quest_stage'] = true;
     if ($activationEvents) $statusPayload['activation_events'] = true;
     if ($perkEvents) $statusPayload['perk_events'] = true;
     if ($illnessEvents) $statusPayload['illness_events'] = true;
@@ -885,6 +895,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (is_array($detail['spectator'] ?? null) && ($event['type'] ?? '') === 'init'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')) $statusPayload['spectator'] = $detail['spectator'];
     if ($nativeTurn) $statusPayload['native_turn'] = true;
+    if ($nativeTurn && $event['runtime_variant'] === 'vr' && in_array('action.vr_wait_verified.v1', $event['capabilities'], true)) {
+        require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_wait_actions.php';
+        if (synth_wait_runtime_supported($event)) $statusPayload['vr_wait'] = true;
+    }
     if ($nativeTurn && in_array('dialogue.filler.v1', $event['capabilities'], true)) $statusPayload['filler_media'] = true;
     if ($deliveryReceipts && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)) $statusPayload['rechat_timing_enabled'] = true;
     if ($deliveryReceipts) $statusPayload['delivery_receipts'] = true;

@@ -30,9 +30,12 @@ public:
     [[nodiscard]] std::uint64_t unobserved() const noexcept { return unobserved_.load(std::memory_order_relaxed); }
 
     [[nodiscard]] bool enqueue(Snapshot snapshot, std::span<const core::QuestEvent> events) {
-        if (!snapshot || snapshot->variant() != core::RuntimeVariant::flat || snapshot->generation() != generation_ ||
+        if (!snapshot || snapshot->generation() != generation_ ||
             stopped_.load(std::memory_order_acquire) || events.empty() || events.size() > core::QuestEventMailbox::capacity)
             return false;
+        if (snapshot->variant() == core::RuntimeVariant::vr &&
+            (events.size() != 1 || events.front().kind != core::QuestEventKind::stage ||
+             snapshot->player().form_id() != 0x14 || snapshot->active_quests_observation() != "partial")) return false;
         std::unique_lock lock{mutex_, std::try_to_lock};
         if (!lock.owns_lock() || pending_.load(std::memory_order_relaxed) == capacity) {
             dropped_.fetch_add(events.size(), std::memory_order_relaxed);
@@ -86,6 +89,12 @@ public:
                 const auto current = std::ranges::find_if(quests, [&](const auto& quest) {
                     return quest.form_id == event.form_id && visible(quest);
                 });
+                if (slot.snapshot->variant() == core::RuntimeVariant::vr &&
+                    (event.kind != core::QuestEventKind::stage || !fresh(*slot.snapshot) ||
+                     current == quests.end() || current->current_stage != event.stage)) {
+                    unobserved_.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
                 if (fresh(*slot.snapshot) && current != quests.end()) {
                     candidate->batch.events.push_back({event, current->origin_plugin, 0});
                     continue;
@@ -126,7 +135,7 @@ private:
     };
     struct Witness { std::uint32_t form_id{}; std::string origin_plugin; std::uint64_t sequence{}; };
     [[nodiscard]] bool same_player(const core::RuntimeSnapshot& snapshot) const noexcept {
-        return !owner_ || (owner_->player().form_id() == snapshot.player().form_id() &&
+        return !owner_ || (owner_->variant() == snapshot.variant() && owner_->player().form_id() == snapshot.player().form_id() &&
             owner_->player().origin_plugin() == snapshot.player().origin_plugin() &&
             owner_->player().playthrough_id() == snapshot.player().playthrough_id());
     }

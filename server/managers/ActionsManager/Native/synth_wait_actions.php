@@ -1,12 +1,17 @@
 <?php
 
+function synth_wait_runtime_supported(array $event): bool
+{
+    return \Synth\Managers\ActionsManager\CompanionOrders::supportsWaitRuntime($event);
+}
+
 // Waiting changes the addressed NPC, or with WAIT_GROUP_COMMANDS the addressed NPC's eligible teammates on an explicit
 // group command ("Both of you, wait here"). It is never an autonomous or narrator action.
 function synth_wait_action_supported(array $event, string $code): bool
 {
     $name=match ($code) {'WaitHere'=>'wait_here','ReleaseWait'=>'release_wait',default=>null};
     return $name!==null && ($event['protocol_version'] ?? 1)===2
-        && ($event['runtime_variant'] ?? '')==='flat'
+        && synth_wait_runtime_supported($event)
         && in_array($event['type'] ?? '',['input_text','input_audio'],true)
         && in_array($event['payload']['control']['mode'] ?? 'STANDARD',['STANDARD','WHISPER','CLOSE','SHOUT'],true)
         && count(array_diff(['dialogue.turn_ownership','action.'.$name],$event['capabilities'] ?? []))===0;
@@ -59,6 +64,10 @@ function synth_wait_action_validate($db, array $event, array $action): void
     $context=synth_protocol_current_context($db,$event);
     $actor=$context ? synth_protocol_response_actor_identity($db,$event,$context) : null;
     if (!is_array($actor) || strcasecmp($actor['form_id'] ?? '','0x00000014')===0) throw new DomainException('wait_actor_not_owned');
+    if ($event['runtime_variant']==='vr' && (!is_string($action['reply_line_id']??null)
+        || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D',$action['reply_line_id'])
+        || synth_protocol_canonical_json($action['actor'])!==synth_protocol_canonical_json($actor)))
+        throw new DomainException('wait_actor_not_owned');
     if (synth_protocol_canonical_json($action['actor'])===synth_protocol_canonical_json($actor)) return;
     // Another teammate only as a member of this request's group order.
     $plan=synth_wait_group_active_plan($event);
@@ -106,11 +115,13 @@ function synth_wait_result_observation(array $event,string $name,array $actor): 
     if(!in_array($name,['wait_here','release_wait'],true))throw new DomainException('invalid_wait_observation');
     $result=$event['payload']['result']??[];
     if (($result['status']??'')!=='succeeded')return null;
-    if (!in_array('action.wait_verified',$event['capabilities']??[],true))return null;
+    if (!in_array(($event['runtime_variant']??'')==='vr'?'action.vr_wait_verified.v1':'action.wait_verified',$event['capabilities']??[],true))return null;
     $detail=$result['detail']??null;
     try {$proof=is_string($detail)&&strlen($detail)<=1024&&!str_contains($detail,"\0")
         ? json_decode($detail,true,8,JSON_THROW_ON_ERROR):null;}catch(JsonException){$proof=null;}
     if (!is_array($proof)||array_is_list($proof)||array_diff(array_keys($proof),['schema','action_id','action','actor','owned_hold','restrained','lease_ms','reload_policy','owned_package','stationary'])
+        || (($event['runtime_variant']??'')==='vr' && $name==='wait_here'
+            && (!is_string($proof['owned_package']??null) || !preg_match('/^0x[0-9A-F]{2}00090[0-3]$/Di',$proof['owned_package'])))
         || count($proof)!==10 || ($proof['schema']??'')!=='synth.action.wait.result.v1'
         || ($proof['action_id']??null)!==($result['action_id']??null) || ($proof['action']??null)!==$name
         || synth_wait_actor_key($proof['actor']??null)===null || synth_wait_actor_key($proof['actor'])!==synth_wait_actor_key($actor)
@@ -132,7 +143,8 @@ function synth_wait_result_context($db,array $event): array
     $origin=$decode($row['origin_event']);$receipt=$decode($row['receipt_event']);$payload=$decode($row['context_payload']);
     $code=match($row['action_name']){'WaitHere','wait_here'=>'WaitHere','ReleaseWait','release_wait'=>'ReleaseWait',default=>''};
     $name=$code==='WaitHere'?'wait_here':'release_wait';$arguments=is_string($row['arguments'])?json_decode($row['arguments']):$row['arguments'];
-    if ($code==='' || !synth_wait_action_supported($origin,$code) || ($event['protocol_version']??1)!==2 || ($event['runtime_variant']??'')!=='flat'
+    if ($code==='' || !synth_wait_action_supported($origin,$code) || ($event['protocol_version']??1)!==2 || !synth_wait_runtime_supported($event)
+        || $event['runtime_variant']!==$origin['runtime_variant']
         || $row['capability']!=='action.'.$name || $row['target_identity_id']!==null || !($arguments instanceof stdClass)||get_object_vars($arguments)!==[]
         || !in_array('action.'.$name,$event['capabilities']??[],true) || synth_protocol_canonical_json($receipt)!==synth_protocol_canonical_json($event)
         || !hash_equals($row['origin_sha256'],hash('sha256',synth_protocol_canonical_json($origin)))
@@ -142,7 +154,8 @@ function synth_wait_result_context($db,array $event): array
         if(synth_wait_actor_key($candidate)===$key)$actor=$candidate;
     // A group order's member is a captured audience teammate; emission validation already bound it to the order.
     if($actor===null)throw new DomainException('wait_result_owner_mismatch');
-    if(in_array('action.wait_verified',$event['capabilities']??[],true)!==in_array('action.wait_verified',$origin['capabilities']??[],true))throw new DomainException('wait_result_capability_mismatch');
+    $verified=$event['runtime_variant']==='vr'?'action.vr_wait_verified.v1':'action.wait_verified';
+    if(in_array($verified,$event['capabilities']??[],true)!==in_array($verified,$origin['capabilities']??[],true))throw new DomainException('wait_result_capability_mismatch');
     $proof=synth_wait_result_observation($event,$name,$actor);
     if($proof!==null) {
         if(!\Synth\Core\DbManager\Dao\ActionResultDao::current($db)->detailHasUniqueKeys(strval($result['detail'])))throw new DomainException('invalid_wait_observation');
@@ -414,8 +427,8 @@ function synth_wait_record_consequence($db,array $event,array $outcome): void
 function synth_wait_observer_message(array $event,array $states,array $target): array
 {
     $key=synth_wait_actor_key($target);
-    if(($event['protocol_version']??1)!==2||($event['runtime_variant']??'')!=='flat'||$key===null
-        ||!in_array('context.wait_state',$event['capabilities']??[],true)
+    if(($event['protocol_version']??1)!==2||!synth_wait_runtime_supported($event)||$key===null
+        ||!in_array($event['runtime_variant']==='vr'?'context.vr_wait_state.v1':'context.wait_state',$event['capabilities']??[],true)
         ||!in_array($event['type']??'',['input_text','input_audio','action_result','activate','trigger'],true))return [];
     $name=$target['display_name']??'the selected NPC';
     $policy=' Historical success is not an enduring order: a hold lasts at most 90 seconds of unpaused gameplay, and Stop, load or cleanup may release it. Other restraint and follower status are separate.';

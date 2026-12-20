@@ -325,6 +325,7 @@
     const interact = byId('npc-wheel-interact'), picker = byId('interact-dialog');
     const items = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
     const fields = byId('interact-fields'), progress = byId('interact-status'), leave = byId('interact-close');
+    const give = byId('interact-give');
     const canPick = interact && picker && items && quantity && compare && fields && progress && leave &&
         typeof picker.showModal === 'function';
     function retirePicker() {
@@ -341,7 +342,10 @@
         if (!picker.open) return;
         const name = byId('npc-wheel-name').textContent;
         if (data.state === 'choose' && Array.isArray(data.items) && data.items.length) {
-            progress.textContent = 'Paused. Compare your item with what ' + name + ' carries. Nothing will move.';
+            if (give) give.hidden = false;
+            progress.textContent = give ?
+                'Paused. Compare without moving items, or give the selected amount to ' + name + '.' :
+                'Paused. Compare without moving items.';
             items.replaceChildren(...data.items.map((item, index) =>
                 new Option(item.name + ' × ' + item.count, String(index + 1))));
             items.onchange = () => {
@@ -357,7 +361,9 @@
         progress.textContent = data.state === 'compared' ?
             items.selectedOptions[0].text + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
             (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
-            data.state === 'empty' ? 'No eligible items to compare.' : 'Comparison unavailable. Reopen the wheel to try again.';
+            data.state === 'given' ? 'Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
+            data.state === 'uncertain' ? 'Transfer unconfirmed. Check both inventories before trying again.' :
+            data.state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
         leave.textContent = 'Close';
         leave.focus();
     }
@@ -370,6 +376,12 @@
             picker.showModal();
             leave.focus();
             command('interact');
+        };
+        if (give) give.onclick = () => {
+            if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
+            fields.hidden = true;
+            progress.textContent = 'Resuming and checking permission to give...';
+            command('give', {row: Number(items.value), amount: quantity.valueAsNumber});
         };
         compare.onclick = () => {
             if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;

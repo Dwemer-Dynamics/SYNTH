@@ -2,6 +2,11 @@
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/fallout_runtime.hpp"
 #include "fallout/flat/flat_wait_package.hpp"
+#include "fallout/social_task.hpp"
+#include "fallout/flat/flat_order_action.hpp"
+#include "fallout/flat/flat_conversation_approach.hpp"
+#include <RE/B/BGSRefAliasInstanceData.h>
+#include <RE/E/ExtraAliasInstanceArray.h>
 #include <RE/B/BSFurnitureMarker.h>
 #include <RE/T/TESFurniture.h>
 #include <algorithm>
@@ -9,6 +14,7 @@
 #include <cmath>
 #include <mutex>
 #include <random>
+#include <stdexcept>
 
 namespace synth::adapters::commonlib {
 // Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item, Take Held Item and Go To Place: one owned SYNTHWait Papyrus
@@ -165,13 +171,202 @@ class FlatNpcAction final {
             return std::nullopt;
         }
     }
+    // Only the game thread owns the lease. VM callbacks see a ticket and a revocable token.
+    struct ScheduleCall {
+        std::string ticket;
+        core::CancellationToken token;
+        core::SnapshotClock::time_point deadline;
+        bool install{}, done{}, success{}, revoked{};
+    };
+    inline static std::optional<ScheduleCall> schedule_call_;
+    inline static std::optional<runtime::RuntimeActionRequest> route_;
+    inline static bool clean_{}, installed_{}, recovery_{};
+    inline static core::SnapshotClock::time_point retry_{}, check_package_{}, next_schedule_tick_{};
+    inline static std::uint32_t draining_actor_{};
+
+    static bool current_schedule(std::monostate, std::string_view ticket) {
+        std::scoped_lock lock{mutex_};
+        return schedule_call_ && schedule_call_->ticket == ticket && !schedule_call_->done &&
+            !schedule_call_->revoked && core::SnapshotClock::now() < schedule_call_->deadline &&
+            (!schedule_call_->install || !schedule_call_->token.is_cancelled());
+    }
+    static void finished_schedule(std::monostate, std::string_view ticket, bool success) {
+        std::scoped_lock lock{mutex_};
+        if (!schedule_call_ || schedule_call_->ticket != ticket) {
+            recovery_ = true;
+            return;
+        }
+        schedule_call_->done = true;
+        schedule_call_->success = success && !schedule_call_->revoked && core::SnapshotClock::now() < schedule_call_->deadline;
+    }
+
 public:
+    // Reject foreign and unreadable aliases, including quest ownership gained during a trip.
+    static bool free_for_schedule(RE::Actor& actor, RE::TESQuest* allowed = nullptr) {
+        if (!allowed && (draining_actor_ == actor.GetFormID() || (route_ && route_->actor.form_id == actor.GetFormID()))) return false;
+        if (teammate(actor) || actor.talkingToPlayer || !FlatOrderAction::available_for_schedule(actor.GetFormID()) ||
+            !FlatConversationApproach::actions_ready() || FlatWaitPackage::explicit_wait_owned(actor.GetFormID())) return false;
+        const auto kind = FlatConversationApproach::package_type(actor);
+        if (!kind || *kind == static_cast<int>(RE::PTYPE::kDialogue) || *kind == static_cast<int>(RE::PTYPE::kInGameDialogue) ||
+            *kind == static_cast<int>(RE::PTYPE::kFollow) || *kind == static_cast<int>(RE::PTYPE::kEscore) ||
+            *kind == static_cast<int>(RE::PTYPE::kAccompany)) return false;
+        const auto& extra = actor.extraList;
+        if (!extra) return true;
+        const TryReadLock lock{extra->extraRWLock};
+        if (!lock.owns_lock()) return false;
+        auto* aliases = static_cast<RE::ExtraAliasInstanceArray*>(extra->extraData.GetByType(RE::ExtraAliasInstanceArray::TYPE));
+        if (!aliases) return !extra->extraData.HasType(RE::ExtraAliasInstanceArray::TYPE);
+        const TryReadLock aliasLock{aliases->aliasArrayLock};
+        return aliasLock.owns_lock() && aliases->aliasArray.size() <= 1 &&
+            std::ranges::all_of(aliases->aliasArray, [allowed](const auto& item) { return allowed && item.quest == allowed; });
+    }
+
+private:
+    // Verify both participants and the unused actor alias after Papyrus has returned.
+    static bool schedule_aliases(RE::TESQuest& quest, const runtime::RuntimeActionRequest* request) {
+        std::array<std::uint32_t, 3> expected{};
+        if (request) {
+            expected[request->schedule_activity ? 2 : 0] = request->actor.form_id;
+            expected[1] = request->schedule_marker;
+        }
+        for (std::uint32_t i = 0; i < expected.size(); ++i) {
+            RE::ObjectRefHandle handle;
+            if (quest.GetAliasedRef(&handle, i) != &handle) return false;
+            if (!expected[i]) {
+                if (handle) return false;
+            } else {
+                const auto ref = handle.get();
+                if (!ref || ref->GetFormID() != expected[i]) return false;
+            }
+        }
+        return true;
+    }
+
+    static bool eligible_route(RE::Actor& actor, const runtime::RuntimeActionRequest& request, RE::TESQuest* allowed) {
+        auto* marker = place_marker(request);
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || &actor == player || !marker || marker->GetFormID() != request.schedule_marker ||
+            actor.Get3D() || marker->Get3D() || marker->IsDisabled() || actor.IsDisabled() || actor.IsDeleted() ||
+            actor.IsDead(false) || actor.IsInCombat() || actor.GetHostileToActor(player) || actor.lifeState != 0 ||
+            actor.knockState != 0 || actor.inSyncAnim || (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) ||
+            !same_area(actor, *marker) || !free_for_schedule(actor, allowed)) return false;
+        const auto gap = distance(actor, *marker);
+        return std::isfinite(gap) && gap <= 1440 * kPlaceRadius && (gap <= kPlaceRadius) == request.schedule_activity;
+    }
+
+public:
+    static void cancel_route() {
+        if (route_) draining_actor_ = route_->actor.form_id;
+        route_.reset();
+        std::scoped_lock lock{mutex_};
+        if (schedule_call_ && schedule_call_->install) schedule_call_->revoked = true;
+    }
+
+    // Drain the previous VM writer before resetting the three private aliases or issuing another lease.
+    static void tick_schedule(core::SnapshotClock::time_point now, core::RuntimeGeneration generation) {
+        if (now < next_schedule_tick_) return;
+        next_schedule_tick_ = now + std::chrono::milliseconds{250};
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* owner = data ? data->LookupForm<RE::TESQuest>(0xB50, "SYNTH.esp") : nullptr;
+        // A stale completion can leave aliases behind. Let the current writer finish before checking ownership.
+        bool reconcile = false;
+        {
+            std::scoped_lock lock{mutex_};
+            if (recovery_ && !schedule_call_) {
+                recovery_ = clean_ = false;
+                reconcile = true;
+            }
+        }
+        if (route_) {
+            auto* actor = RE::TESForm::GetFormByID<RE::Actor>(route_->actor.form_id);
+            bool sameSave = false;
+            try {
+                sameSave = route_->actor.playthrough_id == playthrough_id();
+            } catch (const std::runtime_error&) {
+                // A transition can retire the save context before the next world-ready frame.
+            }
+            if (!sameSave || !owner || !actor || route_->cancellation.is_cancelled() || route_->cancellation.generation() != generation ||
+                menu_mode_active() || (!installed_ && now >= route_->deadline) ||
+                !runtime::social_plugin_equal(origin_plugin(*actor), route_->actor.origin_plugin) ||
+                !eligible_route(*actor, *route_, owner)) cancel_route();
+            else if (reconcile && !installed_ && !schedule_aliases(*owner, nullptr)) cancel_route();
+            else if (installed_ && (reconcile || now >= check_package_)) {
+                auto* package = data->LookupForm<RE::TESPackage>(route_->schedule_activity ? 0xB52 : 0xB51, "SYNTH.esp");
+                if (!package || FlatWaitPackage::active_package_id(*actor) != package->GetFormID() ||
+                    !schedule_aliases(*owner, &*route_)) cancel_route();
+                check_package_ = now + std::chrono::seconds{1};
+            }
+        }
+        bool resetReturned = false;
+        {
+            std::scoped_lock lock{mutex_};
+            if (schedule_call_) {
+                if (!schedule_call_->done) return;
+                clean_ = !schedule_call_->install && schedule_call_->success;
+                resetReturned = clean_;
+                installed_ = schedule_call_->install && schedule_call_->success;
+                check_package_ = now + std::chrono::seconds{5};
+                if (!schedule_call_->success) {
+                    if (route_) draining_actor_ = route_->actor.form_id;
+                    route_.reset();
+                    retry_ = now + std::chrono::seconds{1};
+                }
+                schedule_call_.reset();
+            }
+        }
+        if (resetReturned && (!owner || !schedule_aliases(*owner, nullptr))) {
+            clean_ = false;
+            retry_ = now + std::chrono::seconds{1};
+        }
+        if (!owner || menu_mode_active() || now < retry_) return;
+        if (clean_ && draining_actor_) {
+            auto* previous = RE::TESForm::GetFormByID<RE::Actor>(draining_actor_);
+            if (previous && previous->currentProcess) {
+                const auto active = FlatWaitPackage::active_package_id(*previous);
+                if (!active) return;
+                for (auto id : {0xB51U, 0xB52U}) {
+                    auto* package = data->LookupForm<RE::TESPackage>(id, "SYNTH.esp");
+                    if (package && *active == package->GetFormID()) return;
+                }
+            }
+            draining_actor_ = 0;
+        }
+        if (route_ ? installed_ : clean_) return;
+        auto* game = RE::GameVM::GetSingleton();
+        const auto vm = game ? game->GetVM() : nullptr;
+        if (!vm) return;
+        std::random_device entropy;
+        std::string ticket;
+        for (int i = 0; i < 4; ++i) ticket += std::to_string(entropy()) + "-";
+        {
+            std::scoped_lock lock{mutex_};
+            schedule_call_ = ScheduleCall{ticket, route_ ? route_->cancellation : core::CancellationToken{},
+                now + std::chrono::seconds{5}, route_.has_value()};
+            clean_ = false;
+        }
+        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+        if (!vm->DispatchStaticCall("SYNTHWait", "ScheduleByFormIds", callback, ticket,
+            std::bit_cast<std::int32_t>(owner->GetFormID()), std::bit_cast<std::int32_t>(route_ ? route_->actor.form_id : 0U),
+            std::bit_cast<std::int32_t>(route_ ? route_->schedule_marker : 0U), route_ && route_->schedule_activity))
+            finished_schedule({}, ticket, false);
+    }
+
     static bool bind(RE::BSScript::IVirtualMachine& vm) {
         bool ok=vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","CurrentNpcAction",current,false));
         ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","FinishedNpcAction",finished,false));
+        ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","CurrentSchedule",current_schedule,false));
+        ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","FinishedSchedule",finished_schedule,false));
         return ok;
     }
-    static void retire() { std::scoped_lock lock{mutex_};job_.reset(); }
+    static void retire() {
+        std::scoped_lock lock{mutex_};
+        job_.reset();
+        schedule_call_.reset();
+        route_.reset();
+        clean_ = installed_ = false;
+        draining_actor_ = 0;
+        retry_ = next_schedule_tick_ = {};
+    }
     // Whole game days passed (GameDaysPassed, the day of the server's gamets) and the minute of the game day (GameHour),
     // for the daily routine and a meeting's once_day; nothing until a game runs.
     static std::optional<std::pair<std::uint32_t,std::uint16_t>> game_clock() noexcept {
@@ -210,6 +405,17 @@ public:
         }
         // A new action only: a pending one is judged by its result above, even mid-animation.
         if (menu_mode_active()) return {Status::unavailable,"a menu is open"};
+        if (request.schedule_marker) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (!clean_ || draining_actor_ || route_ || !data || !data->LookupForm<RE::TESPackage>(request.schedule_activity ? 0xB52 : 0xB51, "SYNTH.esp") ||
+                request.name != Name::go_to_place || request.observe_place || !request.action_id.starts_with("schedule:route:") ||
+                !eligible_route(actor, request, nullptr))
+                return {Status::unavailable, "schedule package unavailable"};
+            route_ = request;
+            return {Status::succeeded, "schedule lease queued; movement unconfirmed"};
+        }
+        if (!request.observe_place && request.action_id.starts_with("schedule:") && !free_for_schedule(actor))
+            return {Status::unavailable, "the NPC has another owner"};
         const bool loaded=actor.Get3D()!=nullptr;
         if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled() || (loaded && !actor.currentProcess) ||
             (!loaded && !request.observe_place) ||
@@ -236,6 +442,7 @@ public:
             result.at_place=near(actor,*marker,kPlaceRadius);
             result.observed_marker=marker->GetFormID();
             result.schedule_loaded=loaded;
+            result.schedule_draining=draining_actor_==actor.GetFormID() || (route_ && route_->actor.form_id==actor.GetFormID());
             if (loaded && result.at_place && FlatWaitPackage::schedule_owner(request))
                 result.schedule_held=FlatWaitPackage::wait_observation(actor.GetFormID(),&request).value_or(false);
             // Straight-line estimate only. Never infer a path across interiors or worldspaces.

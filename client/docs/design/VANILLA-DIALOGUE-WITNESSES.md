@@ -85,3 +85,33 @@ first-observed basis, sampling, dependence on subtitle settings and residency ke
 fixed 1000-unit radius. No real provider has been called. There is no in-game evidence, VR capture
 is unavailable although the VR DLL builds, native gameplay and performance are unmeasured, and
 there is no schema or database migration. Nothing is deployed.
+
+## Local response dubs
+
+Flat 1.11.240 only, off by default. A trusted ESP author can supply a short recording for a
+single intentionally unvoiced INFO in the player's dialogue menu. The author must own the INFO,
+verify exactly one direct response with no shared data, sound descriptor, placeholder, loose
+or archived voice for this actor and language, and have permission to use the recording.
+The declaration is the authority. SYNTH cannot independently verify the author or media absence.
+Do not enable a pack alongside voice or dialogue overrides. Recheck after load order or language changes.
+
+Place this UTF-8 array in `Data/F4SE/Plugins/SYNTH/Dubs/unvoiced-v1.json`. Replace the example
+with exact loaded eight-digit hexadecimal INFO and actor reference IDs, origin filenames,
+NPC voice editor ID and displayed text. A pack allows 64 unique INFOs and 64 KiB of JSON.
+
+```json
+[{"info":"020000A1","plugin":"Example.esp","speaker":"010000B2","speakerPlugin":"Actor.esm",
+  "voice":"ExampleVoice","text":"Hello.","author":"sole-unvoiced-response"}]
+```
+
+Supply `020000A1.pcm` beside it, using the INFO spelling and headerless mono 16 kHz signed
+16-bit little-endian samples, up to three seconds. A malformed pack or missing clip disables the
+pack. Players opt in with `AuthoredDubs=true` under `[Audio]` in `SYNTH_custom.ini` and restart
+the session. Remove the override to disable. Local playback uses VoiceVolume and no service.
+
+A new sampled residency can start once while the game and playback are ready. A line already
+present on first observation, a denied start or an interrupted line never queues for later.
+Any allocated index-zero dialogue sound vetoes playback. An unavailable sample stops the dub.
+A skip must change the observed source or close the menu to be visible. Identical repeats
+between samples can merge. Subtitles off can remove the source. The local voice is centered,
+does not drive lip sync and never grants witnesses or receipts.

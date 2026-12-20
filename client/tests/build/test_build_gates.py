@@ -373,7 +373,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn('NativeFaultRecorder::phase(phase)', entry)
         self.assertIn("pump_trace = PumpTrace::done;", entry)
         self.assertIn("phase markers disabled", entry)
-        self.assertLess(entry.index("pump_runtime_impl();"), entry.index("finish_pump_trace();"))
+        self.assertLess(entry.index("pump_runtime_impl(dub_checked);"), entry.index("finish_pump_trace();"))
         self.assertIn("first post-session engine-update pump entered", entry)
         for phase in (
             "dispatcher drain",
@@ -408,7 +408,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("engine_thread_ = std::thread", playback)
         self.assertIn("CoInitializeEx(nullptr, COINIT_MULTITHREADED)", playback)
 
-        pump = entry.index("void pump_runtime_impl()")
+        pump = entry.index("void pump_runtime_impl(bool& dub_checked)")
         lifecycle = entry.index("void apply_lifecycle(", pump)
         pump_body = entry[pump:lifecycle]
         self.assertNotIn("PluginSession(", pump_body)
@@ -1108,7 +1108,20 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         promote = rechat.split('bool promote_playing_parent() {', 1)[1].split('bool pump_delivered_parent(', 1)[0]
         self.assertIn('playing->caption == pending_->caption && pending_->response_complete', promote)
         self.assertIn('return actions_.while_idle([&] {', promote)
-        self.assertIn('if (!capture_ && pending_ && !pending_->receipt_gated && playing &&', promote)
+        self.assertIn('if (!capture_ && pending_ && (!pending_->receipt_gated || pending_->prepare) && playing &&', promote)
+        self.assertIn('pending_->receipt_gated = said && (said->receipt_required || said->native_turn);', rechat)
+        self.assertIn('pending_->prepare = said && said->receipt_required && !said->native_turn && caption->on_terminal && '
+                      'said->timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready();',
+                      " ".join(rechat.split()))
+        client = read("src/client/synth_client.hpp")
+        self.assertIn('timed_rechat_.store(supported_init && status->rechat_timing && '
+                      'std::ranges::find(options_.capabilities, "speech.rechat_timing.v1") != options_.capabilities.end());',
+                      " ".join(client.split()))
+        self.assertIn('return timed_rechat_.load() && rechat_scene_ready() && delivery_receipts_ready();', client)
+        prefetch = read("src/client/rechat_prefetch.hpp")
+        self.assertIn('if (enrolled && !accepted) return {};', prefetch)
+        self.assertIn('if (enrolled && (!parent_->prepare_rechat || !parent_->on_terminal)) return {};', prefetch)
+        self.assertIn('(enrolled && next->timing != protocol_native::Dialogue::Timing::overlap)', prefetch)
         self.assertIn('if (rechat_.pump_prefetched()) return;', session)
         self.assertIn('if (rechat_.promote_playing_parent()) return;', session)
         self.assertIn('return actions_.try_while_idle([&] {', rechat)
@@ -1143,7 +1156,13 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn('open_mic_passive_recording_ = true;', passive_voice)
         self.assertNotIn('is_cancelled() || runtime_paused()', capture_target)
         self.assertIn('diagnostics::ConversationStage::prefetch_received', rechat)
-        deferred = rechat.split('else if (auto lines = deferred.prefetch->take(now, !deferred.receipt_gated && client_.timed_rechat_ready()))', 1)[1].split('return true;', 1)[0]
+        deferred = " ".join(rechat.split()).split(
+            'else if (auto lines = deferred.prefetch->take(now, client_.timed_rechat_ready(), deferred.prepare, released == true)) {',
+            1)[1].split('bool promote_playing_parent()', 1)[0]
+        self.assertIn('if (deferred.prepare && released == true && lines->size() == 3 &&', deferred)
+        self.assertIn('status->code == "rechat_complete" && status->detail == "wait_for_receipt"', deferred)
+        fallback = deferred.split('status->detail == "wait_for_receipt") {', 1)[1].split('} }', 1)[0]
+        self.assertIn('deferred.prepare = false; pending_ = std::move(deferred); prefetched_.reset(); return true;', fallback)
         self.assertIn('capture_ = std::move(deferred)', deferred)
         self.assertNotIn('route_line_(', deferred)
         release = rechat.split('if (rechat->prefetched_lines) {', 1)[1].split('rechat->snapshot=std::move(snapshot)', 1)[0]
@@ -1208,12 +1227,16 @@ class PowerShellBuildScriptTests(unittest.TestCase):
                 self.assertIn("$env:OS -eq 'Windows_NT'", script)
                 self.assertNotRegex(script, r"if \(-not \$IsWindows\)")
 
-    def test_consume_is_flat_only_and_requires_its_acknowledged_receipt_contract(self) -> None:
+    def test_consume_requires_acknowledged_desktop_or_vr_receipts(self) -> None:
         capabilities = read("src/client/context_publication.hpp").split("static std::vector<std::string> capabilities(", 1)[1].split("return result;", 1)[0]
         flat_capabilities = flat_capability_block(capabilities)
-        for capability in ('"action.consume"', '"action.consume_inventory"'):
-            self.assertIn(capability, flat_capabilities)
-            self.assertEqual(capabilities.count(capability), 1)
+        self.assertIn('"action.consume"', flat_capabilities)
+        self.assertIn('"action.consume_inventory"', flat_capabilities)
+        self.assertEqual(capabilities.count('"action.consume_inventory"'), 1)
+        client = read("src/client/synth_client.hpp")
+        self.assertIn('consumption_negotiated_.store(vr_exchange || consumption_support,', client)
+        self.assertIn('consumption_support = supported_init && (transfer_support || status->code == '
+                      '"init_consume_inventory_accepted") && uses_consumption_contract();', " ".join(client.split()))
         execution = read("src/client/action_execution.hpp").split("void execute_action(PendingAction pending)", 1)[1].split(
             "static protocol_native::Identity identity(", 1)[0]
         self.assertLess(execution.index("!client_.consumption_ready()"), execution.index("dispatcher_.try_enqueue("))
@@ -1221,6 +1244,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn('(action.name=="consume" && client_.consumption_ready())', execution)
         native = read("src/fallout/commonlib_actions.hpp")
         self.assertIn("case runtime::RuntimeActionName::consume:", native)
+        self.assertIn("if (request.name == runtime::RuntimeActionName::consume) return VrInventory::apply(*actor, request);", native)
         self.assertNotIn("actor->DrinkPotion(", native)
         self.assertNotIn("REL::ID(2698330)", native)
         self.assertIn("main->threadID != REX::W32::GetCurrentThreadId()", native)
@@ -1306,16 +1330,56 @@ class PowerShellBuildScriptTests(unittest.TestCase):
                 self.assertIn("$LASTEXITCODE", script)
                 self.assertIsNone(direct_command.search(script))
 
-    def test_transfer_requires_paired_native_evidence_and_flat_advertisement(self) -> None:
+    def test_transfer_requires_paired_native_evidence_and_negotiated_vr_consent(self) -> None:
         session = read("src/client/action_execution.hpp")
         capabilities = read("src/client/context_publication.hpp").split("static std::vector<std::string> capabilities(", 1)[1].split("return result;", 1)[0]
         self.assertNotIn('"action.give_item"', capabilities)
-        flat = capabilities.split("if (variant == core::RuntimeVariant::flat) {", 1)[1].split("if (variant == core::RuntimeVariant::vr)", 1)[0]
-        for capability in ('"action.give_item_to"', '"action.transfer_inventory"',
-                           '"action.give_caps_to"', '"action.caps_inventory"',
-                           '"action.take_caps_from_player"', '"action.player_caps_inventory"'):
-            self.assertIn(capability, flat)
-            self.assertEqual(capabilities.count(capability), 1)
+        flat = flat_capability_block(capabilities)
+        for action, receipt in (("give_item_to", "transfer_inventory"), ("give_caps_to", "caps_inventory"),
+                                ("take_caps_from_player", "player_caps_inventory")):
+            self.assertIn(f'"action.{action}"', flat)
+            self.assertIn(f'"action.{receipt}"', flat)
+            self.assertEqual(capabilities.count(f'"action.{receipt}"'), 1)
+
+        # VR offers all six actions together. Equipment alone never grants an exchange.
+        vr = read("src/vr/plugin_entry.cpp")
+        self.assertIn("vr_equipment_ready, exchange_receipt.ready() && VrInventory::ready(),", vr)
+        self.assertIn('if (variant == core::RuntimeVariant::vr) { result.push_back("runtime.hmd_pose"); '
+                      'result.push_back("runtime.controller_pose"); '
+                      'if (vr_equipment && result.size() + 3 <= capabilities_max) { vr_equipment_offered = true;',
+                      " ".join(capabilities.split()))
+        self.assertEqual(capabilities.count("vr_equipment_offered = true;"), 1)
+        offer = capabilities.split(
+            "if (vr_equipment_offered && vr_exchange && result.size() + 7 <= capabilities_max) {", 1)[1].split("}", 1)[0]
+        actions = {"consume", "give_item_to", "give_caps_to", "take_caps_from_player", "take_item_from_player", "open_inventory"}
+        tokens = r'"action\.([\w.]+)"'
+        self.assertCountEqual(re.findall(tokens, offer), actions | {"vr_exchange.v1"})
+        self.assertEqual(capabilities.count('"action.vr_exchange.v1"'), 1)
+        for action in actions:
+            self.assertEqual(capabilities.count(f'"action.{action}"'), 2)
+        client = read("src/client/synth_client.hpp")
+        self.assertIn('const bool vr_runtime = framed_init && options_.runtime_variant == "vr" && options_.runtime_version == "1.2.72";', client)
+        grant = client.split(
+            'const bool vr_exchange = vr_runtime && status->code == "init_vr_exchange_inventory_accepted" &&', 1)[1].split('const bool vr_equipment =', 1)[0]
+        self.assertIn("uses_action_inventory_contract() && std::ranges::all_of(", grant)
+        self.assertIn("std::ranges::find(options_.capabilities, token) != options_.capabilities.end()", grant)
+        self.assertCountEqual(re.findall(tokens, grant), actions | {"vr_exchange.v1", "equip_item", "unequip_item"})
+        for feature in ("transfer", "caps", "player_caps", "player_item", "gift_menu"):
+            self.assertIn(f"{feature}_negotiated_.store(vr_exchange || {feature}_support,", client)
+
+        self.assertIn("VrInventory::prompt(!choice.label.empty(), choice.label.empty() &&", vr)
+        self.assertIn("if (reset) dashboard.reset();", vr)
+        inventory = read("src/fallout/vr/VrInventory.h")
+        self.assertIn("if (decline) { reset = true; cancel();", " ".join(inventory.split()))
+        self.assertIn('if (!hold) return {}; reset = true; if (!std::exchange(j.reviewed, true)) '
+                      'return "Hold again to approve | " + j.summary; j.approved = true;', " ".join(inventory.split()))
+        self.assertEqual(inventory.count("j.approved = true;"), 1)
+        finish = inventory.split("static void finished(", 1)[1].split("ticket->success =", 1)[0]
+        self.assertIn("if (!ticket || ticket->key != key || !ticket->claimed || ticket->done || "
+                      "ticket->receipt != receipt) return;", " ".join(finish.split()))
+        self.assertIn("summary, std::move(source), std::move(target)}); return waiting();", " ".join(inventory.split()))
+        self.assertLess(inventory.index("if (job && !job->approved) return waiting();"),
+                        inventory.index('DispatchStaticCall("SYNTHWait", "VrInventoryByFormIds"'))
         self.assertIn("(void)dialogue_.cancel_turn_if_owner(pending.binding.owner.generation().valid() ? pending.binding.owner : cancellation);", session)
         self.assertIn("turn_cancellation_.cancel_if_owner(cancellation)", read("src/client/player_dialogue.hpp"))
         self.assertIn("client_.cancel(pending.binding.context_request_id,pending.binding.generation)", session)
@@ -1324,7 +1388,9 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertLess(session.index("!client_.player_caps_ready()"), session.index("prepare_transfer_action(*snapshot"))
         self.assertIn("if (request_valid) {", session)
         self.assertIn("completion->result->transfer->valid_for(request)", session)
-        self.assertIn("prepare_transfer_inventory(snapshot,action,cancellation,transfer_observation,client_.extended_inventory_ready())", session)
+        self.assertIn("prepare_transfer_action(*snapshot,action,cancellation,deadline,client_.vr_exchange_ready())", session)
+        self.assertIn("prepare_transfer_inventory(snapshot,action,cancellation,transfer_observation,"
+                      "client_.extended_inventory_ready(),client_.vr_exchange_ready())", session)
         self.assertIn("continuation_snapshot=std::move(prepared.snapshot);transfer=std::move(prepared.transfer)", session)
         self.assertIn("route_line_(continuation, continuation_snapshot, cancellation)", session)
         self.assertIn("actions_{{configuration_, client_, network_, dispatcher_, dialogue_, context_, terminal_, cancellation_.token(),", read("src/client/plugin_session.hpp"))
@@ -1482,7 +1548,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('UI_MESSAGE_TYPE::kForceHide', adapter)
         self.assertNotIn('freezeTime', adapter)
         self.assertNotIn('menuMode =', adapter)
-        start = host.index('void pump_runtime_impl()')
+        start = host.index('void pump_runtime_impl(bool& dub_checked)')
         pump = host[start:host.index('void pump_runtime() noexcept', start)]
         self.assertLess(pump.index('FlatMenuPause::sync'), pump.index('world_ready_for_capture'))
         self.assertIn('menu_mode ? std::nullopt : synth::ui::Chatbox::take_submission()', pump)
@@ -1697,7 +1763,7 @@ class ConversationApproachGates(unittest.TestCase):
         source=read('src/flat/plugin_entry.cpp')
         retirement=source[source.index('void retire_session('):source.index('void invalidate_sessions(')]
         self.assertLess(retirement.index('FlatConversationApproach::update({},false)'),retirement.index('if (!session) return;'))
-        pump=source[source.index('void pump_runtime_impl()'):source.index('void pump_runtime() noexcept',source.index('void pump_runtime_impl()'))]
+        pump=source[source.index('void pump_runtime_impl(bool& dub_checked)'):source.index('void pump_runtime() noexcept',source.index('void pump_runtime_impl(bool& dub_checked)'))]
         cleanup=pump.index('FlatConversationApproach::tick(now)')
         self.assertEqual(1,pump.count('FlatConversationApproach::tick(now)'))
         self.assertLess(pump.index('world_ready_for_capture()'),cleanup)
@@ -1777,7 +1843,7 @@ class ReadableNoteGates(unittest.TestCase):
         self.assertIn("return session->observe_note_read(std::move(read));", host)
         self.assertLess(host.index("pending_note_reads.push("), host.index("if (!session && menu_mode) {"))
         # Capture runs while the world is ready, ahead of the startup dwell; dwell frames keep copied reads.
-        pump = host.split("void pump_runtime_impl() {", 1)[1].split('trace_pump_phase("dispatcher drain");', 1)[0]
+        pump = host.split("void pump_runtime_impl(bool& dub_checked) {", 1)[1].split('trace_pump_phase("dispatcher drain");', 1)[0]
         self.assertLess(pump.index("if (world_ready) {"), pump.index("pending_note_reads.push("))
         self.assertLess(pump.index("pending_note_reads.push("), pump.index("if (now < runtime_ready_after || !world_ready) {"))
         self.assertNotIn("pending_note_reads.clear()", host)
@@ -1787,7 +1853,7 @@ class ReadableNoteGates(unittest.TestCase):
                       "synth::adapters::FlatReadableNotes::available(), runtime && runtime->orders_ready());", " ".join(host.split()))
         self.assertIn("request->observed_dialogue_available, orders, request->reading_events_available, "
                       "request->location_catalog_available, request->world_events_available, request->readable_notes_available, "
-                      "request->vr_equipment);",
+                      "request->vr_equipment, request->vr_exchange, request->vr_wait);",
                       " ".join(read("src/client/plugin_session_host.hpp").split()))
         submit = read("src/client/plugin_session.hpp").split("[[nodiscard]] bool submit_text(Snapshot snapshot", 1)[1].split("// One-shot integrations", 1)[0]
         self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("PrivateNarrator::parse(text)"))

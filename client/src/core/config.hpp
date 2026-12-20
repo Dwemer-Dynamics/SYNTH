@@ -153,6 +153,7 @@ struct AudioConfig {
     std::uint32_t vanilla_voice_restore_seconds{};
     // Flat: also silence the vanilla voice of the NPC a SYNTH line is addressed to.
     bool mute_listener_voice{};
+    bool authored_dubs{};
     // Flat: keep speaker and listener heads on each other for the whole exchange.
     bool head_tracking{};
     std::uint32_t head_tracking_release_seconds{10};
@@ -494,6 +495,8 @@ inline void apply(Config& config,
         config.behavior.bored_event_seconds = parse_range(value, 5, 600, qualified);
     else if (section == "Rechat" && key == "EndConversationCooldown")
         config.behavior.end_conversation_cooldown_seconds = parse_range(value, 0, 300, qualified);
+    else if (section == "Audio" && key == "AuthoredDubs")
+        config.audio.authored_dubs = parse_bool(value, qualified);
     else if (section == "Audio" && key == "VoiceVolume")
         config.audio.voice_volume_percent = parse_range(value, 0, 100, qualified);
     else if (section == "Audio" && key == "HeadVoiceVolume")

@@ -29,6 +29,10 @@ final class RuntimeContext extends AbstractRuntimeContext
     }
 
     // Use the same active-load and idle-turn check as native settings, with the recipient pinned.
+    public static function recordInteract(array $request, bool $terminal): void {
+        RuntimeContextDao::current()->recordInteract($request, $terminal);
+    }
+
     public static function allowsExchange(array $request): bool {
         return RuntimeContextDao::current()->canReadGlobals($request, exchange: true);
     }

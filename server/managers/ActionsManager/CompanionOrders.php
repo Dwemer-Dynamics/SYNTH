@@ -19,6 +19,15 @@ require_once dirname(__DIR__, 2).'/managers/ActionsManager/Native/synth_wait_act
 
 final class CompanionOrders
 {
+    // VR requires both verbs and their proof channel together, on a native owned turn.
+    public static function supportsWaitRuntime(array $event): bool
+    {
+        if (($event['runtime_variant'] ?? '') === 'flat') return true;
+        return ($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'
+            && !array_diff(['dialogue.turn_ownership','dialogue.native_turn','action.order_verified',
+                'action.wait_here','action.release_wait','action.vr_wait_verified.v1','context.vr_wait_state.v1'], $event['capabilities'] ?? []);
+    }
+
     /** Server action code => wire action name. */
     public const CODES = ['FollowPlayer' => 'follow_player', 'StopFollowing' => 'stop_following', 'TakeASeat' => 'take_a_seat',
         'SetPace' => 'set_pace'];

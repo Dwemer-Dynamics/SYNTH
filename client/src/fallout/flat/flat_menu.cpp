@@ -18,6 +18,7 @@
 
 #include <cstring>
 #include <deque>
+#include <map>
 #include <mutex>
 
 namespace synth::adapters::flat_menu {
@@ -259,10 +260,12 @@ struct Exchange {
 std::optional<Exchange> exchange;
 using Inspection = commonlib::FlatInteractInspection;
 struct Picker {
-    enum class Step { prepare, acquiring, choosing, releasing, resume, result };
+    enum class Step { prepare, acquiring, choosing, releasing, resume, recording, result };
     Step step{Step::prepare};
     std::shared_ptr<const core::MenuBridge::InteractRows> rows;
     std::uint64_t ticks{}, request{};
+    bool verified{};
+    std::map<std::uint32_t, std::uint64_t> recipientCounts;
 };
 std::optional<Picker> picker;
 std::shared_ptr<Exchange::Read> compareOffer;
@@ -750,12 +753,21 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                 picker->step = Step::result;
                 return publish(epoch, codec.interactState("empty")) || fail();
             }
+            // Bind the recipient side before pausing. Zero means absent from a complete inventory.
+            const auto& actor = *std::ranges::find(scene->actors(), target.form_id, &core::ActorSnapshot::form_id);
+            for (const auto& item : actor.inventory()) picker->recipientCounts[item.form_id] += item.count;
             picker->rows = std::move(rows);
             picker->step = Step::acquiring;
             exchange->expires = Clock::now() + std::chrono::seconds{2};
             return Inspection::acquire(page.serial) || fail();
         }
         if (picker->step == Step::result) return clear() || fail();
+        if (picker->step == Step::recording) {
+            const auto saved = exchange->read->result.load();
+            if (!saved) return true;
+            picker->step = Step::result;
+            return publish(epoch, codec.interactState(saved > 0 && picker->verified ? "given" : "uncertain")) || fail();
+        }
         const auto pause = Inspection::observe(page.serial);
         if (pause == Pause::invalid) return fail();
         if (picker->step == Step::acquiring) {
@@ -788,7 +800,7 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             exchange->read = std::make_shared<Exchange::Read>();
             const auto proposal = codec.interactBridge().pendingInteract();
             return (proposal && owner.read_exchange(exchange->receipt, exchange->child.token(), page.serial,
-                picker->request, exchange->read, true, proposal)) || fail();
+                picker->request, exchange->read, true, proposal, picker->recipientCounts[proposal->item.form_id])) || fail();
         }
         if (pause != Pause::released || !clear()) return fail();
         const auto ticks = Inspection::resumedTicks(target.playthrough_id, false);
@@ -804,7 +816,7 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
         if (!scene || scene->game_time_ticks() <= picker->ticks) return fail();
         const auto chosen = codec.interactBridge().confirm_interact(*scene, page, target.session, inspect);
         if (!chosen || !clear() || Inspection::observe(page.serial) != Pause::released) return fail();
-        // Read-only comparison dispatch. Report units of this base, never a trade or transfer receipt.
+        // Only a complete, compatible recipient inventory supplies the pre-dispatch total.
         const auto& actor = *std::ranges::find(scene->actors(), target.form_id, &core::ActorSnapshot::form_id);
         std::uint64_t count{};
         for (const auto& item : actor.inventory()) {
@@ -818,6 +830,53 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             invalid = overflow || !receiving || !events.empty();
         }
         if (invalid || !clear() || Inspection::observe(page.serial) != Pause::released) return fail();
+        if (chosen->give) {
+            if (actor.teammate() != chosen->recipient_teammate ||
+                count != picker->recipientCounts[chosen->item.form_id]) return fail();
+            const auto receipt = exchange->receipt;
+            const auto child = exchange->child.token();
+            const auto id = picker->request;
+            synth::runtime::RuntimeActionRequest action{synth::runtime::RuntimeActionName::take_item,
+                {chosen->donor.form, chosen->donor.plugin, chosen->playthrough}, chosen->item, child,
+                exchange->expires, "interact-" + std::to_string(page.serial) + "-" + std::to_string(id),
+                synth::runtime::RuntimeActorIdentity{target.form_id, target.origin_plugin, chosen->playthrough}, chosen->amount};
+            action.exchange_epoch = exchange->save;
+            action.selected_stack.emplace(chosen->stack.base, chosen->stack.unique, chosen->stack.lifetime,
+                                          chosen->recipient_teammate);
+            // Close wins until we commit the choice. Never call the engine or close under the queue lock.
+            {
+                std::scoped_lock lock{gate};
+                invalid = overflow || !receiving || !events.empty();
+                if (!invalid) picker->step = Step::result;
+            }
+            if (invalid) return fail();
+            const auto result = runtime.execute_action(action);
+            if (!clear() || child.is_cancelled() || Inspection::observe(page.serial) != Pause::released) return fail();
+            client::PluginSession::GiveReceipt proof{};
+            // Reconcile the executor's paired postcondition with both complete owner observations.
+            const auto total = [&](const auto& observation, std::uint64_t& units) {
+                if (observation.observation != "complete") return false;
+                for (const auto& item : observation.items) {
+                    if (item.form_id != chosen->item.form_id) continue;
+                    if (item.origin_plugin != chosen->item.origin_plugin || item.form_type != chosen->item.form_type)
+                        return false;
+                    units += item.count;
+                }
+                return true;
+            };
+            proof.verified = !result.pending && result.status == synth::runtime::RuntimeActionStatus::succeeded &&
+                result.transfer && result.transfer->valid_for(action) &&
+                total(result.transfer->donor, proof.donor) && total(result.transfer->recipient, proof.recipient) &&
+                proof.donor == chosen->item.count - chosen->amount && proof.recipient == count + chosen->amount;
+            picker->verified = proof.verified;
+            picker->step = Step::recording;
+            exchange->expires = Clock::now() + std::chrono::seconds{15};
+            Inspection::release(0);
+            exchange->read = std::make_shared<Exchange::Read>();
+            if (!owner.read_exchange(receipt, child, page.serial, id, exchange->read, true, chosen, count, proof))
+                exchange->read->result.store(-1);
+            return true;
+        }
         picker->step = Step::result;
         exchange->expires = Clock::now() + std::chrono::seconds{15};
         Inspection::release(0);

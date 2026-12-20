@@ -167,6 +167,16 @@ struct RuntimeActionRequest final {
     // Nonzero only for a player-confirmed wheel exchange. Stop or save retires a queued script ticket.
     std::uint64_t exchange_epoch{};
     bool worn_batch{};
+    // Local only. An unloaded schedule may request a package for this exact sampled marker.
+    std::uint32_t schedule_marker{};
+    bool schedule_activity{};
+    struct SelectedStack {
+        std::uint32_t base;
+        std::uint16_t unique;
+        std::uint64_t lifetime;
+        bool recipient_teammate;
+    };
+    std::optional<SelectedStack> selected_stack{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.
@@ -282,7 +292,7 @@ struct RuntimeActionResult final {
     bool at_place{};
     // Exact world marker resolved for a read-only schedule sample.
     std::uint32_t observed_marker{};
-    bool schedule_loaded{}, schedule_held{};
+    bool schedule_loaded{}, schedule_held{}, schedule_draining{};
     // Comparable, unloaded references only. Never publish the simulated position as an actor sample.
     struct ScheduleLeg {
         core::Vec3 from, to;
@@ -388,6 +398,9 @@ struct RuntimeConversationActorObservation final {
 class IFalloutRuntime {
 public:
     virtual ~IFalloutRuntime() = default;
+
+    // Optional read-only stock rental observation. VR keeps the Talk referral.
+    virtual void observe_room(std::uint32_t, const core::CancellationToken&) {}
 
     [[nodiscard]] virtual core::Game game() const noexcept = 0;
     [[nodiscard]] virtual core::RuntimeVariant variant() const noexcept = 0;

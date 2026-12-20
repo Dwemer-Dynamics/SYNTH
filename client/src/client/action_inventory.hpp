@@ -63,8 +63,9 @@ struct ActionInventoryContinuation final {
 
 // Resolve only this captured scene; display labels, mutable targets and historical registries confer no ownership.
 [[nodiscard]] inline std::pair<const core::ActorSnapshot*, const core::ActorSnapshot*> transfer_actors(
-    const core::RuntimeSnapshot& snapshot, const protocol_native::Action& action, const core::CancellationToken& cancellation) {
-    if (snapshot.variant()!=core::RuntimeVariant::flat || cancellation.is_cancelled() || snapshot.generation()!=cancellation.generation() ||
+    const core::RuntimeSnapshot& snapshot, const protocol_native::Action& action, const core::CancellationToken& cancellation,
+    bool vr_exchange = false) {
+    if ((snapshot.variant()!=core::RuntimeVariant::flat && !(vr_exchange && snapshot.variant()==core::RuntimeVariant::vr)) || cancellation.is_cancelled() || snapshot.generation()!=cancellation.generation() ||
         !((action.name=="give_item_to" && action.capability=="action.give_item_to") ||
           (action.name=="give_caps_to" && action.capability=="action.give_caps_to") ||
           (action.name=="take_caps_from_player" && action.capability=="action.take_caps_from_player") ||
@@ -102,8 +103,9 @@ struct ActionInventoryContinuation final {
 
 // Validate model arguments and select exactly one observed stack before scheduling any native work.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_transfer_action(const core::RuntimeSnapshot& snapshot,
-    const protocol_native::Action& action, const core::CancellationToken& cancellation, core::SnapshotClock::time_point deadline) {
-    const auto [donor,recipient]=transfer_actors(snapshot,action,cancellation);
+    const protocol_native::Action& action, const core::CancellationToken& cancellation, core::SnapshotClock::time_point deadline,
+    bool vr_exchange = false) {
+    const auto [donor,recipient]=transfer_actors(snapshot,action,cancellation,vr_exchange);
     if (!action.arguments.is_object()) throw std::invalid_argument{"transfer arguments must be an object"};
     const auto* item=action.arguments.find("item");
     const auto* amount=action.arguments.find("amount");
@@ -133,8 +135,9 @@ struct ActionInventoryContinuation final {
 
 // A general gift opens only the addressed NPC's exchange with the captured Player.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_gift_menu_action(const core::RuntimeSnapshot& snapshot,
-    const protocol_native::Action& action,const core::CancellationToken& cancellation,core::SnapshotClock::time_point deadline) {
-    const auto [player,npc]=transfer_actors(snapshot,action,cancellation);
+    const protocol_native::Action& action,const core::CancellationToken& cancellation,core::SnapshotClock::time_point deadline,
+    bool vr_exchange = false) {
+    const auto [player,npc]=transfer_actors(snapshot,action,cancellation,vr_exchange);
     if(action.name!="open_inventory" || action.capability!="action.open_inventory" || !action.arguments.is_object() ||
         !action.arguments.as_object().empty() || deadline<=snapshot.captured_at())
         throw std::invalid_argument{"gift menu requires empty arguments and its owned deadline"};
@@ -150,9 +153,10 @@ struct ActionTransferContinuation final {
 // Prepare both owned observations before publishing either; wire and local continuations share exactly these rows.
 [[nodiscard]] inline ActionTransferContinuation prepare_transfer_inventory(
     const std::shared_ptr<const core::RuntimeSnapshot>& snapshot, const protocol_native::Action& action,
-    const core::CancellationToken& cancellation, const std::optional<runtime::RuntimeTransferObservation>& observed, bool extended) {
+    const core::CancellationToken& cancellation, const std::optional<runtime::RuntimeTransferObservation>& observed, bool extended,
+    bool vr_exchange = false) {
     if (!snapshot) throw std::invalid_argument{"transfer snapshot is absent"};
-    const auto [donor,recipient]=transfer_actors(*snapshot,action,cancellation);
+    const auto [donor,recipient]=transfer_actors(*snapshot,action,cancellation,vr_exchange);
     const bool gift_menu=action.name=="open_inventory";
     const bool taking=action.name=="take_caps_from_player" || action.name=="take_item_from_player" || gift_menu;
     const auto* performer=gift_menu ? recipient : donor;

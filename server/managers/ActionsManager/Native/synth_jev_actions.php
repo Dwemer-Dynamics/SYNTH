@@ -56,7 +56,7 @@ function synth_jev_action_actor_state(array $event,array $context,array $actor):
     if (in_array($state['line_of_sight']??null,['visible','blocked'],true)) $result['line_of_sight']=$state['line_of_sight'];
     if (in_array($state['life_state']??null,['alive','dying','dead','unconscious','reanimate','recycle','restrained','essential_down','bleedout','unknown'],true))
         $result['life_state']=$state['life_state'];
-    if (in_array('context.wait_state',$event['capabilities']??[],true) && is_bool($state['wait_held']??null)) $result['wait_held']=$state['wait_held'];
+    if (in_array(($event['runtime_variant']??'')==='vr'?'context.vr_wait_state.v1':'context.wait_state',$event['capabilities']??[],true) && is_bool($state['wait_held']??null)) $result['wait_held']=$state['wait_held'];
     return $result;
 }
 

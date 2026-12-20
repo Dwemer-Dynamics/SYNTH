@@ -443,7 +443,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         if runtime >> 24 == 0xFF or chain[0]["origin_plugin"] != reference["origin_plugin"] \
                 or int(chain[0]["local_form_id"], 16) != local or len(keys) != len(chain):
             raise ValidationError(f"{path}: location ancestry is not the plugin-local chain of location_ref")
-    wait_caps={"context.wait_state", "action.wait_verified"}
+    flat_wait = {"context.wait_state", "action.wait_verified"}
+    vr_wait = {"context.vr_wait_state.v1", "action.vr_wait_verified.v1"}
+    wait_caps = vr_wait if vr else flat_wait
     caps=set(value.get("capabilities", []))
     if "action.worn_gear.v1" in caps and (not supported_context or vr or
             not {"action.unequip_item", "action.inventory_observation", "dialogue.turn_ownership"} <= caps):
@@ -454,15 +456,19 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if payload_type == "status":
         code = payload.get("code", "")
         if payload.get("observed_deaths") and (not vr or not payload.get("actor_resurrections")
-                or code not in {"init_accepted", "init_action_inventory_accepted"}):
+                or code not in {"init_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted"}):
             raise ValidationError(f"{path}: observed deaths require an acknowledged VR return watch")
-        if payload.get("worn_gear") and (vr or not code.startswith("init_") or not code.endswith("_inventory_accepted")):
-            raise ValidationError(f"{path}: worn gear requires a flat inventory acknowledgement")
-    if wait_caps & caps and (value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat"
-                            or "dialogue.turn_ownership" not in caps):
-        raise ValidationError(f"{path}: native wait observations require owned v2 flat capability")
+        if payload.get("worn_gear") and ((vr and code not in {"init_action_inventory_accepted", "init_vr_exchange_inventory_accepted"}) or not code.startswith("init_") or not code.endswith("_inventory_accepted")):
+            raise ValidationError(f"{path}: worn gear requires an inventory acknowledgement")
+    wait_verbs = {"action.wait_here", "action.release_wait"}
+    if (flat_wait if vr else vr_wait) & caps:
+        raise ValidationError(f"{path}: wrong Wait runtime")
+    if wait_caps & caps or (vr and wait_verbs & caps):
+        if not supported_context or "dialogue.turn_ownership" not in caps or (
+                vr and not (wait_caps | wait_verbs | {"action.order_verified", "dialogue.native_turn"}) <= caps):
+            raise ValidationError(f"{path}: incomplete native Wait grant")
     if payload_type == "context" and any("wait_held" in state for state in payload.get("actor_states", [])):
-        if "context.wait_state" not in caps:
+        if ("context.vr_wait_state.v1" if vr else "context.wait_state") not in caps:
             raise ValidationError(f"{path}: owned wait state requires negotiated capability")
     if payload_type == "action_result" and payload.get("result", {}).get("schema") == "synth.action.result.v2":
         if value.get("protocol_version") != 2 or not {"action.inventory_observation", "dialogue.turn_ownership"}.issubset(value.get("capabilities", [])):
@@ -558,8 +564,24 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         if payload.get("location_catalog") is not True or not str(payload.get("code", "")).startswith("init_"):
             raise ValidationError(f"{path}: location_sync requires an init acknowledgement that grants location_catalog")
     if payload_type == "context" and "quest_events" in payload:
-        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.quest_events" not in value.get("capabilities", []):
-            raise ValidationError(f"{path}: native quest batch requires v2 flat capability")
+        vr = value.get("runtime_variant") == "vr" and value.get("runtime_version") == "1.2.72"
+        capability = "context.vr_quest_stage.v1" if vr else "context.quest_events"
+        if value.get("protocol_version") != 2 or (not vr and value.get("runtime_variant") != "flat") or capability not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: native quest batch requires v2 capability")
+        if vr:
+            records = payload["quest_events"]["events"]
+            if len(records) != 1:
+                raise ValidationError(f"{path}: VR requires one stage")
+            record = records[0]
+            matches = [q for q in payload["active_quests"] if q["form_id"].lower() == record["form_id"].lower()]
+            if (record["kind"] != "stage" or record["visibility_sequence"] != 0
+                    or payload["player"]["form_id"] != "0x00000014" or payload["player"]["origin_plugin"] != "Fallout4.esm"
+                    or payload["player"]["playthrough_id"] != payload["playthrough_id"]
+                    or record["form_id"].lower().startswith("0xff") or payload.get("active_quests_observation") != "partial"
+                    or len(matches) != 1 or "tracked" in matches[0] or matches[0]["origin_plugin"] != record["origin_plugin"]
+                    or matches[0]["current_stage"] != record["stage"] or matches[0]["active_objectives"] != 1
+                    or matches[0].get("objectives_observation") != "partial" or matches[0]["objectives"]):
+                raise ValidationError(f"{path}: VR requires a visible current stage")
         if any(event["visibility_sequence"] >= payload["snapshot_sequence"] for event in payload["quest_events"]["events"]):
             raise ValidationError(f"{path}: quest visibility witness must precede context or use zero")
     vr_observations = (value.get("runtime_variant") == "vr" and value.get("runtime_version") == "1.2.72"

@@ -5,6 +5,18 @@ require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol
 // A proven move ends this continuation; it does not authorize a new physical scene.
 final class SYNTHRechatSceneChanged extends LogicException {}
 
+// This refusal occurs before a round is consumed. A fresh serial request may follow delivery.
+final class SYNTHRechatWaitForReceipt extends LogicException {}
+
+// Only a verified player input can offer preparation. Its enrolled wire is the per-line grant.
+function synth_rechat_can_prepare(array $event): bool
+{
+    return in_array($event['type'] ?? '', ['input_text','input_audio'], true)
+        && !isset($event['payload']['intent'])
+        && in_array('speech.rechat_prepare.v1', $event['capabilities'] ?? [], true)
+        && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event);
+}
+
 // Resolve only the explicitly named scene under its actual request owner.
 // Parent response proof and responder admission remain separate, mandatory gates.
 function synth_rechat_scene_context($db, array $event): ?array
@@ -502,17 +514,23 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
         // Ordinary delivery receipts: an NPC line of an admitted ordinary origin carries receipt_required only when
         // the marked final wire, its route and its generated utterance commit together in this transaction. Any
         // enrolment refusal (an unregistered identity, a dynamic reference, unstorable text) rolls back to the
-        // savepoint and the line keeps its existing unmarked route and emission-time history.
-        if (in_array($line['payload']['speech']['status'] ?? null,['pending','ready'],true)
+        // savepoint. Only non-speculative lines can use the unmarked emission-time path.
+        // A prepared text fallback must stay behind the receipt barrier too. Never time it.
+        $voiced=in_array($line['payload']['speech']['status'] ?? null,['pending','ready'],true);
+        if (($voiced || synth_rechat_preparing($event))
             && synth_rechat_receipt_candidate($event,$metadata,$speaker,$context)) {
             $marked=json_decode($wire,true,flags:JSON_THROW_ON_ERROR);
             $marked['payload']['receipt_required']=true;
             // Only the enrolled wire may carry a timing offer. Rollback leaves ordinary delivery unchanged.
-            if (synth_protocol_owns_rechat($event) && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)
+            if ($voiced && synth_protocol_owns_rechat($event) && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)
                 && !$spectating && !isset($marked['payload']['gesture']) && !isset($marked['payload']['drunk_until_ticks'])
                 && strlen($marked['payload']['text'] ?? '') <= 160) {
                 $mood = strtolower(trim(strval($metadata['metadata']['mood'] ?? '')));
                 $marked['payload']['rechat_timing'] = $mood === 'angry' ? 'interrupt' : 'overlap';
+            }
+            if (synth_rechat_can_prepare($event) && !$spectating && !isset($marked['payload']['gesture'])
+                && !isset($marked['payload']['drunk_until_ticks'])) {
+                $marked['payload']['rechat_timing']='prepare';
             }
             $marked=json_encode($marked,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)."\n";
             if (\Synth\Core\DbManager\Dao\SavepointDao::open($connection,'synth_delivery_receipt')===false) throw new RuntimeException('Unable to open receipt enrolment');
@@ -525,6 +543,7 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             if (\Synth\Core\DbManager\Dao\SavepointDao::rollbackTo($connection,'synth_delivery_receipt')===false
                 || \Synth\Core\DbManager\Dao\SavepointDao::release($connection,'synth_delivery_receipt')===false) throw new RuntimeException('Unable to reset receipt enrolment');
         }
+        if (synth_rechat_preparing($event)) throw new LogicException('rechat_preparation_unenrolled');
         $persist($wire);
         return $wire;
     };
@@ -629,5 +648,6 @@ function synth_rechat_completed_parent_evidence($connection, array $event, bool 
     }
     if ($selected===null || $lastNpc!==$lineId
         || synth_rechat_actor_key($selected['speaker'])!==synth_rechat_actor_key($event['payload']['actor'] ?? [])) return null;
-    return $selected+['request'=>$origin,'response_sha256'=>hash('sha256',$body),'bytes'=>strlen($body)];
+    $actions=in_array('action',array_column(array_column($lines,'line'),'type'),true);
+    return $selected+['has_actions'=>$actions,'request'=>$origin,'response_sha256'=>hash('sha256',$body),'bytes'=>strlen($body)];
 }

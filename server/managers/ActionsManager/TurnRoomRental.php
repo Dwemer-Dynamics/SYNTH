@@ -57,7 +57,13 @@ final class TurnRoomRental {
         returnLines(["Talk to me and choose the room option if it's available. Hold on to your caps until then."], true, false);
         synth_protocol_assert_request_active();
         synth_protocol_ensure_response_started();
-        synth_protocol_write_response_line('status', ['code' => 'room_rental_dialogue'], synth_protocol_next_line_suffix('status'));
+        $status = ['code' => 'room_rental_dialogue'];
+        // Only these two stock scripts return the bed to its original owner. Yefim remains referral only.
+        $reference = strtolower($actor['form_id']);
+        if (in_array($reference, ['0x0005fd2f', '0x000226dd'], true)) {
+            $status['detail'] = $reference;
+        }
+        synth_protocol_write_response_line('status', $status, synth_protocol_next_line_suffix('status'));
         TurnResponse::finishDirectReply();
     }
 }

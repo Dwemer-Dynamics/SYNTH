@@ -1294,7 +1294,11 @@ function synthSnapshotQuestRows(array $snapshot): array
         $objectives = array_values(array_filter($quest['objectives'] ?? [],
             static fn($value): bool => is_string($value) && trim($value) !== ''));
         $briefing = $objectives !== [] ? implode('; ', array_slice($objectives, 0, 8))
-            : 'Stage '.intval($quest['current_stage'] ?? 0).'; active objective count '.intval($quest['active_objectives'] ?? 0);
+            : 'Stage '.intval($quest['current_stage'] ?? 0).'; '.match ($quest['objectives_observation'] ?? '') {
+                'unavailable' => 'active objective observation unavailable',
+                'partial' => 'observed active objectives (partial) '.intval($quest['active_objectives'] ?? 0),
+                default => 'active objective count '.intval($quest['active_objectives'] ?? 0),
+            };
         $tracking = $quest['tracked'] ?? null;
         $briefing .= $tracking === true ? ' [Tracked by player]' :
             ($tracking === false ? ' [Not tracked by player]' : ' [Quest tracking unavailable]');

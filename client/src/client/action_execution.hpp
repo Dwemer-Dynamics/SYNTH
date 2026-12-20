@@ -179,7 +179,10 @@ public:
             notify_("SYNTH action queue is full");
             return;
         }
-        if ((action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || action.name == "barter" || is_order_action(action.name) || is_npc_action(action.name) ||
+        const bool vr_inventory = snapshot && snapshot->variant() == core::RuntimeVariant::vr &&
+            (action.name == "consume" || action.name == "open_inventory" || action.name == "give_item_to" ||
+             action.name == "take_item_from_player" || action.name == "give_caps_to" || action.name == "take_caps_from_player");
+        if ((vr_inventory || action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || action.name == "barter" || is_order_action(action.name) || is_npc_action(action.name) ||
              is_use_pipvision(action) || protocol_native::is_player_confirm_action(action.name)) && !wait_replays_.claim(action)) {
             notify_("SYNTH action was repeated or its session limit was reached");
             return;
@@ -428,10 +431,10 @@ private:
                                 try { request = prepare_npc_action(*snapshot, action, cancellation, deadline); }
                                 catch (const std::invalid_argument& error) { request_valid = false; status = "rejected"; detail = error.what(); }
                             } else if (action.name=="open_inventory") {
-                                try {request=prepare_gift_menu_action(*snapshot,action,cancellation,deadline);}
+                                try {request=prepare_gift_menu_action(*snapshot,action,cancellation,deadline,client_.vr_exchange_ready());}
                                 catch(const std::invalid_argument& error){request_valid=false;status="rejected";detail=error.what();}
                             } else if (action.name == "give_item_to" || action.name == "give_caps_to" || action.name == "take_caps_from_player" || action.name == "take_item_from_player" || action.name == "open_inventory") {
-                                try { request=prepare_transfer_action(*snapshot,action,cancellation,deadline); }
+                                try { request=prepare_transfer_action(*snapshot,action,cancellation,deadline,client_.vr_exchange_ready()); }
                                 catch (const std::invalid_argument& error) {
                                     request_valid=false;status="rejected";detail=error.what();
                                 }
@@ -774,7 +777,7 @@ private:
                         (client_.player_item_ready() && action.name=="take_item_from_player") ||
                         (client_.gift_menu_ready() && action.name=="open_inventory"))
                         && action.capability=="action."+action.name) {
-                        auto prepared=prepare_transfer_inventory(snapshot,action,cancellation,transfer_observation,client_.extended_inventory_ready());
+                        auto prepared=prepare_transfer_inventory(snapshot,action,cancellation,transfer_observation,client_.extended_inventory_ready(),client_.vr_exchange_ready());
                         continuation_snapshot=std::move(prepared.snapshot);transfer=std::move(prepared.transfer);
                     }
                     const auto outcome = client_.send_action_result(

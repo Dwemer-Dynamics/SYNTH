@@ -35,6 +35,17 @@ final class DialogueUtteranceDao
             [$sessionId, $requestId, $lineId, $generation, $contextSequence, $turnId]);
     }
 
+    // A terminal failure, missing enrolment or another turn can never authorize preparation.
+    public function awaitingReceipt(array $event, string $parent, string $line): bool
+    {
+        $row = $this->rowOrNull("SELECT 1 FROM public.core_dialogue_utterance
+            WHERE session_id=:p1 AND request_id=:p2 AND line_id=:p3 AND generation=:p4
+                AND context_sequence=:p5 AND turn_id=:p6 AND state='generated' AND receipt_at IS NULL",
+            [$event['session_id'], $parent, $line, $event['generation'], $event['context_sequence'], $event['turn_id']]);
+        if ($row === null) throw new \RuntimeException('rechat_pending_query_failed');
+        return (bool) $row;
+    }
+
     /** Delivery state of every line of one request and context. @return list<array<string, mixed>>|null */
     public function lineStates(string $sessionId, string $requestId, int $generation, int $contextSequence): ?array
     {

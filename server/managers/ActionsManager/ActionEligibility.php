@@ -55,7 +55,18 @@ final class ActionEligibility
         return max(0, $cooldownSeconds - ($nowGameSeconds - $lastGameSeconds));
     }
 
-    /** VR only acknowledges single-actor gear. No paired transfer or extended inventory is implied. */
+    // This grant covers only the complete, player-confirmed VR controller contract.
+    public static function vrExchangeAvailable(array $event): bool
+    {
+        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'vr'
+            && ($event['runtime_version'] ?? '') === '1.2.72'
+            && array_diff(['action.vr_exchange.v1', 'action.consume', 'action.give_item_to', 'action.give_caps_to',
+                'action.take_caps_from_player', 'action.take_item_from_player', 'action.open_inventory',
+                'action.inventory_observation', 'dialogue.turn_ownership', 'action.equip_item', 'action.unequip_item'],
+                $event['capabilities'] ?? []) === [];
+    }
+
+    /** Equipment alone never authorizes an exchange. */
     public static function vrEquipmentAvailable(array $event): bool
     {
         return ($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2

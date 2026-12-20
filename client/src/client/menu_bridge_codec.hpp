@@ -565,14 +565,15 @@ public:
     // While paused the only valid command is a single frozen row and quantity. No scene capture here.
     Id selectInteract(std::string_view raw, const core::CancellationToken& session) {
         const auto data = parse(raw);
-        if (!data || chat_ || data->as_object().size() != 9 || field(*data, "action") != "compare" ||
+        if (!data || chat_ || data->as_object().size() != 9 || (field(*data, "action") != "compare" &&
+            field(*data, "action") != "give") ||
             field(*data, "page") != page_ || field(*data, "token") != token_ ||
             field(*data, "generation") != std::to_string(opening_.generation.value()) ||
             field(*data, "opening") != std::to_string(opening_.serial)) return 0;
         const auto request = number(*data, "request"), row = number(*data, "row"), amount = number(*data, "amount");
         if (request <= last_ || row > 256 || amount > 1000000 ||
             !bridge_.select_interact(opening_, session, static_cast<std::uint32_t>(row),
-                                     static_cast<std::uint32_t>(amount))) return 0;
+                                     static_cast<std::uint32_t>(amount), field(*data, "action") == "give")) return 0;
         return last_ = request;
     }
 

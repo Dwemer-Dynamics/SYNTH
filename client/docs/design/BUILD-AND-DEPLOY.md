@@ -12,7 +12,7 @@ gameplay evidence: flat and VR acceptance are recorded separately in
 - Python 3.
 - xmake for the flat lane; CMake with vcpkg (`VCPKG_ROOT`) for the VR lane.
 - For packages only: [Caprica v0.1.5](https://github.com/Orvid/Caprica/releases/tag/v0.1.5) and a folder of
-  your own compiled Fallout 4 base `.pex` scripts (not shipped).
+  your own compiled base game `.pex` scripts including `RentRoomScript.pex` for flat room observation (not shipped).
 
 Keep build output outside the source tree (`out/` is ignored) and use a separate worktree per branch.
 

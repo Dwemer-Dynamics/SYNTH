@@ -7,10 +7,12 @@
 #include <string>
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/VrObservations.h"
+#include "fallout/vr/VrInventory.h"
 #endif
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
+#include "fallout/flat/flat_room_rental.hpp"
 #include "fallout/flat/flat_npc_action.hpp"
 #include "fallout/flat/flat_gift_menu.hpp"
 #include "fallout/flat/flat_conversation_approach.hpp"
@@ -79,6 +81,7 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
 #if !defined(SYNTH_WITH_F4SEVR)
     bound &= FlatWaitPackage::bind(*vm);
     bound &= FlatAttackAction::bind(*vm);
+    bound &= FlatRoomRental::bind(*vm);
     bound &= FlatNpcAction::bind(*vm);
     bound &= FlatGiftMenu::bind(*vm);
     bound &= FlatConversationApproach::bind(*vm);
@@ -89,6 +92,7 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
 #endif
 #if defined(SYNTH_WITH_F4SEVR)
     (void)bindVrObserver(*vm);
+    VrInventory::bind(*vm);
     spdlog::info("SYNTH Papyrus native registration complete: {}", bound);
 #else
     REX::INFO("SYNTH Papyrus native registration complete: {}", bound);

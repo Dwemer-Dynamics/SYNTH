@@ -98,6 +98,7 @@ final class TimelineStateDao {
         return [
             'owner' => hash('sha256', json_encode([$source, $anchor['id'], $anchor['full_form_id'],
                 $anchor['origin_plugin'], $anchor['first_seen']], JSON_THROW_ON_ERROR)),
+            'sequence' => $anchor['snapshot_sequence'],
             'session' => $anchor['session_id'], 'generation' => $anchor['generation'],
             'load' => hash('sha256', json_encode([$sessions, $anchor], JSON_THROW_ON_ERROR)),
         ];
@@ -123,6 +124,12 @@ final class TimelineStateDao {
             SQL, [$source])) {
             return null;
         }
+        return $this->anchorProof($source, $binding['session'], (int)$binding['generation'], true);
+    }
+
+    /** Recheck a retained load without requiring it to still be the newest session. */
+    private function anchorProof(string $source, string $session, int $generation, bool $latest): ?string {
+        $db = $this->connection();
         // Both endpoints need completed v2 evidence. Repeated loads may have different session IDs.
         $rows = $db->fetchAllAssociative(<<<'SQL'
             WITH first AS (
@@ -167,12 +174,198 @@ final class TimelineStateDao {
                 AND f.context_payload->'loaded_context' = jsonb_build_object('session_id', a.session_id,
                     'generation', a.generation, 'context_sequence', a.snapshot_sequence, 'playthrough_id', a.playthrough_id)
                 AND s.playthrough_id = f.playthrough_id AND jsonb_exists(s.capabilities, 'context.saved_anchor')
-                AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context c WHERE c.playthrough_id = f.playthrough_id
+                AND (? = 0 OR NOT EXISTS (SELECT 1 FROM public.core_runtime_context c WHERE c.playthrough_id = f.playthrough_id
                     AND (c.session_id, c.generation) <> (f.session_id, f.generation)
-                    AND c.received_at >= f.received_at)
+                    AND c.received_at >= f.received_at))
             LIMIT 2
-            SQL, [$binding['session'], $binding['generation'], $source]);
+            SQL, [$session, $generation, $source, (int)$latest]);
         return count($rows) === 1 ? hash('sha256', json_encode($rows[0], JSON_THROW_ON_ERROR)) : null;
+    }
+
+    /** Load only a reviewed parent. The first accepted context freezes the choice for this generation. */
+    public function historyParent(string $session, int $generation, string $source, int $player, string $payload): ?string {
+        if (!preg_match('/:save:([a-f0-9-]{36})$/D', $session, $match)) {
+            return null;
+        }
+        $db = $this->connection();
+        $prior = $db->fetchAssociative(<<<'SQL'
+            SELECT history_parent::text AS parent, (player_identity_id = ? AND playthrough_id = ? AND context_payload->'loaded_context'
+                IS NOT DISTINCT FROM CAST(? AS jsonb)->'loaded_context')::int AS same
+            FROM public.core_runtime_context WHERE session_id = ? AND generation = ?
+            ORDER BY snapshot_sequence LIMIT 1
+            SQL, [$player, $source, $payload, $session, $generation]);
+        if ($prior) {
+            if (!$prior['same']) {
+                throw new \DomainException('Save changed within a load.');
+            }
+            return $prior['parent'];
+        }
+        $row = $db->fetchAssociative(<<<'SQL'
+            SELECT t.state_copy::text AS copy, t.archive_id, t.state_digest
+            FROM public.core_timeline_archive t
+            JOIN public.core_runtime_session r ON r.session_id = ?
+                AND r.playthrough_id IN (t.source_scope, 'unbound:' || r.runtime_variant)
+            JOIN public.core_actor_identity a ON a.id = ? AND a.playthrough_id = t.source_scope AND a.game = 'fo4'
+            WHERE t.selected_save = ? AND t.source_scope = ? AND r.game = 'fo4' AND r.active_generation = ?
+                AND r.state = 'active' AND jsonb_exists(r.capabilities, 'context.saved_anchor')
+                AND t.state_copy->'save' = CAST(? AS jsonb)->'loaded_context'
+                AND t.state_copy->'identity' = jsonb_build_array(a.id, a.full_form_id, a.origin_plugin,
+                    a.first_seen_at AT TIME ZONE 'UTC', r.runtime_variant, r.client_version, r.runtime_version)
+            SQL, [$session, $player, $match[1], $source, $generation, $payload]);
+        if (!$row) {
+            return null;
+        }
+        $copy = json_decode($row['copy'], true, 12, JSON_THROW_ON_ERROR);
+        if ($copy['stamp'] !== $match[1] || $copy['head']['session_id'] === $session
+            || !hash_equals($row['state_digest'], hash('sha256', 'history:' . $row['archive_id'] . $row['copy']))
+            || !$this->intact($copy)) {
+            // An explicit deletion must not prevent the game from loading its original context.
+            return null;
+        }
+        return json_encode($copy['head'], JSON_THROW_ON_ERROR);
+    }
+
+    /** Fingerprint retained events through the frozen context only. No receipt or work row is recreated. */
+    private function evidence(array $head): ?array {
+        // Serialize both timestamptz fields in UTC regardless of the connection's time zone.
+        $row = $this->connection()->fetchAssociative(<<<'SQL'
+            WITH RECURSIVE path AS (
+                SELECT c.session_id, c.generation, c.snapshot_sequence, c.playthrough_id, c.player_identity_id,
+                    c.history_event_id, c.received_at, r.runtime_variant, 1 AS depth,
+                    COALESCE(c.history_parent, c.context_payload->'loaded_context') AS parent,
+                    encode(sha256(convert_to(c.context_payload::text, 'UTF8')), 'hex') AS payload
+                FROM public.core_runtime_context c JOIN public.core_runtime_session r USING (session_id, playthrough_id)
+                WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ? AND c.playthrough_id = ?
+                    AND c.history_event_id IS NOT NULL AND r.game = 'fo4'
+                UNION ALL
+                SELECT c.session_id, c.generation, c.snapshot_sequence, c.playthrough_id, c.player_identity_id,
+                    c.history_event_id, c.received_at, r.runtime_variant, p.depth + 1,
+                    COALESCE(c.history_parent, c.context_payload->'loaded_context'),
+                    encode(sha256(convert_to(c.context_payload::text, 'UTF8')), 'hex')
+                FROM path p JOIN public.core_runtime_context c ON c.session_id = p.parent->>'session_id'
+                    AND c.playthrough_id = p.playthrough_id AND c.playthrough_id = p.parent->>'playthrough_id'
+                    AND c.generation::text = p.parent->>'generation' AND c.snapshot_sequence::text = p.parent->>'context_sequence'
+                    AND c.player_identity_id = p.player_identity_id AND c.history_event_id IS NOT NULL
+                JOIN public.core_runtime_session r ON r.session_id = c.session_id AND r.playthrough_id = c.playthrough_id
+                    AND r.runtime_variant = p.runtime_variant AND r.game = 'fo4'
+                WHERE p.depth < 63
+            ), events AS (
+                SELECT h.id, encode(sha256(convert_to((to_jsonb(h) ||
+                    jsonb_build_object('recorded_at', h.recorded_at AT TIME ZONE 'UTC'))::text, 'UTF8')), 'hex') AS fingerprint
+                FROM path p JOIN public.core_history_event h USING (session_id, generation, playthrough_id)
+                WHERE h.id <= p.history_event_id LIMIT 10001
+            )
+            SELECT count(*) AS total, encode(sha256(convert_to(string_agg(fingerprint, '' ORDER BY id), 'UTF8')), 'hex') AS digest,
+                (SELECT encode(sha256(convert_to(jsonb_agg(to_jsonb(p) ||
+                    jsonb_build_object('received_at', p.received_at AT TIME ZONE 'UTC') ORDER BY depth)::text, 'UTF8')), 'hex')
+                    FROM path p) AS lineage
+            FROM events HAVING count(*) <= 10000 AND EXISTS (SELECT 1 FROM path WHERE parent IS NULL)
+            SQL, [$head['session_id'], $head['generation'], $head['context_sequence'], $head['playthrough_id']]);
+        return $row ?: null;
+    }
+
+    /** Recheck both the selected history and the unmodified save anchor. */
+    private function intact(array $copy): bool {
+        $head = $copy['head'];
+        // Natural undo has no separate load endpoint. It clears the selection on restore.
+        if ($head != $copy['save'] && $this->anchorProof($head['playthrough_id'], $head['session_id'],
+            $head['generation'], false) !== $copy['anchor']) {
+            return false;
+        }
+        $evidence = $this->evidence($head);
+        return $evidence !== null && $evidence == $copy['evidence'] && $this->evidence($copy['save']) == $copy['origin'];
+    }
+
+    /** A restore switches the next matching load. Undo retains the previous selection, including the original save. */
+    public function history(string $source, ?string $archive, string $label, ?array $review): ?array {
+        return $this->inTransaction(function () use ($source, $archive, $label, $review): ?array {
+            $db = $this->connection();
+            $binding = $this->lockOwner($source);
+            if (!$binding || !preg_match('/:save:([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/D',
+                $binding['session'], $match) || !($anchor = $this->branchAnchor($source, $binding))) {
+                return null;
+            }
+            $db->executeStatement('LOCK TABLE public.core_history_event IN SHARE MODE NOWAIT');
+            $db->executeStatement('LOCK TABLE public.core_timeline_archive IN SHARE ROW EXCLUSIVE MODE NOWAIT');
+            $stamp = $match[1];
+            $info = $db->fetchAssociative(<<<'SQL'
+                SELECT (c.context_payload->'loaded_context')::text AS save, jsonb_build_array(a.id, a.full_form_id,
+                    a.origin_plugin, a.first_seen_at AT TIME ZONE 'UTC', r.runtime_variant, r.client_version, r.runtime_version)::text AS identity
+                FROM public.core_runtime_context c JOIN public.core_runtime_session r USING (session_id)
+                JOIN public.core_actor_identity a ON a.id = c.player_identity_id
+                WHERE c.session_id = ? AND c.generation = ? ORDER BY c.snapshot_sequence LIMIT 1
+                SQL, [$binding['session'], $binding['generation']]);
+            $save = json_decode($info['save'], true, 8, JSON_THROW_ON_ERROR);
+            $head = ['playthrough_id' => $source, 'session_id' => $binding['session'],
+                'generation' => (int)$binding['generation'], 'context_sequence' => (int)$binding['sequence']];
+            $base = ['stamp' => $stamp, 'anchor' => $anchor, 'save' => $save,
+                'identity' => json_decode($info['identity'], true, 8, JSON_THROW_ON_ERROR), 'origin' => $this->evidence($save)];
+            if (!$base['origin']) {
+                return null;
+            }
+            $previous = $db->fetchOne('SELECT archive_id FROM public.core_timeline_archive WHERE selected_save = ?', [$stamp]);
+            $head = $archive === null ? $head : $save;
+            $current = $base + ['head' => $head, 'evidence' => $this->evidence($head)];
+            if (!$current['evidence']) {
+                return null;
+            }
+            $target = $current;
+            foreach (['current' => $archive === null ? false : $previous, 'target' => $archive] as $role => $id) {
+                if (!$id) {
+                    continue;
+                }
+                $row = $db->fetchAssociative('SELECT state_copy::text AS copy, state_digest FROM public.core_timeline_archive
+                    WHERE archive_id = ? AND source_scope = ? AND state_copy IS NOT NULL', [$id, $source]);
+                if (!$row || !hash_equals($row['state_digest'], hash('sha256', 'history:' . $id . $row['copy']))) {
+                    return null;
+                }
+                $copy = json_decode($row['copy'], true, 12, JSON_THROW_ON_ERROR);
+                // Older clients could carry this stamp into a replacement session with a later ACK.
+                // That selection never applied to this save. Keep natural ancestry for its undo.
+                if ($role === 'current' && $copy['stamp'] === $stamp && $copy['identity'] === $base['identity']
+                    && $copy['save'] != $save) {
+                    continue;
+                }
+                $intact = $this->intact($copy);
+                if ($role === 'current' && $copy['stamp'] === $stamp && $copy['save'] == $save
+                    && $copy['identity'] === $base['identity'] && !$intact) {
+                    // This selection already falls back to the natural parent on load.
+                    continue;
+                }
+                if (array_intersect_key($copy, $base) != $base || !$intact) {
+                    return null;
+                }
+                if ($role === 'target') {
+                    $target = $copy;
+                } elseif ($archive !== null) {
+                    $current = $copy;
+                }
+            }
+            $counts = ['saveTag' => substr($stamp, 0, 8), 'events' => (int)$target['evidence']['total'],
+                'oldEvents' => (int)$current['evidence']['total']];
+            $digest = hash('sha256', json_encode(['history', $binding, $previous, $archive, $label, $current, $target], JSON_THROW_ON_ERROR));
+            if ($review === null) {
+                return $counts + ['id' => $db->fetchOne('SELECT gen_random_uuid()'), 'digest' => $digest];
+            }
+            if (!hash_equals($review['digest'], $digest)) {
+                return null;
+            }
+            $id = $review['id'];
+            $payload = $db->fetchOne('SELECT CAST(? AS jsonb)::text', [json_encode($current, JSON_THROW_ON_ERROR)]);
+            $db->executeStatement(<<<'SQL'
+                INSERT INTO public.core_timeline_archive
+                    (archive_id, source_scope, snapshot_id, label, entries, state_copy, state_digest)
+                VALUES (?, ?, ?, ?, '[]', CAST(? AS jsonb), ?)
+                SQL, [$id, $source, $archive, $label, $payload, hash('sha256', 'history:' . $id . $payload)]);
+            if ($archive !== null) {
+                $db->executeStatement('UPDATE public.core_timeline_archive SET selected_save = NULL WHERE selected_save = ?', [$stamp]);
+                if ($target['head'] != $save && $db->executeStatement(
+                    'UPDATE public.core_timeline_archive SET selected_save = ? WHERE archive_id = ?', [$stamp, $archive]) !== 1) {
+                    throw new \RuntimeException('History switch failed.');
+                }
+            }
+            return $counts + ['id' => $id];
+        });
     }
 
     /** Preserve authored names and locations, with identity evidence but no reusable row IDs. */

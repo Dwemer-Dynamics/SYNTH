@@ -1,0 +1,3 @@
+column|public|core_runtime_context|history_parent|jsonb|jsonb|YES||
+column|public|core_timeline_archive|selected_save|text|text|YES||
+index|public|core_timeline_archive|timeline_selected_save|CREATE UNIQUE INDEX timeline_selected_save ON public.core_timeline_archive USING btree (selected_save) WHERE (selected_save IS NOT NULL)

@@ -7,6 +7,7 @@
 #include <F4SE/F4SE.h>
 #include <RE/Fallout.h>
 #if defined(SYNTH_WITH_F4SEVR)
+#include "fallout/vr/VrJournal.h"
 #include <spdlog/spdlog.h>
 #else
 #include "fallout/flat/flat_picked_reference.hpp"
@@ -1159,7 +1160,7 @@ struct QuestCapture final {
         }
     }
 #else
-    // VR headers do not attest displayed-objective state, text or non-target quest discovery.
+    // VR targets are partial. Only the optional VM observer can witness a displayed objective.
     captured.observation = "partial";
 #endif
     for (auto* quest : quests) {
@@ -1206,6 +1207,9 @@ struct QuestCapture final {
         if (left.display_name != right.display_name) return left.display_name < right.display_name;
         return left.form_id < right.form_id;
     });
+#if defined(SYNTH_WITH_F4SEVR)
+    vrJournal.capture(captured.quests, core::SnapshotClock::now());
+#endif
     return captured;
 }
 

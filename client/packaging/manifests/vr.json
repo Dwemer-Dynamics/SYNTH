@@ -32,6 +32,6 @@
     "F4SEVR binaries",
     "VR Address Library runtime files",
     "game data",
-    "Bethesda, Creation Club or third-party ESP/ESL/ESM/PEX/BA2 files. The package includes SYNTH.esp and the VR order controller SYNTHWait.pex, plus the optional SYNTHNative bridge when built."
+    "Bethesda, Creation Club or third-party ESP/ESL/ESM/PEX/BA2 files. The package includes SYNTH.esp and the VR companion order, Wait and inventory controller SYNTHWait.pex, plus the optional SYNTHNative bridge when built."
   ]
 }

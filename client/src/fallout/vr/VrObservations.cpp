@@ -1,4 +1,5 @@
 #include "fallout/vr/VrObservations.h"
+#include "fallout/vr/VrJournal.h"
 #include "fallout/commonlib_capture.hpp"
 #include <variant>
 
@@ -16,6 +17,15 @@ bool bindVrObserver(RE::BSScript::IVirtualMachine& argVm) {
     const bool bound = argVm.BindNativeMethod(new RE::BSScript::NativeFunction(
         "SYNTHVRObservations", "ObservationEpoch", epoch, false)) &&
         argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "Observe", observe, false));
+    const auto journalEpoch = +[](std::monostate) { return vrJournal.epoch(); };
+    const auto target = +[](std::monostate, int ticket, int slot) { return vrJournal.target(ticket, slot); };
+    const auto visible = +[](std::monostate, int ticket, int id, int stage, int item) {
+        vrJournal.observe(ticket, static_cast<std::uint32_t>(id), stage, item);
+    };
+    vrJournalBound.store(bound && argVm.BindNativeMethod(new RE::BSScript::NativeFunction(
+        "SYNTHVRObservations", "JournalEpoch", journalEpoch, false)) &&
+        argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "JournalTarget", target, false)) &&
+        argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHVRObservations", "VisibleQuest", visible, false)));
     vrObserverBound.store(bound);
     return bound;
 }

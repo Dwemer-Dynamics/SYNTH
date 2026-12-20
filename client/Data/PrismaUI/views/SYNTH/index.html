@@ -295,12 +295,13 @@
         </div>
     </main>
     <dialog id="interact-dialog" class="panel" aria-labelledby="interact-title">
-        <h2 id="interact-title">Compare Supplies</h2>
+        <h2 id="interact-title">Supplies</h2>
         <p id="interact-status" role="status"></p>
         <div id="interact-fields" hidden>
             <label>Item <select id="interact-item"></select></label>
             <label>Quantity <input id="interact-amount" type="number" min="1" step="1" value="1"></label>
             <button id="interact-compare">Resume And Compare</button>
+            <button id="interact-give" type="button" hidden>Resume and Give Selected Amount</button>
         </div>
         <button id="interact-close" autofocus>Cancel</button>
     </dialog>

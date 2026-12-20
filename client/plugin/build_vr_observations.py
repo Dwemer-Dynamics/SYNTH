@@ -10,8 +10,8 @@ from build_wait_script import COMPILER_SHA256, ROOT, digest
 
 NAME = 'SYNTHVRObservations'
 # Keep the optional pair tied to the reviewed source and canonical compiler output.
-SOURCE_SHA256 = 'af446e8dd5a0f5a2a0fdaee058de3c1654b5c555b1544259092df300ca8285e5'
-PEX_SHA256 = '46740614a7d81fc4254a875f1297d8853fdfbe0881ed045bec7e4d69e62bb054'
+SOURCE_SHA256 = 'c62f596511721aa130c58dea2efc4dc6b62e4bae26957e948283ff17e2639d28'
+PEX_SHA256 = '4966a6da08ebff72b67f50c810dde6c28127dc854cdca8cbbe595c09432fbf71'
 ESP_SHA256 = 'e89e7b510b65482a893ff2fdcf6069daab620e210705c4efb4492f757317f599'
 
 
@@ -47,7 +47,7 @@ def compile_script(compiler, imports):
     count = struct.unpack_from('<H', data, offset)[0]
     result += data[offset:offset+2]
     offset += 2
-    expected = {b'XXremote_Actor_OnPlayerLoadGame', b'XXremote_ObjectReference_OnRead'}
+    expected = {b'XXremote_Quest_OnStageSet', b'XXremote_Actor_OnPlayerLoadGame', b'XXremote_ObjectReference_OnRead'}
     for _ in range(count):
         size = struct.unpack_from('<H', data, offset)[0]
         value = data[offset+2:offset+2+size]
