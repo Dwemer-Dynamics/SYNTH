@@ -4,6 +4,12 @@
 
 The VR keyboard binding uses [HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) and existing desktop dashboard routes. Motion-controller navigation and in-headset editing remain unsupported.
 
+## Native dialogue captions
+
+On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an identical
+game caption. Keep the native text when voice availability is unknown. A subtitle does
+not identify a missing voice resource or authorize synthesis.
+
 ## Speech mix and music restoration
 
 See [game audio and speech](NPC-SPEECH-OWNERSHIP.md#game-audio-and-speech).
@@ -55,6 +61,11 @@ At up to 700 pixels wide and 540 pixels high, the Advanced drawer uses at most
 
 Open Profiles → Models & quick slots. Select Global or an exact saved profile, review one
 change and save. The menu does not assign an NPC. See [ownership and recovery](CONTROL-MENU-PARITY.md#model-selection).
+
+## Player portraits
+
+The flat Player shortcut opens the dashboard character section through the existing dashboard grant.
+The dashboard owns gallery changes. The shortcut does not request a capture.
 
 ## Flat Profile sidebar
 

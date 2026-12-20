@@ -70,7 +70,7 @@ unchanged and the client does not call these routes yet.
 | `control/worldknowledge-play` | GET, HEAD | `api/v1/control/reads.php` | Current load only. Search with `q`, page with `limit` and `offset`. Views are world, people, facts and rumors. Facts and rumors accept state, severity and origin filters. |
 | `edit/worldknowledge/rumor`, `edit/worldknowledge/rumor/{fact_id}/extend` | POST | `api/v1/editing/worldknowledge-rumor.php` (`WorldKnowledgeManager\GameplayLearning`) | plant `{where, text, lifetime_days?, playthrough?}` (a place or `everywhere`, at most 300 characters, 1 to 365 game days, default 7), extend `{days, playthrough?}` (1 to 365, once per fact and game day, supplied playthrough must match); the sole active load; local access, management guard, `X-Synth-Request: edit-api`, 16 KiB body |
 | `roleplay/event-types`, `roleplay/adventure[?day=N]`, `roleplay/diaries[?npc=]`, `roleplay/pipvision` | GET, HEAD | `api/v1/roleplay/reads.php` (`ContextEvent`, `ContextManager\AdventureJournal`, `MemoryManager\DiaryBook`, `VisualContext\PipVisionGallery`) | none; management guard, read-only, no-store; unknown query names answer 400 |
-| `edit/event-edits` | GET, HEAD, POST | `api/v1/editing/event-edits.php` (`ContextManager\EventLogEdits`) | GET: the deletes of the last 30 days; POST `{"action": "delete", "ids": [...]}` (1 to 200), `{"action": "delete", "latest": 5\|10\|20\|50\|100}` or `{"action": "undo", "removal_id": n}`; loopback peer, management guard, POST needs `X-Synth-Request: edit-api`; 404 unknown delete, 409 already undone or older than 30 days |
+| `edit/event-edits` | GET, HEAD, POST | `api/v1/editing/event-edits.php` (`ContextManager\EventLogEdits`) | GET: the deletes of the last 30 days. Undoable deletes report diary-linked rows kept in `protected`. The Event Log requests `portraits=1` on the context-event list for scene-matched local picture references; POST `{"action": "delete", "ids": [...]}` (1 to 200), `{"action": "delete", "latest": 5\|10\|20\|50\|100}` or `{"action": "undo", "removal_id": n}`; loopback peer, management guard, POST needs `X-Synth-Request: edit-api`; 404 unknown delete, 409 already undone or older than 30 days |
 | `roleplay/responses?limit=&offset=&q=&rated=`, `roleplay/responses/summary`, `roleplay/responses/{rowid}` | GET, HEAD | `api/v1/roleplay/responses.php` (`DialogueManager\ReplyReview`) | none; management guard, read-only, no-store; unknown query names answer 400 |
 | `roleplay/responses/{rowid}/explain` | POST | same | `{"question"?}` (1000 characters at most); the only provider call (Summaries connector), one at a time; local client, management guard, `X-Synth-Request: explain`; 409 `no_connector` or `busy` |
 | `edit/reply-ratings/{rowid}` | PUT, DELETE | same | PUT `{"score": 1-5, "note"?}` (2000 characters at most); loopback peer, management guard, `X-Synth-Request: edit-api`; 404 unknown reply or no rating to delete |
@@ -115,3 +115,16 @@ See [api/v2/README.md](../v2/README.md) for the internal native-dispatch layer b
 
 TODO (separate PRs): the generic edit API (`edit`), and moving each
 handler's logic behind a manager as its domain moves (see `docs/CHEVO-PARITY.md`).
+
+### Player portrait
+
+GET player/summary includes portrait_scope, an opaque token for one session, generation and
+playthrough, or null without a stable load. Player requires a matching portrait.scope on
+every gallery reply. Missing tokens leave the background editor available.
+
+GET player/portrait returns the sole active load's selection and up to 100 completed
+PipVision pictures with matching stored context, pinned first. Without a unique loaded
+player the portrait is null. PATCH uses the edit gate and requires the returned
+revision plus selected (a gallery row ID as a decimal string, or null for reset).
+A load change, stale choice or unavailable row returns 409. Removal clears the pin.
+The selection is display-only. It never changes appearance text, NPC sight or gallery flags.

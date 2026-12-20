@@ -123,6 +123,7 @@ SynthUi.page('player', ctx => {
         try {
             const data = await api.json(url.root('/player/summary'), {signal});
             if (signal.aborted) return;
+            if (gallery && displayedScope && data?.portrait_scope !== displayedScope) invalidateGallery();
             if (!validSummary(data)) throw new Error();
             const rows = [];
             for (const key of Object.keys(pending.values)) {
@@ -408,6 +409,113 @@ SynthUi.page('player', ctx => {
     };
 
     const when = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(); };
+    // Pinning is independent of unsaved biography, diary and voice fields.
+    const gallery = $('[data-player-gallery]');
+    const portraitLine = $('[data-portrait-status]');
+    const portrait = $('[data-player-portrait]');
+    const diaryPortrait = $('[data-diary-portrait]');
+    const reset = $('[data-reset-portrait]');
+    const refresh = $('[data-refresh-gallery]');
+    const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
+    let selection = null;
+    let displayedScope = null;
+    let request = null;
+
+    // Remove both previews and all write authority before waiting for a reply.
+    const clearGallery = () => {
+        selection = null;
+        reset.disabled = true;
+        gallery.replaceChildren();
+        for (const img of [portrait, diaryPortrait]) {
+            img.hidden = true;
+            img.removeAttribute('src');
+        }
+    };
+    const invalidateGallery = () => {
+        displayedScope = null;
+        request?.abort();
+        clearGallery();
+        refresh.disabled = true;
+        status(portraitLine, 'Gallery unavailable. Save or copy your edits before reloading Player with one active playthrough.', 'error');
+    };
+
+    // Only the original summary can establish the load, never a later gallery response.
+    async function showGallery(selected = undefined) {
+        if (request || !displayedScope || signal.aborted || (selected !== undefined && !selection)) return;
+        const revision = selection?.revision;
+        const current = new AbortController();
+        request = current;
+        const cancel = () => current.abort();
+        signal.addEventListener('abort', cancel, {once: true});
+        refresh.disabled = true;
+        clearGallery();
+        status(portraitLine, selected === undefined ? 'Loading gallery…' : 'Saving portrait…');
+        const timeout = setTimeout(() => {
+            cancel();
+            signal.removeEventListener('abort', cancel);
+            request = null;
+            refresh.disabled = !displayedScope || signal.aborted;
+            if (displayedScope && !signal.aborted) status(portraitLine, 'Request timed out. Refresh the gallery to check.', 'error');
+        }, 15000);
+        try {
+            const options = {signal: current.signal};
+            if (selected !== undefined) Object.assign(options, {
+                method: 'PATCH', purpose: api.EDIT, body: {selected, revision},
+            });
+            const answer = await api.json(url.root('/player/portrait'), options);
+            if (current.signal.aborted) return;
+            if (answer?.ok !== true || answer.portrait?.scope !== displayedScope) return invalidateGallery();
+            if (typeof answer.portrait.revision !== 'string' || !/^[a-f0-9]{64}$/.test(answer.portrait.revision)
+                || !Array.isArray(answer.portrait.items)
+                || (selected !== undefined && answer.portrait.selected !== selected)) throw new Error();
+            selection = answer.portrait;
+            reset.disabled = selection.selected === null;
+            const items = selection.items;
+            const pinned = items.find(item => item.id === selection.selected);
+            const media = item => appBase + '/media.php/' + item.media_id;
+            status(portraitLine, selection.playthrough + ' · ' + (pinned ? 'Portrait pinned.'
+                : selection.selected ? 'Picture unavailable. Reset or choose another.'
+                : items.length ? 'No portrait pinned.' : 'No saved PipVision pictures for this playthrough.'));
+            if (pinned) {
+                for (const img of [portrait, diaryPortrait]) {
+                    img.onerror = () => { img.hidden = true; };
+                    img.src = media(pinned);
+                    img.hidden = false;
+                }
+            }
+            for (const item of items) {
+                const label = [item.subject_name, item.location_name, item.captured_at].filter(Boolean).join(' · ');
+                const image = h('img', {alt: '', loading: 'lazy'});
+                const button = h('button', {type: 'button', class: 'btn-sm'}, image,
+                    h('span', {text: (item === pinned ? 'Pinned · ' : 'Pin · ') + label}));
+                button.disabled = true;
+                image.onload = () => { button.disabled = item === pinned || !gallery.contains(button); };
+                image.onerror = () => { button.textContent = 'Unavailable · ' + label; };
+                image.src = media(item);
+                button.addEventListener('click', () => { if (gallery.contains(button)) showGallery(item.id); });
+                gallery.append(button);
+            }
+        } catch (error) {
+            if (!current.signal.aborted && displayedScope) {
+                clearGallery();
+                status(portraitLine, 'Could not confirm the portrait. Refresh the gallery to check.', 'error');
+            }
+        } finally {
+            clearTimeout(timeout);
+            signal.removeEventListener('abort', cancel);
+            if (request === current) {
+                request = null;
+                refresh.disabled = !displayedScope || signal.aborted;
+            }
+        }
+    }
+    if (gallery) {
+        refresh.disabled = true;
+        signal.addEventListener('abort', clearGallery, {once: true});
+        refresh.addEventListener('click', () => showGallery());
+        reset.addEventListener('click', () => showGallery(null));
+    }
+
     const localTime = seconds => (Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toLocaleString() : '');
     const empty = text => h('p', {class: 'synth-muted', text});
 
@@ -417,6 +525,7 @@ SynthUi.page('player', ctx => {
         try {
             const [summary, connectors] = await Promise.all([api.json(url.root('/player/summary'), {signal}),
                 api.json(url.edit('/tts-connector') + '?limit=500&order=id', {signal}).catch(() => ({items: []}))]);
+            if (signal.aborted) return;
             data = summary;
             for (const item of connectors.items ?? []) {
                 drivers.set(String(item.id), String(item.driver ?? ''));
@@ -438,6 +547,12 @@ SynthUi.page('player', ctx => {
         if (check && review && load && keep && validSummary(data)) revisions = data.revisions;
         else status($('[data-save-status]'), 'Saving unavailable. Reload with matching Player assets and server.', 'error');
         form.hidden = false;
+        if (gallery) {
+            if (validSummary(data) && typeof data.portrait_scope === 'string' && /^[a-f0-9]{64}$/.test(data.portrait_scope)) {
+                displayedScope = data.portrait_scope;
+                showGallery();
+            } else invalidateGallery();
+        }
         syncEleven();
         refreshSave();
         if (transfer && revisions) bindTransfer();
@@ -466,7 +581,7 @@ SynthUi.page('player', ctx => {
                 h('p', {class: 'pl-entry-text', text})));
         })) : empty('Nothing read yet. Notes, terminal entries, magazines and holotapes appear here after the player reads them.'));
         // The summary reveals the quest target after the browser handles the initial fragment.
-        if (!signal?.aborted && (location.hash === '#player-quests' || location.hash === '#player-game')) {
+        if (!signal?.aborted && /^#player-(quests|game|character|voice|dialogue|diary)$/.test(location.hash)) {
             $(location.hash)?.scrollIntoView({block: 'start'});
         }
     })();

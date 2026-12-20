@@ -1,5 +1,14 @@
 # Native dialogue subtitles (flat Fallout 4)
 
+Before writing or clearing a caption, the client tries the game display source lock
+once. A new match relinquishes ownership even for a silent line. An identical value
+already present at write time may be stale. It must first diverge before a match
+counts as a takeover. An identical rewrite between observations cannot be detected. A busy source defers the decision to another frame.
+This protects the game's own text without replaying it, changing subtitle preferences,
+or treating a displayed line as evidence of hearing. Identical third-party writes that
+bypass the source remain indistinguishable. This check requires the
+[verified subtitle manager](VANILLA-DIALOGUE-WITNESSES.md).
+
 The previous `ShowAISubtitles` path called `push_notification`, so AI replies appeared
 as HUD notifications. Flat dialogue now feeds the existing `HUDSubtitleText` component.
 Status/error notifications remain unchanged. No SWF, ESP, dialogue scene, or hook is added.
