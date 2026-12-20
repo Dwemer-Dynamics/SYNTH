@@ -215,7 +215,8 @@ The Roleplay pages' Event Log (P37). A row Delete sends just its ID. Undoable de
 accepted diary results and their recorded history sources, counting these separately from absent IDs.
 The typed Delete all operation remains separate. `EventLogEdits` deletes chosen lines, or the newest 5 to 100, and moves them in the
 same statement into `core_event_removal` (one row per delete, the removed rows as a JSON array), so Undo can put them
-back with their own rowids; a rowid in use again is skipped and reported. Deletes are kept 30 days and each new delete
+back with their own rowids; a rowid in use again is skipped and reported. Save rollback removes rolled-back lines from pending web and CLI archives,
+leaving unrelated lines available for Undo. Deletes are kept 30 days and each new delete
 purges older ones. Memories, diaries and relationship changes already made from a deleted line are not touched.
 `AdventureJournal` reads the story event types of the legacy Adventure Log by game day (`gamets / 10,000,000`) and dates
 each day in the Fallout calendar from the `fallout_start_date` setting. Routes: `edit/event-edits` and `roleplay/adventure`

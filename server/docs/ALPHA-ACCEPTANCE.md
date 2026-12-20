@@ -20,6 +20,9 @@
 
 ## Event Log row actions
 
+- [ ] Race publication against a source delete in both orders. Confirm only one succeeds.
+      Race Undo against save rollback and verify only unrelated archived lines can return.
+
 - [ ] Select one event, cancel Delete on another, then confirm it and undo. Check that only
       the named line changes and diary-linked lines stay. Check saved and missing portraits,
       namesakes across saves and the absence of row actions during Auto refresh.

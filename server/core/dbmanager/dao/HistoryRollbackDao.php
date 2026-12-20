@@ -265,6 +265,10 @@ final class HistoryRollbackDao
         return $this->inTransaction(function () use ($connection, $sessionId, $generation, $playthroughId, $runtimeVariant,
             $decision, $through): array {
             if ($decision === 'delete') {
+                // An edit can commit while we wait for history. Its archive must be visible afterwards.
+                if ($connection->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+                    return ['status' => 'stale'];
+                }
                 $connection->executeStatement("SET LOCAL lock_timeout = '10s'");
                 $connection->executeStatement("SET LOCAL statement_timeout = '60s'");
             }
@@ -328,6 +332,14 @@ final class HistoryRollbackDao
 
             $sets = ['core_history_event' => true];
             $history = self::setName('core_history_event');
+            // A web/CLI undo marks its archive and restores context in one statement. Wait before
+            // sampling context so a winning undo is included, or hold the archive until retirement.
+            $archives = $connection->fetchFirstColumn("SELECT a.id FROM public.core_event_removal a
+                WHERE a.channel IN ('web','cli') AND a.restored_at IS NULL AND EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(a.event_rows) e
+                    JOIN public.core_history_event h ON h.eventlog_rowid=(e->>'rowid')::bigint
+                    JOIN {$history} offered ON offered.id=h.id
+                ) ORDER BY a.id FOR UPDATE OF a");
             $summaries = self::setName('core_memory_summary');
             $remaining = self::MAX_DELETED_ROWS - $selection['events'];
             // Stop at one overflow row, before sorting for locks. The same budget covers every FK round.
@@ -535,6 +547,9 @@ final class HistoryRollbackDao
                     JOIN ".self::setName('core_worker_job')." jobs ON jobs.row_id=j.ctid WHERE j.id=s.job_id)
                 LIMIT 1")) return ['status' => 'stale'];
             if (!$this->consumeOffer($sessionId, $generation, $slot['config_value'])) return ['status' => 'stale'];
+            if ($archives !== []) {
+                $this->retireArchivedEvents($archives);
+            }
             $deletes = $counts = [];
             foreach ($tables as $index => $table) {
                 $deletes[] = "d{$index} AS (DELETE FROM public.{$table} WHERE ctid = ANY(ARRAY(SELECT row_id FROM ".self::setName($table).')) RETURNING 1)';
@@ -567,6 +582,34 @@ final class HistoryRollbackDao
 
             return ['status' => 'deleted', 'deleted' => $deleted];
         });
+    }
+
+    /** Preserve unrelated rows and order in mixed deletes. Empty web/CLI archives cannot be restored.
+     * @param list<int|string> $archives
+     */
+    private function retireArchivedEvents(array $archives): void
+    {
+        $history = self::setName('core_history_event');
+        $changed = $this->connection()->fetchOne(
+            "WITH remaining AS MATERIALIZED (
+                SELECT a.id, (SELECT jsonb_agg(item ORDER BY n)
+                    FROM jsonb_array_elements(a.event_rows) WITH ORDINALITY AS rows(item,n)
+                    WHERE NOT EXISTS (SELECT 1 FROM public.core_history_event h
+                        JOIN {$history} offered ON offered.id=h.id WHERE h.eventlog_rowid=(item->>'rowid')::bigint)
+                ) AS kept FROM public.core_event_removal a WHERE a.id=ANY(CAST(? AS bigint[]))
+            ), trimmed AS (
+                UPDATE public.core_event_removal a SET event_rows=r.kept, event_count=jsonb_array_length(r.kept)
+                FROM remaining r WHERE a.id=r.id AND r.kept IS NOT NULL
+                RETURNING a.event_rows=r.kept AND a.event_count=jsonb_array_length(r.kept) AS matched
+            ), retired AS (
+                DELETE FROM public.core_event_removal a USING remaining r
+                WHERE a.id=r.id AND r.kept IS NULL RETURNING a.id
+            ) SELECT (SELECT count(*) FROM trimmed WHERE matched) + (SELECT count(*) FROM retired)",
+            ['{' . implode(',', $archives) . '}']
+        );
+        if ((int) $changed !== count($archives)) {
+            throw new \RuntimeException('Event Log undo invalidation failed');
+        }
     }
 
     /**

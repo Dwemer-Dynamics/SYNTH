@@ -37,6 +37,29 @@ final class EventRemovalDao
      */
     public function removeAndArchive(array $rowids, string $channel, ?string $remoteAddr): array
     {
+        return $this->inTransaction(function () use ($rowids, $channel, $remoteAddr): array {
+            if ($this->connection()->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+                throw new \RuntimeException('Event Log deletion requires a fresh snapshot after locking.');
+            }
+            $ids = '{' . implode(',', array_map('intval', $rowids)) . '}';
+            // Rollback locks history before looking for archives. Finish this edit first or see its deletion.
+            $this->connection()->fetchFirstColumn(
+                'SELECT id FROM public.core_history_event WHERE eventlog_rowid = ANY (CAST(? AS bigint[])) ORDER BY id FOR SHARE',
+                [$ids]
+            );
+            // Wait for publishers, then check accepted results in a fresh snapshot. Never delete a late arrival.
+            $locked = $this->connection()->fetchFirstColumn(
+                'SELECT rowid FROM public.core_context_event WHERE rowid = ANY (CAST(? AS bigint[])) ORDER BY rowid FOR UPDATE',
+                [$ids]
+            );
+
+            return $this->archiveLocked($locked, $channel, $remoteAddr);
+        });
+    }
+
+    /** Archive only rows locked by this edit. @param list<int|string> $rowids */
+    private function archiveLocked(array $rowids, string $channel, ?string $remoteAddr): array
+    {
         $row = $this->connection()->fetchAssociative(<<<'SQL'
             WITH requested AS (
                 SELECT rowid FROM public.core_context_event WHERE rowid = ANY (CAST(? AS bigint[]))
