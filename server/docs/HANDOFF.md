@@ -1469,3 +1469,10 @@ Adventure Log month navigation skips months without entries. Browsing months lea
 
 The Settings menu searches the pages present in the rendered navigation. Only the Settings editor
 adds editable rows. Page selection reuses existing links and preserves the unsaved changes prompt.
+
+## Player-controlled inventory exchange
+
+The flat wheel now offers Exchange for the exact acknowledged placed NPC.
+The direct local check runs before display and again after explicit confirmation.
+Fallout owns item selection. No stack picker, automatic transfer or VR control.
+Check cancellation and focus restoration on the supported flat runtime.

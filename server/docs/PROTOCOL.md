@@ -980,3 +980,15 @@ client whose stream broke reads `GET /api/v1/messages/?session_id=&request_id=` 
 with `POST /api/v1/messages/ack` (`synth.message.ack.v1`); queued speech results also repeat until acknowledged. The init
 status carries `message_outbox: true` only when granted. Schemas: `protocol/v2/schemas/message-replay.schema.json` and
 `message-ack.schema.json`; see `protocol/v2/README.md` and `managers/MessageHandler/README.md`.
+
+## Player-controlled inventory exchange
+
+The non-pausing flat wheel checks the newest acknowledged placed NPC through
+direct local POST context/exchange before showing Exchange and again on Open inventory.
+exchange.offer.v1 and exchange.confirm.v1 bind session_id, playthrough_id,
+context_request_id, generation, context_sequence, opening, request_id, form_id
+and origin_plugin. A 200 response echoes the request with authorized true.
+Cancel retires the opening's child request locally. Neither read queues work on the server.
+Only the game thread can consume confirmation, once, after focus returns and the
+same actor passes fresh inspection. Fallout controls item choice. Script admission
+says nothing about a transfer, a gift or an NPC reaction. No VR or stack picker.

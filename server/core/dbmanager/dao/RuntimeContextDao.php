@@ -202,8 +202,24 @@ class RuntimeContextDao
     }
 
     /** Require the exact completed publication and the menu capabilities from this flat session. */
-    public function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false): bool
+    public function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false, bool $exchange = false): bool
     {
+        // The wheel may only ask about the placed target of this exact completed publication.
+        $recipient = $exchange ? <<<'SQL'
+             AND r.capabilities @> '["action.inventory_observation","dialogue.turn_ownership","action.transfer_inventory",
+                 "action.give_item_to","action.open_inventory","action.gift_menu_inventory"]'::jsonb
+             AND c.context_payload#>>'{player,form_id}'='0x00000014'
+             AND c.context_payload#>>'{player,origin_plugin}'='Fallout4.esm'
+             AND c.context_payload#>>'{target,playthrough_id}'=r.playthrough_id
+             AND c.context_payload#>>'{target,form_id}'=?
+             AND c.context_payload#>>'{target,origin_plugin}'=?
+             AND NOT jsonb_exists(c.context_payload->'target','runtime_actor_id')
+             AND EXISTS (SELECT 1 FROM public.core_actor_identity npc WHERE npc.id=c.target_identity_id
+                 AND npc.game=r.game AND npc.playthrough_id=r.playthrough_id
+                 AND upper(npc.full_form_id)=upper(c.context_payload#>>'{target,form_id}')
+                 AND lower(npc.origin_plugin)=lower(c.context_payload#>>'{target,origin_plugin}'))
+            SQL
+            : '';
         return (bool) $this->connection()->fetchOne(
             "SELECT 1 FROM public.core_runtime_session r
              JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
@@ -229,9 +245,10 @@ class RuntimeContextDao
                 AND c.context_payload->>'playthrough_id'=r.playthrough_id
                 AND c.context_payload#>>'{player,playthrough_id}'=r.playthrough_id
                 AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer WHERE newer.session_id=c.session_id
-                    AND newer.generation=c.generation AND newer.snapshot_sequence>c.snapshot_sequence)".($lock ? ' FOR SHARE OF r, c, p, e, a NOWAIT' : ''),
+                    AND newer.generation=c.generation AND newer.snapshot_sequence>c.snapshot_sequence) $recipient ".($lock ? ' FOR SHARE OF r, c, p, e, a NOWAIT' : ''),
             [$request['context_request_id'], $request['session_id'], $request['generation'],
-                $request['playthrough_id'], $request['context_sequence']]
+                $request['playthrough_id'], $request['context_sequence'],
+                ...($exchange ? [$request['form_id'], $request['origin_plugin']] : [])]
         );
     }
 

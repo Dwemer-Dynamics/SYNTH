@@ -147,6 +147,7 @@
                 <p id="npc-wheel-chips"><span>Managed</span><span id="companion">Companion</span></p>
                 <p class="npc-wheel-actions">
                     <button id="npc-wheel-activate" hidden>Activate</button>
+                    <button id="npc-wheel-exchange" hidden>Exchange</button>
                     <button id="npc-wheel-refresh" hidden>New portrait</button>
                 </p>
             </div>
@@ -292,6 +293,12 @@
             </aside>
         </div>
     </main>
+    <dialog id="exchange-dialog" class="panel" aria-labelledby="exchange-title">
+        <h2 id="exchange-title"></h2>
+        <p id="exchange-detail" role="status"></p>
+        <button id="exchange-cancel" autofocus>Cancel</button>
+        <button id="exchange-confirm">Open inventory</button>
+    </dialog>
     <dialog id="discard-chat" class="panel" aria-labelledby="discard-title" aria-describedby="discard-warning">
         <h2 id="discard-title">Discard changes and close chat?</h2>
         <p id="discard-warning" aria-live="polite"></p>

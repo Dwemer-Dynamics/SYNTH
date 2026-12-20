@@ -205,3 +205,15 @@ action-inventory-receipt-probe.php. No live game database or provider was used.
 Producer unit/build proof does not establish fresh AI replies, actual native capture timing,
 gameplay equipment behavior, long-session stability or VR headset acceptance. Do not advertise
 the new capability or deploy this producer alone. Full Dialectic parity remains the objective.
+
+## Player-controlled inventory exchange
+
+The non-pausing flat wheel checks the newest acknowledged placed NPC through
+direct local POST context/exchange before showing Exchange and again on Open inventory.
+exchange.offer.v1 and exchange.confirm.v1 bind session_id, playthrough_id,
+context_request_id, generation, context_sequence, opening, request_id, form_id
+and origin_plugin. A 200 response echoes the request with authorized true.
+Cancel retires the opening's child request locally. Neither read queues work on the server.
+Only the game thread can consume confirmation, once, after focus returns and the
+same actor passes fresh inspection. Fallout controls item choice. Script admission
+says nothing about a transfer, a gift or an NPC reaction. No VR or stack picker.

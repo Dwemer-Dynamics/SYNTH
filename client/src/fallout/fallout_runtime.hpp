@@ -164,6 +164,8 @@ struct RuntimeActionRequest final {
     bool observe_place{};
     // Internal work hold only. A schedule may never renew another owner's Wait.
     bool schedule_hold{};
+    // Nonzero only for a player-confirmed wheel exchange. Stop or save retires a queued script ticket.
+    std::uint64_t exchange_epoch{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.

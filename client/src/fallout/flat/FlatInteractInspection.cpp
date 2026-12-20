@@ -5,8 +5,22 @@
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_fallout_runtime.hpp"
 #include "fallout/commonlib_capture.hpp"
+#include <RE/M/Main.h>
 
 namespace synth::adapters::commonlib {
+
+// A player-controlled exchange never acquires a pause or reads a selected stack.
+std::uint64_t FlatInteractInspection::exchangeLifetime(std::string_view playthrough) {
+    const auto lifetime = save_context_store.lifetime();
+    const auto* ui = RE::UI::GetSingleton();
+    const auto* main = RE::Main::GetSingleton();
+    const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+    if (REX::FModule::GetExecutingModule().GetFileVersion().pack() != REL::Version{1, 11, 240, 0}.pack()) return 0;
+    if (!ui || ui->menuMode || ui->freezeFramePause || !main || main->inMenuMode || main->freezeTime ||
+        main->freezeNextFrame || !manager || !manager->currentPlayerID ||
+        save_context_store.playthrough_id() != playthrough || save_context_store.lifetime() != lifetime) return 0;
+    return lifetime;
+}
 
 FlatInteractInspection::Bridge::InteractEvidence FlatInteractInspection::inspect(
     const FlatFalloutRuntime& argRuntime, const core::RuntimeSnapshot& argNow,
@@ -15,8 +29,18 @@ FlatInteractInspection::Bridge::InteractEvidence FlatInteractInspection::inspect
     const auto deadline = core::SnapshotClock::now() + std::chrono::milliseconds{2};
     if (REX::FModule::GetExecutingModule().GetFileVersion().pack() != REL::Version{1, 11, 240, 0}.pack() ||
         argRows.empty() || argRows.size() > maximum_inventory_items) return {};
-    const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
-    if (!manager || !manager->currentPlayerID || save_context_store.playthrough_id() != argNow.player().playthrough_id()) return {};
+    // Reject visible interruptions on either side of the read. Clear samples cannot prove a simulation step.
+    const auto lifetime = save_context_store.lifetime();
+    const auto available = [&] {
+        const auto* ui = RE::UI::GetSingleton();
+        const auto* main = RE::Main::GetSingleton();
+        const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+        return ui && !ui->menuMode && !ui->freezeFramePause && main && !main->inMenuMode &&
+               !main->freezeTime && !main->freezeNextFrame && manager && manager->currentPlayerID &&
+               lifetime && save_context_store.playthrough_id() == argNow.player().playthrough_id() &&
+               save_context_store.lifetime() == lifetime;
+    };
+    if (!available()) return {};
     auto* player = RE::PlayerCharacter::GetSingleton();
     RE::NiPointer<RE::Actor> actor{RE::TESForm::GetFormByID<RE::Actor>(argTarget.form)};
     if (!player || !actor || player == actor.get() || player->GetFormID() != argNow.player().form_id() ||
@@ -86,7 +110,7 @@ FlatInteractInspection::Bridge::InteractEvidence FlatInteractInspection::inspect
             if (!head || head->next || head->GetExtraType() != RE::ExtraUniqueID::TYPE) continue;
             const auto* id = static_cast<const RE::ExtraUniqueID*>(head);
             if (!id->baseID || !id->uniqueID) continue;
-            key = {id->baseID, id->uniqueID};
+            key = {id->baseID, id->uniqueID, lifetime};
         }
         const auto metadata = inventory_metadata(object, extra);
         const auto* instance = object.GetBaseInstanceData();
@@ -96,7 +120,7 @@ FlatInteractInspection::Bridge::InteractEvidence FlatInteractInspection::inspect
         if (!stats || stats->weight != row->weight || stats->value != row->value) continue;
         result.emplace(row->form_id, key);
     }
-    if (!argRuntime.current_native_capture(argNow) || core::SnapshotClock::now() >= deadline) return {};
+    if (!available() || !argRuntime.current_native_capture(argNow) || core::SnapshotClock::now() >= deadline) return {};
     return result;
 }
 

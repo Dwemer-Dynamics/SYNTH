@@ -177,12 +177,17 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     border: 1px solid currentColor;
     color: inherit;
 }
-.npc-wheel-actions { display: flex; gap: 0.5em; margin: 0.9vh 0 0; }
+.npc-wheel-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5em; margin: 0.9vh 0 0; }
 .npc-wheel-actions button {
     padding: 0.2em 0.7em;
     font-size: clamp(10px, 1.3vh, 15px);
     letter-spacing: 0.06em;
 }
+#exchange-dialog { color: inherit; background: #111a15; width: min(90vw, 28rem); padding: 1.4rem; }
+#exchange-dialog:not([open]) { display: none; }
+#exchange-dialog::backdrop { background: #000a; }
+#exchange-detail { margin: 1rem 0; }
+#exchange-dialog button { padding: .4rem .8rem; }
 .npc-wheel-actions button:focus { border-color: var(--accent); color: var(--accent); }
 #chat-halt.armed { border-color: #e0a07a; color: #e0a07a; }
 #chat-controls { flex-wrap: wrap; gap: 6px; padding-bottom: 8px; }

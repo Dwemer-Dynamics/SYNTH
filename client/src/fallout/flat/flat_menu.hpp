@@ -25,8 +25,12 @@ struct Fallback {
 // A page action that closed the menu for the game thread: the wheel's Activate or New portrait, or the chat's
 // Continue Speaking or Stop. Taken once; target is the menu recipient.
 struct MenuRequest {
-    enum class Kind { activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history } kind{};
+    enum class Kind { activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history, exchange } kind{};
     Target target;
+    std::shared_ptr<const void> publication{};
+    std::uint64_t lifetime{}, frame{}, opening{};
+    core::SnapshotClock::time_point captured{};
+    std::uint64_t save{};
 };
 
 // Game thread only.

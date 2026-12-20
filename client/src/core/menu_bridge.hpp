@@ -134,6 +134,8 @@ public:
     struct InteractStack final {
         std::uint32_t base;
         std::uint16_t unique;
+        // Reloading the same playthrough can restore an identical native stack ID.
+        std::uint64_t lifetime;
         bool operator==(const InteractStack&) const = default;
     };
     using InteractEvidence = std::map<std::uint32_t, InteractStack>;
@@ -177,16 +179,17 @@ public:
         // The synchronous reader may retire this opening. Never lend it a reference into rows_.
         const auto recipient = rows_.front();
         const auto frame = now.frame();
+        const auto ticks = now.game_time_ticks();
         const auto captured = now.captured_at();
         auto evidence = inspect(now, recipient, std::span<const InventoryItemSnapshot>{rows});
         if (interact_ || page != opening_ || !session_.same_owner(session) || session.is_cancelled()) return {};
         std::erase_if(rows, [&](const auto& item) {
             const auto found = evidence.find(item.form_id);
-            return found == evidence.end() || !found->second.base || !found->second.unique;
+            return found == evidence.end() || !found->second.base || !found->second.unique || !found->second.lifetime;
         });
         if (rows.empty()) return {};
         auto offered = std::make_shared<const InteractRows>(std::move(rows));
-        interact_.emplace(InteractState{std::move(donor), offered, std::move(evidence), frame, captured});
+        interact_.emplace(InteractState{std::move(donor), offered, std::move(evidence), frame, ticks, captured});
         return offered;
     }
 
@@ -211,7 +214,9 @@ public:
         if (!interact_ || page != opening_ || !session_.same_owner(session)) return {};
         interact_->rows.reset();
         auto choice = std::move(interact_->choice);
-        if (!choice || now.frame() <= interact_->frame || now.captured_at() <= interact_->captured ||
+        // Menu pumps can advance both the capture serial and wall clock while the world is paused.
+        if (!choice || now.game_time_ticks() <= interact_->game_ticks ||
+            now.frame() <= interact_->frame || now.captured_at() <= interact_->captured ||
             !interact_current(now, page, session)) return {};
         const auto& player = now.player();
         if (player.base_form_id() != choice->donor.base ||
@@ -357,6 +362,7 @@ private:
         std::shared_ptr<const InteractRows> rows;
         InteractEvidence evidence;
         std::uint64_t frame;
+        std::uint64_t game_ticks;
         SnapshotClock::time_point captured;
         std::shared_ptr<const InteractChoice> choice{};
     };
@@ -364,7 +370,8 @@ private:
 
     // Retain the wheel recipient through focus changes. Never retarget by name or current gaze.
     bool interact_current(const RuntimeSnapshot& now, Opening page, const CancellationToken& session) {
-        if (now.variant() != RuntimeVariant::flat || !session_.same_owner(session) ||
+        if (!now.game_time_ticks() || now.game_time_ticks() > RuntimeGeneration::maximum_wire_value ||
+            now.variant() != RuntimeVariant::flat || !session_.same_owner(session) ||
             session.is_cancelled() || !wheel(now, page)) return false;
         const auto& player = now.player();
         const auto& actor = *std::ranges::find(now.actors(), rows_.front().form, &ActorSnapshot::form_id);

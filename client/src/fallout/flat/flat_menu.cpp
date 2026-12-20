@@ -2,6 +2,8 @@
 
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/prisma_settings_host.hpp"
+#include "fallout/flat/FlatInteractInspection.h"
+#include "fallout/flat/ExchangeTarget.h"
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
@@ -237,6 +239,24 @@ bool focus_view() {
     return true;
 }
 
+// The worker can only publish a result to this opening's private mailbox.
+struct Exchange {
+    using Read = client::PluginSession::ExchangeRead;
+    client::SynthClient::ContextReceipt receipt;
+    core::CancellationSource child;
+    std::uint64_t opening, lifetime, frame{};
+    std::uint64_t save{commonlib::FlatInteractInspection::exchangeEpoch.load()};
+    Clock::time_point captured{}, expires{Clock::now() + std::chrono::seconds{8}};
+    std::shared_ptr<Read> read{std::make_shared<Read>()};
+    Clock::time_point lastPump{Clock::now()};
+    bool confirming{};
+
+    Exchange(const Target& target, std::uint64_t stamp)
+        : receipt(wheelDirectoryOwner), child(target.session), opening(codec.opening().serial), lifetime(stamp) {}
+    ~Exchange() { child.cancel(); }
+};
+std::optional<Exchange> exchange;
+
 // One game-thread selection. Request numbers correlate UI transitions only.
 // The acknowledged receipt, revocable child and one-use preview never cross the bridge.
 struct SavedSelection {
@@ -427,6 +447,14 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             const auto sample = owner->knownSample(wheelDirectoryOwner, target.session, epoch, true);
             if (sample.allowed && sample.receipt == wheelDirectoryOwner) wheelKnownGrant = sample.grant;
         }
+        if (!utilities && exchangeTarget(wheelDirectoryOwner, target, *scene)) {
+            const auto stamp = commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id);
+            if (stamp) {
+                auto& offer = exchange.emplace(target, stamp);
+                if (!owner->read_exchange(offer.receipt, offer.child.token(), offer.opening, 0, offer.read))
+                    exchange.reset();
+            }
+        }
         native_choices.clear();
         if (!publish(epoch, state)) return false;
         if (view && epoch == serial) {
@@ -438,6 +466,28 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!views.HasFocus(view)) return false;
     const auto previous = codec.opening();
     const auto event = codec.command(*scene, raw);
+    if (event.exchange_cancel) {
+        exchange.reset();
+        return publish(epoch, codec.exchange_state(false));
+    }
+    if (event.exchange_confirm) {
+        if (!exchange || exchange->read || exchange->confirming || exchange->child.is_cancelled() || previous.serial != exchange->opening ||
+            exchange->save != commonlib::FlatInteractInspection::exchangeEpoch.load() ||
+            Clock::now() >= exchange->expires || !exchangeTarget(exchange->receipt, target, *scene) ||
+            commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id) != exchange->lifetime) return false;
+        auto& choice = *exchange;
+        // Demand a fresh live-page echo after consent, even if a previous probe was outstanding.
+        expected_echo.clear();
+        next_probe = Clock::now();
+        choice.confirming = true;
+        choice.frame = scene->frame();
+        choice.captured = scene->captured_at();
+        choice.expires = Clock::now() + std::chrono::seconds{3};
+        choice.read = std::make_shared<Exchange::Read>();
+        return owner->read_exchange(choice.receipt, choice.child.token(), choice.opening, event.exchange_confirm, choice.read);
+    }
+    if (exchange && previous != codec.opening()) exchange.reset();
+    if (exchange && exchange->confirming) return false;
     if (previous != codec.opening()) hud::retire();
     if (event.hud) {
         if (mcm::owner.load() != mcm::Owner::render) return false;
@@ -658,6 +708,7 @@ void close() noexcept {
     }
     (void)codec.close(true);
     portraits.close();
+    exchange.reset();
     wheelDirectoryOwner.reset();
     wheelKnownGrant.reset();
     knownSettings.close();
@@ -1073,6 +1124,11 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
         if (epoch == serial) close();
         return {};
     }
+    if (exchange) {
+        const auto now = Clock::now();
+        if (now - exchange->lastPump > std::chrono::milliseconds{500}) exchange->child.cancel();
+        exchange->lastPump = now;
+    }
     // InteropCall has no delivery result. Require a round trip even on an idle page.
     if (focused) {
         const auto now = Clock::now();
@@ -1200,6 +1256,46 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                                                      owner->voice_progress(recipient->session));
             if (!update.empty() && !publish(epoch, update)) return failure();
             if (!view || serial != epoch) return {};
+        }
+        // Drain Cancel, close and document replacement before consuming either response.
+        if (idle && exchange && owner && focused && recipient) {
+            const auto epoch = serial;
+            const auto target = *recipient;
+            const auto result = exchange->read ? exchange->read->result.load() : 0;
+            if (exchange->save != commonlib::FlatInteractInspection::exchangeEpoch.load() ||
+                exchange->opening != codec.opening().serial || exchange->child.is_cancelled() ||
+                Clock::now() >= exchange->expires || result < 0 ||
+                commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id) != exchange->lifetime ||
+                owner->menu_receipt(target.session) != exchange->receipt) {
+                exchange.reset();
+                if (!publish(epoch, codec.exchange_state(false))) return failure();
+                return {};
+            }
+            if (result > 0 && (!exchange->confirming || expected_echo.empty())) {
+                const auto now = capture(target.form_id);
+                if (!view || epoch != serial || !exchange) return {};
+                if (!now || !foreground() || !views.HasFocus(view) || !exchangeTarget(exchange->receipt, target, *now) ||
+                    Clock::now() >= exchange->expires || owner->menu_receipt(target.session) != exchange->receipt)
+                    return failure();
+                if (!exchange->confirming) {
+                    exchange->read.reset();
+                    exchange->expires = Clock::now() + std::chrono::seconds{30};
+                    if (!publish(epoch, codec.exchange_state(true))) return failure();
+                    return {};
+                }
+                if (host_request || now->frame() <= exchange->frame || now->captured_at() <= exchange->captured)
+                    return failure();
+                {
+                    std::scoped_lock lock{gate};
+                    if (overflow || !events.empty()) return {};
+                    receiving = false;
+                }
+                MenuRequest handoff{MenuRequest::Kind::exchange, target, exchange->receipt, exchange->lifetime,
+                    now->frame(), exchange->opening, now->captured_at(), exchange->save};
+                close();
+                if (epoch == serial && !captures_input()) host_request = std::move(handoff);
+                return {};
+            }
         }
         // Portraits run only on idle pumps, after input and ordinary panel completions.
         if (idle) {
