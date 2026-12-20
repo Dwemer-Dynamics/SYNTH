@@ -104,27 +104,40 @@ final class Errands {
             $now = (int) $context['ticks'];
             if (!in_array(NpcSchedules::CAPABILITY, $caps, true) || !in_array('context.saved_anchor', $caps, true)
                 || !preg_match('/^[1-9][0-9]{0,12}$/D', $context['ticks'] ?? '') || intdiv($now, self::DAY) >= 100000
-                || $now < $task['created_gamets'] || ($task['due_gamets'] !== null && $task['due_gamets'] <= $now)
+                || $now < $task['created_gamets']
                 || !RoutineHoursProposal::record($task['npc_form_id'], $task['npc_plugin'])
                 || ($body && $revision !== $body['revision'])) {
                 return null;
             }
+            $run = $script['run'] ?? null;
+            // Admission owns expiry and publishes the terminal change only after commit.
+            if ($task['due_gamets'] !== null && $task['due_gamets'] <= $now) {
+                if (!$run || !in_array($mode, ['observe', 'CANCEL'], true)) {
+                    return null;
+                }
+                unset($script['run']);
+                $script['result'] = $mode === 'CANCEL' ? 'cancelled' : 'interrupted';
+
+                return ['save' => $script];
+            }
+            $binding = hash('sha256', json_encode([$load, $context['anchor'], $task], JSON_THROW_ON_ERROR));
+            // Sequence can advance while the game clock goes backwards. Keep the lease without credit.
+            $older = $run && $run['binding'] === $binding && $now < $run['since'];
+            $placeTime = $older ? $run['since'] : $now;
             $options = ['delay-15' => 'Delay 15 game minutes', 'delay-60' => 'Delay one game hour',
                 'delay-180' => 'Delay three game hours', 'ask' => 'Ask player whether to continue'];
             $targets = [];
             foreach ($places as $place) {
-                if ($place['gamets'] > $now || !RoutineHoursProposal::record($place['location_form_id'], $place['location_plugin'])) {
+                if ($place['gamets'] > $placeTime || !RoutineHoursProposal::record($place['location_form_id'], $place['location_plugin'])) {
                     continue;
                 }
                 $key = 'go-' . hash('sha256', json_encode($place, JSON_THROW_ON_ERROR));
                 $options[$key] = 'Travel to ' . $place['place_name'] . ' · ' . $place['location_form_id'] . ' · ' . $place['location_plugin'];
                 $targets[$key] = $place;
             }
-            $binding = hash('sha256', json_encode([$load, $context['anchor'], $task], JSON_THROW_ON_ERROR));
-            $run = $script['run'] ?? null;
             $steps = $script['steps'] ?? [];
             $valid = $enabled && $steps !== [] && !array_diff($steps, array_keys($options)) && ($script['owner'] ?? null) === $task['actor'];
-            $current = $run && $valid && $run['binding'] === $binding && $now >= $run['since'];
+            $current = $run && $valid && $run['binding'] === $binding;
             if ($mode === 'view') {
                 if (!$script && (!$enabled || !$targets)) {
                     return null;
@@ -164,7 +177,7 @@ final class Errands {
 
                 return ['save' => $script];
             }
-            if (!$current) {
+            if (!$current || ($older && $mode !== 'status')) {
                 return null;
             }
             if ($mode === 'CONTINUE' && $run['phase'] === 'question') {

@@ -399,11 +399,15 @@ SynthUi.page('automations', ctx => {
     // Keep drafts across polling only while the displayed task and options are unchanged.
     const errands = $('[data-errands]');
     let errandKey;
+    let panels = new Map();
     function showErrands() {
         if (!errands) return;
-        const key = JSON.stringify([data.load, data.hours_available, data.schedule_limit, data.errands]);
+        const scope = [data.load, data.playthrough, data.runtime, data.hours_available, data.schedule_limit];
+        const key = JSON.stringify([scope, data.errands, data.commitments]);
         if (key === errandKey) return;
         errandKey = key;
+        const previous = panels;
+        panels = new Map();
         errands.replaceChildren();
         if (!data.errands?.length) {
             if (data.hours_available && data.schedule_limit) {
@@ -418,6 +422,14 @@ SynthUi.page('automations', ctx => {
         for (const row of data.errands) {
             const task = data.commitments.find(item => item.id === row.id);
             if (!task) continue;
+            // Reuse only this exact task, script and load. Detached controls cannot confirm.
+            const identity = JSON.stringify([scope, task, row]);
+            if (previous.has(identity)) {
+                const panel = previous.get(identity);
+                panels.set(identity, panel);
+                errands.append(panel);
+                continue;
+            }
             const who = task.npc_name + ' · ' + task.npc_form_id + ' · ' + task.npc_plugin + ' · #' + row.id;
             const active = ['ready', 'armed', 'travelling', 'delay', 'question', 'stale'].includes(row.phase);
             const steps = [...row.steps];
@@ -476,6 +488,7 @@ SynthUi.page('automations', ctx => {
                     update();
                 }
             }
+            panels.set(identity, panel);
             errands.append(panel);
         }
     }
@@ -519,6 +532,7 @@ SynthUi.page('automations', ctx => {
         result.hidden = !resultLoad;
         data = null;
         errandKey = null;
+        panels.clear();
         errands?.replaceChildren();
         updateFilters();
         if (work.contains(document.activeElement)) refresh.focus();

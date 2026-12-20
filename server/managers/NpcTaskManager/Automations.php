@@ -123,6 +123,15 @@ final class Automations {
         $errands = $data['hours_available'] && in_array(NpcSchedules::CAPABILITY, $capabilities, true)
             ? Errands::overview($db, $load) : [];
 
+        // A concurrent edit between the two reads must never authorize different confirmation text.
+        $displayed = array_column($data['commitments'], null, 'id');
+        foreach ($errands as $index => $errand) {
+            if (!isset($displayed[$errand['id']]['revision']) || $displayed[$errand['id']] !== $errand['commitment']) {
+                return null;
+            }
+            unset($errands[$index]['commitment']);
+        }
+
         return AiQuest::loadedSession() !== $load ? null : [
             'playthrough' => $load['playthrough_id'], 'load' => hash('sha256', json_encode($load, JSON_THROW_ON_ERROR)),
             'runtime' => $data['runtime_variant'], 'context_at' => $data['received_at'],

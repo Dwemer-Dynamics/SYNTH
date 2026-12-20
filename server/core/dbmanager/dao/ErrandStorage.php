@@ -61,6 +61,10 @@ trait ErrandStorage {
                     || strcasecmp($owners[0]['origin_plugin'], $row['npc_plugin']) !== 0) {
                     continue;
                 }
+                // Compare the commitment from this exact revision read with the dashboard projection.
+                if (!$write && !$event) {
+                    $commitment = self::commitment($load, $row, $context);
+                }
                 $row['actor'] = (int) $owners[0]['id'];
                 $places = $db->fetchAllAssociative('SELECT id, place_name, location_form_id, location_plugin, gamets,
                     xmin::text AS version FROM public.core_npc_place WHERE playthrough_id = ? AND npc_form_id = ?
@@ -75,12 +79,14 @@ trait ErrandStorage {
                     AND meeting_outcome IS NULL
                     UNION ALL SELECT 1 FROM public.core_npc_errand e JOIN public.core_npc_task t ON t.id = e.task_id
                     WHERE e.player_id = ? AND t.playthrough_id = ? AND upper(t.npc_form_id) = upper(?)
+                      AND (t.due_gamets IS NULL OR t.due_gamets > ?)
                       AND t.state = 'open' AND t.id <> ? AND e.script->'run' IS NOT NULL
                     UNION ALL SELECT 1 WHERE (SELECT count(*) FROM public.core_npc_schedule WHERE playthrough_id = ?)
                         + (SELECT count(*) FROM public.core_npc_errand e JOIN public.core_npc_task t ON t.id = e.task_id
                             WHERE t.playthrough_id = ? AND e.player_id = ? AND t.id <> ? AND t.state = 'open'
+                            AND (t.due_gamets IS NULL OR t.due_gamets > ?)
                             AND e.script->'run' IS NOT NULL) >= 32",
-                    [$play, $form, $player, $play, $form, $id, $play, $play, $player, $id]);
+                    [$play, $form, $player, $play, $form, $context['ticks'], $id, $play, $play, $player, $id, $context['ticks']]);
                 $change = $apply($context, $row, $places, $script, $revision, $reserve, $busy);
                 if (!$change) {
                     continue;
@@ -104,6 +110,9 @@ trait ErrandStorage {
                             'status' => $next === null ? $change['save']['result'] : 'finished'];
                         continue;
                     }
+                }
+                if (!$write && !$event) {
+                    $change['view']['commitment'] = $commitment;
                 }
                 $result[] = $change['view'] ?? true;
             }

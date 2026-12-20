@@ -222,10 +222,13 @@ Each travel leg uses a unique one-day meeting entry for up to three game hours. 
 work and sleep. A pending meeting or another active errand for this actor blocks a start.
 Every active script reserves room against the 32-entry budget. Ordinary schedules take priority.
 Only a subsequent admitted context carrying that exact schedule number, revision and day in
-the same load advances the leg. Expiry interrupts it. No route estimate proves arrival.
+the same load advances the leg. A clock reading before the current step began gives no credit.
+An expired commitment releases its slot and interrupts the run on context admission.
+No route estimate proves arrival.
 The game receives changes on the next schedule list. Movement already underway can continue.
 
-Progress survives page refreshes and server restarts within the same load. A changed session,
+Polling preserves unsaved steps while the load, commitment, script and choices stay unchanged.
+Saved progress survives page refreshes and server restarts within the same load. A changed session,
 generation, player, commitment revision or remembered destination cannot resume old travel.
 Review the current script and explicitly restart it. Remove any unavailable steps first.
 
