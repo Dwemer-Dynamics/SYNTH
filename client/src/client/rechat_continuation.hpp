@@ -191,7 +191,7 @@ public:
                 {line.request_id, line.line_id}, caption};
             // An enrolled parent releases its child only on its exact accepted heard receipt, not caption delivery.
             const auto* said = std::get_if<protocol_native::Dialogue>(&line.payload);
-            pending_->receipt_gated = said && said->receipt_required && client_.delivery_receipts_ready();
+            pending_->receipt_gated = said && (said->receipt_required || said->native_turn);
             pending_->target={cancellation,current_actor->form_id(),current_actor->base_form_id(),
                 current_actor->origin_plugin(),current_actor->base_origin_plugin(),current_actor->playthrough_id(),
                 current_actor->name(),true};
@@ -279,7 +279,8 @@ public:
     // The host captures outside the session: a game-thread capture can retire the whole session.
     [[nodiscard]] std::optional<integration::PromptTarget> capture_target() {
         std::scoped_lock lock{mutex_};
-        if (capture_ && capture_->binding.cancellation.is_cancelled()) {
+        if (capture_ && (capture_->binding.cancellation.is_cancelled() ||
+            (capture_->prefetch && capture_->prefetch->invalid(core::SnapshotClock::now())))) {
             if (capture_->prefetch) capture_->prefetch->cancel();
             capture_.reset();
         }
@@ -357,21 +358,32 @@ public:
                 }
             }
             if (rechat->prefetch->invalid(now)) return;
-            const auto token = rechat->prefetch->token();
+            const auto buffered = rechat->prefetch;
+            const auto token = buffered->token();
             const auto accepted = network_.try_submit("network", tasks::TaskClass::current_turn,
                 now + std::chrono::milliseconds{request_timeout_ms()}, token,
                 requests_.track_response(
-                    [this, snapshot = std::move(snapshot), lines = std::move(*rechat->prefetched_lines),
-                     turn = rechat->binding.turn_id, prefetch = rechat->prefetch](const core::CancellationToken& cancellation) {
-                        if (core::SnapshotClock::now()-snapshot->captured_at()>std::chrono::seconds{2}) { prefetch->cancel(); return; }
-                        if (client_.rechat_blocked(turn)) { prefetch->cancel(); return; }
-                        if (!prefetch->release(core::SnapshotClock::now())) return;
-                        for (const auto& line : lines) {
+                    [this, snapshot = std::move(snapshot), deferred = std::move(*rechat)](const core::CancellationToken& cancellation) mutable {
+                        const auto& prefetch = deferred.prefetch;
+                        const auto release_time = core::SnapshotClock::now();
+                        if (terminal_.load(std::memory_order_acquire) || cancellation.is_cancelled() ||
+                            client_.rechat_blocked(deferred.binding.turn_id) || prefetch->invalid(release_time)) {
+                            prefetch->cancel();
+                            return;
+                        }
+                        // A menu can open after the release capture but before this worker runs.
+                        // Retain the completed response and recapture on resume. Never repeat its RPC.
+                        if (runtime_paused() || release_time - snapshot->captured_at() > std::chrono::seconds{2}) {
+                            defer_capture(std::move(deferred));
+                            return;
+                        }
+                        if (!prefetch->release(release_time)) return;
+                        for (const auto& line : *deferred.prefetched_lines) {
                             if (cancellation.is_cancelled() || client_.rechat_blocked(line.turn_id)) return;
                             route_line_(line, snapshot, cancellation, true, prefetch);
                         }
                     }));
-            if (accepted != tasks::SubmitResult::accepted) rechat->prefetch->cancel();
+            if (accepted != tasks::SubmitResult::accepted) buffered->cancel();
             return;
         }
         // The same dynamic reference and base can be reused while a speculative reply is in flight.
@@ -439,11 +451,12 @@ private:
         return PlayerDialogue::actor_key(actor);
     }
 
-    // Retry only before a child RPC exists. Pause holds ownership; stale captures get two fresh attempts.
+    // Retry a capture before dispatch or with a complete buffered response. Never replay a child RPC.
     void defer_capture(PendingRechat rechat) {
         std::scoped_lock lock{mutex_};
         if (rechat.binding.cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
-            capture_ || (!runtime_paused() && ++rechat.scene_retries > 2)) {
+            capture_ || pending_ || (prefetched_ && prefetched_->prefetch != rechat.prefetch) ||
+            (!runtime_paused() && ++rechat.scene_retries > 2)) {
             if (rechat.prefetch) rechat.prefetch->cancel();
             trace_.record(diagnostics::ConversationStage::continuation_scene_rejected,rechat.binding.generation,
                 rechat.binding.sequence,rechat.parent.request_id,rechat.parent.line_id);
@@ -472,6 +485,7 @@ private:
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
 
                 try {
+                    if (rechat.prefetch && rechat.prefetch->invalid(core::SnapshotClock::now())) return;
                     if (rechat.fresh_scene) {
                         if (!client_.rechat_scene_ready()) {
                             if (rechat.prefetch) rechat.prefetch->cancel();
@@ -504,6 +518,8 @@ private:
                         if (rechat.prefetch) rechat.prefetch->cancel();
                         return;
                     }
+                    // The parent may have been cut off while context publication was in flight.
+                    if (rechat.prefetch && rechat.prefetch->invalid(core::SnapshotClock::now())) return;
                     trace_.record(diagnostics::ConversationStage::continuation_dispatch,rechat.binding.generation,
                         rechat.binding.sequence,rechat.parent.request_id,rechat.parent.line_id);
                     const auto outcome = client_.trigger(

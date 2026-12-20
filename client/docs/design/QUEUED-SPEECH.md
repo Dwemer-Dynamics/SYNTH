@@ -31,3 +31,18 @@ or a line the server did not queue, the client polls `GET /api/v1/messages/<cach
   Schemas: `protocol/v2/schemas/message-replay.schema.json` and `message-ack.schema.json`.
 - **Tests.** `tests/protocol_native` (message decode and the stale judgement), `tests/transport` (the hint and the poll
   intervals), `tests/fake_server` (`fetch_message` outcomes, exactly-once and refusals) and `tests/config`.
+
+## Rechat during playback
+
+A final playing voice without a receipt gate can overlap the next response's preparation.
+The speech worker can prepare one verified WAV and its mouth shapes. The child stays silent
+and invisible until that exact voice finishes, the response completes and a fresh scene
+admits its actors. The first line reuses both together. A failed voice may still show its
+own fallback caption, but that caption cannot release the speculative response.
+
+A pause before release retains the buffer within its original deadline and requires a new
+scene check on resume. No second trigger is sent. Ordinary receipt-owned and native turn
+parents wait for accepted delivery. Explicit playback interruption reports a started NPC
+line as interrupted and a queued one as skipped, even before token cancellation. Neither
+outcome grants delivery. NPC voices
+remain serial, with one active speaker, subtitle and audio clock.
