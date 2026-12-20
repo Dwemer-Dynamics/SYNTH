@@ -7,6 +7,7 @@
 
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/vr_fallout_runtime.hpp"
+#include "fallout/vr/VrDashboard.h"
 #include "fallout/vr/vr_resurrections.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
@@ -28,6 +29,7 @@
 
 #include <memory>
 #include <optional>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -64,6 +66,7 @@ auto runtime_ready_after = synth::core::SnapshotClock::time_point::max();
 synth::config::FileRevision settings_revision{};
 bool settings_revision_initialized{};
 synth::input::PressGesture pip_vision_gesture;
+synth::adapters::VrDashboard dashboard;
 synth::presentation::CommonlibFaceAnimation face_animation;
 synth::presentation::SpeechFacingOnce speech_facing;
 
@@ -206,6 +209,7 @@ void log_conversation_trace() noexcept {
 
 // Retire voice/network workers on the shared coordinator, never during a VR frame or save load.
 void invalidate_sessions(bool discard_speech = false) noexcept {
+    dashboard.reset();
     returns.reset();
     synth::integration::external_requests.set_available(false);
     pending_session_request = 0;
@@ -557,9 +561,26 @@ void pump_runtime_impl() {
                 present_notification("SYNTHVR: copy 1-4096 characters to the clipboard first");
             }
         }
-        if (hotkey_pressed(configuration.hotkeys.synth_control)) {
-            (void)session->request_control();
-            session->open_control_panel();
+        // The dashboard uses the existing desktop binding only while Fallout owns keyboard focus.
+        const auto& keys = configuration.hotkeys;
+        const std::array otherBindings{keys.talk_to_npc, keys.toggle_voice, keys.manual_activate,
+            keys.hard_halt, keys.pip_vision, keys.open_mic_mute, keys.write_diary, keys.cancel_conversation,
+            keys.continue_speaking, keys.chat_status};
+        // Different scan codes can poll the same Windows key, including both Enter keys.
+        const auto dashboardKey = dik_to_virtual_key(keys.synth_control);
+        DWORD process{};
+        const auto window = GetForegroundWindow();
+        if (dashboardKey && !menu_mode && !std::ranges::contains(otherBindings, dashboardKey, dik_to_virtual_key) &&
+            window && GetWindowThreadProcessId(window, &process) &&
+            process == GetCurrentProcessId() && !hotkey_held(keys.hard_halt) && !hotkey_held(keys.cancel_conversation)) {
+            const bool dashboardDown = (GetAsyncKeyState(static_cast<int>(dashboardKey)) & 0x8000) != 0;
+            const auto choice = dashboard.poll(keys.synth_control, dashboardDown, synth::core::SnapshotClock::now());
+            if (choice.open) {
+                (void)session->request_control();
+                session->open_control_panel(*choice.open);
+            } else if (!choice.label.empty()) {
+                present_notification("Web: " + std::string{choice.label} + " | Tap next, hold open, double tap close");
+            }
         }
         if (session && hotkey_pressed(configuration.hotkeys.cancel_conversation)) session->cancel_conversation();
         // In-game chat panel (P48). VR has no chat window: Continue Speaking asks the NPC under the controller ray or gaze,
@@ -624,6 +645,7 @@ void pump_runtime_impl() {
             next_context_publish = now + std::chrono::seconds{2};
         }
     } catch (const std::exception& error) {
+        dashboard.reset();
         returns.reset();
         present_notification(std::string{"SYNTHVR runtime: "} + error.what());
         synth::integration::external_requests.set_available(false);
@@ -637,15 +659,18 @@ void pump_runtime() noexcept {
         pump_runtime_impl();
     } catch (const std::exception& error) {
         if (runtime) runtime->restore_music_safely();
+        dashboard.reset();
         returns.reset();
         spdlog::warn("SYNTHVR runtime pump failed: {}", error.what());
         synth::integration::external_requests.set_available(false);
     } catch (...) {
         if (runtime) runtime->restore_music_safely();
+        dashboard.reset();
         returns.reset();
         spdlog::warn("SYNTHVR runtime pump failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }
+    dashboard.finishFrame();
 }
 
 void apply_lifecycle(LifecycleAction action) {

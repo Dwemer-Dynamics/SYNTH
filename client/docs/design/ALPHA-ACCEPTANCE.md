@@ -8,6 +8,10 @@
       caption works after native clear. Repeat with source contention and save reload.
       With a stale matching source and empty HUD, cancel the first line and verify the next appears.
 
+## VR dashboard shortcuts
+
+- [ ] In Fallout 4 VR, verify a tap refreshes status and opens Home once. Hold for the HUD, check readability and wraparound, then open each desktop destination. Check browser refusal and server outage. Double tap, wait ten seconds, switch focus, open the Pip-Boy, halt and reload while holding. Verify no stale selection or delayed launch and require a fresh press after each interruption.
+
 ## Speech mix and music restoration
 
 - [ ] On flat and VR separately, move Master and dialogue through mute and back during

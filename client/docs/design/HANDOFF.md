@@ -9,6 +9,10 @@ On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an i
 game caption. Keep the native text when voice availability is unknown. A subtitle does
 not identify a missing voice resource or authorize synthesis.
 
+## VR dashboard shortcuts
+
+The VR keyboard binding uses [HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) and existing desktop dashboard routes. Motion-controller navigation and in-headset editing remain unsupported.
+
 ## Speech mix and music restoration
 
 See [game audio and speech](NPC-SPEECH-OWNERSHIP.md#game-audio-and-speech).
