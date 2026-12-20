@@ -1,5 +1,12 @@
 # SYNTH open-alpha acceptance
 
+## Native dialogue captions
+
+- [ ] On flat, replace a SYNTH caption with a game line using identical speaker and text.
+      Check missing, delayed and present audio. Cancel or advance SYNTH while the line is
+      visible. Verify native text survives, no extra voice or receipt appears, and the next
+      caption works after native clear. Repeat with source contention and save reload.
+
 ## Speech mix and music restoration
 
 - [ ] On flat and VR separately, move Master and dialogue through mute and back during

@@ -1,5 +1,11 @@
 # SYNTH developer handoff
 
+## Native dialogue captions
+
+On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an identical
+game caption. Keep the native text when voice availability is unknown. A subtitle does
+not identify a missing voice resource or authorize synthesis.
+
 ## Speech mix and music restoration
 
 See [game audio and speech](NPC-SPEECH-OWNERSHIP.md#game-audio-and-speech).

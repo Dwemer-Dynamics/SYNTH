@@ -1,5 +1,13 @@
 # Native dialogue subtitles (flat Fallout 4)
 
+If the sink still matches the owned speaker and text, the client also tries the
+audited game display source lock once. Matching native speaker and text relinquish
+ownership even for a silent line. A busy source defers the decision to another frame.
+This protects the game's own text without replaying it, changing subtitle preferences,
+or treating a displayed line as evidence of hearing. Identical third-party writes that
+bypass the source remain indistinguishable. This check requires the
+[verified subtitle manager](VANILLA-DIALOGUE-WITNESSES.md).
+
 The previous `ShowAISubtitles` path called `push_notification`, so AI replies appeared
 as HUD notifications. Flat dialogue now feeds the existing `HUDSubtitleText` component.
 Status/error notifications remain unchanged. No SWF, ESP, dialogue scene, or hook is added.
