@@ -1013,3 +1013,7 @@ the frozen origin capture.
 - [ ] On flat, confirm the exact placed target once and check focus restoration, the native inventory owner and close without changes.
 - [ ] Cancel during authorization, save, reload, disconnect, move away, start combat or replace the target. No late opening or gift event.
 - [ ] Verify older peers and VR hide Exchange. Check spoken gifts separately.
+
+## Social toast
+
+- [ ] Check reciprocal toasts with and without Nuka-World on flat. Verify standing, cooldown, interruption, save change, refusal, unchanged inventory and no VR gesture.

@@ -161,3 +161,9 @@ Comparing a reply on another connector is not here: `core_log` keeps no request 
 connector the player picks through `LlmRequestReplayer` (one provider call per click, at most 12 per original) and shows
 the original and its replays side by side. A replay is only a `core_llm_request_log` row with `replay_of_id`: never
 queued, voiced, or written to history, events, memory or NPC state.
+
+## Social toast
+
+With direct flat speech gestures enabled, type or say “Cheers!”, “A toast!”, “Let's make a toast”
+or “Let's raise a glass”. The eligible NPC line must itself be “Cheers!” or “A toast!”.
+Only the gesture changes. No inventory action, payment or completion receipt follows.

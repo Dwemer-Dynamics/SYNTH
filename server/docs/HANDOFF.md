@@ -1476,3 +1476,7 @@ The flat wheel now offers Exchange for the exact acknowledged placed NPC.
 The direct local check runs before display and again after explicit confirmation.
 Fallout owns item selection. No stack picker, automatic transfer or VR control.
 Check cancellation and focus restoration on the supported flat runtime.
+
+## Social toast
+
+Direct flat replies can return a player toast through the existing optional speech gesture. See [speech gestures](../../client/docs/design/SPEECH-POLISH.md#gesture-idles-on-the-first-line-a81-3).

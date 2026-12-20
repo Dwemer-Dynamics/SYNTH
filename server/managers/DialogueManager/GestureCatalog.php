@@ -31,6 +31,7 @@ final class GestureCatalog
         'hand_on_chin' => '0x1E81AC',      // IdleThinking
         'point_far' => '0x1793E3',         // PointForward
         'salute' => '0x1793E7',            // Salute
+        'toast' => '0x10BA3A',            // IdleCheeringStanding
         'applause' => '0x141F3C',          // IdleClapping
     ];
 
@@ -106,6 +107,13 @@ final class GestureCatalog
         \Synth\Bootstrap::set(self::DECIDED, true);
         $action = strtolower(trim(strval($reply['action'] ?? '')));
         if ($batchHasCommand || !in_array($action, ['', 'talk', 'none'], true)) return null;
+        // Require a reciprocal toast on this actual line. A refusal keeps its ordinary mood.
+        $spoken = $line['subtitle'] ?? $line['text'] ?? '';
+        if (TurnState::current()->toastRequested && is_string($spoken)
+            && in_array(\Synth\Bootstrap::gameRequest()[0] ?? '', ['inputtext', 'inputtext_s'], true)
+            && preg_match('/^(?:cheers|a toast)[.!]*$/iD', trim($spoken)) === 1) {
+            return ['cue' => 'toast', 'plugin' => self::PLUGIN, 'form_id' => self::CUES['toast']];
+        }
         return self::forMood($mood);
     }
 }

@@ -30,6 +30,19 @@ final class TurnInput
             }
         }
 
+        // Only the player's own words can invite a toast. Ignore generated dialogue and direction.
+        $event = $turn->wireEvent;
+        $input = match ($event['type'] ?? '') {
+            'input_text' => $event['payload']['text'] ?? null,
+            'input_audio' => $turn->transcript,
+            default => null,
+        };
+        \Synth\Managers\DialogueManager\TurnState::current()->toastRequested = !$turn->autoChat
+            && \Synth\Bootstrap::config('SYNTH_EXECUTION_MODE') === 'STANDARD'
+            && ($event['payload']['control']['mode'] ?? 'STANDARD') === 'STANDARD'
+            && is_string($input)
+            && preg_match("/^(?:cheers|a toast|let['’]s (?:make a toast|raise a glass))[.!]*$/iuD", trim($input)) === 1;
+
         // Auto Chat: the raw intent is frozen above; one rewrite call replaces only the derived structured text before any
         // echo, shortcut, history row or NPC prompt reads it. A failed or uncertain rewrite ends the turn here with no NPC
         // provider call, no echo and no history; it is not retried (the request claim replays the stored failure).

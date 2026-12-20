@@ -339,6 +339,10 @@ public:
         return options_.protocol_version == 2 && options_.runtime_variant == "flat" &&
             std::ranges::find(options_.capabilities, "npc.object.v1") != options_.capabilities.end();
     }
+    [[nodiscard]] bool speech_gestures_ready() const noexcept {
+        return speech_gestures_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+
     [[nodiscard]] bool object_npcs_ready() const noexcept {
         return object_npcs_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -653,6 +657,7 @@ public:
             everyone_negotiated_.store(false, std::memory_order_release);
             readable_notes_negotiated_.store(false, std::memory_order_release);
             npc_hypnosis_negotiated_.store(false, std::memory_order_release);
+            speech_gestures_negotiated_.store(false, std::memory_order_release);
             object_npcs_negotiated_.store(false, std::memory_order_release);
             place_names_negotiated_.store(false, std::memory_order_release);
             text_origin_negotiated_.store(false, std::memory_order_release);
@@ -769,6 +774,10 @@ public:
                 std::memory_order_release);
             npc_hypnosis_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->npc_hypnosis && uses_npc_hypnosis_contract(),
+                std::memory_order_release);
+            speech_gestures_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->speech_gesture &&
+                std::ranges::find(options_.capabilities, "speech.gesture.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             object_npcs_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->object_npcs && uses_object_npc_contract(),
@@ -3202,6 +3211,7 @@ private:
     std::atomic_bool everyone_negotiated_{};
     std::atomic_bool readable_notes_negotiated_{};
     std::atomic_bool npc_hypnosis_negotiated_{};
+    std::atomic_bool speech_gestures_negotiated_{};
     std::atomic_bool object_npcs_negotiated_{};
     std::atomic_bool place_names_negotiated_{};
     std::mutex object_npc_mutex_;
