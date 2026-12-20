@@ -44,7 +44,7 @@ namespace synth::client {
 // A parent is the last eligible NPC line of a followup-capable response. Only the completed
 // response's final currently playing line may promote it to one speculative child; otherwise the
 // delivered parent is captured again (scene contract) or queued directly (legacy servers). Child
-// lines reach the session line handler only after the exact parent caption is delivered and a
+// lines require parent delivery or an explicit ungated timing offer, and a
 // fresh scene revalidates every copied speaker and action actor without retargeting.
 //
 // Lock order is action queue, then rechat: the gates below run their rechat check inside
@@ -210,9 +210,10 @@ public:
         const auto now = tasks::TaskLanes::Clock::now();
         if (deferred.prefetch->invalid(now)) prefetched_.reset();
         else if (runtime_paused() || dialogue_.voice_active()) return true;
-        else if (const auto released = parent_released(deferred); released != true) {
+        else if (const auto released = parent_released(deferred); released != true &&
+            (deferred.receipt_gated || !client_.timed_rechat_ready())) {
             if (released == false) { deferred.prefetch->cancel(); prefetched_.reset(); }
-        } else if (auto lines = deferred.prefetch->take(now)) {
+        } else if (auto lines = deferred.prefetch->take(now, !deferred.receipt_gated && client_.timed_rechat_ready())) {
             deferred.prefetched_lines = std::move(*lines);
             capture_ = std::move(deferred);
             prefetched_.reset();

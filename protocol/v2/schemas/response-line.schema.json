@@ -87,6 +87,8 @@
         "native_turn": {
           "type": "boolean"
         },
+        "rechat_timing_enabled": {"type": "boolean"},
+        "rechat_timing": {"enum": ["overlap", "interrupt"]},
         "receipt_required": {
           "const": true
         },

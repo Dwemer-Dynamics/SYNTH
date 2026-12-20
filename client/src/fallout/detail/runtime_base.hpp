@@ -390,6 +390,11 @@ public:
         speech_owner_pump_ = std::move(pump);
     }
 
+    void set_rechat_owner_pump(std::function<bool(const std::optional<runtime::RuntimeSpeechOwner>&, bool)> pump) {
+        assert_game_thread();
+        rechat_owner_pump_ = std::move(pump);
+    }
+
     void set_speech_mix_pumps(float (*gain)(), void (*duck)(bool)) {
         assert_game_thread();
         gain_ = gain;
@@ -427,13 +432,24 @@ public:
     [[nodiscard]] bool set_speech_owner(const std::optional<runtime::RuntimeSpeechOwner>& owner,
                                         bool discard = false) final {
         assert_game_thread();
-        if (discard) return !speech_owner_pump_ || speech_owner_pump_(std::nullopt, true);
+        return update_voice_owner(speech_owner_pump_, owner, discard);
+    }
+
+    [[nodiscard]] bool set_rechat_owner(const std::optional<runtime::RuntimeSpeechOwner>& owner, bool discard) final {
+        assert_game_thread();
+        return update_voice_owner(rechat_owner_pump_, owner, discard);
+    }
+
+    // Both slots have the same generation and exact speaker admission requirements.
+    [[nodiscard]] bool update_voice_owner(const auto& pump,
+        const std::optional<runtime::RuntimeSpeechOwner>& owner, bool discard) {
+        if (discard) return !pump || pump(std::nullopt, true);
         if (owner && (owner->generation != generation().value() ||
             owner->cancellation.generation() != generation() || owner->cancellation.is_cancelled() ||
             owner->speaker.form_id == 0 || owner->speaker.origin_plugin.empty() ||
             owner->speaker.playthrough_id.empty() || owner->request_id.empty() ||
             owner->turn_id.empty() || owner->utterance_id.empty())) return false;
-        return speech_owner_pump_ ? speech_owner_pump_(owner, false) : !owner;
+        return pump ? pump(owner, false) : !owner;
     }
 
     void animate_speech(const std::optional<runtime::RuntimeSpeechFrame>& frame, bool discard = false) final {
@@ -481,6 +497,7 @@ public:
         assert_game_thread();
         restore_music_safely();
         if (conversation_hold_pump_) conversation_hold_pump_({},true);
+        if (rechat_owner_pump_) (void)rechat_owner_pump_(std::nullopt, true);
         if (speech_owner_pump_) (void)speech_owner_pump_(std::nullopt, true);
         if (speech_pump_) speech_pump_(std::nullopt, true);
         cached_snapshot_.reset();
@@ -523,7 +540,7 @@ private:
     std::function<std::string(const runtime::RuntimeActorIdentity&)> conversation_end_pump_;
     std::function<runtime::RuntimeActionResult(const runtime::RuntimeFacingRequest&)> facing_pump_;
     std::function<void(const std::optional<runtime::RuntimeSpeechFrame>&, bool)> speech_pump_;
-    std::function<bool(const std::optional<runtime::RuntimeSpeechOwner>&, bool)> speech_owner_pump_;
+    std::function<bool(const std::optional<runtime::RuntimeSpeechOwner>&, bool)> speech_owner_pump_, rechat_owner_pump_;
     float (*gain_)(){};
     void (*duck_)(bool){};
     std::function<std::optional<runtime::RuntimeSpeechSpatial>(const runtime::RuntimeSpeechOwner&)> speech_spatial_pump_;

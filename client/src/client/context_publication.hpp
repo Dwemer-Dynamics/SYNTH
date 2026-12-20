@@ -395,6 +395,9 @@ public:
             std::erase(result, "protocol.capabilities_max.v1");
             if (result.size() > capabilities_max) result.resize(capabilities_max);
         }
+        // Optional tail only. Older sessions and full manifests keep serial delivery.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("speech.rechat_timing.v1");
         return result;
     }
 

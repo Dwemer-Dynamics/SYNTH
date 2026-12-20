@@ -1,5 +1,7 @@
 # SYNTH server developer handoff
 
+Flat Rechat can overlap a short enrolled reply with an ungated parent. See the queued speech design. Receipt-owned parents still wait for accepted delivery.
+
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's

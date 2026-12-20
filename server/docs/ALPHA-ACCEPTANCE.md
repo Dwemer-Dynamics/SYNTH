@@ -1,5 +1,7 @@
 # SYNTH server open-alpha acceptance
 
+- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
+
 ## Saved songs
 
 - [ ] With operator approval, generate a local draft, audition it, approve its exact digest and play it on flat and VR. Check that drafts and revoked tracks cannot be selected, and a curated namesake always wins.

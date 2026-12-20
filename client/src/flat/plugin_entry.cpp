@@ -327,6 +327,7 @@ void bind_runtime_to_game_thread() {
     synth::adapters::commonlib::conversation_hold_observer=synth::adapters::commonlib::FlatWaitPackage::conversation_held;
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatWaitPackage::explicit_wait_observation;
     runtime->set_speech_pump(synth::adapters::FlatSpeechAnimation::update);
+    runtime->set_rechat_owner_pump(synth::adapters::FlatRechatExclusion::update);
     runtime->set_speech_owner_pump(synth::adapters::FlatSpeechExclusion::update);
     runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
     runtime->set_speech_spatial_pump([](const auto& owner) {
@@ -682,6 +683,9 @@ void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFac
     synth::adapters::FlatSpeechExclusion::configure_hold(configuration.audio.vanilla_voice_restore_seconds,
                                                          configuration.audio.mute_listener_voice);
     synth::adapters::FlatSpeechExclusion::pump_holds(now);
+    synth::adapters::FlatRechatExclusion::configure_hold(configuration.audio.vanilla_voice_restore_seconds,
+                                                         configuration.audio.mute_listener_voice);
+    synth::adapters::FlatRechatExclusion::pump_holds(now);
     auto& tracking = synth::HeadTracking::get();
     tracking.configure(configuration.audio.head_tracking,
                        std::chrono::seconds{configuration.audio.head_tracking_release_seconds});

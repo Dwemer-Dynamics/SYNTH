@@ -419,6 +419,11 @@ public:
         assert_game_thread();
         return !owner;
     }
+    // A separate native reservation for a short, concurrent Rechat voice. Unsupported adapters decline.
+    [[nodiscard]] virtual bool set_rechat_owner(const std::optional<RuntimeSpeechOwner>& owner, bool = false) {
+        assert_game_thread();
+        return !owner;
+    }
     // Adapters without verified sound categories keep the local voice mix.
     virtual float speech_gain() { assert_game_thread(); return 1.0F; }
     virtual void duck_music(bool) { assert_game_thread(); }

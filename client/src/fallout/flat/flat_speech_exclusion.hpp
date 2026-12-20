@@ -15,7 +15,8 @@ namespace synth::adapters {
 // Stop the actor's actual dialogue sound, without calling StopCurrentDialogue,
 // changing scene/quest state, or changing a persistent actor speaking flag.
 // Subsequent vanilla lines are stopped at the next owning game-thread pump.
-class FlatSpeechExclusion final {
+template<unsigned Slot>
+class FlatVoiceExclusion final {
 public:
     [[nodiscard]] static bool update(const std::optional<runtime::RuntimeSpeechOwner>& owner, bool discard) {
         if (discard) hold_.clear();
@@ -225,5 +226,8 @@ private:
     static inline std::uint32_t last_sound_id_{std::numeric_limits<std::uint32_t>::max()};
     static inline bool attempted_{}, verified_{}, playing_attempted_{}, playing_verified_{};
 };
+
+using FlatSpeechExclusion = FlatVoiceExclusion<0>;
+using FlatRechatExclusion = FlatVoiceExclusion<1>;
 
 } // namespace synth::adapters

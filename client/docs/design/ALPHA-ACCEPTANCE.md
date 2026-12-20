@@ -1,5 +1,7 @@
 # SYNTH open-alpha acceptance
 
+- [ ] Check an ambient exchange with two distinct speakers, an interrupted tail, a failed incoming start, pause, Stop and load. Verify child receipts, restored sound and serial fallback on older peers and VR.
+
 ## Native dialogue captions
 
 - [ ] On flat, replace a SYNTH caption with a game line using identical speaker and text.

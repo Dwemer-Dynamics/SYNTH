@@ -12,7 +12,7 @@
 
 namespace synth::client {
 
-// One speculative response stays invisible until its exact parent utterance is delivered.
+// One speculative response. Only a negotiated, prepared single voice can meet its playing parent.
 class RechatPrefetch final {
 public:
     using Clock = std::chrono::steady_clock;
@@ -88,18 +88,41 @@ public:
     }
 
     // Game-thread polling cannot wait for a network callback holding the buffer lock.
-    [[nodiscard]] std::optional<std::vector<protocol_native::Line>> take(Clock::time_point now) {
+    [[nodiscard]] std::optional<std::vector<protocol_native::Line>> take(Clock::time_point now, bool allow_timing = false) {
         std::unique_lock lock{mutex_, std::try_to_lock};
-        if (!lock.owns_lock() || invalid(now) || !finished_ || taken_ || !parent_->delivered()) return {};
+        if (!lock.owns_lock() || invalid(now) || !finished_ || taken_) return {};
+        if (!parent_->delivered()) {
+            if (!allow_timing || parent_->on_terminal || parent_->gesture || !media_ || !media_finished_) return {};
+            // Inspect the complete response, including late commands. No partial streaming release.
+            const protocol_native::Dialogue* voice{};
+            for (const auto& line : lines_) {
+                if (std::holds_alternative<protocol_native::Start>(line.payload) ||
+                    std::holds_alternative<protocol_native::Status>(line.payload) ||
+                    std::holds_alternative<protocol_native::End>(line.payload)) continue;
+                const auto* next = std::get_if<protocol_native::Dialogue>(&line.payload);
+                if (voice || !next || !next->receipt_required || next->native_turn || !next->speech ||
+                    !std::holds_alternative<protocol_native::Identity>(next->speaker) || next->spectator_revision ||
+                    next->gesture || next->drunk_until_ticks || line.line_id != media_line_ ||
+                    next->timing == protocol_native::Dialogue::Timing::wait) return {};
+                voice = next;
+            }
+            if (!voice) return {};
+            timed_ = true;
+        }
         taken_ = true;
         return std::move(lines_);
+    }
+
+    // Published by release() before the speech worker can see this response.
+    [[nodiscard]] presentation::DialogueCaptions::Caption timed_parent() const noexcept {
+        return released_.load(std::memory_order_acquire) && timed_ ? parent_ : nullptr;
     }
 
     // The delivery worker calls this only after fresh scene admission, before applying any child line.
     // Speculation expiry stops here; parent/turn cancellation still invalidates the delivered child.
     [[nodiscard]] bool release(Clock::time_point now) {
         std::scoped_lock lock{mutex_};
-        if (invalid(now) || !taken_ || !parent_->delivered() || released_.load(std::memory_order_acquire)) return false;
+        if (invalid(now) || !taken_ || (!timed_ && !parent_->delivered()) || released_.load(std::memory_order_acquire)) return false;
         released_.store(true,std::memory_order_release);
         if (parent_->trace) parent_->trace->record(diagnostics::ConversationStage::prefetch_release,
             parent_->generation,parent_->context_sequence,parent_->request_id,parent_->line_id);
@@ -112,6 +135,7 @@ private:
     Clock::time_point deadline_;
     std::mutex mutex_;
     std::vector<protocol_native::Line> lines_;
+    bool timed_{};
     bool finished_{};
     bool taken_{};
     std::string media_line_;
