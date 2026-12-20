@@ -222,8 +222,10 @@ Each travel leg uses a unique one-day meeting entry for up to three game hours. 
 work and sleep. A pending meeting or another active errand for this actor blocks a start.
 Every active script reserves room against the 32-entry budget. Ordinary schedules take priority.
 Only a subsequent admitted context carrying that exact schedule number, revision and day in
-the same load advances the leg. A clock reading before the current step began gives no credit.
-An expired commitment releases its slot and interrupts the run on context admission.
+the same load advances the leg. A clock reading older than a previous observation of this run gives no
+arrival or continuation credit, even if that observation did not advance the step.
+An expired commitment releases its slot and interrupts the run on context admission or in the
+same transaction as a replacement start or arm. A rejected start leaves ownership unchanged.
 No route estimate proves arrival.
 The game receives changes on the next schedule list. Movement already underway can continue.
 

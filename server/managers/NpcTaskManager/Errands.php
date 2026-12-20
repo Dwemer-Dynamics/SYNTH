@@ -104,7 +104,7 @@ final class Errands {
             $now = (int) $context['ticks'];
             if (!in_array(NpcSchedules::CAPABILITY, $caps, true) || !in_array('context.saved_anchor', $caps, true)
                 || !preg_match('/^[1-9][0-9]{0,12}$/D', $context['ticks'] ?? '') || intdiv($now, self::DAY) >= 100000
-                || $now < $task['created_gamets']
+                || ($now < $task['created_gamets'] && $mode !== 'observe')
                 || !RoutineHoursProposal::record($task['npc_form_id'], $task['npc_plugin'])
                 || ($body && $revision !== $body['revision'])) {
                 return null;
@@ -122,8 +122,17 @@ final class Errands {
             }
             $binding = hash('sha256', json_encode([$load, $context['anchor'], $task], JSON_THROW_ON_ERROR));
             // Sequence can advance while the game clock goes backwards. Keep the lease without credit.
-            $older = $run && $run['binding'] === $binding && $now < $run['since'];
-            $placeTime = $older ? $run['since'] : $now;
+            $floor = $run['floor'] ?? $run['since'] ?? 0;
+            $previous = $context['previous'] ?? null;
+            if ($run && $previous && $previous['snapshot_sequence'] >= $run['sequence']) {
+                $floor = max($floor, (int) $previous['ticks']);
+            }
+            $older = $run && $run['binding'] === $binding && $now < $floor;
+            // A rewind past creation still has to remember the peak before the next valid snapshot.
+            if ($now < $task['created_gamets'] && !$older) {
+                return null;
+            }
+            $placeTime = $older ? $floor : $now;
             $options = ['delay-15' => 'Delay 15 game minutes', 'delay-60' => 'Delay one game hour',
                 'delay-180' => 'Delay three game hours', 'ask' => 'Ask player whether to continue'];
             $targets = [];
@@ -176,6 +185,12 @@ final class Errands {
                 $script['result'] = 'interrupted';
 
                 return ['save' => $script];
+            }
+            // Remember a peak across any number of older snapshots without restarting the step.
+            if ($mode === 'observe' && $older && $floor > ($run['floor'] ?? $run['since'])) {
+                $script['run']['floor'] = $floor;
+
+                return ['save' => $script, 'floor' => true];
             }
             if (!$current || ($older && $mode !== 'status')) {
                 return null;

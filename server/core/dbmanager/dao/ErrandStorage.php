@@ -37,19 +37,44 @@ trait ErrandStorage {
             if ($task !== null) {
                 // Serialize competing starts across different commitments for the same player.
                 $db->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-errands:' || ?, 0))", [$player]);
-                $where = ' AND id = ?';
-                $params[] = $task;
+                // Lock possible retirements with the requested task in admission order, even when its ID is lower.
+                $where = " AND (id = ? OR (due_gamets <= ? AND id IN (SELECT task_id FROM public.core_npc_errand
+                    WHERE player_id = ? AND script->'run' IS NOT NULL)))";
+                array_push($params, $task, (int) $context['ticks'], $player);
             } elseif ($event) {
                 $where = ' AND id IN (SELECT task_id FROM public.core_npc_errand WHERE player_id = ? AND script->\'run\' IS NOT NULL)';
                 $params[] = $player;
             }
             $tasks = $db->fetchAllAssociative(self::TASK . $where . ' ORDER BY id' . ($write ? ' FOR UPDATE' : ''), $params);
+            // The snapshots already record forward ticks. Only a rewind needs a durable floor on the run.
+            if ($event && $write) {
+                $context['previous'] = $db->fetchAssociative("SELECT snapshot_sequence,
+                        context_payload#>>'{world,game_time_ticks}' AS ticks FROM public.core_runtime_context
+                    WHERE session_id = ? AND generation = ? AND playthrough_id = ? AND player_identity_id = ?
+                      AND snapshot_sequence < ? AND history_event_id IS NOT NULL
+                      AND jsonb_typeof(context_payload#>'{world,game_time_ticks}') = 'number'
+                      AND context_payload#>>'{world,game_time_ticks}' ~ '^[1-9][0-9]{0,11}$'
+                    ORDER BY snapshot_sequence DESC LIMIT 1",
+                    [$load['session_id'], $load['active_generation'], $play, $player, $context['snapshot_sequence']]);
+            }
             $result = [];
+            $overdue = [];
+            $scripts = [];
             foreach ($tasks as $row) {
                 $id = $row['id'];
                 $stored = $db->fetchAssociative('SELECT script, xmin::text AS version FROM public.core_npc_errand
                     WHERE task_id = ? AND player_id = ?' . ($write ? ' FOR UPDATE' : ''), [$id, $player]);
                 $script = $stored ? json_decode($stored['script'], true, 16, JSON_THROW_ON_ERROR) : null;
+                if ($task !== null && (string) $id !== $task) {
+                    if (isset($script['run'])) {
+                        $overdue[$id] = $script;
+                    }
+                    continue;
+                }
+                $scripts[] = [$row, $script, $stored['version'] ?? null];
+            }
+            foreach ($scripts as [$row, $script, $version]) {
+                $id = $row['id'];
                 if ($event && !isset($script['run'])) {
                     continue;
                 }
@@ -70,8 +95,11 @@ trait ErrandStorage {
                     xmin::text AS version FROM public.core_npc_place WHERE playthrough_id = ? AND npc_form_id = ?
                     AND lower(npc_plugin) = lower(?) ORDER BY id LIMIT 32' . ($write ? ' FOR SHARE' : ''),
                     [$play, $form, $row['npc_plugin']]);
+                // Bind the actual script as well as its last non-clock write, even after a rewind.
+                $confirmed = $script;
+                unset($confirmed['run']['floor'], $confirmed['run']['clock_version']);
                 $revision = hash('sha256', json_encode([$load, $context['anchor'], $player, $row, $places,
-                    $stored['version'] ?? null], JSON_THROW_ON_ERROR));
+                    $script['run']['clock_version'] ?? $version, $confirmed], JSON_THROW_ON_ERROR));
                 // Reserve an ordinary schedule number only on entry to a new travel leg.
                 $reserve = static fn (): string => (string) $db->fetchOne("SELECT nextval('public.core_npc_schedule_id_seq')");
                 $busy = static fn (): bool => (bool) $db->fetchOne("SELECT 1 FROM public.core_npc_schedule
@@ -92,6 +120,27 @@ trait ErrandStorage {
                     continue;
                 }
                 if ($write && array_key_exists('save', $change)) {
+                    // Clock bookkeeping alone must not invalidate a pending dashboard confirmation.
+                    if (isset($change['floor'])) {
+                        $change['save']['run']['clock_version'] ??= $version;
+                    } else {
+                        unset($change['save']['run']['clock_version'], $change['save']['run']['floor']);
+                    }
+                    // Rejected commands must neither retire a plan nor return a successful change.
+                    if ($task !== null && !isset($script['run']) && isset($change['save']['run'])) {
+                        foreach ($overdue as $expiredId => $expired) {
+                            $plan = $expired['run']['plan_id'];
+                            unset($expired['run']);
+                            $expired['result'] = 'interrupted';
+                            $written = $db->executeStatement('UPDATE public.core_npc_errand SET script = ?
+                                WHERE task_id = ? AND player_id = ?',
+                                [json_encode($expired, JSON_THROW_ON_ERROR), $expiredId, $player]);
+                            if ($written !== 1) {
+                                throw new \DomainException('The overdue errand was not retired.');
+                            }
+                            $result[] = ['playthrough_id' => $play, 'plan_id' => $plan, 'status' => 'interrupted'];
+                        }
+                    }
                     if ($change['save'] === null) {
                         $written = $db->executeStatement('DELETE FROM public.core_npc_errand WHERE task_id = ? AND player_id = ?', [$id, $player]);
                     } else {
