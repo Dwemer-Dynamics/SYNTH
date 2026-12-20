@@ -622,6 +622,9 @@
           },
           "session_id": {
             "$ref": "#/$defs/scoped_id"
+          },
+          "barter": {
+            "const": "quantity"
           }
         },
         "dependentRequired": {
@@ -649,6 +652,18 @@
                     "$ref": "#/$defs/snapshot_reference"
                   }
                 }
+              }
+            }
+          }
+        },
+        "dependentSchemas": {
+          "barter": {
+            "required": [
+              "merchant_generation"
+            ],
+            "properties": {
+              "actors": {
+                "maxItems": 1
               }
             }
           }
@@ -1273,6 +1288,46 @@
           },
           "session_id": {
             "$ref": "#/$defs/scoped_id"
+          },
+          "barter_quote": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "side",
+              "index",
+              "count",
+              "total_caps"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 96,
+                "pattern": "^[^<>\\x00-\\x1f]+$"
+              },
+              "side": {
+                "enum": [
+                  "vendor",
+                  "player"
+                ]
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "total_caps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              }
+            }
           }
         },
         "dependentRequired": {
@@ -1306,6 +1361,40 @@
                     "merchant_stacks"
                   ]
                 }
+              }
+            }
+          }
+        },
+        "dependentSchemas": {
+          "barter_quote": {
+            "required": [
+              "merchant_generation"
+            ],
+            "properties": {
+              "positions": {
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "not": {
+                    "required": [
+                      "merchant_stacks"
+                    ]
+                  },
+                  "properties": {
+                    "loaded": {
+                      "const": true
+                    },
+                    "dead": {
+                      "const": false
+                    }
+                  }
+                }
+              },
+              "missing": {
+                "maxItems": 0
+              },
+              "truncated": {
+                "const": false
               }
             }
           }

@@ -127,6 +127,61 @@ final class BglTracker
         return BglEnrollment::due(null, $playthroughId, BglRoster::trackSeconds(), GameRpcMethods::MAX_POSITION_ACTORS);
     }
 
+    /** One on-demand observation. Never attach it to a meeting or retain it as a price. */
+    public static function barter(GameRpcClient $client, string $session, string $playthrough, string $form, string $plugin): ?string
+    {
+        $actors = [['form_id' => $form, 'origin_plugin' => $plugin]];
+        try {
+            if (!self::formId($form) || !self::plugin($plugin) || !self::supported($client)) {
+                return null;
+            }
+            $pin = BglPosition::pin($session, $playthrough, $actors);
+            $scope = ['session_id' => $session, 'merchant_generation' => (int) $pin['generation'],
+                'playthrough_id' => $playthrough, 'request_id' => 'barter-' . bin2hex(random_bytes(8))];
+            $reply = $client->call(GameRpcMethods::ACTORS_POSITIONS, $scope + ['actors' => $actors, 'barter' => 'quantity'], 800);
+            foreach ($scope as $key => $value) {
+                if (($reply[$key] ?? null) !== $value) {
+                    return null;
+                }
+            }
+            $rows = $reply['positions'] ?? null;
+            if (count($reply) !== 8 || ($reply['missing'] ?? null) !== [] || ($reply['truncated'] ?? null) !== false
+                || !is_array($rows) || array_keys($rows) !== [0] || !is_array($rows[0]) || in_array(null, $rows[0], true)) {
+                return null;
+            }
+            $actor = self::sample($rows[0]);
+            if (!$actor || !$actor['loaded'] || $actor['dead'] || $actor['form_id'] !== $form || $actor['origin_plugin'] !== $plugin) {
+                return null;
+            }
+
+            // Reject a changed load, context receipt or roster even when the echoed scope matches.
+            $line = self::displayLot($reply['barter_quote'] ?? null);
+            return $line !== null && BglPosition::pin($session, $playthrough, $actors) === $pin ? $line : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** Present exactly the displayed quantity and total, with the direction relative to the player. */
+    private static function displayLot(mixed $lot): ?string
+    {
+        if (!is_array($lot) || count($lot) !== 5 || !in_array($lot['side'] ?? null, ['player', 'vendor'], true)) {
+            return null;
+        }
+        $name = $lot['name'] ?? null;
+        $index = $lot['index'] ?? null;
+        $count = $lot['count'] ?? null;
+        $total = $lot['total_caps'] ?? null;
+        if (!is_string($name) || trim($name) === '' || strlen($name) > 96 || preg_match('/[\p{C}<>]/u', $name) !== 0
+            || !is_int($index) || $index < 0 || $index > 65535 || !is_int($count) || $count < 1 || $count > 2147483647
+            || !is_int($total) || $total < 1 || $total > 2147483647 || $total % $count !== 0) {
+            return null;
+        }
+        $direction = $lot['side'] === 'vendor' ? 'Player buys' : 'Player sells';
+
+        return "Observed barter offer (row {$index}). {$direction} {$count} x {$name} for {$total} caps total. No sale confirmed.";
+    }
+
     /** One optional read for this meeting only. Never attach a later load's chest to a historical conversation. */
     public static function merchantStacks(GameRpcClient $client, string $playthroughId, array $load, array $encounter): array
     {
