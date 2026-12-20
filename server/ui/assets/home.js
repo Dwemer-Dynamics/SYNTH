@@ -136,7 +136,7 @@ SynthUi.page('home', ctx => {
     const showLlm = () => {
         const [key, label] = PERIODS[period];
         const c = llmCounts?.[key];
-        $('[data-llm-label]').textContent = `AI requests (${label})`;
+        $('[data-llm-label]').textContent = `AI Requests (${label})`;
         $('[data-llm-value]').textContent = c?.total ? `${Math.round(c.success * 100 / c.total)}%` : '–';
         $('[data-llm-note]').textContent = !c ? 'Unavailable' : c.total ? `${number(c.success)} of ${number(c.total)} answered` : 'None recorded';
     };
@@ -457,7 +457,7 @@ SynthUi.page('home', ctx => {
         // Keep disclosure functional even when the browser has cached the previous grid styles.
         for (const row of stats.querySelectorAll('[data-quiet]')) row.hidden = !expanded;
         statsAll.setAttribute('aria-expanded', String(expanded));
-        statsAll.textContent = expanded ? 'Show fewer' : `Show all (${quiet} more)`;
+        statsAll.textContent = expanded ? 'Show Fewer' : `Show All (${quiet} more)`;
     };
     // An older cached template must not prevent the other Home cards from starting.
     const statsTools = $('[data-stats-tools]');

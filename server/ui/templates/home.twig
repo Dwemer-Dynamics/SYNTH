@@ -16,7 +16,7 @@
    read-only; the game sets the active one. #}
 <section class="hd-hero" aria-labelledby="home-playthrough-title">
     <div class="hd-hero-main">
-        <p class="hd-eyebrow" id="home-playthrough-title">Active playthrough <span class="hd-playthrough-state" data-home-status role="status">Loading…</span></p>
+        <p class="hd-eyebrow" id="home-playthrough-title">Active Playthrough <span class="hd-playthrough-state" data-home-status role="status">Loading…</span></p>
         <p class="hd-name" data-home-character>…</p>
         <p class="hd-welcome" data-home-welcome hidden>Load a save in Fallout 4 to begin.</p>
         <p class="hd-meta"><span data-home-gametime></span><span data-home-location></span><span class="hd-activity" data-home-activity></span></p>
@@ -24,8 +24,8 @@
             <a class="hd-btn" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
             <a class="hd-btn" href="{{ ui_base_path }}/quickstart">Quickstart</a>
             <a class="hd-btn" href="{{ ui_base_path }}/configuration?tab=player">Player</a>
-            <button type="button" class="hd-btn" data-home-saves aria-haspopup="dialog">Browse saves</button>
-            <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=playthrough">Manage saves</a>
+            <button type="button" class="hd-btn" data-home-saves aria-haspopup="dialog">Browse Saves</button>
+            <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=playthrough">Manage Saves</a>
             <a class="hd-btn" href="{{ nav.distro_home|default('/Dwemer-Dashboard/index.php')|e }}">DwemerDistro Home<span aria-hidden="true"> ↗</span></a>
         </nav>
     </div>
@@ -49,7 +49,7 @@
             {key: 'server', icon: '🖥️', name: 'Server', href: '/?section=control&tab=health'},
             {key: 'db', icon: '🗄️', name: 'Database', href: '/?section=control&tab=health'},
             {key: 'game', icon: '🎮', name: 'Game', href: '/?section=roleplay&tab=eventlog'},
-            {key: 'llm', icon: '🧠', name: 'AI model', href: '/configuration?tab=llm'},
+            {key: 'llm', icon: '🧠', name: 'AI Model', href: '/configuration?tab=llm'},
             {key: 'tts', icon: '🔊', name: 'Voices', href: '/configuration?tab=ttscfg'},
             {key: 'stt', icon: '🎤', name: 'Microphone', href: '/configuration?tab=sttcfg'},
         ] %}
@@ -63,18 +63,18 @@
     <div class="hd-card-head"><h2 id="home-numbers-heading">Chronicle</h2>
         <span class="hd-card-tools">
             <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=responses">Response Queue</a>
-            <button type="button" class="home-textbutton" data-llm-refresh>Refresh request counts</button>
+            <button type="button" class="home-textbutton" data-llm-refresh>Refresh Request Counts</button>
         </span>
     </div>
     <div class="hd-card-body">
         <div class="hd-numbers hd-chronicle">
             <a class="hd-number" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
-            <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-note home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests (24h)</span></button>
+            <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-note home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI Requests (24h)</span></button>
             <button type="button" class="hd-number" data-home-locations aria-describedby="home-locations-scope" aria-haspopup="dialog"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span></button>
             <button type="button" class="hd-number" data-home-mods aria-describedby="home-mods-scope" aria-haspopup="dialog"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></button>
         </div>
         <p class="hd-number-note hd-chronicle-notes">
-            <span>AI requests · <span id="home-llm-note" data-llm-note>Unavailable</span>.</span>
+            <span>AI Requests · <span id="home-llm-note" data-llm-note>Unavailable</span>.</span>
             <span id="home-locations-scope">Locations · Shared legacy records.</span>
             <span id="home-mods-scope">Mods · Shared plugin records.</span>
         </p>
@@ -86,20 +86,20 @@
 
 <div class="hd-grid hd-grid-even">
     <section class="hd-card" aria-labelledby="home-dialogue-heading">
-        <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent dialogue</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
+        <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent Dialogue</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">All Events</a></div>
         <div class="hd-card-body" data-home-dialogue><p class="synth-muted">Loading…</p></div>
     </section>
     <section class="hd-card" aria-labelledby="home-quests-heading">
-        <div class="hd-card-head"><h2 id="home-quests-heading">Active quests</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=player#player-quests">All quests</a></div>
+        <div class="hd-card-head"><h2 id="home-quests-heading">Active Quests</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=player#player-quests">All Quests</a></div>
         <div class="hd-card-body" data-home-quests><p class="synth-muted">Reading the quest log…</p></div>
     </section>
 </div>
 
 <div class="hd-grid hd-grid-stats">
     <section class="hd-card" aria-labelledby="home-stats-heading">
-        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout stats</h2>
+        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout Stats</h2>
             <span data-stats-tools hidden>
-                <button type="button" class="home-textbutton" data-stats-all aria-controls="home-stats" aria-expanded="false" hidden>Show all</button>
+                <button type="button" class="home-textbutton" data-stats-all aria-controls="home-stats" aria-expanded="false" hidden>Show All</button>
                 <button type="button" class="hd-btn hd-btn-small" data-stats-refresh aria-label="Refresh Fallout stats">Refresh</button>
             </span>
         </div>
@@ -111,7 +111,7 @@
     </section>
     <section class="hd-card" data-public-words aria-labelledby="home-words-heading">
         <div class="hd-card-head">
-            <h2 id="home-words-heading">Most used words</h2>
+            <h2 id="home-words-heading">Most Used Words</h2>
             <span hidden data-words-tools><button type="button" class="hd-btn hd-btn-small" aria-label="Refresh word counts">Refresh</button></span>
         </div>
         <div class="hd-card-body">
@@ -126,7 +126,7 @@
                 <p id="home-cloud-keys" class="visually-hidden">Use the arrow keys to move between words, most used first.</p>
             </div>
             <details class="home-word-table" hidden>
-                <summary>All displayed word counts</summary>
+                <summary>All Displayed Word Counts</summary>
                 <table>
                     <thead><tr><th scope="col">Word</th><th scope="col">Count</th></tr></thead>
                     <tbody></tbody>
@@ -138,8 +138,8 @@
 
 {% for key in ['locations', 'mods'] %}
 {% set mods = key == 'mods' %}
-{% set title = mods ? 'Recorded mods' : 'Recorded locations' %}
-{% set label = mods ? 'Shared plugin records' : 'Shared legacy locations' %}
+{% set title = mods ? 'Recorded Mods' : 'Recorded Locations' %}
+{% set label = mods ? 'Shared Plugin Records' : 'Shared Legacy Locations' %}
 {% set note = mods
     ? 'Plugin records are shared across all saves and may be out of date. They do not show which mods are active. Indices are decimal.'
     : 'Legacy records shared across all saves. This list does not track visits. Form IDs are raw decimal values.' %}
@@ -168,7 +168,7 @@
 
 {# Browse saves: the saved playthroughs, read-only. #}
 <dialog class="hd-saves" data-saves-dialog aria-labelledby="home-saves-heading">
-    <div class="hd-card-head"><h2 id="home-saves-heading">Saved playthroughs</h2><button type="button" class="btn-sm" data-saves-close aria-label="Close">×</button></div>
+    <div class="hd-card-head"><h2 id="home-saves-heading">Saved Playthroughs</h2><button type="button" class="btn-sm" data-saves-close aria-label="Close">×</button></div>
     <p class="synth-muted">The game picks the active playthrough when a save loads. Manage saves lists them; saving and restoring snapshots are paused.</p>
     <p class="synth-status" data-saves-status role="status"></p>
     <div class="hd-actions" role="group" aria-label="Saved playthrough pages">
@@ -178,7 +178,7 @@
     </div>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-saves-region hidden>
         <table class="synth-table">
-            <caption class="visually-hidden">Saved playthroughs</caption>
+            <caption class="visually-hidden">Saved Playthroughs</caption>
             <thead><tr><th scope="col">Name</th><th scope="col">Player</th><th scope="col">Events</th><th scope="col">Created (UTC)</th><th scope="col">State</th></tr></thead>
             <tbody data-saves-rows></tbody>
         </table>

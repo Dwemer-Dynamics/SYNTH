@@ -99,7 +99,6 @@ summary.synth-top-link::after { content: '▾'; color: var(--synth-text-muted, #
     color: var(--synth-accent);
     font: 600 12px/1.2 "Monofonto", Arial, sans-serif;
     letter-spacing: 1.2px;
-    text-transform: uppercase;
 }
 .synth-top-item {
     display: flex;
@@ -225,7 +224,6 @@ body .synth-subnav .tab-button {
     color: var(--synth-accent);
     font: 600 11px/1.2 "Monofonto", Arial, sans-serif;
     letter-spacing: 1.2px;
-    text-transform: uppercase;
     white-space: nowrap;
 }
 .synth-subnav .tab-buttons { flex-wrap: wrap; justify-content: center; min-width: 0; }

@@ -31,15 +31,15 @@
                 <div id="diaries-list"></div>
                 <div id="diaries-status" role="status" aria-atomic="true"></div>
                 <div class="diaries-more">
-                    <button id="diaries-newer" class="btn-retry" type="button" hidden>Newer entries</button>
-                    <button id="diaries-older" class="btn-retry" type="button" hidden>Older entries</button>
+                    <button id="diaries-newer" class="btn-retry" type="button" hidden>Newer Entries</button>
+                    <button id="diaries-older" class="btn-retry" type="button" hidden>Older Entries</button>
                 </div>
                 <div id="loading-indicator" role="status" hidden><span class="loading-spinner"></span><span>Loading...</span></div>
                 <div id="empty-message" role="status" hidden><p>No entries in this diary yet.</p></div>
                 <div id="error-message" role="status" hidden>
                     <p>Diaries are unavailable.</p>
-                    <button id="diaries-exact" class="btn-retry" type="button" hidden>Retry this entry</button>
-                    <button id="diaries-retry" class="btn-retry" type="button">Load latest entry</button>
+                    <button id="diaries-exact" class="btn-retry" type="button" hidden>Retry This Entry</button>
+                    <button id="diaries-retry" class="btn-retry" type="button">Load Latest Entry</button>
                 </div>
             </div>
         </div>
@@ -67,7 +67,7 @@
             <div id="life-columns" hidden><span>NPC</span><span>Form ID</span><span id="life-state-heading">State</span></div>
             <div id="life-body" tabindex="0" aria-label="Background Life entries">
                 <div id="life-list"></div>
-                <button id="life-older" hidden>Load more</button>
+                <button id="life-older" hidden>Load More</button>
             </div>
         </div>
     </section>
@@ -81,15 +81,15 @@
             <p id="fallback">Aim at a managed NPC and reopen the menu.</p>
             <div id="shortcuts" class="prisma-panels-layout"></div>
             <section id="hud-layout" aria-labelledby="hud-layout-title" hidden>
-                <h2 id="hud-layout-title">HUD layout</h2>
-                <label>Context history position<select id="contextCorner" disabled></select></label>
-                <label>Info HUD position<select id="infoHudCorner" disabled></select></label>
+                <h2 id="hud-layout-title">HUD Layout</h2>
+                <label>Context History Position<select id="contextCorner" disabled></select></label>
+                <label>Info HUD Position<select id="infoHudCorner" disabled></select></label>
             </section>
             <p id="hud-layout-error" role="alert" hidden></p>
         </div>
         <footer class="menu-footer">
             <div id="hover-description" role="status">Choose a shortcut or return to the NPC wheel.</div>
-            <button id="target" data-help="Return to the NPC wheel">NPC wheel · <strong id="target-name"></strong></button>
+            <button id="target" data-help="Return to the NPC wheel">NPC Wheel · <strong id="target-name"></strong></button>
         </footer>
     </main>
     <section hidden id="utilities" class="panel" role="dialog" aria-modal="true" aria-labelledby="utilities-title">
@@ -108,7 +108,7 @@
             </div>
             <section class="voice-readback" aria-labelledby="voice-heading">
                 <div class="row">
-                    <h3 id="voice-heading">Voice import progress</h3>
+                    <h3 id="voice-heading">Voice Import Progress</h3>
                     <button id="voice-stop" aria-label="Stop all voice jobs">Stop</button>
                 </div>
                 <progress id="voice-progress" aria-label="Voice samples processed" hidden></progress>
@@ -149,7 +149,7 @@
                     <button id="npc-wheel-activate" hidden>Activate</button>
                     <button id="npc-wheel-interact" hidden>Interact</button>
                     <button id="npc-wheel-exchange" hidden>Exchange</button>
-                    <button id="npc-wheel-refresh" hidden>New portrait</button>
+                    <button id="npc-wheel-refresh" hidden>New Portrait</button>
                 </p>
             </div>
         </div>
@@ -161,7 +161,7 @@
         <p class="npc-wheel-hints">
             <span><kbd>←→</kbd>Choose</span><span><kbd>Enter</kbd>Select</span>
             <button data-close><kbd>Esc</kbd>Close</button>
-            <button id="npc-wheel-menu">All SYNTH options</button>
+            <button id="npc-wheel-menu">All SYNTH Options</button>
         </p>
     </section>
     <main id="focus-chatbox-modal" hidden>
@@ -175,12 +175,12 @@
                     </div>
                     <small id="description-unavailable" role="status" hidden>Description unavailable. Showing NPCs.</small>
                     <div id="group-tools" hidden>
-                        <div class="row"><button id="group-auto">Auto</button><button id="group-end">End group</button></div>
+                        <div class="row"><button id="group-auto">Auto</button><button id="group-end">End Group</button></div>
                         <small id="group-hint" role="status"></small>
                     </div>
                     <ul id="chat-target-list"></ul>
                     <section id="notes" hidden>
-                        <label for="note">Scene description</label>
+                        <label for="note">Scene Description</label>
                         <textarea id="note" rows="4" placeholder="Describe the scene"></textarea>
                         <div class="row">
                             <button id="save">Save</button>
@@ -235,13 +235,13 @@
                     <div id="composer" class="row">
                         <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Say something… Enter sends, Shift+Enter adds a line."></textarea>
                         <button id="send">Send</button>
-                        <button id="query" hidden>Check delivery</button>
+                        <button id="query" hidden>Check Delivery</button>
                     </div>
                     <output id="send-status"></output>
                     <output id="controls-status"></output>
                     <div class="row toolbar">
                         <div id="context-bar" class="row" hidden>
-                            <button id="context-toggle" aria-controls="lines" aria-expanded="true">Minimize captions</button>
+                            <button id="context-toggle" aria-controls="lines" aria-expanded="true">Minimize Captions</button>
                             <output id="context-status"></output>
                         </div>
                         <div id="saved-tools" hidden>
@@ -256,7 +256,7 @@
                                 <div class="row">
                                     <button id="saved-cancel">Cancel</button>
                                     <button id="saved-offer" disabled>Delete</button>
-                                    <button id="saved-delete" hidden disabled>Confirm deletion</button>
+                                    <button id="saved-delete" hidden disabled>Confirm Deletion</button>
                                 </div>
                             </div>
                             <output id="saved-result" aria-live="polite"></output>
@@ -272,14 +272,14 @@
                     <details open>
                         <summary>Actions</summary>
                         <div class="row npc-actions">
-                            <button data-advanced="waitHere" title="Close chat. The NPC waits here until released or the wait expires.">Wait here</button>
-                            <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release wait</button>
+                            <button data-advanced="waitHere" title="Close chat. The NPC waits here until released or the wait expires.">Wait Here</button>
+                            <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>
                         </div>
                         <details class="vision-options">
                             <summary>Soulgaze</summary>
-                            <button data-advanced="visionStore" title="Close chat. Store a visual description of the current location.">Capture place</button>
-                            <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">New portrait</button>
-                            <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe view</button>
+                            <button data-advanced="visionStore" title="Close chat. Store a visual description of the current location.">Capture Place</button>
+                            <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">New Portrait</button>
+                            <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe View</button>
                         </details>
                     </details>
                 </div>
@@ -295,12 +295,12 @@
         </div>
     </main>
     <dialog id="interact-dialog" class="panel" aria-labelledby="interact-title">
-        <h2 id="interact-title">Compare supplies</h2>
+        <h2 id="interact-title">Compare Supplies</h2>
         <p id="interact-status" role="status"></p>
         <div id="interact-fields" hidden>
             <label>Item <select id="interact-item"></select></label>
             <label>Quantity <input id="interact-amount" type="number" min="1" step="1" value="1"></label>
-            <button id="interact-compare">Resume and compare</button>
+            <button id="interact-compare">Resume And Compare</button>
         </div>
         <button id="interact-close" autofocus>Cancel</button>
     </dialog>
@@ -308,14 +308,14 @@
         <h2 id="exchange-title"></h2>
         <p id="exchange-detail" role="status"></p>
         <button id="exchange-cancel" autofocus>Cancel</button>
-        <button id="exchange-confirm">Open inventory</button>
+        <button id="exchange-confirm">Open Inventory</button>
     </dialog>
     <dialog id="discard-chat" class="panel" aria-labelledby="discard-title" aria-describedby="discard-warning">
         <h2 id="discard-title">Discard changes and close chat?</h2>
         <p id="discard-warning" aria-live="polite"></p>
         <div class="row">
-            <button id="keep-chat" autofocus>Keep editing</button>
-            <button id="discard-close">Discard and close</button>
+            <button id="keep-chat" autofocus>Keep Editing</button>
+            <button id="discard-close">Discard And Close</button>
         </div>
     </dialog>
     <div id="profile-dialog" hidden>
@@ -329,7 +329,7 @@
                 <button id="profile-close">Back</button>
             </header>
             <fieldset id="settings" disabled>
-                <label for="profile-select">Current profile</label>
+                <label for="profile-select">Current Profile</label>
                 <select id="profile-select" aria-describedby="profile-select-hint"></select>
                 <small id="profile-select-hint">Changing this reassigns only this NPC.</small>
                 <div class="row profile-switch-row">
@@ -345,7 +345,7 @@
                     <button id="profile-bgl" role="switch" aria-checked="false" aria-labelledby="profile-bgl-label"></button>
                 </div>
                 <section id="connector-section">
-                    <h3>Configured connectors</h3>
+                    <h3>Configured Connectors</h3>
                     <div id="profile-connectors"></div>
                 </section>
                 <section id="roleplay-section" hidden>
@@ -354,17 +354,17 @@
                     <textarea id="roleplay-personality" data-roleplay="personality" rows="3"></textarea>
                     <label for="roleplay-background">Background</label>
                     <textarea id="roleplay-background" data-roleplay="background" rows="3"></textarea>
-                    <label for="roleplay-speech">Speech style</label>
+                    <label for="roleplay-speech">Speech Style</label>
                     <textarea id="roleplay-speech" data-roleplay="speech" rows="2"></textarea>
                     <label for="roleplay-goals">Goals</label>
                     <textarea id="roleplay-goals" data-roleplay="goals" rows="2"></textarea>
                     <div class="row">
-                        <button id="roleplay-save">Save roleplay</button>
+                        <button id="roleplay-save">Save Roleplay</button>
                         <output id="roleplay-status"></output>
                     </div>
                 </section>
             </fieldset>
-            <button id="profile-refresh">Read again</button>
+            <button id="profile-refresh">Read Again</button>
         </section>
     </div>
     <p id="status" role="alert" hidden></p>

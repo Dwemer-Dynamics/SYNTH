@@ -64,7 +64,7 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 /* Playthrough and service checks */
 .home-page .hd-hero { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px 24px; padding: 22px 24px; border: 1px solid var(--synth-border-soft); border-top: 3px solid var(--synth-accent); border-radius: 12px; background: var(--synth-surface-1); }
 .home-page .hd-hero-main { flex: 1 1 420px; min-width: 0; }
-.home-page .hd-eyebrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--synth-text-muted); font: 700 11px/1.4 Arial, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.home-page .hd-eyebrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--synth-text-muted); font: 700 11px/1.4 Arial, sans-serif; letter-spacing: .08em; }
 .home-page .hd-eyebrow .hd-playthrough-state { color: var(--synth-text-muted); font: 400 11px/1.4 ui-monospace, Consolas, monospace; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
 .home-page .hd-name { margin: 6px 0 2px; color: var(--synth-text); font: 400 46px/1.05 Georgia, serif; word-spacing: .14em; overflow-wrap: anywhere; }
 .home-page .hd-welcome { margin: 6px 0 0; color: var(--synth-text); font: 400 26px/1.3 Georgia, serif; word-spacing: .12em; }
@@ -100,7 +100,7 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 .home-page .hd-tile[data-state=warn] > a::before { background: var(--synth-warning); }
 .home-page .hd-tile[data-state=error] > a::before { background: var(--synth-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--synth-danger) 25%, transparent); }
 .home-page .hd-tile-icon { display: none; }
-.home-page .hd-tile-name { color: var(--synth-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.home-page .hd-tile-name { color: var(--synth-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; }
 .home-page .hd-tile-value { max-width: 220px; overflow: hidden; color: var(--synth-text); font: 700 13px/1.3 Arial, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .home-page .hd-tile-sub { max-width: 200px; overflow: hidden; color: var(--synth-text-muted); font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
 .home-page .hd-tile-sub:empty { display: none; }
@@ -109,7 +109,7 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 
 /* Chronicle */
 .home-page .hd-number-value { color: var(--synth-accent-bright); grid-row: 1 / span 2; min-width: 1.4em; font: 400 26px/1 Georgia, serif; overflow-wrap: anywhere; }
-.home-page .hd-number-label { color: var(--synth-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.home-page .hd-number-label { color: var(--synth-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; }
 
 .home-page .hd-meta:not(:has(> span:not(:empty))),
 .home-page .hd-meta span:empty, .home-page .hd-test-result:empty { display: none; }
