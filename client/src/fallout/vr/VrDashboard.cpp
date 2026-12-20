@@ -272,7 +272,9 @@ void VrDashboard::retireOverlay() noexcept {
     if (retiredOverlay_) {
         if (const auto* api = overlayApi(retiredToken_)) {
             api->HideOverlay(retiredOverlay_);
-            if (!api->DestroyOverlay(retiredOverlay_)) retiredOverlay_ = 0;
+            constexpr int UNKNOWN_OVERLAY = 10, INVALID_HANDLE = 11;  // EVROverlayError
+            const auto result = api->DestroyOverlay(retiredOverlay_);
+            if (!result || result == UNKNOWN_OVERLAY || result == INVALID_HANDLE) retiredOverlay_ = 0;
         }
     }
 }
