@@ -445,7 +445,8 @@ private:
                                 const auto* item = action.arguments.find("item");
                                 if (action.arguments.find("worn")) {
                                     if (action.name == "unequip_item" && client_.worn_gear_ready() &&
-                                        snapshot->variant() == core::RuntimeVariant::flat && !snapshot->player().in_combat()) {
+                                        (snapshot->variant() == core::RuntimeVariant::flat ||
+                                         snapshot->variant() == core::RuntimeVariant::vr) && !snapshot->player().in_combat()) {
                                         for (const auto& actor : snapshot->actors()) {
                                             if (actor_key(identity(actor)) == actor_key(action.actor))
                                                 worn = select_worn_gear(actor, action);

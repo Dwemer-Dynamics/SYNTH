@@ -1242,7 +1242,7 @@ open requirements are listed above and in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE
 
 ## Dialogue gesture cues and mouth accents
 
-GestureCatalog routes additional direct reply moods to the same eight reviewed records. The existing flat gesture capability and global switch still gate delivery. No schema or voice changes.
+GestureCatalog checks reciprocal toasts, exact greetings and speaker-relative directions before mood selection. The existing flat gesture capability and global switch still gate delivery. No schema or voice changes.
 
 ## Ordinary dialogue delivery receipts
 

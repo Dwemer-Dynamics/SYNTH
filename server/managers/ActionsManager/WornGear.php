@@ -7,9 +7,18 @@ namespace Synth\Managers\ActionsManager;
 final class WornGear {
     // The existing inventory receipt and turn ownership are mandatory for a batch.
     public static function supported(array $event): bool {
-        return ($event['protocol_version'] ?? null) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
-            && array_diff(['action.worn_gear.v1', 'action.unequip_item', 'action.inventory_observation',
-                'dialogue.turn_ownership'], $event['capabilities'] ?? []) === [];
+        if (($event['protocol_version'] ?? null) !== 2) return false;
+        $caps = $event['capabilities'] ?? [];
+        $flat = in_array('action.worn_gear.v1', $caps, true);
+        $vr = in_array('action.vr_worn_gear.v1', $caps, true);
+        if ($flat === $vr) return false;
+        if ($vr) {
+            return ($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'
+                && array_diff(['action.equip_item', 'action.unequip_item', 'action.inventory_observation',
+                    'dialogue.turn_ownership'], $caps) === [];
+        }
+        return ($event['runtime_variant'] ?? '') === 'flat'
+            && array_diff(['action.unequip_item', 'action.inventory_observation', 'dialogue.turn_ownership'], $caps) === [];
     }
 
     // Reconstruct the same bounded offer for the prompt and publication. A repeated base
