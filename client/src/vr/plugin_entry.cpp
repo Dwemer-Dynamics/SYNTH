@@ -7,7 +7,7 @@
 
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/vr_fallout_runtime.hpp"
-#include "fallout/vr/vr_dashboard.hpp"
+#include "fallout/vr/VrDashboard.h"
 #include "fallout/vr/vr_resurrections.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
@@ -563,16 +563,18 @@ void pump_runtime_impl() {
         }
         // The dashboard uses the existing desktop binding only while Fallout owns keyboard focus.
         const auto& keys = configuration.hotkeys;
-        const std::array other_bindings{keys.talk_to_npc, keys.toggle_voice, keys.manual_activate,
+        const std::array otherBindings{keys.talk_to_npc, keys.toggle_voice, keys.manual_activate,
             keys.hard_halt, keys.pip_vision, keys.open_mic_mute, keys.write_diary, keys.cancel_conversation,
             keys.continue_speaking, keys.chat_status};
+        // Different scan codes can poll the same Windows key, including both Enter keys.
+        const auto dashboardKey = dik_to_virtual_key(keys.synth_control);
         DWORD process{};
         const auto window = GetForegroundWindow();
-        if (keys.synth_control && !menu_mode && !std::ranges::contains(other_bindings, keys.synth_control) &&
+        if (dashboardKey && !menu_mode && !std::ranges::contains(otherBindings, dashboardKey, dik_to_virtual_key) &&
             window && GetWindowThreadProcessId(window, &process) &&
             process == GetCurrentProcessId() && !hotkey_held(keys.hard_halt) && !hotkey_held(keys.cancel_conversation)) {
-            const auto choice = dashboard.poll(keys.synth_control, hotkey_held(keys.synth_control),
-                                               synth::core::SnapshotClock::now());
+            const bool dashboardDown = (GetAsyncKeyState(static_cast<int>(dashboardKey)) & 0x8000) != 0;
+            const auto choice = dashboard.poll(keys.synth_control, dashboardDown, synth::core::SnapshotClock::now());
             if (choice.open) {
                 (void)session->request_control();
                 session->open_control_panel(*choice.open);
@@ -668,7 +670,7 @@ void pump_runtime() noexcept {
         spdlog::warn("SYNTHVR runtime pump failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }
-    dashboard.finish_frame();
+    dashboard.finishFrame();
 }
 
 void apply_lifecycle(LifecycleAction action) {

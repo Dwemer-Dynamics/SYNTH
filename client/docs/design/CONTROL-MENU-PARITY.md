@@ -4,7 +4,7 @@ Source: `codex/response-flow-parity`, preserving the response-flow, subtitle and
 
 ## VR dashboard shortcuts
 
-Bind `SYNTHControl` to a dedicated keyboard key. Sharing it with another SYNTH binding disables dashboard navigation. Keep Fallout in the foreground and close game menus. Tap once to refresh status and open Home in the desktop browser after the double-tap window (300 ms). Hold for 600 ms to show Settings on the HUD, then release. Tap to cycle through destinations, waiting for each label. Hold again to open the displayed page and refresh status. Double tap to cancel or leave the picker idle for ten seconds. The picker does not pause gameplay, capture controller input or edit settings inside the headset.
+Bind `SYNTHControl` to a dedicated keyboard key. Sharing a Windows virtual key with another SYNTH binding disables dashboard navigation, even for different scan codes such as Enter and keypad Enter. Keep Fallout in the foreground and close game menus. Tap once to refresh status and open Home in the desktop browser after the double-tap window (300 ms). Hold for 600 ms to show Settings on the HUD, then release. Tap to cycle through destinations, waiting for each label. Hold again to open the displayed page and refresh status. Double tap to cancel or leave the picker idle for ten seconds. The picker does not pause gameplay, capture controller input or edit settings inside the headset.
 
 ## In-game surface
 
