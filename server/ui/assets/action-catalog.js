@@ -451,8 +451,8 @@ SynthUi.page('action-catalog', ctx => {
     // The banner from ActionCatalog::choosing: an error when no action can be chosen, a warning when a switched-on
     // chooser has no usable connector and is skipped. It reads settings only.
     const CHOOSERS = {
-        decision: ['Decision Actions is on, but no usable decision connector is set, so it is skipped.', '/configuration?tab=settings#setting-global-CORE_CONNECTOR_DECISION', 'Decision Connector'],
-        two_step: ['Two-Step Actions is on, but no two-step connector is set, so it is skipped.', '/configuration?tab=settings#setting-global-CORE_CONNECTOR_TWO_STEP', 'Two-Step Action Connector'],
+        decision: ['Decision Actions is on, but neither a dedicated model nor Small Background is usable, so it is skipped.', '/configuration?tab=settings#setting-global-CORE_CONNECTOR_DECISION', 'Decision Connector'],
+        two_step: ['Two-Step Actions is on, but neither a two-step model nor Small Background is usable, so it is skipped.', '/configuration?tab=settings#setting-global-CORE_CONNECTOR_TWO_STEP', 'Two-Step Action Connector'],
     };
     const fillChoosing = choosing => {
         if (!choosingBox) return;

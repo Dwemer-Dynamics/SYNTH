@@ -3,12 +3,13 @@
 // Optional action-type selection. The ordinary dialogue model still supplies arguments;
 // all commands retain the existing native identity, capability and result validation.
 // The choice itself runs on the decision service (managers/DecisionManager, purpose action.jev) and its
-// Jev lane (drivers/llm/Drivers/JevDecisionsDriver.php); the functions below are the legacy entry points.
+// dedicated or Small route; the functions below are the legacy entry points.
 use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Synth\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
 use Synth\Managers\DecisionManager\ChoiceResult;
 use Synth\Managers\DecisionManager\TypedChoice;
+use Synth\Managers\DecisionManager\DecisionRoute;
 
 // Literal copies of JevDecisionsDriver::ENDPOINT and ::MAX_BYTES: this file is included before any class is needed.
 const SYNTH_JEV_ACTION_URL = 'https://openrouter.ai/api/alpha/decisions';
@@ -18,6 +19,7 @@ const SYNTH_JEV_ACTION_PURPOSE = 'action.jev';
 
 function synth_jev_action_enabled(): bool
 {
+    if (!DecisionRoute::enabled()) return false;
     $value = \Synth\Bootstrap::config('JEV_ACTIONS_ENABLED') ?? false;
     return $value === true || $value === 1 || (is_string($value)
         && in_array(strtolower(trim($value)), ['1','true','yes','on'], true));
@@ -251,10 +253,6 @@ function synth_jev_prepare_actions($db, array $event, ?string $transcript = null
         \Synth\Bootstrap::setAt('SYNTH_JEV_ACTION_DIAGNOSTIC', 'reason', 'ineligible');
         return;
     }
-    if ($connectorLoader === null && intval(\Synth\Bootstrap::config('CORE_CONNECTOR_DECISION') ?? 0) <= 0) {
-        \Synth\Bootstrap::setAt('SYNTH_JEV_ACTION_DIAGNOSTIC', 'reason', 'not_configured');
-        return;
-    }
     $start = hrtime(true);
     $budget = max(50, min(750, intval(\Synth\Bootstrap::config('JEV_ACTION_TIMEOUT_MS') ?? 350)));
     $rawThreshold = \Synth\Bootstrap::config('JEV_ACTION_MIN_CONFIDENCE') ?? 0.8;
@@ -269,21 +267,29 @@ function synth_jev_prepare_actions($db, array $event, ?string $transcript = null
         $state=is_array($actor)&&is_array($context)?synth_jev_action_actor_state($event,$context,$actor):null;
         $body = is_array($actor) ? synth_jev_action_request($event, $transcript, $actor, $state) : null;
         if ($body !== null) {
-            $connector = ($connectorLoader ?? 'synth_jev_action_connector')();
-            $question = synth_jev_action_question($body, $budget, $threshold);
-            // The budget counts from the start of preparation, as before: context reads spend it too.
-            $decide = $connector === null ? null : static function (ChoiceQuestion $question) use ($connector, $transport, $start, $budget): array {
-                $remaining = $budget - (int)ceil((hrtime(true) - $start) / 1000000);
-                if ($remaining <= 0) throw new RuntimeException('timeout');
-                $reply = ($transport ?? 'synth_jev_action_http')(JevDecisionsDriver::requestBody($question, $connector['model']),
-                    $connector['key'], $remaining);
+            if ($connectorLoader === null && $transport === null) {
+                $service = DecisionRoute::choice(DecisionRoute::connector(), $threshold);
+                $result = $service->choose(synth_jev_action_question($body, $budget, $threshold),
+                    $start + $budget * 1_000_000);
                 synth_protocol_assert_request_active();
                 if ((hrtime(true) - $start) / 1000000 > $budget) throw new RuntimeException('timeout');
-                return $reply;
-            };
-            $result = (new TypedChoice(decide: $decide, confidenceFloor: $threshold, recorder: new DatabaseLlmRequestRecorder(),
-                model: strval($connector['model'] ?? ''),
-                connectorId: intval(\Synth\Bootstrap::config('CORE_CONNECTOR_DECISION') ?? 0) ?: null))->choose($question);
+            } else {
+                $connector = ($connectorLoader ?? 'synth_jev_action_connector')();
+                $question = synth_jev_action_question($body, $budget, $threshold);
+                // The budget counts from the start of preparation, as before: context reads spend it too.
+                $decide = $connector === null ? null : static function (ChoiceQuestion $question) use ($connector, $transport, $start, $budget): array {
+                    $remaining = $budget - (int)ceil((hrtime(true) - $start) / 1000000);
+                    if ($remaining <= 0) throw new RuntimeException('timeout');
+                    $reply = ($transport ?? 'synth_jev_action_http')(JevDecisionsDriver::requestBody($question, $connector['model']),
+                        $connector['key'], $remaining);
+                    synth_protocol_assert_request_active();
+                    if ((hrtime(true) - $start) / 1000000 > $budget) throw new RuntimeException('timeout');
+                    return $reply;
+                };
+                $result = (new TypedChoice(decide: $decide, confidenceFloor: $threshold, recorder: new DatabaseLlmRequestRecorder(),
+                    model: strval($connector['model'] ?? ''),
+                    connectorId: intval(\Synth\Bootstrap::config('CORE_CONNECTOR_DECISION') ?? 0) ?: null))->choose($question);
+            }
             $reason = synth_jev_action_reason($result);
             if ($reason === 'selected') {
                 $selection = ['code'=>$result->chosen, 'confidence'=>(float)$result->confidence];

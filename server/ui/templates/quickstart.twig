@@ -41,8 +41,8 @@
                 <div><a href="https://openrouter.ai/keys" target="_blank" rel="noopener">Get an OpenRouter key</a></div>
             </div>
             <div data-router-slots hidden>
-                <label class="qs-check"><input type="checkbox" name="use_openrouter" data-use-openrouter> Use OpenRouter for empty decision, action and vision slots</label>
-                <small class="synth-muted">Adds model calls billed to your OpenRouter key. Slots that already have a connector stay as they are.</small>
+                <label class="qs-check"><input type="checkbox" name="use_openrouter" data-use-openrouter> Use OpenRouter for empty Small Background, two-step and vision slots</label>
+                <small class="synth-muted">Enabled features may make calls billed to your OpenRouter key. Existing models and switches stay unchanged. A dedicated decision model is optional.</small>
                 <ul class="synth-muted" data-router-slot-list></ul>
             </div>
             <div data-nanogpt hidden>
@@ -66,7 +66,7 @@
                     <label>Apply to<select data-local-scope><option value="conversations">Default conversations</option><option value="all">Conversations and background tasks</option></select></label>
                     <label>Timeout (seconds)<input type="number" min="5" max="120" step="1" data-local-timeout></label>
                     <label class="qs-check"><input type="checkbox" data-local-stream> Disable streaming</label>
-                    <p class="synth-callout qs-wide" data-local-scope-warning hidden><strong>Global change.</strong> Also changes Player Respeech, Summaries, Recollections, Scene Classifier, Dynamic Profile, Director Mode, Relationships and Custom WorldKnowledge, plus the diary and formatter slots on the default profiles.</p>
+                    <p class="synth-callout qs-wide" data-local-scope-warning hidden><strong>Global change.</strong> Fills Small Background if empty for supported local models. Also changes Player Respeech, Summaries, Recollections, Scene Classifier, Dynamic Profile, Director Mode, Relationships and Custom WorldKnowledge, plus the diary and formatter slots on the default profiles.</p>
                 </div>
                 <details><summary>Which address should I use?</summary>
                     <ul>

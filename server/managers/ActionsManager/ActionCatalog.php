@@ -168,12 +168,11 @@ final class ActionCatalog
         try {
             require_once __DIR__ . '/Native/synth_jev_actions.php';
             $skipped = [];
-            // The decision lane's own connector read (JevDecisionsDriver::connector: a usable Jev row, never called).
-            if (\synth_jev_action_enabled() && \synth_jev_action_connector() === null) {
+            if (\synth_jev_action_enabled() && \Synth\Managers\DecisionManager\DecisionRoute::connector() <= 0) {
                 $skipped[] = 'decision';
             }
             // TwoStepActions refuses with not_configured on the same test.
-            if (TwoStepActions::enabled() && intval(\Synth\Bootstrap::config('CORE_CONNECTOR_TWO_STEP') ?? 0) <= 0) {
+            if (TwoStepActions::enabled() && \Synth\Managers\DecisionManager\DecisionRoute::chat('CORE_CONNECTOR_TWO_STEP') <= 0) {
                 $skipped[] = 'two_step';
             }
         } catch (Throwable) {

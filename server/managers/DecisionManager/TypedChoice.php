@@ -107,12 +107,12 @@ final class TypedChoice
         $complete = static function (array $messages, int $limitMs, ChoiceQuestion $question) use ($connectorId): string {
             $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
             $row = $connectorId > 0 ? $connectors->getById($connectorId) : null;
-            if (!is_array($row)) {
+            if (!is_array($row) || !DecisionRoute::supportsChat($row)) {
                 throw new \DomainException('not_configured');
             }
 
             return self::chatCompletion($row, static fn (array $stored): array => $connectors->dialogueProviderConfig($stored),
-                $messages, $limitMs, self::CHAT_MAX_TOKENS, $question->purpose);
+                $messages, $limitMs, max(self::CHAT_MAX_TOKENS, 10 * count($question->ids())), $question->purpose);
         };
 
         return new self(complete: $complete, enabled: $enabled, confidenceFloor: $confidenceFloor,
@@ -163,13 +163,13 @@ final class TypedChoice
      *
      * @throws \SYNTHProtocolCancelled When the SYNTH turn was cancelled while the model was asked.
      */
-    public function choose(ChoiceQuestion $question): ChoiceResult
+    public function choose(ChoiceQuestion $question, ?int $deadlineNs = null): ChoiceResult
     {
         $startedAt = hrtime(true);
         $outcome = ['weights' => null, 'pick' => null, 'reason' => $this->reasonNotToAsk($question),
             'detail' => null, 'confidence' => null, 'answer' => null];
         if ($outcome['reason'] === null) {
-            $outcome = $this->ask($question);
+            $outcome = $this->ask($question, $deadlineNs);
         }
         $reason = $outcome['reason'];
         $options = self::rankedOptions($question, $outcome['weights']);
@@ -177,7 +177,12 @@ final class TypedChoice
         if ($reason === null && $outcome['weights'] !== null) {
             $pick = $outcome['pick'] ?? $options[0]['id'];
             $floor = $question->confidenceFloor ?? $this->confidenceFloor;
-            if ($question->floorMode === ChoiceQuestion::FLOOR_PROBABILITY) {
+            if ($question->floorMode === ChoiceQuestion::FLOOR_PROBABILITY
+                || ($this->complete !== null && $question->floorMode === ChoiceQuestion::FLOOR_JEV_CONFIDENCE)) {
+                // Chat has no provider confidence. Use the normalized winning weight and reject ties.
+                if ($this->complete !== null) {
+                    $outcome['confidence'] = $options[0]['probability'];
+                }
                 // A tie for the top place is no preference: taking the first listed option would hide that.
                 $tied = count($options) > 1 && $options[1]['probability'] === $options[0]['probability'];
                 $reason = $tied || $options[0]['probability'] < $floor ? ChoiceResult::REASON_LOW_CONFIDENCE : null;
@@ -235,7 +240,7 @@ final class TypedChoice
      *
      * @return array{weights: array<string, float|int>|null, pick: string|null, reason: string|null, detail: string|null, confidence: float|null, answer: string|null}
      */
-    private function ask(ChoiceQuestion $question): array
+    private function ask(ChoiceQuestion $question, ?int $deadlineNs): array
     {
         $outcome = ['weights' => null, 'pick' => null, 'reason' => null, 'detail' => null, 'confidence' => null, 'answer' => null];
         // A question abandoned before it is asked must not open a connection.
@@ -243,6 +248,13 @@ final class TypedChoice
             return ['reason' => ChoiceResult::REASON_CANCELLED] + $outcome;
         }
         $limitMs = $question->timeoutMs ?? $this->timeoutMs;
+        // Preparation can consume part of even the minimum configured action budget.
+        if ($deadlineNs !== null) {
+            $limitMs = min($limitMs, intdiv($deadlineNs - hrtime(true), 1_000_000));
+            if ($limitMs <= 0) {
+                return ['reason' => ChoiceResult::REASON_TIMEOUT] + $outcome;
+            }
+        }
         $startedAt = hrtime(true);
         try {
             $outcome = $this->decide !== null

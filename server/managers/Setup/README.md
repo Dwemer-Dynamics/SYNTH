@@ -20,7 +20,7 @@ The local model's Test and Apply call `drivers/llm/Native/local_llm_setup.php` u
 
 On a fresh install the decision and two-step slots are 0, so NPC actions get no decision model. PipVision's schema
 default is 0 too, but a fresh database seeds it with "Global ITT Connector" (OpenRouter, no key named), which counts as
-filled and is kept. Quickstart step 2 offers "Use OpenRouter for empty decision, action and vision slots" when an OpenRouter key
+filled and is kept. Quickstart step 2 offers "Use OpenRouter for empty Small Background, two-step and vision slots" when an OpenRouter key
 is saved (a usable shared key, as `keys.openrouter` reports) or being entered, and at least one slot is empty. The box
 is unticked by default: it adds model calls billed to that key. CHIM 4 reference: CHIM #598 (`7144f4cdd`).
 
@@ -31,17 +31,16 @@ is unticked by default: it adds model calls billed to that key. CHIM 4 reference
 - Each empty slot gets one connector bound to the shared OpenRouter key by reference (`api_key_id` = `shared:<uuid>`;
   the secret is never copied). A connector with the same Quickstart label, driver, model and key reference is reused,
   so saving again creates nothing new. A slot that already names a connector is never changed.
-- The setting is written with `synthSetGeneralSetting`. A filled decision slot also turns on `JEV_ACTIONS_ENABLED` and a
-  filled two-step slot `TWO_STEP_ACTIONS_ENABLED`, so the player gets working actions without opening Global Settings.
-  Kept slots leave their switches as they are.
-- The answer is `{openrouter: {decision|two_step|vision: filled|kept|off}}`; the page shows which slots OpenRouter now
+- The setting is written with `synthSetGeneralSetting`. Quickstart preserves all feature switches and the dedicated decision assignment.
+  Local setup only fills an empty Small Background slot for a supported model with background tasks selected.
+- The answer is `{openrouter: {small|two_step|vision: filled|kept|off}}`; the page shows which slots OpenRouter now
   handles, which were kept and which stay off, then Continue goes Home.
 - Player2 for every LLM routes the profile slots only; these Global slots are not affected by it and the fill never
   touches the Player2 setting.
 
 | Slot | Setting | Connector (label) | Driver, model, URL |
 | --- | --- | --- | --- |
-| Decisions | `CORE_CONNECTOR_DECISION` | Quickstart OpenRouter Decisions | `openrouterjson`, `typesafe/jev-1.13`, `JevDecisionsDriver::ENDPOINT` |
+| Small Background | `CORE_CONNECTOR_SMALL` | Quickstart OpenRouter Small | openrouterjson, google/gemini-2.5-flash-lite, chat completions |
 | Two-step | `CORE_CONNECTOR_TWO_STEP` | Quickstart OpenRouter Two-Step | `openrouterjson`, `google/gemini-2.5-flash-lite` (non-reasoning, seeded row's model), chat completions |
 | PipVision | `GLOBAL_ITT_CONNECTOR_ID` | Quickstart OpenRouter Vision | ITT `openrouter`, `google/gemini-2.5-flash` (the ITT schema default), chat completions |
 

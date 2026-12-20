@@ -7,10 +7,9 @@ use Synth\Core\NarratorOutput;
 use Synth\Core\NarratorRejected;
 use Synth\Core\DbManager\Dao\PrivateNarratorDao;
 use Synth\Drivers\Tts\TtsWrapper;
-use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Synth\Managers\DecisionManager\DecisionRoute;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
 use Synth\Managers\DecisionManager\ChoiceResult;
-use Synth\Managers\DecisionManager\TypedChoice;
 use Synth\Managers\ReadingManager\CompanionReading;
 
 require_once dirname(__DIR__, 2).'/core/contracts/narrator.php';
@@ -232,7 +231,7 @@ final class PrivateNarratorManager
         // A guest of a chorus chain may be the lead voice; claimGuest checks the invitation itself.
         if ($joining && !in_array($speaker, [...($prefs['included'] ?? []), ...($prefs ? [$state['selected']] : [])], true))
             throw new NarratorRejected('narrator_invitation_stale');
-        // The decision connector while NARRATOR_CHORUS_DECISIONS is on (extra model calls), else null.
+        // Keep chorus opt-in separate from the global decision switch.
         $decider = $prefs ? $this->chorusDecider() : null;
         $text = null;
         $routed = null;
@@ -614,8 +613,7 @@ final class PrivateNarratorManager
         try {
             return $this->legacy(static function (): ?int {
                 if (!filter_var(\Synth\Bootstrap::config('NARRATOR_CHORUS_DECISIONS') ?? false, FILTER_VALIDATE_BOOLEAN)) return null;
-                $id = intval(\Synth\Bootstrap::config('CORE_CONNECTOR_DECISION') ?? 0);
-                return $id > 0 && JevDecisionsDriver::connector($id) !== null ? $id : null;
+                return DecisionRoute::connector() ?: null;
             });
         } catch (\Throwable) {
             return null;
@@ -640,7 +638,7 @@ final class PrivateNarratorManager
         }
         if ($everyone) $options[] = ['id' => 'everyone', 'description' => $none];
         try {
-            $result = $this->legacy(static fn(): ChoiceResult => TypedChoice::forJevConnector($connector)->choose(new ChoiceQuestion(
+            $result = $this->legacy(static fn(): ChoiceResult => DecisionRoute::choice($connector)->choose(new ChoiceQuestion(
                 purpose: $purpose, instruction: $instruction, context: $context, options: $options, fallback: ChoiceQuestion::NONE,
                 allowNone: true, timeoutMs: 5000, meta: ['request_id' => strval($event['request_id'])], noneDescription: $none)));
         } catch (\SYNTHProtocolCancelled $error) { throw $error; }

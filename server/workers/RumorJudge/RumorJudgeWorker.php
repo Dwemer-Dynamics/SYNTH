@@ -89,7 +89,7 @@ final class RumorJudgeWorker extends RuntimeWorker
                 return 1;
             }
         }
-        $connectorId = self::ready() ? (int) \Synth\Bootstrap::config('CORE_CONNECTOR_TWO_STEP') : 0;
+        $connectorId = self::ready() ? \Synth\Managers\DecisionManager\DecisionRoute::chat('CORE_CONNECTOR_TWO_STEP') : 0;
         $load = $connectorId > 0 ? WorldKnowledgeGameplay::rumorScanLoad() : null;
         $rumors = $load === null ? [] : WorldKnowledgeGameplay::unjudgedRumors($load, self::PER_CALL);
         if ($rumors === []) {
@@ -138,6 +138,6 @@ final class RumorJudgeWorker extends RuntimeWorker
     private static function ready(): bool
     {
         return BglRoster::setting(self::SETTING) === true && GameplayKnowledge::enabled()
-            && (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_TWO_STEP') ?? 0) > 0;
+            && \Synth\Managers\DecisionManager\DecisionRoute::chat('CORE_CONNECTOR_TWO_STEP') > 0;
     }
 }

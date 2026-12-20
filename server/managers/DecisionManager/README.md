@@ -4,13 +4,13 @@
 option a probability, and always answer in time. It follows chevo's `managers/DecisionManager` API (`ChoiceQuestion`,
 `ChoiceResult`, `TypedChoice`) and its fallback reasons, so callers port between the two servers.
 
-Today it has three action callers. Jev and two-step keep their exact SYNTH behaviour through per-question knobs (see "SYNTH knobs").
+Action callers use these routes.
 
 | Purpose | Caller | Lane | Request-log purpose |
 | --- | --- | --- | --- |
-| `action.jev` | `synth_jev_prepare_actions()` (`managers/ActionsManager/Native/synth_jev_actions.php`) | Jev | `decision.action.jev` |
+| `action.jev` | `synth_jev_prepare_actions()` (`managers/ActionsManager/Native/synth_jev_actions.php`) | Jev or Small | `decision.action.jev` |
 | `action.two_step` | `TwoStepActions::resolve()` | chat, closed pick | `decision.action.two_step` |
-| `action.combat_first` | `CombatDecideFirst::prepare()` (`COMBAT_DECIDE_FIRST`) | Jev, confidence floor 0.55 | `decision.action.combat_first` |
+| `action.combat_first` | `CombatDecideFirst::prepare()` (`COMBAT_DECIDE_FIRST`) | Jev or Small, confidence floor 0.55 | `decision.action.combat_first` |
 
 P06's action resolver builds on the same service.
 
@@ -89,7 +89,9 @@ Inspect rows with `php bin/llm-request-log.php list`.
 
 ## Settings
 
-The existing keys stay: `JEV_ACTIONS_ENABLED`, `CORE_CONNECTOR_DECISION`, `JEV_ACTION_TIMEOUT_MS`,
-`JEV_ACTION_MIN_CONFIDENCE`, `TWO_STEP_ACTIONS_ENABLED`, `CORE_CONNECTOR_TWO_STEP` and `TWO_STEP_ACTION_TIMEOUT_MS`.
-chevo's `decisions.enabled` and `decisions.confidence_floor` are not added yet: nothing would read them until a
-caller without its own switch arrives, and each needs a seed migration.
+DECISIONS_ENABLED defaults to on. Off stops model decisions without clearing assignments or changing feature switches.
+CORE_CONNECTOR_DECISION is optional. Actions, combat, quest checks, narrator chorus and group willingness use a usable
+Jev assignment first, then CORE_CONNECTOR_SMALL when no usable dedicated model is available before the call.
+Two-step actions and rumor judging prefer CORE_CONNECTOR_TWO_STEP. Scene classification prefers its own assignment.
+Small uses a supported non-reasoning chat model. Chat choices require a unique winning weight at the requested floor.
+Group members share one request. Failed calls keep the existing fallback without a second charge.
