@@ -131,6 +131,18 @@ final class TurnInput
             $cleaned_player_dialogue = addcslashes(preg_replace('/^[^:]+:/', '', $gameRequest[3]),'"');
             error_log($cleaned_player_dialogue);
             if (strpos($gameRequest[3],"**")===0 || strpos($cleaned_player_dialogue,"**")===0 ) {
+                if (\Synth\Drivers\Llm\ModelSlot::enabled()) {
+                    $player = \Synth\Core\Entities\System\LlmConnector::destination((int) \Synth\Bootstrap::config('CORE_CONNECTOR_PLAYER'));
+                    $reply = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_CONNECTOR_DATA');
+                    if (!is_array($reply) || empty($reply['url'])) {
+                        $reply = \Synth\Core\Entities\System\LlmConnector::standardDestination();
+                    }
+                    if (!$player || !is_array($reply) || \Synth\Drivers\Llm\ModelSlot::same($player, $reply)) {
+                        // The target profile may still be unresolved. Keep the original words without the rewrite marker.
+                        $gameRequest[3] = preg_replace('/^((?:[^:]+:\s*)?)\*\*/u', '$1', $gameRequest[3], 1);
+                        return '';
+                    }
+                }
                 // If player speech starts with **
                 error_log("Overwritting user prompt $cleaned_player_dialogue");
 

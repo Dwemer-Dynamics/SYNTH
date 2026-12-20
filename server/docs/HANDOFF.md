@@ -1,5 +1,10 @@
 # SYNTH server developer handoff
 
+## Single Model Mode
+
+[Single Model Mode](../managers/ConfigManager/README.md) shares PostgreSQL advisory locks between workers and web requests.
+Apply it from Global Connectors or Save and Continue in Quickstart. It does not rewrite connector rows.
+
 ## DwemerDistro Assistant
 
 [Pairing and access](../managers/AssistantManager/README.md) require local Core registration. Only the separate Server Logs Assistant panel submits questions to Core. An unknown outcome ends the pairing. Check Launcher history before reconnecting.

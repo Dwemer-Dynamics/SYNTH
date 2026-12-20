@@ -35,8 +35,13 @@ function synth_relationship_claim_interaction($db, int $jobId): ?array
             return null;
         }
         $jobs->failIfExpired($jobId);
+        try {
+            $slot = \Synth\Drivers\Llm\ModelSlot::reserve((int) ($input['connector_id'] ?? 0));
+        } catch (\Synth\Drivers\Llm\ModelBusy) {
+            return null;
+        }
         $claimed=$jobs->claimAttempt($jobId,bin2hex(random_bytes(16)));
-        return $claimed ? $claimed+['input'=>$input] : null;
+        return $claimed ? $claimed+['slot'=>$slot, 'input'=>$input] : null;
     },2000);
 }
 

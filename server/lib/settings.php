@@ -285,6 +285,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections model',
             'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier',
             'JEV_ACTIONS_ENABLED' => 'Decision Actions',
+            'SINGLE_MODEL_MODE' => 'Single Model Mode',
             'DECISIONS_ENABLED' => 'Enable Decisions',
             'CORE_CONNECTOR_SMALL' => 'Small Background',
             'CORE_CONNECTOR_DECISION' => 'Dedicated Decision Connector',
@@ -372,7 +373,7 @@ if (!function_exists('synthGetOverrideableGeneralSettingCategory')) {
             return 'Prompt';
         }
 
-        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'DECISIONS_ENABLED'], true)) return 'Global Connectors';
+        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'SINGLE_MODEL_MODE', 'DECISIONS_ENABLED'], true)) return 'Global Connectors';
 
         if (strpos($flatId, 'RECHAT') === 0) {
             return 'Rechat';
@@ -461,6 +462,7 @@ if (!function_exists('synthGetGlobalOnlySettingIds')) {
             'GLOBAL_STT_CONNECTOR_ID',
             'GLOBAL_ITT_CONNECTOR_ID',
             'CORE_CONNECTOR_DIARY',
+            'SINGLE_MODEL_MODE',
             'DECISIONS_ENABLED',
             'CORE_CONNECTOR_SMALL',
             'FOLLOWER_PROFILE_ID',

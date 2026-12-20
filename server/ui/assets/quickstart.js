@@ -292,7 +292,6 @@ SynthUi.page('quickstart', ctx => {
         const button = $('[data-save]');
         const line = $('[data-save-status]');
         if (button.disabled) return;
-        if (savedSummary) { window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue'; return; }
         const body = {player2_force_all_llm: $('[data-player2]').checked};
         for (const kind of ['tts', 'stt']) {
             const value = form.elements[kind].value;
@@ -310,19 +309,44 @@ SynthUi.page('quickstart', ctx => {
                 return;
             }
         }
+        if ($('[data-single-model]').checked !== $('[data-single-model]').defaultChecked) {
+            body.single_model = $('[data-single-model]').checked;
+        }
         if (!$('[data-router-slots]').hidden && $('[data-use-openrouter]').checked) body.use_openrouter = true;
+        if (savedSummary && body.player2_force_all_llm === player2Saved && Object.keys(body).length === 1) {
+            window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue';
+            return;
+        }
         cancelMic?.();
         button.disabled = local.test.disabled = local.apply.disabled = true;
         status(line, 'Saving…');
         try {
             const result = await post('quickstart', body);
-            form.reset();
+            // Keep edits made during the save. Reset only the submitted key fields.
+            for (const slug of ['openrouter', 'nanogpt', 'deepgram']) {
+                const input = form.elements[slug + '_api_key'];
+                if (!body[input.name]) continue;
+                input.value = '';
+                state.keys[slug] = true;
+                input.disabled = true;
+                input.closest('label').hidden = true;
+                $('[data-saved="' + slug + '"]').textContent = 'Shared key saved. Change it in API Keys.';
+            }
             if (result.openrouter) {
                 // Show which slots OpenRouter now handles before leaving; the button continues to Home.
                 savedSummary = true;
+                state.openrouter_slots = [];
+                for (const kind of ['tts', 'stt']) {
+                    if (body[kind]) state[kind].value = body[kind];
+                }
+                player2Saved = body.player2_force_all_llm;
+                const single = $('[data-single-model]');
+                if ('single_model' in body) single.defaultChecked = body.single_model;
                 $('[data-router-slots]').hidden = true;
-                button.textContent = 'Continue →';
-                button.disabled = false;
+                button.textContent = single.checked === single.defaultChecked ? 'Continue →' : 'Save and Continue →';
+                form.addEventListener('input', () => { button.textContent = 'Save and Continue →'; }, {once: true});
+                button.disabled = local.test.disabled = false;
+                local.apply.disabled = player2Saved;
                 status(line, routerSummary(result.openrouter), 'ok');
                 return;
             }
@@ -358,6 +382,7 @@ SynthUi.page('quickstart', ctx => {
         fillSelect($('[data-stt]'), state.stt, 'Other STT services');
         $('[data-stt]').addEventListener('change', deepgram);
         deepgram();
+        $('[data-single-model]').defaultChecked = $('[data-single-model]').checked = state.single_model === true;
         $('[data-player2]').checked = Boolean(state.player2_force_all_llm);
         player2Saved = Boolean(state.player2_force_all_llm);
         $('[data-player2]').addEventListener('change', player2);

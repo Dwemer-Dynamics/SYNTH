@@ -1,5 +1,11 @@
 # SYNTH server open-alpha acceptance
 
+## Single Model Mode
+
+- [ ] With a local model shared by dialogue and PipVision, verify combat and player priority, cancellation on load,
+  background retries and unrelated models running independently. Confirm no duplicate diary dispatch and no change to
+  Decisions assignments after switching the mode off.
+
 ## DwemerDistro Assistant
 
 - [ ] Verify unpaired refusal, explicit pairing, both read-only callbacks, cancellation, revocation and expiry across a save change. Verify failed answers display as plain text, unknown outcomes block another Ask until pairing again, and cancellation distinguishes requested, not requested and unknown. Check that Diagnose pins stay private and both flat and VR game sessions remain unaffected.

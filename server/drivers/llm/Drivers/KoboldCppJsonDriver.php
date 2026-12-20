@@ -86,6 +86,7 @@ class KoboldCppJsonDriver
         if ($hasApiKey) $headers[] = 'Authorization: Bearer '.$settings['API_KEY'];
         $context = stream_context_create(['http'=>[
             'follow_location' => !$hasApiKey,
+            'synth_kobold_base' => $settings['url'],
             'method'=>'POST', 'header'=>implode("\r\n", $headers), 'content'=>$body,
             'timeout'=>max(1, min(120, intval(\Synth\Bootstrap::config('HTTP_TIMEOUT') ?? 30))),
         ]]);
@@ -329,6 +330,7 @@ class KoboldCppJsonDriver
         $options = array(
             'http' => array(
                 'follow_location' => !$hasApiKey,
+                'synth_kobold_base' => $settings['url'],
                 'method' => 'POST',
                 'header' => implode("\r\n", $headers),
                 'content' => json_encode($postData)

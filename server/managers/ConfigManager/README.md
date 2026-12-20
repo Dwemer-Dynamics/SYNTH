@@ -1,5 +1,16 @@
 # ConfigManager
 
+## Single Model Mode
+
+Single Model Mode is a global switch, off by default. Settings → Global Connectors and Quickstart share it.
+Each named endpoint and model has one generation slot. Combat, player input and ongoing conversations get priority
+over queued tools, ambient captures and repeatable work. A busy slot never selects a backup. Waits use the caller's
+existing timeout. A dispatched diary with an unknown outcome stops until reviewed. Relationships retain their retry cap.
+
+Unassigned summaries, recollections, profile generation and Director tasks can use Standard. This can incur provider
+charges. Check saved assignments before enabling it. Dedicated Decisions and Small Background retain their own routing
+and feature switches. PipVision still requires a vision connector. Unnamed vision endpoints have no shared model identity.
+
 ## Known NPCs
 
 The flat menu sends literal searches to `POST /api/v1/settings/known` with the current

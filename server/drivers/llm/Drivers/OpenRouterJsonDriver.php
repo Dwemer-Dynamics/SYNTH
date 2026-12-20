@@ -1424,7 +1424,7 @@ class OpenRouterJsonDriver
               \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'OpenRouterJsonDriver', "Error fetching response from URL: " . $this->_url . ". Error: " . $error['message']);
             }
         } catch (Exception $e) {
-            if ($e instanceof SYNTHProtocolCancelled
+            if ($e instanceof \Synth\Drivers\Llm\ModelBusy || $e instanceof SYNTHProtocolCancelled
                 || ($stage !== null && $e instanceof \DomainException && $e->getMessage() === 'provider_access_denied')) {
                 throw $e;
             }

@@ -222,8 +222,13 @@ function synth_relationship_claim_evaluation($db, int $jobId): ?array
             return null;
         }
         $jobs->failIfExpired($jobId);
+        try {
+            $slot = \Synth\Drivers\Llm\ModelSlot::reserve((int) (json_decode($input['input_payload'], true, flags: JSON_THROW_ON_ERROR)['connector_id'] ?? 0));
+        } catch (\Synth\Drivers\Llm\ModelBusy) {
+            return null;
+        }
         $claimed=$jobs->claimAttempt($jobId,bin2hex(random_bytes(16)));
-        return $claimed ? array_merge($claimed,['input_payload'=>$input['input_payload']]) : null;
+        return $claimed ? array_merge($claimed,['slot'=>$slot, 'input_payload'=>$input['input_payload']]) : null;
     },2000);
 }
 
@@ -357,12 +362,19 @@ function synth_relationship_process_evaluation($db, int $jobId, callable $genera
     if (!$db->isTransactionIdle()) throw new LogicException('Relationship providers require an idle database connection');
     $job=synth_relationship_claim_evaluation($db,$jobId); if (!$job) return null;
     $previous=\Synth\Bootstrap::config('SYNTH_RELATIONSHIP_JOB_LEASE') ?? null;
-    \Synth\Bootstrap::set('SYNTH_RELATIONSHIP_JOB_LEASE', ['id'=>$jobId,'token'=>$job['lease_token']]);
+    \Synth\Bootstrap::set('SYNTH_RELATIONSHIP_JOB_LEASE', ['id'=>$jobId,'token'=>$job['lease_token'],'transport_started'=>false]);
     try {
         $input=json_decode($job['input_payload'],true,flags:JSON_THROW_ON_ERROR);
         $text=$generate($input);
         if (!is_string($text)) throw new InvalidArgumentException('Invalid relationship model result');
         return synth_relationship_complete_evaluation($db,$jobId,$job['lease_token'],$text);
+    } catch (\Synth\Drivers\Llm\ModelBusy) {
+        if (\Synth\Drivers\Llm\ModelSlot::canDeferAttempt('SYNTH_RELATIONSHIP_JOB_LEASE', $jobId, $job['lease_token'])) {
+            \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->deferModelAttempt($jobId, $job['lease_token']);
+        } else {
+            synth_relationship_fail_evaluation($db, $jobId, $job['lease_token']);
+        }
+        return null;
     } catch (SYNTHProtocolCancelled $error) { throw $error;
     } catch (Throwable $error) {
         synth_relationship_fail_evaluation($db,$jobId,$job['lease_token']); throw $error;

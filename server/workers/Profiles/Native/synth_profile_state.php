@@ -110,7 +110,7 @@ function synth_profile_capture_input($db, string $name, array $profile): array
     \Synth\Bootstrap::setAt('SYNTH_NATIVE_PROFILE_INPUTS', $name, ['schema'=>'synth.profile.input.v1','owner'=>$event,
         'actor_identity_id'=>$actorId,'profile_role'=>$narrator ? 'narrator' : 'npc','baseline_fields'=>synth_profile_fields($profile),
         'prior_revision'=>$state['revision'] ?? null,'profile'=>$text,'history'=>null,'prompts'=>[],
-        'connector_id'=>intval(\Synth\Bootstrap::config('CORE_CONNECTOR_PROFILES') ?? 0)]);
+        'connector_id'=>intval(\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PROFILES') ?? 0)]);
     return $effective;
 }
 

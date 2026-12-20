@@ -38,6 +38,8 @@ final class IttHttp
         if ($url === '') {
             throw new IttException('ITT connector endpoint URL is empty');
         }
+        $budget = $timeout * 1000;
+        $slot = \Synth\Drivers\Llm\ModelSlot::enter($url, $payload['model'] ?? null, $budget);
         $curl = curl_init($url);
         curl_setopt_array($curl, [
             CURLOPT_POST => true,
@@ -45,9 +47,20 @@ final class IttHttp
             CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json', 'Accept: application/json'], $headers),
             CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             CURLOPT_CONNECTTIMEOUT => min(15, $timeout),
-            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_TIMEOUT_MS => $budget,
         ]);
-        $raw = curl_exec($curl);
+        if ($slot !== null) {
+            curl_setopt($curl, CURLOPT_NOPROGRESS, false);
+            curl_setopt($curl, CURLOPT_XFERINFOFUNCTION, static function () use ($slot): int {
+                $slot->check();
+                return 0;
+            });
+        }
+        try {
+            $raw = curl_exec($curl);
+        } finally {
+            $slot?->release();
+        }
         $curlError = curl_error($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
         curl_close($curl);

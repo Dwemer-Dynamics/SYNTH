@@ -68,7 +68,7 @@ if (!isset($route, $method)) {
         $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 3) : null;
         $allowed = match (true) {
             $localAction !== null => ['csrf_token', 'server_type', 'url', 'model', 'api_key', 'clear_api_key', 'timeout', 'scope', 'disable_streaming'],
-            $route === 'setup/quickstart' => ['csrf_token', 'openrouter_api_key', 'nanogpt_api_key', 'deepgram_api_key', 'player2_force_all_llm', 'tts', 'stt', 'use_openrouter'],
+            $route === 'setup/quickstart' => ['csrf_token', 'openrouter_api_key', 'nanogpt_api_key', 'deepgram_api_key', 'player2_force_all_llm', 'tts', 'stt', 'use_openrouter', 'single_model'],
             $sizeAction === 'plan' => ['csrf_token', 'size'],
             $sizeAction === 'apply' => ['csrf_token', 'size', 'revision', 'keep'],
             default => ['csrf_token'],

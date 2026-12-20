@@ -105,6 +105,11 @@ function synth_profile_run_job($db, int $jobId, ?callable $prepare=null, ?callab
     if (!$job) return false;
     $queue=json_decode($job['payload'],true,flags:JSON_THROW_ON_ERROR);$done=false;
     synth_profile_with_origin($db,$queue,static function() use($db,$job,$jobId,$queue,$prepare,$generate,&$done) {
+        try {
+            $slot = $generate ? null : \Synth\Drivers\Llm\ModelSlot::reserve(\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PROFILES'));
+        } catch (\Synth\Drivers\Llm\ModelBusy) {
+            return;
+        }
         $token=$db->withNativeRequestLock(static function($connection,array $event) use($db,$job,$jobId,$queue) {
             if ($job['session_id']!==$event['session_id'] || $job['request_id']!==$event['request_id']
                 || intval($job['generation'])!==$event['generation'] || $job['turn_id']!==$event['turn_id']
@@ -118,7 +123,7 @@ function synth_profile_run_job($db, int $jobId, ?callable $prepare=null, ?callab
             return \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->claimProfileAttempt($jobId,bin2hex(random_bytes(16)));
         },2000);
         if (!$token) return;
-        \Synth\Bootstrap::set('SYNTH_PROFILE_JOB_LEASE', ['id'=>$jobId,'token'=>$token]);$name=$queue['npcs'][0];
+        \Synth\Bootstrap::set('SYNTH_PROFILE_JOB_LEASE', ['id'=>$jobId,'token'=>$token,'transport_started'=>false]);$name=$queue['npcs'][0];
         try {
             synth_profile_assert_write_target($db,$name);
             \Synth\Bootstrap::set('SYNTH_NAME', $name);\Synth\Bootstrap::set('gameRequest', $queue['gameRequest']);
@@ -172,6 +177,11 @@ function synth_profile_run_job($db, int $jobId, ?callable $prepare=null, ?callab
             },2000);
             $done=true;
         } catch (Throwable $error) {
+            if ($error instanceof \Synth\Drivers\Llm\ModelBusy
+                && \Synth\Drivers\Llm\ModelSlot::canDeferAttempt('SYNTH_PROFILE_JOB_LEASE', $jobId, $token)) {
+                \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->deferModelAttempt($jobId, $token);
+                return;
+            }
             \Synth\Bootstrap::forget('SYNTH_PROFILE_JOB_LEASE');
             // A late attempt cannot change a replacement token. Persist only fixed, non-sensitive error codes.
             $db->withNativeRequestLock(static function($connection) use($db,$jobId,$token,$error) {

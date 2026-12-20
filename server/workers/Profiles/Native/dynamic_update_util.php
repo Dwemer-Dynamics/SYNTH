@@ -858,7 +858,7 @@ function processSingleDynamicProfile($npcName, $gameRequest, bool $prepareOnly =
        
         // Check if core connector is configured for dynamic profile updates
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-        $currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_PROFILES"));
+        $currentConnectorData = $connector->getById(\Synth\Drivers\Llm\ModelSlot::role("CORE_CONNECTOR_PROFILES"));
         if (!$currentConnectorData) {
             Logger::debug("processSingleDynamicProfile: No core connector configured while updating profile for $npcName");
             if ($prepareOnly) throw new RuntimeException('Native profile connector unavailable.');
@@ -939,7 +939,7 @@ if (!function_exists('DataSpeechJournal') || !function_exists('buildDynamicProfi
     try {
         // Check if core connector is configured
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-        $currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_PROFILES"));
+        $currentConnectorData = $connector->getById(\Synth\Drivers\Llm\ModelSlot::role("CORE_CONNECTOR_PROFILES"));
         if (!$currentConnectorData) {
             Logger::debug("processNarratorDynamicProfile: No core connector configured");
             if ($prepareOnly) throw new RuntimeException('Native profile connector unavailable.');
@@ -1495,7 +1495,7 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
         }
         
         $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
-        $currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_PROFILES"));
+        $currentConnectorData = $connector->getById(\Synth\Drivers\Llm\ModelSlot::role("CORE_CONNECTOR_PROFILES"));
         if (!$currentConnectorData) throw new RuntimeException('Profile connector unavailable.');
         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $currentConnectorData);
         if (!$prepareOnly) $connector->setOldGlobals($currentConnectorData);
@@ -1506,7 +1506,7 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
         $maxTokens = $override ?? $maxTokens;
         
         if (\Synth\Bootstrap::has('SYNTH_NATIVE_PROFILE_BINDINGS')) {
-            if (intval(\Synth\Bootstrap::config('CORE_CONNECTOR_PROFILES'))!==$input['connector_id']) throw new LogicException('Native profile connector changed.');
+            if (intval(\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PROFILES'))!==$input['connector_id']) throw new LogicException('Native profile connector changed.');
             \Synth\Bootstrap::setPath('SYNTH_NATIVE_PROFILE_INPUTS', [$npcName, 'prompts', $field], json_encode($contextData,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
             if ($prepareOnly) \Synth\Bootstrap::setPath('SYNTH_NATIVE_PROFILE_INPUTS', [$npcName, 'options', $field], ['max_tokens'=>$maxTokens]);
             if (strlen(json_encode(\Synth\Bootstrap::config('SYNTH_NATIVE_PROFILE_INPUTS')[$npcName],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR))>1048576) {

@@ -95,6 +95,14 @@ final class ConnectorReadiness
     ) {
     }
 
+    // Use the dashboard request's own session for both connector and key checks.
+    public static function current(): self
+    {
+        $session = \Synth\Bootstrap::db();
+        \Synth\Core\DbManager\Database::boot($session);
+        return self::createDefault(\Synth\Core\DbManager\Database::getEntityManager()->getConnection(), new ApiBadgeDao($session));
+    }
+
     /** Reads connectors through $connection and keys through ApiBadgeDao (both key stores). */
     public static function createDefault(Connection $connection, ApiBadgeDao $keys): self
     {

@@ -87,7 +87,7 @@ final class RumorScanWorker extends RuntimeWorker
 
     protected function runUnit(object $db): int
     {
-        $connectorId = self::ready() ? (int) \Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') : 0;
+        $connectorId = self::ready() ? (int) \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_SUMMARY') : 0;
         $load = $connectorId > 0 ? WorldKnowledgeGameplay::rumorScanLoad() : null;
         $day = $load === null ? null : WorldKnowledgeGameplay::rumorScanDay($load, GameplayKnowledge::GAMETS_PER_DAY, self::MAX_LINES);
         if ($day === null) {
@@ -123,7 +123,7 @@ final class RumorScanWorker extends RuntimeWorker
     private static function ready(): bool
     {
         return BglRoster::setting(self::SETTING) === true && GameplayKnowledge::enabled()
-            && (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0) > 0;
+            && (int) (\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_SUMMARY') ?? 0) > 0;
     }
 
     /**

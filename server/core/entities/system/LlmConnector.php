@@ -28,6 +28,26 @@ final class LlmConnector extends AbstractLlmConnector
         return $this->id;
     }
 
+    // Standard inherits the default NPC profile's primary until explicitly assigned.
+    public static function standardDestination(): array {
+        return LlmConnectorDao::current()->standardDestination();
+    }
+
+    // Keep lock ownership on the same database session throughout a call.
+    public static function modelLock(string $key, int $priority, bool $acquire, ?object $db = null): bool {
+        return LlmConnectorDao::current($db)->modelLock($key, $priority, $acquire);
+    }
+
+    // A lower number takes precedence.
+    public static function modelWaiting(string $key, int $priority, ?object $db = null): bool {
+        return LlmConnectorDao::current($db)->modelWaiting($key, $priority);
+    }
+
+    // Use current routing even in long-lived workers.
+    public static function destination(int $id, ?object $db = null): ?array {
+        return LlmConnectorDao::current($db)->destination($id);
+    }
+
     /** Server-side routing data indexed by immutable key. Only display fields go to the game. */
     public static function chatModes(?object $db = null, array $overrides = []): array
     {

@@ -15,6 +15,44 @@ final class LlmConnectorDao
 {
     use UsesEntityManager;
 
+    // Use the same default NPC profile as local setup. No per-character choice is consulted.
+    public function standardDestination(): array {
+        return $this->connection()->fetchAssociative(
+            "SELECT c.id AS connector_id, c.url, c.model, c.driver FROM public.core_llm_connector c
+             WHERE c.id = COALESCE((SELECT connector_id FROM public.core_chat_mode WHERE mode_key='standard'),
+                 (SELECT llm_primary_id FROM public.core_profiles WHERE default_npc='1' ORDER BY id LIMIT 1))",
+            []
+        ) ?: [];
+    }
+
+    // One exclusive generation and shared waiter markers, each released on session disconnect.
+    public function modelLock(string $key, int $priority, bool $acquire): bool {
+        $function = $acquire ? 'pg_try_advisory_lock' : 'pg_advisory_unlock';
+        if ($priority > 0) {
+            $function .= '_shared';
+        }
+        return in_array($this->connection()->fetchOne(
+            "SELECT {$function}(hashtext(?), CAST(? AS integer))", [$key, $priority]
+        ), [true, 1, '1', 't'], true);
+    }
+
+    // Ignore other databases and single-key advisory locks.
+    public function modelWaiting(string $key, int $priority): bool {
+        return $priority > 1 && (int) $this->connection()->fetchOne(
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                AND classid = hashtext(?)::oid AND objsubid = 2 AND objid > 0 AND objid < CAST(? AS oid))::int",
+            [$key, $priority]
+        ) === 1;
+    }
+
+    // Recheck queued destinations without loading credentials or consulting the identity map.
+    public function destination(int $id): ?array {
+        return $this->connection()->fetchAssociative(
+            'SELECT url, model, driver FROM public.core_llm_connector WHERE id = ?', [$id]
+        ) ?: null;
+    }
+
     /** Ordered NPC dialogue choices. The edit API owns writes and the database clears deleted references. */
     public function chatModes(array $overrides = []): array
     {

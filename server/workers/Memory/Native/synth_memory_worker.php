@@ -25,6 +25,11 @@ function synth_memory_run_persisted_job($db, int $jobId, ?callable $generate = n
         },2000);
         if ($responder===null) return null;
         $context['target']=$responder;
+        try {
+            $slot = $generate ? null : \Synth\Drivers\Llm\ModelSlot::reserve(\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_SUMMARY'));
+        } catch (\Synth\Drivers\Llm\ModelBusy) {
+            return null;
+        }
         return synth_memory_process_job($db,$jobId,static function(array $input) use ($db,$context,$generate) {
             return $generate !== null ? $generate($input,$context) : synth_memory_generate_summary($db,$input,$context);
         });
@@ -121,7 +126,7 @@ function synth_memory_generate_summary($db, array $input, array $context): strin
 {
     synth_protocol_assert_request_active();
     $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-    $settings = $connector->getById(intval(\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0));
+    $settings = $connector->getById(intval(\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_SUMMARY') ?? 0));
     if (!$settings || !in_array($settings['driver'] ?? '',
         ['openaijson','openrouterjson','google_openaijson','groqjson','player2json','koboldcppjson'],true)) {
         throw new RuntimeException('Native summary connector unavailable');

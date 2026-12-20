@@ -19,8 +19,8 @@ final class ConfigSetting extends AbstractConfigSetting
     use CopiesMappedEntity;
 
     /** Read a dashboard value and its version together. */
-    public static function image(string $key, bool $lock = false): ?array {
-        return WebSettingsDao::current()->image($key, $lock);
+    public static function image(string $key, bool $lock = false, ?object $db = null): ?array {
+        return WebSettingsDao::current($db)->image($key, $lock);
     }
 
     /** Keep comparisons and writes in one bounded transaction. */

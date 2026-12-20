@@ -99,18 +99,18 @@ final class VoicePreviewManager
      * @return array{audio:string,usedFallback:bool} WAV bytes; usedFallback is always false.
      * @throws VoicePreviewException with the status and fixed text the route sends.
      */
-    public function audition(int $connectorId, string $voice, string $text): array
+    public function audition(int $connectorId, string $voice, string $text, ?array $savedRow = null): array
     {
         if (!VoiceSampleStore::isValidId($voice)) {
             throw new VoicePreviewException(400, 'invalid_input', 'Choose a voice ID to audition.');
         }
-        return $this->bounded($text, function (string $text) use ($connectorId, $voice): array {
+        return $this->bounded($text, function (string $text) use ($connectorId, $voice, $savedRow): array {
             $this->loadLegacyClasses();
             if (synth_tts_is_temporary_silent_voice($voice)) {
                 throw new VoicePreviewException(422, 'no_voice', 'This voice ID is a silent marker and has nothing to audition.');
             }
-            $connector = (new TTSConnector())->getById($connectorId);
-            if (!is_array($connector) || empty($connector['id'])) {
+            $connector = $savedRow ?? (new TTSConnector())->getById($connectorId);
+            if (!is_array($connector) || (int) ($connector['id'] ?? 0) !== $connectorId || $connectorId < 1) {
                 throw new VoicePreviewException(404, 'unknown_connector', 'Unknown TTS connector.');
             }
             $this->applyConnector($connector, 'This TTS connector cannot speak. Check it in TTS Connectors.');
@@ -325,16 +325,13 @@ final class VoicePreviewManager
     private function loadLegacyClasses(): void
     {
         $lib = $this->enginePath . 'lib' . DIRECTORY_SEPARATOR;
-        foreach (['logger', 'data_functions', 'chat_helper_functions'] as $file) {
+        foreach (['legacy_logger', 'data_functions', 'chat_helper_functions'] as $file) {
             require_once $lib . $file . '.php';
         }
         // The TTS helpers left lib/ in R03; they are loaded from their current homes.
         require_once $this->enginePath . 'drivers' . DIRECTORY_SEPARATOR . 'llm' . DIRECTORY_SEPARATOR . 'Native' . DIRECTORY_SEPARATOR . 'model_dynmodel.php';
         foreach (['voice_clone_resolver', 'synth_tts'] as $file) {
             require_once $this->enginePath . 'managers' . DIRECTORY_SEPARATOR . 'TtsStudio' . DIRECTORY_SEPARATOR . 'Native' . DIRECTORY_SEPARATOR . $file . '.php';
-        }
-        foreach (['tts_connector', 'npc_master', 'core_profiles'] as $file) {
-            require_once $lib . 'core' . DIRECTORY_SEPARATOR . $file . '.class.php';
         }
     }
 }

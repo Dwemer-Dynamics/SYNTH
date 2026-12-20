@@ -5,6 +5,7 @@ require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol
 // Incremental provider HTTP on a PHP worker, with bounded waits and durable turn cancellation.
 final class SynthProviderStream
 {
+    private ?\Synth\Drivers\Llm\ModelSlot $slot = null;
     private ?CurlHandle $handle = null;
     private ?CurlMultiHandle $multi = null;
     private string $buffer = '';
@@ -18,7 +19,7 @@ final class SynthProviderStream
 
     // $assertActive is an extra explicit owner check for callers that hold no global request claim.
     public function __construct(string $url, $context, private int $maxBytes = 16 * 1024 * 1024,
-        private ?Closure $assertActive = null)
+        private ?Closure $assertActive = null, ?int $connectorId = null)
     {
         $this->assertActive();
         if (!in_array(strtolower(strval(parse_url($url, PHP_URL_SCHEME))), ['http','https'], true)) {
@@ -27,9 +28,10 @@ final class SynthProviderStream
         $options = stream_context_get_options($context);
         $http = $options['http'] ?? [];
         $ssl = $options['ssl'] ?? [];
-        synth_provider_note_request($url, $http['content'] ?? null);
         $follow = !empty($http['follow_location'] ?? true);
         $timeout = max(1, min(1200000, intval(1000 * floatval($http['timeout'] ?? ini_get('default_socket_timeout')))));
+        $this->slot = \Synth\Drivers\Llm\ModelSlot::fromHttp($url, $http, $timeout, $this->assertActive(...), $connectorId);
+        synth_provider_note_request($url, $http['content'] ?? null);
         $this->handle = curl_init($url);
         $this->multi = curl_multi_init();
         $headers = $http['header'] ?? [];
@@ -94,7 +96,9 @@ final class SynthProviderStream
                 $this->assertActive();
                 $this->nextGuard = $now + 100_000_000;
             }
+            if (!$this->done) $this->slot?->check();
             if ($this->done) return;
+            \Synth\Drivers\Llm\ModelSlot::markTransportStarted();
             do { $code = curl_multi_exec($this->multi, $running); } while ($code === CURLM_CALL_MULTI_PERFORM);
             if ($code !== CURLM_OK) { $this->failed = true; $this->done = true; }
             while ($info = curl_multi_info_read($this->multi)) {
@@ -154,6 +158,8 @@ final class SynthProviderStream
         if ($this->multi !== null && $this->handle !== null) curl_multi_remove_handle($this->multi, $this->handle);
         // Drop callbacks capturing this object immediately, rather than waiting for cyclic GC.
         if ($this->handle !== null) curl_reset($this->handle);
+        $this->slot?->release();
+        $this->slot = null;
         $this->handle = null;
         $this->multi = null;
         $this->buffer = '';
@@ -311,8 +317,10 @@ function synth_provider_needs_curl(string $url, bool $dialogue): bool
 function synth_provider_open(string $url, $context)
 {
     $dialogue = strtoupper(stream_context_get_options($context)['http']['method'] ?? 'GET') === 'POST';
-    if (!synth_provider_needs_curl($url, $dialogue)) {
+    if (!synth_provider_needs_curl($url, $dialogue)
+        && !\Synth\Drivers\Llm\ModelSlot::needsPump($url, stream_context_get_options($context)['http'] ?? [])) {
         synth_provider_note_request($url, stream_context_get_options($context)['http']['content'] ?? null);
+        \Synth\Drivers\Llm\ModelSlot::markTransportStarted();
         $stream = fopen($url, 'r', false, $context);
         if ($dialogue) synth_provider_assert_access($http_response_header ?? [], $stream);
         return $stream;
@@ -337,8 +345,10 @@ function synth_provider_fetch(string $url, $context, ?array &$responseHeaders = 
     bool $dialogue = false): string|false
 {
     $responseHeaders = [];
-    if (!synth_provider_needs_curl($url, $dialogue)) {
+    if (!synth_provider_needs_curl($url, $dialogue)
+        && !\Synth\Drivers\Llm\ModelSlot::needsPump($url, stream_context_get_options($context)['http'] ?? [])) {
         synth_provider_note_request($url, stream_context_get_options($context)['http']['content'] ?? null);
+        \Synth\Drivers\Llm\ModelSlot::markTransportStarted();
         $body = file_get_contents($url, false, $context);
         $responseHeaders = $http_response_header ?? [];
         if ($dialogue) synth_provider_assert_access($responseHeaders);
@@ -367,12 +377,15 @@ function synth_speech_fetch(string $url, $context = null, ?array &$responseHeade
     if (is_array($plan)) {
         require_once dirname(__DIR__, 3).'/managers/TtsStudio/Native/synth_tts_plan.php';
     }
-    if (is_array($plan)
-        && synth_tts_requires_single_attempt($plan, \Synth\Bootstrap::requestEvent()['json'] ?? [])) {
+    if (\Synth\Bootstrap::config('SYNTH_SAVED_CONNECTOR_TEST') === true || (is_array($plan)
+        && synth_tts_requires_single_attempt($plan, \Synth\Bootstrap::requestEvent()['json'] ?? []))) {
         // A 307 or 308 can repeat a synthesis POST. Leave the caller's context untouched.
         $options = stream_context_get_options($context);
         $options['http']['follow_location'] = false;
         $options['http']['max_redirects'] = 0;
+        if (\Synth\Bootstrap::config('SYNTH_SAVED_CONNECTOR_TEST') === true) {
+            $options['http']['timeout'] = min(20, $options['http']['timeout'] ?? 20);
+        }
         $context = stream_context_create($options);
     }
     return synth_provider_fetch($url, $context, $responseHeaders, 64 * 1024 * 1024);

@@ -283,6 +283,7 @@ function synthLocalLlmTestDraft(array $raw): array
     $started = microtime(true);
     $responseBody = '';
     $responseTooLarge = false;
+    $budget = $setup['timeout'] * 1000;
     $ch = curl_init($setup['url']);
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
@@ -291,7 +292,7 @@ function synthLocalLlmTestDraft(array $raw): array
             'max_tokens' => 16, 'temperature' => 0, 'stream' => false,
         ], JSON_THROW_ON_ERROR),
         CURLOPT_HTTPHEADER => $headers, CURLOPT_RETURNTRANSFER => false,
-        CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $setup['timeout'],
+        CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_FOLLOWLOCATION => false, CURLOPT_MAXREDIRS => 0,
         CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         CURLOPT_PROXY => '',
@@ -304,7 +305,41 @@ function synthLocalLlmTestDraft(array $raw): array
             return strlen($chunk);
         },
     ]);
-    $response = curl_exec($ch);
+    $slot = null;
+    try {
+        $slot = \Synth\Drivers\Llm\ModelSlot::enter($setup['url'], $setup['model'], $budget);
+        curl_setopt($ch, CURLOPT_TIMEOUT_MS, $budget);
+        if ($slot === null) {
+            $response = curl_exec($ch);
+        } else {
+            // Check for waiting dialogue even while the server sends no response bytes.
+            $multi = curl_multi_init();
+            try {
+                $response = false;
+                if (curl_multi_add_handle($multi, $ch) === CURLM_OK) {
+                    do {
+                        $slot->check();
+                        $status = curl_multi_exec($multi, $running);
+                        if ($status !== CURLM_OK || !$running) {
+                            break;
+                        }
+                        if (curl_multi_select($multi, 0.05) === -1) {
+                            usleep(10000);
+                        }
+                    } while (true);
+                    $done = curl_multi_info_read($multi);
+                    $response = $status === CURLM_OK && ($done['result'] ?? null) === CURLE_OK;
+                }
+            } finally {
+                curl_multi_remove_handle($multi, $ch);
+                curl_multi_close($multi);
+            }
+        }
+    } catch (\Synth\Drivers\Llm\ModelBusy $busy) {
+        return ['ok' => false, 'message' => 'The shared model is busy. Retry the test when gameplay is idle.'];
+    } finally {
+        $slot?->release();
+    }
     $httpCode = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
     curl_close($ch);
     $elapsed = intval(round((microtime(true) - $started) * 1000));
