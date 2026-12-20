@@ -192,6 +192,7 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
         f"Data/F4SE/Plugins/{lane_config['artifact']}",
         "Data/F4SE/Plugins/SYNTH.ini",
         "README.txt",
+        "Data/SYNTH.esp",
         "dependency-manifest.json",
         "manifest.json",
         PROJECT_LICENSE,

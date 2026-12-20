@@ -50,8 +50,8 @@ in VR, everything is configured through the INI.
 
 - Both lanes: the DLL, `Data/F4SE/Plugins/SYNTH.ini`, the project `LICENSE`, license notices,
   `THIRD_PARTY_NOTICES.md`, a README, and the dependency and file manifests.
-- Flat only: the original `Data/SYNTH.esp` (Wait Here / Release Wait records) and the
-  compiled `SYNTHWait` script with its source.
+- Both lanes include `Data/SYNTH.esp` and the matching `SYNTHWait` script and source.
+  VR uses the companion order controller only. Wait Here and Release Wait remain flat-only.
 - When built, both lanes also include the original `SYNTHNative` Papyrus bridge with its source.
 
 No Bethesda, Creation Club, F4SE or other third-party plugin, script, archive or binary is
@@ -68,7 +68,7 @@ folder. Git ignores it, and the in-game pages write to it.
 - `[Hotkeys]` takes DirectInput scan codes. All hotkeys are unbound by default.
 - `[Input]`, `[OpenMic]`, `[Audio]`, `[Behavior]`, `[AutoActivate]` and `[Distance]` control
   speech input, playback, pause, combat and NPC selection.
-- `[Actions] CompanionOrders=false` (flat only, not checked in game yet) lets an NPC follow you, stop
+- `[Actions] CompanionOrders=false` (flat and VR, unverified in game) lets an NPC follow you, stop
   following or take a seat when it agrees in conversation
   ([docs/design/COMPANION-ORDERS.md](docs/design/COMPANION-ORDERS.md)).
 - **Automatic NPC Portraits** in flat Settings → Dialogue & HUD is off by default.
@@ -93,9 +93,9 @@ launcher, set `BaseUrl` to match. Setup is described in [server/README.md](../se
 Windows x64 with Visual Studio 2022 (C++23), Python 3, xmake (flat) and CMake with vcpkg (VR).
 See [docs/design/FALLOUT4-TOOLCHAIN.md](docs/design/FALLOUT4-TOOLCHAIN.md).
 
-The flat package and the packaging tests need the compiled original `SYNTHWait` script in
-`out/wait-papyrus/` (`SYNTHWait.pex` and `wait-build-manifest.json`). The native build scripts
-only check the Papyrus source; they do not compile it. Compile it first. This needs:
+Compile `SYNTHWait` before packaging. Flat uses `out/wait-papyrus/` and VR uses `out/vr-orders/`.
+The packaging tests require both builds. Each produces `SYNTHWait.pex` and `wait-build-manifest.json`.
+The native build scripts only check the source. To compile the scripts you need
 
 - hash-pinned [Caprica v0.1.5](https://github.com/Orvid/Caprica/releases/tag/v0.1.5)
   (SHA-256 `75d1f8acb87f5b5dc0b4694ef2cdea7fe0e0beeadd858a2fe8e059889201bfe9`, checked by
@@ -105,6 +105,7 @@ only check the Papyrus source; they do not compile it. Compile it first. This ne
 
 ```powershell
 python plugin/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
+python plugin/build_wait_script.py --vr --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
 python scripts/build_papyrus.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>  # optional SYNTHNative bridge
 ./scripts/build-flat.ps1 -Mode releasedbg                       # fetches pinned CommonLibF4, runs native suites
 ./scripts/build-vr.ps1 -Configuration RelWithDebInfo            # needs VCPKG_ROOT; pinned CommonLibF4VR
