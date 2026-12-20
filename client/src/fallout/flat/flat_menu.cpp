@@ -688,27 +688,37 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                 !exchange->child.is_cancelled() && exchange->save == Inspection::exchangeEpoch.load() &&
                 exchange->opening == codec.opening().serial && target.session.generation() == runtime.generation() &&
                 Clock::now() < exchange->expires && Clock::now() - exchange->lastPump <= std::chrono::milliseconds{500} &&
-                owner.menu_receipt(target.session) == exchange->receipt;
+                exchange->receipt && (owner.runtime_paused() ?
+                    ((picker->step == Step::acquiring || picker->step == Step::choosing || picker->step == Step::releasing) &&
+                     Inspection::observe(exchange->opening) == Pause::held &&
+                     owner.diary_receipt(target.session) == exchange->receipt) :
+                    owner.menu_receipt(target.session) == exchange->receipt);
         };
         if (!current()) return fail();
         exchange->lastPump = Clock::now();
         Event input;
-        bool invalid{};
+        if (!expected_echo.empty() && Clock::now() >= deadline) return fail();
+        bool invalid{}, echoed{};
         {
             std::scoped_lock lock{gate};
-            invalid = overflow || !receiving || events.size() > 1;
-            if (!events.empty()) {
-                input = std::move(events.front());
+            // The page can answer a focus probe in the same frame as one selection.
+            invalid = overflow || !receiving || events.size() > 2;
+            while (!invalid && !events.empty()) {
+                auto& event = events.front();
+                if (event.dom || event.command.empty()) invalid = true;
+                else if (event.command == expected_echo) {
+                    invalid = echoed;
+                    echoed = true;
+                } else if (input.command.empty()) input = std::move(event);
+                else invalid = true;
                 events.pop_front();
             }
         }
-        if (invalid || input.dom) return fail();
-        if (!expected_echo.empty() && input.command == expected_echo) {
+        if (invalid) return fail();
+        if (echoed) {
             expected_echo.clear();
-            input.command.clear();
             next_probe = Clock::now() + std::chrono::seconds{1};
         }
-        if (!expected_echo.empty() && Clock::now() >= deadline) return fail();
         if (expected_echo.empty() && Clock::now() >= next_probe) {
             expected_echo = R"({"version":1,"type":"focusProbe","token":")" + token +
                 R"(","opening":")" + std::to_string(exchange->opening) + R"(","nonce":")" + std::to_string(++probe_id) + R"("})";
@@ -766,7 +776,7 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             return true;
         }
         if (picker->step == Step::releasing) {
-            if (pause == Pause::waiting) return true;
+            if (pause == Pause::held || pause == Pause::waiting) return true;
             if (pause != Pause::released || !clear()) return fail();
             // Sample only after the close receipt. A later UI pump or pre-pause tick cannot prove resume.
             picker->ticks = Inspection::resumedTicks(target.playthrough_id, true);

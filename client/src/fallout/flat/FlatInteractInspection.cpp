@@ -90,14 +90,16 @@ FlatInteractInspection::Pause FlatInteractInspection::observe(std::uint64_t open
     if (menu && (menu.get() != instance.load() || !menu->menuFlags.all(RE::UI_MENU_FLAGS::kPausesGame)))
         return Pause::invalid;
     keepAlive = core::SnapshotClock::now() + std::chrono::milliseconds{500};
+    // A queued hide can leave the exact pause on the stack for another pump.
+    if (menu && menu->OnStack() && ui->menuMode == 1 && openings.load() == opened + 1 &&
+        closings.load() == closed) return Pause::held;
     if (releasing) {
         if (hideSent && openings.load() == opened + 1 && closings.load() == closed + 1 &&
             (!menu || !menu->OnStack()) && !ui->menuMode) return Pause::released;
         return Pause::waiting;
     }
     if (closings.load() != closed || ui->menuMode > 1) return Pause::invalid;
-    return menu && menu->OnStack() && ui->menuMode == 1 && openings.load() == opened + 1 ?
-        Pause::held : Pause::waiting;
+    return Pause::waiting;
 }
 
 // Called even after cancellation. A late show must drain before another acquisition is allowed.
