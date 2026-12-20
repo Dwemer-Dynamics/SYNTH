@@ -173,7 +173,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | ReplyReview | Response viewer and replay CLI. | partial (P37) |
 | DatabaseBackups, PlaythroughCopies | Automatic backup in `ServerStatus/Native`; reviewed transcripts and same-player location and NPC rule copies with undo in `SessionManager`. Legacy switching stays paused. | partial (P44) |
 | McpAdapter | `managers/McpAdapter`: loopback-only MCP endpoint over the edit API; 11 read (three server-log tools over `ServerLogTools`) and 4 write tools. No `journal_list` tool. | partial (P46) |
-| Song library | Exact performer playback and operator CLI for local generation, review and removal. No autonomous requests or cloud generation. | partial |
+| Song library | Typed requests, repertoire pages, exact performer playback and operator CLI for local generation, review and removal. No autonomous requests or cloud generation. | partial |
 | DialogueManager (`ResolvedGesture`) | Flat `DialogueManager.php`; `GestureCatalog` maps a line's mood to a reviewed Fallout4.esm idle, once per ordinary reply on its first line whose mood is known (A81-3, off by default). Native `/talk` lines carry no mood, so no gesture. | partial (P49) |
 | Skyrim | Skyrim stats. | skipped |
 | OghmaManager | Skyrim knowledge. SYNTH has `WorldKnowledgeManager` (with `Fallout/` content packs); gameplay layer (who knows whom, facts, rumors) in `GameplayKnowledge` and `GameplayLearning` (P25). | SYNTH-specific |

@@ -29,7 +29,7 @@ Cross-cutting view. S = Synthserver, C = SYNTH client, UI = Synthserver web UI.
 | Area | S | C | UI | Packages |
 | --- | --- | --- | --- | --- |
 | Dialogue, Rechat, group conversation, push-to-talk, TTS, subtitles | parity or ahead | parity | — | — |
-| Saved performances | curated and approved local generation | explicit song request via speech delivery, gameplay pending | operator CLI | partial |
+| Saved performances | curated and approved local generation | typed requests, repertoire and approved speech delivery, gameplay pending | operator CLI | partial |
 | Trade, caps, barter, inventory actions | ahead (SYNTH-only economy) | parity (flat; VR read-only subset) | — | — |
 | Transport and game calls | GameRpc server channel, opt-in, no caller | v2 protocol; `ping` and `session.info` only; opt-in | — | P02 |
 | Location catalog | catalog classes, no storage or prompt use | export state written, never called; no game reader; never advertised | missing | P03, P41 |

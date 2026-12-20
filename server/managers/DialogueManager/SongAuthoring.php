@@ -38,6 +38,37 @@ final class SongAuthoring {
             if ($action === 'list' && count($args) === 4) {
                 return self::catalog($folder, $generated);
             }
+            $ticket = null;
+            if (in_array($action, ['pending', 'decline', 'fulfill'], true)) {
+                $slot = $folder.'/request.txt';
+                $body = realpath($slot) === $slot && is_file($slot) ? file_get_contents($slot, false, null, 0, 8193) : false;
+                if (!$body || strlen($body) > 8192 || !str_contains($body, "\n")) {
+                    throw new RuntimeException('No pending request');
+                }
+                [$id, $command] = explode("\n", $body, 2);
+                if (!\synth_protocol_valid_id($id)) {
+                    throw new RuntimeException('Invalid request');
+                }
+                $spec = SongLibrary::parseRequest($command);
+                $ticket = hash('sha256', $save."\n".$profile."\n".$actor."\n".$body);
+                if ($action === 'pending' && count($args) === 4) {
+                    return ['request_sha256' => $ticket, 'request_id' => $id] + $spec;
+                }
+                if (!hash_equals($ticket, $name)) {
+                    throw new RuntimeException('Request changed');
+                }
+                if ($action === 'decline' && count($args) === 5) {
+                    self::consume($slot);
+                    return ['declined' => $ticket];
+                }
+                if ($action !== 'fulfill') {
+                    throw new RuntimeException('Invalid request action');
+                }
+                $action = 'generate';
+                $name = $spec['name'];
+                unset($spec['name']);
+                $input = json_encode($spec, JSON_THROW_ON_ERROR);
+            }
             if (count($args) !== 6 || !preg_match('/^[a-z0-9][a-z0-9_-]{0,47}$/D', $name)) {
                 throw new RuntimeException('Invalid song command');
             }
@@ -70,10 +101,28 @@ final class SongAuthoring {
             if (!is_dir($generated) && !mkdir($generated, 0750)) {
                 throw new RuntimeException('Cannot create generated directory');
             }
+            if ($ticket !== null) {
+                // Reserve before submission, including uncertain outcomes. Never release on timeout or removal.
+                $claim = @fopen("$generated/.claimed-$ticket", 'x');
+                if (!$claim) {
+                    throw new RuntimeException('Request already claimed');
+                }
+                fclose($claim);
+                self::consume($slot);
+            }
             return $this->generate($input, $draft);
         } finally {
             fclose($lock);
         }
+    }
+
+    // Flush the cleared slot before crossing the provider boundary under the performer lock.
+    private static function consume(string $slot): void {
+        $file = fopen($slot, 'r+');
+        if (!$file || !ftruncate($file, 0) || !fsync($file)) {
+            throw new RuntimeException('Cannot clear request');
+        }
+        fclose($file);
     }
 
     // Only an exact digest authorizes publication or deletion of a generated file.

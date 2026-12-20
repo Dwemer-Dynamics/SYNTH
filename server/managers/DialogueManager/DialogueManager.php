@@ -73,12 +73,13 @@ final class DialogueManager
         $this->output->assertActive();
         $request = $this->sessions->admit($event);
         $character = $this->characters->resolve($request);
-        [$name, $wav] = $this->songs->select($request, $character);
         $suffix = $this->output->allocateLine();
         $lineId = $request->lineId($suffix);
         if (!\synth_protocol_valid_id($lineId)) throw new TurnRejected('song_request_invalid');
+        $this->output->assertActive();
+        [$name, $wav] = $this->songs->select($request, $character, $this->output);
         try {
-            $speech = $this->songs->speech($wav, $lineId, $this->output);
+            $speech = $wav === null ? null : $this->songs->speech($wav, $lineId, $this->output);
         } catch (\SYNTHProtocolCancelled $error) {
             throw $error;
         } catch (\Throwable) {
@@ -86,14 +87,14 @@ final class DialogueManager
         }
 
         // A fallback caption names the selection without claiming that anyone heard it.
-        $text = '[Song request: '.$name.']';
+        $text = $wav === null ? $name : '[Song request: '.$name.']';
         $this->output->assertActive();
-        $this->utterances->recordInput($request, $request->playerName().': '.$request->text()
+        $this->utterances->recordInput($request, $request->playerName().': '.($wav === null ? '/song' : $request->text())
             .' (Talking to '.$character->displayName().')');
         $this->utterances->recordLine($request, $character, $lineId, $text);
         $this->output->assertActive();
         $this->output->dialogue($suffix, $lineId, ['speaker' => $character->identity,
-            'native_turn' => true, 'text' => $text, 'speech' => $speech]);
+            'native_turn' => true, 'text' => $text] + ($speech === null ? [] : ['speech' => $speech]));
         $this->output->assertActive();
         $state = $this->output->complete();
         if ($state !== null) $timing->terminal($state);
