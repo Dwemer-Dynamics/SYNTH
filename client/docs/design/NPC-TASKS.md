@@ -39,7 +39,7 @@ On the game thread, at most once a second and never in a menu, the book reads th
 `GameDaysPassed`, the day of the server's game time) and acts on one running entry:
 
 - **Work:** Go To Place to the entry's place, again every 90 seconds while the window runs, so an NPC that wandered off
-  is sent back. An NPC already there is left alone.
+  is sent back. An NPC already there can take a temporary work hold.
 - **Sleep:** the nearest free bed (the Sleep action). With a place, sleep waits until the NPC is within 2048 units of it
   and sends it there first. Once the NPC is asleep the night is done.
 
@@ -66,6 +66,22 @@ Flat only. VR lists neither `action.go_to_place` nor `npc.schedules`; the VR ada
 Go To Place arrives, and the server refuses a VR event that lists `npc.schedules`. No `SYNTH.esp` record: Go To Place
 reuses Return Home's walk. The legacy meeting move script is no longer called by schedules.
 
+## Offscreen estimates and owned work holds
+
+Flat work and meeting windows can start a local travel estimate when both references are unloaded
+in the same cell or exterior worldspace. Budget one game minute per 1024 units beyond the arrival
+radius, rounded up. This is a straight-line estimate, without navmesh or time-scale information.
+The first eligible sample starts the clock. The flat log reports when the estimate comes due.
+A loaded actor resumes ordinary walking based on its actual position, even before the estimate expires.
+A marker change, lost eligibility, rewind, override, replacement or load discards the estimate.
+
+Once per work occurrence, a loaded actor sampled at its marker can take a free SYNTH Wait slot.
+The schedule owns a separate cancellation token. It cannot renew a player's Wait or issue Release Wait.
+Only the matching lease with current alias, active package and stopped position counts as a verified hold.
+The log distinguishes acquisition from a hold sampled through work end for at least one game minute.
+A sample gap disqualifies that interval. Departure, unload, interruption, replacement or end revokes
+the lease. Existing 90-second unpaused Wait timeout, cleanup and player override still apply. No automatic renewal.
+
 ## Work stays and visit evidence
 
 The game samples position once a second and at game-minute changes. The actor and location must resolve
@@ -83,7 +99,7 @@ stays once per occurrence. Only meeting arrivals use the server receipt. No simu
 - Nothing here has run in game or against a live server.
 - A routine reaches the game with its next context publication, not at once.
 - The walk is `PathToReference`; after arrival the NPC's own packages may move it again. Work brings it back every 90
-  seconds; there is no owned sandbox package yet.
+  seconds when eligible. The bounded Wait holds position and supplies no sandbox activities.
 - Sleeping in a bed relies on the same unverified bed marker bit as [NPC-ACTIONS.md](NPC-ACTIONS.md).
 - Unloaded reference positions and clock sampling through menus and cell transitions still need game checks.
 - A loaded NPC far from the place walks the whole way and may not arrive inside the window.

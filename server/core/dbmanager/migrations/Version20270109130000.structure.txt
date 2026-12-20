@@ -1,0 +1,1 @@
+column|public|core_worldknowledge_fact|suppressed|boolean|bool|NO|false|

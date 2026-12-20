@@ -167,6 +167,10 @@ final class NpcSchedules
                 $entries[] = $entry;
             }
 
+            if ($meetings && $load && count($entries) < self::MAX_ENTRIES) {
+                Errands::append($db, $event, $entries);
+            }
+
             return $entries;
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'NpcSchedules', 'Routines were not read for the game (' . $exception::class . ').');

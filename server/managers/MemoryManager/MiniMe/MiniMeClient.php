@@ -1,12 +1,8 @@
 <?php
 
 /**
- * Asks the MiniMe text-to-vector service for a 384-dimension embedding of one memory text.
- *
- * Used by the memory-embedding worker, outside any request and any SQL
- * transaction. It is off unless FEATURES.MEMORY_EMBEDDING.USE_TEXT2VEC is on
- * and TXTAI_URL is an http(s) URL. A refused, malformed or unreachable answer
- * is null, never an exception carrying the response body.
+ * MiniMe v2 memory classification and 384-dimensional embeddings for dialogue and background jobs.
+ * Dialogue checks request ownership throughout the parallel calls. Worker jobs only request embeddings.
  */
 declare(strict_types=1);
 
@@ -49,14 +45,105 @@ final class MiniMeClient
             return null;
         }
         $body = ($this->post)($url . '/embed', json_encode(['text' => $text], JSON_THROW_ON_ERROR));
+        return self::vector($body);
+    }
+
+    /**
+     * Query independent endpoints within one dialogue budget. Only the local setup probe has no owner.
+     * @return array{trigger: ?bool, embedding: ?array, http_code: int}
+     */
+    public function analyze(string $text, bool $classify, \Closure $assertActive, int $timeoutMs = 400): array
+    {
+        $answers = ['trigger' => null, 'embedding' => null, 'http_code' => 0];
+        $url = $this->url();
+        $text = trim($text);
+        if ($url === null || $text === '' || strlen($text) > 65536 || !mb_check_encoding($text, 'UTF-8')) {
+            return $answers;
+        }
+
+        $assertActive();
+        $multi = curl_multi_init();
+        $handles = [];
+        $bodies = [];
+        try {
+            $json = json_encode(['text' => $text], JSON_THROW_ON_ERROR);
+            $paths = $classify ? ['memory-trigger', 'embed'] : ['embed'];
+            foreach ($paths as $path) {
+                $handle = curl_init($url . '/' . $path);
+                $bodies[$path] = '';
+                curl_setopt_array($handle, [
+                    CURLOPT_POST => true,
+                    CURLOPT_POSTFIELDS => $json,
+                    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
+                    CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+                    CURLOPT_FOLLOWLOCATION => false,
+                    CURLOPT_TIMEOUT_MS => $timeoutMs,
+                    CURLOPT_NOSIGNAL => true,
+                    CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$bodies, $path): int {
+                        if (strlen($bodies[$path]) + strlen($chunk) > 1024 * 1024) {
+                            return 0;
+                        }
+                        $bodies[$path] .= $chunk;
+                        return strlen($chunk);
+                    },
+                ]);
+                $handles[$path] = $handle;
+                curl_multi_add_handle($multi, $handle);
+            }
+
+            // Consume only completed responses. A partial timeout must never suppress a search.
+            do {
+                $assertActive();
+                $status = curl_multi_exec($multi, $running);
+                while ($info = curl_multi_info_read($multi)) {
+                    $code = curl_getinfo($info['handle'], CURLINFO_RESPONSE_CODE);
+                    if ($info['handle'] === $handles['embed']) {
+                        $answers['http_code'] = (int) $code;
+                    }
+                    if ($info['result'] !== CURLE_OK || $code !== 200) {
+                        continue;
+                    }
+                    if ($info['handle'] === $handles['embed']) {
+                        $answers['embedding'] = self::vector($bodies['embed']);
+                    } else {
+                        $payload = json_decode($bodies['memory-trigger'], true, 16);
+                        $answers['trigger'] = match ($payload['label'] ?? null) {
+                            'TRIGGER' => true,
+                            'NO_TRIGGER' => false,
+                            default => null,
+                        };
+                    }
+                }
+                if ($running && $status === CURLM_OK && curl_multi_select($multi, 0.05) === -1) {
+                    usleep(1000);
+                }
+            } while ($running && $status === CURLM_OK);
+            $assertActive();
+            return $answers;
+        } finally {
+            foreach ($handles as $handle) {
+                curl_multi_remove_handle($multi, $handle);
+            }
+            curl_multi_close($multi);
+        }
+    }
+
+    /** Older servers omit metadata and sometimes encode the vector itself as JSON. */
+    private static function vector(string|false $body): ?array
+    {
         if (!is_string($body) || $body === '') {
             return null;
         }
         try {
-            $payload = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
-            $vector = is_array($payload) ? ($payload['embedding'] ?? null) : null;
+            $payload = json_decode($body, false, 16, JSON_THROW_ON_ERROR);
+            if (!$payload instanceof \stdClass
+                || (property_exists($payload, 'model') && $payload->model !== 'minime-384')
+                || (property_exists($payload, 'dimensions') && $payload->dimensions !== self::DIMENSIONS)) {
+                return null;
+            }
+            $vector = $payload->embedding ?? null;
             if (is_string($vector)) {
-                $vector = json_decode($vector, true, 4, JSON_THROW_ON_ERROR);
+                $vector = json_decode($vector, false, 4, JSON_THROW_ON_ERROR);
             }
         } catch (\JsonException) {
             return null;
@@ -74,7 +161,12 @@ final class MiniMeClient
         if (!is_array($settings) || !filter_var($settings['USE_TEXT2VEC'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
             return null;
         }
-        $url = rtrim(strval($settings['TXTAI_URL'] ?? ''), '/');
+        $url = $settings['TXTAI_URL'] ?? null;
+        if (!is_string($url) || !filter_var(trim($url), FILTER_VALIDATE_URL)
+            || strpbrk($url, '?#') !== false || parse_url($url, PHP_URL_USER) !== null) {
+            return null;
+        }
+        $url = rtrim(trim($url), '/');
 
         return in_array(strtolower(strval(parse_url($url, PHP_URL_SCHEME))), ['http', 'https'], true) ? $url : null;
     }
@@ -107,9 +199,11 @@ final class MiniMeClient
             'header' => 'Content-Type: application/json',
             'content' => $json,
             'timeout' => 10,
+            'follow_location' => 0,
         ]]);
         $headers = [];
 
-        return @synth_provider_fetch($url, $context, $headers, 1024 * 1024);
+        $body = @synth_provider_fetch($url, $context, $headers, 1024 * 1024);
+        return (int) (explode(' ', $headers[0] ?? '')[1] ?? 0) === 200 ? $body : false;
     }
 }

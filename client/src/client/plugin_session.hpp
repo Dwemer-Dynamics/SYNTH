@@ -648,6 +648,35 @@ public:
         return accepted;
     }
 
+    struct ExchangeRead {
+        std::atomic_int result{}; // 0 pending, 1 authorized, -1 refused.
+    };
+
+    // Neither page input nor an older server's gift acknowledgement can authorize dispatch.
+    bool read_exchange(const SynthClient::ContextReceipt& receipt, core::CancellationToken child,
+                       std::uint64_t opening, std::uint64_t request, const std::shared_ptr<ExchangeRead>& work) {
+        if (!receipt || !receipt->target || !client_.gift_menu_ready() || !child.child_of(cancellation_.token()) ||
+            child.is_cancelled() || menu_receipt(child) != receipt) return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            core::SnapshotClock::now() + std::chrono::seconds{8}, child,
+            [this, receipt, child, opening, request, work](const core::CancellationToken&) {
+                bool accepted = false;
+                try {
+                    json::Value::Object fields{
+                        {"type", request ? "exchange.confirm.v1" : "exchange.offer.v1"},
+                        {"session_id", receipt->session_id}, {"playthrough_id", receipt->playthrough_id},
+                        {"context_request_id", receipt->context_request_id}, {"generation", receipt->generation.value()},
+                        {"context_sequence", receipt->sequence}, {"opening", opening}, {"request_id", request ? request : opening},
+                        {"form_id", receipt->target->first}, {"origin_plugin", receipt->target->second}};
+                    const auto [status, body] = client_.post_chat_panel("context/exchange", json::write(fields), receipt, child);
+                    fields.insert(fields.begin(), {"authorized", true});
+                    accepted = status == 200 && body.size() <= 2048 && !child.is_cancelled() &&
+                        json::write(json::parse(body)) == json::write(fields);
+                } catch (const std::exception&) {}
+                work->result.store(accepted ? 1 : -1);
+            }) == tasks::SubmitResult::accepted;
+    }
+
     // Reuse the paired flat v2 receipt checks, without requiring either diary permission.
     [[nodiscard]] std::optional<SynthClient::ContextReceipt> saved_receipt(const core::CancellationToken& session) const {
         auto receipt = diary_receipt(session);
@@ -760,8 +789,8 @@ public:
     void pump_social_tasks(Snapshot snapshot, runtime::IFalloutRuntime& runtime) { social_.pump(std::move(snapshot), runtime); }
 
     // Game thread, every frame: applies the daily routines on the game clock (NpcScheduleBook; flat only).
-    std::size_t pump_npc_schedules(runtime::IFalloutRuntime& runtime, GameClock clock) {
-        return context_.schedules().pump(runtime, clock, core::SnapshotClock::now());
+    std::size_t pump_npc_schedules(runtime::IFalloutRuntime& runtime, GameClock clock, ScheduleEvidence& evidence) {
+        return context_.schedules().pump(runtime, clock, core::SnapshotClock::now(), &evidence);
     }
 
     // Check before optional native capture; queue admission repeats this gate afterward.
@@ -1337,6 +1366,7 @@ public:
             cancel_companion_remark();
         }
         const auto previous = runtime_paused_.exchange(paused, std::memory_order_acq_rel);
+        if (paused && !previous) rechat_.on_pause_started();
         speech_.set_paused(paused || composing_.load(std::memory_order_acquire));
         if (previous == paused) return;
         // Menu pause drops any in-flight capture; resuming moves the bored clock past the paused span.
@@ -1901,7 +1931,8 @@ public:
         retarget->controls.direct = true;
         retarget->controls.rechat_roster.clear();
         retarget->controls.group_revision.reset();
-        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls))
+        if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls,
+                                  protocol_native::TextIntent::speech_retarget))
             return false;
         attend_player(addressed, player, retarget->controls, current_turn_token());
         if (retarget->controls.audience == protocol_native::AudienceIntent::normal) last_addressed_ = editor_identity(*listener);

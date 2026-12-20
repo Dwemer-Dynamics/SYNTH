@@ -48,7 +48,7 @@ Cross-cutting view. S = Synthserver, C = SYNTH client, UI = Synthserver web UI.
 | Books | reading events | reading events | — | P27 |
 | Background Life | missing | missing | missing | P28–P32 |
 | Control Panel, logs, connectors, TTS Studio, settings | partial | — | partial; legacy `ui/*.php` | P33–P36, P43 |
-| Database, timelines, rollback prompt | partial | missing prompt | partial | P44, P50 |
+| Database, timelines, rollback prompt | partial, location flags and NPC rules only for state restore | missing prompt | transcript and state reviews with undo | P44, P50 |
 | Message queue | speech only | speech only | — | P45 |
 | In-game chat and menus | — | flat ImGui chatbox (Message, History with Delete, Scene note, NPC mood, Continue), status HUD and Control menu; VR: Continue Speaking and the status line as HUD messages | history read/delete and scene note routes | P48 |
 | Speech polish, gestures | missing gestures | default mic only; jaw from envelope | — | P49 |

@@ -369,7 +369,16 @@ public:
                 catch (const std::exception&) { /* Failure stays invisible until normal text delivery is admitted. */ }
                 if (!bytes && !token.is_cancelled()) trace_->record(diagnostics::ConversationStage::media_failed,
                     line.generation,line.context_sequence,line.request_id,line.line_id);
-                prefetch->finish_media(std::move(bytes));
+                // Prepare only copied mouth shapes while the parent speaks. The playback
+                // clock and actor lease still start together after fresh scene admission.
+                std::shared_ptr<const audio::SpeechAnimation> animation;
+                if (bytes && !token.is_cancelled()) {
+                    try {
+                        animation = std::make_shared<const audio::SpeechAnimation>(
+                            std::get<protocol_native::Dialogue>(line.payload).text);
+                    } catch (...) {} // Native enqueue can retry without losing the prepared voice.
+                }
+                prefetch->finish_media(std::move(bytes), std::move(animation));
             }));
         // Queue saturation leaves the line unprepared; normal release can attempt it once.
         if (accepted != tasks::SubmitResult::accepted)
@@ -436,10 +445,11 @@ private:
                 }
                 try {
                     std::optional<RechatPrefetch::MediaBytes> prepared;
+                    std::shared_ptr<const audio::SpeechAnimation> animation;
                     RechatPrefetch::MediaBytes bytes;
                     if (tasks::TaskLanes::Clock::now() < deadline) {
                         // An engaged null pointer means preparation failed. Do not fetch the result again.
-                        if (prefetch) prepared = prefetch->prepared_media(line.line_id);
+                        if (prefetch) prepared = prefetch->prepared_media(line.line_id, &animation);
                         bytes = prepared ? *prepared : prepare_speech_media(line, *dialogue.speech, cancellation, deadline);
                     }
                     if (stopped(cancellation)) return;
@@ -457,7 +467,8 @@ private:
                     }
                     if (prepared) trace_->record(diagnostics::ConversationStage::media_reused,
                         line.generation,line.context_sequence,line.request_id,line.line_id);
-                    enqueue_prepared_speech(line, dialogue, std::move(bytes), snapshot, cancellation, deadline, caption);
+                    enqueue_prepared_speech(line, dialogue, std::move(bytes), snapshot, cancellation, deadline, caption,
+                                            std::move(animation));
                 } catch (const std::exception& error) {
                     if (stopped(cancellation)) return;
                     trace_->record(diagnostics::ConversationStage::media_failed,
@@ -584,7 +595,8 @@ private:
                                 RechatPrefetch::MediaBytes shared,
                                 const Snapshot& snapshot, const core::CancellationToken& cancellation,
                                 tasks::TaskLanes::Clock::time_point deadline,
-                                presentation::DialogueCaptions::Caption caption) {
+                                presentation::DialogueCaptions::Caption caption,
+                                std::shared_ptr<const audio::SpeechAnimation> animation) {
 
         float volume = static_cast<float>(audio_.head_voice_volume_percent) / 100.0F;
         float pan{};
@@ -689,7 +701,7 @@ private:
                                                  audio_.pre_clip_ms,
                                                  audio_.post_clip_ms, cancellation,
                                                  std::move(facing),
-                                                 caption, {}, std::move(speech_owner), std::move(spatial_settings),
+                                                 caption, std::move(animation), std::move(speech_owner), std::move(spatial_settings),
                                                  std::move(hold)})) {
             throw std::runtime_error{"native playback queue rejected speech"};
         }

@@ -9,7 +9,29 @@
 
 - [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.
 
+## Committed extension events
+
+- [ ] With inline and queued observers, verify one public receipt per action and separate NPC edits,
+  diary, memory and relationship writes. Retry, cancel, roll back and disable between deliveries.
+  Check shared NPC scope, two saves, private narration and absence of private content in queued files.
+
+## Errand scripts
+
+- [ ] Check one event per completed cycle, interruption or cancellation. Retry a final answer
+  and roll back admission. Neither should emit another event.
+
+- [ ] Flat, anchored save with meetings enabled. Start a two-place errand, observe each arrival,
+  delay and answer a question. Check cancellation, conflicting meetings, cooldown, reload,
+  missed travel and an unloaded actor. Verify no duplicate movement or invented stay.
+- [ ] Check unsupported clients, disabled meetings and VR receive no errand entry.
+
 ## Timeline archive review
+
+- [ ] Copy location flags and Background Life rules on a disposable inactive ID. Change both,
+      review and restore, then restore the undo copy. Verify the original player on flat and VR,
+      a second ID untouched, new rule IDs and no game save changes.
+- [ ] Refuse a transcript, replaced player, stale generation, active session or unfinished worker.
+      Force a replacement failure and check both original sets and the archive count.
 
 - [ ] Review a mixed flat and VR inactive timeline. Verify load grouping, versions and reply counts.
       Confirm private, interrupted, pending, foreign and unmatched lines are absent.
@@ -559,6 +581,8 @@ See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). Disposable c
 
 - [ ] Search across pages, combine rumor filters, and open a gameplay setting from the dashboard.
 - [ ] Check earlier saves hide future facts. Confirm a witness-only verdict never displays reached regions.
+- [ ] Suppress a rumor in Facts and restore it in Rumors. Check witnesses, delayed spread, judge,
+      prewar exclusions and original expiry. Repeat on flat and VR. Reject edits after reloading a save.
 - [ ] Switch playthroughs before Add rumor or Extend and verify refusal. Confirm expired rows have no Extend.
 - [ ] In game verify only the appropriate audience hears a hand-written rumor and authored articles stay intact.
 
@@ -1355,7 +1379,11 @@ See [HANDOFF.md](HANDOFF.md#dashboard-request-safety-candidate).
         package POSTs.
       - Same-origin event deletes, hidden-type changes, memory delete and LLM connector create/delete
         succeed with the token. A wrong or missing token answers `403` with no change.
-      - The MiniMe GET probe needs browser evidence; HEAD answers `405`.
+      - Check Quickstart with both local MiniMe v2 endpoints, either endpoint invalid and the service down.
+      Check that retargeted speech and audio-rooted rechat never contact either endpoint, even after a reply.
+      Verify typed recall with the origin grant and text-only fallback for older name-targeting clients.
+      Confirm flat and VR questions and unpunctuated lines retain recall, completed negative statements
+      skip only the initial search, and actions remain available. Verify cancellation and text fallback.
       - Array action values (`delete[]`, `rowid[]`, `value[]`) answer `400` with no change.
       - Headerless native package `probe` and `packages` calls pass.
       - Connector views leave the schema unchanged.
@@ -1415,6 +1443,12 @@ See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
 
 - [ ] Open search on Profiles and Settings with Ctrl+K or Command+K. Check arrows, Enter, Escape,
       focus return and narrow screens. Cancel navigation with an unsaved draft and verify it survives.
+
+## Player exchange
+
+- [ ] On flat, confirm the exact placed target once and check focus restoration, the native inventory owner and close without changes.
+- [ ] Cancel during authorization, save, reload, disconnect, move away, start combat or replace the target. No late opening or gift event.
+- [ ] Verify older peers and VR hide Exchange. Check spoken gifts separately.
 
 ## Social toast
 

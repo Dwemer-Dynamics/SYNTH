@@ -79,7 +79,8 @@ struct DialogueCaption final {
         return admission && admission->rejected.load(std::memory_order_acquire);
     }
 
-    void mark_delivery(DialogueDelivery state) const noexcept {
+    // An explicit playback cut can precede cancellation of the owning request.
+    void mark_delivery(DialogueDelivery state, bool interrupted = false) const noexcept {
         if (admission && state == DialogueDelivery::playing) admission->started.store(true, std::memory_order_release);
         const auto previous = delivery->exchange(state, std::memory_order_acq_rel);
         if (trace && previous != state && state != DialogueDelivery::pending) {
@@ -95,7 +96,7 @@ struct DialogueCaption final {
             state == DialogueDelivery::discarded) && !terminal_reported->exchange(true, std::memory_order_acq_rel)) {
             const auto reported = state == DialogueDelivery::discarded && previous == DialogueDelivery::pending
                 ? DialogueDelivery::skipped : state;
-            try { on_terminal(reported, cancellation.is_cancelled() || scene_rejected()); } catch (...) {}
+            try { on_terminal(reported, interrupted || cancellation.is_cancelled() || scene_rejected()); } catch (...) {}
         }
     }
 

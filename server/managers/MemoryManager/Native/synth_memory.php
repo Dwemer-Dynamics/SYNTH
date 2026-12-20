@@ -155,8 +155,11 @@ function synth_memory_complete($db, int $jobId, string $token, string $summary, 
         $saved = synth_memory_dao_call('Unable to publish native memory',
             static fn() => \Synth\Core\Entities\System\MemorySummary::publishFromJob(
                 $db,$jobId,$event['session_id'],$event['request_id'],$event['generation'],$token,$summaries,(string)$event['context_sequence'],$vector));
-        if ($saved === null) throw new SYNTHProtocolCancelled('memory_lease_lost');
-        return $saved;
+        if (!$saved) throw new SYNTHProtocolCancelled('memory_lease_lost');
+        foreach ($saved as $entry) {
+            \Synth\Managers\ExtensionManager\CommittedEvents::stored($db, 'summary', $entry['playthrough_id'], intval($entry['id']));
+        }
+        return intval($saved[0]['id']);
     },2000);
 }
 

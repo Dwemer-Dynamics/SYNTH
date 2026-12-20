@@ -357,6 +357,7 @@ function synth_diary_publish_character($db, int $inputId, array $value, ?string 
             strval($event['session_id']),intval($event['generation']),intval($event['context_sequence']),strval($event['request_id']),
             strval($row['input_sha256']),$resultJson,intval($inputId));
         if ($published===null) throw new RuntimeException('Unable to publish native diary.');
+        \Synth\Managers\ExtensionManager\CommittedEvents::stored($db, 'diary', $playthrough, $published);
         return $published;
     },2000);
 }

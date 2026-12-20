@@ -90,6 +90,12 @@ final class WorldKnowledgeGameplay
             $sourceKey, $days, $gamesPerDay);
     }
 
+    /** Change only visibility for the reviewed fact on this load. */
+    public static function setSuppressed(array $load, int $factId, string $revision, bool $suppressed): bool
+    {
+        return WorldKnowledgeGameplayDao::current(null)->setSuppressed($load, $factId, $revision, $suppressed);
+    }
+
     /** Extends one live fact once per game day; see WorldKnowledgeGameplayDao::extendFact. */
     public static function extendFact(array $load, int $factId, int $days, int $gamesPerDay, int $windowDays, int $maxDays): array|string|null
     {
@@ -130,9 +136,9 @@ final class WorldKnowledgeGameplay
     }
 
     /** Marks a scanned day and runs $write in the same transaction; see WorldKnowledgeGameplayDao::storeRumorScan. */
-    public static function storeRumorScan(array $load, int $day, int $gamets, \Closure $write): bool
+    public static function storeRumorScan(array $load, int $day, int $gamets, \Closure $write, array $factIds = []): bool
     {
-        return WorldKnowledgeGameplayDao::current(null)->storeRumorScan($load, $day, $gamets, $write);
+        return WorldKnowledgeGameplayDao::current(null)->storeRumorScan($load, $day, $gamets, $write, $factIds);
     }
 
     /** Stops telling a registered NPC's death once it is alive again; see WorldKnowledgeGameplayDao::endDeathFacts. */

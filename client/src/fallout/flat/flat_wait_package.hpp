@@ -32,7 +32,7 @@ class FlatWaitPackage final {
         core::CancellationToken cancellation;
         RE::NiPoint3 position;
         std::uint64_t revision{};
-        bool waiting{},dirty{},quarantined{},verified{},settling{},release_verifying{},conversational{};
+        bool waiting{},dirty{},quarantined{},verified{},settling{},release_verifying{},conversational{},scheduled{};
         runtime::WaitHoldClock hold_clock;
         runtime::WaitPositionGuard position_guard;
         runtime::WaitSettleClock settle_clock;
@@ -310,15 +310,27 @@ public:
     static bool explicit_wait_owned(std::uint32_t form) {
         return std::ranges::any_of(leases_,[&](const auto& lease){return lease.form==form&&lease.actor&&!lease.conversational;});
     }
-    static bool action_actor_busy(std::uint32_t form) {
+    // Only this occurrence can sample through its own settling Wait. Never adopt a player's hold.
+    static bool schedule_owner(const runtime::RuntimeActionRequest& request) {
+        return request.observe_place && request.wait_session && !request.wait_session->is_cancelled() &&
+            std::ranges::any_of(leases_,[&](const auto& lease){
+                return lease.scheduled && lease.actor && lease.form==request.actor.form_id && lease.waiting &&
+                    lease.cancellation.same_owner(*request.wait_session);
+            });
+    }
+    static bool action_actor_busy(std::uint32_t form,const runtime::RuntimeActionRequest* sample=nullptr) {
         {
             std::scoped_lock lock{job_mutex_};
             if(!initialized_||recovery_requested_||(job_&&job_->timed_out))return true;
         }
         const auto it=std::ranges::find_if(leases_,[&](const auto& lease){return lease.form==form&&lease.actor;});
+        if(sample && schedule_owner(*sample))return false;
         return it!=leases_.end()&&(!it->command.empty()||it->dirty||!it->waiting||it->settling);
     }
     static std::optional<bool> explicit_wait_observation(std::uint32_t form) {
+        return wait_observation(form,false);
+    }
+    static std::optional<bool> wait_observation(std::uint32_t form,bool scheduled) {
         {
             std::scoped_lock lock{job_mutex_};
             if(!initialized_||recovery_requested_||(job_&&job_->timed_out))return {};
@@ -332,6 +344,7 @@ public:
             if(owned&&*owned!=0){request_recovery(actor);return {};}
             return owned&&*owned==0?std::optional{false}:std::nullopt;
         }
+        if(it->scheduled!=scheduled)return {};
         if(!it->waiting||it->dirty||!it->verified||it->cancellation.is_cancelled()||it->hold_clock.expired(core::SnapshotClock::now()))return {};
         return proof(*it).held()?std::optional{true}:std::nullopt;
     }
@@ -378,7 +391,11 @@ public:
         if(!handle)return {Status::unavailable,"NPC reference handle is unavailable"};
         auto lease=std::ranges::find_if(leases_,[&](const auto& value){return value.actor==handle;});
         const bool releasing=request.name==runtime::RuntimeActionName::release_wait;
-        release_legacy(actor);
+        if(request.schedule_hold) {
+            if(releasing || lease!=leases_.end() || !request.action_id.starts_with("schedule:stay:") ||
+                !request.wait_session || !request.wait_session->same_owner(request.cancellation))
+                return {Status::rejected,"Schedule cannot replace an existing hold"};
+        } else release_legacy(actor);
         if(lease==leases_.end()) {
             const auto owned=active_owned_package(actor);
             if(!owned)return pending("Wait package observation pending");
@@ -414,6 +431,7 @@ public:
         const bool quarantined=lease->quarantined;
         *lease={};lease->actor=handle;lease->identity=request.actor;lease->form=actor.GetFormID();lease->cell=cell->GetFormID();
         lease->package=package->GetFormID();
+        lease->scheduled=request.schedule_hold;
         lease->cancellation=request.wait_session.value_or(request.cancellation);lease->position=actor.GetPosition();
         lease->revision=++revision_;lease->waiting=!releasing;lease->dirty=true;lease->quarantined=quarantined;lease->command=request.action_id;
         commands_.emplace(request.action_id,Command{request,{},{}});

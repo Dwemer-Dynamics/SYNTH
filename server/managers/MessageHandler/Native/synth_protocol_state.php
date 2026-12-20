@@ -343,8 +343,9 @@ function synth_protocol_history_rows_cte(bool $relationshipGraph=false, bool $re
 }
 
 // Return whether admission will create the first snapshot. Publish only after the caller confirms COMMIT.
-function synth_protocol_persist_context($db, array $event, string $sessionId): bool
+function synth_protocol_persist_context($db, array $event, string $sessionId, array &$errandChanges = []): bool
 {
+    $errandChanges = [];
     $payload = $event['payload'];
     $generation = intval($event['generation']);
     $sequence = intval($payload['snapshot_sequence']);
@@ -413,6 +414,7 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): b
         }
         // A meeting's NPC reached its place (schedule_arrival): kept as the meeting's arrival evidence.
         \Synth\Managers\NpcTaskManager\NpcSchedules::recordArrival($db, $event);
+        $errandChanges = \Synth\Managers\NpcTaskManager\Errands::observe($db, $event);
         synth_protocol_persist_quest_history($db, $event);
         synth_protocol_persist_quest_events($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/player_event.php';
@@ -1000,6 +1002,11 @@ function synth_protocol_record_action_receipt($db, array $wireEvent, array $row,
         'reason' => $receipt['reason'],
         'game_seconds' => $gameSeconds,
     ]);
+    if ($written) {
+        \Synth\Managers\ExtensionManager\CommittedEvents::action($db, strval($row['actor_playthrough'] ?? ''),
+            strval($result['action_id']), $declared->code, $receipt['outcome'],
+            \Synth\Bootstrap::config('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT') === false);
+    }
     if ($written && $declared->code === 'DirectorCommand' && \Synth\Managers\ActionsManager\ActionReceipt::confirms($receipt)
         && ($result['status'] ?? '') === 'succeeded') {
         // The player said Yes: only now does the server hand the instruction to the director.
@@ -1369,7 +1376,8 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
         if ($event['type'] === 'control') {
             synth_control_apply($db, $event, $audienceConnection);
         } elseif ($event['type'] === 'context') {
-            $started = synth_protocol_persist_context($db, $event, $sessionId);
+            $errandChanges = [];
+            $started = synth_protocol_persist_context($db, $event, $sessionId, $errandChanges);
             // identity.runtime_actors: a session that binds another playthrough brings its init manifest along.
             if (\Synth\Managers\NpcRegistration\RuntimeActorWire::isSupported($event)
                 && strval($sessionRow['playthrough_id'] ?? '') !== strval($event['payload']['playthrough_id']))
@@ -1428,6 +1436,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
         // Extension event once the context is committed (no-op without enabled extensions; never throws).
         if ($event['type'] === 'context') {
             require_once dirname(__DIR__, 3).'/managers/ExtensionManager/ExtensionManager.php';
+            \Synth\Managers\NpcTaskManager\Errands::publishFinished($errandChanges);
             \Synth\Managers\ExtensionManager\ExtensionManager::committedContext($db, $event, $sessionId, $started);
             \Synth\Managers\ExtensionManager\ExtensionManager::publish(\Synth\Managers\ExtensionManager\Hooks::GAME_CONTEXT_RECEIVED,
                 ['session_id' => $sessionId, 'snapshot_sequence' => intval($event['payload']['snapshot_sequence'] ?? 0),

@@ -1,0 +1,12 @@
+column|public|core_timeline_archive|archive_id|uuid|uuid|NO||
+column|public|core_timeline_archive|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_timeline_archive|entries|jsonb|jsonb|NO||
+column|public|core_timeline_archive|label|text|text|NO||
+column|public|core_timeline_archive|snapshot_id|uuid|uuid|YES||
+column|public|core_timeline_archive|source_scope|text|text|NO||
+column|public|core_timeline_archive|state_copy|jsonb|jsonb|YES||
+column|public|core_timeline_archive|state_digest|text|text|YES||
+constraint|public|core_timeline_archive|core_timeline_archive_pkey|p|t|PRIMARY KEY (archive_id)
+constraint|public|core_timeline_archive|timeline_state_shape|c|t|CHECK ((((state_copy IS NULL) AND (state_digest IS NULL)) OR ((state_copy IS NOT NULL) AND (state_digest IS NOT NULL) AND (entries = '[]'::jsonb) AND (jsonb_typeof(state_copy) = 'object'::text))))
+index|public|core_timeline_archive|core_timeline_archive_pkey|CREATE UNIQUE INDEX core_timeline_archive_pkey ON public.core_timeline_archive USING btree (archive_id)
+table|public|core_timeline_archive|BASE TABLE

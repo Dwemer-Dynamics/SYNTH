@@ -660,6 +660,7 @@ public:
             speech_gestures_negotiated_.store(false, std::memory_order_release);
             object_npcs_negotiated_.store(false, std::memory_order_release);
             place_names_negotiated_.store(false, std::memory_order_release);
+            text_origin_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
             place_vision_negotiated_.store(false, std::memory_order_release);
@@ -785,6 +786,10 @@ public:
             place_names_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->place_names &&
                 std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
+                std::memory_order_release);
+            text_origin_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->text_origin &&
+                std::ranges::find(options_.capabilities, "speech.text_origin.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             name_targeting_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->name_targeting &&
@@ -1282,7 +1287,8 @@ public:
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
             bind_player_route(turn_id, selection);
-            body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent);
+            body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent,
+                                                      text_origin_negotiated_.load(std::memory_order_acquire));
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
     }
@@ -1635,7 +1641,8 @@ private:
 #endif
         const auto grant = globals ? paired_menu_grant_.load() : nullptr;
         if (globals && (!grant || !globalsAllowed())) return {409, {}};
-        const bool reader = globals || route == "diary/page" || route == "bgl/page";
+        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "context/exchange";
+        if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
         if (route == "bgl/page" && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
@@ -1658,7 +1665,7 @@ private:
                 .body = std::move(body),
                 .timeout_ms = 8'000,
                 .accept = "application/json",
-                .maximum_response_bytes = inspection ? 524288U : globals ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = inspection ? 524288U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
 #if !defined(SYNTH_WITH_F4SEVR)
             request.common = common;
@@ -3210,6 +3217,7 @@ private:
     std::mutex object_npc_mutex_;
     std::mutex place_name_mutex_;
     std::atomic_bool name_targeting_negotiated_{};
+    std::atomic_bool text_origin_negotiated_{};
     std::atomic_bool nearby_equipment_negotiated_{};
     std::atomic_bool place_vision_negotiated_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_

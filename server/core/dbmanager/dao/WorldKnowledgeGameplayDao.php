@@ -18,6 +18,25 @@ final class WorldKnowledgeGameplayDao
 {
     use UsesEntityManager;
 
+    // Compare the displayed tuple version inside the update so concurrent edits and load changes fail closed.
+    // Visibility is independent of expiry. Restoring an expired fact leaves it expired.
+    public function setSuppressed(array $load, int $factId, string $revision, bool $suppressed): bool
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $load, $factId, $revision, $suppressed): bool {
+            if (!self::loadHeld($connection, $load)) {
+                return false;
+            }
+            return $connection->executeStatement(
+                'UPDATE public.core_worldknowledge_fact SET suppressed = NOT suppressed
+                  WHERE id = ? AND playthrough_id = ? AND gamets BETWEEN 0 AND ?
+                    AND suppressed <> CAST(? AS boolean) AND md5(json_build_array(CAST(? AS text), id, xmin)::text) = ?',
+                [$factId, $load['playthrough_id'], $load['gamets'], $suppressed ? 'true' : 'false', $load['load_key'], $revision]
+            ) === 1;
+        });
+    }
+
     /** Resolve one current load and its page in one snapshot. Never fall back to the newest historical save. */
     public function inspect(string $view, int $limit, int $offset, array $filters = []): array
     {
@@ -26,7 +45,8 @@ final class WorldKnowledgeGameplayDao
             'people' => ['core_worldknowledge_acquaintance', 'subject_tag, subject_name, reader_tag, level, rule'],
             'facts', 'rumors' => ['core_worldknowledge_fact',
                 'subject_tag, subject_name, rule, fact_text, array_to_json(audience_tags) AS audience, spread, severity, score,
-                 expires_gamets, judge, source, renewed_gamets'],
+                 expires_gamets, judge, source, renewed_gamets, suppressed,
+                 md5(json_build_array(s.load_key, row_data.id, row_data.xmin)::text) AS revision'],
         };
         $filter = $view === 'rumors' ? " AND (jsonb_array_length(spread) > 0 OR source = 'manual')" : '';
         // Match literal text before paging. Keep all identifiers fixed and bind every search value.
@@ -42,7 +62,10 @@ final class WorldKnowledgeGameplayDao
             $params[] = $filters['q'];
         }
         if (in_array($view, ['facts', 'rumors'], true)) {
-            if (($filters['state'] ?? '') !== '') {
+            if (($filters['state'] ?? '') === 'suppressed') {
+                $filter .= ' AND suppressed';
+            } elseif (($filters['state'] ?? '') !== '') {
+                $filter .= ' AND NOT suppressed';
                 $filter .= ' AND COALESCE(expires_gamets, gamets + ?) ' . ($filters['state'] === 'live' ? '>=' : '<') . ' s.ticks';
                 $params[] = $filters['window'];
             }
@@ -66,6 +89,7 @@ final class WorldKnowledgeGameplayDao
         $rows = $this->connection()->fetchAllAssociative(
             "WITH current_load AS (
                 SELECT r.playthrough_id, r.runtime_variant,
+                       md5(json_build_array(r.session_id, r.active_generation, r.runtime_variant)::text) AS load_key,
                        CASE WHEN jsonb_typeof(c.context_payload#>'{world,game_time_ticks}') = 'number'
                             AND (c.context_payload#>>'{world,game_time_ticks}') ~ '^[1-9][0-9]{0,15}$'
                             THEN CASE WHEN (c.context_payload#>>'{world,game_time_ticks}')::bigint <= 9007199254740991
@@ -83,7 +107,7 @@ final class WorldKnowledgeGameplayDao
              SELECT s.*, page.*
                FROM overview s LEFT JOIN LATERAL (
                    SELECT gamets, {$fields}, id, count(*) OVER () AS matches
-                     FROM public.{$table}
+                     FROM public.{$table} row_data
                     WHERE playthrough_id = s.playthrough_id
                       AND gamets BETWEEN 0 AND s.ticks
                       {$filter}
@@ -103,8 +127,9 @@ final class WorldKnowledgeGameplayDao
             }
             if (array_key_exists('fact_text', $row)) {
                 $row['fact_id'] = (int) $row['id'];
+                $row['suppressed'] = in_array($row['suppressed'], [true, 't', '1', 1], true);
             }
-            unset($row['counts'], $row['matches'], $row['id'], $row['playthrough_id'], $row['runtime_variant'], $row['ticks']);
+            unset($row['load_key'], $row['counts'], $row['matches'], $row['id'], $row['playthrough_id'], $row['runtime_variant'], $row['ticks']);
             if (isset($row['failed'])) {
                 $row['failed'] = in_array($row['failed'], [true, 't', '1', 1], true);
             }
@@ -119,7 +144,7 @@ final class WorldKnowledgeGameplayDao
         }
 
         return ['scope' => ['playthrough' => $head['playthrough_id'], 'variant' => $head['runtime_variant'],
-            'ticks' => (int) $head['ticks']],
+            'load_key' => $head['load_key'], 'ticks' => (int) $head['ticks']],
             'counts' => $head['counts'] === null ? null : json_decode($head['counts'], true, 4, JSON_THROW_ON_ERROR),
             'items' => $items, 'total' => $head['matches'] === null && $offset > 0 ? null : (int) $head['matches'],
             'has_more' => count($rows) > $limit];
@@ -250,7 +275,7 @@ final class WorldKnowledgeGameplayDao
      * learned or last renewed on the repeat's game day, it is told until $gamets plus $lifetime(its severity) game days (never
      * earlier than before) and $audienceTags join its audience (existing tags first, at most 16). Returns whether a live fact
      * was found, renewed or not, so the caller adds no second one. A fact with a newer fact of the $supersededBy key (a party
-     * change undone since) is not live. Runs inside the caller's transaction.
+     * change undone since) is not live. Hidden matches consume repeats without renewing. Runs inside the caller's transaction.
      *
      * @param list<string> $audienceTags
      * @param \Closure(?string): int $lifetime game days a fact of a severity (null: none) is told from a repeat
@@ -264,7 +289,7 @@ final class WorldKnowledgeGameplayDao
             [$playthroughId, $renewKey]);
         $fact = $connection->fetchAssociative(
             "SELECT f.id, f.severity, f.gamets, f.renewed_gamets FROM public.core_worldknowledge_fact f
-              WHERE f.playthrough_id = ? AND f.renew_key = ? AND f.judge IS DISTINCT FROM 'none'
+              WHERE f.playthrough_id = ? AND f.renew_key = ? AND (f.suppressed OR f.judge IS DISTINCT FROM 'none')
                 AND (f.expires_gamets >= ? OR (f.expires_gamets IS NULL AND f.gamets >= ?))
                 AND NOT EXISTS (SELECT 1 FROM public.core_worldknowledge_fact o
                                  WHERE o.playthrough_id = f.playthrough_id AND o.renew_key = CAST(? AS text) AND o.gamets > f.gamets)
@@ -280,12 +305,13 @@ final class WorldKnowledgeGameplayDao
         if (intdiv($last, $gamesPerDay) >= intdiv($gamets, $gamesPerDay)) {
             return true;
         }
+        // Consume a matching repeat without extending a hidden rumor or creating a visible duplicate.
         $connection->executeStatement(
             'UPDATE public.core_worldknowledge_fact f SET renewed_gamets = ?,
                 expires_gamets = GREATEST(COALESCE(f.expires_gamets, f.gamets + CAST(? AS bigint)), CAST(? AS bigint)),
                 audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
                                       GROUP BY u.t ORDER BY min(u.n) LIMIT 16)
-              WHERE f.id = ?',
+              WHERE f.id = ? AND NOT f.suppressed',
             [$gamets, $windowDays * $gamesPerDay,
              $gamets + $lifetime($fact['severity'] === null ? null : (string) $fact['severity']) * $gamesPerDay,
              self::textArray($audienceTags), (int) $fact['id']]
@@ -347,7 +373,8 @@ final class WorldKnowledgeGameplayDao
             $fact = $connection->fetchAssociative(
                 'SELECT gamets, COALESCE(expires_gamets, gamets + CAST(? AS bigint)) AS expires, renewed_gamets
                    FROM public.core_worldknowledge_fact
-                  WHERE id = ? AND playthrough_id = ? AND gamets <= ? AND COALESCE(expires_gamets, gamets + CAST(? AS bigint)) >= ?
+                  WHERE id = ? AND playthrough_id = ? AND NOT suppressed AND gamets <= ?
+                    AND COALESCE(expires_gamets, gamets + CAST(? AS bigint)) >= ?
                   FOR UPDATE',
                 [$window, $factId, $load['playthrough_id'], $now, $window, $now]
             );
@@ -490,13 +517,15 @@ final class WorldKnowledgeGameplayDao
      * The sole active load, for the daily rumor scan: its session, generation and newest context, playthrough, game time,
      * player name and worldspace; null without exactly one active session or a game time.
      *
-     * @return array{session_id: string, generation: int, sequence: int, playthrough_id: string, gamets: int, player: string, worldspace: string}|null
+     * @return array{session_id: string, generation: int, sequence: int, playthrough_id: string, gamets: int, player: string, worldspace: string, load_key: string}|null
      */
     public function rumorScanLoad(): ?array
     {
         $row = $this->connection()->fetchAssociative(
             "SELECT c.session_id, c.generation, c.snapshot_sequence, c.playthrough_id,
-                    c.context_payload#>>'{world,game_time_ticks}' AS ticks,
+                    md5(json_build_array(r.session_id, r.active_generation, r.runtime_variant)::text) AS load_key,
+                    CASE WHEN jsonb_typeof(c.context_payload#>'{world,game_time_ticks}') = 'number'
+                         THEN c.context_payload#>>'{world,game_time_ticks}' END AS ticks,
                     COALESCE(c.context_payload#>>'{player,display_name}', '') AS player,
                     COALESCE(c.context_payload#>>'{world,worldspace}', '') AS worldspace
                FROM public.core_runtime_session r JOIN public.core_runtime_context c
@@ -505,11 +534,11 @@ final class WorldKnowledgeGameplayDao
               ORDER BY c.snapshot_sequence DESC LIMIT 1"
         );
         if (!is_array($row) || (string) $row['playthrough_id'] === '' || !is_string($row['ticks'])
-            || preg_match('/^[1-9][0-9]{0,15}$/D', $row['ticks']) !== 1) {
+            || preg_match('/^[1-9][0-9]{0,15}$/D', $row['ticks']) !== 1 || (int) $row['ticks'] > 9007199254740991) {
             return null;
         }
 
-        return ['session_id' => (string) $row['session_id'], 'generation' => (int) $row['generation'],
+        return ['load_key' => $row['load_key'], 'session_id' => (string) $row['session_id'], 'generation' => (int) $row['generation'],
             'sequence' => (int) $row['snapshot_sequence'], 'playthrough_id' => (string) $row['playthrough_id'],
             'gamets' => (int) $row['ticks'], 'player' => (string) $row['player'], 'worldspace' => (string) $row['worldspace']];
     }
@@ -521,7 +550,7 @@ final class WorldKnowledgeGameplayDao
      * NPCs who heard them (most lines first) and its other facts; null when no day waits.
      *
      * @param array{session_id: string, generation: int, sequence: int, playthrough_id: string, gamets: int} $load
-     * @return array{day: int, gamets: int, lines: list<array{type: string, data: string, gamets: int, location: string}>, hearers: list<string>, facts: list<array{rule: string, fact_text: string, gamets: int}>}|null
+     * @return array{day: int, gamets: int, lines: list<array{type: string, data: string, gamets: int, location: string}>, hearers: list<string>, fact_ids: list<int|string>, facts: list<array{rule: string, fact_text: string, gamets: int}>}|null
      */
     public function rumorScanDay(array $load, int $gamesPerDay, int $maxLines): ?array
     {
@@ -550,8 +579,8 @@ final class WorldKnowledgeGameplayDao
                  ORDER BY (type IN ('inputtext', 'inputtext_s')) DESC, gamets DESC, id DESC LIMIT " . max(1, $maxLines),
                 $parameters + $range, $types + $rangeTypes);
             $facts = $connection->fetchAllAssociative(
-                "SELECT rule, fact_text, gamets FROM public.core_worldknowledge_fact
-                  WHERE playthrough_id = :playthrough AND rule <> 'rumor' AND gamets >= :from AND gamets < :to
+                "SELECT id, rule, fact_text, gamets FROM public.core_worldknowledge_fact
+                  WHERE playthrough_id = :playthrough AND NOT suppressed AND rule <> 'rumor' AND gamets >= :from AND gamets < :to
                   ORDER BY gamets DESC, id DESC LIMIT 20",
                 ['playthrough' => $load['playthrough_id']] + $range, $rangeTypes);
             $heard = [];
@@ -582,6 +611,7 @@ final class WorldKnowledgeGameplayDao
             }
 
             return ['day' => $day, 'gamets' => $gamets, 'lines' => $lines, 'hearers' => $hearers,
+                'fact_ids' => array_column($facts, 'id'),
                 'facts' => array_map(static fn (array $fact): array => ['rule' => (string) $fact['rule'],
                     'fact_text' => (string) $fact['fact_text'], 'gamets' => (int) $fact['gamets']], $facts)];
         });
@@ -594,22 +624,26 @@ final class WorldKnowledgeGameplayDao
      *
      * @param array{session_id: string, generation: int, playthrough_id: string} $load
      */
-    public function storeRumorScan(array $load, int $day, int $gamets, \Closure $write): bool
+    public function storeRumorScan(array $load, int $day, int $gamets, \Closure $write, array $factIds = []): bool
     {
         $connection = $this->connection();
 
-        return (bool) $this->inTransaction(function () use ($connection, $load, $day, $gamets, $write): bool {
+        return (bool) $this->inTransaction(function () use ($connection, $load, $day, $gamets, $write, $factIds): bool {
             $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-rumor-scan:' || ?, 0))",
                 [$load['playthrough_id']]);
-            // FOR SHARE holds the session's generation until this commits, so a later load's rewind sees these rows.
-            $current = $connection->fetchOne(
-                "SELECT 1 FROM public.core_runtime_session r
-                  WHERE r.session_id = ? AND r.state = 'active' AND r.active_generation = ? AND r.playthrough_id = ?
-                    AND (SELECT count(*) FROM public.core_runtime_session WHERE state = 'active') = 1
-                    FOR SHARE",
-                [$load['session_id'], $load['generation'], $load['playthrough_id']]);
-            if ($current === false) {
+            if (!self::loadHeld($connection, $load)) {
                 return false;
+            }
+            // Discard a worker result if an input vanished or was hidden during inference.
+            if ($factIds !== []) {
+                $visible = $connection->fetchAllAssociative(
+                    'SELECT id FROM public.core_worldknowledge_fact WHERE playthrough_id = ?
+                      AND id = ANY(CAST(? AS bigint[])) AND NOT suppressed ORDER BY id FOR SHARE',
+                    [$load['playthrough_id'], '{' . implode(',', $factIds) . '}']
+                );
+                if (count($visible) !== count($factIds)) {
+                    return false;
+                }
             }
             $marked = $connection->executeStatement(
                 'INSERT INTO public.core_worldknowledge_rumor_scan (playthrough_id, game_day, gamets)
@@ -637,7 +671,7 @@ final class WorldKnowledgeGameplayDao
     {
         $rows = $this->connection()->fetchAllAssociative(
             "SELECT id, rule, severity, fact_text FROM public.core_worldknowledge_fact
-              WHERE playthrough_id = ? AND judge IS NULL AND severity IN ('notable', 'major', 'legendary')
+              WHERE playthrough_id = ? AND NOT suppressed AND judge IS NULL AND severity IN ('notable', 'major', 'legendary')
                 AND jsonb_array_length(spread) > 0 AND gamets <= ? AND (expires_gamets IS NULL OR expires_gamets >= ?)
               ORDER BY gamets DESC, id DESC LIMIT " . max(1, $limit),
             [$load['playthrough_id'], $load['gamets'], $load['gamets']]
@@ -660,20 +694,13 @@ final class WorldKnowledgeGameplayDao
         $connection = $this->connection();
 
         return $this->inTransaction(function () use ($connection, $load, $verdicts): ?int {
-            // FOR SHARE holds the session's generation until this commits, so a later load's rewind sees these rows.
-            $current = $connection->fetchOne(
-                "SELECT 1 FROM public.core_runtime_session r
-                  WHERE r.session_id = ? AND r.state = 'active' AND r.active_generation = ? AND r.playthrough_id = ?
-                    AND (SELECT count(*) FROM public.core_runtime_session WHERE state = 'active') = 1
-                    FOR SHARE",
-                [$load['session_id'], $load['generation'], $load['playthrough_id']]);
-            if ($current === false) {
+            if (!self::loadHeld($connection, $load)) {
                 return null;
             }
             $judged = 0;
             foreach ($verdicts as $id => $verdict) {
                 $judged += $connection->executeStatement(
-                    'UPDATE public.core_worldknowledge_fact SET judge = ? WHERE id = ? AND playthrough_id = ? AND judge IS NULL',
+                    'UPDATE public.core_worldknowledge_fact SET judge = ? WHERE id = ? AND playthrough_id = ? AND NOT suppressed AND judge IS NULL',
                     [$verdict, $id, $load['playthrough_id']]);
             }
 
@@ -725,7 +752,7 @@ final class WorldKnowledgeGameplayDao
         $rows = $this->connection()->fetchAllAssociative(
             "SELECT subject_tag, subject_name, rule, fact_text, array_to_json(audience_tags) AS audience, spread, gamets
              FROM public.core_worldknowledge_fact
-             WHERE playthrough_id = ? AND gamets >= ? AND gamets <= ?
+             WHERE playthrough_id = ? AND NOT suppressed AND gamets >= ? AND gamets <= ?
                AND ((expires_gamets IS NULL AND gamets >= ?) OR expires_gamets >= ?)
                AND (audience_tags && CAST(? AS text[])
                     OR (spread_tags && CAST(? AS text[]) AND judge IS DISTINCT FROM 'none'))
@@ -744,16 +771,40 @@ final class WorldKnowledgeGameplayDao
         ], $rows);
     }
 
-    // Whether the load is still the sole active session at its generation. FOR SHARE holds that generation until the caller's
-    // transaction commits, so a later load's rewind sees its writes.
+    // Lock the reviewed generation first. A session writer may already hold the row and still need to update it.
     private static function loadHeld(object $connection, array $load): bool
     {
-        return $connection->fetchOne(
-            "SELECT 1 FROM public.core_runtime_session r
-              WHERE r.session_id = ? AND r.state = 'active' AND r.active_generation = ? AND r.playthrough_id = ?
-                AND (SELECT count(*) FROM public.core_runtime_session WHERE state = 'active') = 1
+        if ($connection->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+            return false;
+        }
+        $key = $connection->fetchOne(
+            "SELECT md5(json_build_array(session_id, active_generation, runtime_variant)::text)
+               FROM public.core_runtime_session
+              WHERE session_id = ? AND state = 'active' AND active_generation = ? AND playthrough_id = ?
                 FOR SHARE",
-            [$load['session_id'], $load['generation'], $load['playthrough_id']]) !== false;
+            [$load['session_id'], $load['generation'], $load['playthrough_id']]);
+        if ($key === false || (isset($load['load_key']) && $key !== $load['load_key'])) {
+            return false;
+        }
+
+        // Fence inserts and activations through commit. Never wait for a writer that may need our row lock.
+        $connection->executeStatement('SAVEPOINT synth_knowledge_owner');
+        try {
+            $connection->executeStatement('LOCK TABLE public.core_runtime_session IN SHARE MODE NOWAIT');
+        } catch (\Doctrine\DBAL\Exception\DriverException $error) {
+            // The shared session driver omits SQLSTATE. Propagate known non-contention errors.
+            if ($error->getSQLState() !== null && $error->getSQLState() !== '55P03') {
+                throw $error;
+            }
+            $connection->executeStatement('ROLLBACK TO SAVEPOINT synth_knowledge_owner');
+            return false;
+        }
+        $connection->executeStatement('RELEASE SAVEPOINT synth_knowledge_owner');
+
+        // The row lock may have waited with an older snapshot. Count again under the table lock.
+        return (int) $connection->fetchOne(
+            "SELECT count(*) FROM public.core_runtime_session WHERE state = 'active'"
+        ) === 1;
     }
 
     // A PostgreSQL text[] literal of access tags; callers pass only [a-z0-9_] tags, so no quoting is needed.

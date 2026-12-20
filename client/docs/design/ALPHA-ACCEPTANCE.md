@@ -8,6 +8,10 @@
       caption works after native clear. Repeat with source contention and save reload.
       With a stale matching source and empty HUD, cancel the first line and verify the next appears.
 
+## VR dashboard shortcuts
+
+- [ ] In Fallout 4 VR, verify a tap refreshes status and opens Home once. Hold for the HUD, check readability and wraparound, then open each desktop destination. Check browser refusal and server outage. Double tap, wait ten seconds, switch focus, open the Pip-Boy, halt and reload while holding. Verify no stale selection or delayed launch and require a fresh press after each interruption.
+
 ## Speech mix and music restoration
 
 - [ ] On flat and VR separately, move Master and dialogue through mute and back during
@@ -341,6 +345,12 @@ See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
 ## NPC tasks, places and routines
 
+- [ ] Flat in game: let an unloaded estimate expire. Confirm no move or arrival until physically observed.
+  Load halfway through and verify ordinary walking resumes. Check frame time with a full roster.
+- [ ] Flat in game: observe the work Wait alias, package and stationary position. Interrupt with combat,
+  a player Wait, an overnight meeting, schedule edit and reload. Verify only the schedule lease drains,
+  no broken interval counts and an existing player Wait survives.
+
 - [ ] Flat meetings with both references unloaded. Check near, far, mismatched plugin, disabled marker and a
   loaded destination. Verify no teleport and one accepted arrival only for the correct day, revision and load.
 - [ ] Flat work across midnight. Check the log once at the end. Repeat with a missed minute, combat, Wait,
@@ -592,6 +602,10 @@ Check flat and VR separately.
 - [ ] Reloading during the first connection (init or context in flight) shows no "SYNTH
   connected" or context notice from the old world, and SYNTH reconnects in the new one.
 
+## Rechat during playback
+
+- [ ] Interrupt a playing parent and confirm no buffered reply starts. Check interrupted and skipped receipts separately. Open and close a menu between capture and release. Try a missing listener and a reused dynamic reference, then repeat with the player and an omitted listener. Verify fresh scene admission, no duplicate request and matching mouth movement on flat and VR.
+
 ## Speech receipt checkpoints
 
 Flat and VR each need a fresh run on the C3 build; a pass in one lane does not count for the
@@ -629,6 +643,17 @@ exactly when the loaded anchor's snapshot covers its heard row.
 - [ ] Named offers including "I have a gift for you, X" continue to use the direct
   exact observed Player-to-NPC transfer without opening the generic gift screen.
 
+## Flat Interact item evidence
+
+- [ ] With a fixed recipient and stack, advance only capture serial and wall time.
+  Reject confirmation for missing, unchanged or regressed game time. Advancing
+  the calendar afterward must not revive the consumed choice.
+- [ ] Reload the same save with an identical stack and recipient. Reject the old choice.
+- [ ] Interrupt inventory inspection with a menu, a freeze or save identity loss.
+  Reject the sample. Check a transient interruption between samples separately.
+- [ ] Before exposing the chooser, verify pause acquisition and release, a later
+  simulation step, cancellation and input restoration on supported flat Fallout.
+  Confirm no transfer or dialogue is dispatched on interruption.
 
 ## Player-pack gifts
 
@@ -982,6 +1007,12 @@ the frozen origin capture.
   NPC's next lines follow it. `/hypnosis undo` puts the old profile back; a second undo answers that nothing is left to undo.
 - [ ] Looking at nothing answers "look at the NPC first"; a locked profile answers locked; the text never appears in history.
 - [ ] VR: session capabilities never list `npc.hypnosis.v1`.
+
+## Player exchange
+
+- [ ] On flat, confirm the exact placed target once and check focus restoration, the native inventory owner and close without changes.
+- [ ] Cancel during authorization, save, reload, disconnect, move away, start combat or replace the target. No late opening or gift event.
+- [ ] Verify older peers and VR hide Exchange. Check spoken gifts separately.
 
 ## Social toast
 

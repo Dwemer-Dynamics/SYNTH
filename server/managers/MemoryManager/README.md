@@ -11,7 +11,7 @@ stored row is unchanged.
 | `Native/synth_diary_{state,scope,config,browser,status}.php` | Diary state, scope, settings, browser and request status. | `lib/` |
 | `Native/synth_middleterm.php`, `_approval`, `_scope`, `_regeneration` | Middle-term narrative read model, approval and regeneration policy. | `lib/` |
 
-| `MiniMe/MiniMeClient.php` | The MiniMe `/embed` call (384 dimensions) used by the `memory-embedding` worker, outside any request. | new |
+| `MiniMe/MiniMeClient.php` | MiniMe v2 memory trigger and embeddings for dialogue. The background worker only requests embeddings. | new |
 | `MemoryEditor.php`, `MemoryEditRefused.php` | Forget, restore, edit and undo memories (`core_memory`, and forget/restore of `core_memory_summary`), each change compared by `revision` and recorded in `core_memory_edit_audit`. | new |
 | `MemorySync.php` | Sync now (wakes the memory workers), legacy digest rebuild, and review/approval of a native narrative's regeneration plan. | new |
 
@@ -35,8 +35,14 @@ The embedding worker uses the summary's existing `#Tags:` block once, as a `Tags
 (`#DiamondCity` becomes `Diamond City`). Untagged text stays unchanged. The original summary hash covers the tags
 when attaching a missing vector. Stored vectors stay in place. Diary vectors retain their content-only hash.
 
-On an eligible v2 turn, `MemoryRecall` searches the bound player line or owned rechat origin without a MiniMe
-trigger. An empty line or absent game clock skips the automatic offer. The existing reader, save, revision and
+On eligible typed native NPC turns, `MemoryRecall` sends the bound player line to `/memory-trigger` and `/embed`
+in parallel with a 400 ms budget when `USE_TEXT2VEC` is enabled. Only `NO_TRIGGER` on a line ending in
+a period or exclamation mark with no question mark skips the initial search. Questions and unpunctuated
+input always search. Voice turns use text only before and after the reply. A missing label permits search. Invalid or missing 384-dimensional `minime-384`
+vectors leave text ranking available. Neither endpoint controls actions. Explicit queries, narrator turns,
+owned rechat origins and the independent post-reply search bypass classification.
+Set `TXTAI_URL` to the service base address. The local default is `http://127.0.0.1:8082` because
+SYNTH uses 8092 for internal notifications. Quickstart checks the local default only. An empty line or absent game clock skips the automatic offer. The existing reader, save, revision and
 diary checks run before ranking. The search uses at most one embedding per phase, 32 terms, 50 hybrid and
 50 text-only candidates, and offers at most one memory outside recent history.
 

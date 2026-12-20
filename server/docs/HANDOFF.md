@@ -15,6 +15,20 @@ repertoire and a single ready native speech line. No database migration or provi
 
 Flat and VR returns share one registration check. Keep the victim identity in the renewal key through both murder arrival orders.
 
+## Committed extension events
+
+The [extension event table](../managers/ExtensionManager/README.md) lists receipt, NPC, diary,
+memory, plan and relationship notifications. Native writes register observers on the owning request
+transaction. Keep replay returns before registration and publish only after the outer commit.
+An external transaction with no observable commit skips notification. Delivery is best effort.
+
+## Errand scripts
+
+[Errand scripts](../managers/NpcTaskManager/README.md#errand-scripts) attach to existing open
+commitments. Keep progression inside admitted contexts and status projection read-only.
+Admission passes terminal run IDs to the protocol commit owner. Management publishes after its own commit.
+Version20270109140000 preserves definitions separately from task revisions.
+
 ## Profile connector choices
 
 Profiles saves named chat choices and targeted PipVision (`PROFILE_ITT_ID`) in profile metadata.
@@ -34,13 +48,25 @@ Control checks the active save separately and shows Unknown if that lookup fails
 
 ## Inactive timeline archives
 
+Apply Version20270109120000 after Version20270108150000. In Playthrough Manager select an inactive
+runtime ID and name a server state copy. This saves discovered and cleared location flags and authored
+Background Life drive, job and merchant rules only. Each set allows 10,000 rows, with 4 MiB combined.
+To restore, select the original runtime ID and a state copy, name the undo copy, review both counts
+and type RESTORE. The undo copy can itself be restored. This replaces both sets, including additions.
+Original rule IDs and update timestamps are not restored. Later game observations can update flags.
+
+The server requires an intact player binding and completed latest context, halted or expired sessions,
+and no pending or running workers or open request claims anywhere on the server. Retry when idle.
+Missing location or NPC plugin identities, changed reviews or a failed write leave both sets unchanged.
+This does not restore the game, quests, memories, dialogue, schedules, inventory or a playable branch.
+Deleting runtime data can leave a retained copy without an eligible owner.
+
 Playthrough Manager reviews a named transcript of ordinary delivered replies across loads, flat and VR.
 It uses the original request versions and exact context and history ownership. Load numbers are local
 to the archive, ordered by first included reply. A context marker is the event frontier recorded on
 that context. Neither the marker nor the load number identifies a physical save or a playable branch.
 
-Apply migration Version20270108150000 before using the panel. A five-minute browser review binds
-the name, source, destination and ordered projection. Commit checks them again under the save lock.
+A five-minute browser review binds the name, source, destination and ordered projection. Commit checks them again under the save lock.
 Copies read one retained snapshot into a fresh archive, independent of runtime deletion. There is no
 activation, automatic rollback, profile switching or legacy snapshot access. Archives persist separately
 and have no cleanup action. No session, actor binding, instruction, approval or pending work is copied.
@@ -451,8 +477,9 @@ model-answer review, migration or game run. VR is unavailable. See
 
 World Knowledge → Dynamic Knowledge opens Facts. Acquaintances and Rumors share the playthrough inspector.
 Search and state, source and severity filters run before pagination. Settings links open the global editor.
-Add rumor and Extend send the displayed playthrough and reject a different load owner. Article access,
-prompt selection and worker behavior are unchanged.
+Add rumor and Extend send the displayed playthrough and load key. Suppress and Restore also require
+the reviewed fact revision. Suppressed facts stay in history and leave prompts, daily scans and judging.
+Apply Version20270109130000 before serving the dashboard or starting workers.
 
 ## NPC World Knowledge tags
 
@@ -1117,6 +1144,12 @@ scene and no-scene publications, both cancellation paths,
 loaded ancestors, malformed or changed evidence and earlier-save exclusion.
 Flat public NPC-pair gameplay and separate VR acceptance remain open.
 
+## MiniMe v2
+
+[Native recall](../managers/MemoryManager/README.md) uses the existing memory service settings.
+Keep the local MiniMe listener on 8082 unless configured otherwise. Notifications already use 8092.
+Voice recall uses text only, including retargets, ambiguous older name-targeting clients and voice-rooted rechat. The optional classifier only affects the initial memory search. Service failure preserves text recall.
+
 ## Native memory recovery
 
 Automatic memory dispatch skips terminal and non-NPC rechat continuations when
@@ -1347,7 +1380,7 @@ configuration or database work. It is the first include of `lib/runtime_bootstra
 pages that act before bootstrap require it directly. Browser evidence (`Sec-Fetch-Site`, `Origin`, else
 `Referer`) must show the same scheme, Host and port, or a typed URL. `same-site` (another local port),
 `Origin: null` and unknown values are refused. A request with none of these headers is a native or operator
-client and passes, except an unsafe request with a browser User-Agent; the Quickstart MiniMe GET probe counts as
+client and passes, except an unsafe request with a browser User-Agent; the Quickstart MiniMe POST probe counts as
 unsafe and HEAD answers 405. This is CSRF defence, not authentication; loopback `Require local` stays the only access control.
 A Host-header allowlist blocks DNS rebinding, where a hostile name resolves to loopback and so matches its own Origin.
 Every `ui/` request (GET included, before the origin checks) must carry a Host that is `localhost`, `*.localhost`, an
@@ -1436,6 +1469,13 @@ Adventure Log month navigation skips months without entries. Browsing months lea
 
 The Settings menu searches the pages present in the rendered navigation. Only the Settings editor
 adds editable rows. Page selection reuses existing links and preserves the unsaved changes prompt.
+
+## Player-controlled inventory exchange
+
+The flat wheel now offers Exchange for the exact acknowledged placed NPC.
+The direct local check runs before display and again after explicit confirmation.
+Fallout owns item selection. No stack picker, automatic transfer or VR control.
+Check cancellation and focus restoration on the supported flat runtime.
 
 ## Social toast
 

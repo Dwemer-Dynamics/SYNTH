@@ -5,13 +5,16 @@ declare(strict_types=1);
 /**
  * Serves the hand-written rumors of the World Knowledge playthrough page (control/worldknowledge-play, rumors view;
  * managers/WorldKnowledgeManager/GameplayLearning) for the sole active load.
- * Both bodies accept an optional playthrough string to reject a stale dashboard write.
+ * Add and Extend accept an optional playthrough string to reject a stale dashboard write.
  *
  * - POST edit/worldknowledge/rumor                 plants one. Body: where (a place name or tag, or "everywhere"), text (at
  *        most 300 characters), lifetime_days (1 to 365, default 7). Heard at once by that place or every region, never judged
  *        and never spread. Answers {fact_id, audience, gamets, expires_gamets}.
  * - POST edit/worldknowledge/rumor/{fact_id}/extend   renews one live fact. Body: days (1 to 365). Once per fact and game
  *        day. Answers {fact_id, expires_gamets}.
+ *
+ * - POST edit/worldknowledge/rumor/{fact_id}/suppress or /restore requires playthrough, load_key and revision.
+ *   Changes visibility only. Answers {fact_id, suppressed}.
  *
  * Gates (the P09a edit API conventions): the dashboard's management guard (allowed host, same-origin), LocalAccess::allows()
  * (a web-server login, or a loopback peer naming this machine), the header "X-Synth-Request: edit-api" and an
@@ -39,9 +42,9 @@ if (!isset($route, $method)) {
         header('X-Content-Type-Options: nosniff');
     }
     $parts = explode('/', (string) $route);
-    $extend = count($parts) === 5 && $parts[2] === 'rumor' && $parts[4] === 'extend'
+    $rowEdit = count($parts) === 5 && $parts[2] === 'rumor' && in_array($parts[4], ['extend', 'suppress', 'restore'], true)
         && preg_match('/\A[1-9][0-9]{0,17}\z/', $parts[3]) === 1;
-    if (!$extend && $parts !== ['edit', 'worldknowledge', 'rumor']) {
+    if (!$rowEdit && $parts !== ['edit', 'worldknowledge', 'rumor']) {
         synthApiRefuse(404, 'Route not found', 'not_found');
         return;
     }
@@ -87,8 +90,11 @@ if (!isset($route, $method)) {
     try {
         synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
-        synthApiSend(200, ['ok' => true] + ($extend ? GameplayLearning::extendRumor((int) $parts[3], $body)
-            : GameplayLearning::plantRumor($body)));
+        synthApiSend(200, ['ok' => true] + match ($parts[4] ?? '') {
+            'extend' => GameplayLearning::extendRumor((int) $parts[3], $body),
+            'suppress', 'restore' => GameplayLearning::setRumorSuppressed((int) $parts[3], $body, $parts[4] === 'suppress'),
+            default => GameplayLearning::plantRumor($body),
+        });
     } catch (EditError $refused) {
         synthApiRefuse($refused->getStatus(), $refused->getMessage(), $refused->errorCode());
     } catch (\Throwable $error) {

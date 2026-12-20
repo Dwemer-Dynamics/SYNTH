@@ -220,7 +220,7 @@ public:
         if (request.name==Name::surrender ? !actor.IsInCombat() : fighting)
             return {Status::rejected,request.name==Name::surrender ? "the NPC is not fighting" : "the NPC is in combat or hostile"};
         if (request.name!=Name::surrender && request.name!=Name::pickup_item && request.name!=Name::take_held_item &&
-            FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
+            FlatWaitPackage::explicit_wait_owned(actor.GetFormID()) && !FlatWaitPackage::schedule_owner(request))
             return {Status::rejected,"the NPC is waiting for the player; release the wait first"};
         // A daily routine (NpcScheduleBook) never pulls a companion away from the player.
         if (request.action_id.starts_with("schedule:") && teammate(actor))
@@ -235,6 +235,15 @@ public:
             runtime::RuntimeActionResult result{Status::succeeded,"sampled schedule position"};
             result.at_place=near(actor,*marker,kPlaceRadius);
             result.observed_marker=marker->GetFormID();
+            result.schedule_loaded=loaded;
+            if (loaded && result.at_place && FlatWaitPackage::schedule_owner(request))
+                result.schedule_held=FlatWaitPackage::wait_observation(actor.GetFormID(),true).value_or(false);
+            // Straight-line estimate only. Never infer a path across interiors or worldspaces.
+            if (!loaded && !result.at_place && same_area(actor,*marker)) {
+                const auto remaining=distance(actor,*marker)-kPlaceRadius;
+                if (std::isfinite(remaining) && remaining>0 && remaining<=1440*kPlaceRadius)
+                    result.estimated_walk_minutes=static_cast<std::uint32_t>(std::ceil(remaining/kPlaceRadius));
+            }
             return result;
         }
         const char* function{};

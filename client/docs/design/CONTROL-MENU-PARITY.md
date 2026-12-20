@@ -2,6 +2,10 @@
 
 Source: `codex/response-flow-parity`, preserving the response-flow, subtitle and voice changes already present in this worktree. No publishing or version bump.
 
+## VR dashboard shortcuts
+
+Bind `SYNTHControl` to a dedicated keyboard key. Sharing a Windows virtual key with another SYNTH binding disables dashboard navigation, even for different scan codes such as Enter and keypad Enter. Keep Fallout in the foreground and close game menus. Tap once to refresh status and open Home in the desktop browser after the double-tap window (300 ms). Hold for 600 ms to show Settings on the HUD, then release. Tap to cycle through destinations, waiting for each label. Hold again to open the displayed page and refresh status. Double tap to cancel or leave the picker idle for ten seconds. The picker does not pause gameplay, capture controller input or edit settings inside the headset.
+
 ## In-game surface
 
 In the flat lane the `Hotkeys.SYNTHControl` scan-code binding opens SYNTH's own F4SE Menu Framework window. Like every SYNTH hotkey it ships as 0 (unbound) in `Data/F4SE/Plugins/SYNTH.ini`. It no longer launches a browser. An explicit Open Server Dashboard row remains available.
@@ -60,7 +64,7 @@ All nine `[Hotkeys]` scan codes (`TalkToNPC`, `ToggleVoice`, `StopTalking`, `SYN
 | Rebinding | SYNTH Hotkeys page or `SYNTH_custom.ini` | `SYNTH_custom.ini` | `SYNTH_custom.ini` only |
 | Conflict check | Framework registry only, on SYNTH's page | None | None |
 | `TalkToNPC` | Native chatbox with To: NPC picker | Clipboard text | Clipboard text |
-| `SYNTHControl` | This control menu | Unavailable | Opens the server dashboard and retries the server status request |
+| `SYNTHControl` | This control menu | Unavailable | Tap for dashboard and status retry, hold for desktop destinations |
 | `WriteDiary` | Dispatched | Dispatched | Dispatched for the NPC under the right-controller ray, else HMD gaze |
 | `PipVision` | Dispatched | Dispatched | Dispatched; VR capture acceptance unverified |
 

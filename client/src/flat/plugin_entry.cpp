@@ -7,6 +7,8 @@
 
 #if defined(SYNTH_WITH_F4SE)
 #include "fallout/flat/flat_fallout_runtime.hpp"
+#include "fallout/flat/ExchangeTarget.h"
+#include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_menu.hpp"
 #include "fallout/flat/flat_dialogue_subtitles.hpp"
 #include "fallout/flat/flat_rest_events.hpp"
@@ -293,7 +295,7 @@ void present_notification(std::string_view message) {
 [[nodiscard]] synth::runtime::RuntimeActionResult execute_runtime_action(
     const synth::runtime::RuntimeActionRequest& request) {
     if(request.name!=synth::runtime::RuntimeActionName::wait_here&&request.name!=synth::runtime::RuntimeActionName::release_wait &&
-        (synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.actor.form_id) ||
+        (synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.actor.form_id,&request) ||
          (request.recipient&&synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.recipient->form_id))))
         return {synth::runtime::RuntimeActionStatus::unavailable,"actor's wait transition is still settling or releasing"};
     return synth::adapters::commonlib::execute_action(request);
@@ -850,10 +852,13 @@ void pump_runtime_impl() {
         const auto runtime_paused = synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open() ||
             (configuration.behavior.pause_dialogue_in_menus && menu_mode);
         if (stop_requested) {
+            ++synth::adapters::commonlib::FlatInteractInspection::exchangeEpoch;
             cancel_control_wait();
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();
             session->stop_dialogue();
         }
+        if (synth::adapters::commonlib::FlatGiftMenu::take_exchange_failure(runtime->generation()))
+            present_notification("SYNTH exchange unavailable.");
         session->set_composing(chat_composing());
         session->set_runtime_paused(runtime_paused);
         // Queued even while BookMenu pauses dialogue or the server is still connecting; delivery waits for the grant
@@ -956,7 +961,11 @@ void pump_runtime_impl() {
             }
         } catch (...) {}
         if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active()) {
-            const auto stays = session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
+            synth::client::ScheduleEvidence evidence;
+            const auto stays = session->pump_npc_schedules(*runtime, {clock->first, clock->second}, evidence);
+            if (evidence.estimates_due) REX::INFO("SYNTH schedules: {} simulated trips due, arrival unconfirmed", evidence.estimates_due);
+            if (evidence.holds_finished) REX::INFO("SYNTH schedules: {} verified holds lasted to work end", evidence.holds_finished);
+            if (evidence.holds_verified) REX::INFO("SYNTH schedules: {} work holds physically verified", evidence.holds_verified);
             if (stays) REX::INFO("SYNTH schedules: {} work stays completed by position samples on day {} minute {}", stays, clock->first, clock->second);
         }
         // In-game chat panel (P48): the status HUD line, then the chatbox's History, Delete, scene note and Continue orders.
@@ -1524,6 +1533,34 @@ void pump_runtime_impl() {
             present_notification("SYNTH chat unavailable. Check F4SE Menu Framework.");
         if (auto request = flat_menu::take_request()) {
             using Kind = flat_menu::MenuRequest::Kind;
+            if (request->kind == Kind::exchange) {
+                // Consume synchronously on this pump only. Never enqueue a retry or synthesize a dialogue turn.
+                const auto& target = request->target;
+                using Inspection = synth::adapters::commonlib::FlatInteractInspection;
+                const auto allowed = [&] {
+                    return was_open && !flat_menu::captures_input() && !target.session.is_cancelled() &&
+                        target.session.generation() == menu_generation && !menu_mode && !regular_dialogue_blocked &&
+                        !synth::ui::MenuFramework::input_captured() && !synth::ui::Chatbox::is_open() &&
+                        !synth::ui::ControlMenu::is_open() && session.get() == menu_owner && session->connection_ready() &&
+                        request->save == Inspection::exchangeEpoch.load() &&
+                        request->lifetime && request->lifetime == Inspection::exchangeLifetime(target.playthrough_id);
+                };
+                if (!allowed()) return;
+                const auto fresh = runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), target.form_id);
+                if (!fresh || !allowed() || !runtime->current_native_capture(*fresh) || fresh->frame() <= request->frame ||
+                    fresh->captured_at() <= request->captured ||
+                    fresh->captured_at() - request->captured > std::chrono::milliseconds{250}) return;
+                const auto receipt = session->menu_receipt(target.session);
+                if (receipt != request->publication || !flat_menu::exchangeTarget(receipt, target, *fresh)) return;
+                synth::runtime::RuntimeActionRequest action{synth::runtime::RuntimeActionName::open_inventory,
+                    {target.form_id, target.origin_plugin, target.playthrough_id}, {}, target.session,
+                    fresh->captured_at() + std::chrono::seconds{2}, "wheel-exchange:" + std::to_string(request->opening),
+                    synth::runtime::RuntimeActorIdentity{0x14, "Fallout4.esm", target.playthrough_id}};
+                action.exchange_epoch = request->save;
+                const auto result = runtime->execute_action(action);
+                if (!result.pending) present_notification("SYNTH exchange unavailable.");
+                return;
+            }
             const bool lifeDashboard = request->kind == Kind::server_life || request->kind == Kind::server_life_history;
             if (lifeDashboard || request->kind == Kind::server_home || request->kind == Kind::server_player ||
                 request->kind == Kind::server_narrators || request->kind == Kind::server_plugins) {
@@ -2194,6 +2231,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     }
     case F4SE::MessagingInterface::kPostSaveGame:
         // F4SE reports the finished write of a save; the pump sends the one best-effort signal.
+        ++synth::adapters::commonlib::FlatInteractInspection::exchangeEpoch;
         save_created_pending.store(true, std::memory_order_release);
         return;
     case F4SE::MessagingInterface::kNewGame: {

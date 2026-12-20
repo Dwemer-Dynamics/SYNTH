@@ -61,8 +61,23 @@ counted as an extension failure, and the value continues unchanged. Events only 
 | `playthrough.started` | event, deferrable | first committed context for a playthrough across sessions and generations | `playthrough_id`, `gamets` (zero if unavailable) |
 | `game.event.recorded` | event, deferrable | each stored v2 observation in the admitted context, in history order | `event_id` (context event row), `playthrough_id`, `event_type`, `gamets`, `characters_present` (names), `payload` (`data`, `location`) |
 | `npc.registered` | event, deferrable | a runtime actor registration commits a new character | `playthrough_id`, `runtime_actor_id`, `actor_ref` |
+| `core.action.completed` | event, deferrable | first bound public game receipt or owned server task receipt on player text or audio input | `playthrough_id`, `action_id`, `action`, `outcome` |
+| `npc.saved` | event, deferrable | dashboard NPC patch or diary settings edit changed the stored row | `playthrough_id` (null for shared), `npc_id` |
+| `diary.published` | event, deferrable | new native diary result | `playthrough_id`, `id` (history event) |
+| `memory.recorded` | event, deferrable | each stored conversation summary or narrative | `playthrough_id`, `kind` (`summary` or `narrative`), `id` (summary row or narrative history event) |
+| `relationship.settled` | event, deferrable | each new directed relationship revision, including paired evaluations | `playthrough_id`, `id` (history event) |
+| `npc.plan.finished` | event, deferrable | one errand run ends, including a recurring cycle | `playthrough_id`, `plan_id` (opaque run ID), `status` (finished, interrupted or cancelled) |
 
-Only `Hooks::DEFERRABLE` events use the optional queue. The three observations above run after commit.
+Each start, arm or rearm stores a fresh plan ID. A recurring completion reports the previous ID.
+Observers never advance an errand. Deduplicate retries by playthrough and plan ID.
+
+A completed receipt can report refusal, cancellation, failure or expiry. Check `outcome` for `applied`.
+Private narrator actions, unissued proposals and preflight refusals are excluded. The six change
+events carry no dialogue, arguments, names, diary text, relationship details or edited values.
+Treat IDs as scoped references. Recheck visibility in the intended save before using an ID.
+A shared NPC edit belongs to no particular save. Restoring or copying rows emits no change events.
+
+Only `Hooks::DEFERRABLE` events use the optional queue. Stored changes are announced after commit.
 Replays skip dispatch. The recorded hook covers the context observation types used to finish the history
 frontier, including observed dialogue. It excludes later turn writes and private metadata. An existing
 binding or re-adoption never announces a new NPC. Delivery is best effort, with no historical backfill.

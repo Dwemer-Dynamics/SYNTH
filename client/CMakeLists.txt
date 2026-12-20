@@ -219,6 +219,8 @@ if(SYNTH_BUILD_VR)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/commonlib_capture.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/client/plugin_session.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/detail/runtime_base.hpp"
+    "src/fallout/vr/VrDashboard.h"
+    "src/fallout/vr/VrDashboard.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/vr/vr_fallout_runtime.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/settings_catalog.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/settings_store.hpp")

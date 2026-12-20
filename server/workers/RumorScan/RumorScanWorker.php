@@ -112,7 +112,7 @@ final class RumorScanWorker extends RuntimeWorker
                 GameplayLearning::rumor($load['playthrough_id'], $rumor['subject_tag'], $rumor['subject_name'], $rumor['text'],
                     $rumor['audience'], $rumor['place'], $rumor['regions'], 'rumor:' . $day['day'] . ':' . $number, $day['gamets']);
             }
-        });
+        }, $day['fact_ids']);
         \Logger::info('[' . self::NAME . '] game day ' . $day['day'] . ': ' . ($stored ? count($rumors) . ' rumors' : 'taken or load changed')
             . ($log === null ? ' (quiet day, no call).' : '.'));
 

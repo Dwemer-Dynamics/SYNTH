@@ -1,10 +1,17 @@
 # SYNTH developer handoff
 
+See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
+Only observed meeting arrivals enter context. Work and estimated travel remain local.
+
 ## Native dialogue captions
 
 On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an identical
 game caption. Keep the native text when voice availability is unknown. A subtitle does
 not identify a missing voice resource or authorize synthesis.
+
+## VR dashboard shortcuts
+
+The VR keyboard binding uses [HUD navigation](CONTROL-MENU-PARITY.md#vr-dashboard-shortcuts) and existing desktop dashboard routes. Motion-controller navigation and in-headset editing remain unsupported.
 
 ## Speech mix and music restoration
 
@@ -376,6 +383,17 @@ the reviewed DLL/PEX/backend are installed and hash verified. Next verify
 the correct NPC's free exchange opens and actual donations become gift facts.
 No fixed NPC bonus is used. See PROTOCOL.md. Menu gameplay remains unverified.
 
+## Flat Interact item evidence
+
+The wheel freezes one recipient. Item confirmation consumes its attempt even if
+the Fallout calendar is missing, unchanged or behind the offer. Capture serials
+and wall time can advance while the game is paused. Calendar progress alone
+cannot establish pause ownership or a completed simulation step after release.
+The native reader rejects missing UI, menu mode, visible freezes and missing
+save identity before and after inspection. Each stack belongs to one save
+lifetime, even after reloading the same playthrough. Clear samples cannot exclude
+an interruption between them. Keep the chooser hidden.
+Item evidence never authorizes a transfer.
 
 ## Installed player-pack gifts
 
@@ -465,6 +483,10 @@ reached the server. Same-world replacement keeps the UUID and latest ACK under
 a new writer epoch and runtime session; the C1 explicit ACK and revision rules are unchanged.
 No protocol, schema or endpoint changes. The main-menu revert and an early autosave are not
 verified in game. See ALPHA-ACCEPTANCE.md.
+
+## Rechat during playback
+
+See [queued speech](QUEUED-SPEECH.md#rechat-during-playback) for cancellation and scene checks. A pause invalidates the release capture. Recapture checks explicit listeners too. Only preparation can overlap playback. Voices remain sequential.
 
 ## Speech receipt checkpoint contract
 
@@ -1001,6 +1023,13 @@ the GNU GPL v3.0 (root `LICENSE`, chosen 2026-10-06). Both release packages ship
 and the release audit requires its exact bytes. `LICENSES/DIALECTIC-MIT.txt` covers the reused
 Dialectic material, and every third-party notice keeps its own terms. History and publication
 decisions remain open.
+
+## Player-controlled inventory exchange
+
+The flat wheel now offers Exchange for the exact acknowledged placed NPC.
+The direct local check runs before display and again after explicit confirmation.
+Fallout owns item selection. No stack picker, automatic transfer or VR control.
+Check cancellation and focus restoration on the supported flat runtime.
 
 ## Social toast
 

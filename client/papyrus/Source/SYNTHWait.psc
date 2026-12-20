@@ -515,9 +515,11 @@ Function GiftMenuByFormIds(String ticket, Int subjectId, Int cellId) Global
         Cell startCell = Game.GetForm(cellId) as Cell
         If subject && player && startCell && subject != player && CurrentGiftMenu(ticket)
             If !subject.IsDead() && !subject.IsDisabled() && !subject.IsInCombat() && !player.IsInCombat()
-                If subject.GetParentCell() == startCell && player.GetParentCell() == startCell && CurrentGiftMenu(ticket)
-                    subject.OpenInventory(True)
-                    admitted = True
+                If subject.GetParentCell() == startCell && player.GetParentCell() == startCell
+                    If !subject.IsHostileToActor(player) && !player.IsHostileToActor(subject) && subject.GetDistance(player) <= 512.0 && CurrentGiftMenu(ticket)
+                        subject.OpenInventory(True)
+                        admitted = True
+                    EndIf
                 EndIf
             EndIf
         EndIf
