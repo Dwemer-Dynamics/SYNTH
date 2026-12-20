@@ -311,8 +311,12 @@ SynthUi.page('server-logs', ctx => {
                     timer = window.setTimeout(() => advance('poll', tab), 2000);
                     return;
                 }
+                if (reply.state === 'outcome_unknown') {
+                    owner = turnId = '';
+                    return update('Outcome unknown. Check Launcher history before reconnecting.');
+                }
                 turnId = reply.next;
-                answer.textContent = reply.answer;
+                answer.textContent = typeof reply.answer === 'string' ? reply.answer : '';
                 update('Assistant turn ' + reply.state + '.', !!turnId);
             } catch {
                 if (tab === owner) update('Outcome unknown. Disconnect and check Launcher history before asking again.');
@@ -334,7 +338,11 @@ SynthUi.page('server-logs', ctx => {
             answer.textContent = '';
             try {
                 const reply = await closing;
-                update(reply.state === 'disconnected' ? 'Disconnected.' : 'Disconnected. Check Launcher history for cancellation.');
+                if (reply.state === 'disconnected') return update('Disconnected.');
+                const cancellation = reply.state === 'cancel_requested' ? 'Cancellation requested.'
+                    : reply.state === 'cancel_not_requested' ? 'Cancellation was not requested.'
+                    : 'Cancellation status unknown.';
+                update('Disconnected. ' + cancellation + ' Check Launcher history.');
             } catch {
                 update('Disconnect unconfirmed. Callback access for a running turn expires after one minute without polling.');
             }

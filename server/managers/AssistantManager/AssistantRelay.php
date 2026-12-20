@@ -91,12 +91,17 @@ final class AssistantRelay {
             $state = [];
             if ($id !== null) {
                 try {
-                    ($this->request)("requests/$id/cancel", []);
+                    $reply = ($this->request)("requests/$id/cancel", []);
+                    return ['state' => match ($reply['cancellation_requested'] ?? null) {
+                        true => 'cancel_requested',
+                        false => 'cancel_not_requested',
+                        default => 'cancel_unknown',
+                    }];
                 } catch (\Throwable) {
                     return ['state' => 'cancel_unknown'];
                 }
             }
-            return ['state' => $id ? 'cancel_requested' : 'disconnected'];
+            return ['state' => 'disconnected'];
         }
         if (($body->turn ?? null) !== $state['next']) {
             throw new RuntimeException();
@@ -134,11 +139,16 @@ final class AssistantRelay {
         if (!in_array($status, ['completed', 'failed', 'cancelled', 'outcome_unknown'], true)) {
             throw new RuntimeException();
         }
+        if ($status === 'outcome_unknown') {
+            // Retire the pairing so even a stale dashboard cannot retry this turn.
+            $state = [];
+            return ['state' => $status, 'answer' => 'Check Launcher history before reconnecting.'];
+        }
         unset($state['request'], $state['calls']);
         $state['expires'] = time() + 900;
         $state['next'] = bin2hex(random_bytes(16));
         return ['state' => $status, 'next' => $state['next'],
-            'answer' => $status === 'completed' && is_string($result['answer'] ?? null) ? $result['answer'] : ''];
+            'answer' => $status !== 'cancelled' && is_string($result['answer'] ?? null) ? $result['answer'] : ''];
     }
 
     /** Check identity before registering anything and pin the selected engine and manifest for submission. */

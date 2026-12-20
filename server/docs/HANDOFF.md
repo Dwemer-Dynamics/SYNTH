@@ -2,7 +2,7 @@
 
 ## DwemerDistro Assistant
 
-[Pairing and access](../managers/AssistantManager/README.md) require local Core registration. Only the separate Server Logs Assistant panel submits questions to Core.
+[Pairing and access](../managers/AssistantManager/README.md) require local Core registration. Only the separate Server Logs Assistant panel submits questions to Core. An unknown outcome ends the pairing. Check Launcher history before reconnecting.
 
 ## Merchant dialogue
 
