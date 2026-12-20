@@ -463,8 +463,9 @@ model-answer review, migration or game run. VR is unavailable. See
 
 World Knowledge → Dynamic Knowledge opens Facts. Acquaintances and Rumors share the playthrough inspector.
 Search and state, source and severity filters run before pagination. Settings links open the global editor.
-Add rumor and Extend send the displayed playthrough and reject a different load owner. Article access,
-prompt selection and worker behavior are unchanged.
+Add rumor and Extend send the displayed playthrough and load key. Suppress and Restore also require
+the reviewed fact revision. Suppressed facts stay in history and leave prompts, daily scans and judging.
+Apply Version20270109130000 before serving the dashboard or starting workers.
 
 ## NPC World Knowledge tags
 

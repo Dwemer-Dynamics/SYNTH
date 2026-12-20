@@ -64,7 +64,8 @@ final class GameplayKnowledge
             $steps = [];
             foreach ($item['spread'] as $step) {
                 if (is_int($step['after'] ?? null) && is_array($step['tags'] ?? null)) {
-                    $steps[] = ['after' => $step['after'], 'reached' => $item['judge'] !== 'none' && $step['after'] <= min($now, $expires),
+                    $steps[] = ['after' => $step['after'], 'reached' => !$item['suppressed']
+                        && $item['judge'] !== 'none' && $step['after'] <= min($now, $expires),
                         'expired_before_spread' => $item['expired'] && $step['after'] > $expires,
                         'tags' => array_values(array_filter($step['tags'], 'is_string'))];
                 }
