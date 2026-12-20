@@ -157,11 +157,16 @@ $navigation['synth'] = [
     // The dashboard groups Home and the diary destinations with the other Playthrough pages.
     ['key' => 'playthrough', 'menu' => 'world', 'label' => 'Playthrough', 'items' => array_merge(
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
-        $pick('settings', ['player']),
         $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory']),
         $pick('diaries', ['diaries', 'diaryarchive', 'diarycalendar']),
         $pick('roleplay', ['pipvision', 'quests', 'questgen', 'bgl', 'bglmap', 'bglhistory'])
     )],
+    ['key' => 'player', 'menu' => 'world', 'label' => 'Player', 'items' => [
+        ['key' => 'player', 'icon' => '👤', 'label' => 'Character', 'href' => '/configuration?tab=player#player-character'],
+        ['key' => 'player-voice', 'icon' => '🎙️', 'label' => 'Voice', 'href' => '/configuration?tab=player#player-voice'],
+        ['key' => 'player-dialogue', 'icon' => '💬', 'label' => 'Dialogue', 'href' => '/configuration?tab=player#player-dialogue'],
+        ['key' => 'player-diary', 'icon' => '📔', 'label' => 'Diary', 'href' => '/configuration?tab=player#player-diary'],
+    ]],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => array_merge(
         $pick('settings', ['npc', 'narrator']),
         $pick('hub', ['npcbio', 'factions'])

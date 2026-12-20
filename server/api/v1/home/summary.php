@@ -30,6 +30,7 @@ use Synth\Core\Entities\System\DiaryResult;
 use Synth\Core\Entities\System\LocationLegacy;
 use Synth\Core\Entities\System\Plugins;
 use Synth\Core\Entities\System\Quest;
+use Synth\Core\Entities\System\VisualContext;
 use Synth\Managers\ConfigManager\ConfigManager;
 use Synth\Managers\WorldKnowledgeManager\Fallout\StoredStats;
 
@@ -91,6 +92,8 @@ if (!isset($route, $method)) {
                 'tts_elevenlabs_stability', 'tts_elevenlabs_similarity_boost', 'tts_elevenlabs_style',
                 'tts_elevenlabs_use_speaker_boost', 'tts_elevenlabs_v3_audio_tags'];
             $gameKeys = ['stats', 'inventory', 'equipment', 'skills', 'survival'];
+            // A load transition during the summary must not authorize a gallery on either side.
+            $scope = VisualContext::playerPortraitScope();
             $snapshot = ConfigManager::playerSummary(array_merge(['appearance', 'bio', 'bio_known_by_all',
                 'speech_style', 'diary_enabled', 'auto_diary_enabled', 'auto_diary_wait_enabled'], $voiceKeys),
                 array_merge(['player_name'], $gameKeys));
@@ -118,6 +121,8 @@ if (!isset($route, $method)) {
                 'quests' => Quest::activeList(50),
                 'readables' => ContextEvent::readingEvents(25),
             ];
+            $answer['portrait_scope'] = $scope !== null && $scope === VisualContext::playerPortraitScope($answer['player']['name'])
+                ? $scope : null;
         }
     } catch (\Throwable $error) {
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'home', $route . ' read failed: ' . get_class($error));

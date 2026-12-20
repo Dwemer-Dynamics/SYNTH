@@ -77,6 +77,7 @@ Short description, Background (including legacy expertise), Appearance, Personal
 | Audio input | Immutable request ownership; valid recognized-empty LocalWhisper success ends without dialogue/actions and shows a retry notice | Quiet and spoken return checks open |
 | Wait commands | Explicit text/audio, negotiated flat capabilities, strict owned NPC and empty arguments | New return check open |
 | Enemy naming | Current responder's captured opponent overrides older guesses; absent identity stays unknown | Molerat return check open |
+| Player dashboard | Character, voice, dialogue and diary links. Manual PipVision pin and reset per loaded playthrough | Automatic portraits unavailable. Flat and VR checks open |
 | NPC conversations | Owned two-NPC idle origins, eligible random modes and finite proven continuations | Idle and post-player checks open |
 
 The dated sections below are historical checkpoints, newest first. Their dates, hashes and

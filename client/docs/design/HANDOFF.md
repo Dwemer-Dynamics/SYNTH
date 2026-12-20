@@ -3,6 +3,12 @@
 See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
 Only observed meeting arrivals enter context. Work and estimated travel remain local.
 
+## Native dialogue captions
+
+On flat 1.11.240, [HUD ownership](NATIVE-SUBTITLE-AUDIT.md) also checks for an identical
+game caption. Keep the native text when voice availability is unknown. A subtitle does
+not identify a missing voice resource or authorize synthesis.
+
 ## Speech mix and music restoration
 
 See [game audio and speech](NPC-SPEECH-OWNERSHIP.md#game-audio-and-speech).
@@ -54,6 +60,11 @@ At up to 700 pixels wide and 540 pixels high, the Advanced drawer uses at most
 
 Open Profiles → Models & quick slots. Select Global or an exact saved profile, review one
 change and save. The menu does not assign an NPC. See [ownership and recovery](CONTROL-MENU-PARITY.md#model-selection).
+
+## Player portraits
+
+The flat Player shortcut opens the dashboard character section through the existing dashboard grant.
+The dashboard owns gallery changes. The shortcut does not request a capture.
 
 ## Flat Profile sidebar
 

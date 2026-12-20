@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_diary_input_source. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Reads core_diary_input_source. Publication pins linked Event Log rows until the result commits.
 
 declare(strict_types=1);
 
@@ -35,6 +35,18 @@ final class DiaryInputSourceDao
         }
 
         return true;
+    }
+
+    /** Wait for pending deletes before rechecking frozen evidence in the publication transaction. */
+    public function lockPublicationSources(int $inputId): int
+    {
+        return count($this->connection()->fetchFirstColumn(
+            'SELECT e.rowid FROM public.core_diary_input_source s
+             JOIN public.core_history_event h ON h.id = s.history_event_id
+             JOIN public.core_context_event e ON e.rowid = h.eventlog_rowid
+             WHERE s.input_id = ? ORDER BY e.rowid FOR SHARE OF e',
+            [$inputId]
+        ));
     }
 
     /**

@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Saved songs
+
+- [ ] On flat and VR separately, select two saved tracks, verify exact speaker and mix, pause and resume via menus, then interrupt, load another save and check for stale audio or music attenuation.
+- [ ] Verify missing media, combat, another profile and a same-name NPC fail closed. Check text fallback, interrupted delivery and natural completion against stored receipts.
+
 ## Resurrection ownership
 
 - [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.
@@ -17,6 +22,15 @@
 
 - [ ] With more than 200 saves, browse to the end on Home and Control. Fail a page read and
   verify Retry restores that page. Check Active with the active save on another page.
+
+## Event Log row actions
+
+- [ ] Race publication against a source delete in both orders. Confirm only one succeeds.
+      Race Undo against save rollback and verify only unrelated archived lines can return.
+
+- [ ] Select one event, cancel Delete on another, then confirm it and undo. Check that only
+      the named line changes and diary-linked lines stay. Check saved and missing portraits,
+      namesakes across saves and the absence of row actions during Auto refresh.
 
 ## Event Log recovery
 
@@ -44,6 +58,13 @@
 - [ ] Choose a prompt and reload its address. Fail the list read, then use Try again.
   Confirm the same prompt opens and no edits are submitted. Cancel switching away
   from an unsaved draft and verify both the draft and address stay unchanged.
+
+## Player portraits
+
+- [ ] Open Player before loading a save, switch loads during gallery refresh and lose a pin reply.
+      Check both portraits clear, stale buttons cannot write and unsaved text survives.
+- [ ] Pin a picture with an unsaved biography. Verify the Player and diary images change together.
+      Switch saves before another write and check rejection. Reset and verify the picture survives.
 
 ## Missing NPC portraits
 

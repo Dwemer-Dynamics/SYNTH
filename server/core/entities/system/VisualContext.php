@@ -20,6 +20,16 @@ final class VisualContext extends AbstractVisualContext
         return self::copyOf($mapped);
     }
 
+    /** Bind the Player summary without loading images or reading the pin. */
+    public static function playerPortraitScope(?string $displayedName = null): ?string {
+        return VisualContextDao::current()->playerPortraitScope($displayedName);
+    }
+
+    /** The Player page never edits the underlying gallery record. */
+    public static function playerPortrait(?string $expected = null, ?string $choice = null): ?array {
+        return VisualContextDao::current()->playerPortrait($expected, $choice);
+    }
+
     /** Gallery rows, locked first, newest first. @return list<array<string, mixed>> */
     public static function galleryRows(int $limit): array
     {

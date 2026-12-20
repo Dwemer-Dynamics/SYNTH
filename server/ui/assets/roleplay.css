@@ -16,6 +16,9 @@
 /* Event Log rows */
 .roleplay-view .roleplay-type { display: inline-block; padding: 0 var(--synth-space-2); color: var(--synth-accent); background: var(--synth-surface-2); border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-xs); font-family: var(--synth-font-mono); font-size: .75rem; white-space: nowrap; }
 .roleplay-view .roleplay-text { min-width: 280px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.roleplay-view .roleplay-person { display: flex; align-items: center; gap: 6px; min-width: 120px; }
+.roleplay-view .roleplay-person + .roleplay-person { margin-top: 3px; }
+.roleplay-view .roleplay-person img { flex: none; border-radius: 50%; object-fit: cover; }
 .roleplay-view .roleplay-people { max-width: 220px; overflow-wrap: anywhere; }
 .roleplay-view .roleplay-edit-bar { margin-top: 0; }
 .roleplay-view .roleplay-event-filters { align-items: center; gap: var(--synth-space-3); margin-bottom: var(--synth-space-2); }

@@ -2235,13 +2235,14 @@ public:
                               : "SYNTH open microphone unmuted");
     }
 
-    enum class DashboardPage { home, plugins, life, life_history, narrators, models, profiles, prompts, settings, npcs };
+    enum class DashboardPage { home, plugins, life, life_history, narrators, player, models, profiles, prompts, settings, npcs };
 
     // Only native routes may extend the validated server base. Never accept a renderer URL.
     bool open_control_panel(DashboardPage page = DashboardPage::home, std::uint64_t profile = 0) {
         auto target = configuration_.server.base_url +
             (page == DashboardPage::life ? "ui/?section=roleplay&tab=bgl" :
              page == DashboardPage::life_history ? "ui/?section=roleplay&tab=bglhistory" :
+             page == DashboardPage::player ? "ui/configuration?tab=player#player-character" :
              page == DashboardPage::narrators ? "ui/configuration?tab=narrator" :
              page == DashboardPage::models ? "ui/configuration?tab=settings&settings_tab=global-connectors" :
              page == DashboardPage::profiles ? "ui/configuration?tab=profiles" :

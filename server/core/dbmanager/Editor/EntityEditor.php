@@ -171,6 +171,10 @@ final class EntityEditor
     public function list(string $name, array $query): array
     {
         $columns = $this->columns($name);
+        $portraits = $name === 'context-event' && ($query['portraits'] ?? null) === '1';
+        if ($portraits) {
+            unset($query['portraits']);
+        }
         foreach (array_keys($query) as $parameter) {
             if (!in_array($parameter, self::LIST_PARAMETERS, true)) {
                 throw EditError::invalid('Lists accept only limit, offset, order, q, filter[column], prefix[column] and exclude[column].', 'unknown_parameter');
@@ -279,12 +283,63 @@ final class EntityEditor
             $types
         )->fetchAllAssociative();
 
+        $items = array_map(fn (array $row): array => $this->toArray($name, $row), $rows);
+        if ($portraits && $items !== []) {
+            $pictures = $this->eventPortraits(array_column($items, 'rowid'));
+            foreach ($items as $index => $item) {
+                $items[$index]['portraits'] = $pictures[$item['rowid']] ?? [];
+            }
+        }
+
         return [
-            'items' => array_map(fn (array $row): array => $this->toArray($name, $row), $rows),
+            'items' => $items,
             'total' => $total,
             'limit' => $limit,
             'offset' => $offset,
         ];
+    }
+
+    /** Match recorded names only within the event's own snapshot. Never guess between namesakes. */
+    private function eventPortraits(array $ids): array
+    {
+        $rows = $this->db()->fetchAllAssociative(<<<'SQL'
+            SELECT e.rowid, recorded.display_name, max(n.metadata->>'portrait') AS picture,
+                max(n.metadata->>'portrait_media_id') AS media
+            FROM public.core_context_event e
+            JOIN public.core_runtime_context c ON c.session_id=e.synth_session_id AND c.generation=e.synth_generation
+                AND c.snapshot_sequence=e.synth_context_sequence AND c.playthrough_id=e.sess
+            -- A target may also appear in the audience. Collapse only identical name and identity pairs.
+            JOIN LATERAL (
+                SELECT c.context_payload#>>'{player,display_name}', c.player_identity_id::text
+                UNION
+                SELECT c.context_payload#>>'{target,display_name}', c.target_identity_id::text
+                UNION
+                SELECT entry.actor->>'display_name', c.audience_identity_ids->>(entry.ordinality::int - 1)
+                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.context_payload->'audience')='array'
+                    THEN c.context_payload->'audience' ELSE '[]'::jsonb END) WITH ORDINALITY AS entry(actor, ordinality)
+            ) AS recorded(display_name, identity_id) ON recorded.display_name=ANY(string_to_array(e.people, '|'))
+            LEFT JOIN public.core_actor_identity a ON a.game='fo4' AND a.playthrough_id=c.playthrough_id
+                AND a.id<>c.player_identity_id
+                AND a.id=CASE WHEN recorded.identity_id ~ '^[1-9][0-9]{0,18}$'
+                    AND (length(recorded.identity_id)<19 OR recorded.identity_id<='9223372036854775807')
+                    THEN recorded.identity_id::bigint END
+            LEFT JOIN public.core_npc n ON n.actor_identity_id=a.id
+                AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id=c.playthrough_id)
+            WHERE e.rowid=ANY(CAST(? AS bigint[]))
+            GROUP BY e.rowid, recorded.display_name HAVING count(*)=1
+            SQL, ['{' . implode(',', array_map('intval', $ids)) . '}']);
+
+        $pictures = [];
+        foreach ($rows as $row) {
+            $picture = (string) $row['picture'];
+            $media = (string) $row['media'];
+            if (preg_match('~\Aprofile/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif)\z~', $picture)) {
+                $pictures[$row['rowid']][$row['display_name']] = $picture;
+            } elseif (preg_match('~\Amedia/[a-f0-9]{64}\z~', $media)) {
+                $pictures[$row['rowid']][$row['display_name']] = $media;
+            }
+        }
+        return $pictures;
     }
 
     /**

@@ -156,6 +156,7 @@
 #browser-home-button { grid-area: 3 / 3; }
 #server-plugins-button { grid-area: 4 / 1; }
 #narrators-button { grid-area: 4 / 2; }
+#player-button { grid-area: 4 / 3; }
 #master-settings-button { grid-area: 5 / 1; }
 /* At enlarged scale, pack only if a granted slot falls below the viewport.
    Each row adds 54px plus a 10px gap. Allow half a pixel for rounding.
@@ -178,6 +179,9 @@
 }
 @container narrow-launcher (height < 437.5px) {
     #shortcuts:has(#master-settings-button) > .setting-btn { grid-area: auto; }
+}
+@container narrow-launcher (height < 373.5px) {
+    #shortcuts:has(#player-button) > .setting-btn { grid-area: auto; }
 }
 @container narrow-launcher (height < 309.5px) {
     #shortcuts:has(#browser-home-button, #server-plugins-button) > .setting-btn { grid-area: auto; }
@@ -281,6 +285,7 @@
     #browser-home-button { grid-area: 5 / 1; }
     #server-plugins-button { grid-area: 5 / 2; }
     #narrators-button { grid-area: 6 / 1; }
+    #player-button { grid-area: 6 / 2; }
     #master-settings-button { grid-area: 7 / 1; }
     #master-modal .choices { --rows: 7; }
     #master-modal .prisma-panels-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -292,6 +297,7 @@
     #browser-home-button { grid-area: 9 / 1; }
     #server-plugins-button { grid-area: 10 / 1; }
     #narrators-button { grid-area: 11 / 1; }
+    #player-button { grid-area: 12 / 1; }
     #master-settings-button { grid-area: 13 / 1; }
     #master-modal .choices { --rows: 13; }
     #master-modal .prisma-panels-layout { grid-template-columns: 1fr; }
