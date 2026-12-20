@@ -6,6 +6,7 @@
       Check missing, delayed and present audio. Cancel or advance SYNTH while the line is
       visible. Verify native text survives, no extra voice or receipt appears, and the next
       caption works after native clear. Repeat with source contention and save reload.
+      With a stale matching source and empty HUD, cancel the first line and verify the next appears.
 
 ## Speech mix and music restoration
 
