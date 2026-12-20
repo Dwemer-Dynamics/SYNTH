@@ -2645,8 +2645,14 @@ private:
             return;
         }
         if (const auto* status = std::get_if<protocol_native::Status>(&line.payload);
+            status && status->code == "room_rental_dialogue") {
+            rechat_.drop_direct_parent(line);
+            push_notification("Use Talk and choose the room option if offered. SYNTH has not charged you.");
+            return;
+        }
+        if (const auto* status = std::get_if<protocol_native::Status>(&line.payload);
             status && status->code == "combat_identification_complete") {
-            rechat_.drop_combat_parent(line);
+            rechat_.drop_direct_parent(line);
             return;
         }
         if (const auto* status = std::get_if<protocol_native::Status>(&line.payload);

@@ -1,5 +1,9 @@
 # SYNTH developer handoff
 
+## Room rentals
+
+An innkeeper referral leaves payment and bed ownership with Fallout. Use Talk to see whether the room is available.
+
 See [flat work holds and offscreen estimates](NPC-TASKS.md#offscreen-estimates-and-owned-work-holds).
 Only observed meeting arrivals enter context. Work and estimated travel remain local.
 

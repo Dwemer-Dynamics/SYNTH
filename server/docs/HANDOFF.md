@@ -1,5 +1,9 @@
 # SYNTH server developer handoff
 
+## Room rentals
+
+See [room rental dialogue](../managers/ActionsManager/README.md). Standard requests at three base-game inns end before action selection.
+
 ## Merchant dialogue
 
 Background Life separates off-screen shop rates, past lots and vendor chest base values. The seller's

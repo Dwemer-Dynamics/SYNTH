@@ -1,5 +1,9 @@
 # SYNTH open-alpha acceptance
 
+## Room rentals
+
+- [ ] On flat and VR check the Talk hint, decline without payment, rent through the game and check caps, bed, reload, expiry and proprietor death.
+
 ## Native dialogue captions
 
 - [ ] On flat, replace a SYNTH caption with a game line using identical speaker and text.
