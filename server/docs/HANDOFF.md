@@ -509,6 +509,8 @@ Each private narrator revision stores `narrator_actions_enabled` (migration 2027
 Older revisions follow the Action Catalog. Edits without the field inherit the previous choice.
 Apply the new revision in game to change that save. Off skips the action decision and prevents
 intent publication. On still requires a supported action, capability and player confirmation.
+After the decision, the server drops the offer if the chosen action lost eligibility or its effective
+catalog revision changed. A change to another action leaves the choice intact.
 Bring NPC moves an existing registered actor. It cannot create a character.
 
 The optional private narrator contract adds separate immutable definition revisions and save-branched private

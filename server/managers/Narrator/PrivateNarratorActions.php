@@ -39,9 +39,9 @@ final class PrivateNarratorActions
      * The action codes this request may offer: the client negotiated narrator.actions.v1 and can ask the player, the
      * action's own capability is granted, and the Action Editor has it switched on for the narrator.
      * @param array<string, mixed> $event
-     * @return list<string>
+     * @return array<string, string> Eligible code to effective catalog revision.
      */
-    public static function offered(array $event): array
+    public static function offeredRevisions(array $event): array
     {
         $capabilities = is_array($event['capabilities'] ?? null) ? $event['capabilities'] : [];
         if (!in_array(self::CAPABILITY, $capabilities, true) || !ActionEligibility::confirmAvailable($event, $capabilities)) return [];
@@ -54,7 +54,8 @@ final class PrivateNarratorActions
         foreach ($catalog as $action) {
             if (!in_array($action['code'], self::CODES, true) || !$action['activated'] || !($action['offers']['narrator'] ?? false)
                 || !in_array($action['capability'], $capabilities, true)) continue;
-            $offered[] = $action['code'];
+            $revision = $action['revision'] ?? null;
+            if (is_string($revision) && $revision !== '') $offered[$action['code']] = $revision;
         }
         return $offered;
     }
@@ -126,7 +127,7 @@ final class PrivateNarratorActions
                 'SpawnCaps' => 'Give the player caps. Set "amount" to the number of caps the player asked for.',
                 'SpawnItem' => 'Give the player an item. Set "item" to the item\'s name and "amount" to how many.',
                 'TeleportActor' => 'Fast travel the player to a place they named. Set "location" to the place\'s name.',
-                'BringNpc' => 'Bring one person the player named to the player\'s side. Set "npc" to one name from "npcs".',
+                'BringNpc' => 'Move one existing registered person the player named to the player\'s side. Set "npc" to one name from "npcs". Choose "none" for requests to create or duplicate a person.',
             };
         }
         $system = 'You decide whether a private narrator in Fallout 4 also acts in the game after its reply. The player must'
@@ -171,6 +172,7 @@ final class PrivateNarratorActions
      */
     public static function arguments(array $choice, string $player, array $npcs = []): ?array
     {
+        if (!in_array($choice['code'], self::CODES, true)) return null;
         if ($choice['code'] === 'BringNpc') {
             $npc = self::chosenNpc(strval($choice['npc'] ?? ''), $npcs);
             return $npc === null ? null : ['target_name' => $npc['name']];

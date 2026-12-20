@@ -657,7 +657,8 @@ final class PrivateNarratorManager
     private function offerAction(array $event, array $context, string $player, string $said, string $reply, array $connector): void
     {
         try {
-            $offered = $this->legacy(fn(): array => PrivateNarratorActions::offered($event));
+            $revisions = $this->legacy(fn(): array => PrivateNarratorActions::offeredRevisions($event));
+            $offered = array_keys($revisions);
             if ($offered === [] || !is_array($context['player'] ?? null)) return;
             // Bring NPC is offered only for a line that names a registered NPC; a failed read drops only that option.
             $npcs = [];
@@ -672,8 +673,10 @@ final class PrivateNarratorManager
                 PrivateNarratorActions::choiceMessages($offered, $player, $said, $reply, $npcs), action: true), $offered);
             if ($choice === null) return;
             $arguments = $this->legacy(fn(): ?array => PrivateNarratorActions::arguments($choice, $player, $npcs));
-            // The catalog may have changed during the decision. Recheck before issuing the single intent.
-            if ($arguments === null || !in_array($choice['code'], $this->legacy(fn(): array => PrivateNarratorActions::offered($event)), true)) return;
+            if ($arguments === null) return;
+            // A still-enabled action can have changed while the decision ran. Ignore edits to other actions.
+            $current = $this->legacy(fn(): array => PrivateNarratorActions::offeredRevisions($event));
+            if (($current[$choice['code']] ?? null) !== $revisions[$choice['code']]) return;
             $action = PrivateNarratorActions::wire($event, $context['player'], $choice['code'], $arguments, 1, $npcs);
             $ticks = $context['payload']['world']['game_time_ticks'] ?? 0;
             $this->output->assertActive();
