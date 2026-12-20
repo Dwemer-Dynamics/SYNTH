@@ -1,6 +1,6 @@
 # Companion orders: Follow, Stop Following, Take a Seat and Set Pace
 
-Source and off-game tests only. Nothing here was run in the game. The flat adapter exists but is off by
+Source and off-game tests only. Nothing here was run in the game. Both runtime adapters are off by
 default: the capabilities are advertised only with `[Actions] CompanionOrders=true` and the updated
 `SYNTH.esp` and `SYNTHWait.pex`.
 
@@ -33,7 +33,7 @@ negotiated. The approach quest is conversation-owned (bounded, listener alias), 
   ground, then waits. A seat that could not be reached is skipped for ten minutes; an occupied seat is retried
   later. It takes copied observations and an injected clock.
 - **Capabilities.** `action.follow_player`, `action.stop_following`, `action.take_a_seat` and
-  `action.order_verified`, flat only, and only when `IFalloutRuntime::orders_ready()` is true (default false).
+  `action.set_pace` and `action.order_verified` require a ready adapter.
 
 Paired server change: `server/docs/COMPANION-ORDERS.md`.
 
@@ -97,8 +97,18 @@ Paired server change: `server/docs/COMPANION-ORDERS.md`.
     actor dies, is disabled or is deleted. Set Pace refuses it (`no_follow_order`).
   - `action.follow` is listed last in the manifest, so a full manifest drops it first.
 - **Gating**: `FlatFalloutRuntime::orders_ready()` is true only when `SYNTH.esp` has the quest and every slot's
-  packages (including the pace packages) and the natives are bound; the session adds `[Actions] CompanionOrders` (default `false`). VR keeps
-  `unsupported_runtime` and never advertises the orders.
+  packages (including the pace packages) and the natives are bound; the session adds `[Actions] CompanionOrders` (default `false`). VR also requires `dialogue.native_turn`, the owned turn acknowledgement and exact listed action.
+- **VR 1.2.72** uses the same four slots. It checks the VR mappings and typed records, binds the three order
+  callbacks and requires a successful reset with all 32 aliases independently observed empty. If this takes
+  longer than two seconds, dialogue starts without orders for that session. A late script cannot grant orders.
+  Settings reload revokes the old ticket immediately. A stack past its last ownership check may finish
+  writing before its terminal callback. Reset waits for that callback even across repeated reloads.
+  Without it, orders stay unavailable. Failed releases back off per slot while other slots take turns.
+  Before success the game checks the exact slot aliases and active package. Stop checks both run-once and
+  regular packages and leaves other roles alone. Seat selection inspects up to 512 cell references.
+- **Build** the VR controller with `python plugin/build_wait_script.py --vr --compiler <Caprica.exe> --imports <imports>`.
+  It compiles the order section alone into `out/vr-orders`. Build the flat controller separately without
+  `--vr`. The packager verifies the matching source and provenance. Wait Here and Release Wait remain flat-only.
 
 ## Group orders
 
@@ -110,7 +120,7 @@ refuses it elsewhere).
   the same request, turn and live token. Each member is claimed once per line, at most 5, and a line never carries
   both a single order and group orders.
 - **Live check.** Every member is checked again before dispatch: `prepare_order_action` needs it captured, alive,
-  enabled, out of combat and not hostile, and the flat adapter checks it is loaded and live on the game thread.
+  enabled, out of combat and not hostile, and the runtime adapter checks it is loaded and live on the game thread.
 - **Late members.** Each order has its own receipt. A member that misses its deadline or finds every order slot in
   use (4 slots) is reported as timed out or unavailable, never as success.
 - **Defaults.** `[Actions] CompanionOrders=false` keeps the order capabilities off.
@@ -122,7 +132,7 @@ refuses it elsewhere).
 2. `SYNTHWait.pex` must be rebuilt for modes 3 and 4 and the 32-alias reset (it already needs a rebuild after #516
    and #518). `SYNTH.esp` must be regenerated for the pace and follow-actor packages.
 3. In-game: Follow an actor through a load door, the actor dying or leaving, and a Stop.
-4. VR: no adapter, no capability.
+4. VR headset acceptance including script registration, alias reset and foreign follower preservation.
 
 ## Tests
 

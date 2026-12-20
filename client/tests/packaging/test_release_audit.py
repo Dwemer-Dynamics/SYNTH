@@ -113,7 +113,7 @@ class ReleaseAuditTests(unittest.TestCase):
                 audit_path(stage, "vr")
             target.unlink()
         owned = stage / 'Data/Scripts/SYNTHNative.pex'
-        owned.parent.mkdir()
+        owned.parent.mkdir(exist_ok=True)
         owned.write_bytes(b'not an audited native PEX')
         with self.assertRaisesRegex(AuditError, 'incomplete owned Papyrus bundle'):
             audit_path(stage, 'vr')

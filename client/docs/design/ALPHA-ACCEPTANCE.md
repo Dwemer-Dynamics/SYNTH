@@ -6,6 +6,21 @@ On each supported flat build, compare the server command with both lists after s
 including duplicate labels, price perks and changing quantities. Check rejection after cancel, vendor
 switch, pending transfer, pause and reload. Confirm older clients and VR return no offer.
 
+## VR companion orders
+
+- [ ] Verify missing or stale scripts and missing mappings keep orders unavailable without losing dialogue.
+- [ ] With CompanionOrders enabled, verify Follow Player, Follow Actor, pace, seat and Stop on the exact NPC.
+- [ ] Check a native follower, a settler and another mod's follower retain their roles after Stop and reload.
+- [ ] Interrupt pending calls with combat, cancellation and load. Check saved aliases clear and stale replies fail.
+
+## Optional VR observations
+
+- [ ] Test 1.2.72 with and without the observer, on new and existing saves. Confirm quest startup,
+  registrations after reload, no stale callbacks, no grants from older peers and no unrelated world feeds.
+- [ ] Read a nearby perk magazine twice, then a private note. Verify one addressed title and no body.
+- [ ] Complete and interrupt sleep and wait separately. Cancel before starting and load mid-rest.
+  Check each history row, ignored mod events, lost acknowledgements and bounded retries.
+
 ## Native dialogue captions
 
 - [ ] On flat, replace a SYNTH caption with a game line using identical speaker and text.
@@ -16,7 +31,8 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 
 ## VR dashboard shortcuts
 
-- [ ] In Fallout 4 VR, verify a tap refreshes status and opens Home once. Hold for the HUD, check readability and wraparound, then open each desktop destination. Check browser refusal and server outage. Double tap, wait ten seconds, switch focus, open the Pip-Boy, halt and reload while holding. Verify no stale selection or delayed launch and require a fresh press after each interruption.
+- [ ] Test left and right A and Grip with dedicated OpenVR bindings. Check controller tap for chat, hold for HUD, both HUD choices without a browser and all ten Web pages. Confirm no duplicate game action. Try unsupported buttons, absent runtime, role swaps, lost tracking, overlay, mixed keyboard input, chords and reload while held. Require neutral recovery and verify keyboard fallback. Check text clipping and HUD delays during speech.
+- [ ] In Fallout 4 VR, verify a keyboard tap refreshes status and opens Home once. Hold for the HUD, check readability and wraparound, then open each desktop destination. Check browser refusal and server outage. Double tap, wait ten seconds, switch focus, open the Pip-Boy, halt and reload while holding. Verify no stale selection or delayed launch and require a fresh press after each interruption.
 
 ## Speech mix and music restoration
 
@@ -28,6 +44,13 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 - [ ] Test Pip-Boy with pause on and off, resume position and no stale start after load.
       Walk behind a wall, submerge each actor, emerge and clear the wall. Verify Muffle
       off and nonspatial voices stay clear. Check VR headset movement and missing mappings.
+
+## VR container observations
+
+- [ ] On VR 1.2.72 exchange items both ways with one living NPC. Compare net HUD
+      counts with both inventories. Check unchanged close, equip only, a different
+      target, a partial inventory, combat, cancel, reload and missing mappings.
+      Expect no stale notice, server gift attribution or automated movement.
 
 ## VR equipment
 
@@ -436,7 +459,10 @@ See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
 
 ## World events
 
-- [x] Off game: closed schema and fixtures, codec against the golden bytes, bounded delivery queue, VR never advertises.
+- [x] Off game: closed schema and fixtures, codec against the golden bytes, bounded delivery queue.
+- [ ] VR 1.2.72 with each mapping missing and with an older server stays silent. With both grants check player
+  entry, exit, NPC entry, named switches, DetailEvents off, workshop, repeated bases, retry, load and menu reset.
+  Check one history row per admitted event and no quest, sleep or reading inference.
 - [ ] Flat in game: a companion sitting down, the player picking up an item, and giving or taking items in a companion's
   inventory each report once; a second pickup of the same item within 30 seconds does not.
 - [ ] Flat in game: the player or a companion entering bleedout reports `downed`; the bleedout slot log line says installed.
@@ -447,7 +473,7 @@ See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
   combat; "take a seat" walks it to a free chair nearby and it sits; "stop following" releases it and a native companion
   keeps following; a save made mid-order loads with no order held.
 - [ ] Model answers: a nearby NPC can refer to these events.
-- [ ] VR: builds, and no world event is sent.
+- [ ] VR builds without flat event hooks or world reaction prompts.
 
 See [WORLD-EVENTS.md](WORLD-EVENTS.md). No gameplay or deployment proof.
 

@@ -5,7 +5,7 @@
  *
  * The model names the actor in the Follow target slot. The server resolves that name to exactly one captured actor, as
  * Move To does; an ambiguous or unknown name sends nothing. The player is not a target here: response.php sends Follow
- * Player instead. The order rides the NPC's own first reply line like the other companion orders, and the flat game
+ * Player instead. The order rides the NPC's own first reply line like the other companion orders, and the game
  * checks again that the actor is alive, loaded and within 1024 units in the NPC's cell or worldspace. It rides
  * [Actions] CompanionOrders: nothing is offered until the client advertises action.follow. See docs/COMPANION-ORDERS.md.
  */
@@ -25,12 +25,13 @@ final class FollowActorOrder
     /** The detail prefixes of a Follow the game refused. */
     public const REFUSALS = ['target_unavailable', 'records_missing'];
 
-    // Owned flat player text/audio input only, like the other companion orders; autonomous, narrator and VR turns never
+    // Owned player text/audio input only, like the other companion orders; autonomous and narrator turns never
     // issue it.
     public static function supported(array $event): bool
     {
         return ($event['protocol_version'] ?? 1) === 2
-            && ($event['runtime_variant'] ?? '') === 'flat'
+            && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
+            && ($event['runtime_variant'] !== 'vr' || in_array('dialogue.native_turn', $event['capabilities'] ?? [], true))
             && in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
             && in_array($event['payload']['control']['mode'] ?? 'STANDARD', ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
             && count(array_diff(['dialogue.turn_ownership', 'action.order_verified', self::CAPABILITY], $event['capabilities'] ?? [])) === 0;

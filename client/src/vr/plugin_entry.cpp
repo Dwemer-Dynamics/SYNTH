@@ -8,7 +8,9 @@
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/vr_fallout_runtime.hpp"
 #include "fallout/vr/VrDashboard.h"
+#include "fallout/vr/VrExchange.h"
 #include "fallout/vr/vr_resurrections.hpp"
+#include "fallout/vr/VrWorldEvents.h"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
@@ -40,6 +42,8 @@ namespace {
 using synth::adapters::LifecycleAction;
 
 synth::adapters::VrResurrections returns;
+synth::adapters::commonlib::VrExchange exchange_receipt;
+synth::core::ReadingRecents vr_readings;
 synth::adapters::AdapterLifecycle lifecycle;
 synth::adapters::DeferredLifecycleActions deferred_lifecycle;
 std::unique_ptr<synth::adapters::VrFalloutRuntime> runtime;
@@ -51,6 +55,7 @@ synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerCo
     return std::make_unique<synth::client::WinHttpTransport>(server.base_url, server.connect_timeout_ms);
 }};
 std::optional<synth::config::ServerConfig> watched_server;
+synth::adapters::VrWorldEvents world_events;
 std::uint64_t pending_session_request{};
 bool runtime_disabled{};
 std::array<bool, 256> hotkey_down{};
@@ -209,8 +214,13 @@ void log_conversation_trace() noexcept {
 
 // Retire voice/network workers on the shared coordinator, never during a VR frame or save load.
 void invalidate_sessions(bool discard_speech = false) noexcept {
+    synth::adapters::commonlib::FlatOrderAction::retire();
     dashboard.reset();
+    exchange_receipt.reset();
     returns.reset();
+    world_events.reset();
+    synth::adapters::vrObservations.enable(false, false);
+    vr_readings.clear();
     synth::integration::external_requests.set_available(false);
     pending_session_request = 0;
     runtime_disabled = false;
@@ -231,10 +241,15 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
 // `lifetime` is read immediately before the bootstrap capture: a snapshot from an earlier lifetime of the
 // same restored UUID cannot bind a writer.
 void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot>& snapshot, std::uint64_t lifetime) {
-    if (snapshot && session_host && !pending_session_request && !runtime_disabled)
-        pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
-            false, false, true, false, false, false, false, false, false,
-            synth::adapters::commonlib::vr_equipment_ready);
+    if (!snapshot || !session_host || pending_session_request || runtime_disabled) return;
+    const bool observer = synth::adapters::vrObserverBound.load() &&
+        std::ranges::any_of(snapshot->loaded_plugins(), [](const auto& plugin) {
+            return !plugin.light && plugin.name == "SYNTHVRObservations.esp";
+        });
+    pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
+        false, false, true, false, observer, false, world_events.install(), false,
+        runtime && runtime->orders_ready(),
+        synth::adapters::commonlib::vr_equipment_ready);
 }
 
 void adopt_session_result(synth::core::SnapshotClock::time_point now) {
@@ -325,9 +340,50 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now) {
     voice_capture_down = false;
     pip_vision_gesture.reset();
     const auto lifetime = synth::adapters::commonlib::save_context_store.lifetime();
-    initialize_session(runtime->capture_snapshot(
-        now, synth::runtime::RuntimeCapturePurpose::bootstrap), lifetime);
+    if (!synth::adapters::commonlib::FlatOrderAction::awaiting_reset(now))
+        initialize_session(runtime->capture_snapshot(
+            now, synth::runtime::RuntimeCapturePurpose::bootstrap), lifetime);
     present_notification("SYNTHVR settings reloaded");
+}
+
+// A reading and a rest outcome each own a fresh scene. Capture may retire this session.
+bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu) {
+    auto& queue = synth::adapters::vrObservations;
+    queue.enable(session->reading_events_ready(), session->vr_rest_ready());
+    if (menu || session->runtime_paused()) return true;
+    const auto sample = queue.take(session->reading_event_capture_ready(), session->world_event_capture_ready(), now);
+    if (sample) {
+        const auto* owner = session.get();
+        const auto generation = runtime->generation();
+        auto scene = runtime->capture_snapshot(now, synth::runtime::RuntimeCapturePurpose::actor_events);
+        if (session.get() != owner || runtime->generation() != generation) return false;
+        if (!scene || scene->generation() != generation ||
+            scene->player().playthrough_id() != synth::adapters::commonlib::playthrough_id()) return true;
+        if (sample->book) {
+            auto event = synth::adapters::vrMagazine(*sample);
+            if (event && vr_readings.fresh(event->kind, event->form_id, event->title, now)) {
+                event->serial = session->next_reading_serial();
+                if (session->observe_reading(scene, *event))
+                    vr_readings.remember(event->kind, event->form_id, event->title, now);
+            }
+        } else {
+            for (const auto& outcome : synth::core::vr_rest_outcomes) {
+                if (sample->signal != outcome.signal) continue;
+                synth::core::WorldEvent event;
+                event.serial = session->next_world_event_serial();
+                event.kind = synth::core::WorldEventKind::mod_event;
+                event.source = "synthvr";
+                event.name = outcome.name;
+                event.text = outcome.text;
+                event.observed_at = sample->at;
+                (void)session->observe_world_events(scene, {event});
+                break;
+            }
+        }
+    }
+    session->pump_reading_events();
+    session->pump_world_events();
+    return true;
 }
 
 void pump_runtime_impl() {
@@ -338,12 +394,17 @@ void pump_runtime_impl() {
     apply_lifecycle(deferred_lifecycle.take());
     if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->restore_music_safely();
     if (lifecycle.state() != synth::adapters::LifecycleState::ready) {
+        world_events.reset();
+        synth::adapters::vrObservations.enable(false, false);
         synth::integration::external_requests.set_available(false);
         return;
     }
     const auto now = synth::core::SnapshotClock::now();
     if (now < runtime_ready_after || !synth::adapters::commonlib::world_ready_for_capture()) {
+        exchange_receipt.reset();
         returns.reset();
+        world_events.arm(false, false);
+        synth::adapters::vrObservations.enable(false, false);
         runtime->restore_music_safely();
         synth::integration::external_requests.set_available(false);
         return;
@@ -355,6 +416,7 @@ void pump_runtime_impl() {
         runtime_ready_after = now + std::chrono::seconds{2};
         return;
     }
+    synth::adapters::commonlib::FlatOrderAction::tick(now);
     reload_settings_if_changed(now);
     adopt_session_result(now);
     if (session) watched_server = session->configuration().server;
@@ -408,6 +470,29 @@ void pump_runtime_impl() {
         session->pump(runtime->generation().value(), *runtime);
         if (menu_mode || session->runtime_paused() || !session->actor_resurrections_ready()) returns.reset();
         else session->pump_actor_events();
+        const bool observe = !menu_mode && !session->runtime_paused() && session->activation_events_ready();
+        if (world_events.arm(observe && session->world_event_capture_ready(), configuration.behavior.detail_events)) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            auto events = world_events.take(now);
+            if (session.get() != owner || runtime->generation() != generation) return;
+            if (!events.empty()) {
+                auto scene = runtime->capture_snapshot(now, synth::runtime::RuntimeCapturePurpose::actor_events);
+                if (session.get() != owner || runtime->generation() != generation) return;
+                if (scene && scene->generation() == generation && scene->player().form_id() == 0x14 &&
+                    scene->player().playthrough_id() == synth::adapters::commonlib::playthrough_id() &&
+                    session->activation_events_ready() && !session->runtime_paused()) {
+                    const auto& player = scene->player();
+                    for (auto& event : events) {
+                        event.serial = session->next_world_event_serial();
+                        if (event.kind == synth::core::WorldEventKind::furniture_used)
+                            event.actor = synth::core::WorldForm{player.form_id(), player.origin_plugin(),
+                                synth::core::bound_reading_title(player.name())};
+                    }
+                    if (session->observe_world_events(scene, events)) world_events.admitted(events);
+                }
+            }
+        }
         // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
         synth::adapters::commonlib::pump_runtime_actors();
         try {
@@ -457,13 +542,17 @@ void pump_runtime_impl() {
             return;
         }
         if (session->halting()) {
+            exchange_receipt.reset();
+            world_events.reset();
+            synth::adapters::vrObservations.enable(false, false);
             synth::integration::external_requests.set_available(false);
             return;
         }
     }
     try {
         if (!session) {
-            if (pending_session_request || runtime_disabled) return;
+            if (pending_session_request || runtime_disabled ||
+                synth::adapters::commonlib::FlatOrderAction::awaiting_reset(now)) return;
             spdlog::info("SYNTHVR runtime: beginning first stable world capture");
             const auto lifetime = synth::adapters::commonlib::save_context_store.lifetime();
             auto snapshot = runtime->capture_snapshot(
@@ -476,6 +565,7 @@ void pump_runtime_impl() {
             return;
         }
         const auto capture_batch = runtime->capture_batch();
+        if (!pump_vr_observations(now, menu_mode)) return;
         const auto& configuration = session->configuration();
         const auto regular_dialogue_blocked = session->runtime_paused() || !control_status_confirmed ||
             (player_in_combat && !configuration.behavior.enable_combat_dialogue);
@@ -562,7 +652,7 @@ void pump_runtime_impl() {
                 present_notification("SYNTHVR: copy 1-4096 characters to the clipboard first");
             }
         }
-        // The dashboard uses the existing desktop binding only while Fallout owns keyboard focus.
+        // Keyboard and opt-in motion controls share the same interruption gates.
         const auto& keys = configuration.hotkeys;
         const std::array otherBindings{keys.talk_to_npc, keys.toggle_voice, keys.manual_activate,
             keys.hard_halt, keys.pip_vision, keys.open_mic_mute, keys.write_diary, keys.cancel_conversation,
@@ -571,19 +661,46 @@ void pump_runtime_impl() {
         const auto dashboardKey = dik_to_virtual_key(keys.synth_control);
         DWORD process{};
         const auto window = GetForegroundWindow();
-        if (dashboardKey && !menu_mode && !std::ranges::contains(otherBindings, dashboardKey, dik_to_virtual_key) &&
+        const bool keyboard = dashboardKey && !std::ranges::contains(otherBindings, dashboardKey, dik_to_virtual_key);
+        const auto button = configuration.input.vr_dashboard_button;
+        const bool cancel = hotkey_pressed(configuration.hotkeys.cancel_conversation);
+        const bool halt = hotkey_pressed(configuration.hotkeys.hard_halt);
+        const bool interrupted = cancel || halt || hotkey_held(keys.cancel_conversation) || hotkey_held(keys.hard_halt);
+        if (interrupted) {
+            dashboard.reset();
+            exchange_receipt.reset();
+        }
+        if (session && halt) {
+            world_events.reset();
+            synth::adapters::vrObservations.enable(false, false);
+            session->hard_halt();
+            voice_capture_down = false;
+            pip_vision_gesture.reset();
+            return;
+        }
+        if (!interrupted && (keyboard || button) && !menu_mode &&
             window && GetWindowThreadProcessId(window, &process) &&
-            process == GetCurrentProcessId() && !hotkey_held(keys.hard_halt) && !hotkey_held(keys.cancel_conversation)) {
-            const bool dashboardDown = (GetAsyncKeyState(static_cast<int>(dashboardKey)) & 0x8000) != 0;
-            const auto choice = dashboard.poll(keys.synth_control, dashboardDown, synth::core::SnapshotClock::now());
+            process == GetCurrentProcessId()) {
+            const bool dashboardDown = keyboard && (GetAsyncKeyState(static_cast<int>(dashboardKey)) & 0x8000) != 0;
+            const auto sample = synth::core::SnapshotClock::now();
+            const auto binding = keyboard ? keys.synth_control | (dashboardKey << 8) : 0U;
+            const auto choice = dashboard.sample(binding, dashboardDown, button, sample);
+            using Local = synth::adapters::VrDashboard::Local;
             if (choice.open) {
                 (void)session->request_control();
                 session->open_control_panel(*choice.open);
             } else if (!choice.label.empty()) {
-                present_notification("Web: " + std::string{choice.label} + " | Tap next, hold open, double tap close");
+                const auto prefix = choice.local == Local::none ? "Web: " : "HUD: ";
+                const auto hint = " | Tap next, hold open, double tap close";
+                present_notification(prefix + std::string{choice.label} + hint);
+            } else if (choice.local == Local::chat) {
+                present_notification(synth::ChatPanel::statusLine(session->chat_status()));
+            } else if (choice.local == Local::refresh) {
+                present_notification(session->request_control() ? "SYNTHVR: checking server settings"
+                                                                : "SYNTHVR: status unavailable or busy");
             }
         }
-        if (session && hotkey_pressed(configuration.hotkeys.cancel_conversation)) session->cancel_conversation();
+        if (session && cancel) session->cancel_conversation();
         // In-game chat panel (P48). VR has no chat window: Continue Speaking asks the NPC under the controller ray or gaze,
         // and the Status HUD key shows the status line once as a HUD message.
         if (session && !regular_dialogue_blocked && hotkey_pressed(configuration.hotkeys.continue_speaking)) {
@@ -595,11 +712,15 @@ void pump_runtime_impl() {
         }
         if (session && hotkey_pressed(configuration.hotkeys.chat_status))
             present_notification(synth::ChatPanel::statusLine(session->chat_status()));
-        if (session && hotkey_pressed(configuration.hotkeys.hard_halt)) {
-            session->hard_halt();
-            voice_capture_down = false;
-            pip_vision_gesture.reset();
-            return;
+        if (session && !interrupted && control_status_confirmed && !player_in_combat) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            const auto notice = exchange_receipt.observe(generation.value(), menu_mode, now);
+            if (session.get() != owner || generation != runtime->generation()) {
+                exchange_receipt.reset();
+                return;
+            }
+            if (!notice.empty()) present_notification(notice);
         }
         if (diary_requested && !request_pointed_diary(now)) return;
         const auto pip_vision = pip_vision_gesture.update(
@@ -647,7 +768,10 @@ void pump_runtime_impl() {
         }
     } catch (const std::exception& error) {
         dashboard.reset();
+        exchange_receipt.reset();
         returns.reset();
+        world_events.reset();
+        synth::adapters::vrObservations.enable(false, false);
         present_notification(std::string{"SYNTHVR runtime: "} + error.what());
         synth::integration::external_requests.set_available(false);
         next_context_publish = now + std::chrono::seconds{2};
@@ -661,17 +785,24 @@ void pump_runtime() noexcept {
     } catch (const std::exception& error) {
         if (runtime) runtime->restore_music_safely();
         dashboard.reset();
+        exchange_receipt.reset();
         returns.reset();
+        world_events.reset();
+        synth::adapters::vrObservations.enable(false, false);
         spdlog::warn("SYNTHVR runtime pump failed: {}", error.what());
         synth::integration::external_requests.set_available(false);
     } catch (...) {
         if (runtime) runtime->restore_music_safely();
         dashboard.reset();
+        exchange_receipt.reset();
         returns.reset();
+        world_events.reset();
+        synth::adapters::vrObservations.enable(false, false);
         spdlog::warn("SYNTHVR runtime pump failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
     }
     dashboard.finishFrame();
+    exchange_receipt.finishFrame();
 }
 
 void apply_lifecycle(LifecycleAction action) {
@@ -874,6 +1005,9 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     runtime->set_actor_detail_pump(synth::adapters::commonlib::selected_actor_details);
     synth::adapters::commonlib::check_vr_capture_support();
     synth::adapters::commonlib::check_vr_equipment_support();
+    synth::adapters::commonlib::FlatOrderAction::check_mappings();
+    runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
+    exchange_receipt.check_support();
     if (synth::adapters::commonlib::vr_speech_categories)
         runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
     runtime->set_speech_spatial_pump([](const auto& owner) {

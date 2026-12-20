@@ -25,10 +25,13 @@ python3 scripts/verify_protocol.py          # checks the shared ../protocol tree
 python3 tests/build/test_build_gates.py
 ```
 
-## 2. Compile the Papyrus script (packages only)
+## 2. Compile the Papyrus controllers
+
+Use the first command for flat and the second for VR. Run both for packaging tests.
 
 ```powershell
 python plugin/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
+python plugin/build_wait_script.py --vr --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
 ```
 
 ## 3. Build the DLL

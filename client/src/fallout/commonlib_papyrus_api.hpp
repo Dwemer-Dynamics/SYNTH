@@ -1,14 +1,17 @@
 #pragma once
+#include "fallout/flat/flat_order_action.hpp"
 #include "integration/native_api.hpp"
 #include "integration/papyrus_requests.hpp"
 #include "features/plugins/ModEvents.h"
 #include "client/mouth_busy.hpp"
 #include <string>
+#if defined(SYNTH_WITH_F4SEVR)
+#include "fallout/vr/VrObservations.h"
+#endif
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
 #include "fallout/flat/flat_npc_action.hpp"
-#include "fallout/flat/flat_order_action.hpp"
 #include "fallout/flat/flat_gift_menu.hpp"
 #include "fallout/flat/flat_conversation_approach.hpp"
 #include "fallout/flat/flat_social_visit.hpp"
@@ -72,11 +75,11 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= bind("SendContextEvent", papyrus_send_context_event);
     bound &= bind("SetMouthBusy", papyrus_set_mouth_busy);
     bound &= bind("IsMouthBusy", papyrus_is_mouth_busy);
+    bound &= FlatOrderAction::bind(*vm);
 #if !defined(SYNTH_WITH_F4SEVR)
     bound &= FlatWaitPackage::bind(*vm);
     bound &= FlatAttackAction::bind(*vm);
     bound &= FlatNpcAction::bind(*vm);
-    bound &= FlatOrderAction::bind(*vm);
     bound &= FlatGiftMenu::bind(*vm);
     bound &= FlatConversationApproach::bind(*vm);
     bound &= FlatSocialVisit::bind(*vm);
@@ -85,6 +88,7 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= synth::FlatNpcTravel::bind(*vm);
 #endif
 #if defined(SYNTH_WITH_F4SEVR)
+    (void)bindVrObserver(*vm);
     spdlog::info("SYNTH Papyrus native registration complete: {}", bound);
 #else
     REX::INFO("SYNTH Papyrus native registration complete: {}", bound);

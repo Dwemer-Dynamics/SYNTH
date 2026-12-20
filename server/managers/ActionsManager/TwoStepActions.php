@@ -134,8 +134,8 @@ final class TwoStepActions
     }
 
     /**
-     * True unless the code is a companion order the request does not support (flat, owned player turn, negotiated
-     * order capabilities); VR therefore never gets Follow, Stop Following or Sit from the second call.
+     * True unless the code is a companion order the request does not support (owned player turn and negotiated
+     * order capabilities on the active runtime).
      *
      * @param array<string, mixed> $event The wire event.
      */

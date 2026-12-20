@@ -895,6 +895,7 @@ public:
         return observations_.observe_reading(std::move(scene), std::move(event));
     }
     void pump_reading_events() { observations_.pump_reading_events(); }
+    [[nodiscard]] bool vr_rest_ready() const noexcept { return client_.vr_rest_ready() && observations_.world_events_ready(); }
     [[nodiscard]] bool world_events_ready() const noexcept { return observations_.world_events_ready(); }
     [[nodiscard]] bool world_event_capture_ready() const noexcept { return observations_.world_event_capture_ready(); }
     [[nodiscard]] bool detail_events_ready() const noexcept { return client_.detail_events_ready(); }
@@ -2707,6 +2708,8 @@ private:
             return;
         }
         // A Follow/Sit/Stop order applies only for the exact reply line it rode on, once, in a live turn.
+        if (is_order_action(action->name) && snapshot->variant()==core::RuntimeVariant::vr &&
+            (!configuration_.behavior.companion_orders || !client_.vr_order_ready(action->capability))) return;
         if (is_order_action(action->name) && !order_replies_.claim(line, *action, cancellation)) return;
         // A sale offer likewise applies only for the exact reply line it rode on, once: no box for a line never accepted.
         if (action->name == "barter" && !order_replies_.claim(line, *action, cancellation)) return;

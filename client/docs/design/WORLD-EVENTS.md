@@ -1,8 +1,14 @@
-# World events (flat candidate)
+# World events
 
-Flat-only, negotiated `context.world_events`: things that happen around the player travel as one closed
+Negotiated `context.world_events`: things that happen around the player travel as one closed
 `payload.world_events` list (1 to 8 events) on their own context. The server stores one history row per event and
-shows one sentence each in the prompt. VR does not offer the capability.
+shows one sentence each in the prompt. The [optional VR observer](READING-EVENTS.md#optional-vr-observations) sends only rest outcomes.
+
+VR 1.2.72 can independently report player furniture entry and named activations. Both typed
+sources must map and register. Both world and activation grants are required. DetailEvents
+controls activations. Menus, workshops and queue saturation can drop observations. Static
+base forms share a 30-second cooldown after admission, even across placed copies.
+See `src/fallout/vr/VrWorldEvents.cpp`. Quest transitions remain disabled.
 
 Source: `src/fallout/flat/flat_world_events.hpp`, `src/core/world_event.hpp`, `src/client/world_event_delivery.hpp`;
 schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORLD-EVENTS.md`.
@@ -102,7 +108,7 @@ With the flat-only `dialogue.event_comments` (init status `event_comments: true`
 batch, the client keeps its most important commentable event for 45 seconds and, on a quiet pump, sends a
 `world_reaction` trigger with that `world:<n>` ID and up to 8 idle NPCs nearby as `candidates` (the crosshair or nearest
 one first, the others nearest first). The server picks who speaks, or no one, under its unprompted-line pacing; the
-client plays the line only from an offered NPC. Player reactions offer candidates the same way. VR advertises nothing.
+client plays the line only from an offered NPC. Player reactions offer candidates the same way. VR does not offer event comments.
 Source: `src/client/plugin_session.hpp` (`maybe_trigger_world_reaction`), `src/client/activation_triggers.hpp`.
 
 ## Fast travel inference

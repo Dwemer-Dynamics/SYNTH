@@ -68,13 +68,14 @@ final class CompanionOrders
         return array_keys(self::CODES);
     }
 
-    // Owned flat player text/audio input only; autonomous, narrator and VR turns never issue an order. Set Pace also
+    // Owned player text/audio input only; autonomous and narrator turns never issue an order. Set Pace also
     // needs the captured NPC to hold a SYNTH Follow order.
     public static function supported(array $event, string $code): bool
     {
         $name = self::CODES[$code] ?? null;
         return $name !== null && ($event['protocol_version'] ?? 1) === 2
-            && ($event['runtime_variant'] ?? '') === 'flat'
+            && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
+            && ($event['runtime_variant'] !== 'vr' || in_array('dialogue.native_turn', $event['capabilities'] ?? [], true))
             && in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
             && in_array($event['payload']['control']['mode'] ?? 'STANDARD', ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
             && count(array_diff(['dialogue.turn_ownership', 'action.order_verified', 'action.' . $name], $event['capabilities'] ?? [])) === 0

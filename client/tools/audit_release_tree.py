@@ -139,15 +139,15 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
         parts = {part.casefold() for part in path.parts[:-1]}
         if parts & FORBIDDEN_PARTS:
             raise AuditError(f"forbidden directory in release: {name}")
-        owned_gameplay = lane == 'flat' and name == 'Data/SYNTH.esp'
+        owned_gameplay = name == 'Data/SYNTH.esp'
         if owned_gameplay:
             try:
                 verify_plugin(entry.data)
             except ValueError as error:
                 raise AuditError(str(error)) from error
-        if path.suffix.casefold() in FORBIDDEN_SUFFIXES and name != PAPYRUS_FILES[0] and not (lane == 'flat' and name == WAIT_FILES[0]) and not owned_gameplay:
+        if path.suffix.casefold() in FORBIDDEN_SUFFIXES and name != PAPYRUS_FILES[0] and name != WAIT_FILES[0] and not owned_gameplay:
             raise AuditError(f"forbidden file type in release: {name}")
-        if path.suffix.casefold() in {'.psc', '.flg'} and name not in PAPYRUS_FILES and not (lane == 'flat' and name in WAIT_FILES):
+        if path.suffix.casefold() in {'.psc', '.flg'} and name not in PAPYRUS_FILES and name not in WAIT_FILES:
             raise AuditError(f"unowned script source in release: {name}")
         if SECRET_NAME.search(path.name):
             raise AuditError(f"secret-like filename in release: {name}")
@@ -168,14 +168,14 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
             raise AuditError("incomplete, unexpected or cross-lane menu files")
 
     wait_present = [name.casefold() in names for name in WAIT_FILES]
-    if lane == 'flat' and 'data/synth.esp' in names and not all(wait_present):
+    if 'data/synth.esp' in names and not all(wait_present):
         raise AuditError('incomplete wait controller bundle for SYNTH.esp')
     if any(wait_present):
-        if lane != 'flat' or not all(wait_present):
+        if 'data/synth.esp' not in names or not all(wait_present):
             raise AuditError('incomplete or cross-lane wait controller bundle')
         pex, source, provenance, flags = (names[name.casefold()].data for name in WAIT_FILES)
         try:
-            verify_wait_bundle(pex, provenance, source, flags)
+            verify_wait_bundle(pex, provenance, source, flags, lane == 'vr')
         except (ValueError, UnicodeError) as error:
             raise AuditError('invalid wait controller bundle: ' + str(error)) from error
     present = [name.casefold() in names for name in PAPYRUS_FILES]
@@ -192,6 +192,7 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
         f"Data/F4SE/Plugins/{lane_config['artifact']}",
         "Data/F4SE/Plugins/SYNTH.ini",
         "README.txt",
+        "Data/SYNTH.esp",
         "dependency-manifest.json",
         "manifest.json",
         PROJECT_LICENSE,

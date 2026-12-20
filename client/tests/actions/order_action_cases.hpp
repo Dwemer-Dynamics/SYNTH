@@ -14,7 +14,7 @@ inline int order_action_checks() {
     client::append_order_capabilities(idle,core::RuntimeVariant::flat,false);
     client::append_order_capabilities(vr,core::RuntimeVariant::vr,true);
     check(ready==std::vector<std::string>({"action.follow_player","action.stop_following","action.take_a_seat","action.set_pace","action.order_verified"}),"flat ready lane did not advertise exactly the order capabilities");
-    check(idle.empty()&&vr.empty(),"orders were advertised without a flat adapter that applies them");
+    check(idle.empty() && vr==ready,"orders must require a ready adapter on either runtime");
 
     core::CancellationSource session{core::RuntimeGeneration::initial()};
     core::CancellationSource turn{session.token()};

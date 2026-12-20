@@ -29,7 +29,8 @@ public:
     [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
 
     [[nodiscard]] bool enqueue(Snapshot scene, core::ReadingEvent event) {
-        if (!scene || scene->variant() != core::RuntimeVariant::flat || scene->generation() != generation_ ||
+        if (!scene || scene->generation() != generation_ ||
+            (scene->variant() == core::RuntimeVariant::vr && (event.kind != core::ReadingKind::magazine || !event.text.empty())) ||
             !event.valid() || stopped_.load(std::memory_order_acquire)) return false;
         std::unique_lock lock{mutex_, std::try_to_lock};
         if (!lock.owns_lock() || pending_.load(std::memory_order_relaxed) == capacity) {

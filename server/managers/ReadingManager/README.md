@@ -8,8 +8,8 @@ the stored readables, and companion reading aloud. Client side: the SYNTH reposi
 ## Public methods
 
 - `ReadingEvent::validate()` checks a `payload.reading_event` against the closed contract.
-- `ReadingEvent::isOffered()` and `isAllowedOn()` say whether an init or an event may use it (v2, flat,
-  capability listed).
+- `ReadingEvent::isOffered()` and `isAllowedOn()` say whether an init or an event may use it (v2 with the capability listed,
+  plus `context.vr_observations.v1` on VR 1.2.72 for magazine titles only).
 - `ReadingEvent::describe()` writes the prompt sentence, quoting the text as game content.
 - `ReadingHistory::persist()` stores the text once in `core_readable` and writes one `reading_event` row in the
   existing observation timeline, naming the `readable_id`.
@@ -19,7 +19,7 @@ the stored readables, and companion reading aloud. Client side: the SYNTH reposi
 
 ## What it refuses
 
-VR, v1 or un-negotiated readings; unknown keys or kinds; titles over 128 or text over 4000 characters;
+VR body text or non-magazines, v1 or un-negotiated readings; unknown keys or kinds; titles over 128 or text over 4000 characters;
 control characters other than newline in text; invalid UTF-8; a truncation flag without text; the same
 event ID with different content (conflict).
 

@@ -433,8 +433,13 @@ on and due, status `companion_reading_stopped` when nothing is left, or `reading
 
 ## World events (2026-12-09)
 
-Capability `context.world_events`, flat and v2 only. Only an init whose status carries `world_events: true` grants it; VR
-and older servers never do, so no `world_events` key reaches a closed context schema without that grant. A context may
+Capability `context.world_events` requires v2 and an accepted init with `world_events: true`.
+VR 1.2.72 also requires `context.world_events.vr.v1`, `context.world_events.activation.v1` and `activation_events: true`.
+This VR pair admits only `object_activated` and `furniture_used` with the exact player as actor. Objects must be static base forms.
+Separately, `context.vr_observations.v1` allows one exact synthvr sleep or wait outcome with
+the world grant, or a magazine title without text with the reading grant. The two offers may
+coexist. Never mix a rest outcome and the typed events in one batch.
+Other world subtypes are flat only. A context may
 carry `world_events` (`world-events.schema.json`): 1 to 8 events, each with `event_id` `world:<n>` (unique in the list,
 wire-safe), a `kind` from a closed list and `age_ms`. Forms are `{form_id, origin_plugin, display_name}` (never `0x00000000`
 or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without control characters). Per kind, exactly:
@@ -1513,7 +1518,13 @@ an opponent from nearby hostility, other actors' targets or older dialogue.
 
 ## Companion orders
 
-`action.follow_player`, `action.stop_following` and `action.take_a_seat` are optional flat-only capabilities, negotiated together with `action.order_verified`. They apply only to owned player text/audio input and address only the captured NPC; the action has an empty arguments object and no target. The server names the order and nothing else: the game applies it through owned packages and the client reports a bounded physical receipt (`synth.action.order.result.v1`). Each order carries `reply_line_id`, the `line_id` of the same NPC's dialogue line it rides on. The client applies it once, only while that reply's turn is live; a cancelled, replaced or unmatched reply drops it. `stop_following` releases only SYNTH's own order and does not dismiss a native follower. `action.set_pace` is the fourth order: its arguments are exactly `{"pace"}`, one of `walk`, `jog`, `run` or `default`, and the server offers it only while the captured NPC holds a SYNTH Follow order. The game moves only that order slot's own Follow package to the pace and puts it back to `default` when the order ends; its receipt adds `pace`. A refusal's detail starts with `no_follow_order`, `unchanged` or `records_missing`. `action.follow` is the fifth order ("Follow Nick"): it carries one `target`, another captured actor the addressed NPC follows (never the player; the server sends `follow_player` for that), and an empty arguments object. The game checks the actor is alive, loaded, not hostile and within 1024 units in the NPC's cell or worldspace, and its receipt adds `follows_actor: true` and `target`. A refusal's detail starts with `target_unavailable` or `records_missing`. VR never advertises these capabilities. Existing clients omit them and retain their earlier action set.
+`action.follow_player`, `action.stop_following` and `action.take_a_seat` are optional on flat and VR. All five orders apply only to owned player text or audio input. Each requires `dialogue.turn_ownership`, `action.order_verified` and the individual order capability. VR 1.2.72 also requires `dialogue.native_turn` and an accepted initialization with `native_turn: true`.
+
+The first three orders address only the captured NPC and have an empty arguments object and no target. The server names the order and nothing else: the game applies it through owned packages and the client reports a bounded physical receipt (`synth.action.order.result.v1`). Each order carries `reply_line_id`, the `line_id` of the same NPC's dialogue line it rides on. The client applies it once, only while that reply's turn is live; a cancelled, replaced or unmatched reply drops it. `stop_following` releases only SYNTH's own order and does not dismiss a native follower.
+
+`action.set_pace` is the fourth order: its arguments are exactly `{"pace"}`, one of `walk`, `jog`, `run` or `default`, and the server offers it only while the captured NPC holds a SYNTH Follow order. The game moves only that order slot's own Follow package to the pace and puts it back to `default` when the order ends; its receipt adds `pace`. A refusal's detail starts with `no_follow_order`, `unchanged` or `records_missing`.
+
+`action.follow` is the fifth order ("Follow Nick"): it carries one `target`, another captured actor the addressed NPC follows (never the player; the server sends `follow_player` for that), and an empty arguments object. The game checks the actor is alive, loaded, not hostile and within 1024 units in the NPC's cell or worldspace, and its receipt adds `follows_actor: true` and `target`. A refusal's detail starts with `target_unavailable` or `records_missing`. Clients that omit the order capabilities retain their earlier action set.
 
 ## Bounded ambient NPC exchanges
 

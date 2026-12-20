@@ -50,8 +50,8 @@ in VR, everything is configured through the INI.
 
 - Both lanes: the DLL, `Data/F4SE/Plugins/SYNTH.ini`, the project `LICENSE`, license notices,
   `THIRD_PARTY_NOTICES.md`, a README, and the dependency and file manifests.
-- Flat only: the original `Data/SYNTH.esp` (Wait Here / Release Wait records) and the
-  compiled `SYNTHWait` script with its source.
+- Both lanes include `Data/SYNTH.esp` and the matching `SYNTHWait` script and source.
+  VR uses the companion order controller only. Wait Here and Release Wait remain flat-only.
 - When built, both lanes also include the original `SYNTHNative` Papyrus bridge with its source.
 
 No Bethesda, Creation Club, F4SE or other third-party plugin, script, archive or binary is
@@ -68,7 +68,7 @@ folder. Git ignores it, and the in-game pages write to it.
 - `[Hotkeys]` takes DirectInput scan codes. All hotkeys are unbound by default.
 - `[Input]`, `[OpenMic]`, `[Audio]`, `[Behavior]`, `[AutoActivate]` and `[Distance]` control
   speech input, playback, pause, combat and NPC selection.
-- `[Actions] CompanionOrders=false` (flat only, not checked in game yet) lets an NPC follow you, stop
+- `[Actions] CompanionOrders=false` (flat and VR, unverified in game) lets an NPC follow you, stop
   following or take a seat when it agrees in conversation
   ([docs/design/COMPANION-ORDERS.md](docs/design/COMPANION-ORDERS.md)).
 - **Automatic NPC Portraits** in flat Settings → Dialogue & HUD is off by default.
@@ -93,9 +93,9 @@ launcher, set `BaseUrl` to match. Setup is described in [server/README.md](../se
 Windows x64 with Visual Studio 2022 (C++23), Python 3, xmake (flat) and CMake with vcpkg (VR).
 See [docs/design/FALLOUT4-TOOLCHAIN.md](docs/design/FALLOUT4-TOOLCHAIN.md).
 
-The flat package and the packaging tests need the compiled original `SYNTHWait` script in
-`out/wait-papyrus/` (`SYNTHWait.pex` and `wait-build-manifest.json`). The native build scripts
-only check the Papyrus source; they do not compile it. Compile it first. This needs:
+Compile `SYNTHWait` before packaging. Flat uses `out/wait-papyrus/` and VR uses `out/vr-orders/`.
+The packaging tests require both builds. Each produces `SYNTHWait.pex` and `wait-build-manifest.json`.
+The native build scripts only check the source. To compile the scripts you need
 
 - hash-pinned [Caprica v0.1.5](https://github.com/Orvid/Caprica/releases/tag/v0.1.5)
   (SHA-256 `75d1f8acb87f5b5dc0b4694ef2cdea7fe0e0beeadd858a2fe8e059889201bfe9`, checked by
@@ -105,6 +105,7 @@ only check the Papyrus source; they do not compile it. Compile it first. This ne
 
 ```powershell
 python plugin/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
+python plugin/build_wait_script.py --vr --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
 python scripts/build_papyrus.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>  # optional SYNTHNative bridge
 ./scripts/build-flat.ps1 -Mode releasedbg                       # fetches pinned CommonLibF4, runs native suites
 ./scripts/build-vr.ps1 -Configuration RelWithDebInfo            # needs VCPKG_ROOT; pinned CommonLibF4VR
@@ -128,15 +129,14 @@ python3 scripts/verify_protocol.py            # checks the shared ../protocol tr
 python3 tests/build/test_build_gates.py
 ```
 
-`python3 tests/packaging/test_release_audit.py` also runs without the game, but it builds a real
-flat package, so it needs the compiled `out/wait-papyrus/` from the step above. On a clean host
-without that output it fails; that is expected, not a portable check.
+`python3 tests/packaging/test_release_audit.py` builds flat and VR packages without launching
+the game. Run both script builds above first. The tests require `out/wait-papyrus/` and
+`out/vr-orders/` on the same host.
 
-Hosted CI builds and tests source only: the portable job runs the checks above, and the
-Windows jobs build each DLL and run its native suites. Hosted CI does not package. Release
-packaging is a mandatory local step: run the packaging tests, build both packages and audit
-them on a host with the compiled `out/wait-papyrus/` (see
-[docs/design/ALPHA-ACCEPTANCE.md](docs/design/ALPHA-ACCEPTANCE.md)).
+Hosted CI runs the portable checks and Windows native suites. Run release packaging locally
+with both `out/wait-papyrus/` and `out/vr-orders/` present. Run the packaging tests, build both
+packages and audit each one as described in
+[Alpha acceptance](docs/design/ALPHA-ACCEPTANCE.md).
 
 ## Documents
 

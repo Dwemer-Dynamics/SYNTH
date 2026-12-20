@@ -3,6 +3,7 @@
 #include "core/snapshot.hpp"
 #include "core/world_event.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -23,16 +24,24 @@ public:
     };
     using Prepared = std::shared_ptr<const Capture>;
 
-    explicit WorldEventDelivery(core::RuntimeGeneration generation) : generation_{generation} {}
+    explicit WorldEventDelivery(core::RuntimeGeneration generation, core::RuntimeVariant variant = core::RuntimeVariant::flat)
+        : generation_{generation}, variant_{variant} {}
     void stop() noexcept { stopped_.store(true, std::memory_order_release); }
     [[nodiscard]] bool pending() const noexcept { return pending_.load(std::memory_order_acquire) != 0; }
     [[nodiscard]] bool full() const noexcept { return pending_.load(std::memory_order_acquire) >= capacity; }
     [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
 
     [[nodiscard]] bool enqueue(Snapshot scene, std::vector<core::WorldEvent> events) {
-        if (!scene || scene->variant() != core::RuntimeVariant::flat || scene->generation() != generation_ ||
+        if (!scene || scene->variant() != variant_ || scene->generation() != generation_ ||
             events.empty() || events.size() > core::world_event_capacity || stopped_.load(std::memory_order_acquire)) return false;
-        for (const auto& event : events) if (!event.valid()) return false;
+        for (const auto& event : events) {
+            if (!event.valid()) return false;
+            if (variant_ == core::RuntimeVariant::vr && events.size() == 1 && core::vr_rest_event(event)) continue;
+            if (variant_ == core::RuntimeVariant::vr && (!core::vr_world_event(event) ||
+                std::ranges::count_if(events, [&](const auto& other) {
+                    return other.object && other.object->form_id == event.object->form_id;
+                }) != 1)) return false;
+        }
         std::unique_lock lock{mutex_, std::try_to_lock};
         if (!lock.owns_lock() || pending_.load(std::memory_order_relaxed) == capacity) {
             dropped_.fetch_add(events.size(), std::memory_order_relaxed);
@@ -67,6 +76,7 @@ public:
 
 private:
     const core::RuntimeGeneration generation_;
+    const core::RuntimeVariant variant_;
     std::atomic_bool stopped_{};
     std::atomic_size_t pending_{};
     std::atomic_uint64_t dropped_{};

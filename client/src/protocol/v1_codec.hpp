@@ -2767,8 +2767,10 @@ inline json::Value observed_dialogue_value(const NativeDialogueObservation& valu
 inline json::Value reading_event_value(const NativeReadingEvent& value, const EventContext& context, const Identity& player) {
     const auto& reading = value.event;
     if (!reading.valid() || value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
-        context.protocol_version != 2 || context.runtime_variant != "flat" || player.playthrough_id.empty() ||
-        std::ranges::find(context.capabilities, "context.reading_events") == context.capabilities.end())
+        context.protocol_version != 2 || (context.runtime_variant != "flat" && (context.runtime_variant != "vr" || context.runtime_version != "1.2.72" ||
+            reading.kind != core::ReadingKind::magazine || !reading.text.empty() || std::ranges::find(context.capabilities,
+                "context.vr_observations.v1") == context.capabilities.end())) || player.playthrough_id.empty() ||
+        (context.runtime_variant == "flat" && std::ranges::find(context.capabilities, "context.reading_events") == context.capabilities.end()))
         throw std::invalid_argument{"invalid or unnegotiated reading event"};
     char form[11]{};
     std::snprintf(form, sizeof(form), "0x%08X", reading.form_id);
@@ -2784,9 +2786,16 @@ inline json::Value reading_event_value(const NativeReadingEvent& value, const Ev
 }
 // The closed context.world_events list. Every event is re-checked on encode so no caller can widen the contract.
 inline json::Value world_events_value(const std::vector<NativeWorldEvent>& values, const EventContext& context, const Identity& player) {
+    const auto offered = [&](std::string_view cap) {
+        return std::ranges::find(context.capabilities, cap) != context.capabilities.end();
+    };
+    const bool rest = offered("context.vr_observations.v1") && values.size() == 1 &&
+        core::vr_rest_event(values.front().event);
+    const bool pair = offered("context.world_events") && offered("context.world_events.vr.v1") &&
+        offered("context.world_events.activation.v1") && player.form_id == "0x00000014" && player.origin_plugin == "Fallout4.esm";
     if (values.empty() || values.size() > core::world_event_capacity || context.protocol_version != 2 ||
-        context.runtime_variant != "flat" || player.playthrough_id.empty() ||
-        std::ranges::find(context.capabilities, "context.world_events") == context.capabilities.end())
+        player.playthrough_id.empty() || (context.runtime_variant == "flat" ? !offered("context.world_events") :
+            context.runtime_variant != "vr" || context.runtime_version != "1.2.72" || (!rest && !pair)))
         throw std::invalid_argument{"invalid or unnegotiated world events"};
     const bool detail = std::ranges::find(context.capabilities, "context.world_events.detail.v1") != context.capabilities.end();
     const bool detail_v2 = std::ranges::find(context.capabilities, "context.world_events.detail.v2") != context.capabilities.end();
@@ -2814,7 +2823,12 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
     std::vector<std::uint64_t> serials;
     for (const auto& value : values) {
         const auto& event = value.event;
-        if (!event.valid() || value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
+        if (!event.valid() || (context.runtime_variant == "vr" && !rest &&
+            (!core::vr_world_event(event) || (event.actor && event.actor->display_name != player.display_name) ||
+                std::ranges::count_if(values, [&](const auto& other) {
+                    return other.event.object && other.event.object->form_id == event.object->form_id;
+                }) != 1)) ||
+            value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
             std::ranges::find(serials, event.serial) != serials.end() || (core::world_event_detail_kind(event.kind) && !detail) ||
             (core::world_event_detail_v2_kind(event.kind) && !detail_v2) ||
             (core::world_event_detail_v3_kind(event.kind) && !detail_v3) || (core::world_event_activation_kind(event.kind) && !activation) ||

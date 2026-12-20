@@ -1,4 +1,4 @@
-"""Compile the original flat wait controller twice with the pinned compiler and local game imports."""
+"""Compile the owned controller for flat or VR twice with the pinned compiler and local game imports."""
 import argparse
 import hashlib
 import json
@@ -21,7 +21,17 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def canonical(data):
+def controller_source(vr=False):
+    """VR binds only the order natives. Never ship unrelated unbound entry points."""
+    source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()
+    if not vr:
+        return source
+    start = source.index(b'; Companion orders (SYNTH_OrderOwnership')
+    end = source.index(b'EndFunction', source.index(b'Function ResetOrdersByFormId(', start))
+    return source.splitlines()[0] + b'\n\n' + source[start:end] + b'EndFunction\n'
+
+
+def canonical(data, vr=False):
     """Normalize only PEX header metadata; validate bounded FO4/script identity, not game behavior."""
     if not 64 <= len(data) <= 131072 or data[:8] != bytes.fromhex('dec057fa03090200'):
         raise ValueError('invalid Fallout 4 wait PEX')
@@ -51,14 +61,16 @@ def canonical(data):
     objects, name = struct.unpack_from('<HH', data, offset)
     if objects != 1 or name >= len(strings) or strings[name].lower() != 'synthwait':
         raise ValueError('unowned executable script')
-    if not {'Current', 'Finished', 'Observed', 'Apply', 'Reset', 'ApplyByFormIds', 'ResetByFormId',
+    required = {'CurrentOrder', 'FinishedOrder', 'ObservedOrder', 'OrderByFormIds', 'ResetOrdersByFormId'}
+    if not vr:
+        required |= {'Current', 'Finished', 'Observed', 'Apply', 'Reset', 'ApplyByFormIds', 'ResetByFormId',
             'RefreshByFormIds', 'HoldActor', 'ReleaseRestraint', 'ReleaseByFormIds', 'ObserveWaitState', 'CurrentAttack', 'FinishedAttack', 'AttackByFormIds',
             'CurrentApproach', 'FinishedApproach', 'ObservedApproach', 'ApproachByFormIds', 'ResetApproachByFormId', 'ApproachSameArea', 'CurrentVisit', 'FinishedVisit', 'ObservedVisit',
             'VisitByFormIds', 'ResetVisitByFormId', 'CurrentGiftMenu', 'FinishedGiftMenu', 'GiftMenuByFormIds',
             'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'MoveToActorByFormIds', 'SurrenderByFormId', 'ReturnHomeByFormIds',
             'SleepByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds', 'MeetArriveByFormIds', 'CurrentTravel',
-            'FinishedTravel', 'TravelByFormIds', 'GestureByFormIds', 'CurrentOrder', 'FinishedOrder', 'ObservedOrder',
-            'OrderByFormIds', 'ResetOrdersByFormId'}.issubset(strings):
+            'FinishedTravel', 'TravelByFormIds', 'GestureByFormIds'}
+    if not required.issubset(strings) or (vr and 'ApplyByFormIds' in strings):
         raise ValueError('missing wait entry points')
     header = data[:8] + bytes(8)
     for text in ('SYNTHWait.psc', '', ''):
@@ -67,10 +79,10 @@ def canonical(data):
     return header + data[body_start:]
 
 
-def verify_wait_bundle(pex, manifest, source, flags):
+def verify_wait_bundle(pex, manifest, source, flags, vr=False):
     if len(manifest) > 65536 or len(source) > 65536 or len(flags) > 4096:
         raise ValueError('oversized wait bundle')
-    if source != (ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes() or flags != (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes():
+    if source != controller_source(vr) or flags != (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes():
         raise ValueError('wait source is stale or unowned')
     record = json.loads(manifest)
     expected = {'schema': 'synth.wait.build.v1', 'compiler_release': COMPILER_RELEASE,
@@ -85,14 +97,14 @@ def verify_wait_bundle(pex, manifest, source, flags):
     for name, value in imports.items():
         if not re.fullmatch(r'[a-z0-9_]+\.pex', name) or name.startswith('synth') or not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{64}', value):
             raise ValueError('unowned wait import')
-    if canonical(pex) != pex:
+    if canonical(pex, vr) != pex:
         raise ValueError('noncanonical wait PEX')
 
 
-def build(compiler, imports, output):
+def build(compiler, imports, output, vr=False):
     if digest(compiler.read_bytes()) != COMPILER_SHA256:
         raise ValueError('compiler is not pinned Caprica v0.1.5')
-    source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()
+    source = controller_source(vr)
     flags = (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes()
     dependencies = {}
     for path in imports.iterdir():
@@ -100,7 +112,7 @@ def build(compiler, imports, output):
             raise ValueError('invalid binary import')
         data = path.read_bytes()
         if data[:8] != bytes.fromhex('dec057fa03090200') or path.name.lower().startswith('synth'):
-            raise ValueError('imports must be original flat game/SDK scripts')
+            raise ValueError('imports must be original game/SDK scripts')
         dependencies[path.name.lower()] = data
     if len(dependencies) > 256 or sum(map(len, dependencies.values())) > 33554432:
         raise ValueError('excessive imports')
@@ -123,7 +135,7 @@ def build(compiler, imports, output):
             log = result.stdout + result.stderr
             if result.returncode or 'error' in log.lower() or 'failed' in log.lower():
                 raise ValueError('wait compile failed: ' + log)
-            results.append(canonical((stage / 'output/SYNTHWait.pex').read_bytes()))
+            results.append(canonical((stage / 'output/SYNTHWait.pex').read_bytes(), vr))
     if results[0] != results[1]:
         raise ValueError('wait compiles are not reproducible')
     manifest = {'schema': 'synth.wait.build.v1', 'compiler_release': COMPILER_RELEASE,
@@ -131,7 +143,7 @@ def build(compiler, imports, output):
                 'pex_sha256': digest(results[0]), 'isolated_compiles': 2, 'gameplay_verified': False,
                 'imports': {name: digest(data) for name, data in sorted(dependencies.items())}}
     receipt = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
-    verify_wait_bundle(results[0], receipt, source, flags)
+    verify_wait_bundle(results[0], receipt, source, flags, vr)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'SYNTHWait.pex').write_bytes(results[0])
     (output / 'wait-build-manifest.json').write_bytes(receipt)
@@ -142,6 +154,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--compiler', type=Path, required=True)
     parser.add_argument('--imports', type=Path, required=True)
-    parser.add_argument('--output', type=Path, default=ROOT / 'out/wait-papyrus')
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--vr', action='store_true')
     args = parser.parse_args()
-    build(args.compiler, args.imports, args.output)
+    build(args.compiler, args.imports,
+          args.output or ROOT / ('out/vr-orders' if args.vr else 'out/wait-papyrus'), args.vr)

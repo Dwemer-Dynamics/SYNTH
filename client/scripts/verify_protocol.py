@@ -562,14 +562,42 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             raise ValidationError(f"{path}: native quest batch requires v2 flat capability")
         if any(event["visibility_sequence"] >= payload["snapshot_sequence"] for event in payload["quest_events"]["events"]):
             raise ValidationError(f"{path}: quest visibility witness must precede context or use zero")
+    vr_observations = (value.get("runtime_variant") == "vr" and value.get("runtime_version") == "1.2.72"
+                       and "context.vr_observations.v1" in value.get("capabilities", []))
     if payload_type == "context" and "reading_event" in payload:
-        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.reading_events" not in value.get("capabilities", []):
-            raise ValidationError(f"{path}: reading event requires negotiated v2 flat capability")
+        if value.get("protocol_version") != 2 or not (vr_observations or
+                (value.get("runtime_variant") == "flat" and "context.reading_events" in value.get("capabilities", []))):
+            raise ValidationError(f"{path}: reading event requires negotiated v2 lane capability")
         if int(payload["reading_event"]["event_id"][8:]) > 9007199254740991:
             raise ValidationError(f"{path}: reading event ID exceeds wire-safe integer")
     if payload_type == "context" and "world_events" in payload:
-        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.world_events" not in value.get("capabilities", []):
-            raise ValidationError(f"{path}: world events require negotiated v2 flat capability")
+        caps = set(value.get("capabilities", []))
+        variant = value.get("runtime_variant")
+        if value.get("protocol_version") != 2 or variant not in ("flat", "vr") or (variant == "flat" and "context.world_events" not in caps):
+            raise ValidationError(f"{path}: world events require negotiated v2 capability")
+        if variant == "vr":
+            rows = payload["world_events"]
+            rest = rows[0]["kind"] == "mod_event"
+            if rest and (not vr_observations or len(rows) != 1):
+                raise ValidationError(f"{path}: invalid VR rest observation")
+            player = payload["player"]
+            allowed = {"context.world_events.vr.v1", "context.world_events.activation.v1"}
+            extensions = {cap for cap in caps if cap.startswith("context.world_events.")}
+            pair = extensions == allowed and "context.world_events" in caps
+            if (extensions and not pair) or (not rest and not pair):
+                raise ValidationError(f"{path}: incomplete VR world offer")
+            if not rest and (value.get("runtime_version") != "1.2.72" or player["form_id"] != "0x00000014"
+                    or player["origin_plugin"] != "Fallout4.esm"):
+                raise ValidationError(f"{path}: invalid VR world event contract")
+            seen_bases = set()
+            for event in ([] if rest else rows):
+                if (event["kind"] not in ("furniture_used", "object_activated")
+                        or event["object"]["form_id"].lower().startswith("0xff")
+                        or event["object"]["form_id"].lower() in seen_bases
+                        or (event["kind"] == "furniture_used" and any(
+                            event["actor"][key] != player[key] for key in ("form_id", "origin_plugin", "display_name")))):
+                    raise ValidationError(f"{path}: unsupported VR world event or actor")
+                seen_bases.add(event["object"]["form_id"].lower())
         ids = [event["event_id"] for event in payload["world_events"]]
         if len(set(ids)) != len(ids) or any(int(event_id[6:]) > 9007199254740991 for event_id in ids):
             raise ValidationError(f"{path}: world event IDs must be unique wire-safe integers")
