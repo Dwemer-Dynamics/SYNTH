@@ -104,11 +104,16 @@ final class GameRpcMethods
             || array_key_exists('session_id', $params))) {
             $generation = $params['merchant_generation'] ?? null;
             $session = $params['session_id'] ?? null;
-            unset($params['merchant_generation'], $params['session_id']);
+            // Only an explicitly scoped single vendor may request the visible quantity dialog.
+            $barter = array_key_exists('barter', $params);
+            if ($barter && $params['barter'] !== 'quantity') {
+                return null;
+            }
+            unset($params['merchant_generation'], $params['session_id'], $params['barter']);
             $clean = self::cleanParams(self::ACTORS_POSITIONS, $params);
             if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991
                 || !is_string($session) || $session === '' || strlen($session) > 128 || !isset($clean['request_id'])
-                || count($clean['actors']) > 2 || $clean['playthrough_id'] === 'unknown' || str_starts_with($clean['playthrough_id'], 'unbound:')) {
+                || count($clean['actors']) > ($barter ? 1 : 2) || $clean['playthrough_id'] === 'unknown' || str_starts_with($clean['playthrough_id'], 'unbound:')) {
                 return null;
             }
             $seen = [];
@@ -120,7 +125,7 @@ final class GameRpcMethods
                 $seen[$id] = true;
             }
 
-            return $clean + ['merchant_generation' => $generation, 'session_id' => $session];
+            return $clean + ['merchant_generation' => $generation, 'session_id' => $session] + ($barter ? ['barter' => 'quantity'] : []);
         }
         if ($method === self::ACTORS_POSITIONS) {
             $actors = $params['actors'] ?? null;

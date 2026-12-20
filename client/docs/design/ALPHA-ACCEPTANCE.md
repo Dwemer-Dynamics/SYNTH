@@ -1,5 +1,11 @@
 # SYNTH open-alpha acceptance
 
+## Barter quantity offers
+
+On each supported flat build, compare the server command with both lists after sorting and filtering,
+including duplicate labels, price perks and changing quantities. Check rejection after cancel, vendor
+switch, pending transfer, pause and reload. Confirm older clients and VR return no offer.
+
 ## Native dialogue captions
 
 - [ ] On flat, replace a SYNTH caption with a game line using identical speaker and text.

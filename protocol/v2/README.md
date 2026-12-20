@@ -1,5 +1,14 @@
 # SYNTH protocol v2
 
+## Barter quantity observation
+
+For one vendor, scoped `actors.positions` may include `barter: "quantity"` alongside
+`merchant_generation`, `session_id`, `request_id` and `playthrough_id`. Success requires a single
+loaded living vendor and top-level `barter_quote` with `side` (vendor sells or player sells),
+zero-based list `index`, display `name`, selected `count` and displayed `total_caps`.
+The flat client reads the open quantity dialog only. No stock, persistent item identity, guaranteed
+future price or completed transaction is implied. Failures and unsupported clients yield no quote.
+
 ## Paired chat menu routes
 
 A flat v2 client may list `menu.profile_scene.v1`. Only an accepted init with that listing returns

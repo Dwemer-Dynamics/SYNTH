@@ -6,6 +6,7 @@
 #include "features/vision/NpcPerception.h"
 
 #include <algorithm>
+#include <charconv>
 #include <exception>
 #include <string_view>
 
@@ -26,6 +27,72 @@ namespace synth {
             auto plugin = commonlib::origin_plugin(*argForm);
             if (plugin.empty()) return {};
             return {argForm->GetFormID(), std::move(plugin), NpcPerception::cleanName(std::string{RE::TESFullName::GetFullName(*argForm)})};
+        }
+
+        using Flash = Scaleform::GFx::Value;
+
+        // Scaleform can return ActionScript numbers in any of three numeric representations.
+        std::optional<std::uint32_t> whole(const Flash& object, const char* key) {
+            Flash value;
+            if (!object.IsObject() || !object.GetMember(key, &value)) return {};
+            const double number = value.IsUInt() ? static_cast<double>(value.GetUInt()) :
+                value.IsInt() ? static_cast<double>(value.GetInt()) : value.IsNumber() ? value.GetNumber() : -1.0;
+            if (!(number >= 0 && number <= 2147483647 && number == static_cast<std::uint32_t>(number))) return {};
+            return static_cast<std::uint32_t>(number);
+        }
+
+        // Read the same list the quantity confirmation uses. Never map a sorted row to a chest slot.
+        std::optional<BglPositions::Quote> displayedLot(const RE::BarterMenu& menu) {
+            Flash dialog, opened, list, side, entry, name, pending, field, text;
+            if (!menu.menuObj.IsObject() || !menu.menuObj.GetMember("QuantityMenu_mc", &dialog) || !dialog.IsObject() ||
+                !dialog.GetMember("opened", &opened) || !opened.IsBoolean() || !opened.GetBoolean() ||
+                !dialog.GetMember("prevFocus", &list) || !list.IsDisplayObject() ||
+                !list.GetMember("name", &side) || !side.IsString() || !side.GetString() ||
+                !list.GetMember("selectedEntry", &entry) || !entry.IsObject() ||
+                !entry.GetMember("text", &name) || !name.IsString() || !name.GetString() ||
+                !dialog.GetMember("TotalValue_tf", &field) || !field.IsObject() ||
+                !field.GetMember("text", &text) || !text.IsString() || !text.GetString()) return {};
+            const std::string_view source{side.GetString()};
+            const bool vendor = source == "ContainerList_mc";
+            if (!vendor && source != "PlayerList_mc") return {};
+            const auto index = whole(list, "selectedIndex");
+            const auto available = whole(entry, "count");
+            const auto count = whole(dialog, "quantity");
+            if (!index || *index > 65535 || !available || !count || !*count || *count > *available ||
+                (entry.GetMember("barterCount", &pending) && !pending.IsUndefined() && whole(entry, "barterCount") != 0)) return {};
+            const std::string_view label{name.GetString()}, digits{text.GetString()};
+            if (label.empty() || label.size() > 96 || label.find_first_of("<>\r\n") != label.npos ||
+                digits.empty() || digits.size() > 10) return {};
+            std::uint32_t total{};
+            const auto end = digits.data() + digits.size();
+            const auto parsed = std::from_chars(digits.data(), end, total);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || !total || total > 2147483647 || total % *count) return {};
+            return BglPositions::Quote{std::string{label}, vendor, *index, *count, total};
+        }
+
+        // Only the current vendor and a stable, uncommitted quantity dialog can supply a quote.
+        std::optional<BglPositions::Quote> barterQuote(RE::Actor& actor) {
+            using namespace std::string_view_literals;
+            auto* ui = RE::UI::GetSingleton();
+            if (!ui || ui->GetMenuOpen("LoadingMenu"sv) || ui->GetMenuOpen("PauseMenu"sv)) return {};
+            const auto menu = ui->GetMenu<RE::BarterMenu>();
+            auto* faction = actor.vendorFaction;
+            if (!menu || !faction) return {};
+            const auto chest = menu->vendorChestRef.get();
+            const auto player = RE::PlayerCharacter::GetSingleton();
+            const auto owned = [&] {
+                return menu->OnStack() && !menu->menuOpening && !menu->suppressed && !menu->confirmingTrade &&
+                    menu->barteredItems.empty() && menu->vendorActor.get().get() == &actor &&
+                    actor.vendorFaction == faction && chest && chest.get() == faction->vendorData.merchantContainer &&
+                    !chest->IsDisabled() && !chest->IsDeleted() && menu->vendorChestRef.get().get() == chest.get() &&
+                    menu->containerInv.inventoryRef.get().get() == chest.get() && player &&
+                    menu->playerInv.inventoryRef.get().get() == player && !menu->containerInv.entriesInvalid &&
+                    !menu->playerInv.entriesInvalid && menu->GetDisplayBarterValues();
+            };
+            if (!owned()) return {};
+            const auto lot = displayedLot(*menu);
+            if (!lot || lot != displayedLot(*menu) || !owned()) return {};
+            return lot;
         }
 
         // Only a loaded vendor's effective faction chest. Do not initialize stock, read carried gear or open barter.
@@ -54,8 +121,9 @@ namespace synth {
     std::optional<BglPositions::Read> FlatActorPositions::read(std::span<const BglPositions::Target> argTargets) {
         BglPositions::Read result;
         const auto lifetime = commonlib::save_context_store.lifetime();
+        const bool barter = argTargets.size() == 1 && argTargets.front().merchantGeneration && argTargets.front().quantityDialog;
         if (!argTargets.empty() && argTargets.front().merchantGeneration &&
-            (!lifetime || !commonlib::world_ready_for_capture() || commonlib::menu_mode_active())) return std::nullopt;
+            (!lifetime || !commonlib::world_ready_for_capture() || (!barter && commonlib::menu_mode_active()))) return std::nullopt;
         try {
             result.playthroughId = commonlib::playthrough_id();
         } catch (const std::exception&) {
@@ -90,8 +158,10 @@ namespace synth {
                 result.missing.push_back(index);
                 continue;
             }
-            if (target.merchantGeneration && commonlib::origin_plugin(*actor) == target.originPlugin)
-                merchantStacks(*actor, sample);
+            if (target.merchantGeneration && commonlib::origin_plugin(*actor) == target.originPlugin) {
+                if (!barter) merchantStacks(*actor, sample);
+                else if (sample.loaded && !sample.dead) result.quote = barterQuote(*actor);
+            }
             result.samples.push_back(std::move(sample));
         }
         if (!argTargets.empty() && argTargets.front().merchantGeneration &&

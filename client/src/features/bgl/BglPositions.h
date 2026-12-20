@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,7 @@ namespace synth {
             std::uint32_t formId = 0;
             std::string   originPlugin;
             std::uint64_t merchantGeneration{};
+            bool quantityDialog{};
         };
 
         // A sampled stack in the faction chest. Its value is never a barter quote.
@@ -57,11 +59,20 @@ namespace synth {
             std::vector<Stack> merchantStacks{};
         };
 
+        // One displayed lot, scoped to the sole requested vendor. No transferable inventory identity.
+        struct Quote {
+            std::string name;
+            bool vendorSells{};
+            std::uint32_t index{}, count{}, total{};
+            bool operator==(const Quote&) const = default;
+        };
+
         struct Read {
             std::string              playthroughId;
             std::vector<Sample>      samples;
             // Indexes into the request of the NPCs this game does not have (gone, another plugin, not an actor).
             std::vector<std::size_t> missing;
+            std::optional<Quote> quote{};
         };
 
         // Whether a sample's coordinates are finite and inside MAX_COORDINATE; a sample that is not is reported missing.
