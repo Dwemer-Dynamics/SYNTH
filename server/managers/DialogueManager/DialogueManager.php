@@ -37,7 +37,7 @@ final class DialogueManager
 
     public function __construct(private SessionManager $sessions, private CharacterManager $characters,
         private ContextManager $context, private PromptManager $prompts, private LlmDriver $llm,
-        private SpeechManager $speech, private UtteranceDao $utterances, private TurnOutput $output,
+        private SpeechManager $speech, private UtteranceDao $utterances, private TurnOutput $output, private SongLibrary $songs,
         private ?WorldKnowledgeManager $knowledge = null) {}
 
     public function converse(array $event, ?\SYNTHClaimedRequest $owner = null): void
@@ -73,12 +73,12 @@ final class DialogueManager
         $this->output->assertActive();
         $request = $this->sessions->admit($event);
         $character = $this->characters->resolve($request);
-        [$name, $wav] = (new SongLibrary())->select($request, $character);
+        [$name, $wav] = $this->songs->select($request, $character);
         $suffix = $this->output->allocateLine();
         $lineId = $request->lineId($suffix);
         if (!\synth_protocol_valid_id($lineId)) throw new TurnRejected('song_request_invalid');
         try {
-            $speech = SongLibrary::speech($wav, $lineId, $this->output);
+            $speech = $this->songs->speech($wav, $lineId, $this->output);
         } catch (\SYNTHProtocolCancelled $error) {
             throw $error;
         } catch (\Throwable) {

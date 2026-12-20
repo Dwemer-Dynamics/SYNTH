@@ -5,7 +5,6 @@ declare(strict_types=1);
 
 namespace Synth\Managers\DialogueManager;
 
-use Synth\Bootstrap;
 use Synth\Core\PlacedCharacter;
 use Synth\Core\TurnOutput;
 use Synth\Core\TurnRejected;
@@ -16,7 +15,7 @@ final class SongLibrary {
     private const MAX_PCM = 24000 * 2 * 180;
 
     // Operators opt a performer in by installing recordings outside the web root.
-    public function __construct(private readonly string $root = '/var/lib/synth/songs') {}
+    public function __construct(private readonly object $db, private readonly string $root = '/var/lib/synth/songs') {}
 
     // Reserve only the explicit typed command. Never infer consent from generated speech.
     public static function requested(array $event): bool {
@@ -86,13 +85,13 @@ final class SongLibrary {
     }
 
     // Publish immutable media through the normal speech transport. The line owns delivery, even for a cache hit.
-    public static function speech(string $wav, string $lineId, TurnOutput $output): array {
+    public function speech(string $wav, string $lineId, TurnOutput $output): array {
         $root = dirname(__DIR__, 2);
         require_once $root.'/drivers/tts/Native/media_store.php';
         $output->assertActive();
         $media = \synth_media_publish_bytes($root, $wav, 'audio/wav');
         $output->assertActive();
-        \synth_media_register(Bootstrap::db(), $media);
+        \synth_media_register($this->db, $media);
         unset($media['path']);
         return ['schema' => 'synth.speech.v1', 'utterance_id' => $lineId, 'status' => 'ready',
             'cache_key' => substr($media['sha256'], 0, 32), 'deadline_ms' => 30000,
