@@ -7,7 +7,11 @@ $enginePath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR;
 \Synth\Bootstrap::set('ENGINE_PATH', $enginePath);
 
 require_once($enginePath . "lib" . DIRECTORY_SEPARATOR . "runtime_bootstrap.php");
+$action = profileConnectorTestsString($_GET['action'] ?? $_POST['action'] ?? 'plan');
+$savedRequest = in_array($action, ['saved_plan', 'saved_test'], true);
 synthRuntimeBootstrap($enginePath, [
+    'seed_narrator' => $savedRequest ? false : null,
+    'rotate_logs' => $savedRequest ? false : null,
     'load_general_settings' => true,
     'load_stt_connector' => false,
     'load_tts_connector' => false,
@@ -672,7 +676,6 @@ function profileConnectorTestsTestTts(int $connectorId): array
     ];
 }
 
-$action = profileConnectorTestsString($_GET['action'] ?? $_POST['action'] ?? 'plan');
 $scope = profileConnectorTestsString($_GET['scope'] ?? $_POST['scope'] ?? 'profiles');
 
 try {

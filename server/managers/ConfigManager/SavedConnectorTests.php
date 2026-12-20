@@ -102,11 +102,16 @@ final class SavedConnectorTests
                     'llm' => new LLMConnector(), 'tts' => new TTSConnector(),
                     'stt' => new STTConnector(), 'itt' => new ITTConnector(),
                 };
-                $row = $store->getById($id);
+                // TTS getById repairs stored settings. Consent must cover the unmodified row.
+                $row = $store->readOne($id);
                 $check = $this->readiness->inspect($type, $id);
                 if (!is_array($row) || (int) $row['id'] !== $id
                     || $check['readiness']['status'] !== ConnectorReadiness::CONFIGURED) {
                     $this->slots[] = $slot + ['message' => $check['readiness']['message']];
+                    return;
+                }
+                if (!SavedConnectorProbe::hasDestination($kind, $row)) {
+                    $this->slots[] = $slot + ['message' => 'Check the saved endpoint or region'];
                     return;
                 }
                 $this->rows[$key] = [$row, $check['key']];
@@ -135,9 +140,10 @@ final class SavedConnectorTests
                         $voice[] = ['driver' => '11labs', 'metadata' => $metadata];
                     }
                 }
-                $voice = $voice ?: [(new TTSConnector())->getFallbackVoiceForGender($row, ''), '', ''];
-                if ($voice[0] === '') {
-                    $voice[0] = $voice[1];
+                // A speaker ID cannot name a voice. Only use an explicitly saved NPC fallback.
+                if (!$player) {
+                    $fallback = (new TTSConnector())->decodeMetadata($row['metadata'] ?? null)['fallback_male'] ?? null;
+                    $voice = [is_string($fallback) ? trim($fallback) : '', '', ''];
                 }
                 if (!SavedConnectorProbe::supportsVoice($row, $voice)) {
                     $this->slots[] = $slot + ['message' => 'Cannot test this voice in one request without risking a sample upload or a different voice.'];

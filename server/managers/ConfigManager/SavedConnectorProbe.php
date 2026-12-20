@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Synth\Managers\ConfigManager;
 
 use Synth\Bootstrap;
-use Synth\Core\DbManager\Connectors\{ITTConnector, LLMConnector, STTConnector};
+use Synth\Core\DbManager\Connectors\{ITTConnector, LLMConnector, STTConnector, TTSConnector};
 use Synth\Drivers\Itt\{IttRequest, IttWrapper};
 use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Synth\Drivers\Llm\PlayerRewriteDriver;
@@ -16,6 +16,36 @@ use Synth\Managers\TtsStudio\{VoicePreviewManager, VoiceSampleStore};
 
 final class SavedConnectorProbe
 {
+    // Saved tests must never fill missing destinations from runtime globals or schema defaults.
+    public static function hasDestination(string $kind, array $row): bool
+    {
+        $url = trim((string) ($row['url'] ?? ''));
+        if ($kind !== 'tts' && $kind !== 'stt') {
+            return LLMConnector::validEndpoint($url);
+        }
+
+        $store = $kind === 'tts' ? new TTSConnector() : new STTConnector();
+        $driver = $store->normalizeDriverValue($row['driver'] ?? '');
+        if ($store instanceof TTSConnector && $store->isSchemaSeedRow($row)) {
+            return false;
+        }
+        if ($store->driverSupportsEditableUrl($driver)) {
+            return LLMConnector::validEndpoint($url);
+        }
+        // Fixed providers ignore custom URLs. One speech input driver also checks the origin.
+        if ($kind === 'stt' && $driver === 'deepgram') {
+            return STTConnector::deepgramEndpoint($row) !== null;
+        }
+        if ($url !== '') {
+            return false;
+        }
+        if ($driver === 'azure') {
+            $region = $store->decodeMetadata($row['metadata'] ?? null)['region'] ?? null;
+            return is_string($region) && preg_match('/^[a-z][a-z0-9-]{0,39}$/iD', $region) === 1;
+        }
+        return true;
+    }
+
     // Only single-request drivers that honor the selected voice. Other auditions may sync samples or retry.
     public static function supportsVoice(array $row, array $voice): bool
     {
@@ -38,7 +68,7 @@ final class SavedConnectorProbe
     // Each POST has its own runtime globals. Reuse the exact row checked by the plan.
     public static function run(string $kind, array $row, array $voice): bool
     {
-        if ($kind === 'tts' && !self::supportsVoice($row, $voice)) {
+        if (!self::hasDestination($kind, $row) || ($kind === 'tts' && !self::supportsVoice($row, $voice))) {
             return false;
         }
         require_once dirname(__DIR__, 2) . '/drivers/llm/Native/provider_stream.php';
