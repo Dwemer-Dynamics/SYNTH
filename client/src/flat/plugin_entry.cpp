@@ -1470,13 +1470,16 @@ void pump_runtime_impl(bool& dub_checked) {
             const auto target = control_target;
             const auto waiting = request->action == synth::ui::ControlAction::wait_here ||
                 request->action == synth::ui::ControlAction::release_wait;
-            const auto targeted = waiting ||
+            const auto following = request->action == synth::ui::ControlAction::follow_player;
+            const auto targeted = waiting || following ||
                 request->action == synth::ui::ControlAction::profile_target ||
                 request->action == synth::ui::ControlAction::diary_target;
             auto snapshot = targeted && target ? runtime->capture_actor_snapshot(now, target->form_id) : runtime->capture_snapshot(now);
             if (session.get() != owner || runtime->generation() != generation || request->generation != generation.value()) return;
             const synth::core::ActorSnapshot* actor{};
-            if (target && snapshot && !target->session.is_cancelled() && target->session.generation() == generation) {
+            if (target && snapshot && !target->session.is_cancelled() && target->session.generation() == generation &&
+                (!synth::core::runtime_form_id(target->form_id) || target->runtime_id.empty() ||
+                 target->runtime_id == synth::core::runtime_actor_store().id_for(target->form_id))) {
                 for (const auto& candidate : snapshot->actors()) {
                     if (candidate.form_id() == target->form_id && candidate.base_form_id() == target->base_form_id &&
                         candidate.origin_plugin() == target->origin_plugin && candidate.base_origin_plugin() == target->base_origin_plugin &&
@@ -1494,6 +1497,17 @@ void pump_runtime_impl(bool& dub_checked) {
                     now + std::chrono::seconds{30}, "control-wait:"+std::to_string(generation.value())+":"+
                         std::to_string(++control_wait_serial),{},1,session->wait_action_lifetime()};
                 pending_control_wait.emplace(wait_owner,std::move(action),*target,now);
+            } else if (following) {
+                if (!session->configuration().behavior.companion_orders || !runtime->orders_ready()) {
+                    present_notification("SYNTH: Follow Me requires [Actions] CompanionOrders=true");
+                } else {
+                    synth::core::CancellationSource order_owner{target->session};
+                    synth::runtime::RuntimeActionRequest action{synth::runtime::RuntimeActionName::follow_player,
+                        {target->form_id, target->origin_plugin, target->playthrough_id}, {}, order_owner.token(),
+                        now + std::chrono::seconds{30}, "control-order:"+std::to_string(generation.value())+":"+
+                            std::to_string(++control_wait_serial)};
+                    pending_control_wait.emplace(order_owner,std::move(action),*target,now);
+                }
             } else if (request->action == synth::ui::ControlAction::diary_target) {
                 const auto accepted = session->request_npc_diary(snapshot, &*target);
                 present_notification(accepted ? "SYNTH diary requested for " + actor->name()
@@ -1510,20 +1524,31 @@ void pump_runtime_impl(bool& dub_checked) {
             const auto* owner=session.get();const auto generation=runtime->generation();
             const auto actor_snapshot=runtime->capture_actor_snapshot(now,pending_control_wait->request.actor.form_id);
             if(session.get()!=owner||runtime->generation()!=generation)return;
+            const auto is_follow=pending_control_wait->request.name==synth::runtime::RuntimeActionName::follow_player;
             const auto valid=actor_snapshot&&actor_snapshot->generation()==generation&&
                 !pending_control_wait->request.cancellation.is_cancelled()&&
                 pending_control_wait->request.cancellation.generation()==generation&&
+                (!is_follow||(session->configuration().behavior.companion_orders&&runtime->orders_ready()))&&
+                (!synth::core::runtime_form_id(pending_control_wait->target.form_id)||
+                 pending_control_wait->target.runtime_id.empty()||
+                 pending_control_wait->target.runtime_id==synth::core::runtime_actor_store().id_for(pending_control_wait->target.form_id))&&
                 std::ranges::any_of(actor_snapshot->actors(),[&](const auto& actor) {
                     return pending_control_wait->target.matches(actor)&&actor.alive()&&!actor.disabled();
                 });
             if(!valid) {
-                cancel_control_wait();present_notification("SYNTH wait cancelled: the selected actor or runtime changed");
+                cancel_control_wait();
+                present_notification(is_follow
+                    ? "SYNTH follow cancelled: the selected actor or runtime changed"
+                    : "SYNTH wait cancelled: the selected actor or runtime changed");
             } else {
                 const auto result=runtime->execute_action(pending_control_wait->request);
                 if(!result.pending) {
                     present_notification("SYNTH: "+result.detail);cancel_control_wait();
                 } else if(now>=pending_control_wait->request.deadline) {
-                    cancel_control_wait();present_notification("SYNTH wait postcondition was not verified before its deadline");
+                    cancel_control_wait();
+                    present_notification(is_follow
+                        ? "SYNTH follow postcondition was not verified before its deadline"
+                        : "SYNTH wait postcondition was not verified before its deadline");
                 }
             }
         }
@@ -1799,15 +1824,26 @@ void pump_runtime_impl(bool& dub_checked) {
                 menu_action.reset();
         }
         const auto menu_kind = [&](MenuKind kind) { return menu_action && menu_action->kind == kind; };
-        // Wait Here and Release Wait reuse SYNTH Control's deferred wait, with the flat menu's recipient as its target.
-        if (menu_kind(MenuKind::wait_here) || menu_kind(MenuKind::release_wait)) {
-            if (deferred_control_action || pending_control_wait) {
-                present_notification("SYNTH: an NPC wait action is already queued");
+        // Wheel and chat actions reuse SYNTH Control's deferred target path with the flat menu's recipient.
+        if (menu_kind(MenuKind::wait_here) || menu_kind(MenuKind::release_wait) ||
+            menu_kind(MenuKind::write_diary) || menu_kind(MenuKind::update_npc) ||
+            menu_kind(MenuKind::follow_player)) {
+            if (menu_kind(MenuKind::follow_player) &&
+                (!configuration.behavior.companion_orders || !runtime->orders_ready())) {
+                present_notification("SYNTH: Follow Me requires [Actions] CompanionOrders=true");
+            } else if (deferred_control_action || pending_control_wait) {
+                present_notification(menu_kind(MenuKind::wait_here) || menu_kind(MenuKind::release_wait)
+                    ? "SYNTH: an NPC wait action is already queued"
+                    : "SYNTH: another NPC action is already queued");
             } else {
+                const auto action = menu_kind(MenuKind::wait_here) ? synth::ui::ControlAction::wait_here
+                    : menu_kind(MenuKind::release_wait) ? synth::ui::ControlAction::release_wait
+                    : menu_kind(MenuKind::write_diary) ? synth::ui::ControlAction::diary_target
+                    : menu_kind(MenuKind::update_npc) ? synth::ui::ControlAction::profile_target
+                    : synth::ui::ControlAction::follow_player;
                 control_target = menu_action->target;
                 deferred_control_action = synth::ui::ControlRequest{runtime->generation().value(),
-                    menu_kind(MenuKind::wait_here) ? synth::ui::ControlAction::wait_here : synth::ui::ControlAction::release_wait,
-                    menu_action->target.display_name};
+                    action, menu_action->target.display_name};
             }
         }
         if (session && (hotkey_pressed(hotkeys.hard_halt) || menu_kind(MenuKind::halt))) {
@@ -1841,7 +1877,8 @@ void pump_runtime_impl(bool& dub_checked) {
                 present_notification("SYNTH: no eligible NPC within conversation range");
             } else if (!untargeted && !menu_mode && !controls.everyone && controls.pending_audience != "everyone" &&
                        session->connection_ready() && !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
-                       flat_menu::open(*snapshot, *target, nearby)) {
+                       flat_menu::open(*snapshot, *target, nearby,
+                                       configuration.behavior.companion_orders && runtime->orders_ready())) {
                 hand_input_to_menu();
             } else if (!(untargeted ? synth::ui::Chatbox::request_open() :
                 synth::ui::Chatbox::request_open(*target, std::move(nearby)))) {

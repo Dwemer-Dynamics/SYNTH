@@ -474,7 +474,8 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
 - `crime_witnessed`: `crime` (`murder`, `assault`, `theft`, `pickpocket`) and 1 to 4 `witnesses`.
 - `fast_travel`: `game_hours` (above 0, at most 8760) and optional `destination` (1 to 128 characters).
 - `furniture_used`: `actor` (the player or a teammate) and `object` (the furniture's base form).
-- `item_picked_up`: `object` (the item's base form) and `count` (1 to 65535).
+- `item_picked_up`: `object` (the item's base form), `count` (1 to 65535) and optional `actor` (the teammate who picked
+  up the world item; omitted for player pickups for backwards compatibility).
 - `container_exchange`: `actor` (the partner), `given` and `taken` (0 to 8 stacks of a form plus `count`, at least one
   stack in all) and `truncated`.
 - `downed`: `actor`.

@@ -211,9 +211,11 @@ function synth_rechat_root_audience($db, array $event): ?string
 
 // One bounded Close hearing projection for candidates, prompts, routes and history: the root capture's
 // target/audience, narrowed to fresh available actors (same life/posture exclusions as candidates)
-// whose body-measured player distance is at most 200. An Everyone root ($closeRange false) uses the same
-// narrowing to members of the fresh capture's audience without the Close distance bound; the fresh target
-// alone is not proof that it still hears.
+// whose body-measured player distance is at most 200 (100 when player sneaking is present in context)
+// and, when coordinates are present, whose mutual distance to the speaker ($fresh['target']) is also
+// at most that range. An Everyone root ($closeRange false) uses the same narrowing to members of the
+// fresh capture's audience without the Close distance bound; the fresh target alone is not proof that
+// it still hears.
 // A fresh scene never adds a newcomer. Missing or ambiguous state is not hearing evidence.
 // Returns null when the previous speaker itself is no longer such a hearer.
 function synth_rechat_close_audience(array $root, array $fresh, bool $closeRange = true): ?array
@@ -226,19 +228,64 @@ function synth_rechat_close_audience(array $root, array $fresh, bool $closeRange
     foreach (is_array($fresh['audience'] ?? null) ? $fresh['audience'] : [] as $actor) {
         if (is_array($actor) && ($key=synth_rechat_actor_key($actor))!==null) $present[$key]=true;
     }
-    foreach ($fresh['actor_states'] ?? [] as $state) {
+    foreach (is_array($fresh['actor_states'] ?? null) ? $fresh['actor_states'] : [] as $state) {
         $key=is_array($state) ? synth_rechat_actor_key(is_array($state['actor'] ?? null) ? $state['actor'] : []) : null;
         if ($key!==null) $states[$key]=array_key_exists($key,$states) ? null : $state;
     }
     $playerKey=synth_rechat_actor_key(is_array($fresh['player'] ?? null) ? $fresh['player'] : []);
-    $hears=static function($actor) use($captured,$states,$present,$playerKey,$closeRange): bool {
+    $playerSneaking=static function(array $context): bool {
+        $key=synth_rechat_actor_key(is_array($context['player'] ?? null) ? $context['player'] : []);
+        if ($key===null) return false;
+        $matched=false;
+        foreach (is_array($context['actor_states'] ?? null) ? $context['actor_states'] : [] as $state) {
+            if (!is_array($state)) continue;
+            $stateKey=synth_rechat_actor_key(is_array($state['actor'] ?? null) ? $state['actor'] : []);
+            if ($stateKey!==$key) continue;
+            $matched=true;
+            if (($state['sneaking'] ?? null)===true) return true;
+        }
+        return !$matched && ($context['player']['sneaking'] ?? null)===true;
+    };
+    $maxRange=$closeRange && ($playerSneaking($root) || $playerSneaking($fresh)) ? 100.0 : 200.0;
+    $readPosition=static function(array $state): array {
+        if (!array_key_exists('position',$state) || $state['position']===null) {
+            return ['status'=>'absent','coords'=>null];
+        }
+        $pos=$state['position'];
+        if (!is_array($pos)) return ['status'=>'invalid','coords'=>null];
+        $coords=[];
+        foreach (['x','y','z'] as $axis) {
+            $value=$pos[$axis] ?? null;
+            if ((!is_int($value) && !is_float($value)) || !is_finite((float)$value)) {
+                return ['status'=>'invalid','coords'=>null];
+            }
+            $coords[]=(float)$value;
+        }
+        return ['status'=>'valid','coords'=>$coords];
+    };
+    $targetKey=is_array($fresh['target'] ?? null) ? synth_rechat_actor_key($fresh['target']) : null;
+    $targetState=$targetKey===null ? null : ($states[$targetKey] ?? null);
+    $speakerPos=is_array($targetState) ? $readPosition($targetState) : ['status'=>'absent','coords'=>null];
+    $hears=static function($actor) use($captured,$states,$present,$playerKey,$closeRange,$maxRange,$targetKey,$speakerPos,$readPosition): bool {
         $key=is_array($actor) ? synth_rechat_actor_key($actor) : null;
         $state=$key===null ? null : ($states[$key] ?? null);
         $distance=$state['distance'] ?? null;
-        return $key!==null && $key!==$playerKey && isset($captured[$key]) && is_array($state)
-            && synth_rechat_state_available($state)
-            && ($closeRange ? (is_int($distance) || is_float($distance)) && is_finite((float)$distance)
-                && $distance>=0 && $distance<=200 : isset($present[$key]));
+        if ($key===null || $key===$playerKey || !isset($captured[$key]) || !is_array($state)
+            || !synth_rechat_state_available($state)) return false;
+        if (!$closeRange) return isset($present[$key]);
+        if ((!is_int($distance) && !is_float($distance)) || !is_finite((float)$distance)
+            || $distance<0 || $distance>$maxRange) return false;
+        $pos=$readPosition($state);
+        if ($pos['status']==='invalid' || $speakerPos['status']==='invalid') return false;
+        if ($key===$targetKey) return true;
+        if ($speakerPos['status']==='absent' && $pos['status']==='absent') return true;
+        if ($speakerPos['status']!=='valid' || $pos['status']!=='valid') return false;
+        $squared=0.0;
+        for ($i=0;$i<3;++$i) {
+            $delta=$speakerPos['coords'][$i]-$pos['coords'][$i];
+            $squared+=$delta*$delta;
+        }
+        return is_finite($squared) && $squared<=$maxRange*$maxRange;
     };
     if ($playerKey===null || !$hears($fresh['target'] ?? null)) return null;
     $fresh['audience']=array_values(array_filter(is_array($fresh['audience'] ?? null) ? $fresh['audience'] : [],$hears));

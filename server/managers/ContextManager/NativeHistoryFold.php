@@ -9,8 +9,8 @@
  *
  * - Small idle lines leave the prompt once old: furniture use, activator use and equipment swaps after IDLE_HOURS, item
  *   pickups and ambient barks after PICKUP_HOURS and BARK_HOURS game hours, player chem/food/aid use after CONSUME_HOURS.
- * - Back-to-back pickups (or crafts at one station) of one player become one list line of at most MAX_ITEMS stacks
- *   ("Sole Survivor picks up Purified Water x2, Jet, Stimpak.").
+ * - Back-to-back pickups of one actor (or crafts at one station by the player) become one list line of at most MAX_ITEMS
+ *   stacks ("Sole Survivor picks up Purified Water x2, Jet, Stimpak." or "Piper picks up Stimpak x2, Jet.").
  * - Back-to-back identical observations become one line with a count ("... hacks the terminal X (3 times).").
  * - Back-to-back spoken lines of one speaker identity to the same listener within DIALOGUE_GAP_MINUTES become one line.
  * - An ambient bark repeated word for word by one speaker keeps only its newest copy.
@@ -184,9 +184,9 @@ final class NativeHistoryFold
     }
 
     /**
-     * What a pickup or craft row folds from: its run key, its stacks and its line without the player name, or null.
+     * What a pickup or craft row folds from: its run key, its stacks and its actor/player prefix, or null.
      *
-     * @return array{key: string, kind: string, player: string, stacks: list<array<string, mixed>>, input: array<string, mixed>}|null
+     * @return array{key: string, kind: string, subject: string, stacks: list<array<string, mixed>>, input: array<string, mixed>}|null
      */
     private static function itemData(array $row, array $world): ?array
     {
@@ -196,29 +196,58 @@ final class NativeHistoryFold
             return null;
         }
         try {
+            $actorKey = 'player';
+            $text = trim(strval($row['data'] ?? ''));
             if ($input['kind'] === 'item_picked_up') {
                 $stacks = [$input['object'] + ['count' => $input['count']]];
                 $station = '';
+                if (array_key_exists('actor', $input)) {
+                    if (!is_array($input['actor'])
+                        || trim(strval($input['actor']['form_id'] ?? '')) === ''
+                        || trim(strval($input['actor']['origin_plugin'] ?? '')) === ''
+                        || trim(strval($input['actor']['display_name'] ?? '')) === '') {
+                        return null;
+                    }
+                    // A teammate pickup must match its rendered actor wording verbatim and never fold with another actor.
+                    if ($text !== WorldEvent::describe($input, '')) {
+                        return null;
+                    }
+                    $withoutActor = $input;
+                    unset($withoutActor['actor']);
+                    $tail = WorldEvent::describe($withoutActor, '');
+                    if (!str_ends_with($text, $tail) || strlen($text) === strlen($tail)) {
+                        return null;
+                    }
+                    $subject = substr($text, 0, -strlen($tail));
+                    $actorKey = 'actor:' . self::formKey($input['actor']);
+                } else {
+                    // The stored line is "<player><describe() with no player>"; anything else is not folded.
+                    $tail = WorldEvent::describe($input, '');
+                    if (!str_ends_with($text, $tail) || strlen($text) === strlen($tail)) {
+                        return null;
+                    }
+                    $subject = substr($text, 0, -strlen($tail));
+                }
             } else {
                 if ($input['truncated'] !== false) {
                     return null;
                 }
                 $stacks = $input['items'];
                 $station = isset($input['object']) ? self::formKey($input['object']) : '';
+                // The stored line is "<player><describe() with no player>"; anything else is not folded.
+                $tail = WorldEvent::describe($input, '');
+                if (!str_ends_with($text, $tail) || strlen($text) === strlen($tail)) {
+                    return null;
+                }
+                $subject = substr($text, 0, -strlen($tail));
             }
-            // The stored line is "<player><describe() with no player>"; anything else is not folded.
-            $text = trim(strval($row['data'] ?? ''));
-            $tail = WorldEvent::describe($input, '');
-            if (!str_ends_with($text, $tail) || strlen($text) === strlen($tail)) {
-                return null;
-            }
-            $player = substr($text, 0, -strlen($tail));
         } catch (\Throwable) {
             return null;
         }
         $owner = json_encode($meta['player']);
 
-        return ['key' => $input['kind'] . '|' . $owner . '|' . $station . '|' . $player, 'kind' => $input['kind'], 'player' => $player,
+        return ['key' => $input['kind'] . '|' . $owner . '|' . $actorKey . '|' . $station . '|' . $subject,
+            'kind' => $input['kind'], 'subject' => $subject,
             'stacks' => self::mergeStacks([], $stacks), 'input' => $input];
     }
 
@@ -244,7 +273,7 @@ final class NativeHistoryFold
         $stacks = array_values($run['stacks']);
         try {
             if ($first['kind'] === 'items_crafted') {
-                return WorldEvent::describe(['items' => $stacks] + $first['input'], $first['player']);
+                return WorldEvent::describe(['items' => $stacks] + $first['input'], $first['subject']);
             }
             $names = [];
             foreach ($stacks as $stack) {
@@ -255,7 +284,7 @@ final class NativeHistoryFold
             return null;
         }
 
-        return $first['player'] . ' picks up ' . implode(', ', $names) . '.';
+        return $first['subject'] . ' picks up ' . implode(', ', $names) . '.';
     }
 
     // The key identical observations share, or null when the row is not counted.

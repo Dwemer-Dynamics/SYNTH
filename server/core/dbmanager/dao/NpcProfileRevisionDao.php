@@ -500,7 +500,7 @@ final class NpcProfileRevisionDao
      * was shown), and records it as a 'server' change. One transaction holds the NPC row for both.
      *
      * @param array<string, ?string> $expected the profile read before the model call
-     * @param array<string, string> $values new texts for personality, speechstyle and goals
+     * @param array<string, string> $values new texts for core, npc_static_bio, occupation, personality, speechstyle and goals
      * @return array{outcome: 'changed'|'unchanged'|'not_found'|'locked'|'stale', revision: int}
      */
     public function hypnotize(int $npcId, int $expectedRevision, array $expected, array $values): array
@@ -518,8 +518,8 @@ final class NpcProfileRevisionDao
                 return ['outcome' => 'stale', 'revision' => $witness];
             }
             $this->connection()->executeStatement(
-                'UPDATE public.core_npc SET personality = ?, speechstyle = ?, goals = ? WHERE id = ?',
-                [$values['personality'], $values['speechstyle'], $values['goals'], $npcId]
+                'UPDATE public.core_npc SET core = ?, npc_static_bio = ?, occupation = ?, personality = ?, speechstyle = ?, goals = ? WHERE id = ?',
+                [$values['core'], $values['npc_static_bio'], $values['occupation'], $values['personality'], $values['speechstyle'], $values['goals'], $npcId]
             );
             $revisionId = $this->recordChange($npcId, 'server', $current['profile'], $this->currentProfile($npcId)['profile']);
 

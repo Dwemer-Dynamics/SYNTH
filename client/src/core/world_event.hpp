@@ -3,8 +3,11 @@
 #include "core/reading_event.hpp"
 #include "core/snapshot.hpp"
 
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -130,6 +133,8 @@ enum class WorldSpeechOutcome : std::uint8_t { succeeded, failed };
 inline constexpr std::size_t world_event_capacity = 8;     // events per context
 inline constexpr std::size_t world_stack_capacity = 8;     // given or taken stacks per exchange
 inline constexpr std::size_t world_witness_capacity = 4;
+inline constexpr std::size_t world_pickup_claim_capacity = 64;
+inline constexpr SnapshotClock::duration world_pickup_claim_window = std::chrono::seconds{2};
 inline constexpr std::uint32_t world_count_limit = 65535;
 inline constexpr std::uint32_t world_rank_limit = 255;     // player_perk_gained rank
 inline constexpr std::size_t mod_event_id_limit = 32;      // bytes of a mod_event source or name
@@ -179,7 +184,7 @@ struct WorldStack final {
 struct WorldEvent final {
     std::uint64_t serial{};
     WorldEventKind kind{};
-    std::optional<WorldForm> actor;   // furniture_used, container_exchange (the partner), downed, player_speech_challenge
+    std::optional<WorldForm> actor;   // furniture_used, item_picked_up (optional, teammate), container_exchange (the partner), downed, player_speech_challenge
     // furniture_used (the furniture), item_picked_up (the item), lock_picked (the locked thing, optional), terminal_hacked
     // (the terminal, optional), items_crafted (the station, optional), location_cleared (the location), settlement_built
     // (the settlement, optional), player_addicted (the addiction), object_activated (the activator), player_perk_gained
@@ -226,7 +231,7 @@ struct WorldEvent final {
             case WorldEventKind::furniture_used:
                 return actor && object && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
             case WorldEventKind::item_picked_up:
-                return object && !actor && count >= 1 && count <= world_count_limit && no_items && !crime && witnesses.empty() && no_travel;
+                return object && count >= 1 && count <= world_count_limit && no_items && !crime && witnesses.empty() && no_travel;
             case WorldEventKind::container_exchange:
                 return actor && !object && count == 0 && (!given.empty() || !taken.empty()) && !crime && witnesses.empty() && no_travel;
             case WorldEventKind::downed:
@@ -258,6 +263,52 @@ struct WorldEvent final {
         }
         return false;
     }
+};
+
+// Bounded, thread-safe claim/dedup ring for non-player world pickups. Scripted pickup or handoff actions claim the move
+// before invoking the engine so the resulting TESContainerChangedEvent is not re-reported as an autonomous world pickup.
+// Different placed references of the same base form still claim separately, even in the same frame.
+class WorldPickupClaimRing final {
+public:
+    explicit WorldPickupClaimRing(SnapshotClock::duration window = world_pickup_claim_window) noexcept
+        : window_{window} {}
+
+    // Any thread. Returns true on the first claim for (receiver, base, reference, epoch) inside window.
+    [[nodiscard]] bool claim(std::uint32_t receiver, std::uint32_t base, std::uint32_t reference,
+                             std::uint64_t epoch, SnapshotClock::time_point now = SnapshotClock::now()) noexcept {
+        if (receiver == 0 || base == 0 || reference == 0) return false;
+        std::scoped_lock lock{mutex_};
+        for (const auto& entry : entries_) {
+            if (entry.occupied && entry.receiver == receiver && entry.base == base &&
+                entry.reference == reference && entry.epoch == epoch &&
+                now >= entry.at && now - entry.at < window_)
+                return false;
+        }
+        entries_[next_] = Entry{receiver, base, reference, epoch, now, true};
+        next_ = (next_ + 1) % entries_.size();
+        return true;
+    }
+
+    void reset() noexcept {
+        std::scoped_lock lock{mutex_};
+        entries_.fill({});
+        next_ = 0;
+    }
+
+private:
+    struct Entry final {
+        std::uint32_t receiver{};
+        std::uint32_t base{};
+        std::uint32_t reference{};
+        std::uint64_t epoch{};
+        SnapshotClock::time_point at{};
+        bool occupied{};
+    };
+
+    SnapshotClock::duration window_;
+    std::mutex mutex_;
+    std::array<Entry, world_pickup_claim_capacity> entries_{};
+    std::size_t next_{};
 };
 
 // Closed VR subset of mod_event. No caller-supplied prose is admitted.

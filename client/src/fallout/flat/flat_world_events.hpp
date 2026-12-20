@@ -31,8 +31,10 @@ using namespace std::literals;
 //
 // - furniture_used: the pinned TESFurnitureEvent source; the player or a teammate sits down or starts using furniture.
 // - item_picked_up, container_exchange: the pinned TESContainerChangedEvent source. A pickup is a move from no container
-//   into the player ([RpgEvents] PickupMinValue skips low-value stacks); an exchange is a move between the player and
-//   a teammate while the container menu is open.
+//   into the player ([RpgEvents] PickupMinValue skips low-value stacks, actor omitted) or a confirmed teammate world
+//   pickup (optional actor set after teammate() and live inventory confirmation on the game pump, deduped through a
+//   64-entry claim ring and excluded during ContainerMenu exchanges); an exchange is a move between the player and a
+//   teammate while the container menu is open.
 // - downed: the exact 1.11.240 GameScript::BasicEventHandler TESEnterBleedoutEvent slot is a trigger only (its payload
 //   layout is not pinned, so it is never read); poll() then looks for the player or a teammate in bleedout.
 // - crime_witnessed (off unless [RpgEvents] CrimeEvents=true): the exact 1.11.240 misc-stat crime handlers are triggers only;
@@ -94,8 +96,18 @@ public:
     }
     [[nodiscard]] static bool available() noexcept { return installed_; }
 
+    // Any thread. Returns true on the first claim for this world pickup in the current session epoch.
+    // Scripted pickup or handoff actions claim the move before invoking the engine so the resulting
+    // TESContainerChangedEvent is not re-reported as an autonomous teammate world pickup.
+    [[nodiscard]] static bool claim_pickup(std::uint32_t receiver, std::uint32_t base, std::uint32_t reference,
+                                           core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
+        return pickup_claims_.claim(receiver, base, reference, pickup_epoch_.load(std::memory_order_acquire), now);
+    }
+
     // Session retirement or a new save: forget everything observed so nothing crosses a load.
     static void reset() noexcept {
+        pickup_epoch_.fetch_add(1, std::memory_order_acq_rel);
+        pickup_claims_.reset();
         {
             std::scoped_lock lock{mutex_};
             raw_count_ = 0;
@@ -117,9 +129,11 @@ public:
         if (!ui || !player) return result;
         std::array<Raw, raw_capacity> raw{};
         std::size_t count = 0;
+        std::uint64_t current_epoch = 0;
         {
             std::unique_lock lock{mutex_, std::try_to_lock};
             if (lock.owns_lock()) {
+                current_epoch = pickup_epoch_.load(std::memory_order_acquire);
                 count = raw_count_;
                 std::copy_n(raw_.begin(), count, raw.begin());
                 raw_count_ = 0;
@@ -129,18 +143,24 @@ public:
         // A move between the player and a teammate counts only while the container menu is (or just was) open,
         // so items handed over by scripts or by SYNTH's own actions are not reported as the player's exchange.
         const bool exchange_window = container_menu || menu_open_;
-        std::map<std::uint32_t, std::uint32_t> pickups;
+        std::map<std::uint32_t, std::uint64_t> pickups;
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> teammate_pickups;
         for (std::size_t i = 0; i < count; ++i) {
             const auto& entry = raw[i];
+            if (entry.epoch != current_epoch) continue;
             if (entry.kind == RawKind::furniture) {
                 furniture_used(entry, now, result.events);
             } else if (entry.from == 0 && entry.to == 0x14 && entry.reference != 0) {
                 pickups[entry.base] += entry.count;
             } else if (exchange_window && (entry.from == 0x14 || entry.to == 0x14)) {
                 note_exchange(entry);
+            } else if (!exchange_window && entry.from == 0 && entry.to != 0 && entry.to != 0x14 && entry.reference != 0) {
+                teammate_pickups[{entry.to, entry.base}] += entry.count;
             }
         }
         for (const auto& [base, picked] : pickups) item_picked_up(base, picked, min_value, now, result.events);
+        for (const auto& [who_what, picked] : teammate_pickups)
+            teammate_item_picked_up(who_what.first, who_what.second, picked, now, result.events);
         if (!container_menu && exchange_.partner != 0) finish_exchange(now, result.events);
         menu_open_ = container_menu;
         if (bleedout_pending_.exchange(false, std::memory_order_acq_rel)) downed(*player, now, result.events);
@@ -159,6 +179,7 @@ private:
         RawKind kind{};
         std::uint32_t from{}, to{}, base{}, reference{};  // furniture: from = actor, base = furniture reference
         std::uint32_t count{};
+        std::uint64_t epoch{};
     };
     struct Exchange final {
         std::uint32_t partner{};
@@ -202,7 +223,8 @@ private:
         RE::BSEventNotifyControl ProcessEvent(const RE::TESFurnitureEvent& event, RE::BSTEventSource<RE::TESFurnitureEvent>*) override {
             // kEnter is zero, so the enum-set test cannot tell it apart; compare the value.
             if (event.type.underlying() == 0 && event.actor && event.targetFurniture)
-                record({RawKind::furniture, event.actor->GetFormID(), 0, event.targetFurniture->GetFormID(), 0, 0});
+                record({RawKind::furniture, event.actor->GetFormID(), 0, event.targetFurniture->GetFormID(), 0, 0,
+                    pickup_epoch_.load(std::memory_order_acquire)});
             return RE::BSEventNotifyControl::kContinue;
         }
     };
@@ -211,10 +233,16 @@ private:
         RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent& event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override {
             if (event.baseObjectFormID == 0xF && (event.newContainerFormID == 0x14 || event.oldContainerFormID == 0x14))
                 FlatRoomRental::caps(event.oldContainerFormID, event.newContainerFormID, static_cast<std::int32_t>(event.itemCount));
-            if (event.itemCount > 0 && event.baseObjectFormID != 0 &&
-                (event.newContainerFormID == 0x14 || event.oldContainerFormID == 0x14))
-                record({RawKind::container, event.oldContainerFormID, event.newContainerFormID, event.baseObjectFormID,
-                    event.referenceFormID, static_cast<std::uint32_t>(event.itemCount)});
+            if (event.itemCount > 0 && event.baseObjectFormID != 0) {
+                const bool player_move = event.newContainerFormID == 0x14 || event.oldContainerFormID == 0x14;
+                const bool npc_world_pickup = event.oldContainerFormID == 0 && event.newContainerFormID != 0 &&
+                    event.newContainerFormID != 0x14 && event.referenceFormID != 0;
+                const auto epoch = pickup_epoch_.load(std::memory_order_acquire);
+                if (player_move ||
+                    (npc_world_pickup && pickup_claims_.claim(event.newContainerFormID, event.baseObjectFormID, event.referenceFormID, epoch)))
+                    record({RawKind::container, event.oldContainerFormID, event.newContainerFormID, event.baseObjectFormID,
+                        event.referenceFormID, static_cast<std::uint32_t>(event.itemCount), epoch});
+            }
             return RE::BSEventNotifyControl::kContinue;
         }
     };
@@ -294,8 +322,9 @@ private:
 
     // A priced stack worth less than min_value is junk and stays unreported. Keys, notes, zero-value items (quest
     // items, and forms whose no-value sentinel reads back as 0) and stacks whose value cannot be read are always kept.
-    static void item_picked_up(std::uint32_t base, std::uint32_t count, std::uint32_t min_value,
+    static void item_picked_up(std::uint32_t base, std::uint64_t count, std::uint32_t min_value,
                                core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out) {
+        if (count == 0) return;
         if (min_value > 0) {
             auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(base);
             if (object && !object->Is(RE::ENUM_FORM_ID::kKEYM) && !object->Is(RE::ENUM_FORM_ID::kNOTE)) {
@@ -309,7 +338,54 @@ private:
         if (!item || !fresh("pickup:" + std::to_string(base), now, pickup_window)) return;
         auto event = base_event(core::WorldEventKind::item_picked_up, now);
         event.object = std::move(item);
-        event.count = std::min(count, core::world_count_limit);
+        event.count = static_cast<std::uint32_t>(std::min<std::uint64_t>(count, core::world_count_limit));
+        keep(std::move(event), out);
+    }
+
+    // Nonblocking read of the teammate's live inventory list without initializing inventory or resolving a consumed
+    // reference. Returns nullopt when the list is absent, contended or malformed.
+    static std::optional<std::uint64_t> inventory_count(RE::Actor& actor, const RE::TESBoundObject& object,
+                                                        std::uint64_t required) noexcept {
+        if (!actor.inventoryList) return std::nullopt;
+        const commonlib::TryReadLock lock{actor.inventoryList->rwLock};
+        if (!lock.owns_lock()) return std::nullopt;
+        std::uint64_t total{};
+        std::size_t inspected{};
+        for (const auto& entry : actor.inventoryList->data) {
+            if (inspected++ == commonlib::maximum_inventory_entries) break;
+            if (entry.object != &object || !entry.stackData) continue;
+            std::size_t stacks{};
+            auto stack = entry.stackData;
+            for (; stack != nullptr && stacks < 64; stack = stack->nextStack, ++stacks) {
+                const auto count = stack->GetCount();
+                if (count == 0 || count > 2147483647U) continue;
+                total += count;
+                if (total >= required) return total;
+            }
+            if (stack != nullptr) return std::nullopt;
+        }
+        return total;
+    }
+
+    static void teammate_item_picked_up(std::uint32_t receiver, std::uint32_t base, std::uint64_t count,
+                                        core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out) {
+        if (receiver == 0 || receiver == 0x14 || base == 0 || count == 0) return;
+        auto* actor = RE::TESForm::GetFormByID<RE::Actor>(receiver);
+        if (!actor || actor->GetFormID() == 0x14 || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead(false) ||
+            !teammate(*actor))
+            return;
+        auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(base);
+        if (!object) return;
+        const auto held = inventory_count(*actor, *object, count);
+        if (!held || *held < count) return;
+        auto who = actor_form(*actor);
+        auto item = named(*object, RE::TESFullName::GetFullName(*object));
+        if (!who || !item || !fresh("pickup:" + std::to_string(receiver) + ":" + std::to_string(base), now, pickup_window))
+            return;
+        auto event = base_event(core::WorldEventKind::item_picked_up, now);
+        event.actor = std::move(who);
+        event.object = std::move(item);
+        event.count = static_cast<std::uint32_t>(std::min<std::uint64_t>(count, core::world_count_limit));
         keep(std::move(event), out);
     }
 
@@ -426,6 +502,8 @@ private:
     static inline std::array<Handler, 4> crime_originals_{};
     static inline std::atomic_bool bleedout_pending_{};
     static inline std::array<std::atomic_bool, 4> crime_pending_{};
+    static inline std::atomic_uint64_t pickup_epoch_{1};
+    static inline core::WorldPickupClaimRing pickup_claims_{};
     static inline std::mutex mutex_;
     static inline std::array<Raw, raw_capacity> raw_{};
     static inline std::size_t raw_count_{};

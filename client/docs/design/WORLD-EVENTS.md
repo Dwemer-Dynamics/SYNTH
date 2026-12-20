@@ -18,7 +18,7 @@ schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORL
 | Kind | Flat client | Source |
 | --- | --- | --- |
 | `furniture_used` | sent | pinned `TESFurnitureEvent` source; enter only; the player or a teammate |
-| `item_picked_up` | sent | pinned `TESContainerChangedEvent` source; a move from no container into the player |
+| `item_picked_up` | sent | pinned `TESContainerChangedEvent` source; a move from no container into the player (`actor` omitted) or a confirmed teammate world pickup (`actor` set after `teammate()` + nonblocking game-thread inventory confirmation and 64-entry claim-ring dedup, excluded during `ContainerMenu` exchanges). FO4 teammate `TESContainerChangedEvent` firing and `referenceFormID` population are not verified in game yet |
 | `container_exchange` | sent | same source; moves between the player and a teammate while the container menu is open |
 | `downed` | sent | exact bleedout slot (trigger only, below); the player or a teammate in bleedout or essential-down |
 | `crime_witnessed` | off by default (`[RpgEvents] CrimeEvents=false`) | exact crime misc-stat slots (trigger only, below) |
@@ -64,7 +64,12 @@ server took 256 capabilities) and `status.speech_events: true`.
   them (four batches per session; overflow drops and is counted, never waits). A retry reuses the original batch,
   event IDs and scene, so a lost response never duplicates a row.
 - Repeats are dropped: the same furniture by the same actor or the same actor going down within 60 seconds, the same
-  item picked up or the same crime kind within 30 seconds. Several stacks of one item picked up in one pump are summed.
+  item picked up by the same actor (player or teammate) or the same crime kind within 30 seconds. Several stacks of one
+  item picked up by the same actor in one pump are summed. Non-player world pickups also pass through a 64-entry
+  thread-safe claim/dedup ring (`FlatWorldEvents::claim_pickup`) keyed by `(receiver, base, reference, epoch)` before
+  queuing so scripted or handoff pickups can exclude themselves and distinct placed references of one base still count
+  separately. Teammate pickups require `teammate()` plus a live nonblocking inventory count of at least `itemCount` on
+  the game pump and are excluded while `ContainerMenu` transfers are open.
 - A container exchange is collected while the container menu is open and sent when it closes, one event per partner.
   Moves outside that window (scripts, SYNTH's own give actions) are not reported. More than eight stacks on a side set
   `truncated`.
@@ -133,4 +138,6 @@ clears the sample (`reset()`), so no comparison crosses a load. A trip shorter t
   so `PACKAGE_DATA::packType` never names a procedure; the running procedure lives in the template's procedure tree,
   whose runtime layout CommonLibF4 does not pin. `actor_states[].current_package` keeps its editor ID and name.
 
-No gameplay evidence exists. The codec, schema and queue are covered off game; the adapter compiles in the flat lane only.
+No gameplay evidence exists. The codec, schema, claim ring and queue are covered off game; the adapter compiles in the
+flat lane only. In-game Fallout 4 verification of teammate `TESContainerChangedEvent` delivery (including whether the
+engine populates a nonzero `referenceFormID` for autonomous or commanded follower world pickups) remains open.

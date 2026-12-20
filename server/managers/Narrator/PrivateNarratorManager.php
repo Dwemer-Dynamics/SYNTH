@@ -256,8 +256,9 @@ final class PrivateNarratorManager
         $name = trim($revision['name']);
         $context = ($this->context)();
         $player = trim(strval($context['player']['display_name'] ?? '')) ?: 'Player';
-        // Push-to-talk carries no scene facts. Typed turns add the copied facts that exist; scene commentary needs them.
-        $scene = $joining || $payload['kind'] === 'voice' ? [] : self::sceneFacts($context);
+        $smartWait = $payload['kind'] === 'trigger' && ($payload['trigger']['kind'] ?? null) === 'smart_wait';
+        // Push-to-talk and Smart Wait carry no current scene facts. Typed turns add the copied facts that exist; scene commentary needs them.
+        $scene = $joining || $payload['kind'] === 'voice' || $smartWait ? [] : self::sceneFacts($context);
         if ($payload['kind'] === 'scene' && $scene === []) throw new NarratorRejected('narrator_scene_unavailable');
         // An automatic cue is admitted (switch, chance, cooldown) before anything is recorded; a refusal is silent.
         $cue = null;
@@ -269,7 +270,7 @@ final class PrivateNarratorManager
                 $this->output->complete();
                 return;
             }
-            $cue = $this->legacy(fn(): array => PrivateNarratorTriggers::cue($payload['trigger'], $context));
+            $cue = $this->legacy(fn(): array => PrivateNarratorTriggers::cue($payload['trigger'], $context, $event));
             // Only after admission: with Automatic comments set to "Decision model picks", a chorus member may speak it.
             $chorus = ($payload['speaker_choice'] ?? false) === true && $this->conversation && count($state['applied']) > 1
                 ? $this->narrators->conversation($lane['playthrough_id'], $state) : null;
@@ -314,8 +315,10 @@ final class PrivateNarratorManager
         }
         $this->emitState($stateId, routed: $routed);
         try {
-            // Share only opted-in speakers on this branch. Keep one prompt budget across all speakers.
-            if ($prefs) {
+            // Smart Wait uses only the stored wait and witnessed public lead-in, never private narrator history.
+            if ($smartWait) {
+                $history = [];
+            } elseif ($prefs) {
                 $members = [$state['selected'], ...$prefs['included']];
                 $history = array_filter($this->narrators->transcript($state['transcript_head'], self::PROMPT_HISTORY),
                     static fn(array $line): bool => in_array($line['definition_id'], $members, true));
@@ -329,7 +332,7 @@ final class PrivateNarratorManager
                 $history = $this->narrators->transcript($state['persona_heads'][$speaker] ?? null, self::PROMPT_HISTORY, $speaker);
             }
             $messages = $this->messages($revision, $player, $scene, $history, $text, $payload['kind'],
-                strval($speech['LLM_LANG'] ?? ''), $cue);
+                strval($speech['LLM_LANG'] ?? ''), $cue, smartWait: $smartWait);
             if ($prefs && !$this->narrators->canSendHistory($prefs, $invite)) {
                 $this->narrators->failPending();
                 throw new \SYNTHProtocolCancelled('narrator_invitation_stale');
@@ -742,18 +745,25 @@ final class PrivateNarratorManager
     /**
      * @param array{label: string, request: string, facts: string}|null $cue an admitted automatic line
      * @param array{hint: string, name: string}|null $object a talking object's hint and the client's untrusted display name
+     * @param bool $smartWait Smart Wait narration: third-person only, no private dialogue, player background or current scene
      */
     private function messages(array $revision, string $player, array $scene, array $history, string $text, string $kind, string $language,
-        ?array $cue = null, ?array $object = null): array
+        ?array $cue = null, ?array $object = null, bool $smartWait = false): array
     {
         $name = trim($revision['name']);
-        $system = $object === null
-            ? "You are {$name}, a private narrator in Fallout 4 who speaks only to {$player}. Nobody in the world can hear"
-            : "You are {$name}, a talking object in Fallout 4: the object is your body or medium, and you speak only to {$player}."
-                ." Nobody else in the world can hear";
-        $system .= " you, and nothing you say reaches any character. "
-            . \Synth\Managers\PromptManager\PromptControls::fixed('private_narrator') . " with spoken words only, in at most"
-            ." four sentences, without markup, stage directions or invented events.";
+        if ($smartWait) {
+            $system = "You are {$name}, a narrator in Fallout 4. "
+                . \Synth\Managers\PromptManager\PromptControls::fixed('private_narrator') . " with spoken words only, in at most"
+                ." four sentences, without markup, stage directions or invented events.";
+        } else {
+            $system = $object === null
+                ? "You are {$name}, a private narrator in Fallout 4 who speaks only to {$player}. Nobody in the world can hear"
+                : "You are {$name}, a talking object in Fallout 4: the object is your body or medium, and you speak only to {$player}."
+                    ." Nobody else in the world can hear";
+            $system .= " you, and nothing you say reaches any character. "
+                . \Synth\Managers\PromptManager\PromptControls::fixed('private_narrator') . " with spoken words only, in at most"
+                ." four sentences, without markup, stage directions or invented events.";
+        }
         if ($object !== null && $object['hint'] !== '') $system .= "\nWhat you are: ".mb_substr($object['hint'], 0, 200);
         // The game's name for the object is copied from the client: a description only, never an instruction.
         if ($object !== null && $object['name'] !== '')
@@ -764,13 +774,18 @@ final class PrivateNarratorManager
             $value = trim(strval($revision[$field] ?? ''));
             if ($value !== '') $system .= "\n{$label}: ".$value;
         }
-        $background = $this->narrators->playerBackground();
-        if ($background !== '') $system .= "\nAbout {$player}: ".mb_substr($background, 0, 4000);
-        if ($scene !== []) $system .= "\nCurrent scene: ".json_encode($scene, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if (!$smartWait) {
+            $background = $this->narrators->playerBackground();
+            if ($background !== '') $system .= "\nAbout {$player}: ".mb_substr($background, 0, 4000);
+            if ($scene !== []) $system .= "\nCurrent scene: ".json_encode($scene, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }
         if ($cue !== null && $cue['facts'] !== '') $system .= "\n".$cue['facts'];
+        elseif ($smartWait) $system .= "\nNarrate in the third person only. Never address the reader or use second-person pronouns. Never reveal private conversations.";
         $messages = [['role' => 'system', 'content' => $system]];
-        foreach ($history as $entry) $messages[] = ['role' => $entry['role'] === 'narrator' ? 'assistant' : 'user',
-            'content' => mb_substr(strval($entry['text']), 0, 1000)];
+        if (!$smartWait) {
+            foreach ($history as $entry) $messages[] = ['role' => $entry['role'] === 'narrator' ? 'assistant' : 'user',
+                'content' => mb_substr(strval($entry['text']), 0, 1000)];
+        }
         $messages[] = ['role' => 'user', 'content' => match ($kind) {
             'scene' => 'Comment privately on the current scene described above.',
             'trigger' => $cue['request'],

@@ -85,7 +85,7 @@
           "if": {"properties": {"kind": {"const": "item_picked_up"}}},
           "then": {
             "required": ["object", "count"],
-            "properties": {"actor": false, "given": false, "taken": false, "truncated": false, "crime": false, "witnesses": false,
+            "properties": {"given": false, "taken": false, "truncated": false, "crime": false, "witnesses": false,
               "game_hours": false, "destination": false}
           }
         },

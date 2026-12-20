@@ -130,6 +130,11 @@ public:
     // The wheel's own actions apply only while its recipient is still the same actor in the same scene.
     [[nodiscard]] bool wheel(const RuntimeSnapshot& now, Opening page) { return !chat_ && current(now, page, 1); }
 
+    [[nodiscard]] std::optional<Actor> wheel_target(const RuntimeSnapshot& now, Opening page) {
+        if (!wheel(now, page)) return {};
+        return rows_.front();
+    }
+
     // Scoped to one player, opening and base form. Never expose native IDs as row selectors.
     struct InteractStack final {
         std::uint32_t base;

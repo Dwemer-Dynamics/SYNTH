@@ -109,11 +109,12 @@ Clock::time_point deadline{};
 std::optional<Target> recipient;
 std::optional<core::CancellationToken> settings_session;
 std::weak_ptr<client::PluginSession::CommonEditor> commonView;
-// Retain identity only. The replacement view must earn its own permissions and voice ticket.
+// Retain identity and runtime order readiness. The replacement view must earn its own permissions and voice ticket.
 struct UtilitiesReturn {
     Target target;
     std::optional<core::SceneIdentity> scene;
     std::string runtime;
+    bool companion_orders_ready{};
 };
 std::optional<UtilitiesReturn> utilities_return;
 bool opening_utilities{};
@@ -141,7 +142,7 @@ std::vector<Target> frozen;
 std::optional<core::SceneIdentity> scene_id;
 std::string runtime_id, token, startup_nonce;
 std::uint64_t serial{};
-bool listening{}, focused{};
+bool listening{}, focused{}, companion_orders_ready{};
 // Survives close(): the menu closes before the game thread can run the page's action.
 std::optional<MenuRequest> host_request;
 std::optional<Codec::ControlChange> control_change;
@@ -430,7 +431,9 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
         Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
                                    .continue_speaking = true, .halt = true, .controls = true, .advanced = true, .dashboard = true,
-                                   .settings = mcm::owner.load() != mcm::Owner::unavailable};
+                                   .settings = mcm::owner.load() != mcm::Owner::unavailable,
+                                   .write_diary = true, .update_npc = true, .wait_here = true,
+                                   .follow_player = companion_orders_ready && owner->configuration().behavior.companion_orders};
         allowed.manual_group = owner->manual_group_ready();
         if (auto receipt = owner->menu_receipt(target.session); Panels::matches(receipt, *scene)) {
             allowed.read_note = allowed.save_note = allowed.clear_note = true;
@@ -564,7 +567,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 knownOwner = wheelDirectoryOwner;
         }
         const auto session = target.session;
-        UtilitiesReturn back{target, scene_id, runtime_id};
+        UtilitiesReturn back{target, scene_id, runtime_id, companion_orders_ready};
         close();
         if (epoch != serial || session.is_cancelled() || !foreground() || !available() || captures_input()) return true;
         settings_session = session;
@@ -602,7 +605,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                                    event.host == Host::vision_store ? Kind::vision_store :
                                    event.host == Host::vision_describe ? Kind::vision_describe :
                                    event.host == Host::wait_here ? Kind::wait_here :
-                                   event.host == Host::release_wait ? Kind::release_wait : Kind::halt, target};
+                                   event.host == Host::release_wait ? Kind::release_wait :
+                                   event.host == Host::write_diary ? Kind::write_diary :
+                                   event.host == Host::update_npc ? Kind::update_npc :
+                                   event.host == Host::follow_player ? Kind::follow_player : Kind::halt, target};
     if (event.control) {
         control_change = event.control;
         // Even a repeated refusal must settle this request when the published selection is unchanged.
@@ -1018,7 +1024,7 @@ void close() noexcept {
     startup_nonce.clear();
     token.clear();
     published_scale = 100;
-    listening = focused = false;
+    listening = focused = companion_orders_ready = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
         if (views.HasFocus(old)) views.Unfocus(old);
         views.Hide(old);
@@ -1070,19 +1076,23 @@ bool open_startup(core::RuntimeGeneration generation) {
     return create_view();
 }
 
-bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby) {
+bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby, bool companion_orders) {
     if (!available() || captures_input() || target.display_name.empty() || !target.manual_chat ||
         !std::ranges::any_of(scene.actors(), [&](const auto& actor) { return target.matches(actor); })) return false;
     if (!scene.world() || !scene.world()->scene || target.session.is_cancelled() ||
         target.session.generation() != scene.generation()) return false;
+    std::string resolved_runtime_id;
     if (core::runtime_form_id(target.form_id)) {
-        runtime_id = core::runtime_actor_store().id_for(target.form_id);
-        if (runtime_id.empty()) return false;
+        resolved_runtime_id = core::runtime_actor_store().id_for(target.form_id);
+        if (resolved_runtime_id.empty()) return false;
     }
+    runtime_id = std::move(resolved_runtime_id);
     recipient = target;
+    if (!runtime_id.empty()) recipient->runtime_id = runtime_id;
+    companion_orders_ready = companion_orders;
     native_choices = nearby;
     scene_id = scene.world()->scene;
-    frozen = {target};
+    frozen = {*recipient};
     rows = {{target.form_id, target.display_name, {}}};
     for (const auto& other : nearby) {
         if (rows.size() >= 16) break;
@@ -1219,6 +1229,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         recipient = std::move(back.target);
         scene_id = std::move(back.scene);
         runtime_id = std::move(back.runtime);
+        companion_orders_ready = back.companion_orders_ready;
         frozen = {*recipient};
         rows = {{recipient->form_id, recipient->display_name, {}}};
         opening_utilities = true;

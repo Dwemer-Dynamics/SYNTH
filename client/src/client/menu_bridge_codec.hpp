@@ -27,6 +27,7 @@ public:
         bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{}, bgl{};
         bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
+        bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
     };
@@ -52,7 +53,7 @@ public:
         bool profile{true};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
-    enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
+    enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
     struct SavedAction {
         std::string action;
         Id request{}, previous{}, count{};
@@ -330,6 +331,19 @@ public:
                 Event result;
                 result.diary = DiaryAction{request, role, direction, retryOf};
                 return result;
+            }
+            if ((action == "npcDiary" && allowed_.write_diary) ||
+                (action == "npcUpdate" && allowed_.update_npc) ||
+                (action == "npcWait" && allowed_.wait_here) ||
+                (action == "npcFollow" && allowed_.follow_player)) {
+                if (count != 7) return {};
+                if (!bridge_.wheel_target(now, opening_)) return revoke();
+                auto event = revoke();
+                if (action == "npcDiary") event.host = HostAction::write_diary;
+                else if (action == "npcUpdate") event.host = HostAction::update_npc;
+                else if (action == "npcWait") event.host = HostAction::wait_here;
+                else event.host = HostAction::follow_player;
+                return event;
             }
             if ((action == "npcActivate" && allowed_.activate) || (action == "npcPortrait" && allowed_.portrait) ||
                 (allowed_.dashboard && (action == "browserHome" || action == "serverPlayer" ||
@@ -782,6 +796,10 @@ private:
             result.emplace_back("infoHudCorner");
         }
         if (!chat_ && allowed_.settings) result.emplace_back("settings");
+        if (!chat_ && allowed_.write_diary) result.emplace_back("npcDiary");
+        if (!chat_ && allowed_.update_npc) result.emplace_back("npcUpdate");
+        if (!chat_ && allowed_.wait_here) result.emplace_back("npcWait");
+        if (!chat_ && allowed_.follow_player) result.emplace_back("npcFollow");
         if (allowed_.chat) result.emplace_back("chat");
         // Keep the launcher within the capability limit. Chat publishes its own complete grants.
         if (!chat_ && allowed_.dashboard) {

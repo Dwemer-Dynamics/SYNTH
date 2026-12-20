@@ -107,6 +107,7 @@ enum class ControlAction : unsigned char {
     profile_narrator,  // value: empty
     wait_here,         // value: the target's display name, for the caller's log line
     release_wait,      // value: the target's display name, for the caller's log line
+    follow_player,     // value: the target's display name; strictly gated on [Actions] CompanionOrders=true
     open_dashboard,    // value: empty
     configure_npc,     // value: empty; only the game thread holds the editor identity
     read_diary,
@@ -534,6 +535,7 @@ inline bool open_control_menu(std::uint64_t generation, std::string target_name,
     // test, or a future row - must not fall through to "Applying...".
     case ControlAction::wait_here: return "Asking this NPC to wait here...";
     case ControlAction::release_wait: return "Asking this NPC to stop waiting...";
+    case ControlAction::follow_player: return "Asking this NPC to follow you...";
     case ControlAction::diary_target: return "Requesting this NPC\'s diary...";
     case ControlAction::open_dashboard: return "Opening the server dashboard...";
     case ControlAction::send_locations: return "Asking SYNTH to send locations...";

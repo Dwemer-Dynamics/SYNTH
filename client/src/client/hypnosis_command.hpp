@@ -24,7 +24,7 @@
 namespace synth::client {
 
 // In-game Hypnosis for one flat runtime session (npc.hypnosis.v1, server CharacterManager\NpcHypnosisWire):
-// `/hypnosis <instruction>` rewrites the addressed NPC's personality, speech style and goals with the server's NPC editor
+// `/hypnosis <instruction>` rewrites the addressed NPC's core, backstory, occupation, personality, speech style and goals with the server's NPC editor
 // Hypnosis, and `/hypnosis undo` puts back the profile from before the last one. The player confirms each in the Yes/Cancel
 // box first; the command is never player speech or history. One request runs at a time. The last undo token lives in
 // memory only, so it is lost on a load or restart; the NPC editor's profile history can still revert the change.
@@ -161,8 +161,8 @@ private:
                 binding = context.context_binding;
             }
             const auto answer = actions::confirm::prompt().ask(undo
-                ? "Put back " + name + "'s personality, speech style and goals from before the last Hypnosis?"
-                : "Rewrite " + name + "'s personality from this instruction?\n\n" + command.instruction,
+                ? "Put back " + name + "'s core, backstory, occupation, personality, speech style and goals from before the last Hypnosis?"
+                : "Rewrite " + name + "'s profile from this instruction?\n\n" + command.instruction,
                 session_, terminal_);
             if (stopped(cancellation) || answer == actions::confirm::Answer::withdrawn) return;
             if (answer != actions::confirm::Answer::yes) { notify_("SYNTH Hypnosis cancelled; nothing changed"); return; }
@@ -192,7 +192,7 @@ private:
             }
             if (!result->undo) return name + " is unchanged; the answer matched the current profile";
             last_ = Applied{actor, *result->undo};
-            return name + " was hypnotised. /hypnosis undo puts the old personality back";
+            return name + " was hypnotised. /hypnosis undo puts the old profile back";
         }
         const auto code = status ? std::string_view{status->code} : std::string_view{};
         if (code == "disabled") return "SYNTH Hypnosis is off. Turn on NPC Hypnosis in the server Settings";

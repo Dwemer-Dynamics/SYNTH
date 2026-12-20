@@ -26,7 +26,7 @@ struct Fallback {
 // A page action that closed the menu for the game thread: the wheel's Activate or New portrait, or the chat's
 // Continue Speaking or Stop. Taken once; target is the menu recipient.
 struct MenuRequest {
-    enum class Kind { activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history, exchange } kind{};
+    enum class Kind { activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history, exchange } kind{};
     Target target;
     std::shared_ptr<const void> publication{};
     std::uint64_t lifetime{}, frame{}, opening{};
@@ -43,7 +43,7 @@ bool startup_active() noexcept;
 void collect_startup_probe() noexcept;
 void stop_startup_probe() noexcept;
 void set_scale(std::uint32_t percent) noexcept;
-bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&);
+bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool companion_orders = false);
 std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit, Capture);
 bool active() noexcept;
 bool captures_input() noexcept;
@@ -56,7 +56,7 @@ std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept;
 #else
 inline bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool) { return false; }
 inline void set_scale(std::uint32_t) noexcept {}
-inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&) { return false; }
+inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool = false) { return false; }
 inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture) { return {}; }
 inline bool active() noexcept { return false; }
 inline bool captures_input() noexcept { return false; }

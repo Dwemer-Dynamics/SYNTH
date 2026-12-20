@@ -557,6 +557,115 @@ class HistoryEventDao
     }
 
     /**
+     * Visible public player-witnessed history rows from [$fromGamets, $toGamets] before a Smart Wait, newest first.
+     * Reuses the claimed snapshot's saved ancestry and player-perspective visibility; excludes events at or after the
+     * wait snapshot, private whispers, legacy narrator lines, pending/hidden rows and internal observation records.
+     *
+     * @param array<string, mixed> $event The v2 narrator_turn wire event.
+     * @return list<array{id: int, type: string, data: string, party: ?string, gamets: int}>
+     */
+    public function smartWaitBeforeWait(array $event, int $fromGamets, int $toGamets, ?object $db = null, int $limit = 32): array
+    {
+        if (($event['protocol_version'] ?? 1) !== 2) {
+            return [];
+        }
+        $session = trim(strval($event['session_id'] ?? ''));
+        $variant = trim(strval($event['runtime_variant'] ?? ''));
+        $generation = intval($event['generation'] ?? 0);
+        $sequence = intval($event['context_sequence'] ?? 0);
+        if ($session === '' || $variant === '' || $generation < 1 || $sequence < 1 || $fromGamets < 1 || $toGamets < $fromGamets) {
+            return [];
+        }
+
+        $connection = $this->connection();
+        $escaper = ($db !== null && method_exists($db, 'escapeLiteral')) ? $db : new class($connection) {
+            public function __construct(private readonly \Doctrine\DBAL\Connection $connection)
+            {
+            }
+
+            public function escapeLiteral(mixed $value): string
+            {
+                return (string) $this->connection->quote((string) $value);
+            }
+        };
+
+        $history = NativeHistorySql::history(
+            $escaper,
+            $session,
+            $variant,
+            $generation,
+            $sequence,
+            '',
+            null,
+            true,
+            false,
+            null,
+            'diary',
+            false,
+            false,
+            false,
+            true
+        );
+
+        $rows = $connection->fetchAllAssociative(
+            JsonbOperatorSql::plain($history) . "
+            SELECT n.history_event_id AS id, n.type, n.data, n.party, n.gamets
+              FROM native_history n
+              JOIN public.core_history_event h ON h.id = n.history_event_id
+             WHERE n.gamets IS NOT NULL
+               AND n.gamets >= :from_gamets
+               AND n.gamets <= :to_gamets
+               AND NOT (h.session_id = :skip_session AND h.generation = :skip_generation AND h.context_sequence >= :skip_sequence)
+               AND jsonb_typeof(h.event_payload->'data') = 'string'
+               AND COALESCE(h.event_payload->>'show_in_history', 'true') <> 'false'
+               AND NOT jsonb_exists(h.event_payload, 'synth_witness_observation')
+               AND NOT jsonb_exists(h.event_payload, 'synth_wait_consequence')
+               AND (
+                   (n.type = 'chat' AND COALESCE(n.delivery_state, 'spoken') IN ('emitted', 'spoken', 'presented', 'interrupted'))
+                   OR (n.type IN ('inputtext', 'inputtext_s', 'backgroundchat', 'world_event', 'player_event', 'player_consume',
+                                  'reading_event', 'actor_resurrection', 'death', 'combatendmighty', 'itemfound', 'lockpicked',
+                                  'quest', 'location', 'infoaction')
+                       AND (n.delivery_state IS NULL OR n.delivery_state IN ('received', 'emitted', 'spoken', 'presented')))
+               )
+               AND COALESCE(n.data, '') !~* '^\\s*(The )?Narrator:'
+               AND COALESCE(n.data, '') !~* '\\((whispering|speaking privately) to '
+               AND COALESCE(n.data, '') NOT LIKE '#%MEMORY%'
+               AND COALESCE(n.data, '') NOT ILIKE '%sSubtitle%'
+               AND COALESCE(n.data, '') NOT ILIKE '%sSpeakerName%'
+               AND NOT EXISTS (
+                   SELECT 1 FROM public.core_protocol_event p
+                    WHERE p.session_id = h.session_id AND p.generation = h.generation AND p.request_id = h.request_id
+                      AND p.canonical_event#>>'{payload,control,mode}' IN ('WHISPER', 'NARRATOR')
+               )
+             ORDER BY n.gamets DESC, n.ts DESC NULLS LAST, n.history_event_id DESC
+             LIMIT :limit",
+            [
+                'from_gamets' => $fromGamets,
+                'to_gamets' => $toGamets,
+                'skip_session' => $session,
+                'skip_generation' => $generation,
+                'skip_sequence' => $sequence,
+                'limit' => max(1, min(64, $limit)),
+            ],
+            [
+                'from_gamets' => \Doctrine\DBAL\ParameterType::INTEGER,
+                'to_gamets' => \Doctrine\DBAL\ParameterType::INTEGER,
+                'skip_generation' => \Doctrine\DBAL\ParameterType::INTEGER,
+                'skip_sequence' => \Doctrine\DBAL\ParameterType::INTEGER,
+                'limit' => \Doctrine\DBAL\ParameterType::INTEGER,
+            ]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'type' => (string) ($row['type'] ?? ''),
+            'data' => (string) ($row['data'] ?? ''),
+            'party' => isset($row['party']) && is_string($row['party']) ? $row['party'] : null,
+            'gamets' => (int) $row['gamets'],
+        ], $rows);
+    }
+
+    /**
      * Publishes a native wait consequence in one statement: an emitted infoaction context event and the history event that wraps
      * it together with the consequence document. Throws when the statement fails.
      */

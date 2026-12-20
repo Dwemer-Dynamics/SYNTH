@@ -38,7 +38,7 @@
     }, (home, fromWheel) => {
         if (fromWheel) {
             wheel.hidden = false;
-            wheel.querySelector('[data-slot=npcBackgroundLife]').focus();
+            layoutWheel(false, 'npcBackgroundLife');
             return;
         }
         master.hidden = false;
@@ -469,6 +469,12 @@
         note.dataset.saved = '';
         byId('description').classList.remove('has-note');
         writing = false;
+        resetWheelRing();
+        for (const slot of slots) {
+            slot.hidden = slot.hasAttribute('data-other');
+            slot.removeAttribute('aria-disabled');
+            delete slot.dataset.available;
+        }
         utilities.hidden = master.hidden = wheel.hidden = chat.hidden = byId('status').hidden = true;
         document.body.classList.remove('open');
         showScene(false);
@@ -554,7 +560,7 @@
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
         retireHud();
-        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel'].includes(destination);
+        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel', 'npcActivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
@@ -572,8 +578,19 @@
         byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';
         byId('npc-wheel-detail').textContent = npc?.location || '';
         byId('companion').hidden = !npc?.follower;
+        resetWheelRing();
+        for (const slot of slots) {
+            if (slot.hasAttribute('data-other')) slot.hidden = true;
+        }
+        wheel.querySelector('[data-slot=talk]').hidden = false;
+        wheel.querySelector('[data-slot=scene]').hidden = false;
+        wheel.querySelector('[data-slot=menu]').hidden = false;
         wheel.querySelector('[data-slot=profile]').hidden = !can('profileRefresh');
         wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !available || !can('backgroundLife');
+        const diarySlot = wheel.querySelector('[data-slot=npcDiary]');
+        if (diarySlot) diarySlot.hidden = !available || !can('npcDiary');
+        const otherSlot = wheel.querySelector('[data-slot=other]');
+        if (otherSlot) otherSlot.hidden = !available || !(can('npcUpdate') || can('npcWait') || can('npcFollow'));
         const settingsSlot = wheel.querySelector('[data-slot=settings]');
         settingsSlot.hidden = !can('settings');
         let settingsShortcut;
@@ -584,14 +601,33 @@
             settings: 'Edit local SYNTH settings', profile: 'View the NPC profile and language model'};
         byId('shortcuts').replaceChildren();
         for (const slot of slots) {
-            if (slot.hidden || slot.dataset.slot === 'menu') continue;
+            if (slot.hidden || slot.hasAttribute('data-other') ||
+                slot.dataset.slot === 'menu' || slot.dataset.slot === 'npcDiary' ||
+                slot.dataset.slot === 'other') continue;
+            const action = slot.dataset.slot;
             const shortcut = slot.cloneNode(true);
             shortcut.removeAttribute('data-slot');
             shortcut.className = 'setting-btn';
             shortcut.removeAttribute('style');
-            if (slot.dataset.slot === 'talk') shortcut.replaceChildren(shortcut.querySelector('svg'), 'Chat');
-            shortcut.dataset.help = help[slot.dataset.slot];
-            shortcut.onclick = () => slot.click();
+            if (action === 'talk') shortcut.replaceChildren(shortcut.querySelector('svg'), 'Chat');
+            shortcut.dataset.help = help[action];
+            shortcut.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                if (action === 'settings') {
+                    if (!can('settings')) return;
+                    enterWheelSlot('settings');
+                    return;
+                }
+                if (action === 'profile') {
+                    if (!available || !can('chat') || !can('profileRefresh')) return;
+                    enterWheelSlot('profile');
+                    return;
+                }
+                if (action === 'talk' || action === 'scene') {
+                    if (!available || !can('chat')) return;
+                    enterWheelSlot(action);
+                }
+            };
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
         }
@@ -679,6 +715,9 @@
             byId('shortcuts').append(settingsShortcut);
             settingsSlot.hidden = can('profileRefresh');
         }
+        for (const slot of slots) {
+            slot.dataset.available = slot.hasAttribute('data-other') ? 'true' : String(!slot.hidden);
+        }
         utilitiesOpenedAt = null;
         if (available && can('initialUtilities') && can('voiceUtilities')) {
             // A new DOM cannot compare click coordinates with the Settings launcher.
@@ -752,17 +791,49 @@
 
     const slots = Array.from(wheel.querySelectorAll('.npc-slot'));
     let choices = [];
+    let inOther = false;
+    let wheelPointerReady = true;
 
-    // Draw only available actions. Each full annular sector shares its button's handler.
-    byId('target').onclick = () => {
-        if (byId('target').hidden || destination || disconnected || pendingClose) return;
-        master.hidden = true;
-        wheel.hidden = false;
-        choices = slots.filter(slot => !slot.hidden);
+    function slotDisabled(slot) {
+        const name = slot.dataset.slot;
+        if (name === 'back' || name === 'other') return false;
+        if (name === 'npcDiary' || name === 'npcUpdate' || name === 'npcWait' || name === 'npcFollow') {
+            return !session || !can(name);
+        }
+        return false;
+    }
+
+    function resetWheelRing(restoreAvailability = false) {
+        inOther = false;
+        wheelPointerReady = true;
+        wheel.classList.remove('is-other');
+        if (restoreAvailability) {
+            for (const slot of slots) {
+                slot.hidden = slot.hasAttribute('data-other') || slot.dataset.available !== 'true';
+            }
+        }
+        const wheelEscape = byId('wheel-escape');
+        if (wheelEscape) wheelEscape.textContent = 'Close';
+    }
+
+    // Switch rings in-place without reopening the menu or losing the captured NPC and opening serial.
+    function layoutWheel(other, selectedSlot) {
+        inOther = Boolean(other);
+        wheelPointerReady = false;
+        wheel.classList.toggle('is-other', inOther);
+        const wheelEscape = byId('wheel-escape');
+        if (wheelEscape) wheelEscape.textContent = inOther ? 'Back' : 'Close';
+        choices = slots.filter(slot => {
+            const show = slot.hasAttribute('data-other') ? inOther : (!inOther && slot.dataset.available === 'true');
+            slot.hidden = !show;
+            if (show) slot.setAttribute('aria-disabled', String(slotDisabled(slot)));
+            return show;
+        });
         const sectors = byId('npc-wheel-sectors');
         const ticks = byId('npc-wheel-ticks');
         ticks.replaceChildren();
         sectors.replaceChildren();
+        if (!choices.length) return;
         const angle = 2 * Math.PI / choices.length;
         const point = (r, i) => [r * Math.sin(i * angle), -r * Math.cos(i * angle)];
         const svg = tag => document.createElementNS(sectors.namespaceURI, tag);
@@ -778,25 +849,77 @@
 
             // Leave a gap around each divider in the artwork only.
             const group = svg('g');
+            if (slotDisabled(slot)) group.classList.add('is-disabled');
             const path = svg('path');
             path.setAttribute('d', wedge(i - 0.5, i + 0.5));
             const highlight = svg('path');
             highlight.setAttribute('class', 'npc-wheel-highlight');
             highlight.setAttribute('d', wedge(i - 0.47, i + 0.47));
-            path.onpointerenter = () => slot.focus();
+            path.onpointerenter = () => { if (wheelPointerReady) slot.focus(); };
+            path.onpointermove = () => {
+                wheelPointerReady = true;
+                if (document.activeElement !== slot) slot.focus();
+            };
             path.onclick = () => slot.click();
             group.append(path, highlight);
             sectors.append(group);
         });
-        choices[0].focus();
+        const focusTarget = choices.find(slot => slot.dataset.slot === selectedSlot) || choices[0];
+        selectWheelSlot(focusTarget);
+        if (document.activeElement !== focusTarget) focusTarget.focus();
+    }
+
+    function selectWheelSlot(button) {
+        choices.forEach((slot, i) => {
+            slot.classList.toggle('is-selected', slot === button);
+            byId('npc-wheel-sectors').children[i]?.classList.toggle('is-selected', slot === button);
+        });
+        const name = byId('npc-wheel-name').textContent;
+        const disabled = slotDisabled(button);
+        const help = {
+            talk: 'Open the chat to talk with ' + name + '.',
+            scene: 'Open the scene with ' + name + '.',
+            npcDiary: disabled ? 'Write Diary is unavailable for ' + name + '.' : 'Request a diary entry for ' + name + ' now.',
+            other: 'More actions for ' + name + '.',
+            npcUpdate: disabled ? 'Update NPC is unavailable for ' + name + '.' : 'Refresh ' + name + '’s dynamic profile now.',
+            npcFollow: disabled ? 'Follow Me is unavailable. Enable [Actions] CompanionOrders in SYNTH Settings.' : 'Tell ' + name + ' to follow you.',
+            npcWait: disabled ? 'Wait Here is unavailable for ' + name + '.' : 'Tell ' + name + ' to wait here.',
+            back: 'Return to the main wheel.',
+            settings: 'Edit local SYNTH settings.',
+            npcBackgroundLife: 'Browse Background Life. Highlight ' + name + ' if the roster confirms a match.',
+            menu: 'Return to the SYNTH menu.',
+            profile: 'View roleplay and profile settings for ' + name + '.'
+        };
+        byId('npc-wheel-title').textContent = button.textContent.trim();
+        byId('npc-wheel-help').textContent = help[button.dataset.slot] || '';
+    }
+
+    wheel.addEventListener('pointermove', () => { wheelPointerReady = true; });
+
+    // Draw only available actions. Each full annular sector shares its button's handler.
+    byId('target').onclick = () => {
+        if (byId('target').hidden || destination || disconnected || pendingClose) return;
+        master.hidden = true;
+        wheel.hidden = false;
+        layoutWheel(false, 'talk');
     };
+
+    const wheelEscapeButton = byId('wheel-escape-button');
+    if (wheelEscapeButton) {
+        wheelEscapeButton.onclick = () => {
+            if (disconnected || pendingClose) return close();
+            if (!wheel.hidden && inOther) return layoutWheel(false, 'other');
+            requestClose();
+        };
+    }
 
     // Both routes stay in the current opening. Only the native bridge can change targets.
     byId('npc-wheel-menu').onclick = () => {
         if (wheel.hidden || destination || disconnected || pendingClose) return;
+        resetWheelRing(true);
         wheel.hidden = true;
         master.hidden = false;
-        byId('shortcuts').firstElementChild.focus();
+        byId('shortcuts').firstElementChild?.focus();
     };
 
     // Profile is a child of the wheel chat. Native revalidates its frozen recipient before opening.
@@ -807,28 +930,32 @@
     }
 
     slots.forEach(button => {
-        button.onpointerenter = () => button.focus();
-        button.onfocus = () => {
-            choices.forEach((slot, i) => {
-                slot.classList.toggle('is-selected', slot === button);
-                byId('npc-wheel-sectors').children[i].classList.toggle('is-selected', slot === button);
-            });
-            const name = byId('npc-wheel-name').textContent;
-            const help = {
-                talk: 'Open the chat to talk with ' + name + '.',
-                scene: 'Open the scene with ' + name + '.',
-                settings: 'Edit local SYNTH settings.',
-                npcBackgroundLife: 'Browse Background Life. Highlight ' + name + ' if the roster confirms a match.',
-                menu: 'Return to the SYNTH menu.',
-                profile: 'View roleplay and profile settings for ' + name + '.'
-            };
-            byId('npc-wheel-title').textContent = button.textContent.trim();
-            byId('npc-wheel-help').textContent = help[button.dataset.slot];
+        button.onpointerenter = () => { if (wheelPointerReady) button.focus(); };
+        button.onpointermove = () => {
+            wheelPointerReady = true;
+            if (document.activeElement !== button) button.focus();
         };
+        button.onfocus = () => selectWheelSlot(button);
         button.onclick = () => {
-            if (destination) return;
-            if (button.dataset.slot === 'npcBackgroundLife') {
-                if (wheel.hidden || button.hidden || disconnected || pendingClose || !can('backgroundLife')) return;
+            if (!session || wheel.hidden || destination || disconnected || pendingClose ||
+                button.hidden || slotDisabled(button)) return;
+            const action = button.dataset.slot;
+            if (action === 'other') {
+                layoutWheel(true, 'back');
+                return;
+            }
+            if (action === 'back') {
+                layoutWheel(false, 'other');
+                return;
+            }
+            if (action === 'npcDiary' || action === 'npcUpdate' || action === 'npcWait' || action === 'npcFollow') {
+                retireHud();
+                destination = action;
+                command(action);
+                return;
+            }
+            if (action === 'npcBackgroundLife') {
+                if (!can('backgroundLife')) return;
                 wheel.hidden = true;
                 const owner = session;
                 const profile = wheel.querySelector('[data-slot=profile]');
@@ -839,11 +966,24 @@
                 });
                 return;
             }
-            if (button.dataset.slot === 'menu') {
+            if (action === 'menu') {
                 byId('npc-wheel-menu').click();
                 return;
             }
-            enterWheelSlot(button.dataset.slot);
+            if (action === 'settings') {
+                if (!can('settings')) return;
+                enterWheelSlot('settings');
+                return;
+            }
+            if (action === 'profile') {
+                if (!can('chat') || !can('profileRefresh')) return;
+                enterWheelSlot('profile');
+                return;
+            }
+            if (action === 'talk' || action === 'scene') {
+                if (!can('chat')) return;
+                enterWheelSlot(action);
+            }
         };
     });
 
@@ -2045,9 +2185,13 @@
             buttons[Math.max(0, Math.min(next, buttons.length - 1))].focus();
         } else if (!wheel.hidden && ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
             event.preventDefault();
+            if (!choices.length) return;
             const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
             const current = choices.findIndex(slot => slot.classList.contains('is-selected'));
-            choices[(current + step + choices.length) % choices.length].focus();
+            const next = current < 0 ? (step > 0 ? 0 : choices.length - 1)
+                : (current + step + choices.length) % choices.length;
+            selectWheelSlot(choices[next]);
+            choices[next].focus();
         } else if (event.key === 'Escape') {
             event.preventDefault();
             if (event.repeat) return;
@@ -2062,6 +2206,8 @@
             else if (!drawer.hidden) {
                 showScene(false);
                 byId('chat-scene-toggle').focus();
+            } else if (!wheel.hidden && inOther) {
+                layoutWheel(false, 'other');
             } else requestClose();
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);

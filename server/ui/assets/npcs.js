@@ -21,7 +21,7 @@
  * P13b: Update now (General, beside the dynamic profile) asks the game to refresh this NPC's dynamic profile at once
  * (POST /edit/npc/{id}/profile-refresh); History lists each recorded change of the profile text with Revert
  * (GET and POST /edit/npc/{id}/profile-revisions).
- * Hypnosis (More): one instruction rewrites personality, speech style and goals (POST /npcs/{id}/hypnosis, one model call,
+ * Hypnosis (More): one instruction rewrites core, backstory, occupation, personality, speech style and goals (POST /npcs/{id}/hypnosis, one model call,
  * off unless NPC_HYPNOSIS_ENABLED); Undo is a Revert of exactly that change.
  * In game (Info; CHIM 4 #567): Visit, Bring here and Send back move in the loaded flat game (POST /edit/npc/{id}/travel),
  * and Say a line has the NPC speak one fixed line (POST /edit/npc/{id}/say). One request per press, never retried.
@@ -1710,7 +1710,7 @@ SynthUi.page('npcs', ctx => {
         }
     });
 
-    // Hypnosis: confirm, one model call rewrites the saved personality, speech style and goals; Undo reverts that one change
+    // Hypnosis: confirm, one model call rewrites the saved core, backstory, occupation, personality, speech style and goals; Undo reverts that one change
     // while it is still the newest. Closing the dialog reloads the editor when the profile changed.
     const hypnosis = $('[data-hypnosis]');
     const hypnosisLine = $('[data-hypnosis-status]');
@@ -1736,11 +1736,11 @@ SynthUi.page('npcs', ctx => {
         const instruction = hypnosisText.value.trim();
         if (!state) return;
         if (!instruction) { status(hypnosisLine, 'Write one instruction first.', 'error'); return; }
-        if (!window.confirm('Permanently rewrite this NPC\'s personality, speech style and goals? This makes one model call.')) return;
+        if (!window.confirm('Permanently rewrite this NPC\'s core, backstory, occupation, personality, speech style and goals? This makes one model call.')) return;
         hypnosisRun.disabled = true;
         hypnosisClose.disabled = true;
         state.busy = true;
-        status(hypnosisLine, 'Writing the new personality. This can take a minute…');
+        status(hypnosisLine, 'Writing the new profile. This can take a minute…');
         try {
             const answer = await post('/' + state.id + '/hypnosis', {instruction: instruction.slice(0, 500)});
             if (hypnosisState !== state) return;

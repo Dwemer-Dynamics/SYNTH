@@ -176,7 +176,8 @@ public:
             pending_.reset();
             capture_.reset();
         }
-        if (client_.rechat_blocked(line.turn_id)) return;
+        if (client_.rechat_blocked(line.turn_id) ||
+            whisper_turn_blocked(cancellation, binding, line.generation, line.context_sequence)) return;
         const auto current_actor = std::ranges::find_if(
             snapshot->actors(), [&](const core::ActorSnapshot& candidate) {
                 return actor_key(identity(candidate)) == actor_key(actor);
@@ -250,6 +251,20 @@ public:
         if (!client_.rechat_scene_ready() || requests_.responses() != 0 ||
             actions_.active() != 0 || speech_.jobs_active() ||
             !speech_.captions_idle()) return false;
+        std::optional<ContextBinding> pending_binding;
+        {
+            std::scoped_lock lock{mutex_};
+            if (pending_) pending_binding = pending_->binding;
+        }
+        if (pending_binding && whisper_turn_blocked(pending_binding->cancellation, *pending_binding)) {
+            std::scoped_lock lock{mutex_};
+            if (pending_ && pending_->binding.sequence == pending_binding->sequence &&
+                pending_->binding.generation == pending_binding->generation) {
+                pending_.reset();
+                capture_.reset();
+            }
+            return false;
+        }
         const auto playing = speech_.playback_frame();
         // Lock order is action queue, then rechat; no action may be queued while the parent is promoted.
         return actions_.while_idle([&] {
@@ -293,6 +308,7 @@ public:
             }
         }
         if (!rechat) return false;
+        if (whisper_turn_blocked(rechat->binding.cancellation, rechat->binding)) return false;
         if (client_.rechat_scene_ready()) {
             std::scoped_lock lock{mutex_};
             capture_=std::move(rechat);
@@ -349,7 +365,8 @@ public:
             if (rechat->prefetch) rechat->prefetch->cancel();
             return;
         }
-        if (client_.rechat_blocked(rechat->binding.turn_id)) {
+        if (client_.rechat_blocked(rechat->binding.turn_id) ||
+            whisper_turn_blocked(rechat->binding.cancellation, rechat->binding)) {
             if (rechat->prefetch) rechat->prefetch->cancel();
             return;
         }
@@ -466,6 +483,23 @@ private:
         return std::nullopt;
     }
 
+    // Explicit client-side defense-in-depth: never initiate or continue Rechat after a WHISPER turn.
+    // Published context state takes precedence over turn-level capture state so subsequent non-WHISPER
+    // turns sharing turn_cancellation_ (such as bored or auto_greeting) are never falsely blocked.
+    [[nodiscard]] bool whisper_turn_blocked(const core::CancellationToken& cancellation,
+                                            const ContextBinding& binding,
+                                            std::uint64_t line_generation = 0,
+                                            std::uint64_t line_sequence = 0) {
+        const auto binding_state = context_.whisper_context_state(binding.generation, binding.sequence);
+        const auto line_state = line_sequence != 0
+            ? context_.whisper_context_state(line_generation, line_sequence)
+            : std::nullopt;
+        if (binding_state == true || line_state == true) return true;
+        if (binding_state == false || line_state == false) return false;
+        return dialogue_.whisper_capture(cancellation) ||
+               dialogue_.whisper_capture(binding.cancellation);
+    }
+
     [[nodiscard]] std::uint64_t request_timeout_ms() const noexcept {
         return static_cast<std::uint64_t>(configuration_.behavior.ai_response_timeout_seconds) * 1000ULL;
     }
@@ -499,6 +533,10 @@ private:
     }
 
     void queue(PendingRechat rechat) {
+        if (whisper_turn_blocked(rechat.binding.cancellation, rechat.binding)) {
+            if (rechat.prefetch) rechat.prefetch->cancel();
+            return;
+        }
         const auto social_execution=social_.execution_for_request(rechat.parent.request_id);
         const auto prefetch = rechat.prefetch;
         if (rechat.prefetch) {
@@ -517,6 +555,10 @@ private:
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
 
                 try {
+                    if (whisper_turn_blocked(cancellation, rechat.binding)) {
+                        if (rechat.prefetch) rechat.prefetch->cancel();
+                        return;
+                    }
                     if (rechat.prefetch && rechat.prefetch->invalid(core::SnapshotClock::now())) return;
                     if (rechat.fresh_scene) {
                         if (!client_.rechat_scene_ready()) {
@@ -546,7 +588,8 @@ private:
                         }
                         rechat.parent.scene_context_sequence=publication.context_binding.sequence;
                     }
-                    if (client_.rechat_blocked(rechat.binding.turn_id)) {
+                    if (client_.rechat_blocked(rechat.binding.turn_id) ||
+                        whisper_turn_blocked(cancellation, rechat.binding)) {
                         if (rechat.prefetch) rechat.prefetch->cancel();
                         return;
                     }
