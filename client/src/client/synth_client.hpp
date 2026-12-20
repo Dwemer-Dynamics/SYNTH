@@ -774,7 +774,8 @@ public:
             npc_hypnosis_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->npc_hypnosis && uses_npc_hypnosis_contract(),
                 std::memory_order_release);
-            speech_gestures_negotiated_.store(supported_init && status->code == "init_accepted" && status->speech_gesture &&
+            speech_gestures_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->speech_gesture &&
                 std::ranges::find(options_.capabilities, "speech.gesture.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             object_npcs_negotiated_.store(supported_init && status->code.starts_with("init_") &&
