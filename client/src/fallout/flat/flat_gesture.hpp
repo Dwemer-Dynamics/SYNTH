@@ -13,7 +13,7 @@ class FlatGesture final {
     using Gesture = presentation::DialogueCaption::Gesture;
     static constexpr auto kCooldown = std::chrono::seconds{10};
     inline static std::uint64_t generation_{};
-    inline static std::unordered_map<std::uint32_t, core::SnapshotClock::time_point> recent_;
+    inline static std::unordered_map<std::uint32_t, core::SnapshotClock::time_point> recent_, toasts_;
 
     // A valid wire form alone does not authorize an arbitrary idle.
     static bool reviewed(const Gesture& gesture) {
@@ -25,6 +25,7 @@ class FlatGesture final {
         case 0x1E81AC: return gesture.cue == "hand_on_chin";
         case 0x1793E3: return gesture.cue == "point_far";
         case 0x1793E7: return gesture.cue == "salute";
+        case 0x10BA3A: return gesture.cue == "toast";
         case 0x141F3C: return gesture.cue == "applause";
         default: return false;
         }
@@ -73,16 +74,31 @@ class FlatGesture final {
         const auto& gesture = *line.gesture;
         const auto now = core::SnapshotClock::now();
         std::erase_if(recent_, [&](const auto& entry) { return now - entry.second >= kCooldown; });
+        const bool toast = gesture.cue == "toast";
+        if (toast) {
+            std::erase_if(toasts_, [&](const auto& entry) { return now - entry.second >= std::chrono::seconds{60}; });
+            if (toasts_.contains(gesture.speaker_form_id) || toasts_.size() >= 64) return;
+        }
         const auto* process = actor.currentProcess->middleHigh;
         if (recent_.contains(gesture.speaker_form_id) || recent_.size() >= 64 || process->currentIdle ||
             process->furnitureIdle || process->currentFurniture || process->occupiedFurniture ||
             process->reservationSlot >= 0 || actor.weaponState != RE::WEAPON_STATE::kSheathed ||
             actor.IsSwimming() || actor.DoGetSprinting() || !(std::abs(actor.DoGetCurrentSpeed()) <= 0.1F)) return;
         auto* idle = RE::TESForm::GetFormByID<RE::TESIdleForm>(gesture.idle_form_id);
-        if (!idle || idle->IsDeleted() || !plugin_name_equal(origin_plugin(*idle), "Fallout4.esm") ||
+        // The wire pair authorizes a standing cheer. Prefer the standalone beer animation when installed.
+        const char* plugin = "Fallout4.esm";
+        if (toast) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (auto* chug = data ? data->LookupForm<RE::TESIdleForm>(0x04B661, "DLCNukaWorld.esm") : nullptr) {
+                idle = chug;
+                plugin = "DLCNukaWorld.esm";
+            }
+        }
+        if (!idle || idle->IsDeleted() || !plugin_name_equal(origin_plugin(*idle), plugin) ||
             (idle->parentIdle && gesture.cue != "laugh") || !actor.CanUseIdle(idle) ||
             line.cancellation.is_cancelled() || !line.scene_ready(core::SnapshotClock::now())) return;
         recent_[gesture.speaker_form_id] = now;
+        if (toast) toasts_[gesture.speaker_form_id] = now;
         const bool accepted = actor.currentProcess->PlayIdle(actor, idle, nullptr);
         REX::INFO("SYNTH gesture: {} on {:08X} accepted={}", gesture.cue, gesture.speaker_form_id, accepted);
     }
@@ -93,6 +109,7 @@ public:
                         bool expressions, bool caption_accepted) {
         if (!enabled || generation_ != generation) {
             recent_.clear();
+            toasts_.clear();
             generation_ = generation;
         }
         if (!enabled || paused || !caption || !caption->gesture || (caption->gesture_attempted && !expressions) ||

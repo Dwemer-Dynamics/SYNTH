@@ -1,5 +1,9 @@
 # SYNTH open-alpha acceptance
 
+## Social toast
+
+- [ ] Check reciprocal toasts with and without Nuka-World on flat. Verify standing, cooldown, interruption, save change, refusal, unchanged inventory and no VR gesture.
+
 ## Speech mix and music restoration
 
 - [ ] On flat and VR separately, move Master and dialogue through mute and back during

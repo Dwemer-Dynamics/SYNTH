@@ -1,5 +1,11 @@
 # DialogueManager
 
+## Social toast
+
+With direct flat speech gestures enabled, type or say “Cheers!”, “A toast!”, “Let's make a toast”
+or “Let's raise a glass”. The eligible NPC line must itself be “Cheers!” or “A toast!”.
+Only the gesture changes. No inventory action, payment or completion receipt follows.
+
 ## Spectator admission
 
 After wire validation, the game entry checks typed and recorded player input before dispatch or a request claim.

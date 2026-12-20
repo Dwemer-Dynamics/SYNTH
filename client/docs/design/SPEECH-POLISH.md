@@ -137,13 +137,19 @@ that is its first line. A streamed line can leave before the model names them:
   a gesture, and it rides a later line. The last sentence always waits for the end of the stream, so a reply with a
   mapped mood and no action still gets its gesture, and speech is never held back for it.
 
-A mood with no reviewed idle gives no gesture. The client decodes a malformed gesture as absent and still plays the line.
+Outside reciprocal toasts, a mood with no reviewed idle gives no gesture. The client decodes a malformed gesture as absent and still plays the line.
 
 Each cue is one standalone Fallout4.esm IDLE read from the game master (no parent idle and no conditions, human behaviour
 graph): `positive_response` HeadShakeYes `0x038C7B`, `negative_response` HeadShakeNo `0x038C7A`, `shrug` Shrug
 `0x038C7C`, `laugh` ActionCustomLaughingStandingA `0x118013` (no own conditions, under the standing laugh branch),
 `hand_on_chin` IdleThinking `0x1E81AC`, `point_far` PointForward `0x1793E3`, `salute` Salute `0x1793E7`, `applause`
 IdleClapping `0x141F3C`.
+
+An explicit player toast and a reciprocal NPC toast take priority over mood. The only accepted `toast` pair
+names IdleCheeringStanding `0x10BA3A`. On flat with Nuka-World the client prefers the fixed local
+DLC04NPCBeerChug idle (`DLCNukaWorld.esm` local `0x04B661`). The same live checks apply to either
+animation. An attempt holds further toasts for that actor for 60 real seconds within this generation.
+No drink changes hands. Dispatch does not establish playback or completion.
 
 The flat game thread checks the exact cue and record pair, save, reference, base and scene before attempting
 `CanUseIdle` and `AIProcess::PlayIdle`. Only nearby, loaded, stationary standing humans outside combat and scenes

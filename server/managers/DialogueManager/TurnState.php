@@ -10,6 +10,7 @@ namespace Synth\Managers\DialogueManager;
 // Untyped (mixed) and no strict_types: legacy code assigns the same loosely typed values as before.
 final class TurnState
 {
+    public bool $toastRequested = false;
     // Narration can leave the server before an NPC line is recorded.
     public bool $replyStarted = false;
     public ?DialogueStageTiming $timing = null;

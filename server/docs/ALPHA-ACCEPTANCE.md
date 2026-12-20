@@ -1,5 +1,9 @@
 # SYNTH server open-alpha acceptance
 
+## Social toast
+
+- [ ] Check reciprocal toasts with and without Nuka-World on flat. Verify standing, cooldown, interruption, save change, refusal, unchanged inventory and no VR gesture.
+
 ## Resurrection ownership
 
 - [ ] Revive one of two same-name NPCs on flat and VR. Check only its death and folded murder expire. An unlinked twin leaves only the raw batch.

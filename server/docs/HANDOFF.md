@@ -6,6 +6,10 @@ Background Life separates off-screen shop rates, past lots and vendor chest base
 Barter follow-up labels the original offer total and gives exact paid unit prices only on verified sales.
 No native menu price is available. Keep menu quotes separate from these sources.
 
+## Social toast
+
+Direct flat replies can return a player toast through the existing optional speech gesture. See [speech gestures](../../client/docs/design/SPEECH-POLISH.md#gesture-idles-on-the-first-line-a81-3).
+
 ## Resurrection ownership
 
 Flat and VR returns share one registration check. Keep the victim identity in the renewal key through both murder arrival orders.
