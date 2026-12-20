@@ -432,16 +432,28 @@ SynthUi.page('automations', ctx => {
                 continue;
             }
             const who = task.npc_name + ' · ' + task.npc_form_id + ' · ' + task.npc_plugin + ' · #' + row.id;
-            const active = ['ready', 'armed', 'travelling', 'delay', 'question', 'stale'].includes(row.phase);
+            const active = ['ready', 'armed', 'travelling', 'delay', 'question', 'waiting', 'action', 'sending', 'uncertain', 'stale'].includes(row.phase);
             const steps = [...row.steps];
-            const label = code => row.options[code] || 'Destination unavailable';
+            const label = code => row.options[code] || 'Step unavailable';
             const list = h('ol');
             const actions = h('div', {class: 'work-actions'});
             const phase = row.phase === 'question' ? 'Continue this errand?' : row.phase === 'stale'
                 ? 'Unavailable on this load. Cancel before restarting.' : row.phase;
             const panel = h('details', {}, h('summary', {}, who + ' · ' + phase),
                 h('p', {}, task.task_text), list, actions);
-            if (row.trigger) panel.append(h('p', {}, 'Runs on a matching target snapshot, at most once per game day.'));
+            const triggers = {ARM: 'targeting this NPC', ARM_SAFE: 'observing this NPC peaceful and out of combat',
+                ARM_MORNING: 'a morning snapshot (06:00–12:00)', ARM_EVENING: 'an evening snapshot (18:00–24:00)'};
+            if (row.trigger) panel.append(h('p', {}, 'Repeat on ' + triggers[row.condition === 'target' || !row.condition
+                ? 'ARM' : 'ARM_' + row.condition.toUpperCase()] + ' after a full game day of cooldown.'));
+            if (row.last_action) {
+                const outcomes = {done: 'Visit completed', sent: 'Line queued', not_sent: 'Line declined',
+                    blocked: 'Visit blocked', rate_limited: 'Wait before asking again', unavailable: 'Game unavailable',
+                    unknown: 'No reliable reply', unconfirmed: 'No confirmed result'};
+                panel.append(h('p', {}, label(row.last_action.step) + ' · ' +
+                    (outcomes[row.last_action.outcome] || row.last_action.outcome)));
+            }
+            if (['sending', 'uncertain'].includes(row.phase)) panel.append(h('p', {},
+                'The action may already have run. Wait for a result or cancel. It will not be sent again.'));
             const button = (text, click) => {
                 const node = h('button', {type: 'button'}, text);
                 node.addEventListener('click', click);
@@ -451,7 +463,8 @@ SynthUi.page('automations', ctx => {
             const send = (command, title) => {
                 const body = {id: row.id, load: data.load, revision: row.revision, confirm: 'ERRAND_' + command};
                 if (command === 'SAVE') body.steps = steps.join(',');
-                const warning = command === 'ARM' ? 'Repeat on matching target snapshots with a one-day cooldown until cancelled.'
+                const warning = triggers[command] ? 'Repeat on ' + triggers[command] + ' with a one-day cooldown until cancelled.'
+                    : command === 'EXECUTE' ? 'Send once now. Cancellation cannot undo an action already sent.'
                     : command === 'CANCEL' ? 'Movement already underway may continue.' : '';
                 if (!panel.isConnected || editor || document.hidden || signal.aborted
                     || !window.confirm([title + '?', who, task.task_text, ...steps.map(label), warning].join('\n'))) return;
@@ -461,12 +474,19 @@ SynthUi.page('automations', ctx => {
                 h('li', {}, (active && index === row.index ? 'Current · ' : '') + label(step))));
             draw();
             if (active) {
+                if (row.phase === 'action') {
+                    const current = label(steps[row.index]);
+                    button(current, () => send('EXECUTE', current));
+                }
                 if (row.phase === 'question') button('Continue', () => send('CONTINUE', 'Continue this errand'));
                 button('Cancel errand', () => send('CANCEL', 'Cancel this errand and its trigger'));
             } else {
                 if (row.can_start) {
                     button('Start once', () => send('START', 'Start saved errand'));
-                    button('Arm recurring trigger', () => send('ARM', 'Arm saved errand'));
+                    const trigger = h('select', {'aria-label': 'Recurring trigger'}, Object.entries(triggers)
+                        .map(([value, text]) => h('option', {value}, 'On ' + text)));
+                    actions.append(trigger);
+                    button('Arm recurring trigger', () => send(trigger.value, 'Arm saved errand'));
                 }
                 if (row.steps.length) button('Delete script', () => send('DELETE', 'Delete saved script'));
                 if (row.enabled) {
@@ -501,7 +521,7 @@ SynthUi.page('automations', ctx => {
         request?.abort();
         clearTimeout(timer);
         const current = request = new AbortController();
-        const timeout = setTimeout(() => current.abort(), 12000);
+        const timeout = setTimeout(() => current.abort(), body.confirm === 'ERRAND_EXECUTE' ? 20000 : 12000);
         clear('Verifying errand…');
         try {
             const reply = await api.json(url.root('/edit/automations'), {

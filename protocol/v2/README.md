@@ -607,7 +607,9 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   (a positive integer) and `mode`: `deliver` also takes `from_name` (1 to 128 characters), `title` (1 to 120) and `body` (1 to
   4000), `status` none of them. `npc.travel` and `npc.say` take exactly `playthrough_id`, `session_id`, `request_id`,
   `form_id` and `origin_plugin`, then `action` (`visit`, `teleport` or `return`) or `text` (1 to 500 characters). The
-  snapshot parameters are defined below. The others take none.
+  two NPC methods also accept an optional positive safe integer `errand_generation`. Errands require it and its
+  exact echo. The dispatcher uses that generation or rejects the call. Older clients reject the extra key.
+  The snapshot parameters are defined below. The others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 

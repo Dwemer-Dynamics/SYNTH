@@ -25,6 +25,9 @@
 - [ ] Flat, anchored save with meetings enabled. Start a two-place errand, observe each arrival,
   delay and answer a question. Check cancellation, conflicting meetings, cooldown, reload,
   missed travel and an unloaded actor. Verify no duplicate movement or invented stay.
+- [ ] Arm morning, evening and peaceful observation triggers. Verify wait for peace in combat.
+  Confirm Visit and a fixed line separately. Check player position and audible speech independently.
+  Reload during dispatch, lose a reply and cancel. Verify no replay and no credit for a late response.
 - [ ] Check unsupported clients, disabled meetings and VR receive no errand entry.
 
 ## Timeline archive review

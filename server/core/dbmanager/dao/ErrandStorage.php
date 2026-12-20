@@ -151,6 +151,15 @@ trait ErrandStorage {
                     if ($written !== 1) {
                         throw new \DomainException('The errand was not saved.');
                     }
+                    // Bind both dispatch and settlement to the database's exact post-claim revision.
+                    // Read jsonb back in storage order, as the next management request will see it.
+                    if (isset($change['dispatch'])) {
+                        $claimed = $db->fetchAssociative('SELECT script, xmin::text AS version FROM public.core_npc_errand
+                            WHERE task_id = ? AND player_id = ?', [$id, $player]);
+                        $change['dispatch']['revision'] = hash('sha256', json_encode([$load, $context['anchor'], $player,
+                            $row, $places, $claimed['version'], json_decode($claimed['script'], true, 16, JSON_THROW_ON_ERROR)],
+                            JSON_THROW_ON_ERROR));
+                    }
                     // Compare the locked run with its replacement, including immediate rearming.
                     $plan = $script['run']['plan_id'] ?? null;
                     $next = $change['save']['run']['plan_id'] ?? null;
@@ -163,7 +172,7 @@ trait ErrandStorage {
                 if (!$write && !$event) {
                     $change['view']['commitment'] = $commitment;
                 }
-                $result[] = $change['view'] ?? true;
+                $result[] = $change['dispatch'] ?? $change['view'] ?? true;
             }
             if ($sessions->loadedSession() !== $load
                 || ($this->context($load)['snapshot_sequence'] ?? null) !== $context['snapshot_sequence']) {

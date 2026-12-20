@@ -798,6 +798,11 @@
           "action"
         ],
         "properties": {
+          "errand_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "playthrough_id": {
             "$ref": "#/$defs/scoped_id"
           },
@@ -835,6 +840,11 @@
           "text"
         ],
         "properties": {
+          "errand_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "playthrough_id": {
             "$ref": "#/$defs/scoped_id"
           },
@@ -1430,6 +1440,11 @@
           "can_return"
         ],
         "properties": {
+          "errand_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "playthrough_id": {
             "$ref": "#/$defs/scoped_id"
           },
@@ -1478,6 +1493,11 @@
           "state"
         ],
         "properties": {
+          "errand_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "playthrough_id": {
             "$ref": "#/$defs/scoped_id"
           },

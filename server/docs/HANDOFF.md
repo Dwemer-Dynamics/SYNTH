@@ -26,7 +26,8 @@ An external transaction with no observable commit skips notification. Delivery i
 ## Errand scripts
 
 [Errand scripts](../managers/NpcTaskManager/README.md#errand-scripts) attach to existing open
-commitments. Keep progression inside admitted contexts and status projection read-only.
+commitments. Only admitted contexts and confirmed management writes advance them.
+Status stays read-only. Visit and exact lines require a single-use claim and a generation-bound game reply.
 Admission passes terminal run IDs to the protocol commit owner. Management publishes after its own commit.
 Version20270109140000 preserves definitions separately from task revisions.
 

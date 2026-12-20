@@ -203,8 +203,11 @@ using NpcSayer = std::function<std::pair<GameReadStatus, bool>(NpcTravel::Reques
                                                             std::function<bool()> stopping) {
     return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
                NpcTravel::Request request, std::chrono::milliseconds deadline) {
+        const auto current = generation();
+        if (request.expectedGeneration && request.expectedGeneration != current.value())
+            return std::pair{GameReadStatus::failed, std::optional<NpcTravel::Start>{}};
         return game_rpc_detail::run_on_game_thread<std::optional<NpcTravel::Start>>(
-            dispatcher, generation(), stopping, deadline,
+            dispatcher, current, stopping, deadline,
             [request = std::move(request)](runtime::IFalloutRuntime& fallout) { return fallout.start_npc_travel(request); });
     };
 }
@@ -214,8 +217,11 @@ using NpcSayer = std::function<std::pair<GameReadStatus, bool>(NpcTravel::Reques
                                                  std::function<bool()> stopping) {
     return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
                NpcTravel::Request request, std::string text, std::chrono::milliseconds deadline) {
+        const auto current = generation();
+        if (request.expectedGeneration && request.expectedGeneration != current.value())
+            return std::pair{GameReadStatus::failed, false};
         return game_rpc_detail::run_on_game_thread<bool>(
-            dispatcher, generation(), stopping, deadline,
+            dispatcher, current, stopping, deadline,
             [request = std::move(request), text = std::move(text)](runtime::IFalloutRuntime& fallout) {
                 return fallout.npc_say(request, text);
             });
@@ -572,8 +578,12 @@ namespace game_rpc_detail {
 // for this session. Nothing for anything else, the player or a form created in the save (0xFF......).
 [[nodiscard]] inline std::optional<NpcTravel::Request> npc_editor_request(const json::Value& params, std::string_view session,
                                                                           std::string_view extra) {
-    if (params.as_object().size() != 6 ||
-        !only_keys(params, {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin", extra}))
+    const auto* expected = params.find("errand_generation");
+    if (expected && (!std::holds_alternative<std::uint64_t>(expected->storage()) || !expected->as_uint64() ||
+                     expected->as_uint64() > core::RuntimeGeneration::maximum_wire_value))
+        return std::nullopt;
+    if (params.as_object().size() != (expected ? 7u : 6u) ||
+        !only_keys(params, {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin", extra, "errand_generation"}))
         return std::nullopt;
     const auto* playthrough = params.find("playthrough_id");
     const auto* session_id = params.find("session_id");
@@ -586,7 +596,8 @@ namespace game_rpc_detail {
         return std::nullopt;
     const auto form_id = parse_hex_form(form->as_string());
     if (!form_id || *form_id == 0x14 || (*form_id >> 24) == 0xFF) return std::nullopt;
-    return NpcTravel::Request{*form_id, plugin->as_string(), playthrough->as_string()};
+    return NpcTravel::Request{*form_id, plugin->as_string(), playthrough->as_string(),
+                              NpcTravel::Action::VISIT, expected ? expected->as_uint64() : 0};
 }
 
 // The echoed ids of an NPC editor request, to which the result adds its own members.
@@ -594,6 +605,7 @@ namespace game_rpc_detail {
     json::Value::Object echo;
     for (const auto* key : {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin"})
         echo.emplace_back(key, *params.find(key));
+    if (const auto* expected = params.find("errand_generation")) echo.emplace_back("errand_generation", *expected);
     return echo;
 }
 
