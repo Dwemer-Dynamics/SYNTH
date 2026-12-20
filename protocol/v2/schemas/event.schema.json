@@ -1291,8 +1291,11 @@
         "then": {
           "properties": {
             "runtime_version": {"const": "1.2.72"},
+            "capabilities": {"contains": {"const": "context.actor_events.resurrected.v1"}},
             "payload": {"properties": {"actor_events": {"properties": {"events": {"items": {
-              "properties": {"kind": {"const": "resurrected"}, "actor": {"properties": {
+              "properties": {"kind": {"enum": ["resurrected", "death"]},
+                "other_form_id": {"type": "null"}, "other_actor": {"type": "null"}, "item": {"type": "null"},
+                "actor": {"properties": {
                 "form_id": {"not": {"pattern": "^0x(00000014|[fF][fF])"}}
               }}}
             }}}}}}
@@ -1306,6 +1309,17 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime_variant": {"const": "vr"}, "type": {"const": "context"},
+          "payload": {"required": ["actor_events"], "properties": {"actor_events": {"properties": {
+            "events": {"contains": {"properties": {"kind": {"const": "death"}}, "required": ["kind"]}}
+          }}}}
+        }
+      },
+      "then": {"properties": {"capabilities": {"contains": {"const": "context.actor_events.observed_death.v1"}}}}
     },
     {
       "$comment": "actor-resurrections: a resurrected actor event needs context.actor_events.resurrected.v1",

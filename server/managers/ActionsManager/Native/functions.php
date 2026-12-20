@@ -1430,6 +1430,9 @@ foreach (\Synth\Bootstrap::config("FUNCTIONS") as $n => $v) {
         \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
     }
     
+    if ($codeName === 'UnequipItem') {
+        \Synth\Managers\ActionsManager\WornGear::describe($n, $v);
+    }
     if ($codeName==='SetPace' && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
         // Offered only while you follow on a SYNTH order (CompanionOrders::supported); the pace is a closed word.
         \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'parameters'], ['type'=>'object','additionalProperties'=>false,

@@ -412,6 +412,7 @@ private:
                                 runtime::RuntimeActionName::sheathe_weapon,
                                 {form_id, action.actor.origin_plugin, action.actor.playthrough_id}};
                             bool request_valid=true;
+                            std::vector<core::InventoryItemSnapshot> worn;
                             if (action.name=="attack") {
                                 try { request=prepare_attack_action(*snapshot,action,cancellation,deadline); }
                                 catch (const std::invalid_argument& error) { request_valid=false;status="rejected";detail=error.what(); }
@@ -442,7 +443,21 @@ private:
                                 request.deadline = deadline;
                                 request.action_id = action.action_id;
                                 const auto* item = action.arguments.find("item");
-                                if (item && item->is_string() && action.arguments.as_object().size() == 1 &&
+                                if (action.arguments.find("worn")) {
+                                    if (action.name == "unequip_item" && client_.worn_gear_ready() &&
+                                        snapshot->variant() == core::RuntimeVariant::flat && !snapshot->player().in_combat()) {
+                                        for (const auto& actor : snapshot->actors()) {
+                                            if (actor_key(identity(actor)) == actor_key(action.actor))
+                                                worn = select_worn_gear(actor, action);
+                                        }
+                                    }
+                                    request.worn_batch = !worn.empty();
+                                    if (!request.worn_batch) {
+                                        request_valid = false;
+                                        status = "rejected";
+                                        detail = "worn gear selection unavailable or not negotiated";
+                                    }
+                                } else if (item && item->is_string() && action.arguments.as_object().size() == 1 &&
                                     (!action.target || actor_key(*action.target) == actor_key(action.actor))) {
                                     for (const auto& actor : snapshot->actors()) {
                                         if (actor_key(identity(actor)) != actor_key(action.actor)) continue;
@@ -458,10 +473,12 @@ private:
                                 auto completion = std::make_shared<RuntimeActionCompletion>();
                                 const auto dispatch = dispatcher_.try_enqueue(
                                     snapshot->generation(),
-                                    [completion, request, cancellation, deadline](
+                                    [completion, request, cancellation, deadline, worn](
                                         runtime::IFalloutRuntime& fallout) {
-                                        completion->execute([&] { return fallout.execute_action(request); },
-                                                            cancellation, deadline);
+                                        completion->execute([&] {
+                                            return request.worn_batch ? remove_worn_gear(fallout, request, worn)
+                                                                      : fallout.execute_action(request);
+                                        }, cancellation, deadline);
                                     });
                                 if (dispatch == runtime::DispatchResult::stale) {
                                     status = "cancelled";

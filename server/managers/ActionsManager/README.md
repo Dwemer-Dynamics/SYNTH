@@ -2,6 +2,12 @@
 
 Model-named actions that the game applies. It holds `CompanionOrders` and the optional `TwoStepActions` resolver.
 
+## VR equipment
+
+For VR 1.2.72, `ActionEligibility::vrEquipmentAvailable` checks the full v2 capability
+set before acknowledging single-actor inventory receipts. Gear still requires native
+verification. This does not enable orders, transfers, consumption or gifts.
+
 ## CompanionOrders
 
 `FollowPlayer`, `StopFollowing`, `TakeASeat` and `SetPace` become typed `follow_player`, `stop_following`,
@@ -240,3 +246,10 @@ without the capability, and `MessageHandler/Native/response.php` grants `plugin_
 filter. `synth_protocol_plugin_action_from_legacy_line()` turns the model's choice into the `plugin_action` wire action
 (speaking NPC, declared id, optional argument from the legacy target slot) and records its intent like any action. The
 result is an ordinary `synth.action.result.v1`; plugin actions have no declaration, receipt, cooldown or catalog row.
+
+## Worn gear
+
+WornGear extends an enabled UnequipItem on direct flat text and audio turns outside combat.
+The model may copy two to ten offered IDs into item as worn:0x00000001+0x00000002.
+Only the first ten qualifying worn bases are offered. Repeated bases and partial captures are excluded.
+Receipt validation compares the frozen capture with the final inventory before accepting success.

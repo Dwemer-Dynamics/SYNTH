@@ -248,4 +248,77 @@ struct ActionTransferContinuation final {
     return result;
 }
 
+// Match only the first ten eligible, unique bases in the same order as the server's offer.
+[[nodiscard]] inline std::vector<core::InventoryItemSnapshot> select_worn_gear(
+    const core::ActorSnapshot& actor, const protocol_native::Action& action) {
+    const auto* list = action.arguments.find("worn");
+    if (!list || !list->is_array() || list->as_array().size() < 2 || list->as_array().size() > 10 ||
+        action.target || action.arguments.as_object().size() != 1 || actor.in_combat() || !actor.alive() ||
+        actor.disabled() || actor.inventory_observation() != "complete") return {};
+    std::map<std::uint32_t, unsigned> counts;
+    for (const auto& item : actor.inventory()) ++counts[item.form_id];
+    std::map<std::string, core::InventoryItemSnapshot> offered;
+    for (const auto& item : actor.inventory()) {
+        if (!item.valid() || !item.equipped || item.form_type != 0x1D || item.count != 1 ||
+            counts[item.form_id] != 1 || item.display_name.size() > 244 ||
+            item.display_name.find_first_not_of(" \t\r\n\v\f") == std::string::npos) continue;
+        char id[12]{};
+        std::snprintf(id, sizeof(id), "0x%08X:", item.form_id);
+        offered.emplace(id + item.display_name, item);
+        if (offered.size() == 10) break;
+    }
+    std::vector<core::InventoryItemSnapshot> selected;
+    for (const auto& selector : list->as_array()) {
+        if (!selector.is_string()) return {};
+        auto found = offered.extract(selector.as_string());
+        if (!found) return {};
+        selected.push_back(std::move(found.mapped()));
+    }
+    return selected;
+}
+
+// One game-thread dispatch, one receipt. Every call resolves the actor and live stack anew.
+// Never reuse an earlier observation after a later call whose outcome is unknown.
+[[nodiscard]] inline runtime::RuntimeActionResult remove_worn_gear(runtime::IFalloutRuntime& fallout,
+    runtime::RuntimeActionRequest request, const std::vector<core::InventoryItemSnapshot>& pieces) {
+    using Status = runtime::RuntimeActionStatus;
+    runtime::RuntimeActionResult result;
+    std::size_t confirmed{};
+    if (!request.worn_batch || request.name != runtime::RuntimeActionName::unequip_item ||
+        pieces.size() < 2 || pieces.size() > 10) return {Status::rejected, "invalid gear removal request"};
+    for (const auto& piece : pieces) {
+        if (request.cancellation.is_cancelled() || core::SnapshotClock::now() >= request.deadline) {
+            result.status = Status::timed_out;
+            result.detail = "gear removal stopped before the next piece";
+            break;
+        }
+        request.item = piece;
+        result = fallout.execute_action(request);
+        if (result.status != Status::succeeded) break;
+        if (!result.inventory || !result.inventory->valid_for(request) || result.inventory->observation != "complete") {
+            result = {Status::failed, "final inventory unavailable", std::move(result.inventory)};
+            break;
+        }
+        // A later change can put a previous piece back on. Require all earlier pieces still present and off.
+        for (std::size_t i = 0; i <= confirmed; ++i) {
+            const auto& expected = pieces[i];
+            const auto& items = result.inventory->items;
+            auto found = std::ranges::find(items, expected.form_id, &core::InventoryItemSnapshot::form_id);
+            if (found == items.end() || found->equipped || found->count != 1 || found->form_type != expected.form_type ||
+                found->origin_plugin != expected.origin_plugin || found->display_name != expected.display_name ||
+                std::ranges::count(items, expected.form_id, &core::InventoryItemSnapshot::form_id) != 1) {
+                result.status = Status::failed;
+                result.detail = "final worn state or count unconfirmed";
+                break;
+            }
+        }
+        if (result.status != Status::succeeded) break;
+        ++confirmed;
+    }
+    if (confirmed && confirmed != pieces.size()) result.status = Status::failed;
+    result.detail = "Verified unequip transitions " + std::to_string(confirmed) + "/" +
+        std::to_string(pieces.size()) + ". " + result.detail;
+    return result;
+}
+
 } // namespace synth::client

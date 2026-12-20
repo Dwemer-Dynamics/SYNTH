@@ -91,8 +91,10 @@ public:
                 event.observed_at<owner_->captured_at() || event.observed_at>snapshot.captured_at() ||
                 now-event.observed_at>maximum_capture_delay) { ++bound->rejected;continue; }
             if (snapshot.variant()==core::RuntimeVariant::vr &&
-                (event.kind!=core::ActorEventKind::resurrected || event.actor==0x14 || !subject->alive() ||
-                 subject->life_state()!="alive" || !subject->conversation_area_available() || !subject->observation_handle())) {
+                (event.actor==0x14 || (event.actor>>24)==0xFF || !subject->conversation_area_available() ||
+                 !subject->observation_handle() || event.other_actor || event.base_object ||
+                 (event.kind==core::ActorEventKind::death ? subject->alive() || subject->life_state()!="dead"
+                    : event.kind!=core::ActorEventKind::resurrected || !subject->alive() || subject->life_state()!="alive"))) {
                 ++bound->rejected;
                 continue;
             }

@@ -166,6 +166,7 @@ struct RuntimeActionRequest final {
     bool schedule_hold{};
     // Nonzero only for a player-confirmed wheel exchange. Stop or save retires a queued script ticket.
     std::uint64_t exchange_epoch{};
+    bool worn_batch{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.

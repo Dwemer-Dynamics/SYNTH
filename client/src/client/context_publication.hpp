@@ -147,7 +147,8 @@ public:
                                                              bool name_targeting = false,
                                                              bool background_places = false,
                                                              std::size_t capabilities_max = 128,
-                                                             bool drunk_stumbles = false) {
+                                                             bool drunk_stumbles = false,
+                                                             bool vr_equipment = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -273,6 +274,11 @@ public:
         if (variant == core::RuntimeVariant::vr) {
             result.push_back("runtime.hmd_pose");
             result.push_back("runtime.controller_pose");
+            if (vr_equipment && result.size() + 3 <= capabilities_max) {
+                result.push_back("action.inventory_observation");
+                result.push_back("action.equip_item");
+                result.push_back("action.unequip_item");
+            }
         } else if (rest_events_available) {
             result.push_back("diary.automatic.sleep");
             result.push_back("diary.automatic.wait");
@@ -317,9 +323,10 @@ public:
         if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
             result.push_back("action.bring_npc");
         // A dead NPC seen alive again (context.actor_events kind resurrected); the server grants it with actor_resurrections.
-        // On VR this is the only supported actor event.
         if (actor_events_available && result.size() < capabilities_max)
             result.push_back("context.actor_events.resurrected.v1");
+        if (variant == core::RuntimeVariant::vr && actor_events_available && result.size() < capabilities_max)
+            result.push_back("context.actor_events.observed_death.v1");
         // Small deeds in world events (lock picked, terminal hacked, items crafted, location cleared): sent only after the
         // server's detail_events grant, since an older server refuses the whole list over one unknown kind. VR never lists it.
         if (variant == core::RuntimeVariant::flat && world_events_available && result.size() < capabilities_max)
@@ -379,6 +386,8 @@ public:
         // Older servers reject extra text fields. Ask for an explicit grant when retargets are possible.
         if (variant == core::RuntimeVariant::flat && name_targeting && result.size() < capabilities_max)
             result.push_back("speech.text_origin.v1");
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("action.worn_gear.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

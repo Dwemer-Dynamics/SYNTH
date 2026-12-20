@@ -1171,7 +1171,11 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertLess(capabilities.index('"dialogue.rechat.ownership"'), capabilities.index("if (variant"))
         flat_capabilities = flat_capability_block(capabilities)
         self.assertIn('"action.inventory_observation"', flat_capabilities)
-        self.assertEqual(capabilities.count('"action.inventory_observation"'), 1)
+        vr_gear = capabilities.split("if (vr_equipment && result.size() + 3 <= capabilities_max) {", 1)[1].split("}", 1)[0]
+        for marker in ('"action.inventory_observation"', '"action.equip_item"', '"action.unequip_item"'):
+            self.assertIn(marker, flat_capabilities)
+            self.assertIn(marker, vr_gear)
+            self.assertEqual(capabilities.count(marker), 2)
         execution = read("src/client/action_execution.hpp").split("void execute_action(PendingAction pending)", 1)[1].split(
             "static protocol_native::Identity identity(", 1)[0]
         self.assertLess(execution.index("!client_.equipment_actions_ready()"), execution.index("dispatcher_.try_enqueue("))
@@ -1782,7 +1786,8 @@ class ReadableNoteGates(unittest.TestCase):
                       "runtime && runtime->location_catalog_available(), synth::adapters::FlatWorldEvents::available(), "
                       "synth::adapters::FlatReadableNotes::available(), runtime && runtime->orders_ready());", " ".join(host.split()))
         self.assertIn("request->observed_dialogue_available, orders, request->reading_events_available, "
-                      "request->location_catalog_available, request->world_events_available, request->readable_notes_available);",
+                      "request->location_catalog_available, request->world_events_available, request->readable_notes_available, "
+                      "request->vr_equipment);",
                       " ".join(read("src/client/plugin_session_host.hpp").split()))
         submit = read("src/client/plugin_session.hpp").split("[[nodiscard]] bool submit_text(Snapshot snapshot", 1)[1].split("// One-shot integrations", 1)[0]
         self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("PrivateNarrator::parse(text)"))
