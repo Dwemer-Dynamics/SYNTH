@@ -12,7 +12,13 @@ use Synth\Core\Entities\System\Automation;
 final class Errands {
     private const DAY = 10000000;
     private const LINES = ['say-ready' => "I'm ready to go.", 'say-check' => "How are things going?"];
-    private const ARMS = ['ARM' => 'target', 'ARM_SAFE' => 'safe', 'ARM_MORNING' => 'morning', 'ARM_EVENING' => 'evening'];
+    private const ARMS = ['ARM' => 'target', 'ARM_SAFE' => 'safe', 'ARM_MORNING' => 'morning', 'ARM_EVENING' => 'evening',
+        'ARM_NIGHT' => 'night', 'ARM_AFTERNOON' => 'afternoon', 'ARM_TARGET_SAFE' => 'target_safe'];
+    private const CONDITIONS = [
+        'safe' => 'this living, enabled NPC is peaceful and out of combat',
+        'morning' => 'morning (06:00–12:00)', 'afternoon' => 'afternoon (12:00–18:00)',
+        'evening' => 'evening (18:00–24:00)', 'night' => 'night (00:00–06:00)',
+    ];
     private const COMMANDS = ['SAVE', 'START', 'EXECUTE', 'CONTINUE', 'CANCEL', 'DELETE'];
 
     /** Accept only closed commands and bounded step codes. A player cannot supply a receipt or an RPC. */
@@ -31,8 +37,36 @@ final class Errands {
         }
         $steps = explode(',', $body['steps']);
 
-        return count($steps) >= 2 && count($steps) <= 12 && (bool) preg_grep('/^go-/', $steps)
-            && !preg_grep('/^(go-[a-f0-9]{64}|delay-(15|60|180)|ask|wait-safe|visit|say-ready|say-check)$/D', $steps, PREG_GREP_INVERT);
+        return self::validSteps($steps);
+    }
+
+    /** Each choice owns exactly two ordinary steps. No nesting, jumps or dangling arms. */
+    private static function validSteps(array $steps): bool {
+        if (!array_is_list($steps) || count($steps) < 2 || count($steps) > 12) {
+            return false;
+        }
+        $remaining = 0;
+        $travel = false;
+        foreach ($steps as $step) {
+            if (!is_string($step)) {
+                return false;
+            }
+            if (str_starts_with($step, 'if-')) {
+                if ($remaining || !isset(self::CONDITIONS[substr($step, 3)])) {
+                    return false;
+                }
+                $remaining = 2;
+                continue;
+            }
+            if (!preg_match('/^(go-[a-f0-9]{64}|delay-(15|60|180)|ask|visit|say-ready|say-check)$/D', $step)
+                && !(str_starts_with($step, 'wait-') && isset(self::CONDITIONS[substr($step, 5)]))) {
+                return false;
+            }
+            $travel = $travel || str_starts_with($step, 'go-');
+            $remaining = max(0, $remaining - 1);
+        }
+
+        return $travel && !$remaining;
     }
 
     /** Project the same eligible destinations that a subsequent confirmed write will resolve. */
@@ -158,7 +192,10 @@ final class Errands {
             $placeTime = $older ? $floor : $now;
             $options = ['delay-15' => 'Delay 15 game minutes', 'delay-60' => 'Delay one game hour',
                 'delay-180' => 'Delay three game hours', 'ask' => 'Ask player whether to continue'];
-            $options['wait-safe'] = 'Wait for this NPC to be observed alive, enabled, peaceful and out of combat';
+            foreach (self::CONDITIONS as $code => $label) {
+                $options['wait-' . $code] = 'Wait until ' . $label;
+                $options['if-' . $code] = 'If ' . $label;
+            }
             if (in_array('rpc.game', $caps, true)) {
                 $options['visit'] = 'Visit NPC (moves your player after confirmation)';
                 foreach (self::LINES as $key => $line) {
@@ -175,7 +212,7 @@ final class Errands {
                 $targets[$key] = $place;
             }
             $steps = $script['steps'] ?? [];
-            $valid = $enabled && $steps !== [] && !array_diff($steps, array_keys($options)) && ($script['owner'] ?? null) === $task['actor'];
+            $valid = $enabled && is_array($steps) && self::validSteps($steps) && !array_diff($steps, array_keys($options)) && ($script['owner'] ?? null) === $task['actor'];
             $current = $run && $valid && $run['binding'] === $binding;
             if ($mode === 'view') {
                 if (!$script && (!$enabled || !$targets)) {
@@ -294,19 +331,12 @@ final class Errands {
         }
         if ($run['phase'] === 'armed') {
             $condition = $run['condition'] ?? 'target';
-            $hour = intdiv(($now % self::DAY) * 24, self::DAY);
-            if ($now < ($run['after'] ?? $run['since']) || !match ($condition) {
-                'target' => self::matches($payload['target'] ?? [], $task, $payload['playthrough_id']),
-                'safe' => self::peaceful($payload, $task),
-                'morning' => $hour >= 6 && $hour < 12,
-                'evening' => $hour >= 18 && $hour < 24,
-                default => false,
-            }) {
+            if ($now < ($run['after'] ?? $run['since']) || !self::condition($condition, $payload, $task, $now)) {
                 return null;
             }
         }
         if ($run['phase'] === 'waiting') {
-            return self::peaceful($payload, $task) ? self::advance($script, $now, $sequence) : null;
+            return self::condition(substr($step, 5), $payload, $task, $now) ? self::advance($script, $now, $sequence) : null;
         }
         if ($run['phase'] === 'delay') {
             return $now >= $run['until'] ? self::advance($script, $now, $sequence) : null;
@@ -328,11 +358,28 @@ final class Errands {
             return self::advance($script, $now, $sequence);
         }
 
+        // Commit the selected leaf with its ordinary phase. Later observations cannot change the decision.
+        if (str_starts_with($step, 'if-')) {
+            $choice = self::condition(substr($step, 3), $payload, $task, $now);
+            if ($choice === null) {
+                // A matching trigger starts the run even if the NPC is observed only after its window.
+                if ($run['phase'] !== 'armed') {
+                    return null;
+                }
+                $run['phase'] = 'ready';
+                $run['sequence'] = $sequence;
+                $run['since'] = $now;
+
+                return ['save' => $script];
+            }
+            $run['index'] += $choice ? 1 : 2;
+            $step = $script['steps'][$run['index']];
+        }
         $run['sequence'] = $sequence;
         $run['since'] = $now;
         if ($step === 'visit' || isset(self::LINES[$step])) {
             $run['phase'] = 'action';
-        } elseif ($step === 'wait-safe') {
+        } elseif (str_starts_with($step, 'wait-')) {
             $run['phase'] = 'waiting';
         } elseif ($step === 'ask') {
             $run['phase'] = 'question';
@@ -366,21 +413,37 @@ final class Errands {
             && strcasecmp($actor['origin_plugin'] ?? '', $task['npc_plugin']) === 0;
     }
 
-    /** Missing or ambiguous observations never count as peace. */
-    private static function peaceful(array $payload, array $task): bool {
-        $found = false;
+    /** Evaluate only this admitted snapshot. Unknown evidence must not select the negative branch. */
+    private static function condition(string $code, array $payload, array $task, int $now): ?bool {
+        if ($code === 'target' || $code === 'target_safe') {
+            if (!self::matches($payload['target'] ?? [], $task, $payload['playthrough_id'])) {
+                return false;
+            }
+            if ($code === 'target') {
+                return true;
+            }
+            $code = 'safe';
+        }
+        if ($code !== 'safe') {
+            $period = intdiv(($now % self::DAY) * 4, self::DAY);
+
+            return ['night', 'morning', 'afternoon', 'evening'][$period] === $code;
+        }
+
+        // Combat or hostility is a definite negative only for one live, enabled actor.
+        $safe = null;
         foreach ($payload['actor_states'] ?? [] as $state) {
             if (!self::matches($state['actor'] ?? [], $task, $payload['playthrough_id'])) {
                 continue;
             }
-            if ($found || ($state['alive'] ?? null) !== true || ($state['disabled'] ?? null) !== false
-                || ($state['in_combat'] ?? null) !== false || ($state['hostile_to_player'] ?? null) !== false) {
-                return false;
+            if ($safe !== null || ($state['alive'] ?? null) !== true || ($state['disabled'] ?? null) !== false
+                || !is_bool($state['in_combat'] ?? null) || !is_bool($state['hostile_to_player'] ?? null)) {
+                return null;
             }
-            $found = true;
+            $safe = !$state['in_combat'] && !$state['hostile_to_player'];
         }
 
-        return $found;
+        return $safe;
     }
 
     /** A recurring trigger can fire again only after a full game day and another matching snapshot. */
@@ -390,7 +453,10 @@ final class Errands {
         $run['sequence'] = $sequence;
         $run['since'] = $now;
         $run['phase'] = 'ready';
-        if (++$run['index'] === count($script['steps'])) {
+        // A completed true arm skips its sibling, including after a delayed receipt or confirmation.
+        $previous = $script['steps'][$run['index'] - 1] ?? '';
+        $run['index'] += str_starts_with($previous, 'if-') ? 2 : 1;
+        if ($run['index'] === count($script['steps'])) {
             if (!$run['trigger']) {
                 unset($script['run']);
                 $script['result'] = 'finished';
