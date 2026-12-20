@@ -435,6 +435,8 @@ SynthUi.page('automations', ctx => {
             const active = ['ready', 'armed', 'travelling', 'delay', 'question', 'waiting', 'action', 'sending', 'uncertain', 'stale'].includes(row.phase);
             const steps = [...row.steps];
             const label = code => row.options[code] || 'Step unavailable';
+            const branch = index => steps[index]?.startsWith('if-');
+            const describe = (code, index) => (branch(index - 1) ? 'Then · ' : branch(index - 2) ? 'Otherwise · ' : '') + label(code);
             const list = h('ol');
             const actions = h('div', {class: 'work-actions'});
             const phase = row.phase === 'question' ? 'Continue this errand?' : row.phase === 'stale'
@@ -442,6 +444,8 @@ SynthUi.page('automations', ctx => {
             const panel = h('details', {}, h('summary', {}, who + ' · ' + phase),
                 h('p', {}, task.task_text), list, actions);
             const triggers = {ARM: 'targeting this NPC', ARM_SAFE: 'observing this NPC peaceful and out of combat',
+                ARM_TARGET_SAFE: 'targeting this NPC while observed peaceful and out of combat',
+                ARM_NIGHT: 'a night snapshot (00:00–06:00)', ARM_AFTERNOON: 'an afternoon snapshot (12:00–18:00)',
                 ARM_MORNING: 'a morning snapshot (06:00–12:00)', ARM_EVENING: 'an evening snapshot (18:00–24:00)'};
             if (row.trigger) panel.append(h('p', {}, 'Repeat on ' + triggers[row.condition === 'target' || !row.condition
                 ? 'ARM' : 'ARM_' + row.condition.toUpperCase()] + ' after a full game day of cooldown.'));
@@ -467,11 +471,11 @@ SynthUi.page('automations', ctx => {
                     : command === 'EXECUTE' ? 'Send once now. Cancellation cannot undo an action already sent.'
                     : command === 'CANCEL' ? 'Movement already underway may continue.' : '';
                 if (!panel.isConnected || editor || document.hidden || signal.aborted
-                    || !window.confirm([title + '?', who, task.task_text, ...steps.map(label), warning].join('\n'))) return;
+                    || !window.confirm([title + '?', who, task.task_text, ...steps.map(describe), warning].join('\n'))) return;
                 saveErrand(body);
             };
             const draw = () => list.replaceChildren(...steps.map((step, index) =>
-                h('li', {}, (active && index === row.index ? 'Current · ' : '') + label(step))));
+                h('li', {}, (active && index === row.index ? 'Current · ' : '') + describe(step, index))));
             draw();
             if (active) {
                 if (row.phase === 'action') {
@@ -495,9 +499,15 @@ SynthUi.page('automations', ctx => {
                     actions.append(pick);
                     const update = () => {
                         draw();
+                        const inside = branch(steps.length - 1) || branch(steps.length - 2);
+                        for (const option of pick.options) {
+                            if (option.value.startsWith('if-')) option.disabled = inside || steps.length > 9;
+                        }
+                        if (pick.selectedOptions[0]?.disabled) pick.selectedIndex = 0;
                         add.disabled = steps.length >= 12;
+                        add.textContent = branch(steps.length - 1) ? 'Add then step' : inside ? 'Add otherwise step' : 'Add step';
                         undo.disabled = !steps.length;
-                        save.disabled = steps.length < 2 || !steps.some(step => step.startsWith('go-'))
+                        save.disabled = inside || steps.length < 2 || !steps.some(step => step.startsWith('go-'))
                             || steps.some(step => !row.options[step]);
                         for (const control of saved) control.disabled = steps.join() !== row.steps.join();
                     };
@@ -505,7 +515,54 @@ SynthUi.page('automations', ctx => {
                     const add = button('Add step', () => { steps.push(pick.value); update(); });
                     const undo = button('Remove last', () => { steps.pop(); update(); });
                     const save = button('Save script', () => send('SAVE', 'Save these steps'));
-                    panel.append(h('p', {}, 'Choose 2–12 steps including at least one destination.'));
+                    panel.append(h('p', {}, 'Choose 2–12 steps including a destination. After If, add one step for each outcome. '
+                        + 'Missing or ambiguous NPC evidence waits for another observation.'));
+                    // Copy only step codes from the displayed load. Each travel leg needs a destination on this task.
+                    const copies = h('div');
+                    button('Copy another script', () => {
+                        copies.replaceChildren();
+                        const sources = data.errands.filter(other => other.id !== row.id && other.steps.length
+                            && other.steps.every(code => code.startsWith('go-') || row.options[code]));
+                        if (!sources.length) {
+                            copies.append(h('p', {}, 'No compatible saved scripts on other commitments.'));
+                            return;
+                        }
+                        const source = h('select', {'aria-label': 'Saved script'}, sources.map(other => {
+                            const owner = data.commitments.find(item => item.id === other.id);
+                            return h('option', {value: other.id}, '#' + other.id + ' · ' + owner.npc_name + ' · ' + owner.task_text);
+                        }));
+                        const preview = h('div');
+                        const review = () => {
+                            const other = sources.find(item => item.id === source.value);
+                            const draft = [...other.steps];
+                            const apply = h('button', {type: 'button'}, 'Replace draft with these steps');
+                            const destinations = Object.entries(row.options).filter(([code]) => code.startsWith('go-'));
+                            preview.replaceChildren();
+                            draft.forEach((code, index) => {
+                                if (!code.startsWith('go-')) return;
+                                draft[index] = '';
+                                apply.disabled = true;
+                                const title = 'Step ' + (index + 1) + ' · ' + (other.options[code] || 'Previous destination');
+                                const place = h('select', {'aria-label': title}, h('option', {value: ''}, 'Choose destination'),
+                                    ...destinations.map(([value, text]) => h('option', {value}, text)));
+                                place.addEventListener('change', () => {
+                                    draft[index] = place.value;
+                                    apply.disabled = draft.includes('');
+                                });
+                                preview.append(h('label', {}, title, place));
+                            });
+                            apply.addEventListener('click', () => {
+                                steps.splice(0, steps.length, ...draft);
+                                copies.replaceChildren();
+                                update();
+                            });
+                            preview.append(apply);
+                        };
+                        source.addEventListener('change', review);
+                        copies.append(source, preview);
+                        review();
+                    });
+                    panel.append(copies);
                     update();
                 }
             }
