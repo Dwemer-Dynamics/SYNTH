@@ -321,7 +321,41 @@
         img.src = 'data:image/jpeg;base64,' + bytes;
     }
 
+    // Only a host offer for this opening exposes the exchange. Fallout controls item selection.
+    const exchange = byId('npc-wheel-exchange');
+    const exchangeDialog = byId('exchange-dialog');
+    const exchangeConfirm = byId('exchange-confirm');
+    const exchangeReady = exchange && exchangeDialog && exchangeConfirm && byId('exchange-cancel') &&
+        byId('exchange-title') && byId('exchange-detail') && typeof exchangeDialog.showModal === 'function';
+    function retireExchange() {
+        if (!exchangeReady) return;
+        exchange.hidden = true;
+        if (exchangeDialog.open) exchangeDialog.close();
+    }
+    if (exchangeReady) exchange.onclick = () => {
+        if (exchange.hidden || destination || exchangeDialog.open || disconnected || pendingClose) return;
+        byId('exchange-title').textContent = 'Exchange items with ' + byId('npc-wheel-name').textContent + '?';
+        byId('exchange-detail').textContent = 'Choose items in Fallout’s inventory. The game keeps running until it opens.';
+        exchangeConfirm.disabled = false;
+        exchangeDialog.showModal();
+        byId('exchange-cancel').focus();
+    };
+    if (exchangeReady) exchangeConfirm.onclick = () => {
+        if (!exchangeDialog.open || exchangeConfirm.disabled) return;
+        exchangeConfirm.disabled = true;
+        byId('exchange-detail').textContent = 'Checking the recipient…';
+        command('exchangeConfirm');
+    };
+    function cancelExchange() {
+        if (!exchangeDialog.open) return;
+        retireExchange();
+        command('exchangeCancel');
+    }
+    if (exchangeReady) byId('exchange-cancel').onclick = cancelExchange;
+    if (exchangeReady) exchangeDialog.oncancel = event => { event.preventDefault(); cancelExchange(); };
+
     function reset() {
+        retireExchange();
         retireHud();
         dismissDiscard();
         lastEditor = null;
@@ -1591,6 +1625,12 @@
         if (!session || data.opening !== session.opening || data.token !== session.token ||
             data.generation !== session.generation) return;
         if (data.type === 'close') return reset();
+        if (data.type === 'exchangeState') {
+            if (data.available === true && session.type === 'masterMenuSetState' && !destination &&
+                exchangeReady) exchange.hidden = false;
+            else retireExchange();
+            return;
+        }
         if (data.type === 'hudCorners') return receiveHud(data);
         if (data.type === 'voiceProgress') return voiceProgress(data);
         if (data.type === 'bglPage') return life.receive(data);
@@ -1779,6 +1819,13 @@
 
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
+        if (exchangeReady && exchangeDialog.open) {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                if (!event.repeat) cancelExchange();
+            } else if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
+            return;
+        }
         if (discard?.open) {
             if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
             if (event.key === 'Escape' || event.key === 'Tab') {

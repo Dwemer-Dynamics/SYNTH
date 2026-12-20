@@ -252,7 +252,8 @@ public:
              !request.body.starts_with(R"({"type":"settings.known.page.v2",)") &&
              !request.body.starts_with(R"({"type":"settings.known.detail.v2",)"))))
             return {TransportFailure::protocol_error, {}};
-        const bool reader = known || globals || request.target == "/api/v1/diary/page" || request.target == "/api/v1/bgl/page";
+        const bool reader = known || globals || request.target == "/api/v1/diary/page" ||
+            request.target == "/api/v1/context/exchange" || request.target == "/api/v1/bgl/page";
         const bool recent = request.target == "/api/v1/context/history-recent-delete";
         if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent && request.target != "/api/v1/dialogue/scene-note") ||
             request.method != HttpMethod::post || request.content_type != "application/json" ||

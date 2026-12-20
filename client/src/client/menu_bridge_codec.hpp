@@ -86,6 +86,8 @@ public:
         std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
         std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
+        Id exchange_confirm{};
+        bool exchange_cancel{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -241,6 +243,13 @@ public:
         chat_parent_.clear();
         if (action == "close" && count == 7) return revoke();
         if (!chat_) {
+            if (action == "exchangeConfirm" || action == "exchangeCancel") {
+                if (count != 7 || !bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                if (action == "exchangeConfirm") event.exchange_confirm = request;
+                else event.exchange_cancel = true;
+                return event;
+            }
             if (allowed_.hud_corners && (action == "hudCorners" || action == "contextCorner" || action == "infoHudCorner")) {
                 HudAction edit{request, {}};
                 if (action == "hudCorners") {
@@ -544,6 +553,10 @@ public:
         if (outcome == Bridge::Outcome::drop || cmd.request != profile_) return {};
         editable_ = outcome == Bridge::Outcome::apply && data && !data->locked;
         return outcome == Bridge::Outcome::apply ? reply : failure(cmd);
+    }
+
+    [[nodiscard]] std::string exchange_state(bool available) const {
+        return message("exchangeState", {{"available", available}});
     }
 
     [[nodiscard]] bool saved_editable() const {

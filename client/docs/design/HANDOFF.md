@@ -371,6 +371,17 @@ the reviewed DLL/PEX/backend are installed and hash verified. Next verify
 the correct NPC's free exchange opens and actual donations become gift facts.
 No fixed NPC bonus is used. See PROTOCOL.md. Menu gameplay remains unverified.
 
+## Flat Interact item evidence
+
+The wheel freezes one recipient. Item confirmation consumes its attempt even if
+the Fallout calendar is missing, unchanged or behind the offer. Capture serials
+and wall time can advance while the game is paused. Calendar progress alone
+cannot establish pause ownership or a completed simulation step after release.
+The native reader rejects missing UI, menu mode, visible freezes and missing
+save identity before and after inspection. Each stack belongs to one save
+lifetime, even after reloading the same playthrough. Clear samples cannot exclude
+an interruption between them. Keep the chooser hidden.
+Item evidence never authorizes a transfer.
 
 ## Installed player-pack gifts
 
@@ -996,3 +1007,10 @@ the GNU GPL v3.0 (root `LICENSE`, chosen 2026-10-06). Both release packages ship
 and the release audit requires its exact bytes. `LICENSES/DIALECTIC-MIT.txt` covers the reused
 Dialectic material, and every third-party notice keeps its own terms. History and publication
 decisions remain open.
+
+## Player-controlled inventory exchange
+
+The flat wheel now offers Exchange for the exact acknowledged placed NPC.
+The direct local check runs before display and again after explicit confirmation.
+Fallout owns item selection. No stack picker, automatic transfer or VR control.
+Check cancellation and focus restoration on the supported flat runtime.

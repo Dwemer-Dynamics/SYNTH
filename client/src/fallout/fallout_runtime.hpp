@@ -162,6 +162,8 @@ struct RuntimeActionRequest final {
     std::uint8_t pace{};
     // Local schedule sample. Never issue movement for this request.
     bool observe_place{};
+    // Nonzero only for a player-confirmed wheel exchange. Stop or save retires a queued script ticket.
+    std::uint64_t exchange_epoch{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.

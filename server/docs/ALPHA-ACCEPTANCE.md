@@ -1403,3 +1403,9 @@ See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
 
 - [ ] Open search on Profiles and Settings with Ctrl+K or Command+K. Check arrows, Enter, Escape,
       focus return and narrow screens. Cancel navigation with an unsaved draft and verify it survives.
+
+## Player exchange
+
+- [ ] On flat, confirm the exact placed target once and check focus restoration, the native inventory owner and close without changes.
+- [ ] Cancel during authorization, save, reload, disconnect, move away, start combat or replace the target. No late opening or gift event.
+- [ ] Verify older peers and VR hide Exchange. Check spoken gifts separately.

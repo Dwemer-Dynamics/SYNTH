@@ -1,5 +1,6 @@
 #pragma once
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/flat/FlatInteractInspection.h"
 #include "actions/gift_menu.hpp"
 #include "fallout/fallout_runtime.hpp"
 #include <bit>
@@ -13,6 +14,7 @@ class FlatGiftMenu final {
         std::string ticket,action;
         core::CancellationToken cancellation;
         core::SnapshotClock::time_point deadline;
+        std::uint64_t exchange_epoch{};
         bool dispatched{},admitted{},opened{},consumed{};
         std::vector<core::InventoryItemSnapshot> player_before,npc_before;
     };
@@ -20,11 +22,18 @@ class FlatGiftMenu final {
     inline static std::optional<Job> job_;
     static bool current(std::monostate,std::string_view ticket) {
         std::scoped_lock lock{mutex_};
-        return job_ && job_->ticket==ticket && !job_->consumed && !job_->cancellation.is_cancelled() && core::SnapshotClock::now()<job_->deadline;
+        return job_ && job_->ticket==ticket &&
+            (!job_->exchange_epoch || job_->exchange_epoch == FlatInteractInspection::exchangeEpoch.load()) &&
+            !job_->consumed && !job_->cancellation.is_cancelled() && core::SnapshotClock::now()<job_->deadline;
     }
     static void finished(std::monostate,std::string_view ticket,bool admitted) {
         std::scoped_lock lock{mutex_};
-        if(job_ && job_->ticket==ticket && !job_->cancellation.is_cancelled()) {job_->dispatched=true;job_->admitted=admitted;}
+        if(job_ && job_->ticket==ticket && !job_->cancellation.is_cancelled()) {
+            // Wheel exchanges end at script admission. They never report a transfer or a gift.
+            if (job_->exchange_epoch) job_->consumed = true;
+            job_->dispatched=true;
+            job_->admitted=admitted;
+        }
     }
 public:
     static bool bind(RE::BSScript::IVirtualMachine& vm) {
@@ -50,7 +59,8 @@ public:
         std::string ticket;
         {
             std::scoped_lock lock{mutex_};
-            if(job_ && job_->action==request.action_id) {
+            if(job_ && job_->action==request.action_id && job_->exchange_epoch == request.exchange_epoch) {
+                if (request.exchange_epoch) return {Status::rejected, "Exchange already dispatched"};
                 if(job_->cancellation.is_cancelled() || job_->consumed)return {Status::rejected,"Gift menu owner retired"};
                 if(ui->GetMenuOpen<RE::ContainerMenu>()) {
                     const auto menu=ui->GetMenu<RE::ContainerMenu>();const auto owner=menu?menu->containerRef.get():RE::NiPointer<RE::TESObjectREFR>{};
@@ -85,7 +95,11 @@ public:
             auto [player_items,player_quality]=inventory_snapshot(*player);auto [npc_items,npc_quality]=inventory_snapshot(actor);
             if(player_quality!="complete" || npc_quality!="complete")return {Status::unavailable,"Gift menu requires complete paired inventory observations"};
             std::random_device entropy;for(int i=0;i<4;++i)ticket+=std::to_string(entropy())+"-";
-            job_=Job{ticket,request.action_id,request.cancellation,request.deadline,false,false,false,false,std::move(player_items),std::move(npc_items)};
+            job_=Job{ticket,request.action_id,request.cancellation,request.deadline,request.exchange_epoch,false,false,false,false,std::move(player_items),std::move(npc_items)};
+        }
+        if (request.exchange_epoch && (!current({}, ticket) || menu_mode_active())) {
+            finished({}, ticket, false);
+            return {Status::rejected, "Exchange opening expired"};
         }
         auto* game=RE::GameVM::GetSingleton();const auto vm=game?game->GetVM():nullptr;
         const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
