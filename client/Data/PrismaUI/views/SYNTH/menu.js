@@ -441,7 +441,7 @@
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
         retireHud();
-        const awaitingChat = destination && !['browserHome', 'serverNarrators', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel'].includes(destination);
+        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
@@ -522,6 +522,8 @@
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators in your browser without changing the current speaker.',
                 'M3 4h18v12H9l-6 5z M7 8h10 M7 12h6'],
+            ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary in your browser.',
+                'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 7 0 0 1 16 0'],
             ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins in your web browser.',
                 'M9 2v6 M15 2v6 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4']
         ]) {

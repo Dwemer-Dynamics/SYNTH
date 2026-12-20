@@ -22,14 +22,18 @@
             strip.scrollLeft += left - (strip.clientWidth - current.offsetWidth) / 2;
         }
     }
-    // The server sees the Player page but cannot see its Active Quests fragment.
+    // Fragments within Player are only visible to the browser.
     var player = document.querySelector('.synth-subnav [data-tab="player"].active');
     var quests = document.querySelector('.synth-subnav [data-tab="quests"]');
     if (player && quests) {
+        var sections = Array.from(document.querySelectorAll('.synth-subnav [data-category="player"] .tab-button')).concat(quests);
         function markPlayerSection() {
-            var selected = location.hash === quests.hash ? quests : player;
+            var selected = sections.find(function (link) { return link.hash === location.hash; }) || player;
+            sections.forEach(function (link) {
+                link.closest('.tab-group').classList.toggle('active', link.closest('.tab-group').contains(selected));
+            });
             document.querySelectorAll('.synth-top-item, .synth-subnav .tab-button').forEach(function (link) {
-                if (link.href !== player.href && link.href !== quests.href) return;
+                if (!sections.some(function (item) { return item.href === link.href; })) return;
                 var active = link.href === selected.href;
                 link.classList.toggle('active', active);
                 if (active) link.setAttribute('aria-current', 'page');

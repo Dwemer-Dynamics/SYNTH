@@ -64,6 +64,11 @@
 - [ ] Hold Enter while opening a locked Profile or one without a Background Life switch.
   Verify Back stays focused, no further reads occur and a fresh press returns to chat.
 
+## Player portraits
+
+- [ ] Open Player from the flat menu with and without dashboard permission. Check focus on return,
+      blocked navigation during a pending edit and compatibility with older menu assets.
+
 ## Wheel profile picker
 
 - [ ] Type a name to select a profile. Check matching and truncated names at enlarged scale. Confirm the ID stays visible for
