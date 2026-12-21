@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Managers\WorldKnowledgeManager;
 
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use InvalidArgumentException;
 use Synth\Core\DbManager\Dao\WorldknowledgeArticleDao;
 use Synth\Core\DbManager\Editor\EditError;
 
@@ -73,16 +74,19 @@ final class WorldKnowledgeLibrary
         if (trim($text['topic_desc']) === '' && trim($text['topic_desc_basic']) === '') {
             throw EditError::invalid('Write at least one description (basic or advanced).', 'missing_description');
         }
-        $advanced = \synthWorldKnowledgeNormalizeAccessRule($text['knowledge_class']);
-        $basic = \synthWorldKnowledgeNormalizeAccessRule($text['knowledge_class_basic']);
-        $conflicts = \synthWorldKnowledgeAccessTierConflicts($advanced, $basic);
-        $problems = array_filter([
-            $conflicts['duplicates'] ? 'listed in both tiers: ' . implode(', ', $conflicts['duplicates']) : '',
-            $conflicts['contradictions'] ? 'allowed in one tier and denied in the other: ' . implode(', ', $conflicts['contradictions']) : '',
-        ]);
-        if ($problems !== []) {
-            throw EditError::invalid('Each knowledge class belongs to one tier only. Fix these classes (' . implode('; ', $problems) . ').', 'tier_conflict');
-        }
+        $standalone = !($origin !== null && $origin['source_kind'] === 'factory');
+        $advanced = $this->validateAccessTags(
+            $text['knowledge_class'],
+            'knowledge_class',
+            WorldKnowledgeValues::LEVEL_ADVANCED,
+            $standalone
+        );
+        $basic = $this->validateAccessTags(
+            $text['knowledge_class_basic'],
+            'knowledge_class_basic',
+            WorldKnowledgeValues::LEVEL_BASIC,
+            $standalone
+        );
         $canonical = $origin !== null && $origin['source_kind'] === 'factory'
             ? (string) $origin['canonical_topic']
             : \synthWorldKnowledgeCanonicalTopic($topic);
@@ -185,6 +189,48 @@ final class WorldKnowledgeLibrary
         }
 
         return $this->articles->ownership((int) $text) ?? throw EditError::notFound('No article has this entry_id.', 'record_not_found');
+    }
+
+    /**
+     * Validates and canonicalizes one level's access tags. Cross-tier tag overlap is allowed;
+     * stock-article advanced edits refuse "common".
+     *
+     * @throws EditError
+     */
+    private function validateAccessTags(string $raw, string $field, string $level, bool $standalone): string
+    {
+        if (trim($raw) === '') {
+            return '';
+        }
+        if (str_contains($raw, '&') || str_contains($raw, '|')) {
+            throw EditError::invalid("{$field} cannot contain compound '&' or '|' expressions.", 'invalid_tags');
+        }
+        $tokens = [];
+        foreach (preg_split('/\s*[,;]\s*/u', trim($raw)) ?: [] as $token) {
+            $token = trim($token);
+            if ($token === '') {
+                continue;
+            }
+            if (preg_match('/^!?(?:person|region|community|place|faction|role|domain|race):[a-z0-9][a-z0-9_\s]*$/i', $token) === 1) {
+                $normalized = \synthWorldKnowledgeNormalizeAccessTag($token);
+                $tokens[] = $normalized !== '' ? $normalized : $token;
+                continue;
+            }
+            $plain = preg_replace('/\s+/', '_', strtolower($token)) ?? '';
+            if (preg_match('/^!?[a-z0-9][a-z0-9_]*$/', $plain) === 1) {
+                $normalized = \synthWorldKnowledgeNormalizeAccessTag($plain);
+                $tokens[] = $normalized !== '' ? $normalized : $plain;
+                continue;
+            }
+            $tokens[] = $token;
+        }
+        try {
+            $validated = WorldKnowledgeValues::validateTags(implode(', ', $tokens), $field, $level, $standalone);
+        } catch (InvalidArgumentException $error) {
+            throw EditError::invalid($error->getMessage(), 'invalid_tags');
+        }
+
+        return \synthWorldKnowledgeNormalizeAccessRule($validated ?? '');
     }
 
     /** PostgreSQL booleans arrive as bool or as 't'/'f', depending on the driver. */

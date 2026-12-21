@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'worldknowledge_retrieval.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'worldknowledge_topic.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'WorldKnowledgeValues.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'WorldKnowledgeRules.php';
 require_once dirname(__DIR__, 3).'/managers/QuestManager/Native/quest_access.php';
 
 /** Report which already-applied configuration layer supplied a World Knowledge setting.
@@ -32,7 +34,7 @@ function synthWorldKnowledgeSettingSource(string $name, ?array $npc = null, ?arr
     return is_array($metadata) && array_key_exists($name, $metadata) ? 'core_profile' : 'global';
 }
 
-/** Resolve Global -> Core Profile -> NPC values into the Oghma parity settings contract.
+/** Resolve Global -> Core Profile -> NPC values into the World Knowledge parity settings contract.
  *  $inputs is the already-layered setting map; ordinary requests use the applied globals. */
 function synthWorldKnowledgeEffectiveSettings(?array $inputs = null, ?array $npc = null, ?array $profile = null): array
 {
@@ -281,10 +283,17 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
     // Protected tiers use reviewed replacements, never raw custom or legacy article text.
     $questGates = synthWorldKnowledgeQuestAccessGates($row, $context === null ? null
         : (is_array($context['quest_view'] ?? null) ? $context['quest_view'] : []));
-    $normalizedTags = array_values(array_unique(array_filter(array_map(
-        'synthWorldKnowledgeNormalizeAccessTag',
-        $knowledgeTags
-    ))));
+    $normalizedTags = [];
+    foreach ($knowledgeTags as $rawTag) {
+        $tag = synthWorldKnowledgeNormalizeAccessTag($rawTag);
+        if ($tag === '' || str_starts_with($tag, '!')
+            || $tag === \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeValues::TAG_COMMON
+            || $tag === \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::TAG_ESOTERIC) {
+            continue;
+        }
+        $normalizedTags[$tag] = true;
+    }
+    $normalizedTags = array_keys($normalizedTags);
     $prewarOnly = synthWorldKnowledgeCurrentNpcIsPrewar($context === null ? null
         : (is_array($context['npc'] ?? null) ? $context['npc'] : [])) || in_array('prewar', $normalizedTags, true);
     if ($prewarOnly) {
@@ -295,28 +304,39 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
         ? ($row['topic_desc'] ?? '') : ($questGates['advanced']['description'] ?? '')));
     $basicText = trim(strval($questGates === null
         ? ($row['topic_desc_basic'] ?? '') : ($questGates['basic']['description'] ?? '')));
-    // This playthrough's quest-stage appends join an article outside the quest gate (chevo's Dynamic Oghma).
+    // This playthrough's quest-stage appends join an article outside the quest gate.
     $questRules = ['advanced' => [], 'basic' => []];
+    $tails = ['advanced' => '', 'basic' => ''];
     if ($questGates === null) {
         $updated = \Synth\Managers\WorldKnowledgeManager\QuestStageUpdates::texts($row, $advancedText, $basicText);
-        [$advancedText, $basicText, $questRules] = [$updated['advanced'], $updated['basic'], $updated['rules']];
+        $advancedText = $updated['advanced'];
+        $basicText = $updated['basic'];
+        $questRules = $updated['rules'];
+        $tails = $updated['tails'] ?? ['advanced' => '', 'basic' => ''];
     }
-    $withRules = static fn (array $decision, string $level): array => $questRules[$level] === []
-        ? $decision : $decision + ['quest_rules' => $questRules[$level]];
+    $withDynamicMeta = static function (array $decision, string $level) use ($questRules, $tails): array {
+        if ($questRules[$level] !== []) {
+            $decision['quest_rules'] = $questRules[$level];
+        }
+        if ($tails[$level] !== '') {
+            $decision['tail'] = $tails[$level];
+        }
+
+        return $decision;
+    };
+    $standalone = ($row['standalone'] ?? false) === true
+        || strval($row['source_kind'] ?? '') === \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::SOURCE_CUSTOM;
     $advancedQuestAllowed = $questGates === null || ($questGates['advanced']['allowed'] ?? false) === true;
     $basicQuestAllowed = $questGates === null || ($questGates['basic']['allowed'] ?? false) === true;
-    if ($advancedQuestAllowed && in_array('knowall', $normalizedTags, true) && $advancedText !== '') {
-        return $withRules([
-            'topic' => $topic,
-            'level' => 'advanced',
-            'reason' => $questGates === null ? 'knowall' : $questGates['advanced']['reason'],
-            'matched' => array_values(array_unique(array_merge(['knowall'], $questGates['advanced']['matched'] ?? []))),
-            'description' => $advancedText,
-        ], 'advanced');
-    }
-    $advanced = synthWorldKnowledgeClassDecision(strval($row['knowledge_class'] ?? ''), $normalizedTags);
+
+    $advanced = synthWorldKnowledgeClassDecision(
+        strval($row['knowledge_class'] ?? ''),
+        $normalizedTags,
+        false,
+        $standalone
+    );
     if ($advancedQuestAllowed && $advanced['allowed'] && $advancedText !== '') {
-        return $withRules([
+        return $withDynamicMeta([
             'topic' => $topic,
             'level' => 'advanced',
             'reason' => $questGates === null ? $advanced['reason'] : $questGates['advanced']['reason'],
@@ -325,9 +345,14 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
         ], 'advanced');
     }
 
-    $basic = synthWorldKnowledgeClassDecision(strval($row['knowledge_class_basic'] ?? ''), $normalizedTags, true);
+    $basic = synthWorldKnowledgeClassDecision(
+        strval($row['knowledge_class_basic'] ?? ''),
+        $normalizedTags,
+        true,
+        $standalone
+    );
     if ($basicQuestAllowed && $basic['allowed'] && $basicText !== '') {
-        return $withRules([
+        return $withDynamicMeta([
             'topic' => $topic,
             'level' => 'basic',
             'reason' => $questGates === null ? $basic['reason'] : $questGates['basic']['reason'],
@@ -348,56 +373,220 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
     ];
 }
 
-function synthWorldKnowledgeClassDecision(string $classes, array $knowledgeTags, bool $allowCommon = false): array
-{
+function synthWorldKnowledgeClassDecision(
+    string $classes,
+    array $knowledgeTags,
+    bool $allowCommon = false,
+    bool $standalone = false
+): array {
     $rule = synthWorldKnowledgeParseAccessRule($classes);
-    $knowledgeTags = array_values(array_unique(array_filter(array_map(
-        'synthWorldKnowledgeNormalizeAccessTag',
-        $knowledgeTags
-    ))));
-    if (in_array('prewar', $knowledgeTags, true)) {
-        $knowledgeTags = ['prewar'];
+    $normalizedNpc = [];
+    foreach ($knowledgeTags as $rawTag) {
+        $tag = synthWorldKnowledgeNormalizeAccessTag($rawTag);
+        if ($tag === '' || str_starts_with($tag, '!')
+            || $tag === \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeValues::TAG_COMMON
+            || $tag === \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::TAG_ESOTERIC) {
+            continue;
+        }
+        $normalizedNpc[$tag] = true;
+    }
+    $npcTags = array_keys($normalizedNpc);
+    if (in_array('prewar', $npcTags, true)) {
+        $npcTags = ['prewar'];
         if (!in_array('prewar', $rule['allowed'], true)) {
             // Legacy blank/common articles are not evidence that their contents existed in 2077.
             return ['allowed' => false, 'reason' => 'era_not_authorized', 'matched' => []];
         }
     }
-    if ($rule['unrestricted']) {
-        return ['allowed' => true, 'reason' => 'unrestricted', 'matched' => []];
-    }
-    $negativeMatches = array_values(array_intersect($rule['denied'], $knowledgeTags));
+
+    $level = $allowCommon
+        ? \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeValues::LEVEL_BASIC
+        : \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeValues::LEVEL_ADVANCED;
+    $levelTags = [
+        ...$rule['allowed'],
+        ...array_map(static fn (string $denied): string => '!' . $denied, $rule['denied']),
+    ];
+    $allowed = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::levelAllows(
+        $levelTags,
+        $npcTags,
+        $level,
+        $standalone
+    );
+
+    $negativeMatches = array_values(array_intersect($rule['denied'], $npcTags));
     if ($negativeMatches !== []) {
         return ['allowed' => false, 'reason' => 'negative_class', 'matched' => $negativeMatches];
     }
-    if ($allowCommon && in_array('common', $rule['allowed'], true)) {
+    if ($rule['allowed'] === []) {
+        return ['allowed' => $allowed, 'reason' => 'unrestricted', 'matched' => []];
+    }
+    if ($allowed
+        && in_array(\Synth\Managers\WorldKnowledgeManager\WorldKnowledgeValues::TAG_COMMON, $rule['allowed'], true)
+        && ($allowCommon || ($standalone && count($rule['allowed']) === 1))) {
         return ['allowed' => true, 'reason' => 'common', 'matched' => ['common']];
     }
-    $positiveMatches = array_values(array_intersect($rule['allowed'], $knowledgeTags));
+    $positiveMatches = array_values(array_intersect($rule['allowed'], $npcTags));
+    if ($positiveMatches !== []) {
+        return ['allowed' => $allowed, 'reason' => 'positive_class', 'matched' => $positiveMatches];
+    }
+    if ($allowed
+        && !$allowCommon
+        && in_array(\Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::TAG_KNOWALL, $npcTags, true)) {
+        return ['allowed' => true, 'reason' => 'knowall', 'matched' => ['knowall']];
+    }
+
     return [
-        'allowed' => $positiveMatches !== [],
-        'reason' => $positiveMatches !== [] ? 'positive_class' : 'missing_class',
-        'matched' => $positiveMatches,
+        'allowed' => $allowed,
+        'reason' => $allowed ? 'positive_class' : 'missing_class',
+        'matched' => [],
     ];
 }
 
-function synthWorldKnowledgeRenderArticleXml(array $row, array $decision, string $source): string
+function synthWorldKnowledgeArticleSource(array $row, array $decision, string $fallback = ''): string
 {
-    $topic = htmlspecialchars(strval($decision['topic'] ?? ''), ENT_QUOTES | ENT_XML1, 'UTF-8');
-    $articleSource = htmlspecialchars($source, ENT_QUOTES | ENT_XML1, 'UTF-8');
-    $access = htmlspecialchars(strval($decision['level'] ?? 'denied'), ENT_QUOTES | ENT_XML1, 'UTF-8');
-    $lines = ['  <article topic="' . $topic . '" source="' . $articleSource . '" access="' . $access . '">'];
-    if (($decision['level'] ?? 'denied') === 'denied') {
-        $reason = htmlspecialchars(
-            strval($decision['reason'] ?? 'knowledge_classes_not_authorized'),
-            ENT_QUOTES | ENT_XML1,
-            'UTF-8'
-        );
-        $lines[] = '    <denial reason="' . $reason . '" />';
-    } else {
-        $content = htmlspecialchars(strval($decision['description'] ?? ''), ENT_QUOTES | ENT_XML1, 'UTF-8');
-        $lines[] = '    <content>' . $content . '</content>';
+    $rowKind = trim(strval($row['source_kind'] ?? ''));
+    $factory = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::SOURCE_FACTORY;
+    $factoryCustom = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::SOURCE_FACTORY_CUSTOM;
+    $custom = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::SOURCE_CUSTOM;
+    $dynamicSuffix = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::SOURCE_DYNAMIC_SUFFIX;
+    $base = match ($rowKind) {
+        $custom => $custom,
+        $factoryCustom => $factoryCustom,
+        $factory => $factory,
+        default => in_array($fallback, [
+            $factory,
+            $factoryCustom,
+            $custom,
+            $factory . $dynamicSuffix,
+            $factoryCustom . $dynamicSuffix,
+            $custom . $dynamicSuffix,
+        ], true) ? $fallback : $factory,
+    };
+    $hasDynamic = !empty($decision['quest_rules']) || trim(strval($decision['tail'] ?? '')) !== '';
+    if ($hasDynamic && !str_ends_with($base, $dynamicSuffix)) {
+        $base .= $dynamicSuffix;
     }
-    $lines[] = '  </article>';
+
+    return $base;
+}
+
+function synthWorldKnowledgeRenderArticleXml(array $row, array $decision, string $source = ''): string
+{
+    if (($decision['level'] ?? 'denied') === 'denied') {
+        return '';
+    }
+    $content = trim(strval($decision['description'] ?? ''));
+    if ($content === '') {
+        return '';
+    }
+    $article = [
+        'topic' => strval($decision['topic'] ?? ''),
+        'source' => synthWorldKnowledgeArticleSource($row, $decision, $source),
+        'access' => strval($decision['level']),
+        'content' => $content,
+    ];
+    $tail = trim(strval($decision['tail'] ?? ''));
+    if ($tail !== '') {
+        $article['tail'] = $tail;
+    }
+    $bounded = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::boundArticles([$article], 1);
+    if ($bounded === []) {
+        return '';
+    }
+    $rendered = $bounded[0];
+    $topic = htmlspecialchars($rendered['topic'], ENT_QUOTES | ENT_XML1, 'UTF-8');
+    $articleSource = htmlspecialchars($rendered['source'], ENT_QUOTES | ENT_XML1, 'UTF-8');
+    $access = htmlspecialchars($rendered['access'], ENT_QUOTES | ENT_XML1, 'UTF-8');
+    $body = htmlspecialchars($rendered['content'], ENT_QUOTES | ENT_XML1, 'UTF-8');
+
+    return implode("\n", [
+        '  <article topic="' . $topic . '" source="' . $articleSource . '" access="' . $access . '">',
+        '    <content>' . $body . '</content>',
+        '  </article>',
+    ]);
+}
+
+/**
+ * Render bounded World Knowledge articles into a <world_knowledge> prompt block.
+ *
+ * Accepts either WorldKnowledgeRules article maps ({topic, source, access, content, tail?})
+ * or runtime decision tuples ({row, decision, source?}). Denied articles are omitted cleanly
+ * from prompt output while callers continue to record them in audit decisions.
+ *
+ * @param list<array<string, mixed>> $entries
+ * @param ?array<string, string> $decisions
+ */
+function synthWorldKnowledgeRenderXml(
+    array $entries,
+    int $limit = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::DEFAULT_ARTICLES,
+    string $status = 'grounded',
+    ?array &$decisions = null
+): string {
+    $articles = [];
+    foreach ($entries as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+        if (isset($entry['decision']) && is_array($entry['decision'])) {
+            $decision = $entry['decision'];
+            if (($decision['level'] ?? 'denied') === 'denied') {
+                continue;
+            }
+            $content = trim(strval($decision['description'] ?? ''));
+            if ($content === '') {
+                continue;
+            }
+            $row = is_array($entry['row'] ?? null) ? $entry['row'] : [];
+            $article = [
+                'topic' => strval($decision['topic'] ?? ''),
+                'source' => synthWorldKnowledgeArticleSource($row, $decision, strval($entry['source'] ?? '')),
+                'access' => strval($decision['level']),
+                'content' => $content,
+            ];
+            $tail = trim(strval($decision['tail'] ?? ''));
+            if ($tail !== '') {
+                $article['tail'] = $tail;
+            }
+            $articles[] = $article;
+            continue;
+        }
+        if (($entry['access'] ?? 'denied') === 'denied') {
+            continue;
+        }
+        $content = trim(strval($entry['content'] ?? ''));
+        if ($content === '') {
+            continue;
+        }
+        $article = [
+            'topic' => strval($entry['topic'] ?? ''),
+            'source' => strval($entry['source'] ?? \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::SOURCE_FACTORY),
+            'access' => strval($entry['access']),
+            'content' => $content,
+        ];
+        $tail = trim(strval($entry['tail'] ?? ''));
+        if ($tail !== '') {
+            $article['tail'] = $tail;
+        }
+        $articles[] = $article;
+    }
+
+    $bounded = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeRules::boundArticles($articles, $limit, $decisions);
+    if ($bounded === []) {
+        return '';
+    }
+
+    $lines = ['<world_knowledge status="' . htmlspecialchars($status, ENT_QUOTES | ENT_XML1, 'UTF-8') . '">'];
+    foreach ($bounded as $article) {
+        $topic = htmlspecialchars($article['topic'], ENT_QUOTES | ENT_XML1, 'UTF-8');
+        $articleSource = htmlspecialchars($article['source'], ENT_QUOTES | ENT_XML1, 'UTF-8');
+        $access = htmlspecialchars($article['access'], ENT_QUOTES | ENT_XML1, 'UTF-8');
+        $body = htmlspecialchars($article['content'], ENT_QUOTES | ENT_XML1, 'UTF-8');
+        $lines[] = '  <article topic="' . $topic . '" source="' . $articleSource . '" access="' . $access . '">';
+        $lines[] = '    <content>' . $body . '</content>';
+        $lines[] = '  </article>';
+    }
+    $lines[] = '</world_knowledge>';
+
     return implode("\n", $lines);
 }
 

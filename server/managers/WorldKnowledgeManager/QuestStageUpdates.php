@@ -1,16 +1,17 @@
 <?php
 
 /**
- * The quest-stage layer of World Knowledge (chevo's Dynamic Oghma appends, core_oghma_update): what the reached quest
- * stages of this playthrough add to the articles. It never changes an authored article.
+ * The quest-stage layer of World Knowledge: what the reached quest stages of this playthrough add to the articles.
+ * It never changes an authored article.
  *
  * A rule of data/fallout_quest_stage_rules.json (QuestStageRules) fires once its stage, and every stage it requires, is
  * in core_quest_milestone at or before the loaded game time, so loading an earlier save drops what had not happened
  * yet. Each append adds its texts to that level of its article, oldest first, after the authored text. Who reads them
- * is still decided by the article's own access classes. As in chevo, the advanced level gives each append's basic text
- * and then its advanced text, an article with no advanced text of its own starts there from its basic text, and the
- * appended text keeps a tail of at most TAIL_CHARS, newest kept, so a long playthrough never grows the prompt without
- * bound. Texts name the player as {{player}}, replaced with the player's name when read.
+ * is still decided by the article's own access classes. The advanced level gives each append's basic text and then its
+ * advanced text, an article with no advanced text of its own starts there from its basic text, and the appended text
+ * keeps a tail of at most TAIL_CHARS, newest kept, joined with WorldKnowledgeRules::joinWithin() so a long base
+ * article never clips the latest world change. Texts name the player as {{player}}, replaced with the player's name
+ * when read.
  *
  * The reached stages are read once per playthrough and game time (one bounded query on the milestone time index);
  * a failed read or an unreadable rule package leaves every article as authored.
@@ -28,8 +29,8 @@ require_once dirname(__DIR__, 2) . '/lib/core/game_plugins.php';
 
 final class QuestStageUpdates
 {
-    // Room for the appended text at the end of one level, newest kept (chevo's DYNAMIC_TAIL_CHARS).
-    public const TAIL_CHARS = 800;
+    // Room for the appended text at the end of one level, newest kept.
+    public const TAIL_CHARS = WorldKnowledgeRules::DYNAMIC_TAIL_CHARS;
     // Stages read per playthrough, newest first.
     private const MAX_STAGES = 4096;
 
@@ -46,47 +47,109 @@ final class QuestStageUpdates
     }
 
     /**
-     * Both levels of one article with this playthrough's appends, and the rules applied to each level. Called by
-     * synthWorldKnowledgeAccessDecision for an article outside the quest gate; the texts are returned unchanged when
-     * nothing applies.
+     * Both levels of one article with this playthrough's appends, and the rules and tails applied to each level.
+     * Called by synthWorldKnowledgeAccessDecision for an article outside the quest gate; the texts are returned
+     * unchanged when nothing applies.
      *
-     * @return array{advanced: string, basic: string, rules: array{advanced: list<string>, basic: list<string>}}
+     * @return array{
+     *     advanced: string,
+     *     basic: string,
+     *     rules: array{advanced: list<string>, basic: list<string>},
+     *     tails: array{advanced: string, basic: string}
+     * }
      */
     public static function texts(array $row, string $advancedText, string $basicText): array
     {
-        $result = ['advanced' => $advancedText, 'basic' => $basicText, 'rules' => ['advanced' => [], 'basic' => []]];
+        $empty = [
+            'advanced' => $advancedText,
+            'basic' => $basicText,
+            'rules' => ['advanced' => [], 'basic' => []],
+            'tails' => ['advanced' => '', 'basic' => ''],
+        ];
         $topic = \synthWorldKnowledgeNormalizeCanonicalTopic(strval($row['canonical_topic'] ?? $row['topic'] ?? ''));
         $scope = self::scope();
         if ($topic === '' || $scope === null) {
-            return $result;
+            return $empty;
         }
         $appends = self::appends($scope)[$topic] ?? [];
         if ($appends === []) {
-            return $result;
+            return $empty;
         }
         $player = $scope['player'] !== '' ? $scope['player'] : 'the Sole Survivor';
-        foreach (['basic', 'advanced'] as $level) {
-            $texts = [];
-            foreach ($appends as $append) {
-                $own = $append[$level];
-                $basic = $level === 'advanced' && $append['basic'] !== $own ? $append['basic'] : '';
-                if ($own === '' && $basic === '') {
-                    continue;
-                }
-                $texts[] = ['rule' => $append['rule'], 'text' => str_replace(GameplayKnowledge::PLAYER,
-                    $player, trim($basic . ($basic !== '' && $own !== '' ? "\n\n" : '') . $own))];
-            }
-            // Oldest dropped first; a single append longer than the tail is cut.
-            while (count($texts) > 1 && mb_strlen(implode("\n\n", array_column($texts, 'text')), 'UTF-8') > self::TAIL_CHARS) {
-                array_shift($texts);
-            }
-            if ($texts === []) {
+
+        return self::applyAppends($appends, $advancedText, $basicText, $player);
+    }
+
+    /**
+     * Pure composition of base texts with fired quest-stage appends using WorldKnowledgeRules tail protection.
+     *
+     * @param list<array{rule: string, basic: string, advanced: string}> $appends Oldest first.
+     * @return array{
+     *     advanced: string,
+     *     basic: string,
+     *     rules: array{advanced: list<string>, basic: list<string>},
+     *     tails: array{advanced: string, basic: string}
+     * }
+     */
+    public static function applyAppends(
+        array $appends,
+        string $advancedText,
+        string $basicText,
+        string $player = 'the Sole Survivor'
+    ): array {
+        $result = [
+            'advanced' => $advancedText,
+            'basic' => $basicText,
+            'rules' => ['advanced' => [], 'basic' => []],
+            'tails' => ['advanced' => '', 'basic' => ''],
+        ];
+        if ($appends === []) {
+            return $result;
+        }
+        $playerName = $player !== '' ? $player : 'the Sole Survivor';
+        $dynamic = [];
+        foreach ($appends as $append) {
+            $dynamic[] = [
+                'rule' => strval($append['rule'] ?? ''),
+                'basic_text' => str_replace(GameplayKnowledge::PLAYER, $playerName, trim(strval($append['basic'] ?? ''))),
+                'advanced_text' => str_replace(GameplayKnowledge::PLAYER, $playerName, trim(strval($append['advanced'] ?? ''))),
+            ];
+        }
+
+        foreach ([WorldKnowledgeValues::LEVEL_BASIC, WorldKnowledgeValues::LEVEL_ADVANCED] as $level) {
+            $withBasic = $level === WorldKnowledgeValues::LEVEL_ADVANCED;
+            if ($withBasic && trim($advancedText) === '' && WorldKnowledgeRules::dynamicTail($dynamic, $level, false) === '') {
                 continue;
             }
-            $tail = mb_substr(implode("\n\n", array_column($texts, 'text')), 0, self::TAIL_CHARS, 'UTF-8');
-            $base = $result[$level] !== '' || $level === 'basic' ? $result[$level] : $basicText;
-            $result[$level] = $base === '' ? $tail : $base . "\n\n" . $tail;
-            $result['rules'][$level] = array_values(array_unique(array_column($texts, 'rule')));
+            $chunks = [];
+            foreach ($dynamic as $entry) {
+                $own = $entry[$level . '_text'];
+                if ($withBasic) {
+                    $basic = $entry['basic_text'];
+                    if ($basic !== '' && $basic !== $own) {
+                        $chunks[] = ['rule' => $entry['rule'], 'text' => $basic];
+                    }
+                }
+                if ($own !== '') {
+                    $chunks[] = ['rule' => $entry['rule'], 'text' => $own];
+                }
+            }
+            while (count($chunks) > 1 && mb_strlen(implode("\n\n", array_column($chunks, 'text')), 'UTF-8') > self::TAIL_CHARS) {
+                array_shift($chunks);
+            }
+            $tail = WorldKnowledgeRules::dynamicTail($dynamic, $level, $withBasic);
+            if ($tail === '') {
+                continue;
+            }
+            $base = $level === WorldKnowledgeValues::LEVEL_ADVANCED && trim($advancedText) === ''
+                ? $basicText
+                : $result[$level];
+            $result[$level] = WorldKnowledgeRules::joinWithin($base, $tail, WorldKnowledgeRules::MAX_ARTICLE_CHARS);
+            $result['rules'][$level] = array_values(array_unique(array_filter(
+                array_column($chunks, 'rule'),
+                static fn (string $rule): bool => $rule !== ''
+            )));
+            $result['tails'][$level] = $tail;
         }
 
         return $result;
