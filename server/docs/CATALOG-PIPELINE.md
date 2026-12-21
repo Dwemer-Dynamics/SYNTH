@@ -201,7 +201,7 @@ and their `--check` modes.
 | `items` | `data/fallout4_content_pack.json` `items` and `data/fallout4_common_descriptions.csv` | `python tools/build-fallout-content-sql.py` |
 | `quests` | `data/fallout_quest_knowledge_rules.json` `quests` (add participants with exact actor references by hand) | the quest rule loader's existing checks |
 
-`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 318 articles). A lane
+`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 789 articles). A lane
 that adds rows updates those counts in the same PR. Bump the catalog and content versions the way the builders
 expect, and add the source records and attribution notes.
 

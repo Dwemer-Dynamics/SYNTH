@@ -1,6 +1,6 @@
 # Fallout 4 character and object content
 
-The current catalog contains **300 named templates**, 318 world articles and 201 object
+The current catalog contains **300 named templates**, 789 world articles and 201 object
 descriptions. The first thirteen local biographies cover six Atom Cats, Jake Finch,
 Bill Sutton, Wally and Janey Warwick, and three Diamond City pupils. Each has
 one unique base and one corroborating placement in Fallout4.esm. Only the base
