@@ -1,8 +1,9 @@
 # Fallout 4 World Knowledge Attribution
 
-The catalog in `fallout_worldknowledge_parity_v1.csv` holds 596 topic articles and
-193 NPC person articles (see the last two sections). The first 125 topic articles combine 15
+The catalog in `fallout_worldknowledge_parity_v1.csv` holds 601 topic articles and
+193 NPC person articles (see the last section). The first 125 topic articles combine 15
 corrected starter summaries with 40 source-bound Commonwealth summaries and 50 additional public regional/occupation summaries.
+The 5 faction articles and the 471 catalog pipeline topic articles are described in their own sections below.
 The everyday lore pass adds 20 sourced topics and revises the existing farming
 summary; the other 104 existing articles retain their authored text.
 This adapted catalog is distributed under
@@ -79,6 +80,17 @@ record names its character pack row and source page; no page was retrieved again
 outcomes are omitted, and facts carried only by the character pack are listed as
 `uncertainties`. Deacon's disguise roles, two unnamed Vault 88 applicants and two
 feral ghouls have no article. No verbatim game dialogue or game assets are included.
+
+## Faction articles
+
+The 20 December 2026 pass adds 5 `faction` articles for groups that had none: the
+Triggermen, the Forged, the Hubologists, scavengers and the Cabot family.
+Each adapts the named Fallout Wiki at Fandom article (CC BY-SA 3.0); its source
+record keeps the permanent URL and revision ID retrieved on 20 December 2026. The
+text was drafted with model assistance, then rewritten by hand to remove quest
+outcomes, hidden identities and gameplay detail, and to put faction secrets behind
+the faction's own access tag. These adaptations join the catalog under CC BY-SA 4.0.
+No verbatim game dialogue or game assets are included.
 
 ## Catalog pipeline topic articles
 

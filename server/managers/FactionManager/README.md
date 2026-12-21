@@ -32,12 +32,21 @@ supply no memberships. Negative ranks and inconsistent stable identities are exc
 ## Prompt visibility
 
 Names and descriptions resolve independently from faction edits, manual or imported text,
-stock text and available defaults. Plugin spelling is case-insensitive in both text sources.
+stock text and the shipped list. Plugin spelling is case-insensitive in both text sources.
+
 Within each source, conflicting nonempty values skip that field and hide the faction by default.
 An explicit visibility wins. Otherwise all eligible aliases
 for a key, including the current prompt batch, share the strictest automatic decision.
 Hidden excludes both views. Secret appears only in the member's own profile. Public can also
 appear nearby. Other actors' labels never supply a member's prompt text.
+
+The shipped list is `resources/factions/fallout4-curated.json` (see its README). It covers
+the seven official masters: it names their real groups, gives each a short description and
+a default visibility, and hides every other faction of those masters, since most of them
+only steer scripts, crime, vendors or combat. An entry applies when the game reports no
+editor ID or the same one; a different editor ID counts as unlisted. Factions of other plugins
+keep the automatic rules. A profile
+lists a repeated line, such as two records sharing a shipped name, once.
 
 One grouped read checks stored evidence for the requested keys. A profile shows up to eight
 memberships with inline descriptions. Nearby actors show up to three names each. The optional
