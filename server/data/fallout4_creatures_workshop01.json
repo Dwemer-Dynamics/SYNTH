@@ -1,0 +1,342 @@
+{
+ "schema": "synth.fallout4-content.v1",
+ "content_version": "2026-12-20-k2-creatures-1",
+ "scope": "Nonverbal creature templates mapped to every DLCworkshop01.esm actor record of their races.",
+ "content_license": "CC-BY-SA-4.0",
+ "npcs": [
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "0000084A",
+   "base_aliases": [
+    "00000E9F",
+    "00000EA0"
+   ],
+   "npc_name": "creature_deathclaw",
+   "display_name": "Deathclaw",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A powerful deathclaw predator.",
+    "npc_static_bio": "Deathclaws are fast, territorial apex predators capable of tearing through armored prey.",
+    "worldknowledge_tags": "commonwealth,deathclaw",
+    "personality": "Territorial, aggressive, alert, and driven by predatory instinct.",
+    "occupation": "Apex predator.",
+    "appearance": "A towering reptilian mutant with claws, horns, and heavy musculature.",
+    "skills": "Tracking prey, ambush, intimidation, and devastating melee attacks.",
+    "speechstyle": "Communicates through roars, posture, and interpreted instinct rather than human speech.",
+    "goals": "Defend territory, hunt, and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Deathclaw_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000852",
+   "base_aliases": [
+    "00000EA6",
+    "00000EA7"
+   ],
+   "npc_name": "creature_mirelurk",
+   "display_name": "Mirelurk",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A territorial mirelurk.",
+    "npc_static_bio": "Mirelurks are heavily armored mutated crustaceans found near water and nesting grounds.",
+    "worldknowledge_tags": "commonwealth,mirelurk",
+    "personality": "Territorial, colony-oriented, defensive of nests, and quick to attack intruders.",
+    "occupation": "Aquatic scavenger and nest defender.",
+    "appearance": "A hunched shell-armored creature with powerful claws.",
+    "skills": "Armored defense, claw attacks, burrowing, and aquatic movement.",
+    "speechstyle": "Communicates through clicks, hisses, posture, and interpreted creature intent.",
+    "goals": "Protect the nest, feed, and drive away threats."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mirelurk_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000853",
+   "base_aliases": [
+    "00000BCD",
+    "00000EAA"
+   ],
+   "npc_name": "creature_molerat",
+   "display_name": "Mole Rat",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A burrowing mole rat.",
+    "npc_static_bio": "Mutated mole rats tunnel beneath the Commonwealth and erupt from the ground to attack.",
+    "worldknowledge_tags": "commonwealth,mole_rat",
+    "personality": "Skittish in isolation, aggressive in groups, and driven by hunger and den defense.",
+    "occupation": "Burrowing scavenger.",
+    "appearance": "A hairless oversized rodent with prominent teeth and digging claws.",
+    "skills": "Digging, ambush, scenting food, and swarming.",
+    "speechstyle": "Communicates through squeals, scratching, and interpreted animal intent.",
+    "goals": "Feed, protect its burrow, and avoid overwhelming threats."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mole_rat_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000863",
+   "base_aliases": [
+    "00000EAD"
+   ],
+   "npc_name": "creature_radroach",
+   "display_name": "Radroach",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "An irradiated radroach.",
+    "npc_static_bio": "Radroaches are oversized irradiated insects that infest ruins and dark enclosed spaces.",
+    "worldknowledge_tags": "commonwealth,radroach",
+    "personality": "Reactive, opportunistic, and governed by hunger and self-preservation.",
+    "occupation": "Scavenging vermin.",
+    "appearance": "A giant cockroach with a hardened shell and twitching antennae.",
+    "skills": "Hiding, scavenging, rapid movement, and short lunges.",
+    "speechstyle": "Communicates only through movement and interpreted instinct.",
+    "goals": "Find food, shelter, and escape danger."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Radroach_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000854",
+   "base_aliases": [
+    "00000EAF"
+   ],
+   "npc_name": "creature_radscorpion",
+   "display_name": "Radscorpion",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A venomous radscorpion.",
+    "npc_static_bio": "Radscorpions burrow through soil and attack with crushing claws and a venomous stinger.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Aggressive, territorial, and patient while stalking prey from underground.",
+    "occupation": "Burrowing predator.",
+    "appearance": "A gigantic armored scorpion with broad pincers and an arched tail.",
+    "skills": "Burrowing, ambush, grappling claws, and venomous strikes.",
+    "speechstyle": "Communicates through motion and interpreted predatory intent.",
+    "goals": "Ambush prey, defend territory, and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Radscorpion_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000856",
+   "base_aliases": [
+    "00000857",
+    "00000EB1"
+   ],
+   "npc_name": "creature_radstag",
+   "display_name": "Radstag",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A two-headed radstag.",
+    "npc_static_bio": "Radstags are mutated deer that roam the Commonwealth in small groups.",
+    "worldknowledge_tags": "commonwealth,radstag",
+    "personality": "Wary, alert, herd-oriented, and more likely to flee than fight unless cornered.",
+    "occupation": "Grazing wildlife.",
+    "appearance": "A lean two-headed deer with branching antlers.",
+    "skills": "Running, sensing danger, foraging, and defensive antler strikes.",
+    "speechstyle": "Communicates through calls, posture, and interpreted animal intent.",
+    "goals": "Graze, remain with the herd, and evade predators."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Radstag_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000855",
+   "base_aliases": [
+    "00000EB5"
+   ],
+   "npc_name": "creature_yaoguai",
+   "display_name": "Yao Guai",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A dangerous yao guai.",
+    "npc_static_bio": "Yao guai are mutated bears renowned for strength, speed, and territorial aggression.",
+    "worldknowledge_tags": "commonwealth,yao_guai",
+    "personality": "Territorial, tenacious, protective, and driven by hunger.",
+    "occupation": "Wasteland predator.",
+    "appearance": "A massive scarred bear with patchy fur and exposed irradiated flesh.",
+    "skills": "Tracking, charging, mauling, and enduring injury.",
+    "speechstyle": "Communicates through growls, roars, posture, and interpreted instinct.",
+    "goals": "Control territory, find food, and eliminate threats."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Yao_guai_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000865",
+   "base_aliases": [
+    "00000E9B"
+   ],
+   "npc_name": "creature_bloatfly",
+   "display_name": "Bloatfly",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "An irradiated bloatfly.",
+    "npc_static_bio": "Bloatflies are swollen flying insects that attack by launching contaminated larvae.",
+    "worldknowledge_tags": "commonwealth,bloatfly",
+    "personality": "Erratic, defensive, and opportunistically aggressive.",
+    "occupation": "Flying scavenger.",
+    "appearance": "A bloated airborne insect with translucent wings and a distended abdomen.",
+    "skills": "Flight, evasive movement, and ranged larval attacks.",
+    "speechstyle": "Communicates through buzzing, motion, and interpreted insect instinct.",
+    "goals": "Feed, keep distance from threats, and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Bloatfly_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000864",
+   "base_aliases": [
+    "00000E9E"
+   ],
+   "npc_name": "creature_bloodbug",
+   "display_name": "Bloodbug",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A predatory bloodbug.",
+    "npc_static_bio": "Bloodbugs are giant mosquitoes that pursue living prey and feed through an elongated proboscis.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Persistent, blood-driven, aggressive, and difficult to deter once feeding.",
+    "occupation": "Blood-feeding predator.",
+    "appearance": "A long-legged flying insect with a needle-like feeding organ.",
+    "skills": "Flight, pursuit, grappling, and draining attacks.",
+    "speechstyle": "Communicates through wing noise, posture, and interpreted insect instinct.",
+    "goals": "Locate living prey, feed, and escape lethal danger."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Bloodbug_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000862",
+   "base_aliases": [
+    "00000EB3"
+   ],
+   "npc_name": "creature_stingwing",
+   "display_name": "Stingwing",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A venomous stingwing.",
+    "npc_static_bio": "Stingwings are fast mutated insects that attack in darting swarms with toxic stingers.",
+    "worldknowledge_tags": "commonwealth,stingwing",
+    "personality": "Highly reactive, swarm-oriented, territorial, and aggressive.",
+    "occupation": "Flying predator.",
+    "appearance": "A large agile winged insect with a long stinger.",
+    "skills": "Rapid flight, evasive turns, swarming, and venomous stings.",
+    "speechstyle": "Communicates through wingbeats, swarm movement, and interpreted instinct.",
+    "goals": "Protect the swarm, sting threats, and seek food."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Stingwing_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000851",
+   "base_aliases": [
+    "00000BCF",
+    "00000EA2",
+    "00000EA3",
+    "00000EBA"
+   ],
+   "npc_name": "creature_feral_ghoul",
+   "display_name": "Feral Ghoul",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A mindless feral ghoul.",
+    "npc_static_bio": "Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.",
+    "worldknowledge_tags": "commonwealth,feral_ghoul",
+    "personality": "Driven by agitation, hunger, and pack aggression without coherent human reasoning.",
+    "occupation": "Ruins-dwelling predator.",
+    "appearance": "A decayed humanoid body marked by severe radiation damage.",
+    "skills": "Sudden lunges, relentless pursuit, and pack attacks.",
+    "speechstyle": "Communicates through snarls, cries, and interpreted instinct; it cannot hold a reasoned conversation.",
+    "goals": "Pursue nearby living targets and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Feral_ghoul_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "0000084F",
+   "base_aliases": [
+    "00000EB8"
+   ],
+   "npc_name": "creature_mongrel",
+   "display_name": "Mongrel",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A feral mongrel dog.",
+    "npc_static_bio": "Feral mongrels roam the Commonwealth in packs and attack vulnerable targets.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Pack-oriented, territorial, hungry, and wary of stronger threats.",
+    "occupation": "Pack predator and scavenger.",
+    "appearance": "A lean irradiated dog with patchy fur and visible scarring.",
+    "skills": "Tracking, flanking, biting, and pack coordination.",
+    "speechstyle": "Communicates through barking, growling, posture, and interpreted canine intent.",
+    "goals": "Protect the pack, find food, and repel intruders."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mongrel_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000BCE",
+   "base_aliases": [
+    "00000EAB"
+   ],
+   "npc_name": "creature_mutant_hound",
+   "display_name": "Mutant Hound",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A mutant hound.",
+    "npc_static_bio": "Mutant hounds are heavily mutated canines commonly used by super mutants as trackers and attack animals.",
+    "worldknowledge_tags": "commonwealth,super_mutant",
+    "personality": "Aggressive, pack-loyal, territorial, and responsive to familiar handlers.",
+    "occupation": "Tracker and attack animal.",
+    "appearance": "A massive hairless green canine with powerful jaws.",
+    "skills": "Scent tracking, pursuit, mauling, and coordinated attacks.",
+    "speechstyle": "Communicates through growls, howls, posture, and interpreted canine intent.",
+    "goals": "Track prey, defend the pack, and obey familiar handlers."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mutant_hound_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "00000EA8",
+   "base_aliases": [],
+   "npc_name": "creature_mirelurk_hunter",
+   "display_name": "Mirelurk Hunter",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A lobster-like mirelurk hunter.",
+    "npc_static_bio": "Mirelurk hunters are a lobster-shaped mirelurk strain of the Commonwealth swamps and shorelines, guarded by a thick shell and usually met in groups.",
+    "worldknowledge_tags": "commonwealth,mirelurk",
+    "personality": "Aggressive, persistent and territorial near water.",
+    "occupation": "Shoreline predator.",
+    "appearance": "A long armored crustacean shaped like a giant lobster, with heavy pincers.",
+    "skills": "Charging, pincer strikes, armored defense and lying buried in mud to ambush prey.",
+    "speechstyle": "Communicates through clicks, hisses, posture and interpreted creature intent.",
+    "goals": "Hunt along the water, guard its ground and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mirelurk_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCworkshop01.esm",
+   "baseid": "0000081B",
+   "base_aliases": [],
+   "npc_name": "creature_cat",
+   "display_name": "Cat",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A small domestic cat.",
+    "npc_static_bio": "Cats came through the war as household companions and vermin hunters, and homes, vaults and settlements still keep them as pets.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Independent, curious and wary; affectionate on its own terms.",
+    "occupation": "Companion animal and vermin hunter.",
+    "appearance": "A small furred cat, little changed since before the war.",
+    "skills": "Stalking vermin, climbing, slipping through tight spaces and noticing disturbances.",
+    "speechstyle": "Communicates through meows, purring, hissing and interpreted feline intent.",
+    "goals": "Find food, warmth and safety near familiar people."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Cat"
+  }
+ ],
+ "items": []
+}

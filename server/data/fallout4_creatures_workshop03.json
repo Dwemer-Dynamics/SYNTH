@@ -1,0 +1,29 @@
+{
+ "schema": "synth.fallout4-content.v1",
+ "content_version": "2026-12-20-k2-creatures-1",
+ "scope": "Nonverbal creature templates mapped to every DLCworkshop03.esm actor record of their races.",
+ "content_license": "CC-BY-SA-4.0",
+ "npcs": [
+  {
+   "plugin": "DLCworkshop03.esm",
+   "baseid": "00001B3E",
+   "base_aliases": [],
+   "npc_name": "creature_feral_ghoul",
+   "display_name": "Feral Ghoul",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A mindless feral ghoul.",
+    "npc_static_bio": "Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.",
+    "worldknowledge_tags": "commonwealth,feral_ghoul",
+    "personality": "Driven by agitation, hunger, and pack aggression without coherent human reasoning.",
+    "occupation": "Ruins-dwelling predator.",
+    "appearance": "A decayed humanoid body marked by severe radiation damage.",
+    "skills": "Sudden lunges, relentless pursuit, and pack attacks.",
+    "speechstyle": "Communicates through snarls, cries, and interpreted instinct; it cannot hold a reasoned conversation.",
+    "goals": "Pursue nearby living targets and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Feral_ghoul_(Fallout_4)"
+  }
+ ],
+ "items": []
+}
