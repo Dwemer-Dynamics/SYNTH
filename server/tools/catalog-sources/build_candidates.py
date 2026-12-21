@@ -101,16 +101,28 @@ def wiki_ref(page, how):
 
 def shipped(root):
     pack = json.loads((root / 'fallout4_content_pack.json').read_text(encoding='utf-8'))
+    # Every other fallout4_content catalog pack (cast, creatures) also covers the actors it maps.
+    templates = list(pack['npcs'])
+    for manifest in sorted((root / 'catalog-packs').glob('*.json')):
+        listed = json.loads(manifest.read_text(encoding='utf-8'))
+        if listed.get('kind') == 'fallout4_content':
+            for name in listed['files']:
+                if name != 'fallout4_content_pack.json':
+                    templates += json.loads((root / name).read_text(encoding='utf-8'))['npcs']
     npc_keys = set()
     npc_names = set()
+    creature_keys = set()
     # Pack templates deliberately left without a person article (build-fallout-npc-articles.py EXCLUDED).
     article_excluded = set()
-    for npc in pack['npcs']:
-        npc_names.add(comparable(npc['display_name']))
+    for npc in templates:
         if npc.get('mapping_kind') == 'reference':
             keys = {'%s|%s' % (npc['plugin'], npc['reference_local_formid'])}
         else:
             keys = {'%s|%s' % (npc['plugin'], form) for form in [npc['baseid']] + npc.get('base_aliases', [])}
+        if npc['is_nonverbal_creature']:
+            creature_keys |= keys
+            continue
+        npc_names.add(comparable(npc['display_name']))
         npc_keys |= keys
         if npc['npc_name'] in articles.EXCLUDED:
             article_excluded |= keys
@@ -123,6 +135,7 @@ def shipped(root):
     rules = json.loads((root / 'fallout_quest_knowledge_rules.json').read_text(encoding='utf-8'))
     sql = (root / 'fallout4_creature_bio_templates.sql').read_text(encoding='utf-8')
     return {'npc_keys': npc_keys, 'npc_names': npc_names, 'article_excluded': article_excluded, 'topics': topics,
+            'creature_keys': creature_keys,
             'item_keys': {'%s|%s' % (i['plugin'], i['baseid']) for i in pack['items']},
             'quest_keys': {q['quest_key'].lower() for q in rules['quests']},
             'creature_races': set(re.findall(r"'([A-Za-z0-9_]+Race)', NULL\)", sql))}
@@ -193,6 +206,7 @@ def main():
     # Creature types: one template per creature race actually used by named or generic actors.
     races = {r['key']: r for r in dump['RACE']}
     used = Counter(n['race'] for n in dump['NPC_'] if not n['deleted'] and n['race_name'] not in NOT_CREATURE)
+    mapped_races = {n['race'] for n in dump['NPC_'] if n['key'] in have['creature_keys']}
     for race_key in sorted(used):
         race = races.get(race_key)
         if not race or not race['editor_id']:
@@ -200,7 +214,8 @@ def main():
         page, how = match(index, [], [], race['name'] or race['editor_id'], 'creatures')
         row = {'key': race_key, 'display_name': race['name'] or race['editor_id'], 'editor_ids': [race['editor_id']],
                'facts': {'actors_using_race': used[race_key]}, 'wiki': wiki_ref(page, how)}
-        tally('creature_bios', race_key.split('|')[0], race['editor_id'] in have['creature_races'], row)
+        tally('creature_bios', race_key.split('|')[0],
+              race['editor_id'] in have['creature_races'] or race_key in mapped_races, row)
 
     # Topic lore: named locations and map markers (deduplicated by name), plus wiki creature pages.
     places = {}
