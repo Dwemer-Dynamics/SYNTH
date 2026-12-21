@@ -15,15 +15,15 @@ SynthUi.page('system-health', ctx => {
     const labels = {
         service: 'Service', status: 'Overall status', version: 'Version', build: 'Build',
         database: 'Database', database_encoding: 'Database encoding',
-        database_encoding_supported: 'Encoding supported', schema: 'Schema current',
+        database_encoding_supported: 'Encoding supported', schema: 'Schema current', catalog: 'Catalog content',
         background_processor: 'Background worker', background_port: 'Background port',
         timestamp: 'Checked at',
     };
-    const checkNames = {db: 'Database', 'api-keys': 'API keys', npcs: 'NPCs', llm: 'LLM provider'};
+    const checkNames = {db: 'Database', 'api-keys': 'API keys', npcs: 'NPCs', catalog: 'Catalog content', llm: 'LLM provider'};
 
     const tone = value => {
         if (value === true || value === 'ok') return 'synth-good';
-        if (value === false || value === 'unhealthy' || value === 'degraded') return 'synth-bad';
+        if (value === false || value === 'unhealthy' || value === 'degraded' || value === 'empty') return 'synth-bad';
         return '';
     };
     const shown = value => (typeof value === 'boolean' ? (value ? 'Ready' : 'Unavailable') : String(value ?? 'Unknown'));
@@ -34,6 +34,8 @@ SynthUi.page('system-health', ctx => {
         if (name === 'db') return c.database_encoding_supported ? 'Connected, UTF-8 encoding.' : 'Connected.';
         if (name === 'api-keys') return c.api_keys_configured + ' key(s) saved' + (c.api_keys_configured ? '.' : '; fine for local providers, add one for hosted ones.');
         if (name === 'npcs') return c.npcs_available + ' NPC profile(s)' + (c.npcs_available ? '.' : '; none yet, register one in game or import one.');
+        if (name === 'catalog') return c.catalog_counts.bio_templates + ' biographies, ' + c.catalog_counts.worldknowledge_articles
+            + ' World Knowledge articles, ' + c.catalog_counts.item_descriptions + ' item descriptions.';
         if (name === 'llm') return c.llm_connectors_configured + ' connector(s); ' + c.llm_endpoints_reachable + ' of ' + c.llm_endpoints_checked
             + ' local endpoint(s) accept a connection' + (c.llm_hosted_unchecked ? '; ' + c.llm_hosted_unchecked + ' hosted not probed.' : '.');
         return '';

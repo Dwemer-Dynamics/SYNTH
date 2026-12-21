@@ -15,26 +15,6 @@ class NpcBiographyTemplateDao
 {
     use UsesEntityManager;
 
-    /** Update only a complete prior factory row. A concurrent edit invalidates the same UPDATE predicate. */
-    public function refreshFactoryBiography(string $name, array $fields, array $previous): void
-    {
-        // Keep column names fixed even when a caller bypasses the pack validator.
-        $stock = ['core', 'npc_static_bio', 'worldknowledge_tags', 'personality', 'occupation',
-            'appearance', 'skills', 'speechstyle', 'goals'];
-        $match = ['npc_name' => $name, 'relationships' => null, 'voiceid' => null,
-            'gender' => null, 'race' => null, 'refid' => null];
-        $changes = [];
-        foreach ($stock as $column) {
-            $match[$column] = $previous[$column] ?? $fields[$column];
-            if (isset($previous[$column])) {
-                $changes[$column] = $fields[$column];
-            }
-        }
-        if ($changes !== []) {
-            $this->connection()->update('public.core_npc_biography_template', $changes, $match);
-        }
-    }
-
     /** One row by its primary key, or null. */
     public function find(string $npcName): ?AbstractNpcBiographyTemplate
     {
@@ -178,22 +158,32 @@ class NpcBiographyTemplateDao
     }
 
     /**
-     * Inserts a standard template unless one with that name exists. The keys of $fields are column names from the
-     * checked-in content pack and must be plain identifiers. False when the statement fails.
+     * Inserts or replaces one factory template. Operator edits live in core_npc_biography_template_custom, so a shipped
+     * row owns its stock columns; columns absent from $fields (voice, relationships, identity) are kept, and an unchanged
+     * row is not rewritten. The keys of $fields are column names from a checked-in content pack and must be plain
+     * identifiers. False when the statement fails.
      *
      * @param array<string, mixed> $fields npc_name first, then the content columns
      */
-    public function insertIfMissing(array $fields): bool
+    public function upsertFactory(array $fields): bool
     {
         foreach (array_keys($fields) as $column) {
             if (!is_string($column) || preg_match('/^[a-z_][a-z0-9_]*$/', $column) !== 1) {
                 return false;
             }
         }
+        $columns = array_values(array_diff(array_keys($fields), ['npc_name']));
+        if ($columns === [] || !array_key_exists('npc_name', $fields)) {
+            return false;
+        }
+        $current = 'ROW(t.'.implode(',t.', $columns).')';
+        $shipped = 'ROW(EXCLUDED.'.implode(',EXCLUDED.', $columns).')';
         try {
             $this->connection()->executeStatement(
-                'INSERT INTO public.core_npc_biography_template ('.implode(',', array_keys($fields)).') VALUES ('
-                .implode(',', array_fill(0, count($fields), '?')).') ON CONFLICT(npc_name) DO NOTHING',
+                'INSERT INTO public.core_npc_biography_template AS t ('.implode(',', array_keys($fields)).') VALUES ('
+                .implode(',', array_fill(0, count($fields), '?')).') ON CONFLICT(npc_name) DO UPDATE SET '
+                .implode(',', array_map(static fn (string $column): string => $column.'=EXCLUDED.'.$column, $columns))
+                .' WHERE '.$current.' IS DISTINCT FROM '.$shipped,
                 array_values($fields)
             );
 

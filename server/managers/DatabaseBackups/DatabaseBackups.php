@@ -117,7 +117,9 @@ final class DatabaseBackups
         }
         $this->requireNoLiveSession();
 
-        return (new BackupRestore($this->settings, $this->store, $this->engine))->restore($id, $preview['schema'] !== 'same');
+        // Always bootstrap: besides migrating an older schema it synchronizes the shipped catalog packs, which a backup of
+        // the same schema can still hold in an older version.
+        return (new BackupRestore($this->settings, $this->store, $this->engine))->restore($id, true);
     }
 
     /** @return array<string, mixed> */

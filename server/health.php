@@ -5,8 +5,8 @@ declare(strict_types=1);
 // Read-only readiness answer. It loads configuration, connects and inspects. The connect timeout is capped at
 // HEALTH_CONNECT_TIMEOUT seconds unless the environment sets SYNTH_DB_CONNECT_TIMEOUT. It never migrates, takes the migration lock, creates schema objects, loads settings or sends a provider request (the llm check only opens a bare TCP connection), and it
 // writes no SYNTH log file (warnings go to the web server error log). 200 only when the database, its encoding, the
-// runtime schema gate and the migration ledger are all ready; otherwise 503 with one fixed, actionable error. The
-// background processor is advisory and never changes the status code.
+// runtime schema gate, the migration ledger and the shipped catalog tables are all ready; otherwise 503 with one fixed,
+// actionable error. The background processor is advisory and never changes the status code.
 
 $root = __DIR__;
 $response = [
@@ -20,6 +20,8 @@ $response = [
     'schema' => false,
     // current | missing | pending | unknown | unavailable (see SchemaMigrations::status()).
     'schema_migrations' => 'unavailable',
+    // ok | empty | unavailable: the shipped catalog tables (biographies, World Knowledge, item descriptions).
+    'catalog' => 'unavailable',
     // ok | not_configured | unreachable | not_migrated: the shared dwemer API key store. Advisory, like the background processor.
     'api_key_store' => 'unavailable',
     'background_processor' => false,
@@ -58,7 +60,7 @@ register_shutdown_function(static function () use (&$response, &$answered, $answ
     $answer($response, false);
 });
 
-// Granular checks: health.php?check=live|db|api-keys|npcs|llm|all. Without ?check= the full readiness answer below
+// Granular checks: health.php?check=live|db|api-keys|npcs|catalog|llm|all. Without ?check= the full readiness answer below
 // is unchanged. "live" answers before any configuration, database or provider is touched.
 if (isset($_GET['check'])) {
     require_once $root . DIRECTORY_SEPARATOR . 'managers' . DIRECTORY_SEPARATOR . 'ServerStatus' . DIRECTORY_SEPARATOR . 'HealthCheckManager.php';
@@ -93,7 +95,7 @@ if (isset($_GET['check'])) {
     } catch (Throwable $e) {
         $db = null;
     }
-    // api-keys, npcs and llm need the database and the Composer autoloader; the db check needs only the connection.
+    // api-keys, npcs, catalog and llm need the database and the Composer autoloader; the db check needs only the connection.
     if ($check === 'all') {
         [$code, $body] = \Synth\Managers\ServerStatus\HealthCheckManager::all($db, $failure);
     } elseif ($check === 'db') {
@@ -105,6 +107,8 @@ if (isset($_GET['check'])) {
         [$code, $body] = \Synth\Managers\ServerStatus\HealthCheckManager::apiKeys();
     } elseif ($check === 'npcs') {
         [$code, $body] = \Synth\Managers\ServerStatus\HealthCheckManager::npcs($db);
+    } elseif ($check === 'catalog') {
+        [$code, $body] = \Synth\Managers\ServerStatus\HealthCheckManager::catalog($db);
     } else {
         [$code, $body] = \Synth\Managers\ServerStatus\HealthCheckManager::llm();
     }
@@ -161,7 +165,13 @@ try {
 
     $response['schema'] = $runtimeGateMet && $response['schema_migrations'] === 'current';
     if ($response['schema']) {
+        $failure = 'SYNTH could not read its catalog tables; see the web server error log.';
+        $response['catalog'] = \Synth\Managers\CatalogSync\CatalogSync::readiness($db)['ready'] ? 'ok' : 'empty';
+    }
+    if ($response['catalog'] === 'ok') {
         $response['status'] = 'ok';
+    } elseif ($response['schema']) {
+        $response['error'] = \Synth\Managers\CatalogSync\CatalogSync::NOT_READY_MESSAGE;
     } elseif ($response['schema_migrations'] === 'unknown') {
         $response['error'] = 'The database records schema migrations this SYNTH version does not contain. Deploy the '
             . 'SYNTH server version that last migrated this database and check health again before changing it.';
@@ -178,4 +188,4 @@ try {
     $response['error'] = $failure;
 }
 
-$answer($response, $response['schema']);
+$answer($response, $response['catalog'] === 'ok');

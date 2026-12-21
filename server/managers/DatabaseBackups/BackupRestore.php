@@ -12,7 +12,7 @@
  * 4. psql runs, in one transaction, a prelude that drops this database's own tables, views, sequences, routines and
  *    types (never an extension's), then that SQL. Any error rolls the whole transaction back and the database is
  *    unchanged. A lock timeout stops it rather than waiting behind a worker;
- * 5. a backup from an older schema is brought up to date with tools/bootstrap-database.php.
+ * 5. tools/bootstrap-database.php brings an older schema up to date and synchronizes the shipped catalog packs.
  */
 declare(strict_types=1);
 
@@ -141,7 +141,7 @@ final class BackupRestore
         }
     }
 
-    /** Runs the schema bootstrap for a backup from an older schema; returns '' on success or what went wrong. */
+    /** Runs the schema bootstrap and catalog sync after a restore; returns '' on success or what went wrong. */
     private function migrate(): string
     {
         try {
@@ -150,7 +150,7 @@ final class BackupRestore
                 ARRAY_FILTER_USE_BOTH);
             PgTools::execute([PgTools::program('php'), $this->engine . 'tools/bootstrap-database.php'], 'Schema update', $environment);
         } catch (\Throwable $error) {
-            return 'The backup was restored, but bringing its schema up to date failed: ' . $error->getMessage();
+            return 'The backup was restored, but bringing its schema and catalog content up to date failed: ' . $error->getMessage();
         }
 
         return '';
