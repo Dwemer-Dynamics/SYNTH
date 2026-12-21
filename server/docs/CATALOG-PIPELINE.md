@@ -95,8 +95,8 @@ This joins the dump with the wiki cache and with what SYNTH already ships. It re
 - `fallout_quest_knowledge_rules.json`
 - `fallout4_creature_bio_templates.sql`
 
-An entity counts as covered when it is shipped by plugin and local FormID, by World Knowledge topic or alias, or
-(for creatures) by race. Covered entities get no candidate.
+An entity counts as covered when it is shipped by plugin and local FormID (in any `fallout4_content` catalog pack), by
+World Knowledge topic or alias, or (for creatures) by race. Covered entities get no candidate.
 
 | Category | Entities | Lane |
 | --- | --- | --- |
@@ -155,6 +155,11 @@ Each review row holds:
 
 A reply that fails its schema or copy check is retried once with the reasons.
 
+`quest_rules` candidates carry each quest's stage table: the stages that both the game dump and the Fallout Wiki
+quest-stage table list, with their objective and journal text as model input only. A reply is rejected unless every
+rule's stage is one of those stages and every append names a shipped World Knowledge article. Quest rules state
+outcomes by design, so the spoiler check does not apply; a person still checks each rule's stage and audience.
+
 Measured cost on the K01 pilot is in the PR. At the model's listed price ($0.13 per million input tokens and
 $0.59 per million output tokens) a row costs well under one cent.
 
@@ -196,12 +201,15 @@ and their `--check` modes.
 | Category | Goes to | Then run |
 | --- | --- | --- |
 | `bios` | `data/fallout4_content_pack.json` `npcs`, `data/fallout4_named_bios.csv` (fifteen columns, blank optional fields), `data/fallout4_content_sources.json` receipt | `python tools/build-fallout-content-sql.py` |
+| `bios` (later lanes) | A separate content pack such as `data/fallout4_cast.json` with its sources file and a `data/catalog-packs/` manifest | `php bin/catalog-sync.php verify` |
+| `creature_bios` | The matching plugin file of the `fallout4-creatures` pack (`data/fallout4_creatures*.json`) and `data/fallout4_creatures_sources.jsonl` | `php bin/catalog-sync.php verify` |
 | `npc_lore` | A `P(...)` entry in `tools/fallout_npc_articles.py` (`keys`, `name`, `aliases`, classes, tags, `basic`, `advanced`; the builder adds the closing sentence) | `python tools/build-fallout-npc-articles.py`, then the SQL builder |
 | `topic_lore`, `factions` | `data/fallout_worldknowledge_parity_v1.csv` row plus the `source` record in `fallout_worldknowledge_sources.jsonl`; update the manifest checksums | `python tools/build-fallout-npc-articles.py` (rewrites the manifest), then the SQL builder |
 | `items` | `data/fallout4_content_pack.json` `items` and `data/fallout4_common_descriptions.csv`, or the `fallout4-items` pack files (`data/fallout4_items_*.json`, sources in `data/fallout4_items_sources.json`) | `python tools/build-fallout-content-sql.py`, or `php bin/catalog-sync.php verify` for the pack |
 | `quests` | `data/fallout_quest_knowledge_rules.json` `quests` (add participants with exact actor references by hand) | the quest rule loader's existing checks |
+| `quest_rules` | `data/fallout_quest_stage_rules.json` `rules`, plus a row in `docs/QUEST-RULE-COVERAGE.md` | `php bin/quest-stage-rules.php verify` |
 
-`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 318 articles). A lane
+`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 789 articles). A lane
 that adds rows updates those counts in the same PR. Bump the catalog and content versions the way the builders
 expect, and add the source records and attribution notes.
 

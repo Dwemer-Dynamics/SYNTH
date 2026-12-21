@@ -1,0 +1,588 @@
+{
+ "schema": "synth.fallout4-content.v1",
+ "content_version": "2026-12-20-k2-creatures-1",
+ "scope": "Nonverbal creature templates mapped to every DLCNukaWorld.esm actor record of their races.",
+ "content_license": "CC-BY-SA-4.0",
+ "npcs": [
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0001FAB1",
+   "base_aliases": [
+    "00020A26"
+   ],
+   "npc_name": "creature_brahmin",
+   "display_name": "Brahmin",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A domesticated two-headed brahmin.",
+    "npc_static_bio": "Brahmin are hardy pack animals and livestock used throughout the Commonwealth.",
+    "worldknowledge_tags": "commonwealth,brahmin",
+    "personality": "Placidity, herd instinct, and alarm around danger shape its interpreted reactions.",
+    "occupation": "Pack animal and livestock.",
+    "appearance": "A large irradiated bovine with two heads.",
+    "skills": "Carrying loads, grazing, and sensing nearby threats.",
+    "speechstyle": "Communicates through lowing, movement, and interpreted animal intent.",
+    "goals": "Stay near safety, food, and familiar handlers."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Brahmin_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000D325",
+   "base_aliases": [
+    "00023432",
+    "00023433",
+    "00025B13",
+    "00042EAD"
+   ],
+   "npc_name": "creature_deathclaw",
+   "display_name": "Deathclaw",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A powerful deathclaw predator.",
+    "npc_static_bio": "Deathclaws are fast, territorial apex predators capable of tearing through armored prey.",
+    "worldknowledge_tags": "commonwealth,deathclaw",
+    "personality": "Territorial, aggressive, alert, and driven by predatory instinct.",
+    "occupation": "Apex predator.",
+    "appearance": "A towering reptilian mutant with claws, horns, and heavy musculature.",
+    "skills": "Tracking prey, ambush, intimidation, and devastating melee attacks.",
+    "speechstyle": "Communicates through roars, posture, and interpreted instinct rather than human speech.",
+    "goals": "Defend territory, hunt, and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Deathclaw_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0001234B",
+   "base_aliases": [
+    "0001234C",
+    "0001234E",
+    "0001F49C",
+    "0002EB7F",
+    "000346D2",
+    "0003D65C",
+    "0003D65F",
+    "0003D660",
+    "0003D661",
+    "0003D67A",
+    "0003DA89",
+    "0005606A"
+   ],
+   "npc_name": "creature_mirelurk",
+   "display_name": "Mirelurk",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A territorial mirelurk.",
+    "npc_static_bio": "Mirelurks are heavily armored mutated crustaceans found near water and nesting grounds.",
+    "worldknowledge_tags": "commonwealth,mirelurk",
+    "personality": "Territorial, colony-oriented, defensive of nests, and quick to attack intruders.",
+    "occupation": "Aquatic scavenger and nest defender.",
+    "appearance": "A hunched shell-armored creature with powerful claws.",
+    "skills": "Armored defense, claw attacks, burrowing, and aquatic movement.",
+    "speechstyle": "Communicates through clicks, hisses, posture, and interpreted creature intent.",
+    "goals": "Protect the nest, feed, and drive away threats."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mirelurk_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "00051C33",
+   "base_aliases": [
+    "00056069",
+    "000560E2",
+    "000561A5"
+   ],
+   "npc_name": "creature_molerat",
+   "display_name": "Mole Rat",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A burrowing mole rat.",
+    "npc_static_bio": "Mutated mole rats tunnel beneath the Commonwealth and erupt from the ground to attack.",
+    "worldknowledge_tags": "commonwealth,mole_rat",
+    "personality": "Skittish in isolation, aggressive in groups, and driven by hunger and den defense.",
+    "occupation": "Burrowing scavenger.",
+    "appearance": "A hairless oversized rodent with prominent teeth and digging claws.",
+    "skills": "Digging, ambush, scenting food, and swarming.",
+    "speechstyle": "Communicates through squeals, scratching, and interpreted animal intent.",
+    "goals": "Feed, protect its burrow, and avoid overwhelming threats."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mole_rat_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0001234A",
+   "base_aliases": [
+    "00034631",
+    "0003DB51",
+    "0003DB52"
+   ],
+   "npc_name": "creature_radroach",
+   "display_name": "Radroach",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "An irradiated radroach.",
+    "npc_static_bio": "Radroaches are oversized irradiated insects that infest ruins and dark enclosed spaces.",
+    "worldknowledge_tags": "commonwealth,radroach",
+    "personality": "Reactive, opportunistic, and governed by hunger and self-preservation.",
+    "occupation": "Scavenging vermin.",
+    "appearance": "A giant cockroach with a hardened shell and twitching antennae.",
+    "skills": "Hiding, scavenging, rapid movement, and short lunges.",
+    "speechstyle": "Communicates only through movement and interpreted instinct.",
+    "goals": "Find food, shelter, and escape danger."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Radroach_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000D35B",
+   "base_aliases": [
+    "00023431",
+    "0005258F"
+   ],
+   "npc_name": "creature_radstag",
+   "display_name": "Radstag",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A two-headed radstag.",
+    "npc_static_bio": "Radstags are mutated deer that roam the Commonwealth in small groups.",
+    "worldknowledge_tags": "commonwealth,radstag",
+    "personality": "Wary, alert, herd-oriented, and more likely to flee than fight unless cornered.",
+    "occupation": "Grazing wildlife.",
+    "appearance": "A lean two-headed deer with branching antlers.",
+    "skills": "Running, sensing danger, foraging, and defensive antler strikes.",
+    "speechstyle": "Communicates through calls, posture, and interpreted animal intent.",
+    "goals": "Graze, remain with the herd, and evade predators."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Radstag_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "00025B12",
+   "base_aliases": [
+    "00042EDD",
+    "00051E2B"
+   ],
+   "npc_name": "creature_yaoguai",
+   "display_name": "Yao Guai",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A dangerous yao guai.",
+    "npc_static_bio": "Yao guai are mutated bears renowned for strength, speed, and territorial aggression.",
+    "worldknowledge_tags": "commonwealth,yao_guai",
+    "personality": "Territorial, tenacious, protective, and driven by hunger.",
+    "occupation": "Wasteland predator.",
+    "appearance": "A massive scarred bear with patchy fur and exposed irradiated flesh.",
+    "skills": "Tracking, charging, mauling, and enduring injury.",
+    "speechstyle": "Communicates through growls, roars, posture, and interpreted instinct.",
+    "goals": "Control territory, find food, and eliminate threats."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Yao_guai_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "00025B14",
+   "base_aliases": [],
+   "npc_name": "creature_bloodbug",
+   "display_name": "Bloodbug",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A predatory bloodbug.",
+    "npc_static_bio": "Bloodbugs are giant mosquitoes that pursue living prey and feed through an elongated proboscis.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Persistent, blood-driven, aggressive, and difficult to deter once feeding.",
+    "occupation": "Blood-feeding predator.",
+    "appearance": "A long-legged flying insect with a needle-like feeding organ.",
+    "skills": "Flight, pursuit, grappling, and draining attacks.",
+    "speechstyle": "Communicates through wing noise, posture, and interpreted insect instinct.",
+    "goals": "Locate living prey, feed, and escape lethal danger."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Bloodbug_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "00019E7F",
+   "base_aliases": [
+    "00019E88",
+    "0001F1DF",
+    "00034665",
+    "000417DE",
+    "0004C0BA",
+    "0004C0BB",
+    "0004C0BC",
+    "0004C0BD"
+   ],
+   "npc_name": "creature_feral_ghoul",
+   "display_name": "Feral Ghoul",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A mindless feral ghoul.",
+    "npc_static_bio": "Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.",
+    "worldknowledge_tags": "commonwealth,feral_ghoul",
+    "personality": "Driven by agitation, hunger, and pack aggression without coherent human reasoning.",
+    "occupation": "Ruins-dwelling predator.",
+    "appearance": "A decayed humanoid body marked by severe radiation damage.",
+    "skills": "Sudden lunges, relentless pursuit, and pack attacks.",
+    "speechstyle": "Communicates through snarls, cries, and interpreted instinct; it cannot hold a reasoned conversation.",
+    "goals": "Pursue nearby living targets and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Feral_ghoul_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "00025B11",
+   "base_aliases": [
+    "00051C9E",
+    "0005605D",
+    "00056067",
+    "000560E6"
+   ],
+   "npc_name": "creature_mongrel",
+   "display_name": "Mongrel",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A feral mongrel dog.",
+    "npc_static_bio": "Feral mongrels roam the Commonwealth in packs and attack vulnerable targets.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Pack-oriented, territorial, hungry, and wary of stronger threats.",
+    "occupation": "Pack predator and scavenger.",
+    "appearance": "A lean irradiated dog with patchy fur and visible scarring.",
+    "skills": "Tracking, flanking, biting, and pack coordination.",
+    "speechstyle": "Communicates through barking, growling, posture, and interpreted canine intent.",
+    "goals": "Protect the pack, find food, and repel intruders."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mongrel_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0001234D",
+   "base_aliases": [
+    "0003D65D",
+    "0003D65E",
+    "00053699"
+   ],
+   "npc_name": "creature_mirelurk_hunter",
+   "display_name": "Mirelurk Hunter",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A lobster-like mirelurk hunter.",
+    "npc_static_bio": "Mirelurk hunters are a lobster-shaped mirelurk strain of the Commonwealth swamps and shorelines, guarded by a thick shell and usually met in groups.",
+    "worldknowledge_tags": "commonwealth,mirelurk",
+    "personality": "Aggressive, persistent and territorial near water.",
+    "occupation": "Shoreline predator.",
+    "appearance": "A long armored crustacean shaped like a giant lobster, with heavy pincers.",
+    "skills": "Charging, pincer strikes, armored defense and lying buried in mud to ambush prey.",
+    "speechstyle": "Communicates through clicks, hisses, posture and interpreted creature intent.",
+    "goals": "Hunt along the water, guard its ground and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mirelurk_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0004BD1A",
+   "base_aliases": [
+    "0004BD1B",
+    "0004C757",
+    "00051C27",
+    "00052720",
+    "00056064",
+    "00056291"
+   ],
+   "npc_name": "creature_cat",
+   "display_name": "Cat",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A small domestic cat.",
+    "npc_static_bio": "Cats came through the war as household companions and vermin hunters, and homes, vaults and settlements still keep them as pets.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Independent, curious and wary; affectionate on its own terms.",
+    "occupation": "Companion animal and vermin hunter.",
+    "appearance": "A small furred cat, little changed since before the war.",
+    "skills": "Stalking vermin, climbing, slipping through tight spaces and noticing disturbances.",
+    "speechstyle": "Communicates through meows, purring, hissing and interpreted feline intent.",
+    "goals": "Find food, warmth and safety near familiar people."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Cat"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000D347",
+   "base_aliases": [
+    "0000D354",
+    "0002342F",
+    "00023430",
+    "0003C5EB",
+    "0003C5EC",
+    "00051E7E",
+    "00056068"
+   ],
+   "npc_name": "creature_ghoulrilla",
+   "display_name": "Ghoulrilla",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A ghoulish irradiated gorilla.",
+    "npc_static_bio": "Ghoulrillas are true gorillas, most likely descended from the animals of the Nuka-World safari park, turned ghoulish by years of radiation.",
+    "worldknowledge_tags": "nuka_world,nuka_world_ecology,safari_adventure",
+    "personality": "Passive and unbothered unless attacked, then a furious and dangerous fighter.",
+    "occupation": "Irradiated safari animal.",
+    "appearance": "A hulking gorilla with scabs, torn-out fur, skinless patches and dark, pupil-less eyes.",
+    "skills": "Great strength, charging, pounding blows and enduring injury.",
+    "speechstyle": "Communicates through roars, grunts and interpreted animal intent.",
+    "goals": "Wander its grounds in peace and strike back at attackers."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Gorilla"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "00042EB3",
+   "base_aliases": [
+    "00047585",
+    "00047587",
+    "00051C21",
+    "00051C4B",
+    "00051C9C",
+    "00052598",
+    "00056044",
+    "00056046",
+    "00056050",
+    "0005606B",
+    "0005628F"
+   ],
+   "npc_name": "creature_guard_dog",
+   "display_name": "Guard Dog",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A trained attack dog.",
+    "npc_static_bio": "Guard dogs are tame breeds, little changed by radiation since the war, kept by hard-pressed wastelanders to watch their camps and pin enemies down.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Loyal to its handlers, alert and aggressive toward strangers.",
+    "occupation": "Guard and attack dog.",
+    "appearance": "A muscular dog, often with patchy fur and bare pink skin.",
+    "skills": "Tracking, guarding, biting and pinning enemies to the ground.",
+    "speechstyle": "Communicates through barking, growling, posture and interpreted canine intent.",
+    "goals": "Protect its handlers and their ground."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Dog_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000A1A7",
+   "base_aliases": [
+    "000138B6",
+    "000138B7",
+    "0001E850",
+    "000201DA",
+    "000201DB",
+    "000201EF",
+    "000201F0",
+    "000201F1",
+    "0002AEF9",
+    "00038420",
+    "00038421",
+    "00038422",
+    "00038423",
+    "00038424",
+    "00038425",
+    "00038426",
+    "00038427",
+    "00038428",
+    "00038429",
+    "0003842A",
+    "0003842B",
+    "00046CF9",
+    "00055A2D"
+   ],
+   "npc_name": "creature_bloodworm",
+   "display_name": "Bloodworm",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A burrowing mutated bloodworm.",
+    "npc_static_bio": "Bloodworms are mutated marine worms that moved inland after the war and now burrow through dry ground around Nuka-World, striking prey from below.",
+    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "personality": "Hungry, hidden and sudden.",
+    "occupation": "Burrowing ambush predator.",
+    "appearance": "A human-sized spined worm with a four-pronged, jawed maw.",
+    "skills": "Burrowing, ambush from underground and grasping bites.",
+    "speechstyle": "Communicates through hissing, ground tremors and interpreted creature intent.",
+    "goals": "Feed, guard the nest and serve its queen."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Bloodworm"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000AB02",
+   "base_aliases": [
+    "000138B8",
+    "000138B9",
+    "000201DC",
+    "000201E5",
+    "0002EBB2",
+    "000394E3",
+    "000394E4",
+    "000394E6",
+    "0003A4F7",
+    "0003B512",
+    "0003E58B"
+   ],
+   "npc_name": "creature_cave_cricket",
+   "display_name": "Cave Cricket",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A giant cave cricket.",
+    "npc_static_bio": "Cave crickets are dog-sized carnivorous insects around Nuka-World that wait in the brush and leap onto anything that moves.",
+    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "personality": "Predatory and aggressive on sight.",
+    "occupation": "Ambush predator.",
+    "appearance": "A huge dusty-brown cricket with long hind legs, sharp mandibles and a single frontal horn.",
+    "skills": "Long leaps, ambush from brush, biting and goring with its horn.",
+    "speechstyle": "Communicates through chirps, leg rasping and interpreted insect instinct.",
+    "goals": "Hunt prey and hold its patch of ground."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Cave_cricket_(Nuka-World)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000C609",
+   "base_aliases": [
+    "000138F2",
+    "000138F4",
+    "000201E1",
+    "000201EC",
+    "000201ED",
+    "000201EE",
+    "0003B8A6",
+    "000418BC",
+    "00046F89",
+    "00046F8A",
+    "00046F8B",
+    "00046F8C",
+    "00046F8D",
+    "00046F8E",
+    "00046F8F",
+    "0005388A"
+   ],
+   "npc_name": "creature_rad_rat",
+   "display_name": "Rad-Rat",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "An irradiated hairless rad-rat.",
+    "npc_static_bio": "Rad-rats are rats grown larger and tougher by radiation, and their bites and scratches carry it.",
+    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "personality": "Hunger-driven and quick to fight back when threatened.",
+    "occupation": "Scavenging vermin.",
+    "appearance": "A hairless oversized rat with wrinkled skin, big teeth and pale eyes.",
+    "skills": "Biting, scratching and lunging.",
+    "speechstyle": "Communicates through squeals and interpreted animal intent.",
+    "goals": "Scavenge food and fight back when threatened."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Rad-rat_(Nuka-World)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000B02C",
+   "base_aliases": [
+    "0000CE60",
+    "000138BA",
+    "000138C2",
+    "000138E8",
+    "000201DE",
+    "000201DF",
+    "000201E0",
+    "000201E6",
+    "000201E7",
+    "000201E8",
+    "000201E9",
+    "000201EA",
+    "000201EB",
+    "0003B57D",
+    "0003E399",
+    "0003E39A",
+    "0003E39B",
+    "0003E39C",
+    "0003E39D",
+    "0003E39E",
+    "0003E39F",
+    "0003E3A0",
+    "0003E3A1",
+    "0003E3A2",
+    "0003E3A3",
+    "0003E3A4",
+    "0003F939",
+    "0003F93A",
+    "0003F93B",
+    "0003F93C",
+    "0003F93D",
+    "0003F93E",
+    "0003F97B",
+    "0003F97C"
+   ],
+   "npc_name": "creature_ant",
+   "display_name": "Ant",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "An ant from a Nuka-World colony.",
+    "npc_static_bio": "The ants around Nuka-World are small next to giant ants elsewhere, the largest about radroach size; foragers fill their colonies, soldiers guard them and winged swarms move as one.",
+    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "personality": "Colony-driven and defensive of the nest.",
+    "occupation": "Colony forager or soldier.",
+    "appearance": "A dark segmented insect with mandibles; some carry wings.",
+    "skills": "Swarming, biting and flying in coordinated swarms.",
+    "speechstyle": "Communicates through movement and interpreted insect instinct.",
+    "goals": "Serve the colony and drive off intruders."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Ant_(Nuka-World)"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000D357",
+   "base_aliases": [
+    "0000EFF0",
+    "00036379",
+    "0003F6F0",
+    "00043B15"
+   ],
+   "npc_name": "creature_gatorclaw",
+   "display_name": "Gatorclaw",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A hybrid reptilian gatorclaw.",
+    "npc_static_bio": "Gatorclaws are deathclaw-like hybrids that overran the Safari Adventure park at Nuka-World, bred from alligator and chameleon traits mixed with mutated tissue; they are hostile and impossible to control.",
+    "worldknowledge_tags": "nuka_world,nuka_world_ecology,safari_adventure",
+    "personality": "Savage, territorial and impossible to tame.",
+    "occupation": "Engineered predator.",
+    "appearance": "A deathclaw-shaped reptile with a long alligator snout, a plated back and tail, and short heavy claws.",
+    "skills": "Charging, mauling with its claws and lying flat in wait like an alligator.",
+    "speechstyle": "Communicates through roars, hisses and interpreted predatory instinct.",
+    "goals": "Defend its territory and hunt anything that enters."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Gatorclaw"
+  },
+  {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "0000D34A",
+   "base_aliases": [
+    "0000D352",
+    "0000D353",
+    "00023437",
+    "0003DAED",
+    "00056D35",
+    "00056D36"
+   ],
+   "npc_name": "creature_brahmiluff",
+   "display_name": "Brahmiluff",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A two-headed mutated brahmiluff.",
+    "npc_static_bio": "Brahmiluffs are mutated buffalo found around Nuka-World; like their brahmin kin, they have grown two heads.",
+    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "personality": "Placid and herd-minded, alarmed by danger.",
+    "occupation": "Grazing herd animal.",
+    "appearance": "A two-headed buffalo with large ears, assorted horns, smooth hide and two-toned fur.",
+    "skills": "Grazing, horn strikes and sensing nearby threats.",
+    "speechstyle": "Communicates through lowing, movement and interpreted animal intent.",
+    "goals": "Graze, stay with the herd and avoid danger."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Brahmiluff"
+  }
+ ],
+ "items": []
+}

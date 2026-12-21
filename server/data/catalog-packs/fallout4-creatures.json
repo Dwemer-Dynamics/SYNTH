@@ -1,0 +1,9 @@
+{
+    "schema": "synth.catalog-pack.v1",
+    "pack_id": "fallout4-creatures",
+    "kind": "fallout4_content",
+    "version": 2026122001,
+    "order": 120,
+    "description": "Nonverbal creature biographies for base game and DLC creatures, mapped to every actor record of their races (one file per owning plugin).",
+    "files": ["fallout4_creatures.json", "fallout4_creatures_workshop01.json", "fallout4_creatures_far_harbor.json", "fallout4_creatures_workshop03.json", "fallout4_creatures_nuka_world.json"]
+}

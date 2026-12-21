@@ -10,6 +10,7 @@ The old `lib/` hooks were removed in R03; callers require the `Native/` files di
 | `Native/quest_access.php` | Reviewed catalogue access: canonical topics and the quest gate for World Knowledge. | `lib/quest_access.php` |
 | `Native/quest_reaction.php` | Tracked-objective change detection and the quest reaction binding. | `lib/quest_reaction.php` |
 | `QuestMilestones.php` | Quest memory (P22): each quest started, stage set or stopped, once per playthrough, the narrator's `<quest_progress>` section and a companion's witnessed `<quest_memory>`. | new |
+| `QuestStageRules.php` | Reads the quest-stage rule package (`data/fallout_quest_stage_rules.json`, chevo's `OghmaUpdateRules`): which quest stages append what to which World Knowledge article. See [docs/QUEST-RULE-COVERAGE.md](../../docs/QUEST-RULE-COVERAGE.md). | new |
 | `QuestShadowDecision.php` | Shadow quest decisions (P22): which displayed quest an exchange moved on, logged only. | new |
 | `QuestDefinition.php` | The authored quest definition (P23): validation and the NPCs a quest names. | new |
 | `AuthoredQuests.php` | The AI Quest Manager (P23): saving revisions, activation, the page's operations and the `<authored_quests>` prompt section. | new |
@@ -20,8 +21,8 @@ The reads over `core_runtime_context`, `core_protocol_event` and `synth.actor_id
 
 ## Quest memory (chevo `QuestEngine/QuestProgress`)
 
-chevo watches the quest stages its Dynamic Oghma rules name. SYNTH has no such rules yet (P25), so the watch set is
-the player's own journal: the flat client reports every native quest transition, and ingress admits one only with a
+chevo watches the quest stages its Dynamic Oghma rules name. SYNTH now ships those rules (`QuestStageRules`), but
+nothing applies them yet (see Not built), so the watch set is still the player's own journal: the flat client reports every native quest transition, and ingress admits one only with a
 journal witness that showed the quest. `synth_protocol_persist_quest_events` and `synth_protocol_persist_active_quests`
 hand the admitted steps to `QuestMilestones`, which keeps each once per playthrough in `core_quest_milestone`
 (`QuestMilestone`, `QuestMilestoneDao`), with the game time it was first seen.
@@ -130,6 +131,9 @@ active quests.
 ## Not built
 
 - chevo's watch and progress routes: the watch set comes from Dynamic Oghma rules (P25).
+- Applying the quest-stage rules: `QuestStageRules::fired()` gives the appends of a reached stage and `watched()` the
+  stages to watch, but no reader merges the appends into World Knowledge articles yet (chevo's per-playthrough
+  `core_oghma_update` layer).
 - Authored quests: game-placed NPCs, items and letters in drafts and quests (chevo
   `QuestAssetSync`, needs client code), a Pip-Boy quest entry for authored quests (client), and
   progress from an NPC's own line (chevo's player-only switch off).
