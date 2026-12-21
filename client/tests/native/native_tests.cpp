@@ -1,3 +1,4 @@
+#include "client/object_npcs.hpp"
 #include "client/private_narrator.hpp"
 #include "core/cancellation.hpp"
 #include "core/event_witness.hpp"
@@ -643,6 +644,132 @@ void test_smart_wait_notice_and_byte_limit() {
     CHECK(notices.front().find("SYNTH Smart Wait ready:") == 0);
 }
 
+void test_object_npc_parse_and_privacy() {
+    using synth::client::ObjectNpcs;
+    namespace core = synth::core;
+    namespace client = synth::client;
+    namespace json = synth::json;
+    namespace protocol_native = synth::protocol_native;
+    namespace tasks = synth::tasks;
+
+    // 1. Parse existing syntax and new optional leading flags.
+    CHECK(!ObjectNpcs::parse("hello world").has_value());
+    CHECK(!ObjectNpcs::parse("/npcstuff make Foo").has_value());
+
+    const auto plain = ObjectNpcs::parse("/npc make Skully | A grinning skull");
+    CHECK(plain && !plain->malformed && plain->name == "Skully" && plain->bio == "A grinning skull" &&
+          !plain->is_private && plain->voice_id.empty());
+
+    const auto priv_only = ObjectNpcs::parse("/npc make --private Quiet Skull | Only I hear you");
+    CHECK(priv_only && !priv_only->malformed && priv_only->name == "Quiet Skull" &&
+          priv_only->bio == "Only I hear you" && priv_only->is_private && priv_only->voice_id.empty());
+
+    const auto voice_only = ObjectNpcs::parse("/npc make --voice maleboston Boston Skull");
+    CHECK(voice_only && !voice_only->malformed && voice_only->name == "Boston Skull" &&
+          voice_only->bio.empty() && !voice_only->is_private && voice_only->voice_id == "maleboston");
+
+    const auto both_ci = ObjectNpcs::parse("/npc make --VOICE FemaleRough --PRIVATE Rusty Tin | Secret tin");
+    CHECK(both_ci && !both_ci->malformed && both_ci->name == "Rusty Tin" &&
+          both_ci->bio == "Secret tin" && both_ci->is_private && both_ci->voice_id == "FemaleRough");
+
+    for (const std::string_view bad : {
+             std::string_view{"/npc"},
+             std::string_view{"/npc make"},
+             std::string_view{"/npc make --private"},
+             std::string_view{"/npc make --private | bio only"},
+             std::string_view{"/npc make --private --private Skully"},
+             std::string_view{"/npc make --voice"},
+             std::string_view{"/npc make --voice --private Skully"},
+             std::string_view{"/npc make --voice bad..id Skully"},
+             std::string_view{"/npc make --voice maleboston --voice maleold Skully"},
+             std::string_view{"/npc make --unknown Skully"},
+         }) {
+        const auto parsed = ObjectNpcs::parse(bad);
+        CHECK(parsed && parsed->malformed);
+    }
+
+    // 2. End-to-end ObjectNpcs registration + list hydration + aimed/locate/is_private_actor.
+    class ObjectNpcWireStub final : public client::IHttpTransport {
+    public:
+        std::vector<std::string> requests;
+        client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+            requests.push_back(request.body);
+            const auto event = json::parse(request.body);
+            const auto type = protocol_native::text(event, "type");
+            const auto req_id = protocol_native::text(event, "request_id");
+            const auto turn_id = protocol_native::text(event, "turn_id");
+            const auto gen = protocol_native::integer(event, "generation");
+            auto line = [&](std::string ltype, std::string lid, json::Value payload) {
+                return json::write(json::Value{protocol_native::object({
+                    {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                    {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                    {"request_id", req_id}, {"turn_id", turn_id}, {"generation", gen},
+                    {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", std::uint64_t{0}},
+                    {"payload", std::move(payload)}})}) + "\n";
+            };
+            std::string body = line("response_start", req_id + ":start",
+                json::Value{protocol_native::object({{"server_version", "0.1.0"}})});
+            if (type == "init") {
+                body += line("status", req_id + ":status",
+                    json::Value{protocol_native::object({{"code", "init_accepted"}, {"object_npcs", true}})});
+            } else if (type == "npc_add") {
+                const auto& payload = protocol_native::required(event, "payload");
+                const auto action = protocol_native::text(payload, "action");
+                if (action == "register") {
+                    const auto* priv = payload.find("private");
+                    const bool is_priv = priv && priv->is_bool() && priv->as_bool();
+                    auto detail = protocol_native::object({
+                        {"character_id", std::uint64_t{701}},
+                        {"name", protocol_native::text(protocol_native::required(payload, "actor"), "display_name")},
+                        {"binding", protocol_native::required(payload, "binding")},
+                    });
+                    if (is_priv) detail.emplace_back("private", json::Value{true});
+                    body += line("status", req_id + ":status:1",
+                        json::Value{protocol_native::object({{"code", "object_npc_registered"}, {"detail", json::write(json::Value{std::move(detail)})}})});
+                } else {
+                    const std::string d1 = R"({"binding":{"ref_plugin":"Fallout4.esm","ref_id":"0x0001F2A3","base_plugin":"Fallout4.esm","base_id":"0x00059B02"},"name":"Public Skull"})";
+                    const std::string d2 = R"({"binding":{"ref_plugin":"Fallout4.esm","ref_id":"0x0001F2A4","base_plugin":"Fallout4.esm","base_id":"0x00059B02"},"name":"Secret Skull","private":true})";
+                    body += line("status", req_id + ":status:1",
+                        json::Value{protocol_native::object({{"code", "object_npc_listed"}, {"detail", d1}})});
+                    body += line("status", req_id + ":status:2",
+                        json::Value{protocol_native::object({{"code", "object_npc_listed"}, {"detail", d2}})});
+                }
+            }
+            body += line("response_end", req_id + ":end", json::Value{protocol_native::object({{"status", "complete"}})});
+            return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+        }
+        void cancel_all() noexcept override {}
+    };
+
+    ObjectNpcWireStub wire;
+    client::SessionOptions options;
+    options.runtime_session_id = "session:flat:obj-test";
+    options.runtime_variant = "flat";
+    options.client_version = "0.1.0";
+    options.runtime_version = "1.11.240";
+    options.capabilities = {"dialogue.text", "npc.object.v1"};
+    options.protocol_version = 2;
+    client::SynthClient synth_client{wire, std::move(options)};
+    CHECK(synth_client.initialize(1, false).status == client::RequestStatus::complete);
+    CHECK(synth_client.object_npcs_ready());
+
+    tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 4, 1, 3}}, 1};
+    std::atomic_bool terminal{};
+    core::CancellationSource session{core::RuntimeGeneration::initial()};
+    std::vector<std::string> notices;
+    ObjectNpcs object_npcs{{synth_client, lanes, terminal, session.token(),
+        [&](std::string msg) { notices.push_back(std::move(msg)); }}};
+
+    // Pump list to hydrate both public and private entries.
+    object_npcs.pump("save:obj-test");
+    lanes.shutdown(tasks::ShutdownMode::drain);
+
+    const protocol_native::Identity pub_actor{"0x0001F2A3", "Fallout4.esm", "save:obj-test", "Public Skull"};
+    const protocol_native::Identity priv_actor{"0x0001F2A4", "Fallout4.esm", "save:obj-test", "Secret Skull"};
+    CHECK(!object_npcs.is_private_actor(pub_actor));
+    CHECK(object_npcs.is_private_actor(priv_actor));
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -656,6 +783,7 @@ int main() {
         test_voice_archive_bounds_and_cancellation();
         test_dialogue_residency_tracker();
         test_smart_wait_notice_and_byte_limit();
+        test_object_npc_parse_and_privacy();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

@@ -932,6 +932,90 @@ void readable_note_codec_tests() {
     if(!undecodable([&]{return status(R"({"code":"init_accepted","readable_notes":true})",1);})) throw std::runtime_error{"v1 readable notes grant accepted"};
 }
 
+// Object NPCs (npc.object.v1): optional private flag & Fallout 4 voice_id on register, optional private on registered/listed,
+// and private_object turn suppression of conversation_id & rechat_roster.
+void object_npc_private_voice_codec_tests(const std::string& root) {
+    using namespace synth;
+    const auto require = [](bool value, const char* message) { if (!value) throw std::runtime_error{message}; };
+    const auto read = [&](const char* name) {
+        std::ifstream in{root + "/../protocol/v2/fixtures/" + name};
+        return std::string{std::istreambuf_iterator<char>{in}, {}};
+    };
+    protocol_native::EventContext reg_ctx{"session:flat:objectnpc", "npc-add-private-1", "turn-npc-add-private-1", "flat",
+        "0.1.0", "1.11.240", 2, {"dialogue.text", "npc.object.v1"}, 2, 0};
+    const protocol_native::Identity skull{"0x0001F2A4", "Fallout4.esm", "playthrough-objectnpc", "Whispering Skull"};
+    const protocol_native::NarratorObjectRef binding{"Fallout4.esm", "0x0001F2A4", "Fallout4.esm", "0x00059B02"};
+    const auto encoded = protocol_native::encode_npc_add_register(reg_ctx, "playthrough-objectnpc", skull, binding,
+        "Only you can hear its voice.", true, "maleboston");
+    require(json::write(json::parse(encoded)) == json::write(json::parse(read("valid/npc-add-register-private.json"))),
+        "private npc_add register does not match mirrored fixture");
+
+    // Malformed voice_id is rejected at encode time.
+    for (const std::string& bad_voice : {std::string{"bad voice"}, std::string{"../escape"}, std::string{"a\nb"}, std::string(129, 'a')}) {
+        bool rejected = false;
+        try { (void)protocol_native::encode_npc_add_register(reg_ctx, "playthrough-objectnpc", skull, binding, "", true, bad_voice); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected, "malformed voice_id accepted by encode_npc_add_register");
+    }
+
+    // Decode registered-private response and verify is_private == true.
+    {
+        std::istringstream in{read("valid/response-npc-add-registered-private.ndjson")};
+        std::string raw;
+        std::getline(in, raw);
+        std::getline(in, raw);
+        const auto line = protocol_native::decode_line(raw);
+        const auto& status = std::get<protocol_native::Status>(line.payload);
+        const auto entry = protocol_native::object_npc_entry(status);
+        require(entry && entry->name == "Whispering Skull" && entry->is_private, "registered private object npc failed to decode");
+    }
+
+    // Decode listed-private response: first public (false), second private (true).
+    {
+        std::istringstream in{read("valid/response-npc-add-listed-private.ndjson")};
+        std::string raw;
+        std::getline(in, raw);
+        std::getline(in, raw);
+        const auto first = protocol_native::object_npc_entry(std::get<protocol_native::Status>(protocol_native::decode_line(raw).payload));
+        std::getline(in, raw);
+        const auto second = protocol_native::object_npc_entry(std::get<protocol_native::Status>(protocol_native::decode_line(raw).payload));
+        require(first && first->name == "Skully" && !first->is_private, "listed public object npc decoded as private");
+        require(second && second->name == "Whispering Skull" && second->is_private, "listed private object npc failed to decode");
+    }
+
+    // Non-boolean private in status detail is rejected by object_npc_entry.
+    {
+        std::istringstream in{read("invalid/response-npc-add-registered-private-nonbool.ndjson")};
+        std::string raw;
+        std::getline(in, raw);
+        std::getline(in, raw);
+        const auto& status = std::get<protocol_native::Status>(protocol_native::decode_line(raw).payload);
+        require(!protocol_native::object_npc_entry(status).has_value(), "non-boolean private accepted by object_npc_entry");
+    }
+
+    // Private object turns omit conversation_id on both input_text and input_audio, and reject rechat_roster.
+    protocol_native::EventContext turn_ctx{"session:flat:objectnpc", "req-priv-1", "turn-priv-1", "flat", "0.1.0", "1.11.240", 2,
+        {"dialogue.text", "dialogue.turn_ownership", "dialogue.conversation", "dialogue.manual_group.v1", "control.menu"}, 2, 7,
+        "3f6c1d52-8a74-4b1e-9c3a-5d2e7f0a9b11"};
+    protocol_native::ControlSelection priv_controls{"STANDARD", 1};
+    priv_controls.direct = true;
+    priv_controls.private_object = true;
+    const auto priv_text = protocol_native::encode_input_text(turn_ctx, "Whisper to me.", priv_controls);
+    require(priv_text.find("conversation_id") == std::string::npos, "private object input_text leaked conversation_id");
+    require(protocol_native::carrier_conversation_id(priv_text).empty(), "private object input_text expected conversation echo");
+    const protocol_native::Media wav{"media/0123456789abcdef0123456789abcdef", "audio/wav",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", 64};
+    const auto priv_audio = protocol_native::encode_input_audio(turn_ctx, wav, priv_controls);
+    require(priv_audio.find("conversation_id") == std::string::npos, "private object input_audio leaked conversation_id");
+    auto bad_roster = priv_controls;
+    bad_roster.direct = false;
+    bad_roster.rechat_roster.push_back(skull);
+    bool refused = false;
+    try { (void)protocol_native::encode_input_text(turn_ctx, "Hi", bad_roster); }
+    catch (const std::invalid_argument&) { refused = true; }
+    require(refused, "private object turn accepted rechat_roster");
+}
+
 int main(int argc,char** argv){
  try{
   actor_stats_tests();
@@ -939,6 +1023,7 @@ int main(int argc,char** argv){
   actor_condition_tests();
   readable_note_codec_tests();
   enemy_awareness_tests();
+  if(argc==2) object_npc_private_voice_codec_tests(argv[1]);
   if(argc==2) native_turn_receipt_tests(argv[1]);
   if(argc==2) talking_object_tests(argv[1]);
   if(argc==2) observed_dialogue_tests(argv[1]);

@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -52,6 +54,8 @@ public:
     struct Command final {
         bool malformed{true};
         std::string name, bio;
+        bool is_private{};
+        std::string voice_id;
     };
 
     explicit ObjectNpcs(Dependencies dependencies)
@@ -63,13 +67,20 @@ public:
     ObjectNpcs(const ObjectNpcs&) = delete;
     ObjectNpcs& operator=(const ObjectNpcs&) = delete;
 
-    // `/npc make <name>` or `/npc make <name> | <bio>`: a name of 1 to 64 and a bio of up to 1000 characters of UTF-8 text
-    // without control characters. Anything else starting with the `/npc` word is malformed; other text is not a command.
+    // `/npc make [--private] [--voice <voice_id>] <name>` or `... <name> | <bio>`: a name of 1 to 64 and a bio of up to
+    // 1000 characters of UTF-8 text without control characters. Optional leading flags are case-insensitive; voice_id is
+    // validated token text (`[A-Za-z0-9_.-]+`, 1-128 chars, no `..`). Anything else starting with `/npc` is malformed.
     [[nodiscard]] static std::optional<Command> parse(std::string_view text) {
         constexpr std::string_view space{" \t\r\n\v\f"}, token{"/npc"};
         const auto trim = [&](std::string_view value) {
             const auto begin = value.find_first_not_of(space);
             return begin == std::string_view::npos ? std::string_view{} : value.substr(begin, value.find_last_not_of(space) - begin + 1);
+        };
+        const auto lower = [](std::string_view value) {
+            std::string out;
+            out.reserve(value.size());
+            for (const unsigned char ch : value) out.push_back(static_cast<char>(std::tolower(ch)));
+            return out;
         };
         text = trim(text);
         if (!text.starts_with(token) || (text.size() > token.size() && space.find(text[token.size()]) == std::string_view::npos))
@@ -77,18 +88,44 @@ public:
         auto rest = trim(text.substr(token.size()));
         if (!rest.starts_with("make") || (rest.size() > 4 && space.find(rest[4]) == std::string_view::npos)) return Command{};
         rest = trim(rest.substr(4));
+        bool is_private{};
+        bool saw_private{}, saw_voice{};
+        std::string voice_id;
+        while (rest.starts_with("--")) {
+            const auto sep = rest.find_first_of(space);
+            const auto flag = lower(sep == std::string_view::npos ? rest : rest.substr(0, sep));
+            rest = sep == std::string_view::npos ? std::string_view{} : trim(rest.substr(sep));
+            if (flag == "--private") {
+                if (saw_private) return Command{};
+                saw_private = true;
+                is_private = true;
+            } else if (flag == "--voice") {
+                if (saw_voice || rest.empty()) return Command{};
+                const auto vsep = rest.find_first_of(space);
+                const auto value = vsep == std::string_view::npos ? rest : rest.substr(0, vsep);
+                if (value.starts_with("--") || value.find('|') != std::string_view::npos ||
+                    !protocol_native::valid_object_npc_voice_id(value))
+                    return Command{};
+                saw_voice = true;
+                voice_id = std::string{value};
+                rest = vsep == std::string_view::npos ? std::string_view{} : trim(rest.substr(vsep));
+            } else {
+                return Command{};
+            }
+        }
         const auto bar = rest.find('|');
         const auto name = trim(rest.substr(0, bar));
         const auto bio = bar == std::string_view::npos ? std::string_view{} : trim(rest.substr(bar + 1));
         if (name.empty() || !clean(name, max_name_characters) || !clean(bio, max_bio_characters)) return Command{};
-        return Command{false, std::string{name}, std::string{bio}};
+        return Command{false, std::string{name}, std::string{bio}, is_private, std::move(voice_id)};
     }
 
     // Game thread: register the aimed or held item. Actors are never candidates, stacks and runtime-created (0xFF) items are
     // refused, and so is an item that already is a talking object or an object NPC.
     void make(Snapshot snapshot, Command command, const std::vector<protocol_native::NarratorObjectRef>& talking_objects) {
         std::string refusal;
-        if (command.malformed) refusal = "Use /npc make <name> | <short bio> while looking at one item";
+        if (command.malformed)
+            refusal = "Use /npc make [--private] [--voice <voice_id>] <name> | <short bio> while looking at one item";
         else if (!client_.uses_object_npc_contract()) refusal = "SYNTH object NPCs are not available in this game version";
         else if (!client_.object_npcs_ready() || terminal_.load(std::memory_order_acquire))
             refusal = "SYNTH object NPCs are not available on this server";
@@ -120,8 +157,9 @@ public:
         const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
             tasks::TaskLanes::Clock::now() + std::chrono::seconds{30}, session_,
             [this, release = std::make_shared<Release>(busy_), actor = std::move(actor), binding, playthrough,
-             bio = std::move(command.bio)](const core::CancellationToken& cancellation) {
-                if (!stopped(cancellation)) register_item(actor, binding, playthrough, bio, cancellation);
+             bio = std::move(command.bio), is_private = command.is_private, voice_id = std::move(command.voice_id)](
+                const core::CancellationToken& cancellation) {
+                if (!stopped(cancellation)) register_item(actor, binding, playthrough, bio, is_private, voice_id, cancellation);
             });
         if (accepted != tasks::SubmitResult::accepted) notify_("SYNTH network queue is full; the NPC was not made");
     }
@@ -142,27 +180,56 @@ public:
     }
 
     // Game thread: the object NPC the player aims at or holds now, as the target of a typed or push-to-talk line.
-    [[nodiscard]] std::optional<context::TargetContext> aimed(const core::RuntimeSnapshot& snapshot) const {
+    [[nodiscard]] std::optional<context::TargetContext> aimed(const core::RuntimeSnapshot& snapshot,
+                                                              bool* is_private = nullptr) const {
+        if (is_private) *is_private = false;
         std::scoped_lock lock{mutex_};
         if (entries_.empty()) return std::nullopt;
         const auto item = core::aimed_bound_item(snapshot, [&](const core::TalkingObjectIdentity& identity) {
-            return name_of(wire(identity)) != nullptr;
+            return find_entry(wire(identity)) != nullptr;
         });
-        return item ? target(snapshot, *item, *name_of(wire(item->identity))) : std::nullopt;
+        if (!item) return std::nullopt;
+        const auto* entry = find_entry(wire(item->identity));
+        if (!entry) return std::nullopt;
+        if (is_private) *is_private = entry->is_private;
+        return target(snapshot, *item, entry->name);
     }
 
     // Game thread: the same object NPC reference, still held or within talking-object reach (a push-to-talk line may end
     // after the player looks away). Never adopts another reference.
     [[nodiscard]] std::optional<context::TargetContext> locate(const core::RuntimeSnapshot& snapshot,
-                                                               const context::ActorIdentity& identity) const {
+                                                               const context::ActorIdentity& identity,
+                                                               bool* is_private = nullptr) const {
+        if (is_private) *is_private = false;
         std::scoped_lock lock{mutex_};
         for (const auto& candidate : core::talking_object_candidates(snapshot)) {
             if (candidate.kind != core::TalkingObjectKind::item || candidate.form_id != identity.form().form_id() ||
                 !candidate.identity.ref_plugin || *candidate.identity.ref_plugin != identity.form().plugin() ||
                 (!candidate.held && candidate.distance > core::talking_object_address_range)) continue;
-            if (const auto* name = name_of(wire(candidate.identity))) return target(snapshot, candidate, *name);
+            if (const auto* entry = find_entry(wire(candidate.identity))) {
+                if (is_private) *is_private = entry->is_private;
+                return target(snapshot, candidate, entry->name);
+            }
         }
         return std::nullopt;
+    }
+
+    // Any thread: true when the wire identity matches a known private object NPC of this session.
+    [[nodiscard]] bool is_private_actor(const protocol_native::Identity& actor) const {
+        if (actor.form_id.size() != 10 || !actor.form_id.starts_with("0x") || actor.origin_plugin.empty()) return false;
+        std::uint32_t form{};
+        const auto parsed = std::from_chars(actor.form_id.data() + 2, actor.form_id.data() + actor.form_id.size(), form, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != actor.form_id.data() + actor.form_id.size() || (form >> 24) == 0xFF) return false;
+        const auto local = (form >> 24) == 0xFE ? (form & 0x00000FFFu) : (form & 0x00FFFFFFu);
+        const auto wire_local = core::talking_object_wire_id(local);
+        const auto equal_ci = [](std::string_view a, std::string_view b) {
+            return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+        };
+        std::scoped_lock lock{mutex_};
+        return std::ranges::any_of(entries_, [&](const Entry& entry) {
+            return entry.is_private && entry.binding.ref_plugin && equal_ci(*entry.binding.ref_plugin, actor.origin_plugin) &&
+                equal_ci(entry.binding.ref_id, wire_local);
+        });
     }
 
 private:
@@ -178,6 +245,7 @@ private:
     struct Entry final {
         protocol_native::NarratorObjectRef binding;
         std::string name;
+        bool is_private{};
     };
 
     [[nodiscard]] static bool clean(std::string_view value, std::size_t maximum) {
@@ -197,9 +265,9 @@ private:
     }
 
     // Caller holds mutex_.
-    [[nodiscard]] const std::string* name_of(const protocol_native::NarratorObjectRef& binding) const {
+    [[nodiscard]] const Entry* find_entry(const protocol_native::NarratorObjectRef& binding) const {
         const auto found = std::ranges::find_if(entries_, [&](const auto& entry) { return entry.binding == binding; });
-        return found == entries_.end() ? nullptr : &found->name;
+        return found == entries_.end() ? nullptr : &*found;
     }
 
     [[nodiscard]] static std::optional<context::TargetContext> target(const core::RuntimeSnapshot& snapshot,
@@ -219,11 +287,12 @@ private:
 
     // Network worker, the only registration in flight.
     void register_item(const protocol_native::Identity& actor, const protocol_native::NarratorObjectRef& binding,
-                       const std::string& playthrough, const std::string& bio, const core::CancellationToken& cancellation) {
+                       const std::string& playthrough, const std::string& bio, bool is_private, const std::string& voice_id,
+                       const core::CancellationToken& cancellation) {
         RequestOutcome outcome;
         try {
             outcome = client_.send_npc_add([&](const protocol_native::EventContext& event) {
-                return protocol_native::encode_npc_add_register(event, playthrough, actor, binding, bio);
+                return protocol_native::encode_npc_add_register(event, playthrough, actor, binding, bio, is_private, voice_id);
             });
         } catch (const std::exception&) {
             if (!stopped(cancellation)) notify_("SYNTH could not send the new NPC; nothing changed");
@@ -237,9 +306,10 @@ private:
             if (auto entry = protocol_native::object_npc_entry(*status); entry && entry->binding == binding) {
                 {
                     std::scoped_lock lock{mutex_};
-                    entries_.push_back({entry->binding, entry->name});
+                    entries_.push_back({entry->binding, entry->name, entry->is_private});
                 }
-                notify_(entry->name + " is now an NPC. Look at it or hold it to talk");
+                notify_(entry->name + (entry->is_private ? " is now a private NPC. Look at it or hold it to talk"
+                                                         : " is now an NPC. Look at it or hold it to talk"));
                 return;
             }
         }
@@ -264,7 +334,8 @@ private:
             std::vector<Entry> listed;
             for (const auto& line : outcome.lines)
                 if (const auto* status = std::get_if<protocol_native::Status>(&line.payload))
-                    if (auto entry = protocol_native::object_npc_entry(*status)) listed.push_back({entry->binding, entry->name});
+                    if (auto entry = protocol_native::object_npc_entry(*status))
+                        listed.push_back({entry->binding, entry->name, entry->is_private});
             {
                 std::scoped_lock lock{mutex_};
                 // A registration that finished meanwhile is already in the listing or is kept.

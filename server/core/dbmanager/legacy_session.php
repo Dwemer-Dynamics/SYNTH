@@ -350,7 +350,41 @@ class sql
             && ($event['payload']['control']['mode'] ?? '') === 'WHISPER')
             $hearers = json_encode(array_values(array_filter(array_map('intval',
                 [$context['player_identity_id'], $context['target_identity_id']]))), JSON_THROW_ON_ERROR);
-        if ($privateHearers !== null) $hearers = json_encode(array_values(array_unique($privateHearers)), JSON_THROW_ON_ERROR);
+        // Defense-in-depth for private object NPC turns: strip bystander witnesses and party on both player and reply rows.
+        $privateObjectAllowedHearers = null;
+        $eventMode = strtoupper(trim(strval($event['payload']['control']['mode'] ?? '')));
+        if (in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
+            && !in_array($eventMode, ['NARRATOR', 'INJECTION_LOG'], true)
+            && $context['target_identity_id'] !== null && intval($context['target_identity_id']) > 0) {
+            $privateCheck = @pg_query_params($connection,
+                "SELECT 1 FROM public.core_npc WHERE actor_identity_id=$1 AND object_binding IS NOT NULL
+                 AND jsonb_typeof(metadata)='object' AND metadata->'private'='true'::jsonb LIMIT 1",
+                [intval($context['target_identity_id'])]);
+            if ($privateCheck && pg_num_rows($privateCheck) > 0) {
+                $privateObjectAllowedHearers = array_values(array_unique(array_filter(array_map('intval',
+                    [$context['player_identity_id'], $context['target_identity_id']]), static fn($id) => $id > 0)));
+                $hearers = json_encode($privateObjectAllowedHearers, JSON_THROW_ON_ERROR);
+                $capture = json_decode($context['context_payload'], true, flags: JSON_THROW_ON_ERROR);
+                $privateNames = [];
+                foreach ([$capture['player']['display_name'] ?? '', $capture['target']['display_name'] ?? ''] as $name) {
+                    $trimmed = trim(strval($name));
+                    if ($trimmed !== '') $privateNames[] = str_replace('|', ' ', $trimmed);
+                }
+                if ($privateNames !== []) {
+                    $data['people'] = '|'.implode('|', array_values(array_unique($privateNames))).'|';
+                }
+                if (array_key_exists('party', $data)) {
+                    $data['party'] = '';
+                }
+            }
+        }
+        if ($privateHearers !== null) {
+            $effectiveHearers = array_values(array_unique(array_map('intval', $privateHearers)));
+            if ($privateObjectAllowedHearers !== null) {
+                $effectiveHearers = array_values(array_intersect($effectiveHearers, $privateObjectAllowedHearers));
+            }
+            $hearers = json_encode($effectiveHearers, JSON_THROW_ON_ERROR);
+        }
         $values = implode(',', array_map(static fn($i) => '$'.($i + 1), array_keys($columns)));
         // A projected Close row records exactly which snapshot identities could hear it; others keep raw scene reconstruction.
         $query = 'WITH inserted AS (INSERT INTO public.core_context_event ('.implode(',', $columns).') VALUES ('.$values.') RETURNING *)

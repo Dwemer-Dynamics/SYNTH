@@ -35,8 +35,9 @@ final class ObjectNpcWire
     public const MAX_PER_PLAYTHROUGH = 32;
     public const MAX_NAME = 64;
     public const MAX_BIO = 1000;
-    // Vanilla Fallout 4 voice types, used when no local voice sample exists. The NPC's TTS connector maps them.
-    private const GAME_VOICES = ['maleeventoned', 'maleboston', 'malerough', 'maleold', 'maleyoungeager', 'malebrute',
+    public const MAX_VOICE_ID = 128;
+    // Generic Fallout 4 vanilla voice types, accepted for explicit selection and used when no local voice sample exists.
+    public const GAME_VOICES = ['maleeventoned', 'maleboston', 'malerough', 'maleold', 'maleyoungeager', 'malebrute',
         'femaleeventoned', 'femaleboston', 'femalerough', 'femaleold', 'femaleyoungeager'];
 
     /** The flat v2 lane that listed the capability; VR and v1 never may. */
@@ -59,20 +60,49 @@ final class ObjectNpcWire
     }
 
     /**
+     * Resolves an explicit voice_id against Fallout 4 generic vanilla voices or playable local VoiceSampleStore samples.
+     * Returns the canonical voice ID, or null when malformed or unknown.
+     */
+    public static function resolveVoice(mixed $voiceId, ?string $voicesDir = null): ?string
+    {
+        if (!is_string($voiceId) || strlen($voiceId) < 1 || strlen($voiceId) > self::MAX_VOICE_ID
+            || preg_match('/^[A-Za-z0-9_.-]{1,128}$/D', $voiceId) !== 1 || str_contains($voiceId, '..')) {
+            return null;
+        }
+        $lower = strtolower($voiceId);
+        if (in_array($lower, self::GAME_VOICES, true)) {
+            return $lower;
+        }
+        foreach (self::playableLocalVoices($voicesDir) as $sampleVoice) {
+            if ($sampleVoice === $voiceId || strcasecmp($sampleVoice, $voiceId) === 0) {
+                return $sampleVoice;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Trust-boundary shape of an npc_add payload whose actor ingress already validated.
      *
      * @throws DomainException With the issue code.
      */
-    public static function validatePayload(array $payload): array
+    public static function validatePayload(array $payload, ?string $voicesDir = null): array
     {
         if (($payload['kind'] ?? null) !== 'object') throw new DomainException('invalid_kind');
         $register = ($payload['action'] ?? null) === 'register';
         if (!$register && ($payload['action'] ?? null) !== 'list') throw new DomainException('invalid_action');
         $keys = array_keys($payload);
-        sort($keys);
-        $allowed = $register ? [['action', 'actor', 'binding', 'kind', 'playthrough_id'], ['action', 'actor', 'binding', 'bio', 'kind', 'playthrough_id']]
-            : [['action', 'kind', 'playthrough_id']];
-        if (!in_array($keys, $allowed, true)) throw new DomainException('unknown_or_missing_field');
+        if ($register) {
+            $required = ['action', 'actor', 'binding', 'kind', 'playthrough_id'];
+            $optional = ['bio', 'private', 'voice_id'];
+            if (array_diff($required, $keys) !== [] || array_diff($keys, array_merge($required, $optional)) !== []) {
+                throw new DomainException('unknown_or_missing_field');
+            }
+        } else {
+            sort($keys);
+            if ($keys !== ['action', 'kind', 'playthrough_id']) throw new DomainException('unknown_or_missing_field');
+        }
         if (!is_string($payload['playthrough_id']) || preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $payload['playthrough_id']) !== 1)
             throw new DomainException('invalid_playthrough');
         if (!$register) return $payload;
@@ -85,6 +115,12 @@ final class ObjectNpcWire
         if (($payload['actor']['playthrough_id'] ?? null) !== $payload['playthrough_id']) throw new DomainException('playthrough_mismatch');
         if (array_key_exists('bio', $payload) && (!is_string($payload['bio']) || mb_strlen($payload['bio']) > self::MAX_BIO
             || preg_match('/[\x00-\x1F\x7F]/', $payload['bio']) === 1)) throw new DomainException('invalid_bio');
+        if (array_key_exists('private', $payload) && !is_bool($payload['private'])) throw new DomainException('invalid_private');
+        if (array_key_exists('voice_id', $payload)) {
+            $resolved = self::resolveVoice($payload['voice_id'], $voicesDir);
+            if ($resolved === null) throw new DomainException('invalid_voice_id');
+            $payload['voice_id'] = $resolved;
+        }
 
         return $payload;
     }
@@ -96,7 +132,7 @@ final class ObjectNpcWire
      *     or each listed object NPC (a status detail holds at most 1024 bytes, so a listing is one line per NPC)
      * @throws DomainException With the terminal code; nothing was stored.
      */
-    public static function handle(object $db, array $event): array
+    public static function handle(object $db, array $event, ?string $voicesDir = null): array
     {
         $payload = $event['payload'];
         $playthrough = (string) $payload['playthrough_id'];
@@ -109,9 +145,20 @@ final class ObjectNpcWire
         $npcs = NpcDao::current($db);
         if ($payload['action'] === 'list') return [self::LISTED, $npcs->objectNpcs($playthrough, self::MAX_PER_PLAYTHROUGH)];
 
+        if (array_key_exists('private', $payload) && !is_bool($payload['private'])) {
+            throw new DomainException('object_npc_invalid');
+        }
+        $isPrivate = (bool) ($payload['private'] ?? false);
+        if (array_key_exists('voice_id', $payload)) {
+            $voice = self::resolveVoice($payload['voice_id'], $voicesDir);
+            if ($voice === null) throw new DomainException('object_npc_invalid');
+        } else {
+            $voice = self::voice($voicesDir);
+        }
+
         $registration = new NpcRegistration(NpcActorDao::current($db), NpcRuntimeActorDao::current($db), $npcs);
         $result = $registration->registerObject($playthrough, $payload['actor'], $payload['binding'], trim((string) ($payload['bio'] ?? '')),
-            self::voice(), ProfileDao::current($db)->defaultNpcId());
+            $voice, ProfileDao::current($db)->defaultNpcId(), $isPrivate);
         if (!$result->isAccepted()) {
             throw new DomainException(match ($result->reason) {
                 'talking_object' => 'object_npc_talking_object',
@@ -121,20 +168,36 @@ final class ObjectNpcWire
                 default => 'object_npc_invalid',
             });
         }
-        \Logger::info('[object_npc] registered npc_id='.$result->characterId);
+        \Logger::info('[object_npc] registered npc_id='.$result->characterId.' private='.($isPrivate ? '1' : '0').' voice='.$voice);
 
-        return [self::REGISTERED, [['character_id' => $result->characterId, 'name' => trim((string) $payload['actor']['display_name']),
-            'binding' => $payload['binding']]]];
+        $detail = [
+            'character_id' => $result->characterId,
+            'name' => trim((string) $payload['actor']['display_name']),
+            'binding' => $payload['binding'],
+        ];
+        if ($isPrivate) {
+            $detail['private'] = true;
+        }
+
+        return [self::REGISTERED, [$detail]];
     }
 
-    // One random game voice, chosen once at registration: a local voice sample when the server has any, else a vanilla voice type.
-    private static function voice(): string
+    /** @return list<string> */
+    private static function playableLocalVoices(?string $voicesDir = null): array
     {
         $voices = [];
-        foreach (VoiceSampleStore::listSamples(dirname(__DIR__, 2).'/data/voices') as $sample) {
+        foreach (VoiceSampleStore::listSamples($voicesDir ?? dirname(__DIR__, 2).'/data/voices') as $sample) {
             $voice = (string) ($sample['voice_id'] ?? '');
             if ($voice !== '' && !empty($sample['playable']) && !preg_match('/nodialogue|donotrecord/i', $voice)) $voices[] = $voice;
         }
+
+        return $voices;
+    }
+
+    // One random game voice, chosen once at registration: a local voice sample when the server has any, else a vanilla voice type.
+    private static function voice(?string $voicesDir = null): string
+    {
+        $voices = self::playableLocalVoices($voicesDir);
 
         return $voices === [] ? self::GAME_VOICES[random_int(0, count(self::GAME_VOICES) - 1)] : $voices[random_int(0, count($voices) - 1)];
     }

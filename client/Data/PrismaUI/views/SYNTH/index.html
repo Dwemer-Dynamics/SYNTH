@@ -37,7 +37,7 @@
                 <div id="loading-indicator" role="status" hidden><span class="loading-spinner"></span><span>Loading...</span></div>
                 <div id="empty-message" role="status" hidden><p>No entries in this diary yet.</p></div>
                 <div id="error-message" role="status" hidden>
-                    <p>Diaries are unavailable.</p>
+                    <p>Can't load diaries. Check the SYNTH server.</p>
                     <button id="diaries-exact" class="btn-retry" type="button" hidden>Retry This Entry</button>
                     <button id="diaries-retry" class="btn-retry" type="button">Load Latest Entry</button>
                 </div>
@@ -53,7 +53,7 @@
             </div>
             <button id="life-refresh">↻ Refresh</button>
             <button id="life-back">Menu</button>
-            <button id="life-close" aria-label="Close">×</button>
+            <button id="life-close" aria-label="Close" title="Close (Esc)">×</button>
         </header>
         <p id="home-target" hidden></p>
         <div id="life-summary"><span></span><button id="life-server" type="button" hidden></button></div>
@@ -160,7 +160,7 @@
                 </div>
                 <h1 id="npc-wheel-name"></h1>
                 <p id="npc-wheel-detail"></p>
-                <p id="npc-wheel-chips"><span>Managed</span><span id="companion">Companion</span></p>
+                <p id="npc-wheel-chips"></p>
                 <p class="npc-wheel-actions">
                     <button id="npc-wheel-interact" hidden>Interact</button>
                     <button id="npc-wheel-exchange" hidden>Exchange</button>
@@ -231,13 +231,13 @@
                         </label>
                         <div id="chat-ai" class="row" hidden>
                             <details open>
-                                <summary>AI</summary>
-                                <label>LLM Model <select id="chat-model"></select></label>
+                                <summary id="chat-model-label">Model</summary>
+                                <select id="chat-model" aria-labelledby="chat-model-label"></select>
                             </details>
                             <details id="vanilla-section" open hidden>
                                 <summary>Context</summary>
                                 <button id="chat-vanilla-dialogue" type="button" role="switch" hidden
-                                        title="Add new vanilla dialogue to AI context and recent history. Your choice is saved with your game. Caption display is controlled separately.">Vanilla Dialogue</button>
+                                        title="Show game dialogue and NPC chatter in chat, and let the AI use it. Saved per game.">Vanilla Dialogue</button>
                             </details>
                         </div>
                         <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
@@ -333,7 +333,7 @@
         <button id="exchange-confirm">Open Inventory</button>
     </dialog>
     <dialog id="discard-chat" class="panel" aria-labelledby="discard-title" aria-describedby="discard-warning">
-        <h2 id="discard-title">Discard changes and close chat?</h2>
+        <h2 id="discard-title">Discard Changes And Close Chat?</h2>
         <p id="discard-warning" aria-live="polite"></p>
         <div class="row">
             <button id="keep-chat" autofocus>Keep Editing</button>

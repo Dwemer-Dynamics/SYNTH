@@ -178,6 +178,7 @@ public:
         }
         if (client_.rechat_blocked(line.turn_id) ||
             whisper_turn_blocked(cancellation, binding, line.generation, line.context_sequence) ||
+            dialogue_.is_private_object(actor) ||
             dialogue_.is_deactivated(actor_key(actor))) return;
         const auto current_actor = std::ranges::find_if(
             snapshot->actors(), [&](const core::ActorSnapshot& candidate) {
@@ -447,6 +448,28 @@ public:
         queue(std::move(*rechat));
     }
 
+    // Explicit client-side defense-in-depth: never initiate or continue Rechat after a WHISPER or private object NPC turn.
+    // Published context state (recorded for both WHISPER and private_object publications) takes precedence over
+    // turn-level capture state so subsequent non-private turns sharing turn_cancellation_ (such as bored or
+    // auto_greeting) are never falsely blocked.
+    [[nodiscard]] static bool whisper_turn_blocked(const ContextPublication& context,
+                                                   PlayerDialogue& dialogue,
+                                                   const core::CancellationToken& cancellation,
+                                                   const ContextBinding& binding,
+                                                   std::uint64_t line_generation = 0,
+                                                   std::uint64_t line_sequence = 0) {
+        const auto binding_state = context.whisper_context_state(binding.generation, binding.sequence);
+        const auto line_state = line_sequence != 0
+            ? context.whisper_context_state(line_generation, line_sequence)
+            : std::nullopt;
+        if (binding_state == true || line_state == true) return true;
+        if (binding_state == false || line_state == false) return false;
+        return dialogue.whisper_capture(cancellation) ||
+               dialogue.whisper_capture(binding.cancellation) ||
+               dialogue.private_object_capture(cancellation) ||
+               dialogue.private_object_capture(binding.cancellation);
+    }
+
 private:
     // Atomically retain the emitted actor and parent with their copied world/cancellation owner.
     struct PendingRechat final {
@@ -484,21 +507,11 @@ private:
         return std::nullopt;
     }
 
-    // Explicit client-side defense-in-depth: never initiate or continue Rechat after a WHISPER turn.
-    // Published context state takes precedence over turn-level capture state so subsequent non-WHISPER
-    // turns sharing turn_cancellation_ (such as bored or auto_greeting) are never falsely blocked.
     [[nodiscard]] bool whisper_turn_blocked(const core::CancellationToken& cancellation,
                                             const ContextBinding& binding,
                                             std::uint64_t line_generation = 0,
                                             std::uint64_t line_sequence = 0) {
-        const auto binding_state = context_.whisper_context_state(binding.generation, binding.sequence);
-        const auto line_state = line_sequence != 0
-            ? context_.whisper_context_state(line_generation, line_sequence)
-            : std::nullopt;
-        if (binding_state == true || line_state == true) return true;
-        if (binding_state == false || line_state == false) return false;
-        return dialogue_.whisper_capture(cancellation) ||
-               dialogue_.whisper_capture(binding.cancellation);
+        return whisper_turn_blocked(context_, dialogue_, cancellation, binding, line_generation, line_sequence);
     }
 
     [[nodiscard]] std::uint64_t request_timeout_ms() const noexcept {

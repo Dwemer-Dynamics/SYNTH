@@ -29,7 +29,7 @@
             {
                 "Playback": [
                     ["Audio.VoiceVolume", "AI Voice Volume", "integer", "Volume of AI NPC voices.", 0.0, 100.0, 5.0],
-                    ["Audio.HeadVoiceVolume", "Narrator / Player TTS Volume", "integer", "Narrator and player voice volume, relative to AI Voice Volume. 100% keeps the same level.", 0.0, 200.0, 5.0],
+                    ["Audio.HeadVoiceVolume", "Narrator & Player Volume", "integer", "Narrator and player voice volume, relative to AI Voice Volume. 100% keeps the same level.", 0.0, 200.0, 5.0],
                     ["Audio.Enable3DPlayback", "Enable 3D Audio Playback", "toggle", "Play each NPC's voice from their position. Off plays voices centred."],
                     ["Audio.DuckMusic", "Lower Music During Speech", "toggle", "Lower game music while AI voices play."],
                     ["Audio.Muffle", "Muffle NPC Speech", "toggle", "Soften 3D NPC voices behind obstacles and underwater."],
@@ -219,6 +219,7 @@
         actions.append(visit, cancel);
         box.append(question, actions);
         sections.before(box);
+        hideHelp();
         cancel.focus();
         box.scrollIntoView({ block: 'center' });
     }
@@ -418,9 +419,17 @@
         helpTip.hidden = true;
     }
 
+    // True when an open dialog or confirmation that does not hold the control covers the page.
+    function coveredByDialog(control) {
+        const dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], .mcm-confirm');
+        return Array.prototype.some.call(dialogs, dialog =>
+            !dialog.contains(control) && !dialog.hidden && dialog.getClientRects().length > 0);
+    }
+
     // Keep the popup outside the scrolling grid and prefer space clear of other controls.
     function placeHelp() {
         if (!helpRow) return;
+        if (!helpRow.isConnected || coveredByDialog(helpRow)) return hideHelp();
         const box = helpRow.getBoundingClientRect();
         const bounds = byId('mcm-page').getBoundingClientRect();
         helpTip.hidden = !box.width || box.top < bounds.top || box.bottom > bounds.bottom ||
@@ -466,6 +475,18 @@
     window.addEventListener('scroll', placeHelp, true);
     window.addEventListener('resize', placeHelp);
     window.addEventListener('blur', hideHelp);
+    // Hide the tip without waiting for a pointer move if a dialog opens or its row unmounts.
+    if (typeof MutationObserver === 'function' && document.body) {
+        new MutationObserver(records => {
+            if (!helpRow) return;
+            if (records.some(record => !helpTip.contains(record.target))) placeHelp();
+        }).observe(document.body, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            attributeFilter: ['hidden', 'class', 'open']
+        });
+    }
 
     // Game units per metre for distance sliders; stored values stay in game units.
     const UNITS_PER_METRE = 70;
@@ -588,9 +609,9 @@
         const build = valid && typeof sample.build === 'string' && /^[!-~]{1,96}$/.test(sample.build) &&
             sample.build !== 'unknown' ? sample.build : 'Unknown';
         const session = valid ? sample.session : null;
-        const readiness = session === 'ready' ? 'Ready' : session === 'not_ready' ? 'Not ready' : 'Unknown';
+        const readiness = session === 'ready' ? 'Ready' : session === 'not_ready' ? 'Not Ready' : 'Unknown';
         const card = element('section', 'settings-section');
-        card.append(element('h2', '', refreshed ? 'Status at last successful Refresh' : valid ? 'Status when opened' : 'Status'));
+        card.append(element('h2', '', refreshed ? 'Status At Last Refresh' : valid ? 'Status When Opened' : 'Status'));
         for (const [label, value, help, note] of [
             ['SYNTH Plugin', build, 'Version of the running SYNTH plugin.'],
             ['SYNTH Session', readiness, 'Local readiness only. Does not check the server or confirm initialization.',
@@ -638,6 +659,7 @@
                 box.append(element('span', '', 'Discard unconfirmed local changes and open Utilities?'), actions);
                 open.disabled = true;
                 card.append(box);
+                hideHelp();
                 cancel.focus();
                 return;
             }
@@ -873,7 +895,7 @@
         const expand = expanded => {
             rest.hidden = !expanded;
             more.setAttribute('aria-expanded', String(expanded));
-            more.textContent = expanded ? 'Show Fewer' : 'Show ' + rest.childElementCount + ' more';
+            more.textContent = expanded ? 'Show Fewer' : 'Show ' + rest.childElementCount + ' More';
         };
         expand(false);
         more.onclick = () => expand(rest.hidden);
@@ -883,6 +905,7 @@
             review.close();
             discardGlobals.click();
         };
+        hideHelp();
         review.showModal();
         first.parentElement.scrollTop = 0;
     }
@@ -1353,6 +1376,7 @@
                     for (const result of npcGrid.children) result.onclick = null;
                     byId('known-title').textContent = 'Known NPC · Result ' + (knownOffset + index + 1);
                     identity.textContent = 'Checking known NPC…';
+                    hideHelp();
                     knownDialog.showModal();
                 } else {
                     // Inline detail leaves the filter reachable while the selection is fixed.

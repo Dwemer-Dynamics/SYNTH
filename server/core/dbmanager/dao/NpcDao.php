@@ -289,21 +289,20 @@ class NpcDao
     }
 
     /**
-     * Object NPCs (managers/NpcRegistration/ObjectNpcWire): stores one aimed item as a public NPC of its playthrough in one
-     * transaction. The item's game identity becomes an ordinary actor identity, the NPC row carries the talking-object binding,
-     * and core_npc_actor links its plugin and local reference id when no other character holds that link. Refused (nothing
-     * stored, the reason returned) when the item is a talking object of this playthrough, is already an NPC, or the
-     * playthrough already has $limit object NPCs.
+     * Object NPCs (managers/NpcRegistration/ObjectNpcWire): stores one aimed item as a public or private NPC of its playthrough in
+     * one transaction. The item's game identity becomes an ordinary actor identity, the NPC row carries the talking-object binding
+     * and metadata.private, and core_npc_actor links its plugin and local reference id when no other character holds that link.
+     * Refused (nothing stored, the reason returned) when the item is a talking object of this playthrough, is already an NPC, or
+     * the playthrough already has $limit object NPCs.
      *
      * @param array{ref_plugin: string, ref_id: string, base_plugin: string, base_id: string} $binding normalized
      * @return array{id: int}|array{reason: string}
      */
     public function registerObjectNpc(string $playthroughId, string $fullFormId, string $plugin, string $localId, array $binding,
-        string $name, string $bio, string $voice, ?int $profileId, int $limit): array
+        string $name, string $bio, string $voice, ?int $profileId, int $limit, bool $isPrivate = false): array
     {
         $json = json_encode($binding, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-
-        return $this->inTransaction(function () use ($playthroughId, $fullFormId, $plugin, $localId, $json, $name, $bio, $voice, $profileId, $limit): array {
+        $work = function () use ($playthroughId, $fullFormId, $plugin, $localId, $json, $name, $bio, $voice, $profileId, $limit, $isPrivate): array {
             $db = $this->connection();
             // One registration at a time per playthrough, so the limit and the uniqueness checks see every committed row.
             $db->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-object-npc:' || ?, 0))", [$playthroughId]);
@@ -311,7 +310,7 @@ class NpcDao
             if ($this->objectNpcBound($playthroughId, $json)) return ['reason' => 'exists'];
             if ((int) $db->fetchOne('SELECT count(*) FROM public.core_npc WHERE scope_playthrough_id = ? AND object_binding IS NOT NULL',
                 [$playthroughId]) >= $limit) return ['reason' => 'registry_full'];
-            $identities = ActorIdentityDao::current();
+            $identities = ActorIdentityDao::using($this->entityManager);
             $identity = $identities->lockFo4Identity($fullFormId, $plugin, $playthroughId)
                 ?? $identities->insertFo4($fullFormId, $plugin, $playthroughId, $name);
             if ($identity === null) throw new \RuntimeException('Unable to persist the object NPC identity.');
@@ -323,17 +322,76 @@ class NpcDao
                  VALUES (?, ?, 0, 0, ?, ?, ?, ?, ?, CAST(? AS jsonb), '{}'::jsonb, 0, ?, ?, CAST(? AS jsonb)) RETURNING id",
                 [$identity, $name, $bio === '' ? null : $bio, 'An object that has come alive as a character. It can hear and talk, nothing more.',
                     $voice === '' ? null : $voice, $fullFormId, $profileId,
-                    json_encode(['source' => 'synth', 'game' => 'fo4', 'object_npc' => true], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                    json_encode(['source' => 'synth', 'game' => 'fo4', 'object_npc' => true, 'private' => $isPrivate], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                     md5('synth:npc:actor:'.$identity), $playthroughId, $json]
             );
             if ($id === false || $id === null) throw new \RuntimeException('Unable to persist the object NPC.');
             // The global plugin link is only taken while free: another playthrough's character keeps an earlier one.
             if ($db->fetchOne('SELECT 1 FROM public.core_npc_actor WHERE refid = ? AND plugin = ?', [$localId, $plugin]) === false) {
-                NpcActorDao::current()->save(['refid' => $localId, 'plugin' => $plugin, 'character_id' => (int) $id, 'name' => $name]);
+                NpcActorDao::using($this->entityManager)->save(['refid' => $localId, 'plugin' => $plugin, 'character_id' => (int) $id, 'name' => $name]);
             }
 
             return ['id' => (int) $id];
-        });
+        };
+        // Never open a management transaction inside an already-open caller legacy transaction.
+        $driver = $this->connection()->getDriver();
+        if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver) {
+            $session = $driver->session();
+            if (!$session->isTransactionIdle()) {
+                return $work();
+            }
+            if (!method_exists($session, 'withManagementTransaction')) {
+                $session->execQuery('BEGIN');
+                try {
+                    $result = $work();
+                    $session->execQuery('COMMIT');
+                    return $result;
+                } catch (\Throwable $error) {
+                    $session->execQuery('ROLLBACK');
+                    throw $error;
+                }
+            }
+        }
+
+        return $this->inTransaction($work);
+    }
+
+    /** True when the NPC row is an object NPC marked private (metadata.private = true). */
+    public function isPrivateObject(int $npcId): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_npc
+              WHERE id = ? AND object_binding IS NOT NULL
+                AND jsonb_typeof(metadata) = 'object'
+                AND metadata->'private' = 'true'::jsonb",
+            [$npcId]
+        ) !== false;
+    }
+
+    /** True when the actor identity is bound to a private object NPC (metadata.private = true). */
+    public function isPrivateObjectByActorIdentity(int $actorIdentityId): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_npc
+              WHERE actor_identity_id = ? AND object_binding IS NOT NULL
+                AND jsonb_typeof(metadata) = 'object'
+                AND metadata->'private' = 'true'::jsonb",
+            [$actorIdentityId]
+        ) !== false;
+    }
+
+    /** True when the Fallout 4 actor identity is bound to a private object NPC (metadata.private = true). */
+    public function isPrivateObjectByActor(string $formId, string $originPlugin, string $playthroughId): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_npc n
+              JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
+             WHERE a.game = 'fo4' AND upper(a.full_form_id) = upper(?) AND lower(a.origin_plugin) = lower(?) AND a.playthrough_id = ?
+               AND n.object_binding IS NOT NULL
+               AND jsonb_typeof(n.metadata) = 'object'
+               AND n.metadata->'private' = 'true'::jsonb",
+            [$formId, $originPlugin, $playthroughId]
+        ) !== false;
     }
 
     /** True when an object NPC of this playthrough is bound to this exact item (the binding as JSON). */
@@ -353,12 +411,14 @@ class NpcDao
         ) !== false;
     }
 
-    /** The object NPCs of one playthrough, oldest first. @return list<array{binding: array<string, mixed>, name: string}> */
+    /** The object NPCs of one playthrough, oldest first. @return list<array{binding: array<string, mixed>, name: string, private?: true}> */
     public function objectNpcs(string $playthroughId, int $limit): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT npc_name, object_binding::text AS binding FROM public.core_npc
-              WHERE scope_playthrough_id = ? AND object_binding IS NOT NULL ORDER BY id LIMIT ?', [$playthroughId, max(1, $limit)]
+            "SELECT npc_name, object_binding::text AS binding,
+                    (jsonb_typeof(metadata) = 'object' AND metadata->'private' = 'true'::jsonb) AS is_private
+               FROM public.core_npc
+              WHERE scope_playthrough_id = ? AND object_binding IS NOT NULL ORDER BY id LIMIT ?", [$playthroughId, max(1, $limit)]
         );
 
         return array_map(static function (array $row): array {
@@ -367,7 +427,12 @@ class NpcDao
             $binding = [];
             foreach (['ref_plugin', 'ref_id', 'base_plugin', 'base_id'] as $key) $binding[$key] = $stored[$key] ?? null;
 
-            return ['binding' => $binding, 'name' => (string) $row['npc_name']];
+            $entry = ['binding' => $binding, 'name' => (string) $row['npc_name']];
+            if (in_array($row['is_private'] ?? false, [true, 't', 'true', 1, '1'], true)) {
+                $entry['private'] = true;
+            }
+
+            return $entry;
         }, $rows);
     }
 

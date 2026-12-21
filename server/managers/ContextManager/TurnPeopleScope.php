@@ -65,15 +65,15 @@ final class TurnPeopleScope
         }
         $authoritativePeople = $hasAuthoritativeRequestAudience ? $requestAudienceSnapshot : $resolvedRechatPeople;
 
-        // Whisper alone is listener-private. Close keeps its captured small-group audience as hearers.
-        if (function_exists('isWhisperExecutionMode') &&
+        // Whisper and private object NPC turns are listener-private. Close keeps its captured small-group audience as hearers.
+        $privateObjectTurn = \Synth\Bootstrap::config('SYNTH_PRIVATE_OBJECT_TURN') === true;
+        if (($privateObjectTurn || (function_exists('isWhisperExecutionMode') && isWhisperExecutionMode())) &&
             function_exists('buildPrivateConversationPeople') &&
-            isWhisperExecutionMode() &&
             in_array($gameRequest[0] ?? "", $playerInputEventTypes, true)) {
             $privatePeople = buildPrivateConversationPeople(\Synth\Bootstrap::config("SYNTH_NAME") ?? "");
             if ($privatePeople !== "") {
                 $authoritativePeople = $privatePeople;
-                \Logger::info("Scoped CACHE_PEOPLE for " . (\Synth\Bootstrap::config("SYNTH_EXECUTION_MODE") ?? "private") .
+                \Logger::info("Scoped CACHE_PEOPLE for " . ($privateObjectTurn ? "private_object" : (\Synth\Bootstrap::config("SYNTH_EXECUTION_MODE") ?? "private")) .
                     " " . ($gameRequest[0] ?? "input") . ": " . $privatePeople);
             }
         }
@@ -182,7 +182,7 @@ final class TurnPeopleScope
                     'localts' => time(),
                     'people'=> $eventPeople,
                     'location'=>\Synth\Bootstrap::config("CACHE_LOCATION"),
-                    'party'=>\Synth\Bootstrap::config("CACHE_PARTY"),
+                    'party'=> $privateObjectTurn ? '' : \Synth\Bootstrap::config("CACHE_PARTY"),
                 );
 
                 if ($gameRequest[0] === "chat") {

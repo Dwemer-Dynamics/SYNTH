@@ -925,7 +925,7 @@ public:
             !terminal_.load(std::memory_order_acquire)) {
             if (outcome.context_binding.sequence != 0)
                 record_whisper_context(outcome.context_binding.generation, outcome.context_binding.sequence,
-                                       controls.mode == "WHISPER");
+                                       controls.mode == "WHISPER" || controls.private_object);
             if (quest_events_enabled_) quest_events_.acknowledge_journal(owned_snapshot, outcome.context_binding.sequence);
             std::scoped_lock lock{world_context_mutex_};
             if (snapshot.generation().value() != acknowledged_world_generation_ ||
@@ -1006,8 +1006,8 @@ public:
     // The daily routines the last accepted context carried; the session pumps them on the game thread.
     [[nodiscard]] NpcScheduleBook& schedules() noexcept { return schedules_; }
 
-    // Returns true for a completed WHISPER publication, false for a completed non-WHISPER
-    // publication, and std::nullopt when (generation, sequence) is unknown or evicted.
+    // Returns true for a completed WHISPER or private object publication, false for a completed
+    // non-private publication, and std::nullopt when (generation, sequence) is unknown or evicted.
     [[nodiscard]] std::optional<bool> whisper_context_state(std::uint64_t generation, std::uint64_t sequence) const {
         if (sequence == 0) return std::nullopt;
         std::scoped_lock lock{whisper_contexts_mutex_};

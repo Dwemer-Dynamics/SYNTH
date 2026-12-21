@@ -290,7 +290,10 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         panel.hidden = false;
         server.hidden = !granted;
         byId('life-title').textContent = home ? 'Server Home' : 'Background Life';
-        byId('life-close').textContent = home ? '× Close' : '×';
+        const closeBtn = byId('life-close');
+        closeBtn.textContent = '×';
+        closeBtn.setAttribute('aria-label', home ? 'Close Server Home' : 'Close Background Life');
+        closeBtn.title = 'Close (Esc)';
         back.textContent = home || fromWheel ? 'Back' : 'Menu';
         tabs.hidden = refresh.hidden = content.hidden = !!home && !home.read;
         if (home) {

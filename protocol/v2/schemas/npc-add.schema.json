@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://synth.local/protocol/v2/schemas/npc-add.schema.json",
-  "title": "SYNTH v2 object NPCs (npc.object.v1): make one exact item a public NPC of the playthrough, or list the playthrough's object NPCs",
+  "title": "SYNTH v2 object NPCs (npc.object.v1): make one exact item a public or private NPC of the playthrough, or list the playthrough's object NPCs",
   "type": "object",
   "additionalProperties": false,
   "required": ["kind", "action", "playthrough_id"],
@@ -15,6 +15,15 @@
       "type": "string",
       "maxLength": 1000,
       "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+    },
+    "private": {
+      "type": "boolean"
+    },
+    "voice_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.-]+$"
     }
   },
   "if": {"properties": {"action": {"const": "register"}}},
@@ -30,7 +39,7 @@
       "binding": {"properties": {"ref_plugin": {"type": "string"}}}
     }
   },
-  "else": {"not": {"anyOf": [{"required": ["actor"]}, {"required": ["binding"]}, {"required": ["bio"]}]}},
+  "else": {"not": {"anyOf": [{"required": ["actor"]}, {"required": ["binding"]}, {"required": ["bio"]}, {"required": ["private"]}, {"required": ["voice_id"]}]}},
   "$defs": {
     "registered": {
       "title": "The JSON detail of status object_npc_registered: the new NPC",
@@ -40,7 +49,8 @@
       "properties": {
         "character_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
         "name": {"type": "string", "minLength": 1, "maxLength": 64},
-        "binding": {"$ref": "narrator.schema.json#/$defs/object_identity"}
+        "binding": {"$ref": "narrator.schema.json#/$defs/object_identity"},
+        "private": {"type": "boolean"}
       }
     },
     "listed": {
@@ -50,7 +60,8 @@
       "required": ["binding", "name"],
       "properties": {
         "binding": {"$ref": "narrator.schema.json#/$defs/object_identity"},
-        "name": {"type": "string", "minLength": 1, "maxLength": 255}
+        "name": {"type": "string", "minLength": 1, "maxLength": 255},
+        "private": {"type": "boolean"}
       }
     },
     "refusal": {

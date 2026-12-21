@@ -115,8 +115,27 @@ function synth_rechat_scene_context_locked($connection, array $event, bool $ownF
         $deactivatedKeys = [];
     }
     // Preserve the hearing payload for prompts, actions and history. Only speaker ranking reads this intersection.
+    // A private object NPC root never attaches a shared conversation group.
     $speakers = [];
-    if (isset($policy['rechat_roster']) || (intval($policy['manual_group'] ?? 0) === 1 && $rootAudience === null)) {
+    $rootPrivateObject = false;
+    $rootTarget = is_array($root['target'] ?? null) ? $root['target'] : null;
+    if ($rootTarget !== null
+        && is_string($rootTarget['form_id'] ?? null) && $rootTarget['form_id'] !== ''
+        && is_string($rootTarget['origin_plugin'] ?? null) && $rootTarget['origin_plugin'] !== ''
+        && is_string($rootTarget['playthrough_id'] ?? null) && $rootTarget['playthrough_id'] !== '') {
+        $privateRootResult = @pg_query_params($connection,
+            "SELECT 1 FROM public.core_npc n
+              JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
+             WHERE a.game = 'fo4' AND upper(a.full_form_id) = upper($1) AND lower(a.origin_plugin) = lower($2) AND a.playthrough_id = $3
+               AND n.object_binding IS NOT NULL
+               AND jsonb_typeof(n.metadata) = 'object'
+               AND n.metadata->'private' = 'true'::jsonb
+             LIMIT 1",
+            [$rootTarget['form_id'], $rootTarget['origin_plugin'], $rootTarget['playthrough_id']]);
+        if ($privateRootResult === false) throw new RuntimeException('rechat_scene_query_failed');
+        $rootPrivateObject = pg_num_rows($privateRootResult) > 0;
+    }
+    if (!$rootPrivateObject && (isset($policy['rechat_roster']) || (intval($policy['manual_group'] ?? 0) === 1 && $rootAudience === null))) {
         $roster = isset($policy['rechat_roster']) ? json_decode($policy['rechat_roster'], true, flags: JSON_THROW_ON_ERROR)
             : array_merge([$root['target']], $root['audience'] ?? []);
         $speakers['group_speakers'] = synth_rechat_group_speakers($roster, $root, $payload, $deactivatedKeys);
@@ -522,6 +541,7 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             if (!$found) throw new LogicException('Dialogue route speaker outside captured context');
         }
         $spectating = false;
+        $privateObjectSpeaker = $speakerKey !== null && synth_protocol_is_private_object_npc($db, $speaker);
         if (($event['payload']['kind'] ?? '')==='bored' && in_array('dialogue.ambient_npc',$event['capabilities'] ?? [],true)) {
             require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/synth_ambient_npc.php';
             if (synth_ambient_npc_projection($event)===null) throw new LogicException('ambient_origin_not_prepared');
@@ -533,10 +553,11 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             $npc = $speakerKey !== null && $speakerKey !== synth_rechat_actor_key($context['player'] ?? []);
             $projected = $npc && \Synth\Managers\ContextManager\Spectator::npcTurn();
             $spectating = $projected || ($npc && \Synth\Managers\ContextManager\Spectator::protects($db, $event));
+            $routeContext = $privateObjectSpeaker ? ['player' => $context['player'] ?? null, 'target' => $context['target'] ?? null, 'audience' => []] : $context;
             // A prepared player line cannot become NPC dialogue by dropping its listener. Recover the
             // original input fallback only for turns that started outside the projected scene.
-            $route = $projected ? synth_rechat_resolve_listener($speaker, $metadata, $context)
-                : synth_response_listener_route($speaker, $metadata, $context, $event);
+            $route = $projected ? synth_rechat_resolve_listener($speaker, $metadata, $routeContext)
+                : synth_response_listener_route($speaker, $metadata, $routeContext, $event);
             $form = trim((string) ($metadata['listener_formid'] ?? $metadata['metadata']['listener_formid'] ?? ''));
             if ($spectating && (($line['payload']['native_turn'] ?? false) === true
                 || strcasecmp($form, '0x00000014') === 0
@@ -582,13 +603,13 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             $marked=json_decode($wire,true,flags:JSON_THROW_ON_ERROR);
             $marked['payload']['receipt_required']=true;
             // Only the enrolled wire may carry a timing offer. Rollback leaves ordinary delivery unchanged.
-            if ($voiced && synth_protocol_owns_rechat($event) && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)
+            if ($voiced && !$privateObjectSpeaker && synth_protocol_owns_rechat($event) && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)
                 && !$spectating && !isset($marked['payload']['gesture']) && !isset($marked['payload']['drunk_until_ticks'])
                 && strlen($marked['payload']['text'] ?? '') <= 160) {
                 $mood = strtolower(trim(strval($metadata['metadata']['mood'] ?? '')));
                 $marked['payload']['rechat_timing'] = $mood === 'angry' ? 'interrupt' : 'overlap';
             }
-            if (synth_rechat_can_prepare($event) && !$spectating && !isset($marked['payload']['gesture'])
+            if (!$privateObjectSpeaker && synth_rechat_can_prepare($event) && !$spectating && !isset($marked['payload']['gesture'])
                 && !isset($marked['payload']['drunk_until_ticks'])) {
                 $marked['payload']['rechat_timing']='prepare';
             }

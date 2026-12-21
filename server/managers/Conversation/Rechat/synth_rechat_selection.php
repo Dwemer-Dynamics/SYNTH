@@ -24,6 +24,15 @@ function synth_rechat_npc_manually_deactivated(array $npc): bool
         && ($activation['reason'] ?? null)==='manual_off';
 }
 
+// True when an NPC row is a private object NPC (metadata.private = true), which never enters Rechat.
+function synth_rechat_npc_is_private_object(array $npc): bool
+{
+    if (empty($npc['object_binding'])) return false;
+    $metadata=$npc['metadata'] ?? null;
+    if (is_string($metadata)) $metadata=json_decode($metadata,true);
+    return is_array($metadata) && ($metadata['private'] ?? false)===true;
+}
+
 // Apply the same known native life/posture exclusions to the previous speaker and every candidate.
 function synth_rechat_candidate_available(array $candidate): bool
 {
@@ -31,7 +40,7 @@ function synth_rechat_candidate_available(array $candidate): bool
     if (!synth_rechat_state_available(is_array($state) ? $state : [])) return false;
     if (($candidate['manually_deactivated'] ?? false)===true) return false;
     $npc=$candidate['npc'];
-    if (is_array($npc) && synth_rechat_npc_manually_deactivated($npc)) return false;
+    if (is_array($npc) && (synth_rechat_npc_manually_deactivated($npc) || synth_rechat_npc_is_private_object($npc))) return false;
     $race=strval($state['race'] ?? '').' '.strval($npc['race'] ?? '');
     // Native editor IDs concatenate words; expose their categories to the legacy whole-word classifier.
     $npc['race']=$race.' '.preg_replace('/(?<=[a-z])(?=[A-Z])/', ' ', $race)

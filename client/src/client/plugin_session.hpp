@@ -370,10 +370,11 @@ public:
             if (dubs_.enabled()) speech_.prepare_dubs();
         }
         portraits_.enable(variant == core::RuntimeVariant::flat && configuration_.behavior.auto_portraits);
-        dialogue_.route_object_npcs({[this](const core::RuntimeSnapshot& snapshot) { return object_npcs_.aimed(snapshot); },
-            [this](const core::RuntimeSnapshot& snapshot, const context::ActorIdentity& identity) {
-                return object_npcs_.locate(snapshot, identity);
-            }});
+        dialogue_.route_object_npcs({[this](const core::RuntimeSnapshot& snapshot, bool* is_private) { return object_npcs_.aimed(snapshot, is_private); },
+            [this](const core::RuntimeSnapshot& snapshot, const context::ActorIdentity& identity, bool* is_private) {
+                return object_npcs_.locate(snapshot, identity, is_private);
+            },
+            [this](const protocol_native::Identity& actor) { return object_npcs_.is_private_actor(actor); }});
     }
 
     PluginSession(const PluginSession&) = delete;
@@ -2003,6 +2004,8 @@ public:
         }
         const auto controls = voice->controls;
         const auto target = voice->target ? identity(*voice->target) : identity(snapshot->player());
+        if (voice->object_npc_private || (voice->object_npc && object_npcs_.is_private_actor(target)))
+            dialogue_.mark_private_object_capture(voice->turn, true);
         // An object NPC is an item: there is no actor to capture (npc.object.v1).
         if (voice->target && !voice->object_npc && !enrich_selected_actor(snapshot, target)) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
@@ -2338,6 +2341,7 @@ private:
                                           protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
                                           bool (*chat_composing)() noexcept = nullptr, bool object_npc = false) {
         const auto controls = retained_controls.value_or(server_control_.state().selection);
+        const bool private_object = controls.private_object || (object_npc && object_npcs_.is_private_actor(target));
         // Auto Chat watches only typed and voice turns; external Ask and prompts are refused, never rerouted.
         if (!retained_controls && controls.mode == "AUTOCHAT") {
             push_notification("SYNTH Auto Chat accepts only typed or voice input; the external request was not sent");
@@ -2350,6 +2354,7 @@ private:
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
         const auto owner = begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line);
+        if (private_object) dialogue_.mark_private_object_capture(owner, true);
         if (FillerAdmission::available(filler_variant_) && retained_controls && intent == protocol_native::TextIntent::conversation &&
             controls.mode == "STANDARD" && controls.audience == protocol_native::AudienceIntent::normal &&
             (!chat_composing || !chat_composing()) && filler_quiet(chat_composing != nullptr)) {
