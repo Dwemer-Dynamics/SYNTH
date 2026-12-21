@@ -1,44 +1,43 @@
-/* Override the shared theme’s important table padding within this page only. */
-.worldknowledge-audit-page .worldknowledge-audit-panel { padding: 20px; border-radius: 8px; }
-.worldknowledge-audit-page .synth-status { margin: 10px 0 0; font-size: .95em; }
-.worldknowledge-audit-page .synth-table-scroll { box-sizing: border-box; width: 100%; margin-top: 20px; padding: 12px; border: 1px solid var(--synth-border); border-radius: 10px; }
-.worldknowledge-audit-page .synth-table { margin: 0; border: 0; min-width: 760px; font-size: 12px; }
-.worldknowledge-audit-page .synth-table th { position: sticky; top: -12px; z-index: 2; padding: 12px 10px !important; white-space: normal; font-size: .95em; font-weight: 700; border-bottom: 2px solid var(--synth-border); }
-.worldknowledge-audit-page .synth-table td { padding: 10px !important; font-size: inherit; line-height: 1.5; }
-@media (max-width: 900px) {
-    .worldknowledge-audit-page .worldknowledge-audit-panel { padding: 14px; }
-    .worldknowledge-audit-page .synth-table :is(th, td) { padding: 8px !important; }
+/*
+  Privacy-preserving 5-column World Knowledge Retrieval Audit (templates/control-worldknowledge-audit.twig).
+*/
+.worldknowledge-audit-page .audit-toolbar {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 10px;
 }
-.worldknowledge-audit-page .audit-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 20px; margin-top: 16px; }
-.worldknowledge-audit-page .audit-toolbar :is(nav, form) { gap: 6px 10px; margin: 0; min-width: 0; }
-.worldknowledge-audit-page .control-filters label { display: grid; gap: 2px; min-width: 0; max-width: 100%; font-size: 11px; font-weight: 600; }
-.worldknowledge-audit-page .control-filters label.control-check { display: flex; gap: 6px; min-height: 30px; }
-.worldknowledge-audit-page .control-filters :is(input, select) { width: auto; min-width: 0; max-width: 100%; min-height: 30px; margin: 0; padding: 4px 8px; font-size: 12px; }
-.worldknowledge-audit-page .control-filters input[type="checkbox"] { width: 16px; min-height: 0; height: 16px; padding: 0; }
-.worldknowledge-audit-page .control-filters input[type="search"] { width: 13rem; }
-.worldknowledge-audit-page .control-filters button { min-height: 30px !important; margin: 0 !important; padding: 7px 12px !important; font-size: 12px !important; line-height: 1.2; }
-.worldknowledge-audit-page .synth-table { table-layout: fixed; }
-.worldknowledge-audit-page col:nth-child(1) { width: 14%; }
-.worldknowledge-audit-page col:nth-child(2) { width: 10%; }
-.worldknowledge-audit-page col:nth-child(3) { width: 18%; }
-.worldknowledge-audit-page col:nth-child(4) { width: 36%; }
-.worldknowledge-audit-page col:nth-child(5) { width: 22%; }
-.worldknowledge-audit-page .synth-pill { display: inline-block; box-sizing: border-box; min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal; padding: 2px 3px; font-size: 11px; line-height: 1.4; }
-.worldknowledge-audit-page .audit-toggle { min-height: 30px !important; padding: 4px 10px !important; margin: 0 8px 2px 0 !important; font-size: 12px !important; }
-.worldknowledge-audit-page .audit-toggle::before { content: "▸ "; }
-.worldknowledge-audit-page .audit-toggle[aria-expanded="true"]::before { content: "▾ "; }
-.worldknowledge-audit-page .synth-table td.audit-detail { padding: 4px 10px 14px 24px !important; background: var(--synth-surface-2); }
-@media (min-width: 901px) {
-    .worldknowledge-audit-page .synth-table-scroll { max-height: max(320px, calc(100dvh - 420px)); }
+.worldknowledge-audit-page .control-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.worldknowledge-audit-page .control-filters label { margin: 0 !important; min-width: 150px; }
+.worldknowledge-audit-page .control-filters input[name="request_id"] { min-width: 260px; font-family: var(--synth-font-mono); font-size: .82rem; }
+.worldknowledge-audit-page .control-filter-actions { display: flex; gap: 6px; }
+
+.worldknowledge-audit-page .wk-audit-table { width: 100%; min-width: 760px; }
+.worldknowledge-audit-page .wk-audit-table .col-time { width: 17%; }
+.worldknowledge-audit-page .wk-audit-table .col-request { width: 25%; }
+.worldknowledge-audit-page .wk-audit-table .col-status { width: 12%; }
+.worldknowledge-audit-page .wk-audit-table .col-routing { width: 16%; }
+.worldknowledge-audit-page .wk-audit-table .col-topics { width: 30%; }
+
+.worldknowledge-audit-page .wk-audit-topics-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.worldknowledge-audit-page .wk-audit-toggle[aria-expanded="true"] {
+    border-color: var(--synth-accent); background: var(--synth-accent-selected); color: var(--synth-accent);
 }
-@media (max-width: 1000px) {
-    .worldknowledge-audit-page .synth-table td:nth-child(2) { padding-inline: 3px !important; }
+.worldknowledge-audit-page .wk-audit-names { font-size: .8rem; color: var(--synth-text-muted); overflow-wrap: anywhere; }
+.worldknowledge-audit-page tr.wk-audit-row.is-open > td { background: rgba(242, 154, 46, .07); border-bottom-color: transparent; }
+.worldknowledge-audit-page tr.wk-audit-detail > td {
+    padding: 8px 14px 14px 24px; background: rgba(0, 0, 0, .2); border-bottom: 1px solid rgba(242, 154, 46, .28);
 }
+
+.worldknowledge-audit-page .wk-audit-topic-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.worldknowledge-audit-page .wk-audit-topic-table th {
+    padding: 6px 8px; text-align: left; color: var(--synth-accent); font-size: .74rem;
+    border-bottom: 1px solid rgba(242, 154, 46, .28); background: transparent;
+}
+.worldknowledge-audit-page .wk-audit-topic-table td {
+    padding: 5px 8px; border-bottom: 1px solid rgba(255, 255, 255, .07); background: transparent;
+}
+.worldknowledge-audit-page .wk-audit-topic-table tr:last-child td { border-bottom: 0; }
+.worldknowledge-audit-page .wk-audit-empty { margin: 4px 0 0; font-size: .84rem; }
+
 @media (max-width: 600px) {
-    .worldknowledge-audit-page .control-filters label { flex: 1 1 100%; }
-    .worldknowledge-audit-page .control-filters label.control-check { flex: 1 1 auto; min-height: 44px; }
-    .worldknowledge-audit-page .control-filters :is(select, input[type="search"]) { min-height: 44px; width: 100%; }
-    .worldknowledge-audit-page .control-filters button { min-height: 44px !important; }
-    .worldknowledge-audit-page .audit-toggle { min-height: 36px !important; padding-inline: 12px !important; }
-    .worldknowledge-audit-page .synth-table td.audit-detail { padding-left: 10px !important; }
+    .worldknowledge-audit-page .control-filters input[name="request_id"] { min-width: 0; width: 100%; }
+    .worldknowledge-audit-page tr.wk-audit-detail > td { padding-left: 10px; }
 }

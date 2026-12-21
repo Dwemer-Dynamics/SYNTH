@@ -388,11 +388,23 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
     $query = $request->getQueryParams();
     $tab = $tabOf($query);
     if ($request->getUri()->getPath() === $synthUiBasePath . '/configuration') {
-        if ($tab === 'worldknowledge' && in_array($query['view'] ?? null, ['world', 'people', 'facts', 'rumors'], true)) {
-            return $renderPage($request, $response, [
-                'template' => 'worldknowledge-play.twig', 'menu' => 'world', 'tab' => 'worldknowledge',
-                'no_store' => true, 'vars' => ['knowledge_view' => $query['view']],
-            ]);
+        if ($tab === 'worldknowledge') {
+            $wkView = is_string($query['view'] ?? null) ? $query['view'] : 'articles';
+            if (in_array($wkView, ['catalog-admin', 'authored-admin', 'dynamic', 'world'], true)) {
+                return $renderPage($request, $response, [
+                    'template' => 'worldknowledge.twig', 'menu' => 'world', 'tab' => 'worldknowledge',
+                    'no_store' => true, 'vars' => ['knowledge_view' => $wkView === 'world' ? 'dynamic' : $wkView],
+                ]);
+            }
+            if (in_array($wkView, ['gameplay', 'rumors', 'facts', 'people'], true)) {
+                $listMode = is_string($query['list'] ?? null) && in_array($query['list'], ['rumors', 'learned'], true)
+                    ? $query['list']
+                    : ($wkView === 'facts' || $wkView === 'people' ? 'learned' : 'rumors');
+                return $renderPage($request, $response, [
+                    'template' => 'worldknowledge-play.twig', 'menu' => 'world', 'tab' => 'worldknowledge',
+                    'no_store' => true, 'vars' => ['knowledge_view' => 'gameplay', 'knowledge_list' => $listMode],
+                ]);
+            }
         }
         if ($tab === 'npc' && array_key_exists('actor', $query)) {
             return $openActor($response, $query, $request->getUri()->getQuery());

@@ -1,58 +1,378 @@
 {#
-  World > Places & Lore > World Knowledge (/ui/configuration?tab=worldknowledge), chevo's knowledge.twig (Oghma
-  Infinium) on the SYNTH library skeleton (layouts/library.twig). One list of the effective articles with a Source column:
-  Stock (the shipped catalog, never changed here), Custom (yours; "replaces stock" when it takes a stock article's topic)
-  and Removed (yours, out of use and recoverable). Rows are read through the edit API entity worldknowledge-article;
-  writes go through /api/v1/edit/worldknowledge-library (WorldKnowledgeLibrary), which applies the topic, alias and
-  access-rule rules and refreshes the search vector. ui/assets/worldknowledge.js (SynthUi.page('worldknowledge')).
+  World > Places & Lore > World Knowledge (/ui/configuration?tab=worldknowledge)
+  Supports four sub-views on this template (plus Gameplay & Rumors on worldknowledge-play.twig):
+    - articles        (default) 4-mode additive Stock + Custom/Manual library editor (worldknowledge.js)
+    - catalog-admin   Stock Catalog Admin with K3 subject supplement stats & preview-digest sync (worldknowledge-catalog.js)
+    - authored-admin  Your Articles: native JSON export/import, preview-digest remove, Legacy CSV/JSON Converter (worldknowledge-authored.js)
+    - dynamic         Fallout 4 World State Dashboard, 196+ Dynamic Rules browser/editor/import/export, & Manual Playthrough Facts
 #}
-{% extends 'layouts/library.twig' %}
-{% set page = {key: 'worldknowledge', class: 'library-page worldknowledge-page', title: 'World Knowledge', note: 'Manage Fallout lore and who knows it.'} %}
-{% set library = {noun: 'articles', search_label: 'Search topics, aliases, tags and text', kind: 'worldknowledge', delete_words: 'DELETE ALL ARTICLES'} %}
-{% block page_tabs %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: 'articles'} %}{% endblock %}
-{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css">{% endblock %}
-{% block library_cards %}
-<div class="knowledge-cards" data-library-files data-kind="{{ library.kind }}" data-delete-words="{{ library.delete_words }}">
-    <details class="synth-card library-card">
-        <summary><h2>Batch upload</h2></summary>
-        <form class="library-import" data-library-import>
-            <label>CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
-            <button type="submit" class="btn-primary">Import CSV</button>
-        </form>
-        <div class="library-files">
-            <a class="button" href="{{ api_root_path }}/library/worldknowledge/example.csv" download>Example CSV</a>
-            <a class="button" href="{{ api_root_path }}/library/worldknowledge/export.csv" download>Export yours</a>
+{% extends 'layouts/page.twig' %}
+{% set view = knowledge_view|default('articles') %}
+{% set page_titles = {
+    'articles': {key: 'worldknowledge', class: 'library-page worldknowledge-page', title: 'World Knowledge', note: 'Manage Fallout 4 lore, additive custom overlays, and who knows each tier.'},
+    'catalog-admin': {key: 'worldknowledge-catalog', class: 'worldknowledge-page wk-catalog-page', title: 'Stock Catalog', note: 'Inspect the packaged Fallout 4 catalog and K3 subject bindings, and run preview-digest catalog sync.'},
+    'authored-admin': {key: 'worldknowledge-authored', class: 'worldknowledge-page wk-authored-page', title: 'Your Articles / Import & Export', note: 'Export or import native JSON additions, remove authored entries with backup, or convert legacy CSV/JSON files.'},
+    'dynamic': {key: 'worldknowledge-dynamic', class: 'worldknowledge-page wk-dynamic-page', title: 'World State & Dynamic Rules', note: 'Track Fallout 4 world state progress, manage quest & world rules, and add manual playthrough facts.'}
+} %}
+{% set page = page_titles[view]|default(page_titles['articles']) %}
+{% block page_tabs %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: view} %}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=tablet-1">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css?v=wk-2c">
+{% if view == 'dynamic' %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-dynamic.css?v=wk-2c">{% endif %}
+{% endblock %}
+
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+
+{% if view == 'catalog-admin' %}
+<div class="wk-admin-stack" data-wk-catalog>
+    <p class="synth-callout is-error" data-catalog-uncertain role="alert" hidden></p>
+    <section class="synth-card" aria-label="Installed stock catalog status">
+        <div class="wk-section-head">
+            <h2>Installed Stock Catalog &amp; Supplements</h2>
+            <div class="wk-btn-row">
+                <button type="button" data-catalog-refresh>Refresh Status</button>
+                <button type="button" class="btn-primary" data-catalog-review disabled>Review Packaged Catalog</button>
+            </div>
         </div>
-        <p>A CSV row replaces your article with the same topic; rows that use a knowledge class in both levels are skipped. Delete all of yours keeps the stock catalog, and Sync stock catalog reinstalls it.</p>
+        <p class="synth-status" data-catalog-notice role="status">Loading catalog status…</p>
+        <div data-catalog-status></div>
+    </section>
+    <section class="synth-card" aria-label="Catalog sync review" data-catalog-preview-card hidden>
+        <h2>Sync Preview &amp; Confirmation</h2>
+        <p class="synth-muted">Stock catalog sync updates immutable Fallout 4 stock articles and K3 subject bindings atomically while preserving every Custom and Manual entry. Collisions with standalone custom topics block sync until resolved.</p>
+        <div data-catalog-preview></div>
+    </section>
+</div>
+
+{% elseif view == 'authored-admin' %}
+<div class="wk-admin-stack" data-wk-authored>
+    <p class="synth-callout is-error" data-authored-warning role="alert" hidden></p>
+    <p class="synth-status" data-authored-notice role="status">Ready to export, import, convert, or remove authored World Knowledge entries.</p>
+
+    <div class="knowledge-cards">
+        <section class="synth-card" id="export-import" aria-labelledby="wk-native-transfer-title">
+            <h2 id="wk-native-transfer-title">Native JSON Export &amp; Import</h2>
+            <p class="synth-muted">Export every Custom and Manual entry as a native JSON document, or preview-import a native JSON file without overwriting differing saved entries.</p>
+            <div class="wk-btn-row">
+                <button type="button" class="btn-primary" data-authored-export>Export Native JSON</button>
+            </div>
+            <hr class="wk-sep">
+            <label>Native JSON file
+                <input type="file" accept=".json,application/json" data-authored-file>
+            </label>
+            <div class="wk-btn-row">
+                <button type="button" data-authored-import disabled>Review Native Import</button>
+            </div>
+        </section>
+
+        <section class="synth-card" id="remove" aria-labelledby="wk-remove-title">
+            <h2 id="wk-remove-title">Remove Authored Entries (With Backup)</h2>
+            <p class="synth-muted">Preview removal of one topic or all authored entries. A downloadable native JSON backup and SHA-256 preview digest are generated before anything is deleted. Stock articles are never removed.</p>
+            <label>Topic slug to remove
+                <input type="text" maxlength="128" placeholder="e.g. diamond_city or custom_faction" data-authored-one>
+            </label>
+            <div class="wk-btn-row">
+                <button type="button" class="danger" data-authored-remove-one>Preview Remove One</button>
+                <button type="button" class="danger" data-authored-all>Preview Remove All</button>
+            </div>
+        </section>
+    </div>
+
+    <section class="synth-card" id="legacy" aria-labelledby="wk-legacy-title">
+        <h2 id="wk-legacy-title">Legacy CSV / JSON Converter (Non-Mutating)</h2>
+        <p class="synth-muted">Convert older World Knowledge CSV or JSON exports into downloadable native <code>additions.json</code> and <code>review.json</code> files without modifying the database.</p>
+        <div class="wk-inline-form">
+            <label>Format
+                <select data-legacy-format>
+                    <option value="csv">CSV</option>
+                    <option value="json">JSON</option>
+                </select>
+            </label>
+            <label>Legacy file
+                <input type="file" accept=".csv,.json,text/csv,application/json" data-legacy-file>
+            </label>
+            <label>Or paste legacy CSV / JSON text
+                <textarea rows="4" data-legacy-paste placeholder="topic,topic_desc,knowledge_class,topic_desc_basic,knowledge_class_basic"></textarea>
+            </label>
+        </div>
+        <div class="wk-btn-row">
+            <button type="button" class="btn-primary" data-legacy-convert>Convert &amp; Review Legacy File</button>
+        </div>
+    </section>
+
+    <section class="synth-card" data-authored-review-card hidden aria-label="Transfer review output">
+        <div class="wk-section-head">
+            <h2 data-authored-review-title>Review</h2>
+            <button type="button" data-authored-cancel>Close Review</button>
+        </div>
+        <div data-authored-review></div>
+    </section>
+</div>
+
+{% elseif view == 'dynamic' %}
+<div class="wk-dynamic-stack" data-wk-dynamic-root>
+    <section class="synth-card wk-ws-card" data-wk-world-state aria-labelledby="wk-ws-heading">
+        <div class="wk-section-head">
+            <div>
+                <h2 id="wk-ws-heading">Fallout 4 World State</h2>
+                <p class="synth-muted">Live snapshot of reached milestones across the Main Quest, Commonwealth Factions, DLC Campaigns, Settlements &amp; Player, and Notable Deaths.</p>
+            </div>
+            <div class="wk-btn-row">
+                <button type="button" data-ws-refresh>Refresh</button>
+                <button type="button" class="btn-primary" data-ws-reapply>Reapply Rules</button>
+            </div>
+        </div>
+        <p class="synth-status" data-ws-notice role="status">Loading Fallout 4 world state…</p>
+        <div class="wk-ws-summary" data-ws-summary></div>
+        <div class="wk-ws-factions" data-ws-factions></div>
+        <details class="wk-ws-events" data-ws-events open>
+            <summary data-ws-events-summary>World Events Progress</summary>
+            <div class="wk-ws-sections" data-ws-sections></div>
+        </details>
+    </section>
+
+    <section class="synth-card" data-wk-rules aria-labelledby="wk-rules-heading">
+        <div class="wk-section-head">
+            <div>
+                <h2 id="wk-rules-heading">Dynamic World Rules</h2>
+                <p class="synth-muted">Browse all 196 shipped Fallout 4 quest-stage rules alongside custom and plugin rules. Toggle rules, create or override rules, and import/export rule sets.</p>
+            </div>
+            <div class="wk-btn-row">
+                <button type="button" class="btn-primary" data-rules-add>Add Rule</button>
+                <button type="button" data-rules-export>Export JSON</button>
+            </div>
+        </div>
+        <details class="wk-rules-import-box">
+            <summary>Import Dynamic Rules JSON</summary>
+            <div class="wk-rules-import-body">
+                <label>Rules JSON file <input type="file" accept=".json,application/json" data-rules-import-file></label>
+                <label>Or paste rules JSON <textarea rows="4" data-rules-import-text placeholder='{"format":"synth-worldknowledge-update-rules","format_version":1,"rules":[...]}'></textarea></label>
+                <label class="wk-check"><input type="checkbox" data-rules-replace-manual> Replace existing Manual rules</label>
+                <div class="wk-btn-row">
+                    <button type="button" data-rules-import-preview>Preview Import</button>
+                    <button type="button" class="btn-save" data-rules-import-apply disabled>Apply Reviewed Import</button>
+                </div>
+                <div data-rules-import-result></div>
+            </div>
+        </details>
+        <div class="wk-rules-toolbar" data-rules-filters>
+            <div class="wk-filter-row" role="group" aria-label="Filter rules by source" data-rules-source-group></div>
+            <div class="wk-filter-row" role="group" aria-label="Filter rules by state" data-rules-state-group></div>
+            <form class="wk-search-inline" data-rules-search-form>
+                <input type="search" name="q" maxlength="128" placeholder="Search rule ID, quest, topic, or text…" aria-label="Search dynamic rules">
+                <button type="submit">Search</button>
+            </form>
+        </div>
+        <p class="synth-status" data-rules-status role="status">Loading dynamic rules…</p>
+        <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Dynamic World Rules">
+            <table class="synth-table wk-rules-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Rule ID</th>
+                        <th scope="col">Source</th>
+                        <th scope="col">State</th>
+                        <th scope="col">Trigger</th>
+                        <th scope="col">Topics &amp; Appends</th>
+                        <th scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody data-rules-rows></tbody>
+            </table>
+        </div>
+        <nav class="library-pager" aria-label="Dynamic rules pages" data-rules-pager hidden></nav>
+    </section>
+
+    <section class="synth-card" data-wk-manual-facts aria-labelledby="wk-manual-facts-heading">
+        <div class="wk-section-head">
+            <div>
+                <h2 id="wk-manual-facts-heading">Playthrough Updates &amp; Manual Facts</h2>
+                <p class="synth-muted">Inspect materialized playthrough updates and add, edit, suppress, restore, or delete manual facts for the active playthrough.</p>
+            </div>
+            <div class="wk-btn-row">
+                <button type="button" class="btn-primary" data-manual-add>Add Manual Fact</button>
+                <button type="button" data-manual-refresh>Refresh</button>
+            </div>
+        </div>
+        <form class="synth-toolbar" data-manual-filters>
+            <label>Source
+                <select name="source">
+                    <option value="">All</option>
+                    <option value="manual">Manual</option>
+                    <option value="rule">Quest / World Rule</option>
+                    <option value="gameplay">Gameplay</option>
+                </select>
+            </label>
+            <label>Status
+                <select name="status">
+                    <option value="">All</option>
+                    <option value="active">Active</option>
+                    <option value="suppressed">Suppressed</option>
+                </select>
+            </label>
+            <label>Search
+                <input type="search" name="q" maxlength="120" placeholder="Topic or text…">
+            </label>
+            <button type="submit">Apply</button>
+        </form>
+        <p class="synth-status" data-manual-status role="status">Loading playthrough updates…</p>
+        <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Playthrough updates">
+            <table class="synth-table wk-updates-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Topic</th>
+                        <th scope="col">Source</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Basic &amp; Advanced Appends</th>
+                        <th scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody data-manual-rows></tbody>
+            </table>
+        </div>
+    </section>
+
+    <dialog class="library-dialog wk-rule-dialog" data-rule-dialog aria-labelledby="wk-rule-dialog-title">
+        <form method="dialog" novalidate>
+            <div class="library-dialog-head">
+                <h2 id="wk-rule-dialog-title" data-rule-dialog-title>Add Dynamic Rule</h2>
+                <button type="button" class="library-dialog-close" data-rule-close aria-label="Close">&times;</button>
+            </div>
+            <div class="library-fields" data-rule-fields></div>
+            <div class="library-dialog-actions">
+                <button type="button" data-rule-cancel>Cancel</button>
+                <button type="submit" value="save" class="btn-save" data-rule-save>Save Rule</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog class="library-dialog wk-manual-dialog" data-manual-dialog aria-labelledby="wk-manual-dialog-title">
+        <form method="dialog" novalidate>
+            <div class="library-dialog-head">
+                <h2 id="wk-manual-dialog-title" data-manual-dialog-title>Add Manual Playthrough Fact</h2>
+                <button type="button" class="library-dialog-close" data-manual-close aria-label="Close">&times;</button>
+            </div>
+            <div class="library-fields" data-manual-fields></div>
+            <div class="library-dialog-actions">
+                <button type="button" data-manual-cancel>Cancel</button>
+                <button type="submit" value="save" class="btn-save" data-manual-save>Save Fact</button>
+            </div>
+        </form>
+    </dialog>
+</div>
+
+{% else %}
+{# Default view: 4-mode additive Stock + Custom/Manual World Knowledge Library #}
+<div class="knowledge-cards">
+    <details class="synth-card library-card">
+        <summary><h2>Catalog &amp; Transfer Tools</h2></summary>
+        <p class="synth-muted" data-wk-catalog-summary>Loading catalog metadata…</p>
+        <div class="library-files">
+            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=catalog-admin">Stock Catalog Sync</a>
+            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=authored-admin">Import / Export / Legacy Converter</a>
+        </div>
     </details>
     <details class="synth-card library-card">
-        <summary><h2>Database management</h2></summary>
-        <p>Stock articles come from the catalog shipped with SYNTH and never change here. <strong>Edit copy</strong> saves your own article under the same topic, which replaces the stock one; removing yours brings it back.</p>
-        <p><strong>Remove</strong> takes one of your articles out of use without erasing it. Choose <strong>Removed</strong> under Source to recover it or delete it for good.</p>
-        <p>Each article has a basic and an advanced description. The knowledge classes say who may know each level: empty means everyone, and <code>!class</code> excludes a class. A class belongs to one level only.</p>
-        <div class="library-files">
-            <button type="button" data-library-sync>Sync stock catalog</button>
-            <button type="button" class="danger" data-library-delete-all>Delete all of yours</button>
-        </div>
+        <summary><h2>Additive Overlay &amp; Access Rules</h2></summary>
+        <p><strong>Stock</strong> articles ship with SYNTH and stay immutable. Editing a stock article opens a read-only Stock preview paired with your additive <strong>Manual</strong> text and tags, which append cleanly after the stock text.</p>
+        <p>Use <strong>Custom</strong> (imported) or <strong>Manual</strong> (typed here) entries for standalone lore. <code>!tag</code> always denies even <code>knowall</code>; empty positive tags or denial-only rules are open to everyone not denied; standalone advanced entries allow <code>common</code> when it is the only positive tag.</p>
     </details>
 </div>
-<p class="synth-status" data-library-files-status role="status"></p>
-<h2 id="entries" tabindex="-1">World Knowledge entries</h2>
-{% endblock %}
-{% block library_primary_filter %}
+
+<p class="synth-callout is-error" data-wk-uncertain role="alert" hidden></p>
+
+<h2 id="entries" tabindex="-1">World Knowledge Entries</h2>
+
+<div class="library-toolbar">
+    <div class="library-filters">
         <div class="library-filter">
-            <strong class="library-filter-label" id="knowledge-category-label">Filter by Category:</strong>
-            <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-category-label" data-library-categories></div>
+            <strong class="library-filter-label" id="knowledge-category-label">Category:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-category-label" data-wk-categories></div>
         </div>
-{% endblock %}
-{% block library_extra_filters %}
-        <div class="library-filter knowledge-sort">
-            <strong class="library-filter-label" id="knowledge-sort-label">Sort order:</strong>
-            <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-sort-label" data-library-sort></div>
+        <div class="library-filter">
+            <strong class="library-filter-label" id="knowledge-source-label">Source:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-source-label" data-wk-sources></div>
         </div>
-        <details class="knowledge-letters">
-            <summary>Filter by name</summary>
-            <div class="library-filter-buttons" role="group" aria-label="Filter by name" data-library-letters></div>
-        </details>
+        <div class="library-filter">
+            <strong class="library-filter-label" id="knowledge-sort-label">Order:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-sort-label" data-wk-sort></div>
+        </div>
+    </div>
+    <div class="library-search-row">
+        <button type="button" class="btn-primary" data-wk-add>Add New Entry</button>
+        <form class="library-search" role="search" data-wk-search>
+            <input type="search" name="q" maxlength="128" placeholder="Search topics, aliases, tags, and text…" aria-label="Search World Knowledge articles" autocomplete="off">
+            <button type="submit">Search</button>
+        </form>
+    </div>
+</div>
+
+<p class="synth-status" data-wk-status role="status">Loading World Knowledge articles…</p>
+
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="World Knowledge entries">
+    <table class="synth-table library-table wk-library-table">
+        <thead>
+            <tr>
+                <th scope="col">Topic</th>
+                <th scope="col">Source</th>
+                <th scope="col">Category</th>
+                <th scope="col">Basic Description</th>
+                <th scope="col">Basic Access</th>
+                <th scope="col">Advanced Description</th>
+                <th scope="col">Advanced Access</th>
+                <th scope="col">Actions</th>
+            </tr>
+        </thead>
+        <tbody data-wk-rows></tbody>
+    </table>
+</div>
+<nav class="library-pager" aria-label="World Knowledge pages" data-wk-pager hidden></nav>
+
+<dialog class="library-dialog wk-entry-dialog" data-wk-dialog aria-labelledby="wk-dialog-title">
+    <form method="dialog" novalidate>
+        <div class="library-dialog-head">
+            <h2 id="wk-dialog-title" data-wk-dialog-title>World Knowledge Entry</h2>
+            <button type="button" class="library-dialog-close" data-wk-close aria-label="Close">&times;</button>
+        </div>
+        <div class="library-fields" data-wk-dialog-body></div>
+        <div class="library-dialog-actions">
+            <button type="button" class="danger" data-wk-delete hidden>Delete Custom Entry…</button>
+            <span class="wk-spacer"></span>
+            <button type="button" data-wk-cancel>Cancel</button>
+            <button type="submit" value="save" class="btn-save" data-wk-save>Save</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="library-dialog wk-delete-dialog" data-wk-delete-dialog aria-labelledby="wk-delete-title">
+    <form method="dialog" novalidate>
+        <div class="library-dialog-head">
+            <h2 id="wk-delete-title">Confirm Removal</h2>
+            <button type="button" class="library-dialog-close" data-wk-delete-close aria-label="Close">&times;</button>
+        </div>
+        <div class="library-fields" data-wk-delete-body></div>
+        <div class="library-dialog-actions">
+            <button type="button" data-wk-delete-cancel>Cancel</button>
+            <button type="submit" value="delete" class="danger" data-wk-delete-confirm disabled>Confirm Delete</button>
+        </div>
+    </form>
+</dialog>
+{% endif %}
+
+{{ ui.toast() }}
 {% endblock %}
-{% block scripts %}{{ parent() }}<script src="{{ ui_base_path }}/assets/worldknowledge.js" defer></script>{% endblock %}
+
+{% block scripts %}
+{% if view == 'catalog-admin' %}
+<script src="{{ ui_base_path }}/assets/worldknowledge-catalog.js?v=wk-2c" defer></script>
+{% elseif view == 'authored-admin' %}
+<script src="{{ ui_base_path }}/assets/worldknowledge-authored.js?v=wk-2c" defer></script>
+{% elseif view == 'dynamic' %}
+<script src="{{ ui_base_path }}/assets/worldknowledge-world-state.js?v=wk-2c" defer></script>
+<script src="{{ ui_base_path }}/assets/worldknowledge-dynamic-rules.js?v=wk-2c" defer></script>
+<script src="{{ ui_base_path }}/assets/worldknowledge-dynamic.js?v=wk-2c" defer></script>
+{% else %}
+<script src="{{ ui_base_path }}/assets/worldknowledge.js?v=wk-2c" defer></script>
+{% endif %}
+{% endblock %}

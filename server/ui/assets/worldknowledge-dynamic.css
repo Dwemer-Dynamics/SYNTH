@@ -1,0 +1,59 @@
+/*
+  World State Dashboard, Dynamic World Rules, and Manual Playthrough Facts (view=dynamic).
+*/
+.wk-dynamic-stack { display: flex; flex-direction: column; gap: 16px; }
+.wk-ws-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 10px 0; }
+.wk-ws-chip { padding: 10px 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-2); }
+.wk-ws-chip small { display: block; color: var(--synth-text-muted); font-size: .75rem; }
+.wk-ws-chip strong { display: block; margin-top: 2px; font-size: 1rem; overflow-wrap: anywhere; }
+
+.wk-ws-factions { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin: 10px 0 12px; }
+.wk-ws-faction { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-2); }
+.wk-ws-faction.is-ok { border-color: #4c996b; background: rgba(47, 113, 75, .14); }
+.wk-ws-faction.is-danger { border-color: #bd5858; background: rgba(189, 88, 88, .12); }
+.wk-ws-faction-name { font-weight: 700; font-size: .88rem; }
+
+.wk-ws-bar { display: block; height: 6px; margin-top: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.wk-ws-bar-fill { display: block; height: 100%; background: var(--synth-accent); border-radius: 999px; transition: width .2s ease; }
+
+.wk-ws-events { margin-top: 8px; }
+.wk-ws-events > summary { cursor: pointer; font-weight: 700; color: var(--synth-accent); padding: 6px 0; }
+.wk-ws-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }
+.wk-ws-section-card { padding: 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-2); }
+.wk-ws-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+.wk-ws-section-head h3 { margin: 0; font-size: .96rem; color: var(--synth-accent); }
+.wk-ws-section-head .wk-ws-bar { flex-basis: 100%; margin-top: 2px; }
+.wk-ws-section-count { font-size: .78rem; color: var(--synth-text-muted); font-weight: 700; }
+
+.wk-ws-state-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
+.wk-ws-state-item { padding: 6px 8px; border-radius: 6px; border: 1px solid transparent; font-size: .82rem; }
+.wk-ws-state-item.is-reached { background: rgba(242, 154, 46, .09); border-color: rgba(242, 154, 46, .35); }
+.wk-ws-state-item.is-unreached { opacity: .58; }
+.wk-ws-state-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wk-ws-state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--synth-border); flex: none; }
+.wk-ws-state-item.is-reached .wk-ws-state-dot { background: var(--synth-accent); }
+.wk-ws-day { margin-left: auto; font-size: .74rem; color: var(--synth-accent); font-weight: 700; }
+.wk-ws-state-text { margin: 4px 0 0 14px; font-size: .78rem; color: var(--synth-text-muted); line-height: 1.4; }
+.wk-ws-player { font-style: normal; color: var(--synth-accent); font-weight: 600; }
+
+/* Dynamic rules toolbar & import */
+.wk-rules-import-box { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-2); }
+.wk-rules-import-box > summary { cursor: pointer; font-weight: 700; color: var(--synth-accent); }
+.wk-rules-import-body { margin-top: 10px; }
+.wk-rules-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.wk-filter-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.wk-search-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.wk-search-inline input { margin: 0 !important; min-width: 210px; max-width: 300px; }
+.wk-rules-table { width: 100%; min-width: 820px; }
+.wk-updates-table { width: 100%; min-width: 740px; }
+.wk-rule-append { font-size: .82rem; line-height: 1.4; margin-bottom: 4px; }
+.wk-reached-pill { margin-left: 4px; }
+tr.is-suppressed > td { opacity: .55; }
+.wk-dyn-level { font-size: .82rem; line-height: 1.4; margin-bottom: 4px; }
+.wk-dyn-label { display: inline-block; margin-right: 6px; color: var(--synth-accent); font-size: .7rem; font-weight: 700; letter-spacing: .04em; }
+.wk-dyn-tags { font-size: .76rem; color: #9fc79f; }
+
+@media (max-width: 768px) {
+    .wk-search-inline { margin-left: 0; width: 100%; }
+    .wk-search-inline input { flex: 1 1 auto; max-width: none; }
+}

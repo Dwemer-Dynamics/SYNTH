@@ -1,14 +1,18 @@
+{#
+  World Knowledge navigation tabs across all six views:
+  Articles (4-mode additive library), Stock Catalog (catalog-admin), Your Articles / Import & Export (authored-admin),
+  World State & Rules (dynamic), Gameplay & Rumors (gameplay), and Retrieval Audit (Control Panel).
+#}
 <nav class="wk-views" aria-label="World Knowledge views">
-    {% for key, label in {articles: 'Articles', world: 'World', facts: 'Dynamic Knowledge', audit: 'Retrieval audit'} %}
-        <a class="wk-tab"{% if knowledge_view == key or (key == 'facts' and knowledge_view in ['people', 'rumors']) %} aria-current="page"{% endif %}
-            href="{{ ui_base_path }}{% if key == 'audit' %}/?section=control&amp;tab=worldknowledgeaudit{% else %}/configuration?tab=worldknowledge{% if key != 'articles' %}&amp;view={{ key }}{% endif %}{% endif %}">{{ label }}</a>
+    {% set tabs = [
+        {key: 'articles', label: 'Articles', href: ui_base_path ~ '/configuration?tab=worldknowledge'},
+        {key: 'catalog-admin', label: 'Stock Catalog', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=catalog-admin'},
+        {key: 'authored-admin', label: 'Your Articles / Import & Export', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=authored-admin'},
+        {key: 'dynamic', label: 'World State & Rules', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=dynamic'},
+        {key: 'gameplay', label: 'Gameplay & Rumors', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=gameplay'},
+        {key: 'audit', label: 'Retrieval Audit', href: ui_base_path ~ '/?section=control&tab=worldknowledgeaudit'}
+    ] %}
+    {% for item in tabs %}
+        <a class="wk-tab"{% if knowledge_view == item.key %} aria-current="page"{% endif %} href="{{ item.href }}">{{ item.label }}</a>
     {% endfor %}
 </nav>
-{% if knowledge_view in ['facts', 'people', 'rumors'] %}
-<nav class="wk-views" aria-label="Dynamic Knowledge">
-    {% for key, label in {facts: 'Facts', people: 'Acquaintances', rumors: 'Rumors'} %}
-        <a class="wk-tab"{% if knowledge_view == key %} aria-current="page"{% endif %}
-            href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view={{ key }}">{{ label }}</a>
-    {% endfor %}
-</nav>
-{% endif %}
