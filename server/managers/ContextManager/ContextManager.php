@@ -154,4 +154,11 @@ final class ContextManager
         if ($this->db === null || $this->owner === null || $this->owner->event !== $request->event) return '';
         return \Synth\Managers\ReadingManager\ReadableNotes::knowledge($this->db, $this->owner, $character->identity);
     }
+
+    // Titles the player read while this NPC stood by unaddressed, as the short <recent_reads> block
+    // (ReadingManager\RecentReads). Optional context: a failed read yields no block.
+    public function recentReads(PlacedCharacter $character): string
+    {
+        return $this->db === null ? '' : \Synth\Managers\ReadingManager\RecentReads::knowledge($this->db, $character->identity);
+    }
 }

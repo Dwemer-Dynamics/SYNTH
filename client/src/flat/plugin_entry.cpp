@@ -786,8 +786,11 @@ void pump_runtime_impl(bool& dub_checked) {
     // BookMenu holds off session startup. An admitted read is a copied value kept until a session of its generation takes
     // it below; dwell and unready-world frames keep it, and a generation change discards it at drain.
     if (world_ready) {
-        if (auto note_read = synth::adapters::FlatReadableNotes::pump(runtime->generation().value()))
+        if (auto note_read = synth::adapters::FlatReadableNotes::pump(runtime->generation().value())) {
+            // A book or magazine opened from the Pip-Boy also becomes a reading event; the note path is unchanged.
+            synth::adapters::FlatReadingEvents::offer_inventory_read(note_read->book_form_id, note_read->body, now);
             pending_note_reads.push(std::move(*note_read));
+        }
     } else {
         synth::adapters::FlatReadableNotes::invalidate();
     }

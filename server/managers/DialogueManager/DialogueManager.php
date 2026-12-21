@@ -144,7 +144,8 @@ final class DialogueManager
                 \Synth\Managers\ContextManager\PlayerMood::promptText($request->event, $request->text()),
                 $this->context->skills($request, $character), $knowledge,
                 $quest['reports'] || $quest['participant_background'] ? \synthQuestKnowledgePrompt($quest) : '', $latestDiary,
-                $this->context->noteKnowledge($request, $character), SceneNote::promptSection($request->event, time()));
+                implode("\n", array_filter([$this->context->noteKnowledge($request, $character), $this->context->recentReads($character)])),
+                SceneNote::promptSection($request->event, time()));
             // Extension hook (no-op without enabled extensions; never throws).
             $messages = ExtensionManager::dialoguePrompt($messages, ['character_key' => $character->key,
                 'npc_name' => $character->displayName(), 'player_name' => isset($situation['player']) ? $request->playerName() : '', 'world' => $situation['world'] ?? []]);

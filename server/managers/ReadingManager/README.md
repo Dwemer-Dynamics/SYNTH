@@ -13,6 +13,8 @@ the stored readables, and companion reading aloud. Client side: the SYNTH reposi
 - `ReadingEvent::describe()` writes the prompt sentence, quoting the text as game content.
 - `ReadingHistory::persist()` stores the text once in `core_readable` and writes one `reading_event` row in the
   existing observation timeline, naming the `readable_id`.
+- `RecentReads::knowledge()` and `legacyPrompt()` render the `<recent_reads>` block for a companion that was present
+  but not addressed: kind and title of the newest 3 reads, never the text, at most 1 KiB.
 - `CompanionReading::reply()` turns a player line into the passage the addressed NPC reads aloud, or null.
 - `CompanionReading::forTitle()` starts the same reading for a title the model chose (the ReadBook action);
   `ReadBookAction::consume()` speaks that passage in the response instead of sending the action to the game.
@@ -38,6 +40,12 @@ the grant, a reading with no target is still refused (`reading_event_target_requ
 The companions present (`actor_states` teammates) do learn, through World Knowledge, the registered NPCs the title
 or text names (`GameplayLearning::readTogether`, `heard_of`, at most 3 names, only while `WORLDKNOWLEDGE_GAMEPLAY` is
 on). They learn who is named, not the text itself. Paper notes never arrive as readings, so they teach nothing.
+
+Those companions (at most 4, never the player or the target) are also listed as `companions` in the row's party
+document. Their dialogue prompts, native `/talk` and legacy, then carry a short `<recent_reads>` block: the kind and
+title of the newest 3 reads they were present for, among the newest 5,000 history rows, as escaped JSON, never the text. The block is prompt-only and is
+never written to history, memory or diaries; it follows the row, so loading an earlier save drops later reads from it.
+This mirrors CHIM 4, where followers present count for a `book.read` event that carries the title only.
 
 Terminal entries are captured automatically for that target. This is a deliberate difference from paper notes,
 which stay private until the player explicitly shares one: a terminal is world text anyone at the screen can

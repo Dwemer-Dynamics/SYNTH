@@ -17,6 +17,10 @@ and `managers/MessageHandler/Native/response.php` (`status.reading_events` grant
   every other NPC's diary inputs never see it. A reading without a target is refused (nothing stored),
   except while the private narrator is granted: then it is stored with an empty people token that nobody
   recalls, only for `/narrator read`.
+- **Companions present see the title.** A targeted reading also lists the companions present (`actor_states`
+  teammates other than the player and the target, at most 4) as `companions` in its history party document. Each
+  of them gets a short `<recent_reads>` block in its dialogue prompt with the kind and title of the newest 3 such
+  reads, never the text (`ReadingManager\RecentReads`, at most 1 KiB). The row itself stays target-only.
 - **Paper notes are not captured.** The `note` kind does not exist in the schema or the allowlist; notes stay
   private under the readable-notes design (shared only on explicit request). Terminal entries, magazines,
   holotape titles and mod books only. Terminal entries are recorded automatically for the target, a
