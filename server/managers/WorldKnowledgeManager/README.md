@@ -11,6 +11,9 @@ also filter rumor audiences. They do not change the template or other actors.
 `GameplayKnowledge.php` and `GameplayLearning.php` are the gameplay layer (P25, chevo's Gameplay Dynamic Oghma); see
 [Gameplay World Knowledge](#gameplay-world-knowledge).
 
+`QuestStageUpdates.php` is the quest-stage layer (chevo's Dynamic Oghma appends); see
+[Quest-stage appends](#quest-stage-appends).
+
 `TurnWorldKnowledge.php` is World Knowledge for a legacy dialogue turn, formerly the gate in `main_synth_pipeline.php`
 and `processor/worldknowledge.php` (R14a): when `WORLDKNOWLEDGE_INFINIUM` is on, the grounded articles for the
 player's input, with the stored current topic, the previous exchange and the extractor fallback, then the forced
@@ -33,6 +36,25 @@ remain numbers. Missing and invalid entries become null. With no valid value the
 
 Home summary derives this field and the existing zero-filled `fallout_stats` from one read.
 A partial update can leave earlier values in place. These settings have no capture time or save identity.
+
+## Quest-stage appends
+
+What the quest stages a playthrough reached add to the articles (`QuestStageUpdates`, chevo's `core_oghma_update`
+rule appends), read from `data/fallout_quest_stage_rules.json` (`QuestManager\QuestStageRules`) and
+`core_quest_milestone`. Never written anywhere: authored rows stay as they are.
+
+- **Where.** `synthWorldKnowledgeAccessDecision` passes each article outside the quest gate through
+  `QuestStageUpdates::texts()` before choosing its level, next to the acquaintance join and the own-article guard. The
+  native turn binds its playthrough, game time and player name (`WorldKnowledgeManager::context()`); the legacy turn uses
+  `SYNTH_PLAYER_IDENTITY` and `SYNTH_TURN_WORLD_STATE`. Without a playthrough nothing is appended.
+- **Which.** A rule fires when its stage and every required stage are `stage` milestones at or before the loaded game
+  time; its appends are ordered by when the last of those stages was reached.
+- **How.** Appends follow the level's authored text, oldest first; the advanced level gives each append's basic then
+  advanced text and starts from the basic text when it has none of its own. At most `TAIL_CHARS` (800) characters of
+  appended text are kept per level, newest kept. `{{player}}` becomes the player's name.
+- **Access.** The article's classes still decide the level, so appended text reaches that level's audience only.
+- **Audit.** A decision that used appends carries `quest_rules` (rule IDs), listed in the audit page's access decisions.
+- **Cost.** One query per request (at most 4096 rows, milestone time index), cached per playthrough and game time.
 
 ## Gameplay World Knowledge
 

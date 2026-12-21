@@ -62,6 +62,8 @@ final class WorldKnowledgeManager
             $gamets = intval($payload['world']['game_time_ticks'] ?? 0);
             $gameplay = GameplayKnowledge::enabled();
             if ($gameplay) GameplayKnowledge::bind($this->db, $playthrough, $gamets);
+            // So do the quest-stage appends of the stages this playthrough reached by then.
+            QuestStageUpdates::bind($this->db, $playthrough, $gamets, $request->playerName());
             $catalog = \synthWorldKnowledgeFetchEffectiveCatalog($this->db);
             if ($catalog === []) { $trace['status'] = 'unavailable'; return $this->finish($trace, '', $started); }
             foreach ($catalog as $row) {
@@ -143,6 +145,7 @@ final class WorldKnowledgeManager
             return $this->finish($trace, '', $started);
         } finally {
             GameplayKnowledge::bind(null, '', 0);
+            QuestStageUpdates::bind(null, '', 0, '');
         }
     }
 

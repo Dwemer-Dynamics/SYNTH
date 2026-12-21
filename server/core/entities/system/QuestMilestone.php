@@ -34,4 +34,14 @@ final class QuestMilestone
     {
         return QuestMilestoneDao::current($db)->recent($playthroughId, $gamets, $limit);
     }
+
+    /**
+     * The stages set at or before $gamets (0: any time), newest first, at most $limit.
+     *
+     * @return list<array{quest_plugin: string, quest_form_id: string, stage: int, gamets: int}>
+     */
+    public static function reachedStages(?object $db, string $playthroughId, int $gamets, int $limit): array
+    {
+        return QuestMilestoneDao::current($db)->reachedStages($playthroughId, $gamets, $limit);
+    }
 }

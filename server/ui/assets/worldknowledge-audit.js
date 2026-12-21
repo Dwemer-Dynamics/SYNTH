@@ -1,7 +1,8 @@
 /**
  * World Knowledge Audit (templates/control-worldknowledge-audit.twig): retrieval decisions from
  * GET /api/v1/control/worldknowledge-audit, newest first, 50 a page, one expandable row each: input, NPC, status, matched and
- * rejected topics, articles shared or withheld, access decisions (body length only) and the fallback's outcome.
+ * rejected topics, articles shared or withheld, access decisions (body length and quest-stage rules applied only) and the
+ * fallback's outcome.
  * Status, "matched only" and the page live in the address; "Find on this page" filters the loaded rows. Read-only.
  */
 SynthUi.page('worldknowledge-audit', ctx => {
@@ -69,7 +70,8 @@ SynthUi.page('worldknowledge-audit', ctx => {
         if (access.length) {
             node.append(h('details', {}, h('summary', {text: 'Access decisions (' + access.length + ')'}),
                 h('ul', {class: 'control-list'}, access.map(a => h('li', {text: [a.topic, a.level, a.reason, a.source,
-                    a.description_chars !== undefined ? a.description_chars + ' characters' : ''].filter(v => v !== undefined && v !== null && v !== '').join(' · ')})))));
+                    a.description_chars !== undefined ? a.description_chars + ' characters' : '',
+                    Array.isArray(a.quest_rules) && a.quest_rules.length ? 'quest rules: ' + a.quest_rules.join(', ') : ''].filter(v => v !== undefined && v !== null && v !== '').join(' · ')})))));
         }
         const detail = h('tr', {id, hidden: true}, node);
         toggle.addEventListener('click', () => {
