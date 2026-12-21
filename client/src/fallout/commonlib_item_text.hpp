@@ -66,7 +66,11 @@ template <class Form>
             auto* aid = RE::TESForm::GetFormByID<RE::AlchemyItem>(form_id);
             if (!aid) return std::nullopt;
             item.form_type = "aid";
+            // Same bounds the inventory capture applies to this list before walking it (commonlib_capture.hpp).
+            const bool effects_readable = aid->listOfEffects.size() <= 128 &&
+                                          (aid->listOfEffects.empty() || aid->listOfEffects.data() != nullptr);
             for (const auto* effect : aid->listOfEffects) {
+                if (!effects_readable) break;
                 if (item.effects.size() == core::item_effect_limit) break;
                 if (!effect || !effect->effectSetting) continue;
                 core::ItemTextEffect entry{item_text_detail::full_name(*effect->effectSetting),
