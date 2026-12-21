@@ -47,9 +47,9 @@ final class QuestMilestoneDao
     public function recent(string $playthroughId, int $gamets, int $limit): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT quest_plugin, quest_form_id, quest_name, kind, stage, failed, gamets FROM public.core_quest_milestone
-             WHERE playthrough_id = ? AND (? = 0 OR gamets <= ?)
-             ORDER BY gamets DESC, id DESC LIMIT ' . max(1, $limit),
+            "SELECT quest_plugin, quest_form_id, quest_name, kind, stage, failed, gamets FROM public.core_quest_milestone
+             WHERE playthrough_id = ? AND (? = 0 OR gamets <= ?) AND quest_name NOT LIKE 'actor_death:%'
+             ORDER BY gamets DESC, id DESC LIMIT " . max(1, $limit),
             [$playthroughId, $gamets, $gamets]
         );
 
