@@ -6,7 +6,7 @@
     const close = document.getElementById('startup-close');
     const health = document.getElementById('startup-health');
     const labels = new Map([
-        ['checking', 'Checking the SYNTH server...'], ['reachable', 'Server health check passed. Server responded.'],
+        ['checking', 'Checking the SYNTH server...'], ['reachable', 'Server reachable.'],
         ['unreachable', "Can't reach the SYNTH server."], ['unavailable', 'Server health check unavailable.']
     ]);
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);

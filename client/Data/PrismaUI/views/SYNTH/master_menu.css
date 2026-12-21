@@ -255,7 +255,7 @@
 #npc-wheel .npc-slot[data-slot=npcDiary],
 #npc-wheel .npc-slot[data-slot=npcBackgroundLife],
 #npc-wheel .npc-slot[data-other] {
-    font-size: clamp(9.5px, 1.45vh, 18px);
+    font-size: clamp(11px, 1.55vh, 19px);
     letter-spacing: .04em;
     line-height: 1.05;
 }

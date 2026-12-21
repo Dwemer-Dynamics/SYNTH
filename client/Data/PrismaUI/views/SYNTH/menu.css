@@ -202,6 +202,15 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #exchange-dialog::backdrop { background: #000a; }
 #exchange-detail { margin: 1rem 0; }
 #exchange-dialog button { padding: .4rem .8rem; }
+/* Confirmations end in one right-aligned button row, Cancel first, as in CHIM 4. */
+#exchange-dialog { text-align: right; }
+#exchange-dialog :is(h2, p) { text-align: left; }
+#discard-chat { color: inherit; background: #111a15; width: min(90vw, 28rem); padding: 1.4rem; }
+#discard-chat:not([open]) { display: none; }
+#discard-chat::backdrop { background: #000a; }
+#discard-warning { margin: 1rem 0; }
+#discard-chat .row { justify-content: flex-end; gap: 8px; }
+#discard-chat button { padding: .4rem .8rem; }
 .npc-wheel-actions button:focus { border-color: var(--accent); color: var(--accent); }
 #chat-controls { flex-wrap: wrap; gap: 6px; padding-bottom: 8px; }
 #chat-controls .chip { position: relative; width: 28px; height: 28px; }
@@ -531,8 +540,9 @@ output { color: var(--accent); font-size: 13px; }
 #reply-options { display: flex; gap: 6px; }
 #reply-options button { flex: 1; white-space: normal; overflow-wrap: anywhere; max-height: 6em; overflow: auto; text-align: left; }
 #composer { align-items: stretch; gap: 8px; padding-bottom: 4px; }
-#chat-input { flex: 1; height: 57px; resize: none; font: 13px monospace; padding: 12px; }
-#composer button { height: 61px; min-width: 88px; font: bold 13px Arial, sans-serif; }
+/* The message box uses the page font, as CHIM 4 does, not a monospace face. */
+#chat-input { flex: 1; height: 57px; resize: none; font-size: 14px; line-height: 1.35; padding: 10px 12px; }
+#composer button { height: 61px; min-width: 88px; font-size: 13px; font-weight: 700; }
 #composer #send { background: var(--accent); color: #101614; }
 #profile-dialog { position: fixed; z-index: 2; inset: 0; display: grid; place-items: center; background: #000a; }
 #profile-panel { overflow: auto; padding: 16px; font-size: 14px; }
