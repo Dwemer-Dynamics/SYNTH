@@ -471,7 +471,7 @@ public:
             return false;
         }
         auto line = smart_wait_line(argument);
-        if (!line) { notify_("SYNTH Smart Wait: describe what happens in one line of up to 500 bytes"); return false; }
+        if (!line) { notify_("SYNTH Smart Wait: describe the wait in one short line"); return false; }
         {
             std::scoped_lock lock{mutex_};
             smart_wait_ = HeldWait{std::move(*line), std::chrono::steady_clock::now() + smart_wait_window};

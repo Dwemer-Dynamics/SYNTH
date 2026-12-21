@@ -103,16 +103,27 @@ function synth_rechat_scene_context_locked($connection, array $event, bool $ownF
     $hearers=null;
     $policy = synth_rechat_root_policy_locked($connection, $event, $parent);
     $rootAudience = synth_rechat_policy_audience($policy);
+    $deactivatedKeys = [];
+    try {
+        $playthroughId = strval($payload['playthrough_id'] ?? ($payload['player']['playthrough_id'] ?? ''));
+        if ($playthroughId !== '') {
+            $deactivatedKeys = \Synth\Core\DbManager\Dao\ActorActivationDao::current()->deactivatedActorKeys(
+                $playthroughId, strval($event['session_id'] ?? ''), intval($event['generation'] ?? 0)
+            );
+        }
+    } catch (\Throwable) {
+        $deactivatedKeys = [];
+    }
     // Preserve the hearing payload for prompts, actions and history. Only speaker ranking reads this intersection.
     $speakers = [];
     if (isset($policy['rechat_roster']) || (intval($policy['manual_group'] ?? 0) === 1 && $rootAudience === null)) {
         $roster = isset($policy['rechat_roster']) ? json_decode($policy['rechat_roster'], true, flags: JSON_THROW_ON_ERROR)
             : array_merge([$root['target']], $root['audience'] ?? []);
-        $speakers['group_speakers'] = synth_rechat_group_speakers($roster, $root, $payload);
+        $speakers['group_speakers'] = synth_rechat_group_speakers($roster, $root, $payload, $deactivatedKeys);
     }
     if ($rootAudience!==null) {
         // Everyone keeps the root group but not Close's 200-unit bound; the fresh capture's own range applies.
-        $payload=synth_rechat_close_audience($root,$payload,$rootAudience==='close');
+        $payload=synth_rechat_close_audience($root,$payload,$rootAudience==='close',$deactivatedKeys);
         if ($payload===null) throw new SYNTHRechatSceneChanged('rechat_close_listener_departed');
         // Canonical keys of the projected hearers; history persists their snapshot-aligned identity IDs.
         $hearers=[];
@@ -123,19 +134,19 @@ function synth_rechat_scene_context_locked($connection, array $event, bool $ownF
 }
 
 // Membership cannot grant hearing. A recycled runtime reference must still carry its original save identity.
-function synth_rechat_group_speakers(array $roster, array $root, array $fresh): array
+function synth_rechat_group_speakers(array $roster, array $root, array $fresh, array $deactivatedKeys = []): array
 {
     $chosen = [];
     foreach ($roster as $member) $chosen[synth_rechat_actor_key($member)] = true;
     $heard = [];
     foreach (array_merge([$root['target']], $root['audience'] ?? []) as $actor) {
         $key = synth_rechat_actor_key($actor);
-        if (isset($chosen[$key])) $heard[$key] = $actor['runtime_actor_id'] ?? '';
+        if (isset($chosen[$key]) && !isset($deactivatedKeys[$key])) $heard[$key] = $actor['runtime_actor_id'] ?? '';
     }
     $eligible = [];
     foreach ($fresh['audience'] ?? [] as $actor) {
         $key = synth_rechat_actor_key($actor);
-        if (isset($heard[$key]) && $heard[$key] === ($actor['runtime_actor_id'] ?? '')) $eligible[$key] = true;
+        if (isset($heard[$key]) && !isset($deactivatedKeys[$key]) && $heard[$key] === ($actor['runtime_actor_id'] ?? '')) $eligible[$key] = true;
     }
     return $eligible;
 }
@@ -218,7 +229,7 @@ function synth_rechat_root_audience($db, array $event): ?string
 // it still hears.
 // A fresh scene never adds a newcomer. Missing or ambiguous state is not hearing evidence.
 // Returns null when the previous speaker itself is no longer such a hearer.
-function synth_rechat_close_audience(array $root, array $fresh, bool $closeRange = true): ?array
+function synth_rechat_close_audience(array $root, array $fresh, bool $closeRange = true, array $deactivatedKeys = []): ?array
 {
     require_once __DIR__.'/synth_rechat_selection.php';
     $captured=[]; $states=[]; $present=[];
@@ -266,11 +277,11 @@ function synth_rechat_close_audience(array $root, array $fresh, bool $closeRange
     $targetKey=is_array($fresh['target'] ?? null) ? synth_rechat_actor_key($fresh['target']) : null;
     $targetState=$targetKey===null ? null : ($states[$targetKey] ?? null);
     $speakerPos=is_array($targetState) ? $readPosition($targetState) : ['status'=>'absent','coords'=>null];
-    $hears=static function($actor) use($captured,$states,$present,$playerKey,$closeRange,$maxRange,$targetKey,$speakerPos,$readPosition): bool {
+    $hears=static function($actor) use($captured,$states,$present,$playerKey,$closeRange,$maxRange,$targetKey,$speakerPos,$readPosition,$deactivatedKeys): bool {
         $key=is_array($actor) ? synth_rechat_actor_key($actor) : null;
         $state=$key===null ? null : ($states[$key] ?? null);
         $distance=$state['distance'] ?? null;
-        if ($key===null || $key===$playerKey || !isset($captured[$key]) || !is_array($state)
+        if ($key===null || $key===$playerKey || isset($deactivatedKeys[$key]) || !isset($captured[$key]) || !is_array($state)
             || !synth_rechat_state_available($state)) return false;
         if (!$closeRange) return isset($present[$key]);
         if ((!is_int($distance) && !is_float($distance)) || !is_finite((float)$distance)

@@ -12,12 +12,26 @@ function synth_rechat_state_available(array $state): bool
         && !in_array($state['posture'] ?? '',['want_to_sleep','waiting_for_sleep','sleeping'],true);
 }
 
+// True when an NPC row has persistent manual deactivation recorded in core_npc.metadata.
+function synth_rechat_npc_manually_deactivated(array $npc): bool
+{
+    $metadata=$npc['metadata'] ?? null;
+    if (is_string($metadata)) $metadata=json_decode($metadata,true);
+    if (!is_array($metadata)) return false;
+    $activation=$metadata['activation'] ?? null;
+    return is_array($activation)
+        && ($activation['active'] ?? null)===false
+        && ($activation['reason'] ?? null)==='manual_off';
+}
+
 // Apply the same known native life/posture exclusions to the previous speaker and every candidate.
 function synth_rechat_candidate_available(array $candidate): bool
 {
     $state=$candidate['state'] ?? [];
     if (!synth_rechat_state_available(is_array($state) ? $state : [])) return false;
+    if (($candidate['manually_deactivated'] ?? false)===true) return false;
     $npc=$candidate['npc'];
+    if (is_array($npc) && synth_rechat_npc_manually_deactivated($npc)) return false;
     $race=strval($state['race'] ?? '').' '.strval($npc['race'] ?? '');
     // Native editor IDs concatenate words; expose their categories to the legacy whole-word classifier.
     $npc['race']=$race.' '.preg_replace('/(?<=[a-z])(?=[A-Z])/', ' ', $race)
@@ -96,12 +110,23 @@ function synth_rechat_load_candidates($connection, $db, array $event): array
     }
     $found=\Synth\Core\DbManager\Dao\NpcDao::current()->rechatCandidates(json_encode(array_values($actors),JSON_THROW_ON_ERROR),$event['session_id']);
     if ($found===null) throw new RuntimeException('rechat_selection_candidates_query_failed');
+    $inactiveIds=[];
+    try {
+        $inactiveIds=\Synth\Core\DbManager\Dao\ActorActivationDao::current($db)->inactiveIdentityIdsForSession(
+            strval($event['session_id']), intval($event['generation'] ?? 0)
+        );
+    } catch (\Throwable) {
+        $inactiveIds=[];
+    }
     $candidates=[];
     foreach ($found as $candidate) {
         $candidate['identity']=json_decode($candidate['identity'],true,flags:JSON_THROW_ON_ERROR);
         $candidate['npc']=json_decode($candidate['npc'],true,flags:JSON_THROW_ON_ERROR);
         $candidate['profile_metadata']=json_decode($candidate['profile_metadata'] ?? '{}',true,flags:JSON_THROW_ON_ERROR);
         $candidate['state']=$states[synth_rechat_actor_key($candidate['identity'])] ?? [];
+        if (isset($inactiveIds[intval($candidate['actor_identity_id'] ?? 0)])) {
+            $candidate['manually_deactivated']=true;
+        }
         $candidates[]=$candidate;
     }
     return $candidates;

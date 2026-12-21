@@ -97,6 +97,27 @@ int main() {
             CHECK(cadence.due("save|Actors.esm|A",at));
             cadence.admitted("save|Actors.esm|A",at);
             CHECK(!cadence.due("save|Actors.esm|A",at+59s));
+            // Manual deactivation filter excludes deactivated actors from automatic activation and ambient pairs
+            // while leaving direct crosshair targeting reachable for wheel open and manual reactivation.
+            {
+                const auto deactivated = ambient_actor(0xA1, {120, 0, 0});
+                const auto active_one = ambient_actor(0xA2, {200, 10, 0});
+                const auto active_two = ambient_actor(0xA3, {220, -10, 0});
+                const auto scene_deact = ambient_scene({deactivated, active_one, active_two}, at).with_picked_actor(deactivated);
+                const auto not_deactivated = [&](const core::ActorSnapshot& a) { return a.form_id() != 0xA1; };
+                // Direct crosshair still reaches the deactivated actor when permitted.
+                const auto direct = targeting::select_flat_crosshair(scene_deact, context::PlaythroughIdentity{"save-a"});
+                CHECK(direct.target && direct.target->identity().form().form_id() == 0xA1);
+                // Automatic activation skips the deactivated crosshair actor and picks the active actor.
+                const auto auto_pick = client::select_flat_automatic_activation(scene_deact, at, live_generation, 784, not_deactivated);
+                CHECK(auto_pick.target && auto_pick.target->identity().form().form_id() == 0xA2);
+                // Ambient pair excludes the deactivated actor and pairs only active actors.
+                const auto pair = client::select_ambient_pair(scene_deact, at, live_generation, 1500, 784, not_deactivated);
+                CHECK(pair && pair->speaker->form_id() == 0xA2 && pair->listener->form_id() == 0xA3);
+                // With only one active actor left alongside a deactivated one, no ambient pair forms.
+                const auto pair_none = client::select_ambient_pair(ambient_scene({deactivated, active_one}, at), at, live_generation, 1500, 784, not_deactivated);
+                CHECK(!pair_none.has_value());
+            }
             CHECK(cadence.due("save|Actors.esm|A",at+60s)); // A policy-suppressed greeting can be reconsidered.
             CHECK(cadence.due("save|Actors.esm|B",at));
             cadence.admitted("save|Actors.esm|B",at);

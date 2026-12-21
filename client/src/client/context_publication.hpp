@@ -428,7 +428,12 @@ public:
                 std::ranges::replace(result, "context.points_of_interest", "speech.gesture.v1");
             if (std::ranges::find(result, "protocol.capabilities_max.v1") == result.end())
                 std::ranges::replace(result, "context.nearby_items", "protocol.capabilities_max.v1");
+            if (std::ranges::find(result, "agents.deactivate.v1") == result.end())
+                std::ranges::replace(result, "context.quests", "agents.deactivate.v1");
         }
+        // Advertise manual deactivation on both flat and VR from the first launch without overflowing capabilities_max.
+        if (result.size() < capabilities_max && std::ranges::find(result, "agents.deactivate.v1") == result.end())
+            result.push_back("agents.deactivate.v1");
         // Optional tail only. Older sessions and full manifests keep serial delivery.
         if (result.size() < capabilities_max)
             result.push_back("speech.rechat_timing.v1");

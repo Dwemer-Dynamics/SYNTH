@@ -51,6 +51,7 @@ public:
     using Notify = std::function<void(std::string)>;
     // Per-call views of session state; never retained beyond the call.
     using Controls = std::function<protocol_native::ControlSelection()>;
+    using DeactivatedPredicate = std::function<bool(const std::string&)>;
 
     enum class MicrophoneEvent { none, speech_started, speech_finished };
     enum class TextCommand { text, diary_npc, diary_narrator, diary_player };
@@ -779,9 +780,24 @@ public:
         return true;
     }
 
+    void set_deactivated_predicate(DeactivatedPredicate predicate) {
+        std::scoped_lock lock{deactivated_mutex_};
+        is_deactivated_ = std::move(predicate);
+    }
+
+    [[nodiscard]] bool is_deactivated(const std::string& key) const {
+        if (key.empty()) return false;
+        DeactivatedPredicate predicate;
+        {
+            std::scoped_lock lock{deactivated_mutex_};
+            predicate = is_deactivated_;
+        }
+        return predicate && predicate(key);
+    }
+
     // Retain only identity before opening the pausing UI, never the old world snapshot.
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_chat_target(
-        const Snapshot& snapshot, const Controls& current_controls) {
+        const Snapshot& snapshot, const Controls& current_controls, bool allow_direct_deactivated = false) {
         if (!snapshot || snapshot->generation() != session_.generation()) return {};
         const auto controls = current_controls();
         bool nearby{};
@@ -790,16 +806,20 @@ public:
             std::scoped_lock lock{group_mutex_};
             if (listener_) {
                 if (!conversation_target(*snapshot, controls, &*listener_, nullptr)) {
+                    const bool deactivated_listener = std::ranges::any_of(snapshot->actors(), [&](const auto& actor) {
+                        return listener_->matches(actor) && is_deactivated(actor_key(identity(actor)));
+                    });
                     listener_.reset();
-                    return {};
+                    if (!allow_direct_deactivated || !deactivated_listener) return {};
+                } else {
+                    auto selected = *listener_;
+                    selected.conversation_mode = controls.mode;
+                    selected.conversation_model_slot = controls.model_slot;
+                    return selected;
                 }
-                auto selected = *listener_;
-                selected.conversation_mode = controls.mode;
-                selected.conversation_model_slot = controls.model_slot;
-                return selected;
             }
         }
-        const auto selected = conversation_target(*snapshot, controls, nullptr, &nearby);
+        const auto selected = conversation_target(*snapshot, controls, nullptr, &nearby, false, allow_direct_deactivated);
         if (!selected) return {};
         for (const auto& actor : snapshot->actors()) {
             if (context::identity_of(actor) == selected->identity()) {
@@ -868,20 +888,29 @@ public:
 
     // Shared exact target for activation, context, diary, profile and rechat revalidation. A retained
     // target never retargets; automatic flat selection uses the physical automatic-hearing limit.
+    // Direct crosshair / VR ray / HMD gaze and retained targets may reach deactivated actors only when
+    // `allow_deactivated` is true (manual activation / wheel), while automatic and nearest fallback always exclude them.
     [[nodiscard]] std::optional<context::TargetContext> selected_target(
-        const core::RuntimeSnapshot& snapshot, bool automatic, const integration::PromptTarget* retained = nullptr) {
+        const core::RuntimeSnapshot& snapshot, bool automatic, const integration::PromptTarget* retained = nullptr,
+        bool allow_deactivated = false) {
         const context::PlaythroughIdentity playthrough{snapshot.player().playthrough_id()};
         const auto now = core::SnapshotClock::now();
-        const auto eligible = [&](const core::ActorSnapshot& actor) {
+        const auto eligible_base = [&](const core::ActorSnapshot& actor, bool permit_deactivated) {
             if (!targeting::dialogue_actor_available(actor) ||
                 (configuration_.behavior.scene_safety && actor.talking_to_player()) ||
                 (automatic && !configuration_.activation.include_hostile &&
                  actor.hostile_to_player())) {
                 return false;
             }
-            if (on_cooldown(actor_key(identity(actor)), now)) return false;
+            const auto key = actor_key(identity(actor));
+            if (!permit_deactivated && is_deactivated(key)) return false;
+            if (on_cooldown(key, now)) return false;
             if (!automatic || configuration_.activation.include_creatures) return true;
             return targeting::automatic_actor_class_supported(actor.race(), false);
+        };
+        const auto eligible = [&](const core::ActorSnapshot& actor) { return eligible_base(actor, false); };
+        const auto direct_eligible = [&](const core::ActorSnapshot& actor) {
+            return eligible_base(actor, !automatic && allow_deactivated);
         };
         if(automatic&&snapshot.variant()==core::RuntimeVariant::flat)
             return select_flat_automatic_activation(snapshot,now,session_.generation(),
@@ -890,7 +919,7 @@ public:
             if (retained->session.is_cancelled() || retained->session.generation() != snapshot.generation() ||
                 snapshot.generation() != session_.generation()) return {};
             for (const auto& actor : snapshot.actors()) {
-                if (!retained->matches(actor) || !eligible(actor) ||
+                if (!retained->matches(actor) || !direct_eligible(actor) ||
                     (!retained->runtime_id.empty() && retained->runtime_id != core::runtime_actor_store().id_for(actor.form_id()))) continue;
                 const auto distance = targeting::distance(snapshot.player_pose().position(), actor.position());
                 if (distance > targeting::SelectionBounds{}.maximum_distance) return {};
@@ -900,13 +929,13 @@ public:
             return {}; // Never silently retarget a draft after pause or actor replacement.
         }
         if (snapshot.variant() == core::RuntimeVariant::flat) {
-            auto selected = targeting::select_flat_crosshair(snapshot, playthrough, {}, eligible);
+            auto selected = targeting::select_flat_crosshair(snapshot, playthrough, {}, direct_eligible);
             if (selected.target || !automatic) return std::move(selected.target);
         } else {
             auto selected = targeting::select_vr_controller_ray(
-                snapshot, playthrough, targeting::Hand::right, now, {}, eligible);
+                snapshot, playthrough, targeting::Hand::right, now, {}, direct_eligible);
             if (!selected.target) {
-                selected = targeting::select_vr_hmd_gaze(snapshot, playthrough, now, {}, eligible);
+                selected = targeting::select_vr_hmd_gaze(snapshot, playthrough, now, {}, direct_eligible);
             }
             if (selected.target) return std::move(selected.target);
         }
@@ -1013,7 +1042,8 @@ private:
     // Player conversation only: commands retain their existing pointed/explicit selection semantics.
     [[nodiscard]] std::optional<context::TargetContext> conversation_target(
         const core::RuntimeSnapshot& snapshot, const protocol_native::ControlSelection& controls,
-        const integration::PromptTarget* retained, bool* nearby, bool automatic = false) {
+        const integration::PromptTarget* retained, bool* nearby, bool automatic = false,
+        bool allow_direct_deactivated = false) {
         if (snapshot.generation() != session_.generation()) return {};
         const context::PlaythroughIdentity playthrough{snapshot.player().playthrough_id()};
         const auto now = core::SnapshotClock::now();
@@ -1030,13 +1060,16 @@ private:
         // A narrow addressed actor must satisfy both so context capture cannot omit the selected target.
         const bool narrow = controls.mode == "WHISPER" || controls.mode == "CLOSE";
         const auto direct_eligible = [&](const core::ActorSnapshot& actor) {
+            const auto key = actor_key(identity(actor));
             return actor.conversation_area_available() && targeting::dialogue_actor_available(actor) &&
                 (!narrow || targeting::distance(snapshot.player_pose().position(), actor.position()) <= range) &&
                 !(configuration_.behavior.scene_safety && actor.talking_to_player()) &&
-                !on_cooldown(actor_key(identity(actor)), now);
+                (allow_direct_deactivated || !is_deactivated(key)) &&
+                !on_cooldown(key, now);
         };
         const auto nearby_eligible = [&](const core::ActorSnapshot& actor) {
             return direct_eligible(actor) &&
+                !is_deactivated(actor_key(identity(actor))) &&
                 (configuration_.activation.include_hostile || !actor.hostile_to_player()) &&
                 (configuration_.behavior.enable_combat_dialogue || !actor.in_combat()) &&
                 targeting::automatic_actor_class_supported(actor.race(), configuration_.activation.include_creatures) &&
@@ -1150,6 +1183,8 @@ private:
     std::unordered_set<std::string> suppressed_rechat_actors_;
     std::shared_ptr<diagnostics::ConversationTrace> trace_;
     Notify notify_;
+    mutable std::mutex deactivated_mutex_;
+    DeactivatedPredicate is_deactivated_;
     // One calibration step per open mic frame; nothing is detected as speech meanwhile.
     void pump_calibration(core::SnapshotClock::time_point now) {
         switch (calibration_.feed(now, microphone_.recent_peak())) {

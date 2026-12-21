@@ -827,7 +827,8 @@ void pump_runtime_impl() {
             const auto narrator = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !bored &&
                                   session->maybe_trigger_narrator(snapshot, now);
             if (manual || (automatic && !combat_bark && !bored && !narrator)) {
-                (void)session->activate_target(snapshot, manual);
+                (void)session->activate_target(snapshot, manual, nullptr,
+                    synth::client::ActivationTriggers::ManualAction::toggle);
             }
             if (periodic && !manual) (void)session->observe_world_context(std::move(snapshot));
             next_context_publish = now + std::chrono::seconds{2};

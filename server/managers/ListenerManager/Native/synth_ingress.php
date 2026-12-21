@@ -896,7 +896,8 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
     } elseif ($type === 'activate') {
         synth_protocol_expect_exact_keys($payload, ['actor', 'source'], [], 'payload');
         $payload['actor'] = synth_protocol_validate_identity($payload['actor'] ?? null, 'payload.actor');
-        if (!in_array($payload['source'] ?? null, ['manual', 'automatic'], true)) {
+        $allowedSources = $version === 2 ? ['manual', 'automatic', 'manual_off'] : ['manual', 'automatic'];
+        if (!in_array($payload['source'] ?? null, $allowedSources, true)) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.source', 'issue' => 'invalid']]);
         }
     } elseif ($type === 'trigger') {
@@ -1521,6 +1522,12 @@ function synth_protocol_validate_event(array $event): array
         if (!in_array($event['payload']['control']['mode'] ?? null, ['STANDARD', 'SHOUT'], true)
             || intval($event['context_sequence'] ?? 0) < 1)
             synth_protocol_fail('invalid_audience', 422, [['field' => 'payload.control.mode', 'issue' => 'standard_or_shout_with_context_required']]);
+    }
+    if ($event['type'] === 'activate' && ($event['payload']['source'] ?? null) === 'manual_off') {
+        if ($version !== 2 || intval($event['context_sequence'] ?? 0) < 1
+            || !in_array('agents.deactivate.v1', $event['capabilities'], true)) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'capabilities', 'issue' => 'agents_deactivate_capability_required']]);
+        }
     }
     return $event;
 }

@@ -863,6 +863,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && in_array('protocol.capabilities_max.v1', $event['capabilities'] ?? [], true)) $statusPayload['capabilities_max'] = 256;
+    // Persistent manual NPC deactivation (agents.deactivate.v1): flat and VR v2 clients that listed it.
+    if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && in_array('agents.deactivate.v1', $event['capabilities'] ?? [], true)) $statusPayload['agents_deactivate'] = true;
     // Queued replies (ResponseOutbox): only to a v2 init that asked, while the server's queue is on.
     if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && \Synth\Managers\MessageHandler\ResponseOutbox::negotiated($event)) $statusPayload['message_outbox'] = true;
@@ -950,6 +954,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($combatTargets && synth_enemy_awareness_supported($event)) $statusPayload['enemy_awareness'] = true;
     if (isset($detail['detail']) && trim(strval($detail['detail'])) !== '') {
         $statusPayload['detail'] = substr(trim(strval($detail['detail'])), 0, 1024);
+    } elseif ($status === 'activate_accepted' && ($event['type'] ?? '') === 'activate'
+        && \Synth\Bootstrap::config('SYNTH_ACTIVATION_REFUSED_REASON') === 'manual_off') {
+        \Synth\Bootstrap::forget('SYNTH_ACTIVATION_REFUSED_REASON');
+        $statusPayload['detail'] = 'manual_off';
     }
     if ($playerMood) {
         $statusPayload['player_mood'] = true;
@@ -972,6 +980,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         // Recent authored AI quest events for the flat HUD (QuestManager); a hint only, never part of the turn.
         $questNotices = \Synth\Managers\QuestManager\AuthoredQuestNotices::forStatus(\Synth\Bootstrap::db() ?? null, $event);
         if ($questNotices !== null) $statusPayload['authored_quest_notices'] = $questNotices;
+        if (function_exists('synth_protocol_deactivated_actors_for_status')) {
+            $deactivatedActors = synth_protocol_deactivated_actors_for_status(\Synth\Bootstrap::db() ?? null, $event);
+            if ($deactivatedActors !== null) $statusPayload['deactivated_actors'] = $deactivatedActors;
+        }
     }
     $body .= synth_protocol_encode_response_line('status', $statusPayload, 'status', $wire);
     if ($status==='social_task_accepted' && in_array($event['type'] ?? '',['input_text','input_audio'],true)

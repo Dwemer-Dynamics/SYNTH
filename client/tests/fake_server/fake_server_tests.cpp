@@ -3109,6 +3109,203 @@ int main() {
             CHECK(!replacement.state().everyone && replacement.dialogue_selection().audience == AudienceIntent::normal);
             lanes.shutdown();
         }
+        {
+            // agents.deactivate.v1: init negotiation, context_accepted deactivated_actors sync,
+            // manual_off dispatch, automatic manual_off refusal detail, and older-server refusal.
+            class DeactivateWire final : public synth::client::IHttpTransport {
+            public:
+                bool grant_deactivate{true};
+                bool refuse_auto_as_manual_off{false};
+                std::vector<synth::protocol_native::Identity> synced;
+                std::vector<std::string> activate_sources;
+
+                synth::client::HttpResult send(const synth::client::HttpRequest& request, const synth::client::Cancelled&) override {
+                    using namespace synth;
+                    const auto event = json::parse(request.body);
+                    const auto type = protocol_native::text(event, "type");
+                    const auto req_id = protocol_native::text(event, "request_id");
+                    const auto turn_id = protocol_native::text(event, "turn_id");
+                    const auto gen = protocol_native::integer(event, "generation");
+                    const auto seq = protocol_native::integer(event, "context_sequence");
+                    const auto variant = protocol_native::text(event, "runtime_variant");
+                    auto line = [&](std::string ltype, std::string lid, json::Value payload) {
+                        return json::write(json::Value{protocol_native::object({
+                            {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                            {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                            {"request_id", req_id}, {"turn_id", turn_id}, {"generation", gen},
+                            {"game", "fo4"}, {"runtime_variant", variant}, {"context_sequence", seq},
+                            {"payload", std::move(payload)}})}) + "\n";
+                    };
+                    json::Value::Object st;
+                    if (type == "init") {
+                        st.emplace_back("code", "init_accepted");
+                        if (grant_deactivate) st.emplace_back("agents_deactivate", true);
+                    } else if (type == "context") {
+                        st.emplace_back("code", "context_accepted");
+                        if (grant_deactivate) {
+                            json::Value::Array arr;
+                            for (const auto& id : synced) arr.emplace_back(protocol_native::identity_value(id));
+                            st.emplace_back("deactivated_actors", json::Value{std::move(arr)});
+                        }
+                    } else if (type == "activate") {
+                        const auto src = protocol_native::text(protocol_native::required(event, "payload"), "source");
+                        activate_sources.push_back(src);
+                        st.emplace_back("code", "activate_accepted");
+                        if (src == "automatic" && refuse_auto_as_manual_off) st.emplace_back("detail", "manual_off");
+                    } else {
+                        st.emplace_back("code", type + "_accepted");
+                    }
+                    std::string body = line("response_start", req_id + ":start",
+                        json::Value{protocol_native::object({{"server_version", "0.1.0"}})}) +
+                        line("status", req_id + ":status", json::Value{std::move(st)}) +
+                        line("response_end", req_id + ":end", json::Value{protocol_native::object({{"status", "complete"}})});
+                    return {synth::client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+                }
+                void cancel_all() noexcept override {}
+            };
+
+            const synth::protocol_native::Identity player{"0x00000014", "Fallout4.esm", "save:deact", "Player"};
+            const synth::protocol_native::Identity piper{"0x00002F1F", "Fallout4.esm", "save:deact", "Piper"};
+            DeactivateWire wire;
+            wire.synced = {piper};
+            std::vector<synth::protocol_native::Identity> received_sync;
+            std::string received_playthrough;
+            std::uint64_t received_gen{};
+            synth::client::SynthClient sc{wire, synth::client::SessionOptions{
+                .runtime_session_id = "session:deact:flat", .runtime_variant = "flat",
+                .client_version = "0.1.0", .runtime_version = "1.11.240",
+                .capabilities = {"agents.manage", "context.actor_identity", "agents.deactivate.v1"},
+                .protocol_version = 2,
+                .deactivated_actors_synced = [&](std::uint64_t g, const std::string& pt, std::vector<synth::protocol_native::Identity> list) {
+                    received_gen = g; received_playthrough = pt; received_sync = std::move(list);
+                }}};
+            CHECK(sc.initialize(1, false).status == synth::client::RequestStatus::complete);
+            CHECK(sc.agents_deactivate_ready());
+            const auto ctx = sc.publish_context(0, "save:deact", player, piper, {piper}, {}, std::nullopt, {}, {}, {});
+            CHECK(ctx.status == synth::client::RequestStatus::complete);
+            CHECK(received_gen == 1 && received_playthrough == "save:deact" && received_sync.size() == 1 &&
+                  received_sync.front().form_id == "0x00002F1F");
+            const auto off = sc.activate(piper, "manual_off", ctx.context_binding);
+            CHECK(off.status == synth::client::RequestStatus::complete);
+            const auto on = sc.activate(piper, "manual", ctx.context_binding);
+            CHECK(on.status == synth::client::RequestStatus::complete);
+            wire.refuse_auto_as_manual_off = true;
+            const auto auto_ref = sc.activate(piper, "automatic", ctx.context_binding);
+            CHECK(auto_ref.status == synth::client::RequestStatus::complete);
+            CHECK(std::ranges::any_of(auto_ref.lines, [](const auto& l) {
+                const auto* s = std::get_if<synth::protocol_native::Status>(&l.payload);
+                return s && s->code == "activate_accepted" && s->detail == "manual_off";
+            }));
+            CHECK(wire.activate_sources == (std::vector<std::string>{"manual_off", "manual", "automatic"}));
+
+            // Older server without agents_deactivate grant refuses manual_off locally.
+            DeactivateWire legacy_wire;
+            legacy_wire.grant_deactivate = false;
+            synth::client::SynthClient legacy_sc{legacy_wire, synth::client::SessionOptions{
+                .runtime_session_id = "session:deact:legacy", .runtime_variant = "vr",
+                .client_version = "0.1.0", .runtime_version = "1.2.72",
+                .capabilities = {"agents.manage", "context.actor_identity", "agents.deactivate.v1"},
+                .protocol_version = 2}};
+            CHECK(legacy_sc.initialize(1, false).status == synth::client::RequestStatus::complete);
+            CHECK(!legacy_sc.agents_deactivate_ready());
+            const auto legacy_ctx = legacy_sc.publish_context(0, "save:deact", player, piper, {piper}, {}, std::nullopt, {}, {}, {});
+            CHECK(legacy_ctx.status == synth::client::RequestStatus::complete);
+            bool threw = false;
+            try { (void)legacy_sc.activate(piper, "manual_off", legacy_ctx.context_binding); }
+            catch (const std::invalid_argument&) { threw = true; }
+            CHECK(threw && legacy_wire.activate_sources.empty());
+
+            // Saturated flat first-launch (128 caps) and VR first-launch (128 caps) both advertise agents.deactivate.v1.
+            {
+                const auto flat_128 = synth::client::ContextPublication::capabilities(
+                    synth::core::RuntimeVariant::flat,
+                    true, true, true, true, true, true, true,
+                    true, true, true, true, true, true, true,
+                    true, true, true, true, true, true, true,
+                    true, true, 128, true, false, false, false);
+                CHECK(flat_128.size() <= 128);
+                CHECK(std::ranges::count(flat_128, "agents.deactivate.v1") == 1);
+                CHECK(std::ranges::count(flat_128, "protocol.capabilities_max.v1") == 1);
+
+                const auto vr_128 = synth::client::ContextPublication::capabilities(
+                    synth::core::RuntimeVariant::vr,
+                    false, true, true, true, false, true, false,
+                    true, false, true, true, true, true, false,
+                    true, false, true, true, true, false, false,
+                    false, false, 128, false, true, true, true);
+                CHECK(vr_128.size() <= 128);
+                CHECK(std::ranges::count(vr_128, "agents.deactivate.v1") == 1);
+            }
+
+#if defined(_WIN32)
+            // Pinned listener that becomes deactivated clears listener_ and falls through on first press when allow_direct_deactivated=true.
+            {
+                using namespace synth;
+                config::Config cfg;
+                const auto gen = core::RuntimeGeneration::from_value(5);
+                core::CancellationSource sess{gen};
+                tasks::TaskLanes control_lane{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
+                std::vector<std::string> notes;
+                class ManualGroupWire final : public client::IHttpTransport {
+                public:
+                    client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+                        const auto event = json::parse(request.body);
+                        const auto req_id = protocol_native::text(event, "request_id");
+                        const auto turn_id = protocol_native::text(event, "turn_id");
+                        const auto g = protocol_native::integer(event, "generation");
+                        auto line = [&](std::string ltype, std::string lid, json::Value payload) {
+                            return json::write(json::Value{protocol_native::object({
+                                {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                                {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                                {"request_id", req_id}, {"turn_id", turn_id}, {"generation", g},
+                                {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", std::uint64_t{0}},
+                                {"payload", std::move(payload)}})}) + "\n";
+                        };
+                        std::string body = line("response_start", req_id + ":start",
+                            json::Value{protocol_native::object({{"server_version", "0.1.0"}})}) +
+                            line("status", req_id + ":status",
+                                json::Value{protocol_native::object({{"code", "init_accepted"}, {"rechat_scene", true}, {"manual_group", true}})}) +
+                            line("response_end", req_id + ":end", json::Value{protocol_native::object({{"status", "complete"}})});
+                        return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+                    }
+                    void cancel_all() noexcept override {}
+                };
+                ManualGroupWire mg_wire;
+                client::SynthClient mg_client{mg_wire, client::SessionOptions{
+                    .runtime_session_id = "session:deact:listener", .runtime_variant = "flat",
+                    .client_version = "0.1.0", .runtime_version = "1.11.240",
+                    .capabilities = {"agents.manage", "context.actor_identity", "dialogue.turn_ownership",
+                        "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.manual_group.v1", "agents.deactivate.v1"},
+                    .protocol_version = 2}};
+                CHECK(mg_client.initialize(gen.value(), false).status == client::RequestStatus::complete);
+                CHECK(mg_client.manual_group_ready());
+                client::PlayerDialogue pd{cfg, mg_client, control_lane, sess.token(),
+                    std::make_shared<diagnostics::ConversationTrace>(), [&](std::string m) { notes.push_back(std::move(m)); }};
+                core::ActorSnapshot pl{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:l"};
+                core::ActorSnapshot p{0x00002F1F, "Piper", {100, 0, 0}, "Fallout4.esm", "save:l", true, false, false, false, false, 1,
+                    "HumanRace", "female", "Voice", false, 100, 100, {}, std::nullopt, {}, "unavailable", "alive", "normal",
+                    false, 0, false, false, false, {}, 0x00002F1F, "Fallout4.esm", "unavailable", "unavailable", true, true, true};
+                const core::WorldPose pose{{0, 0, 0}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})};
+                auto snap = std::make_shared<const core::RuntimeSnapshot>(
+                    core::RuntimeSnapshot{core::Game::fallout4, core::RuntimeVariant::flat, gen, 1,
+                        core::SnapshotClock::now(), pose, std::nullopt, std::nullopt, std::nullopt, pl, {p}}
+                    .with_picked_actor(p));
+                const protocol_native::ControlSelection normal{"STANDARD", 1};
+                const auto controls = [&] { return normal; };
+                const integration::PromptTarget pinned{sess.token(), p.form_id(), p.base_form_id(), p.origin_plugin(),
+                    p.base_origin_plugin(), p.playthrough_id(), p.name(), true, "STANDARD", 1, false};
+                CHECK(pd.choose_listener(*snap, &pinned, normal));
+                const std::string piper_key = client::wire_actor_key(client::wire_identity(p));
+                pd.set_deactivated_predicate([piper_key](const std::string& k) { return k == piper_key; });
+                // allow_direct_deactivated=true clears the stale deactivated listener and selects Piper on the first press.
+                const auto direct = pd.prepare_chat_target(snap, controls, true);
+                CHECK(direct.has_value() && direct->form_id == p.form_id());
+                // allow_direct_deactivated=false refuses the deactivated actor.
+                CHECK(!pd.prepare_chat_target(snap, controls, false).has_value());
+                control_lane.shutdown();
+            }
+#endif
+        }
         std::cout << "fake server tests passed (" << checks << " checks)\n";
         return 0;
     } catch (const std::exception& error) {

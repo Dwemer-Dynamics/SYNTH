@@ -993,8 +993,46 @@ function synth_protocol_persist_world_context($db, array $event, array $world): 
 
 function synth_protocol_persist_activation($db, array $event, string $sessionId): void
 {
+    \Synth\Bootstrap::forget('SYNTH_ACTIVATION_REFUSED_REASON');
     $actorId = synth_protocol_actor_identity_id($db, $event['payload']['actor']);
-    \Synth\Core\DbManager\Dao\ActorActivationDao::current($db)->upsertActive($sessionId, intval($event['generation']), $actorId, strval($event['payload']['source']));
+    $source = strval($event['payload']['source']);
+    $dao = \Synth\Core\DbManager\Dao\ActorActivationDao::current($db);
+    if ($source === 'manual_off') {
+        if (!$dao->markInactive($sessionId, intval($event['generation']), $actorId)) {
+            throw new RuntimeException('Unable to persist actor deactivation.');
+        }
+        return;
+    }
+    $ok = $dao->upsertActive($sessionId, intval($event['generation']), $actorId, $source);
+    if (!$ok) {
+        if ($source === 'automatic' && method_exists($dao, 'lastRefusalReason') && $dao->lastRefusalReason() === 'manual_off') {
+            \Synth\Bootstrap::set('SYNTH_ACTIVATION_REFUSED_REASON', 'manual_off');
+            return;
+        }
+        throw new RuntimeException('Unable to persist actor activation.');
+    }
+}
+
+/** Playthrough deactivated actors for a v2 context_accepted status when agents.deactivate.v1 was negotiated. */
+function synth_protocol_deactivated_actors_for_status($db, array $event): ?array
+{
+    if (($event['protocol_version'] ?? 1) !== 2
+        || !in_array('agents.deactivate.v1', $event['capabilities'] ?? [], true)) {
+        return null;
+    }
+    $playthroughId = strval($event['payload']['playthrough_id'] ?? '');
+    if ($playthroughId === '' || !is_object($db)) {
+        return null;
+    }
+    try {
+        return \Synth\Core\DbManager\Dao\ActorActivationDao::current($db)->deactivatedActorsForPlaythrough(
+            $playthroughId,
+            synth_protocol_session_id($event),
+            intval($event['generation'] ?? 0)
+        );
+    } catch (\Throwable) {
+        return null;
+    }
 }
 
 // The declaration of a recorded intent's action, whether the intent stored its server code or its wire name.
@@ -2596,6 +2634,20 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
         throw new RuntimeException('display_identity_required');
     }
     $kind = strval($wireEvent['payload']['kind'] ?? '');
+    if (!$selectedNarrator && is_array($target) && is_object($db)
+        && in_array($kind, ['auto_greeting', 'bored', 'combat_bark', 'rechat', 'reading_continue',
+            'player_reaction', 'companion_combat_comment', 'world_reaction', 'overheard_reaction', 'quest_updated'], true)) {
+        try {
+            if (\Synth\Core\DbManager\Dao\ActorActivationDao::current($db)->isIdentityManuallyDeactivated(
+                $target, synth_protocol_session_id($wireEvent), intval($wireEvent['generation'] ?? 0)
+            )) {
+                $stopReason = 'ineligible';
+                return false;
+            }
+        } catch (\Throwable) {
+            // Non-DB test harnesses without a booted ActorActivationDao continue with snapshot-only binding.
+        }
+    }
     $internalType = $kind === 'combat_bark' ? 'combatbark' : $kind;
     if ($selectedNarrator) $internalType='narration';
     // Automatic read-aloud continuation: only the reader of this load's reading may read on; the next passage needs no

@@ -1873,6 +1873,7 @@ void pump_runtime_impl(bool& dub_checked) {
             const auto target = session->prepare_chat_target(snapshot);
             const auto untargeted = controls.selection.mode == "NARRATOR" || controls.selection.mode == "INJECTION_LOG";
             auto nearby = target && !untargeted ? session->prepare_chat_targets(snapshot) : std::vector<flat_menu::Target>{};
+            const bool target_deactivated = target && snapshot && session->actor_deactivated(*snapshot, *target);
             if (!target && !untargeted) {
                 present_notification("SYNTH: no eligible NPC within conversation range");
             } else if (!untargeted && !menu_mode && !controls.everyone && controls.pending_audience != "everyone" &&
@@ -1880,6 +1881,8 @@ void pump_runtime_impl(bool& dub_checked) {
                        flat_menu::open(*snapshot, *target, nearby,
                                        configuration.behavior.companion_orders && runtime->orders_ready())) {
                 hand_input_to_menu();
+            } else if (!untargeted && target_deactivated) {
+                present_notification("SYNTH: " + target->display_name + " is deactivated. Activate them first.");
             } else if (!(untargeted ? synth::ui::Chatbox::request_open() :
                 synth::ui::Chatbox::request_open(*target, std::move(nearby)))) {
                 if (synth::ui::MenuFramework::available()) {
@@ -2041,8 +2044,14 @@ void pump_runtime_impl(bool& dub_checked) {
                 accepted, snapshot->frame(), generation.value());
         }
         const auto wheel_activate = menu_kind(MenuKind::activate);
+        const auto wheel_deactivate = menu_kind(MenuKind::deactivate);
+        const auto hotkey_manual = session && !regular_dialogue_blocked &&
+                                   hotkey_pressed(hotkeys.manual_activate);
         const auto manual = session && !regular_dialogue_blocked &&
-                            (hotkey_pressed(hotkeys.manual_activate) || wheel_activate);
+                            (hotkey_manual || wheel_activate || wheel_deactivate);
+        const auto manual_action = wheel_deactivate ? synth::client::ActivationTriggers::ManualAction::disable
+                                 : wheel_activate ? synth::client::ActivationTriggers::ManualAction::enable
+                                                  : synth::client::ActivationTriggers::ManualAction::toggle;
         const auto periodic = session && !session->runtime_paused() && now >= next_context_publish;
         const auto automatic = periodic && !regular_dialogue_blocked &&
                                configuration.activation.enabled;
@@ -2100,7 +2109,8 @@ void pump_runtime_impl(bool& dub_checked) {
             }
             if (manual || (automatic && !player_history && !combat_bark && !companion_comment && !reading && !bored && !quest_reaction &&
                            !player_reaction && !world_reaction && !overheard_reaction && !narrator)) {
-                (void)session->activate_target(snapshot, manual, wheel_activate ? &menu_action->target : nullptr);
+                (void)session->activate_target(snapshot, manual,
+                    (wheel_activate || wheel_deactivate) ? &menu_action->target : nullptr, manual_action);
             }
             if (periodic && !manual && !player_history)
                 (void)session->observe_world_context(std::move(snapshot));

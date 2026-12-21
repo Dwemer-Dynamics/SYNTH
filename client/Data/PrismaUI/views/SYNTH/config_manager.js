@@ -7,101 +7,101 @@
         "Controls": [
             {
                 "Chat & Tools": [
-                    ["Hotkeys.TalkToNPC", "Chatbox", "keybind", "Open text dialogue. The NPC in your crosshair is preselected, otherwise the nearest eligible NPC within hearing range; pick another nearby NPC from the To: list before sending. Narrator and Injection Log chat modes select no NPC. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ToggleVoice", "Hold To Talk", "keybind", "Hold to talk to the selected NPC. Unbound by default. Recording starts on press and is sent on release. The NPC is chosen when recording starts (your crosshair NPC, otherwise the nearest eligible NPC within hearing range) and does not change while you speak. Narrator and Injection Log chat modes choose no NPC. Needs Enable Hold to Talk on the Voice & Audio page.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.StopTalking", "Halt AI Actions", "keybind", "Hard stop dialogue, requests, media, playback, rechat, and active actions. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Open SYNTH's in-game control menu: chat mode, model slot, dynamic profiles, wait here, NPC diary, and the server dashboard. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Toggle open mic mute for this session without saving it. Mute Open Mic on the Voice & Audio page is the saved setting. Unbound by default.", 0.0, 255.0, 1.0]
+                    ["Hotkeys.TalkToNPC", "Chatbox", "keybind", "Open text chat with your targeted or nearest NPC. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ToggleVoice", "Hold To Talk", "keybind", "Hold to speak to your targeted or nearest NPC. Needs Enable Hold To Talk on Voice & Audio. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.StopTalking", "Halt AI Actions", "keybind", "Stop active AI speech, replies, and actions at once. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Open the SYNTH control menu. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Mute or unmute Open Mic for this session without saving. Unbound by default.", 0.0, 255.0, 1.0]
                 ]
             },
             {
                 "NPC Controls": [
-                    ["Hotkeys.ManualActivate", "Manual AI Activate", "keybind", "Activate the targeted NPC as a SYNTH AI agent. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.PipVision", "Use PipVision", "keybind", "Tap to capture the scene, double-tap to set the targeted NPC portrait, or hold to ask the nearest NPC to describe the scene. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.WriteDiary", "Write NPC Diary", "keybind", "Point at an NPC and press once to request a diary entry. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.CancelConversation", "Cancel Conversation", "keybind", "Stop the current conversation: pending replies are dropped, a line being spoken is cut off, and the next thing you say starts a new conversation. Unlike Halt AI Actions it keeps SYNTH running. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ContinueSpeaking", "Continue Speaking", "keybind", "Ask the NPC you are talking to (the one in your crosshair) to keep talking. Works once the current reply has finished. The chatbox has the same button. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Show or hide the SYNTH status card with connection, speaker, pending replies and requests waiting. Visible by default. In VR the key shows a one-time message. Unbound by default.", 0.0, 255.0, 1.0]
+                    ["Hotkeys.ManualActivate", "Manual AI Activate", "keybind", "Activate AI for the targeted NPC. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.PipVision", "Use PipVision", "keybind", "Tap: store this scene. Double-tap: set the targeted NPC's portrait. Hold: nearest NPC describes the scene. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.WriteDiary", "Write NPC Diary", "keybind", "Aim at an NPC and press to have them write a diary entry. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.CancelConversation", "Cancel Conversation", "keybind", "End the current conversation and drop pending replies while keeping SYNTH running. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ContinueSpeaking", "Continue Speaking", "keybind", "Ask the targeted NPC to keep talking after their reply finishes. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Show or hide the SYNTH status card. Visible by default; VR shows a one-time message. Unbound by default.", 0.0, 255.0, 1.0]
                 ]
             }
         ],
         "Voice & Audio": [
             {
                 "Playback": [
-                    ["Audio.VoiceVolume", "AI Voice Volume", "integer", "Set AI NPC speech volume.", 0.0, 100.0, 5.0],
-                    ["Audio.HeadVoiceVolume", "Narrator / Player TTS Volume", "integer", "Adjust narrator and player TTS relative to AI voice volume. 100 keeps the current level.", 0.0, 200.0, 5.0],
-                    ["Audio.Enable3DPlayback", "Enable 3D Audio Playback", "toggle", "Control player-heard spatial voice playback."],
-                    ["Audio.DuckMusic", "Lower Music During Speech", "toggle", "Lower music during audible speech without changing the music slider."],
+                    ["Audio.VoiceVolume", "AI Voice Volume", "integer", "Volume of AI NPC voices.", 0.0, 100.0, 5.0],
+                    ["Audio.HeadVoiceVolume", "Narrator / Player TTS Volume", "integer", "Narrator and player voice volume, relative to AI Voice Volume. 100% keeps the same level.", 0.0, 200.0, 5.0],
+                    ["Audio.Enable3DPlayback", "Enable 3D Audio Playback", "toggle", "Play each NPC's voice from their position. Off plays voices centred."],
+                    ["Audio.DuckMusic", "Lower Music During Speech", "toggle", "Lower game music while AI voices play."],
                     ["Audio.Muffle", "Muffle NPC Speech", "toggle", "Soften 3D NPC voices behind obstacles and underwater."],
-                    ["Behavior.PauseDialogueOnMenu", "Pause Dialogue In Menus", "toggle", "Pause active AI dialogue audio while menus or the Pip-Boy are open."]
+                    ["Behavior.PauseDialogueOnMenu", "Pause Dialogue In Menus", "toggle", "Pause AI speech while menus or the Pip-Boy are open."]
                 ],
                 "Distance & Timing": [
-                    ["Audio.DistanceScale", "AI Voice Distance Scale", "decimal", "Adjust AI NPC voice volume at distance.", 0.1, 20.0, 0.1],
-                    ["Audio.PlaybackDropoffInteriorPercent", "Interior Playback Dropoff", "integer", "Indoor playback dropoff aggressiveness. Lower values are less aggressive.", 25.0, 200.0, 5.0],
-                    ["Audio.PlaybackDropoffExteriorPercent", "Exterior Playback Dropoff", "integer", "Outdoor playback dropoff aggressiveness. Lower values are less aggressive.", 25.0, 200.0, 5.0],
-                    ["Audio.InvertHeading", "3D Sound Invert Heading", "toggle", "Try this if 3D audio left and right are reversed."],
-                    ["Audio.PreClipMs", "Skip Milliseconds at Beginning", "integer", "Skip silence at the beginning of generated voice clips.", 0.0, 1000.0, 25.0],
-                    ["Audio.PostClipMs", "Skip Milliseconds at End", "integer", "Skip silence at the end of generated voice clips.", 0.0, 1000.0, 25.0]
+                    ["Audio.DistanceScale", "AI Voice Distance Scale", "decimal", "How loud AI voices stay at a distance.", 0.1, 20.0, 0.1],
+                    ["Audio.PlaybackDropoffInteriorPercent", "Interior Playback Dropoff", "integer", "How quickly voices fade with distance indoors. Lower values fade slower.", 25.0, 200.0, 5.0],
+                    ["Audio.PlaybackDropoffExteriorPercent", "Exterior Playback Dropoff", "integer", "How quickly voices fade with distance outdoors. Lower values fade slower.", 25.0, 200.0, 5.0],
+                    ["Audio.InvertHeading", "3D Sound Invert Heading", "toggle", "Swap left and right 3D audio if directions sound reversed."],
+                    ["Audio.PreClipMs", "Skip Milliseconds At Beginning", "integer", "Trim silence from the start of AI voice clips.", 0.0, 1000.0, 25.0],
+                    ["Audio.PostClipMs", "Skip Milliseconds At End", "integer", "Trim silence from the end of AI voice clips.", 0.0, 1000.0, 25.0]
                 ]
             },
             {
                 "Voice & Face": [
-                    ["Audio.AnimationResolution", "Resolution of Lip Animations", "integer", "Lower values update more often and use more CPU.", 50.0, 1500.0, 50.0],
-                    ["Audio.AnimationIntensity", "Intensity of Lip Animations", "decimal", "Lower this if mouths open too much.", 0.0, 3.0, 0.1],
-                    ["Audio.HeadTracking", "Hold Head Tracking", "toggle", "Flat only. Keep the speaking NPC and the NPC it addresses looking at each other for the whole exchange, not just the first line."],
+                    ["Audio.AnimationResolution", "Resolution Of Lip Animations", "integer", "How often mouth shapes update. Lower values are smoother and use more CPU.", 50.0, 1500.0, 50.0],
+                    ["Audio.AnimationIntensity", "Intensity Of Lip Animations", "decimal", "Strength of mouth movement while NPCs speak. Lower this if mouths open too wide.", 0.0, 3.0, 0.1],
+                    ["Audio.HeadTracking", "Hold Head Tracking", "toggle", "Flat only. Keep speaking NPCs looking at each other for the whole exchange."],
                     ["Audio.HeadTrackingReleaseSeconds", "Head Tracking Release", "integer", "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.", 0.0, 60.0, 1.0]
                 ],
                 "Microphone": [
-                    ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "The recording device for Hold to Talk and Open Mic. Windows Default follows the default input device in Windows sound settings. A chosen device that is unplugged is not replaced by another. After plugging in or unplugging a microphone, select Refresh to update this list."],
-                    ["Input.PushToTalkEnabled", "Enable Hold To Talk", "toggle", "Allow the Hold to Talk hotkey to record voice input. Set the key on the Controls page."],
-                    ["OpenMic.Enabled", "Enable Open Mic", "toggle", "Listen for speech during normal gameplay. The NPC is chosen when speech starts: your crosshair NPC, otherwise the nearest eligible NPC within hearing range. Narrator and Injection Log chat modes choose no NPC."],
-                    ["OpenMic.Muted", "Mute Open Mic", "toggle", "Saved preference: mute open mic detection without disabling it. The Open Mic Mute hotkey on the Controls page only toggles mute for the current session; reloading restores this saved value."],
-                    ["OpenMic.Sensitivity", "Open Mic Sensitivity", "integer", "RMS threshold for starting a recording. Higher values require louder speech.", 100.0, 10000.0, 100.0],
-                    ["OpenMic.EndDelaySeconds", "Open Mic End Delay", "decimal", "Seconds of silence before open mic recording is submitted.", 0.1, 5.0, 0.1],
-                    ["OpenMic.Calibrate", "Calibrate Microphone", "action", "Measure your room and voice, then save a matching Open Mic Sensitivity. After the settings reload, stay quiet for 3 seconds, then speak normally for 4 seconds. Needs Open Mic on and unmuted."],
-                    ["OpenMic.BargeInConfirmMs", "Open Mic Barge-In Delay", "integer", "Milliseconds your speech must last over an NPC line before it interrupts the NPC. 0 interrupts at once.", 0.0, 1000.0, 50.0],
-                    ["OpenMic.BargeInDuckPercent", "Open Mic Barge-In Duck", "integer", "NPC voice volume, in percent, while speech over it is being confirmed. Needs a barge-in delay. 100 leaves the voice unchanged.", 0.0, 100.0, 5.0]
+                    ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "Input device for Hold To Talk and Open Mic. Press Refresh after plugging or unplugging a device."],
+                    ["Input.PushToTalkEnabled", "Enable Hold To Talk", "toggle", "Allow the Hold To Talk key on Controls to record your voice."],
+                    ["OpenMic.Enabled", "Enable Open Mic", "toggle", "Listen for your voice automatically during gameplay."],
+                    ["OpenMic.Muted", "Mute Open Mic", "toggle", "Saved preference to keep Open Mic muted. The Open Mic Mute key only mutes this session."],
+                    ["OpenMic.Sensitivity", "Open Mic Sensitivity", "integer", "Volume needed to start recording. Higher values require louder speech.", 100.0, 10000.0, 100.0],
+                    ["OpenMic.EndDelaySeconds", "Open Mic End Delay", "decimal", "Seconds of silence before sending an Open Mic recording.", 0.1, 5.0, 0.1],
+                    ["OpenMic.Calibrate", "Calibrate Microphone", "action", "Measure your room and voice to set Open Mic Sensitivity. Stay quiet 3 s, then speak 4 s. Needs Open Mic on and unmuted."],
+                    ["OpenMic.BargeInConfirmMs", "Open Mic Barge-In Delay", "integer", "How long you must speak over an NPC before interrupting. 0 interrupts at once.", 0.0, 1000.0, 50.0],
+                    ["OpenMic.BargeInDuckPercent", "Open Mic Barge-In Duck", "integer", "NPC voice volume while checking if you are interrupting. 100% leaves it unchanged.", 0.0, 100.0, 5.0]
                 ]
             }
         ],
         "Dialogue & HUD": [
             {
                 "Scenes": [
-                    ["Behavior.SceneSafety", "Scene Safety", "toggle", "Avoid actors currently controlled by active scene or dialogue packages."],
-                    ["Behavior.AIResponseTimeout", "AI response timeout", "integer", "Maximum time to wait for an AI response, in seconds.", 5.0, 180.0, 5.0],
-                    ["Audio.VanillaVoiceRestoreSeconds", "Vanilla Voice Hold", "integer", "Flat only. Seconds an NPC's own game voice stays silent after its SYNTH line, so it does not bark between lines. 0 gives the voice back at once.", 0.0, 30.0, 1.0],
-                    ["Audio.MuteListenerVoice", "Mute Listener's Vanilla Voice", "toggle", "Flat only. Also silence the game voice of the NPC a SYNTH line is addressed to."],
-                    ["Rechat.EndConversationCooldown", "End Conversation Cooldown", "integer", "Seconds before an actor who ended a SYNTH conversation can be activated again.", 0.0, 300.0, 5.0]
+                    ["Behavior.SceneSafety", "Scene Safety", "toggle", "Leave NPCs alone during game scenes and vanilla dialogue."],
+                    ["Behavior.AIResponseTimeout", "AI Response Timeout", "integer", "Seconds to wait for an AI reply before timing out.", 5.0, 180.0, 5.0],
+                    ["Audio.VanillaVoiceRestoreSeconds", "Vanilla Voice Hold", "integer", "Flat only. Seconds an NPC's game voice stays quiet after a SYNTH line. 0 restores it at once.", 0.0, 30.0, 1.0],
+                    ["Audio.MuteListenerVoice", "Mute Listener's Vanilla Voice", "toggle", "Flat only. Also quiet the game voice of the NPC being spoken to."],
+                    ["Rechat.EndConversationCooldown", "End Conversation Cooldown", "integer", "Seconds before an NPC who ended a conversation can start another.", 0.0, 300.0, 5.0]
                 ]
             },
             {
                 "HUD": [
-                    ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Display passive Fallout-style subtitles while AI audio plays."],
-                    ["Menu.UiScale", "Menu Scale (%)", "integer", "Enlarge the optional flat menu, wheel and chat where space allows. Applies on settings reload. Set 100 to restore normal size.", 100.0, 200.0, 10.0],
-                    ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Flat only. Upload a game view to SYNTH for a missing portrait when aiming at an NPC. Waits 15 seconds after registration and between portraits. Applies live. Manual refresh still works."],
-                    ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Show a notice when the SYNTH server stops answering and another when it answers again."]
+                    ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Show Fallout-style subtitles while AI voices play."],
+                    ["Menu.UiScale", "Menu Scale", "integer", "Enlarge the flat menu, wheel, and chat where space allows. Applies on settings reload. 100% is normal size.", 100.0, 200.0, 10.0],
+                    ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Flat only. Capture a missing portrait when aiming at an NPC. Waits 15 s between portraits."],
+                    ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Show a notice when the SYNTH server disconnects or reconnects."]
                 ],
                 "Combat": [
-                    ["Behavior.EnableCombatDialogue", "Allow Combat Dialogue", "toggle", "Allow regular AI dialogue requests while the player is in combat."],
-                    ["Behavior.CancelDialogueOnCombat", "Clear Dialogue Entering Combat", "toggle", "Cancel active AI dialogue and queued responses when combat begins."],
-                    ["RpgEvents.CombatBarksEnabled", "Enable Combat Barks", "toggle", "Allow nearby AI agents to make combat bark comments."],
-                    ["RpgEvents.CombatBarkPeriodSeconds", "Combat Bark Cooldown", "integer", "Seconds between combat bark attempts during combat.", 5.0, 120.0, 5.0],
-                    ["RpgEvents.CompanionCombatComments", "Companion Combat Comments", "toggle", "After combat, let one following companion who fought nearby comment (flat)."],
-                    ["Actions.CompanionOrders", "Companion Orders", "toggle", "Flat only. Let an NPC follow you, stop following or take a seat when it agrees in conversation. Not checked in game yet."],
-                    ["Actions.UsePipVision", "NPC Uses PipVision", "toggle", "Flat only. Let an NPC you ask what it sees take one PipVision picture and answer about it. Each look is one extra vision model call. Not checked in game yet."]
+                    ["Behavior.EnableCombatDialogue", "Allow Combat Dialogue", "toggle", "Allow AI dialogue requests while you are in combat."],
+                    ["Behavior.CancelDialogueOnCombat", "Clear Dialogue Entering Combat", "toggle", "Stop active AI speech and queued replies when combat starts."],
+                    ["RpgEvents.CombatBarksEnabled", "Enable Combat Barks", "toggle", "Allow nearby AI NPCs to call out during combat."],
+                    ["RpgEvents.CombatBarkPeriodSeconds", "Combat Bark Cooldown", "integer", "Seconds between combat bark attempts.", 5.0, 120.0, 5.0],
+                    ["RpgEvents.CompanionCombatComments", "Companion Combat Comments", "toggle", "Flat only. Let a nearby following companion comment after combat."],
+                    ["Actions.CompanionOrders", "Companion Orders", "toggle", "Flat only. Let an NPC follow, stop following, or sit when it agrees in conversation."],
+                    ["Actions.UsePipVision", "NPC Uses PipVision", "toggle", "Flat only. Let an NPC take a PipVision picture when you ask what it sees."]
                 ]
             }
         ],
         "NPC Activation": [
             {
                 "Activation": [
-                    ["AutoActivate.Enabled", "Enable Auto Activate", "toggle", "Automatically activate nearby eligible NPCs as SYNTH AI agents."],
-                    ["Distance.ActivatingNpcInterior", "Interior Auto Activate Distance", "integer", "AI actors within this distance in interiors are auto activated.", 200.0, 4000.0, 100.0],
-                    ["Distance.ActivatingNpcExterior", "Exterior Auto Activate Distance", "integer", "AI actors within this distance outside are auto activated.", 200.0, 6000.0, 100.0]
+                    ["AutoActivate.Enabled", "Enable Auto Activate", "toggle", "Automatically turn on AI for nearby eligible NPCs."],
+                    ["Distance.ActivatingNpcInterior", "Interior Auto Activate Distance", "integer", "Indoors, NPCs within this range are auto activated.", 200.0, 4000.0, 100.0],
+                    ["Distance.ActivatingNpcExterior", "Exterior Auto Activate Distance", "integer", "Outdoors, NPCs within this range are auto activated.", 200.0, 6000.0, 100.0]
                 ]
             },
             {
-                "Actor categories": [
+                "Actor Categories": [
                     ["AutoActivate.AutoAddHostile", "Add Hostile NPCs", "toggle", "Allow hostile NPCs to be auto activated."],
                     ["AutoActivate.AutoAddCreatures", "Include Creatures In Auto-Activation", "toggle", "Allow creatures as well as humanoid NPCs to be auto activated."]
                 ]
@@ -110,25 +110,25 @@
         "NPCs & World": [
             {
                 "Ranges": [
-                    ["SpatialAudio.InteriorHearingDistance", "Interior Spatial Hearing Distance", "integer", "How far AI actors can hear spoken dialogue in interiors.", 100.0, 4000.0, 50.0],
-                    ["SpatialAudio.ExteriorHearingDistance", "Exterior Spatial Hearing Distance", "integer", "How far AI actors can hear spoken dialogue outdoors.", 100.0, 6000.0, 50.0],
-                    ["SpatialAudio.AutoHearingDistance", "Auto Hearing Radius", "integer", "Default hearing radius used by automatic listener and rechat selection.", 100.0, 4000.0, 50.0]
+                    ["SpatialAudio.InteriorHearingDistance", "Interior Spatial Hearing Distance", "integer", "How far NPCs can hear spoken dialogue indoors.", 100.0, 4000.0, 50.0],
+                    ["SpatialAudio.ExteriorHearingDistance", "Exterior Spatial Hearing Distance", "integer", "How far NPCs can hear spoken dialogue outdoors.", 100.0, 6000.0, 50.0],
+                    ["SpatialAudio.AutoHearingDistance", "Auto Hearing Radius", "integer", "Default hearing range for picking nearby listeners.", 100.0, 4000.0, 50.0]
                 ]
             },
             {
                 "Dynamic Profiles": [
-                    ["DynamicProfile.TimerMinutes", "Dynamic Profile Timer", "integer", "Minutes between automatic dynamic profile refreshes.", 5.0, 240.0, 5.0],
-                    ["DynamicProfile.IncludeNarrator", "Include Narrator", "toggle", "Include The Narrator in timer-triggered profile refreshes."]
+                    ["DynamicProfile.TimerMinutes", "Dynamic Profile Timer", "integer", "Minutes between automatic dynamic profile updates.", 5.0, 240.0, 5.0],
+                    ["DynamicProfile.IncludeNarrator", "Include Narrator", "toggle", "Include The Narrator in timed profile updates."]
                 ],
                 "Bored Events": [
-                    ["BoredEvents.TimerSeconds", "Bored Event Timer", "integer", "Seconds of quiet time before SYNTH may ask a nearby managed NPC for an idle comment.", 5.0, 600.0, 5.0]
+                    ["BoredEvents.TimerSeconds", "Bored Event Timer", "integer", "Seconds of quiet before a nearby NPC may make an idle comment.", 5.0, 600.0, 5.0]
                 ]
             }
         ],
         "Status": [
             {
                 "Initialization": [
-                    ["Tools.InitializeSYNTH", "Initialize SYNTH", "action", "Reconnect SYNTH and republish the current Fallout runtime context to the SYNTH server."]
+                    ["Tools.InitializeSYNTH", "Initialize SYNTH", "action", "Reconnect SYNTH and resend the current Fallout world state to the server."]
                 ]
             }
         ]
@@ -467,15 +467,18 @@
     window.addEventListener('resize', placeHelp);
     window.addEventListener('blur', hideHelp);
 
+    // Game units per metre for distance sliders; stored values stay in game units.
+    const UNITS_PER_METRE = 70;
+
     // Keep native precision for off-grid values, including fractional readbacks.
     function numberText(key, kind, value) {
+        if (key.startsWith('Distance.') || key.endsWith('HearingDistance')) return Math.round(value / UNITS_PER_METRE) + ' m';
         const text = kind === 'decimal' && Number.isInteger(value) ? value.toFixed(1) : String(value);
         if (key === 'Menu.UiScale' || key.endsWith('Percent') || key.endsWith('VoiceVolume')) return text + '%';
         if (key.endsWith('Ms')) return text + ' ms';
         if (key.endsWith('Minutes')) return text + ' min';
         if (key.endsWith('Seconds') || key === 'Behavior.AIResponseTimeout' ||
             key === 'Rechat.EndConversationCooldown') return text + ' s';
-        if (key.startsWith('Distance.') || key.endsWith('HearingDistance')) return text + ' units';
         return text;
     }
 
@@ -502,7 +505,7 @@
 
         if (kind === 'keybind') {
             const listening = capture === key;
-            const bind = button(listening ? 'Press a key… (Esc cancels)' : keyName(value), () => {
+            const bind = button(listening ? 'Press a key. Esc to cancel.' : keyName(value), () => {
                 if (keyConflict) message('Key change cancelled.');
                 keyConflict = null;
                 capture = listening ? '' : key;
@@ -510,7 +513,7 @@
             });
             bind.classList.add('mcm-key');
             bind.classList.toggle('capturing', listening);
-            button('Unbind', () => set(0), !value);
+            button('Unbind', () => set(0), !value).classList.add('mcm-unbind');
         } else if (kind === 'action') {
             button(value ? 'Requested' : label, () => send('run', key), value);
         } else {
@@ -565,7 +568,7 @@
                 line.append(control, output);
             }
         }
-        if (kind !== 'action') button('Default', () => send('default', key));
+        if (kind !== 'action') button('Default', () => send('default', key)).classList.add('mcm-default');
         if (keyConflict?.visiting && keyConflict.owner[0] === key) button('Back', cancelConflict);
         if (drafts.has(key)) {
             const draft = drafts.get(key);
@@ -589,8 +592,8 @@
         const card = element('section', 'settings-section');
         card.append(element('h2', '', refreshed ? 'Status at last successful Refresh' : valid ? 'Status when opened' : 'Status'));
         for (const [label, value, help, note] of [
-            ['SYNTH.dll build', build, 'Build of the running SYNTH plugin.'],
-            ['SYNTH session', readiness, 'Local session readiness only. Refresh can update this on supported builds. It does not check the server or confirm initialization.',
+            ['SYNTH Plugin', build, 'Version of the running SYNTH plugin.'],
+            ['SYNTH Session', readiness, 'Local readiness only. Does not check the server or confirm initialization.',
                 'Local status only. Ready does not confirm a server connection or successful initialization.']
         ]) {
             const row = element('div', 'field mcm-row');
@@ -608,8 +611,8 @@
         const row = element('div', 'field mcm-row');
         const open = element('button', 'button secondary compact', 'Open Utilities');
         open.id = 'open-utilities';
-        row.dataset.help = 'Review voice import progress, send samples or stop an import in Utilities. Opening it sends nothing.';
-        row.append(element('span', '', 'Game voices'), open);
+        row.dataset.help = 'Review voice import progress, send samples, or stop an import in Utilities.';
+        row.append(element('span', '', 'Game Voices'), open);
         card.append(element('h2', '', 'Server Catalog'), row);
         open.disabled = expired || !!pending;
         function leave(event) {
@@ -960,7 +963,7 @@
         if (snapshot) {
             if (conflict) {
                 const review = element('section', 'settings-section draft-review');
-                review.append(element('h2', '', 'Review switches'));
+                review.append(element('h2', '', 'Review Switches'));
                 for (const key of keys) {
                     review.append(element('div', '', switches[key] + ' · Stored ' + (snapshot.values[key] ? 'On' : 'Off') +
                         ' · Draft ' + (draft[key] ? 'On' : 'Off')));
@@ -974,10 +977,10 @@
                 review.append(keep);
                 globalRows.append(review);
             }
-            let groups = [['Life and roster', keys.slice(0, 4)], ['Activities', keys.slice(4)]];
+            let groups = [['Life And Roster', keys.slice(0, 4)], ['Activities', keys.slice(4)]];
             if (selected === commonTab) {
                 const intro = element('div', 'settings-section common-intro');
-                intro.append(element('span', '', 'Starred settings'), element('small', '', ticket
+                intro.append(element('span', '', 'Starred Settings'), element('small', '', ticket
                     ? (snapshot.favorites.length ? 'The settings you star here and on the web Settings page. Press a star to add or remove one immediately.'
                         : 'No starred settings yet. Press a star in Background Life. Favorites save immediately.')
                     : snapshot.favorites.length
@@ -1272,7 +1275,7 @@
         returnIndex = focusIndex;
         const query = npcSearch.value;
         if (/[\x00-\x1f\x7f-\x9f]/u.test(query) || new TextEncoder().encode(query).length > 64) {
-            message('Use up to 64 UTF-8 bytes without control characters.', true);
+            message('Search is too long. Shorten it.', true);
             return;
         }
         message('Searching known NPCs…');
@@ -1314,7 +1317,7 @@
             clearKnown();
             if (knownProfiles) showAssignments(null);
             message(assignedProfile === null ? 'Known NPCs unavailable.' :
-                'Filtered results unavailable. Retry or choose All profiles.', true);
+                'Filtered results unavailable. Retry or choose All Profiles.', true);
             const retry = element('button', 'button secondary compact', 'Retry');
             retry.type = 'button';
             retry.onclick = () => { if (retry.parentNode === npcGrid) lookup(knownOffset, 0, true); };
@@ -1492,7 +1495,7 @@
         picker.setAttribute('aria-label', 'Model settings for');
         for (const item of groups) {
             const option = element('option', '', item.id ? item.label + ' · #' + item.id +
-                (item.fields.slot ? ' · Slot ' + item.fields.slot : '') : 'Global');
+                (item.fields.slot ? ' · Slot ' + item.fields.slot : '') : 'Global Settings');
             option.value = String(item.id);
             picker.append(option);
         }
@@ -1588,7 +1591,7 @@
         };
         update();
         picker.focus();
-        message(saved ? 'Selection saved.' : 'Choose Global or a profile.');
+        message(saved ? 'Selection saved.' : 'Choose Global Settings or a profile.');
     }
 
     let inspectedProfileId = null;
@@ -1714,7 +1717,7 @@
             detail.append(toggle, save, discard);
             update();
         }
-        detail.append(element('h3', '', 'Model slots'));
+        detail.append(element('h3', '', 'Model Slots'));
         line('1 is primary · ' + row.models.map((on, i) => (i + 1) + (on ? ' linked' : ' empty')).join(' · '));
         line('Rotation ' + (row.rotation ? 'enabled' : 'disabled') + ' · Configured backups to primary: ' + row.backups);
         line('Stored control · ' + (mode === 'slots' ? 'Model slot ' + slot :
