@@ -35,7 +35,28 @@
 #life-content { display: flex; flex-direction: column; min-height: 0; flex: auto; padding: 12px 16px; }
 #life-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 10px; font-size: 12px; }
 #life-heading label { font-family: Arial, sans-serif; font-weight: 600; letter-spacing: .06em; }
-#life-actor { width: 220px; min-height: 28px; padding: 0 8px; font-size: 13px; }
+#life-actor {
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+    width: 220px;
+    min-height: 28px;
+    padding: 0 36px 0 8px;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    border-color: var(--frame);
+    background-color: #040507;
+    background-image:
+        linear-gradient(45deg, transparent 48%, var(--accent) 50%, var(--accent) 72%, transparent 74%),
+        linear-gradient(-45deg, transparent 48%, var(--accent) 50%, var(--accent) 72%, transparent 74%),
+        linear-gradient(var(--line), var(--line));
+    background-position: right 16px center, right 10px center, right 30px center;
+    background-size: 6px 6px, 6px 6px, 1px 55%;
+    background-repeat: no-repeat;
+    color: #f3f0e9;
+}
+#life-actor:hover, #life-actor:focus { border-color: var(--accent); }
+#life-actor option { background: #101214; color: #f3f0e9; }
 #life-status { flex: 1 1 140px; }
 #life-heading:has(#life-actor[hidden]):has(#life-status:empty) { padding: 0; }
 #life-columns {
@@ -86,16 +107,18 @@
 #life-list span, #life-list time { color: var(--muted); font-size: 12px; }
 #life-list article { padding: 10px 2px; }
 #life-list article + article { border-top: 1px solid var(--line); }
+/* A plain label, not a button: no border or bold, so a controller user does not try to select it. */
 #life-list article span {
     display: inline-block;
-    min-width: 92px;
     max-width: 100%;
     margin: 0 10px 4px 0;
-    border: 1px solid var(--frame);
-    border-radius: 10px;
     padding: 1px 8px;
-    font-weight: 600;
-    text-align: center;
+    border: 0;
+    border-radius: 3px;
+    background: var(--wash);
+    color: #f3f0e9;
+    font-weight: 400;
+    white-space: nowrap;
 }
 #life-list article strong { display: block; }
 #life-list p { white-space: pre-wrap; line-height: 1.45; }
@@ -123,12 +146,16 @@
 #life-panel.home header { justify-content: flex-end; padding: 8px 10px; }
 .home #life-title { margin-right: auto; }
 .home #life-close {
-    border: 2px solid var(--frame);
-    border-radius: 6px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--frame);
+    border-radius: 4px;
     background: var(--wash);
     color: #f3f0e9;
-    font: 600 16px Arial, sans-serif;
-    padding: 10px 20px;
+    font: 600 20px/1 Arial, sans-serif;
+    display: grid;
+    place-items: center;
 }
 .home #life-close:hover {
     background: var(--wash);
@@ -147,7 +174,6 @@
 .home #life-list button { scroll-margin: 6px; }
 @media (max-width: 900px) {
     #life-panel.home { width: calc(96vw / var(--scale, 1)); height: calc(94vh / var(--scale, 1)); }
-    .home #life-close { padding: 10px 12px; }
 }
 
 /* Keep the Home history count beside the selector when both fit. Leave room for retry messages. */

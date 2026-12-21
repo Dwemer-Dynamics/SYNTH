@@ -12,8 +12,10 @@
 #define NOMINMAX
 #endif
 #include "client/player_dialogue.hpp"
+#include "client/rechat_continuation.hpp"
 #if defined(_MSC_VER)
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "winhttp.lib")
 #endif
 #endif
 // After NOMINMAX: these reach <windows.h> through the client transports.
@@ -3302,6 +3304,165 @@ int main() {
                 CHECK(direct.has_value() && direct->form_id == p.form_id());
                 // allow_direct_deactivated=false refuses the deactivated actor.
                 CHECK(!pd.prepare_chat_target(snap, controls, false).has_value());
+
+                // Private Object NPC admission propagates object_npc_private, clears conversation group & roster, and marks private turn capture.
+                const context::TargetContext secret_obj{
+                    context::ActorIdentity{context::FormIdentity{0x0001F2A4, "Fallout4.esm"}, context::PlaythroughIdentity{"save:l"}},
+                    "Secret Skull", {40, 0, 0}, 40.0, gen, 1};
+                const context::TargetContext public_obj{
+                    context::ActorIdentity{context::FormIdentity{0x0001F2A3, "Fallout4.esm"}, context::PlaythroughIdentity{"save:l"}},
+                    "Public Skull", {40, 0, 0}, 40.0, gen, 1};
+                bool return_private = true;
+                pd.route_object_npcs({
+                    [&](const core::RuntimeSnapshot&, bool* priv) -> std::optional<context::TargetContext> {
+                        if (priv) *priv = return_private;
+                        return return_private ? secret_obj : public_obj;
+                    },
+                    [&](const core::RuntimeSnapshot&, const context::ActorIdentity&, bool* priv) -> std::optional<context::TargetContext> {
+                        if (priv) *priv = return_private;
+                        return return_private ? secret_obj : public_obj;
+                    },
+                    [&](const protocol_native::Identity& actor) { return actor.form_id == "0x0001F2A4"; }});
+                auto priv_controls_fn = [&] {
+                    protocol_native::ControlSelection c{"STANDARD", 1};
+                    c.rechat_roster.push_back(client::wire_identity(p));
+                    c.group_revision = 4;
+                    return c;
+                };
+                const auto priv_turn = pd.admit_text(*snap, "Only we hear this.", nullptr, true, priv_controls_fn);
+                CHECK(priv_turn.has_value() && priv_turn->object_npc && priv_turn->object_npc_private);
+                CHECK(priv_turn->controls.direct && priv_turn->controls.private_object);
+                CHECK(priv_turn->controls.rechat_roster.empty() && !priv_turn->controls.group_revision.has_value());
+                const auto live_owner = pd.replace_turn(false, false);
+                pd.mark_private_object_capture(live_owner, true);
+                CHECK(pd.private_object_capture(live_owner));
+                CHECK(pd.is_private_object(protocol_native::Identity{"0x0001F2A4", "Fallout4.esm", "save:l", "Secret Skull"}));
+                CHECK(!pd.is_private_object(protocol_native::Identity{"0x0001F2A3", "Fallout4.esm", "save:l", "Public Skull"}));
+
+                // Public Object NPC leaves object_npc_private false and preserves controls.
+                return_private = false;
+                const auto pub_turn = pd.admit_text(*snap, "Hello everyone.", nullptr, true, controls);
+                CHECK(pub_turn.has_value() && pub_turn->object_npc && !pub_turn->object_npc_private);
+                CHECK(!pub_turn->controls.private_object);
+
+                // Private object context publication records private state on (gen, seq), so RechatContinuation::whisper_turn_blocked
+                // blocks the private object turn while allowing a subsequent non-private bored/auto_greeting turn sharing turn_cancellation_.
+                {
+                    class ContextPublishWire final : public client::IHttpTransport {
+                    public:
+                        client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+                            const auto event = json::parse(request.body);
+                            const auto type = protocol_native::text(event, "type");
+                            const auto req_id = protocol_native::text(event, "request_id");
+                            const auto turn_id = protocol_native::text(event, "turn_id");
+                            const auto g = protocol_native::integer(event, "generation");
+                            const auto seq = protocol_native::integer(event, "context_sequence");
+                            auto line = [&](std::string ltype, std::string lid, json::Value payload) {
+                                return json::write(json::Value{protocol_native::object({
+                                    {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                                    {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                                    {"request_id", req_id}, {"turn_id", turn_id}, {"generation", g},
+                                    {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", seq},
+                                    {"payload", std::move(payload)}})}) + "\n";
+                            };
+                            json::Value status_payload = type == "init"
+                                ? json::Value{protocol_native::object({{"code", "init_accepted"}, {"rechat_scene", true}, {"object_npcs", true}})}
+                                : json::Value{protocol_native::object({{"code", "context_accepted"}})};
+                            std::string body = line("response_start", req_id + ":start",
+                                json::Value{protocol_native::object({{"server_version", "0.1.0"}})}) +
+                                line("status", req_id + ":status", std::move(status_payload)) +
+                                line("response_end", req_id + ":end", json::Value{protocol_native::object({{"status", "complete"}})});
+                            return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+                        }
+                        void cancel_all() noexcept override {}
+                    };
+                    ContextPublishWire ctx_wire;
+                    client::SynthClient ctx_client{ctx_wire, client::SessionOptions{
+                        .runtime_session_id = "session:priv:rechat", .runtime_variant = "flat",
+                        .client_version = "0.1.0", .runtime_version = "1.11.240",
+                        .capabilities = {"dialogue.text", "dialogue.turn_ownership", "dialogue.rechat.ownership",
+                            "dialogue.rechat.scene", "npc.object.v1"},
+                        .protocol_version = 2}};
+                    CHECK(ctx_client.initialize(gen.value(), false).status == client::RequestStatus::complete);
+                    tasks::TaskLanes ctx_lanes{{tasks::LaneConfig{"network", 4, 4, 4}, tasks::LaneConfig{"control", 4, 4, 4}}, 1};
+                    std::atomic_bool term{false};
+                    std::atomic_bool paused{false};
+                    client::ConversationHolds holds{};
+                    client::DialogueRequests reqs{{ctx_client, ctx_lanes, term, holds,
+                        [](const auto&, const auto&, const auto&, const auto&) { return client::RequestOutcome{}; },
+                        [](const auto&, const auto&, const auto&) {},
+                        [](const auto&) { return false; },
+                        [](std::string) {},
+                        [](const auto&) {}}};
+                    voice::SampleWorker voice_samples{cfg.server.base_url, cfg.server.connect_timeout_ms, sess.token(), ctx_client.runtime_session_id()};
+                    client::QuestEventDelivery quest_events{gen};
+                    client::ContextPublication ctx_pub{{cfg, ctx_client, ctx_lanes, reqs, voice_samples, quest_events, false,
+                        term, paused, sess.token(), nullptr, {},
+                        [](const core::RuntimeSnapshot&) -> std::optional<protocol_native::Identity> { return std::nullopt; },
+                        [](const auto&, const auto&) {},
+                        [](const auto&) {},
+                        [](std::string) {}}};
+                    core::ActorSnapshot skull{0x0001F2A4, "Secret Skull", {40, 0, 0}, "Fallout4.esm", "save:l", true, false, false, false, false, 1,
+                        "Object", "male", "Voice", false, 100, 100, {}, std::nullopt, {}, "unavailable", "alive", "normal",
+                        false, 0, false, false, false, {}, 0x00059B02, "Fallout4.esm", "unavailable", "unavailable", true, true, true};
+                    auto scene_snap = std::make_shared<const core::RuntimeSnapshot>(
+                        core::RuntimeSnapshot{core::Game::fallout4, core::RuntimeVariant::flat, gen, 2,
+                            core::SnapshotClock::now(), pose, std::nullopt, std::nullopt, std::nullopt, pl, {p, skull}}
+                        .with_picked_actor(p));
+
+                    const auto shared_turn = pd.replace_turn(false, false);
+                    pd.mark_private_object_capture(shared_turn, true);
+                    protocol_native::ControlSelection priv_ctrl{"STANDARD", 1};
+                    priv_ctrl.private_object = true;
+                    const auto priv_pub = ctx_pub.publish(scene_snap, client::PlayerDialogue::identity(skull),
+                        shared_turn, nullptr, {}, {}, {}, priv_ctrl);
+                    CHECK(priv_pub.status == client::RequestStatus::complete && priv_pub.context_binding.sequence != 0);
+                    CHECK(ctx_pub.whisper_context_state(gen.value(), priv_pub.context_binding.sequence) == true);
+                    const client::ContextBinding priv_binding{gen.value(), priv_pub.context_binding.sequence, shared_turn};
+                    CHECK(client::RechatContinuation::whisper_turn_blocked(ctx_pub, pd, shared_turn, priv_binding,
+                        gen.value(), priv_pub.context_binding.sequence));
+                    // Unknown/evicted context sequence still falls back to turn-level private_object_capture_.
+                    CHECK(client::RechatContinuation::whisper_turn_blocked(ctx_pub, pd, shared_turn,
+                        client::ContextBinding{gen.value(), 0, shared_turn}));
+
+                    // Subsequent non-private bored/auto_greeting turn shares turn_cancellation_ with a fresh context sequence:
+                    // published non-private context state (false) takes precedence and must NOT be blocked from Rechat.
+                    const auto bored_pub = ctx_pub.publish(scene_snap, client::PlayerDialogue::identity(p),
+                        shared_turn, nullptr, {}, {}, {}, normal);
+                    CHECK(bored_pub.status == client::RequestStatus::complete && bored_pub.context_binding.sequence != 0);
+                    CHECK(ctx_pub.whisper_context_state(gen.value(), bored_pub.context_binding.sequence) == false);
+                    const client::ContextBinding bored_binding{gen.value(), bored_pub.context_binding.sequence, shared_turn};
+                    CHECK(!client::RechatContinuation::whisper_turn_blocked(ctx_pub, pd, shared_turn, bored_binding,
+                        gen.value(), bored_pub.context_binding.sequence));
+
+                    // WHISPER publication continues to record true and block Rechat.
+                    const protocol_native::ControlSelection whisper_ctrl{"WHISPER", 1};
+                    const auto whisper_pub = ctx_pub.publish(scene_snap, client::PlayerDialogue::identity(p),
+                        shared_turn, nullptr, {}, {}, {}, whisper_ctrl);
+                    CHECK(whisper_pub.status == client::RequestStatus::complete && whisper_pub.context_binding.sequence != 0);
+                    CHECK(ctx_pub.whisper_context_state(gen.value(), whisper_pub.context_binding.sequence) == true);
+                    CHECK(client::RechatContinuation::whisper_turn_blocked(ctx_pub, pd, shared_turn,
+                        client::ContextBinding{gen.value(), whisper_pub.context_binding.sequence, shared_turn},
+                        gen.value(), whisper_pub.context_binding.sequence));
+
+                    // Cancelled voice capture aimed at a private object NPC clears private_object_capture_ and voice_object_private_
+                    // cleanly and does not block subsequent non-private turns.
+                    return_private = true;
+                    const auto voice_turn = pd.replace_turn(false, false);
+                    if (pd.begin_voice_capture(scene_snap, false, [&] { return voice_turn; }, [] {}, controls)) {
+                        CHECK(pd.private_object_capture(voice_turn));
+                        CHECK(client::RechatContinuation::whisper_turn_blocked(ctx_pub, pd, voice_turn,
+                            client::ContextBinding{gen.value(), 0, voice_turn}));
+                        pd.cancel_voice_capture();
+                        CHECK(!pd.private_object_capture(voice_turn));
+                        CHECK(!client::RechatContinuation::whisper_turn_blocked(ctx_pub, pd, voice_turn,
+                            client::ContextBinding{gen.value(), 0, voice_turn}));
+                    } else {
+                        pd.cancel_voice_capture();
+                        CHECK(!pd.private_object_capture(voice_turn));
+                    }
+                    ctx_lanes.shutdown();
+                }
                 control_lane.shutdown();
             }
 #endif

@@ -335,7 +335,7 @@
         if (picker.open) picker.close();
     }
     function showPicker(data) {
-        if (!canPick || destination || session.type !== 'masterMenuSetState' || wheelNpc?.active !== true) return;
+        if (!canPick || destination || session.type !== 'masterMenuSetState' || wheelNpc?.active !== true || wheelNpc.dead) return;
         if (data.state === 'available') {
             interact.hidden = false;
             return;
@@ -469,6 +469,7 @@
         note.dataset.saved = '';
         byId('description').classList.remove('has-note');
         writing = false;
+        byId('npc-wheel-chips').replaceChildren();
         resetWheelRing();
         for (const slot of slots) {
             slot.hidden = slot.hasAttribute('data-other');
@@ -571,8 +572,8 @@
         if (hasLayout && corners.every(select => can(select.id))) requestHud();
         const npc = data.npc;
         wheelNpc = npc || null;
-        const wheelReady = npc?.managed === true && !npc.dead;
-        const available = wheelReady && npc.active === true && can('chat');
+        const wheelReady = npc?.managed === true;
+        const available = wheelReady && !npc.dead && npc.active === true && can('chat');
         primarySlot = npc?.active || npc?.dead ? 'talk' : 'npcActivate';
         byId('master-menu-server').textContent = data.server ? 'Server: connected' : 'Server: offline';
         byId('master-menu-server').classList.toggle('offline', !data.server);
@@ -580,7 +581,22 @@
         byId('fallback').hidden = wheelReady;
         byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';
         byId('npc-wheel-detail').textContent = npc?.location || '';
-        byId('companion').hidden = !npc?.follower;
+        const chips = byId('npc-wheel-chips');
+        chips.replaceChildren();
+        if (npc) {
+            for (const [show, label, cls] of [
+                [npc.dead === true, 'Dead', ''],
+                [npc.active === true && !npc.dead, 'SYNTH On', 'is-good'],
+                [npc.managed === true && !npc.active && !npc.dead, 'SYNTH Off', ''],
+                [npc.follower === true, 'Companion', 'is-gold']
+            ]) {
+                if (!show) continue;
+                const chip = document.createElement('span');
+                if (cls) chip.className = cls;
+                chip.textContent = label;
+                chips.append(chip);
+            }
+        }
         resetWheelRing();
         for (const slot of slots) {
             if (slot.hasAttribute('data-other')) slot.hidden = true;
@@ -718,7 +734,7 @@
         if (settingsShortcut) {
             settingsShortcut.id = 'master-settings-button';
             byId('shortcuts').append(settingsShortcut);
-            settingsSlot.hidden = Boolean(npc?.active) && can('profileRefresh');
+            settingsSlot.hidden = Boolean(npc?.active && !npc?.dead) && can('profileRefresh');
         }
         byId('shortcuts').hidden = byId('shortcuts').childElementCount === 0;
         for (const slot of slots) {
@@ -805,8 +821,9 @@
     function slotDisabled(slot) {
         const name = slot.dataset.slot;
         if (name === 'menu' || name === 'settings' || name === 'back') return false;
+        if (!wheelNpc || wheelNpc.dead) return true;
         if (name === 'npcActivate') return primarySlot !== 'npcActivate' || !session || !can('npcActivate');
-        if (!wheelNpc || !wheelNpc.active) return true;
+        if (!wheelNpc.active) return true;
         if (name === 'npcDeactivate') return !session || !can('npcDeactivate');
         if (name === 'npcDiary' || name === 'npcUpdate' || name === 'npcWait' || name === 'npcFollow') {
             return !session || !can(name);
@@ -839,7 +856,7 @@
             const isPrimary = name === 'talk' || name === 'npcActivate';
             let show;
             if (slot.hasAttribute('data-other')) {
-                show = inOther && (name !== 'npcDeactivate' || (wheelNpc?.active === true && can('npcDeactivate')));
+                show = inOther && (name !== 'npcDeactivate' || (wheelNpc?.active === true && !wheelNpc.dead && can('npcDeactivate')));
             } else {
                 show = !inOther && slot.dataset.available === 'true' && (!isPrimary || name === primarySlot);
             }
@@ -893,27 +910,44 @@
             byId('npc-wheel-sectors').children[i]?.classList.toggle('is-selected', slot === button);
         });
         const name = byId('npc-wheel-name').textContent;
+        const slot = button.dataset.slot;
         const disabled = slotDisabled(button);
+        const dead = wheelNpc?.dead === true;
         const inactive = !wheelNpc || !wheelNpc.active;
         const activateFirst = 'Activate ' + name + ' first.';
         const help = {
-            npcActivate: disabled ? 'Activate is unavailable for ' + name + '.' : 'Enable SYNTH for ' + name + '.',
-            npcDeactivate: disabled ? 'Deactivate is unavailable for ' + name + '.' : 'Disable SYNTH for ' + name + ' until you activate them again.',
-            talk: disabled && inactive ? activateFirst : 'Open the chat to talk with ' + name + '.',
-            scene: disabled && inactive ? activateFirst : 'Open the scene with ' + name + '.',
-            npcDiary: disabled ? (inactive ? activateFirst : 'Write Diary is unavailable for ' + name + '.') : 'Have ' + name + ' write a diary entry now.',
-            other: disabled && inactive ? activateFirst : 'More actions for ' + name + '.',
-            npcUpdate: disabled ? (inactive ? activateFirst : 'Update NPC is unavailable for ' + name + '.') : 'Update ' + name + '’s profile from recent events now.',
-            npcFollow: disabled ? (inactive ? activateFirst : 'Follow Me is unavailable. Turn on Companion Orders in SYNTH Settings.') : 'Tell ' + name + ' to follow you.',
-            npcWait: disabled ? (inactive ? activateFirst : 'Wait Here is unavailable for ' + name + '.') : 'Tell ' + name + ' to wait here.',
+            npcActivate: 'Turn SYNTH on for ' + name + '.',
+            npcDeactivate: 'Turn SYNTH off for ' + name + '.',
+            talk: 'Open the chat to talk with ' + name + '.',
+            scene: 'Open the scene with ' + name + '.',
+            npcDiary: 'Have ' + name + ' write a diary entry now.',
+            other: 'More actions for ' + name + '.',
+            npcUpdate: 'Update ' + name + '’s profile from recent events now.',
+            npcFollow: 'Tell ' + name + ' to follow you.',
+            npcWait: 'Tell ' + name + ' to wait here.',
             back: 'Return to the main wheel.',
             settings: 'Edit local SYNTH settings.',
-            npcBackgroundLife: disabled && inactive ? activateFirst : 'Browse Background Life. Highlight ' + name + ' if the roster confirms a match.',
+            npcBackgroundLife: 'Browse Background Life. Highlight ' + name + ' if the roster confirms a match.',
             menu: 'Return to the SYNTH menu.',
-            profile: disabled && inactive ? activateFirst : 'View roleplay and profile settings for ' + name + '.'
+            profile: 'View roleplay and profile settings for ' + name + '.'
         };
+        const unavailable = {
+            npcActivate: 'Activate is unavailable for ' + name + '.',
+            npcDeactivate: 'Deactivate is unavailable for ' + name + '.',
+            npcDiary: 'Write Diary is unavailable for ' + name + '.',
+            npcUpdate: 'Update NPC is unavailable for ' + name + '.',
+            npcFollow: 'Follow Me is unavailable. Turn on Companion Orders in SYNTH Settings.',
+            npcWait: 'Wait Here is unavailable for ' + name + '.'
+        };
+        let text = help[slot] || '';
+        if (disabled) {
+            if (dead) text = 'Not available for dead characters.';
+            else if (slot === 'npcActivate') text = unavailable.npcActivate;
+            else if (inactive) text = activateFirst;
+            else text = unavailable[slot] || 'Not ready yet. Reopen the wheel.';
+        }
         byId('npc-wheel-title').textContent = button.textContent.trim();
-        byId('npc-wheel-help').textContent = help[button.dataset.slot] || '';
+        byId('npc-wheel-help').textContent = text;
     }
 
     wheel.addEventListener('pointermove', () => { wheelPointerReady = true; });
@@ -1024,7 +1058,7 @@
             byId('npc-wheel-help').textContent = help.replace('{name}', byId('npc-wheel-name').textContent);
         };
         button.onclick = () => {
-            if (destination || !wheelNpc?.active || !can(action)) return;
+            if (destination || !wheelNpc?.active || wheelNpc.dead || !can(action)) return;
             destination = action;
             command(action);
         };
@@ -1950,7 +1984,7 @@
         if (data.type === 'interactState') return showPicker(data);
         if (data.type === 'exchangeState') {
             if (data.available === true && session.type === 'masterMenuSetState' && !destination &&
-                wheelNpc?.active === true && exchangeReady) exchange.hidden = false;
+                wheelNpc?.active === true && !wheelNpc.dead && exchangeReady) exchange.hidden = false;
             else retireExchange();
             return;
         }

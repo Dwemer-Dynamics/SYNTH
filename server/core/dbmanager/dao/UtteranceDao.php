@@ -267,7 +267,15 @@ class UtteranceDao
                     if (\synth_protocol_owns_rechat($replyOrigin)) $noSceneSpeaker = intval($row['speaker_identity_id']);
                 }
             }
-            if ($mode === 'WHISPER') $context = \synth_protocol_listener_private_context($context);
+            $privateObjectCheck = @pg_query_params($connection,
+                "SELECT 1 FROM public.core_npc WHERE actor_identity_id=$1 AND object_binding IS NOT NULL
+                 AND jsonb_typeof(metadata)='object' AND metadata->'private'='true'::jsonb LIMIT 1",
+                [intval($row['speaker_identity_id'])]);
+            $isPrivateObject = $privateObjectCheck && pg_num_rows($privateObjectCheck) > 0;
+            if ($mode === 'WHISPER' || $isPrivateObject) $context = \synth_protocol_listener_private_context($context);
+            if ($isPrivateObject && $hearers === null && $heard !== null) {
+                $hearers = self::whisperHearers($connection, $origin);
+            }
             // Sample only for a first, correlated history write. A late /talk receipt must not
             // recreate its implicit player addressee, even when the line was issued before the switch.
             // A route without the issuance flag predates it; the revision fence restricts it once the policy has moved.
@@ -277,10 +285,10 @@ class UtteranceDao
                 // Keep the terminal outcome, but never invent a different exchange for a player line.
                 $listener = $row['route_listener_state'] === 'addressed'
                     ? json_decode($row['route_listener'], true, flags: JSON_THROW_ON_ERROR) : null;
-                if ($row['origin_kind'] === 'native' || strcasecmp($listener['form_id'] ?? '', '0x00000014') === 0)
+                if ($isPrivateObject || $row['origin_kind'] === 'native' || strcasecmp($listener['form_id'] ?? '', '0x00000014') === 0)
                     return $state;
                 [$people, $ids, $label] = self::spectatorAudience($connection, $origin, $context, $row, $route,
-                    $mode, $noSceneSpeaker !== null, $listener);
+                    $mode, $noSceneSpeaker !== null, $listener, $isPrivateObject);
                 $labels = ['speaker' => strval($route['display_name'] ?? ''), 'listener' => $label, 'mode' => $mode];
                 $data = self::historyFields($context, 'chat', $heard($row['text'], $labels),
                     $row['route_utterance'] ?? $row['line_id'], $state);
@@ -294,10 +302,10 @@ class UtteranceDao
                 $labels = ['speaker' => strval($route['display_name'] ?? ''),
                     'listener' => is_array($listener) ? strval($listener['display_name'] ?? '') : '', 'mode' => $mode];
                 $db->insertReceiptHistory($connection, $origin, self::historyFields($context, 'chat',
-                    $heard($row['text'], $labels), $row['route_utterance'] ?? $row['line_id'], $state), $hearers, $mode === 'CLOSE', $noSceneSpeaker);
+                    $heard($row['text'], $labels), $row['route_utterance'] ?? $row['line_id'], $state), $hearers, $mode === 'CLOSE' && !$isPrivateObject, $noSceneSpeaker);
             } elseif ($heard !== null) self::insertHeard($connection, $event, $payload['dialogue_request_id'],
                 self::historyFields($context, 'chat', $heard($row['text']), $payload['line_id'], $state),
-                ($row['origin_mode'] ?? '') === 'WHISPER' ? intval($row['speaker_identity_id']) : null);
+                (($row['origin_mode'] ?? '') === 'WHISPER' || $isPrivateObject) ? intval($row['speaker_identity_id']) : null);
             return $state;
         });
     }
@@ -305,7 +313,7 @@ class UtteranceDao
     // Resolve projected actors against the original, unfiltered snapshot. Audience indexes change
     // under Close and Everyone. Names alone cannot distinguish an NPC from a same-named player.
     private static function spectatorAudience($connection, array $origin, array $context, array $row, array $route,
-        string $mode, bool $speakerOnly, ?array $listener): array
+        string $mode, bool $speakerOnly, ?array $listener, bool $privateObject = false): array
     {
         require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_routes.php';
         $result = @pg_query_params($connection, 'SELECT player_identity_id,target_identity_id,audience_identity_ids,context_payload
@@ -325,7 +333,7 @@ class UtteranceDao
             $keys = array_map('synth_rechat_actor_key', [$capture['target'] ?? [], ...($close['audience'] ?? [])]);
         }
         if ($speakerOnly) $keys = [$speaker];
-        if ($mode === 'WHISPER') $keys = [\synth_rechat_actor_key($capture['target'] ?? [])];
+        if ($mode === 'WHISPER' || $privateObject) $keys = [\synth_rechat_actor_key($capture['target'] ?? [])];
 
         $actors = [[$capture['target'] ?? null, $snapshot['target_identity_id']]];
         foreach ($capture['audience'] ?? [] as $i => $actor) $actors[] = [$actor, $audience[$i] ?? null];

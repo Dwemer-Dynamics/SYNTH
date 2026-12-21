@@ -422,18 +422,24 @@ gesture on its own and still delivers the line.
 
 `npc.object.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. Only an init whose status carries
 `object_npcs: true` grants it, and the server grants it on a schema with the object NPC binding. Nothing is sent until the
-player runs `/npc make <name> | <bio>`, apart from one listing per session.
+player runs `/npc make [--private] [--voice <voice_id>] <name> | <bio>`, apart from one listing per session.
 
 `npc_add` (`npc-add.schema.json`) is not bound to a turn (`context_sequence` 0), like the runtime actor messages: the
 session must be active in `playthrough_id` at the event's generation. `kind` is always `"object"`.
 
-- `action: "register"` makes one exact item a public NPC. `actor` is the item's game identity (its full form ID and
+- `action: "register"` makes one exact item a public or private NPC. `actor` is the item's game identity (its full form ID and
   plugin) with the chosen name as `display_name` (1 to 64 characters). `binding` is the talking-object binding
   (`narrator.schema.json#/$defs/object_identity`) of the same reference; a runtime-created (`0xFF`) reference is refused.
-  `bio` is optional, up to 1000 characters. The answer is one status `object_npc_registered` with a JSON `detail`
-  (`$defs/registered`). The name is locked: the client always sends the stored name as the NPC's `display_name`.
+  `bio` is optional, up to 1000 characters. `private` is an optional boolean (default `false`); when `true`, the object
+  NPC is heard by the player only (`core_npc.metadata.private`), bystander witness visibility is stripped from player
+  and reply history, Rechat admission is forced private (`budget = 0`), and no shared conversation group is attached,
+  while the object NPC's own prompt still sees nearby actors. `voice_id` is an optional Fallout 4 generic vanilla voice
+  or playable local voice sample (1 to 128 characters matching `^[A-Za-z0-9_.-]+$`); when omitted, the server draws one
+  random voice. The answer is one status `object_npc_registered` with a JSON `detail` (`$defs/registered`, including
+  `private: true` when private). The name is locked: the client always sends the stored name as the NPC's `display_name`.
 - `action: "list"` answers one status `object_npc_listed` per object NPC of the playthrough (`$defs/listed`, at most 32
-  lines; none when there are none), so the game can route lines after a load.
+  lines; none when there are none, including `private: true` for private object NPCs), so the game can route lines after
+  a load.
 
 Refusals are terminal statuses (`$defs/refusal`): `object_npc_unavailable` (session not active there, or no grant),
 `object_npc_invalid`, `object_npc_exists` (the item is already an NPC; a repeated registration also gets it),

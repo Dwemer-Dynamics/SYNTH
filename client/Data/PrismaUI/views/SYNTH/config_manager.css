@@ -107,6 +107,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .mcm-voice .mcm-row { --setting-gap: 5px; margin-bottom: 0; }
 :where(.synth-mcm) .mcm-column > .settings-section h2 { color: var(--accent); font-size: .9rem; margin-bottom: 8px; }
 :where(.synth-mcm) .mcm-confirm {
+    position: relative; z-index: 700;
     display: grid; gap: 7px; margin-bottom: 9px; padding: 9px;
     border: 1px solid var(--accent-soft); border-radius: 6px; background: var(--panel-raised); font-size: .78rem;
 }
@@ -127,9 +128,12 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     display: grid;
     grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
     align-items: center;
-    gap: 5px 12px;
-    padding-block: clamp(5px, var(--setting-gap, 9px), 16px);
+    gap: 4px 12px;
+    margin-bottom: 4px;
+    padding-block: clamp(3px, calc(var(--setting-gap, 9px) * .45), 8px);
 }
+:where(.synth-mcm) #settings-shell .mcm-row:last-child,
+:where(.synth-mcm) #settings-shell .mcm-voice .mcm-row { margin-bottom: 0; }
 :where(.synth-mcm) .mcm-row > small, :where(.synth-mcm) .mcm-row > p { grid-column: 1 / -1; }
 :where(.synth-mcm) .mcm-row[data-help] > span { cursor: help; text-decoration: underline dotted; text-underline-offset: 4px; }
 @media (max-width: 1100px) {
@@ -153,7 +157,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 
 :where(.synth-mcm) #mcm-help-tip {
     position: fixed;
-    z-index: 1000;
+    z-index: 600;
     width: max-content;
     max-width: min(300px, calc(100vw - 16px));
     padding: 5px 9px;
@@ -240,6 +244,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #npcs-page .global-pages { justify-content: center; margin: 0; padding: 7px 14px; border-top: 1px solid var(--line); }
 .synth-mcm #known-dialog {
     --known-ready: 1;
+    z-index: 700;
     width: min(680px, 92vw); max-height: 90vh; padding: 0; overflow: auto;
     color: var(--text); background: var(--panel-soft); border: 1px solid var(--accent);
     border-radius: 8px; box-shadow: 0 20px 65px #000;
@@ -292,6 +297,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 /* Scroll the changes independently so both decisions stay visible. */
 :where(.synth-mcm) #global-review {
     --review-ready: 1;
+    z-index: 700;
     width: min(460px, 100vw - 32px); max-width: none; max-height: calc(100vh - 32px);
     padding: 16px 18px; color: var(--text); background: var(--panel);
     border: 1px solid var(--accent-soft); border-radius: 8px; box-shadow: 0 18px 50px rgba(0,0,0,.75);

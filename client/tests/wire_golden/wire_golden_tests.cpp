@@ -934,8 +934,10 @@ const std::map<std::string, Encoder>& encoders() {
         {"npc_add", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");
              if (str(p, "action") == "list") return pn::encode_npc_add_list(c, str(p, "playthrough_id"));
+             const auto* priv = opt(p, "private");
              return pn::encode_npc_add_register(c, str(p, "playthrough_id"), identity(req(p, "actor")),
-                                                pn::narrator_object(req(p, "binding")), str_or(p, "bio"));
+                                                pn::narrator_object(req(p, "binding")), str_or(p, "bio"),
+                                                priv != nullptr && priv->as_bool(), str_or(p, "voice_id"));
          }},
         {"place_name", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");

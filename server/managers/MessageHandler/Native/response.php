@@ -1174,8 +1174,10 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                 );
                 if ($until !== null) $payload['drunk_until_ticks'] = $until;
                 synth_protocol_write_response_line('dialogue', $payload, synth_protocol_next_line_suffix('dialogue'), $line);
-                // A group companion order's lines follow the addressed NPC's first reply line.
-                array_splice($lines, $index + 1, 0, \Synth\Managers\ActionsManager\CompanionOrders::groupLines($speaker));
+                // A group companion order's lines follow the addressed NPC's first reply line (never for a private object NPC).
+                if (\Synth\Bootstrap::config('SYNTH_PRIVATE_OBJECT_TURN') !== true) {
+                    array_splice($lines, $index + 1, 0, \Synth\Managers\ActionsManager\CompanionOrders::groupLines($speaker));
+                }
                 \Synth\Managers\DialogueManager\TurnState::current()->timing?->published(
                     $line['speech_role'] ?? '', $payload['speech']['status'] ?? null);
             }

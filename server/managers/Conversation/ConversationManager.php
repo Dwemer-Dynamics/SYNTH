@@ -133,6 +133,9 @@ final class ConversationManager
     {
         $id = self::idOf($event);
         if ($id === null) return null;
+        if (function_exists('synth_protocol_event_targets_private_object') && synth_protocol_event_targets_private_object($db, $event)) {
+            return null;
+        }
         return \Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->conversationRankSql($event['session_id'], $id);
     }
 }

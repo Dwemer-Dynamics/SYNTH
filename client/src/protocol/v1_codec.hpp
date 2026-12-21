@@ -2319,15 +2319,26 @@ inline void require_object_npc_context(const EventContext& context, std::string_
         playthrough_id.size() > 128)
         throw std::invalid_argument{"object npcs require a negotiated, unbound flat v2 context"};
 }
+inline bool valid_object_npc_voice_id(std::string_view value) noexcept {
+    if (value.empty() || value.size() > 128 || value.find("..") != std::string_view::npos) return false;
+    return std::ranges::all_of(value, [](unsigned char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+            ch == '_' || ch == '.' || ch == '-';
+    });
+}
 inline std::string encode_npc_add_register(const EventContext& context, std::string_view playthrough_id, const Identity& actor,
-                                           const NarratorObjectRef& binding, std::string_view bio) {
+                                           const NarratorObjectRef& binding, std::string_view bio, bool is_private = false,
+                                           std::string_view voice_id = {}) {
     require_object_npc_context(context, playthrough_id);
     if (!binding.ref_plugin || !narrator_object_valid(binding) || actor.playthrough_id != playthrough_id ||
-        actor.display_name.empty() || actor.display_name.size() > 255 || bio.size() > 4000)
+        actor.display_name.empty() || actor.display_name.size() > 255 || bio.size() > 4000 ||
+        (!voice_id.empty() && !valid_object_npc_voice_id(voice_id)))
         throw std::invalid_argument{"invalid object npc registration"};
     auto payload = object({{"kind", "object"}, {"action", "register"}, {"playthrough_id", std::string{playthrough_id}},
         {"actor", identity_value(actor)}, {"binding", narrator_object_value(binding)}});
     if (!bio.empty()) payload.emplace_back("bio", std::string{bio});
+    if (is_private) payload.emplace_back("private", json::Value{true});
+    if (!voice_id.empty()) payload.emplace_back("voice_id", std::string{voice_id});
     return encode_event(context, "npc_add", json::Value{std::move(payload)});
 }
 inline std::string encode_npc_add_list(const EventContext& context, std::string_view playthrough_id) {
@@ -2346,9 +2357,9 @@ inline std::string encode_place_name(const EventContext& context, std::string_vi
     if (!description.empty()) payload.emplace_back("description", std::string{description});
     return encode_event(context, "place_name", json::Value{std::move(payload)});
 }
-// The JSON detail of status object_npc_registered or one object_npc_listed line: the item's binding and the NPC's locked
-// name. nullopt for any other status or a bad detail.
-struct ObjectNpcEntry { NarratorObjectRef binding; std::string name; };
+// The JSON detail of status object_npc_registered or one object_npc_listed line: the item's binding, the NPC's locked
+// name, and whether it is private (heard by the player only). nullopt for any other status or a bad detail.
+struct ObjectNpcEntry { NarratorObjectRef binding; std::string name; bool is_private{}; };
 [[nodiscard]] inline std::optional<ObjectNpcEntry> object_npc_entry(const Status& status) {
     if ((status.code != "object_npc_registered" && status.code != "object_npc_listed") || status.detail.empty()) return std::nullopt;
     try {
@@ -2356,7 +2367,12 @@ struct ObjectNpcEntry { NarratorObjectRef binding; std::string name; };
         const auto* binding = value.is_object() ? value.find("binding") : nullptr;
         const auto* name = value.is_object() ? value.find("name") : nullptr;
         if (!binding || !name || !name->is_string() || name->as_string().empty()) return std::nullopt;
-        ObjectNpcEntry entry{narrator_object(*binding), name->as_string()};
+        bool is_private{};
+        if (const auto* priv = value.find("private")) {
+            if (!priv->is_bool()) return std::nullopt;
+            is_private = priv->as_bool();
+        }
+        ObjectNpcEntry entry{narrator_object(*binding), name->as_string(), is_private};
         if (!entry.binding.ref_plugin) return std::nullopt;
         return entry;
     } catch (const std::exception&) {
@@ -2448,12 +2464,13 @@ struct ControlSelection final {
     bool direct{};
     std::vector<Identity> rechat_roster;
     std::optional<std::uint64_t> group_revision; // Local admission only, never sent to the server.
+    bool private_object{}; // Local admission only: private object NPC turns omit conversation_id and group rosters.
 };
 
 // Restrict subsequent speakers independently of the published hearing audience.
 inline void append_rechat_roster(json::Value::Object& payload, const EventContext& context, const ControlSelection& selection) {
     if (selection.rechat_roster.empty()) return;
-    if (selection.direct || selection.audience != AudienceIntent::normal || selection.mode == "WHISPER" ||
+    if (selection.direct || selection.private_object || selection.audience != AudienceIntent::normal || selection.mode == "WHISPER" ||
         selection.rechat_roster.size() > 6 || context.protocol_version != 2 || context.runtime_variant != "flat" ||
         !context.context_sequence || std::ranges::find(context.capabilities, "dialogue.manual_group.v1") == context.capabilities.end())
         throw std::invalid_argument{"invalid conversation group"};
@@ -2547,7 +2564,7 @@ inline std::string encode_input_text(const EventContext& context, std::string te
     }
     append_control_selection(payload, context, selection);
     append_rechat_roster(payload, context, selection);
-    append_conversation_id(payload, context);
+    if (!selection.private_object) append_conversation_id(payload, context);
     if (intent == TextIntent::conversation) {
         // Auto Chat rewrites the player's line server-side; it never borrows the native /talk route.
         if (selection.mode == "AUTOCHAT") throw std::invalid_argument{"conversation intent cannot use Auto Chat"};
@@ -2566,7 +2583,7 @@ inline std::string encode_input_audio(const EventContext& context, const Media& 
     auto payload = object({{"media",std::move(encoded_media)}});
     append_control_selection(payload, context, selection);
     append_rechat_roster(payload, context, selection);
-    append_conversation_id(payload, context);
+    if (!selection.private_object) append_conversation_id(payload, context);
     if (!name_candidates.empty()) {
         if (context.protocol_version != 2 || context.context_sequence == 0 || context.runtime_variant != "flat" ||
             name_candidates.size() < 2 || name_candidates.size() > 8 ||

@@ -158,6 +158,12 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
                 }
                 $policy=array_intersect_key($policy,array_flip(['rounds','probability','mode','private','allow_actions',
                     'random_narration','narration_chance','narration_cooldown','source_profile_id','source_actor_identity_id','chat_mode']));
+                // Defense-in-depth: a private object NPC speaker or target never opens Rechat, whatever the caller sent.
+                if (synth_protocol_is_private_object_npc($db, is_array($proof['speaker'] ?? null) ? $proof['speaker'] : null)
+                    || synth_protocol_event_targets_private_object($db, $origin)) {
+                    $policy['private'] = true;
+                    $policy['random_narration'] = false;
+                }
                 $mode=$policy['mode']==='random' ? ['tight','conversational','group'][random_int(0,2)] : $policy['mode'];
                 $budget=($policy['private'] || $initialTerminal!==null) ? 0 : synth_rechat_roll_budget($policy['rounds'],$policy['probability']);
                 $terminal=$policy['private'] ? 'private' : ($initialTerminal ?? ($budget===0 ? 'budget_exhausted' : null));

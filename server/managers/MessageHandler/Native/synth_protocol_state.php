@@ -2379,6 +2379,37 @@ function synth_protocol_original_context($db, array $event): ?array
     ];
 }
 
+// True when the resolved Fallout 4 actor identity belongs to a private object NPC (metadata.private = true).
+function synth_protocol_is_private_object_npc($db, ?array $actor): bool
+{
+    if (!is_object($db) || !is_array($actor)) return false;
+    $form = $actor['form_id'] ?? null;
+    $plugin = $actor['origin_plugin'] ?? null;
+    $playthrough = $actor['playthrough_id'] ?? null;
+    if (!is_string($form) || $form === '' || !is_string($plugin) || $plugin === '' || !is_string($playthrough) || $playthrough === '') {
+        return false;
+    }
+    try {
+        return \Synth\Core\DbManager\Dao\NpcDao::current($db)->isPrivateObjectByActor($form, $plugin, $playthrough);
+    } catch (\Throwable) {
+        return false;
+    }
+}
+
+// True when a claimed player turn targets a private object NPC; leaves the object's own prompt snapshot intact.
+function synth_protocol_event_targets_private_object($db, array $event, ?array $context = null): bool
+{
+    if (!is_object($db) || !in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)) return false;
+    $mode = strtoupper(trim(strval($event['payload']['control']['mode'] ?? '')));
+    if (in_array($mode, ['NARRATOR', 'INJECTION_LOG'], true)) return false;
+    try {
+        $resolved = $context ?? synth_protocol_original_context($db, $event);
+    } catch (\Throwable) {
+        return false;
+    }
+    return is_array($resolved) && synth_protocol_is_private_object_npc($db, is_array($resolved['target'] ?? null) ? $resolved['target'] : null);
+}
+
 // Whisper readers use only the resolved listener; the immutable capture remains available for ownership checks.
 function synth_protocol_listener_private_context(array $context): array
 {
@@ -2485,6 +2516,7 @@ function synth_protocol_prompt_snapshot($db): ?array
 function synth_protocol_bind_dialogue_context($db, array $wireEvent, array &$gameRequest, ?string $transcript = null): string
 {
     \Synth\Bootstrap::forget('SYNTH_TURN_QUEST_PROMPT');
+    \Synth\Bootstrap::forget('SYNTH_PRIVATE_OBJECT_TURN');
     if (!in_array($wireEvent['type'] ?? '', ['input_text', 'input_audio', 'action_result'], true)) {
         return '';
     }
@@ -2518,6 +2550,10 @@ function synth_protocol_bind_dialogue_context($db, array $wireEvent, array &$gam
     \Synth\Bootstrap::set('SYNTH_PLAYER_IDENTITY', $player);
     $text = trim(($wireEvent['type'] ?? '') === 'input_audio' ? $transcript : strval($wireEvent['payload']['text'] ?? ''));
     \Synth\Bootstrap::set('SYNTH_PLAYER_ITEM_INPUT', ['owner_sha256'=>hash('sha256',synth_protocol_canonical_json($wireEvent)),'text'=>$text]);
+    $privateObject = !$narrator && !$eventOnly && synth_protocol_is_private_object_npc($db, $target);
+    if ($privateObject) {
+        \Synth\Bootstrap::set('SYNTH_PRIVATE_OBJECT_TURN', true);
+    }
     $people = [];
     foreach (($context['payload']['audience'] ?? []) as $audienceActor) {
         $name = trim(strval(is_array($audienceActor) ? ($audienceActor['display_name'] ?? '') : ''));
@@ -2556,14 +2592,17 @@ function synth_protocol_bind_dialogue_context($db, array $wireEvent, array &$gam
         $structured['world'] = $world;
         \Synth\Bootstrap::set('SYNTH_TURN_WORLD_STATE', $world);
     }
-    if ($audienceSnapshot !== '') {
+    if ($audienceSnapshot !== '' && !$privateObject) {
         $structured['audience_snapshot'] = $audienceSnapshot;
     }
     // The ordinary pipeline reads field 4 as {"people": pipe}; carry the captured player, addressed
     // listener and audience in that adapter form so Close/Standard hearers persist with the turn.
+    // A private object NPC still sees nearby actors in its own prompt (actor_states/context),
+    // but only the player and the object NPC hear or record the exchange in shared history.
     $hearers = [str_replace('|', ' ', $playerName)];
     if (!$narrator && !$eventOnly) $hearers[] = str_replace('|', ' ', $targetName);
-    $hearers = array_values(array_unique(array_merge($hearers, $people)));
+    if (!$privateObject) $hearers = array_merge($hearers, $people);
+    $hearers = array_values(array_unique($hearers));
     $gameRequest[4] = json_encode(['people' => '|' . implode('|', $hearers) . '|'],
         JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     $gameRequest[0] = 'inputtext';
@@ -2576,6 +2615,7 @@ function synth_protocol_bind_dialogue_context($db, array $wireEvent, array &$gam
 function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$gameRequest, ?string &$stopReason = null): bool
 {
     \Synth\Bootstrap::forget('SYNTH_TURN_QUEST_PROMPT');
+    \Synth\Bootstrap::forget('SYNTH_PRIVATE_OBJECT_TURN');
     \Synth\Bootstrap::forget('SYNTH_AMBIENT_NPC_EXCHANGE');
     \Synth\Bootstrap::forget('SYNTH_EVENT_COMMENT_SPEAKER');
     $stopReason=null;

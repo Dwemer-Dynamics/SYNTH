@@ -6,6 +6,9 @@
     --line: #aeb8c136;
     --muted: #b9bbbc;
     --wash: #86c69920;
+    --danger-border: #a44b42;
+    --danger-fill: #351816;
+    --danger-hover: #4e221e;
     color: #f3f0e9;
     font: 16px/1.35 "Segoe UI", sans-serif;
 }
@@ -192,7 +195,6 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #exchange-detail { margin: 1rem 0; }
 #exchange-dialog button { padding: .4rem .8rem; }
 .npc-wheel-actions button:focus { border-color: var(--accent); color: var(--accent); }
-#chat-halt.armed { border-color: #e0a07a; color: #e0a07a; }
 #chat-controls { flex-wrap: wrap; gap: 6px; padding-bottom: 8px; }
 #chat-controls .chip { position: relative; width: 28px; height: 28px; }
 .workspace .chip select {
@@ -233,7 +235,11 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .vision-options button + button { margin-top: 4px; }
 #chat-vanilla-dialogue { width: auto; flex-direction: row; gap: 8px; }
 #chat-advanced-drawer { width: 300px; }
-.advanced-body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 10px 12px; overflow: auto; }
+.advanced-body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 10px 12px; overflow: auto; scrollbar-width: thin; }
+.advanced-body::-webkit-scrollbar { width: 8px; }
+.advanced-body::-webkit-scrollbar-track { background: rgba(20, 20, 25, 0.5); }
+.advanced-body::-webkit-scrollbar-thumb { background: var(--frame); border-radius: 4px; }
+.advanced-body::-webkit-scrollbar-thumb:hover { background: var(--accent); }
 .advanced-body > * { flex-shrink: 0; }
 .drawer-footer h3 {
     font-size: 12px;
@@ -243,7 +249,13 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 }
 .drawer-footer .row { justify-content: flex-end; gap: 6px; }
 .drawer-footer button { width: 28px; padding: 0; }
-.drawer-footer { text-align: right; border-top: 1px solid var(--line); padding: 8px 12px; }
+.drawer-footer {
+    position: relative;
+    text-align: right;
+    border-top: 1px solid var(--line);
+    padding: 8px 12px;
+    box-shadow: 0 -10px 12px -8px rgba(0, 0, 0, 0.75);
+}
 .npc-actions button { flex: 1; padding: 4px 6px; }
 .drawer-footer [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #focus-chatbox-modal.pos-top { align-self: start; margin-top: min(1vh, 12px); }
@@ -332,8 +344,10 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .is-selected .npc-wheel-highlight { display: inline; }
 .npc-wheel-portrait { background: #39594c; }
 .npc-wheel-portrait svg { width: 100%; fill: #e4dfce; }
-#npc-wheel-chips { color: var(--accent); }
-#npc-wheel-chips #companion { color: #e2c48d; }
+#npc-wheel-chips { color: var(--muted); }
+#npc-wheel-chips:empty { display: none; }
+#npc-wheel-chips .is-good { color: var(--accent); }
+#npc-wheel-chips .is-gold { color: #e2c48d; }
 .npc-wheel-hints button { font: inherit; color: inherit; background: none; border: none; padding: 2px; }
 #npc-wheel-help { max-height: 7vh; padding-bottom: 2px; overflow: auto; }
 .workspace {
@@ -355,7 +369,21 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .thread header [aria-controls] { height: 24px; font: 600 12px "Segoe UI", sans-serif; }
 .thread header [data-close] { width: 28px; padding: 0; font: 600 18px Arial, sans-serif; }
 #chat-continue { display: grid; place-items: center; width: 40px; }
-#chat-halt { margin-left: auto; min-width: 114px; background: #351816; border-color: #a44b42; }
+#chat-halt { margin-left: auto; min-width: 114px; }
+#chat-halt, #saved-delete {
+    background: var(--danger-fill);
+    border-color: var(--danger-border);
+    color: #f3f0e9;
+}
+#chat-halt:hover:not(:disabled), #saved-delete:hover:not(:disabled) {
+    background: var(--danger-hover);
+    border-color: #d1685e;
+}
+#chat-halt.armed {
+    background: var(--danger-hover);
+    border-color: #e0a07a;
+    color: #e0a07a;
+}
 .toolbar { flex-wrap: wrap; gap: 6px; padding-top: 6px; }
 .toolbar button { padding: 3px 8px; }
 #saved-options { padding: 6px 0; }
@@ -372,7 +400,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 /* Keep the 2px confirmation hit tests inside both buttons at 200% zoom. */
 #saved-cancel, #saved-delete { border-radius: 1px; }
 #saved-delete { margin-left: auto; }
-#saved-delete, #saved-warning { color: #e0a07a; }
+#saved-warning { color: #e0a07a; }
 #context-bar { flex-wrap: wrap; gap: 6px; }
 #context-status { color: var(--muted); }
 #lines .earlier { opacity: .72; }

@@ -187,6 +187,9 @@ void test_settings_catalog_matches_configuration() {
     }
     CHECK(interactive == 64);
 
+    const auto* head_voice = find_setting("Audio", "HeadVoiceVolume");
+    CHECK(head_voice != nullptr && std::string_view{head_voice->label} == "Narrator & Player Volume");
+
     // Every framework hotkey identifier must resolve to a catalog keybind row,
     // otherwise the reconcile pass would drop a rebind on the floor.
     for (const auto& binding : hotkey_bindings) {

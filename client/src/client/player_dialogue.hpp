@@ -66,6 +66,7 @@ public:
         protocol_native::TextIntent intent{protocol_native::TextIntent::unmarked};
         std::optional<context::TargetContext> target; // Empty only for untargeted modes.
         bool object_npc{}; // The target is an object NPC (an item, not an actor).
+        bool object_npc_private{}; // The target is a private object NPC (heard by the player only).
     };
 
     // A finished recording bound to the turn and target retained at speech admission.
@@ -77,6 +78,7 @@ public:
         bool object_npc{}; // The target is an object NPC (an item, not an actor).
         // Two to eight named nearby listeners when the target came from the nearest fallback; empty otherwise.
         std::vector<protocol_native::Identity> name_candidates;
+        bool object_npc_private{}; // The target is a private object NPC (heard by the player only).
     };
 
     struct OpenMicrophonePump final {
@@ -110,12 +112,17 @@ public:
     PlayerDialogue& operator=(const PlayerDialogue&) = delete;
 
     // Object NPCs (npc.object.v1): `aimed` names the object NPC the player aims at or holds; `locate` finds the same reference
-    // again at the end of a push-to-talk recording. Set once by the session, game thread only.
+    // again at the end of a push-to-talk recording; `is_private` checks whether a wire identity is a private object NPC.
+    // Set once by the session, game thread only.
     struct ObjectNpcRoute final {
-        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&)> aimed;
-        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, const context::ActorIdentity&)> locate;
+        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, bool*)> aimed;
+        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, const context::ActorIdentity&, bool*)> locate;
+        std::function<bool(const protocol_native::Identity&)> is_private;
     };
     void route_object_npcs(ObjectNpcRoute route) { object_route_ = std::move(route); }
+    [[nodiscard]] bool is_private_object(const protocol_native::Identity& actor) const {
+        return object_route_.is_private && object_route_.is_private(actor);
+    }
 
     [[nodiscard]] static bool text_within_bounds(std::string_view text) noexcept {
         return !text.empty() && text.size() <= maximum_text_bytes;
@@ -268,6 +275,7 @@ public:
         turn_cancellation_ = next;
         close_capture_ = close_capture;
         whisper_capture_ = whisper_capture;
+        private_object_capture_ = false;
         return turn_cancellation_.token();
     }
 
@@ -287,6 +295,18 @@ public:
     [[nodiscard]] bool whisper_capture(const core::CancellationToken& owner) {
         std::scoped_lock lock{turn_mutex_};
         return whisper_capture_ && !owner.is_cancelled() && turn_cancellation_.contains(owner);
+    }
+
+    // Defense-in-depth: mark a live private object NPC turn so Rechat never initiates or continues from it.
+    void mark_private_object_capture(const core::CancellationToken& owner, bool is_private = true) {
+        std::scoped_lock lock{turn_mutex_};
+        if (!owner.is_cancelled() && turn_cancellation_.contains(owner))
+            private_object_capture_ = is_private;
+    }
+
+    [[nodiscard]] bool private_object_capture(const core::CancellationToken& owner) {
+        std::scoped_lock lock{turn_mutex_};
+        return private_object_capture_ && !owner.is_cancelled() && turn_cancellation_.contains(owner);
     }
 
     [[nodiscard]] bool cancel_turn_if_owner(const core::CancellationToken& cancellation) {
@@ -469,11 +489,16 @@ public:
         open_mic_voice_detected_ = false;
         publish_voice_inactive();
         voice_target_.reset();
+        voice_object_.reset();
+        voice_object_private_ = false;
         const auto turn = std::exchange(voice_turn_, {});
         if (!turn.is_cancelled()) {
             {
                 std::scoped_lock lock{turn_mutex_};
-                if (turn_cancellation_.contains(turn)) whisper_capture_ = false;
+                if (turn_cancellation_.contains(turn)) {
+                    whisper_capture_ = false;
+                    private_object_capture_ = false;
+                }
             }
             std::scoped_lock lock{conversation_mutex_};
             external_owner_.end("");
@@ -483,6 +508,8 @@ public:
     // Called once on the game thread at speech admission, never from the microphone worker.
     void bind_voice_target(const Snapshot& snapshot, const Controls& controls) {
         voice_target_.reset();
+        voice_object_.reset();
+        voice_object_private_ = false;
         voice_controls_ = controls();
         if (!snapshot || snapshot->generation() != session_.generation() ||
             voice_turn_.is_cancelled() || !microphone_.recording()) return;
@@ -491,17 +518,24 @@ public:
             if (!voice_turn_.is_cancelled() && turn_cancellation_.contains(voice_turn_)) {
                 close_capture_ = voice_controls_.mode == "CLOSE";
                 whisper_capture_ = voice_controls_.mode == "WHISPER";
+                private_object_capture_ = false;
             }
         }
-        voice_object_.reset();
         bool pinned{};
         {
             std::scoped_lock lock{group_mutex_};
             pinned = listener_.has_value() && client_.manual_group_ready();
         }
+        bool object_private{};
         if (const auto object = pinned ? std::nullopt :
-                object_npc_target(*snapshot, voice_controls_, protocol_native::TextIntent::unmarked, nullptr)) {
+                object_npc_target(*snapshot, voice_controls_, protocol_native::TextIntent::unmarked, nullptr, &object_private)) {
             voice_object_ = object->identity();
+            voice_object_private_ = object_private;
+            if (object_private) {
+                std::scoped_lock lock{turn_mutex_};
+                if (!voice_turn_.is_cancelled() && turn_cancellation_.contains(voice_turn_))
+                    private_object_capture_ = true;
+            }
             return;
         }
         refresh_group(*snapshot, voice_controls_);
@@ -518,7 +552,10 @@ public:
             publish_voice_inactive(); // stop() ends recording before its wave allocation can throw.
             if (!voice_turn_.is_cancelled()) {
                 std::scoped_lock lock{turn_mutex_};
-                if (turn_cancellation_.contains(voice_turn_)) whisper_capture_ = false;
+                if (turn_cancellation_.contains(voice_turn_)) {
+                    whisper_capture_ = false;
+                    private_object_capture_ = false;
+                }
             }
             throw;
         }
@@ -526,11 +563,15 @@ public:
         publish_voice_inactive();
         const auto retained = std::exchange(voice_target_, std::nullopt);
         const auto object = std::exchange(voice_object_, std::nullopt);
+        const auto object_private = std::exchange(voice_object_private_, false);
         const auto turn = std::exchange(voice_turn_, {});
         const auto clear_aborted_whisper = [&] {
             if (!turn.is_cancelled()) {
                 std::scoped_lock lock{turn_mutex_};
-                if (turn_cancellation_.contains(turn)) whisper_capture_ = false;
+                if (turn_cancellation_.contains(turn)) {
+                    whisper_capture_ = false;
+                    private_object_capture_ = false;
+                }
             }
         };
         if (!turn.is_cancelled()) {
@@ -546,13 +587,21 @@ public:
         const auto controls = voice_controls_;
         if (object) {
             // The object NPC chosen at the press answers while the same item is still held or within reach.
-            auto located = object_route_.locate ? object_route_.locate(*snapshot, *object) : std::nullopt;
+            bool located_private = object_private;
+            auto located = object_route_.locate ? object_route_.locate(*snapshot, *object, &located_private) : std::nullopt;
             if (!located) {
                 clear_aborted_whisper();
                 notify_("SYNTH voice input: the object you spoke to is out of reach");
                 return std::nullopt;
             }
-            return VoiceTurn{std::move(*wave), controls, std::move(located), turn, true};
+            auto object_controls = controls;
+            if (located_private) {
+                object_controls.direct = true;
+                object_controls.private_object = true;
+                object_controls.rechat_roster.clear();
+                object_controls.group_revision.reset();
+            }
+            return VoiceTurn{std::move(*wave), std::move(object_controls), std::move(located), turn, true, {}, located_private};
         }
         const auto selected = retained ? conversation_target(*snapshot, controls, &*retained, nullptr) : std::nullopt;
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
@@ -705,8 +754,16 @@ public:
             : current;
         // Object NPCs: an aimed or held object NPC takes the line before any actor fallback. A chat opened on an actor the
         // player pointed at keeps that actor.
-        if (auto object = object_npc_target(snapshot, controls, intent, retained))
-            return TextTurn{TextCommand::text, std::move(text), controls, intent, std::move(object), true};
+        bool object_private{};
+        if (auto object = object_npc_target(snapshot, controls, intent, retained, &object_private)) {
+            if (object_private) {
+                controls.direct = true;
+                controls.private_object = true;
+                controls.rechat_roster.clear();
+                controls.group_revision.reset();
+            }
+            return TextTurn{TextCommand::text, std::move(text), controls, intent, std::move(object), true, object_private};
+        }
         bool nearby{};
         const bool automatic = !everyone && retained && retained->automatic;
         auto selected = conversation_target(snapshot, controls, everyone || automatic ? nullptr : retained, &nearby, automatic);
@@ -1031,12 +1088,13 @@ private:
     // draft names an actor the player pointed at. Whisper, Close, Everyone, /talk and untargeted modes keep actors.
     [[nodiscard]] std::optional<context::TargetContext> object_npc_target(const core::RuntimeSnapshot& snapshot,
         const protocol_native::ControlSelection& controls, protocol_native::TextIntent intent,
-        const integration::PromptTarget* retained) const {
+        const integration::PromptTarget* retained, bool* is_private = nullptr) const {
+        if (is_private) *is_private = false;
         if (!object_route_.aimed || snapshot.generation() != session_.generation() ||
             (controls.mode != "STANDARD" && controls.mode != "SHOUT") ||
             controls.audience != protocol_native::AudienceIntent::normal || intent != protocol_native::TextIntent::unmarked ||
             (retained && (!retained->nearby_conversation || !retained->nearest_fallback))) return std::nullopt;
-        return object_route_.aimed(snapshot);
+        return object_route_.aimed(snapshot, is_private);
     }
 
     // Player conversation only: commands retain their existing pointed/explicit selection semantics.
@@ -1177,6 +1235,7 @@ private:
     std::optional<core::CancellationSource> context_recovery_;
     bool close_capture_{};
     bool whisper_capture_{};
+    bool private_object_capture_{};
     std::mutex conversation_mutex_;
     integration::ExternalConversationOwner external_owner_;
     std::unordered_map<std::string, core::SnapshotClock::time_point> conversation_cooldowns_;
@@ -1211,6 +1270,7 @@ private:
     core::CancellationToken voice_turn_;
     std::optional<integration::PromptTarget> voice_target_;
     std::optional<context::ActorIdentity> voice_object_; // An object NPC chosen at speech admission.
+    bool voice_object_private_{};
     ObjectNpcRoute object_route_;
     protocol_native::ControlSelection voice_controls_;
     core::SnapshotClock::time_point open_mic_started_at_{};

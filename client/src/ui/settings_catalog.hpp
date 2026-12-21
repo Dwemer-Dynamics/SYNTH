@@ -203,7 +203,7 @@ inline constexpr Setting sound_page[] = {
     {"Playback", "", "", "", SettingKind::section},
     {"AI Voice Volume", "Set AI NPC speech volume.",
      "Audio", "VoiceVolume", SettingKind::integer, 0, 100, 5},
-    {"Narrator / Player TTS Volume",
+    {"Narrator & Player Volume",
      "Adjust narrator and player TTS relative to AI voice volume. 100 keeps the current level.",
      "Audio", "HeadVoiceVolume", SettingKind::integer, 0, 200, 5},
     {"Enable 3D Audio Playback", "Control player-heard spatial voice playback.",
