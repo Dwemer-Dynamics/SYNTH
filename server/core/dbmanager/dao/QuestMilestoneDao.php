@@ -63,4 +63,27 @@ final class QuestMilestoneDao
             'gamets' => (int) $row['gamets'],
         ], $rows);
     }
+
+    /**
+     * The stages a playthrough set at or before $gamets (every one when $gamets is 0), newest first, at most $limit:
+     * what the quest-stage rules key on.
+     *
+     * @return list<array{quest_plugin: string, quest_form_id: string, stage: int, gamets: int}>
+     */
+    public function reachedStages(string $playthroughId, int $gamets, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT quest_plugin, quest_form_id, stage, gamets FROM public.core_quest_milestone
+             WHERE playthrough_id = ? AND kind = 'stage' AND (? = 0 OR gamets <= ?)
+             ORDER BY gamets DESC, id DESC LIMIT " . max(1, $limit),
+            [$playthroughId, $gamets, $gamets]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'quest_plugin' => (string) $row['quest_plugin'],
+            'quest_form_id' => (string) $row['quest_form_id'],
+            'stage' => (int) $row['stage'],
+            'gamets' => (int) $row['gamets'],
+        ], $rows);
+    }
 }

@@ -219,8 +219,28 @@ verify` also checks that every append names a shipped article. The participant r
 
 The client already reports what the rules key on: each journal quest carries its plugin, runtime FormID and
 `current_stage`, and flat `context.quest_events` reports each stage set (`kind: stage` with its index) of a quest the
-journal shows. Admitted steps are kept once per playthrough in `core_quest_milestone` under the plugin-local FormID. No reader merges the appends into articles yet; that layer (chevo's `core_oghma_update`) is
-the next step. Coverage, stage choices and deliberate omissions are in [QUEST-RULE-COVERAGE.md](QUEST-RULE-COVERAGE.md).
+journal shows. Admitted steps are kept once per playthrough in `core_quest_milestone` under the plugin-local FormID.
+Coverage, stage choices and deliberate omissions are in [QUEST-RULE-COVERAGE.md](QUEST-RULE-COVERAGE.md).
+
+**Applied at retrieval.** `managers/WorldKnowledgeManager/QuestStageUpdates.php` merges the appends of every fired rule
+into the article in `synthWorldKnowledgeAccessDecision`, the same place gameplay acquaintances and the own-article guard
+apply, so ordinary, forced, vocabulary and native retrieval all see it. Nothing is written: the rules are read again
+per request, so authored rows stay as they are and each playthrough only ever sees its own stages.
+
+- **Fired.** A rule fires when its exact stage, and each stage it requires, is a `stage` milestone of this playthrough
+  at or before the loaded game time. Loading an earlier save drops the appends of stages reached after it. The stored
+  FormID is reduced to the plugin-local one before matching.
+- **Merged.** Appends follow the authored text of their level after a blank line, oldest first. The advanced level gives
+  each append's basic text and then its advanced text; an article with no advanced text of its own starts from its basic
+  text there. `{{player}}` becomes the player's name. The appended text keeps a tail of at most 800 characters, newest
+  kept (chevo's `DYNAMIC_TAIL_CHARS`); the native 4000-byte article cap still applies.
+- **Access.** Unchanged: the article's own classes decide the level, so an appended text reaches exactly that level's
+  audience. Quest-gated topics (`quest_` / `fo4_quest_`) keep their reviewed replacement and take no appends.
+- **Audit.** An access decision that used appends lists them as `quest_rules` (the rule IDs), shown in the
+  World Knowledge Audit page's access decisions.
+- **Cost.** One bounded query per request (at most 4096 `stage` rows on the `(playthrough_id, gamets)` index) and one
+  pass over the 196 rules, cached per playthrough and game time; each article then costs one array lookup. No schema
+  change and no setting: it is on whenever World Knowledge is.
 
 ## Validation and manual acceptance
 

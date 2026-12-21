@@ -210,7 +210,7 @@ Generated with the rules (K6 lane); regenerate rather than edit by hand. The for
 
 ## Known limits
 
-- No reader applies the appends yet: the rules are data plus the `QuestStageRules` loader. Merging them into articles per playthrough
-  (chevo `core_oghma_update`) is the next runtime step.
+- Appends are merged at retrieval (`QuestStageUpdates`, see [QUEST-AWARE-KNOWLEDGE.md](QUEST-AWARE-KNOWLEDGE.md#quest-stage-rules-world-updates)).
+  A rule fires only on its exact stage: a stage the journal skipped between two reads (VR, which sends no quest events) is never seen.
 - Appends target only articles shipped today; topics added later (K3, K4, K7) can take rules in a later pass.
 - Stages of a quest the journal never shows are not admitted by ingress, so a rule on such a stage would not fire.

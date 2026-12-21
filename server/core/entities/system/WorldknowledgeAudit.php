@@ -67,7 +67,7 @@ final class WorldknowledgeAudit extends AbstractWorldknowledgeAudit
                 if (!is_array($decision)) {
                     continue;
                 }
-                $view = array_intersect_key($decision, array_flip(['topic', 'level', 'reason', 'matched', 'source']));
+                $view = array_intersect_key($decision, array_flip(['topic', 'level', 'reason', 'matched', 'source', 'quest_rules']));
                 if (array_key_exists('description', $decision)) {
                     $view['description_chars'] = strlen((string) (is_scalar($decision['description']) ? $decision['description'] : ''));
                 }
