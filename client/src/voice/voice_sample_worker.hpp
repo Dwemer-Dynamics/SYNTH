@@ -1,19 +1,170 @@
 #pragma once
 
-#include "net/winhttp_transport.hpp"
 #include "core/cancellation.hpp"
+#include "net/http.hpp"
 #include "protocol/json.hpp"
 #include "voice/voice_sample_resolver.hpp"
 #include "voice/VoiceProgress.h"
 
+#if defined(_WIN32)
+#include "net/winhttp_transport.hpp"
+#endif
+
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
+#include <filesystem>
+#include <map>
 #include <mutex>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 namespace synth::voice {
+
+inline constexpr std::string_view voice_types_path = "/api/v1/tts/voice-types";
+inline constexpr std::size_t max_voice_types = 8192;
+
+enum class VoiceTypesWireStyle : unsigned char {
+    combined,
+    voice_types,
+    voice_ids,
+};
+
+enum class VoiceSyncAction : unsigned char {
+    skip_ready,
+    import_direct,
+    probe_then_import,
+};
+
+struct VoiceTypesReportResult final {
+    bool supported{};
+    VoiceTypesWireStyle style{VoiceTypesWireStyle::combined};
+    std::optional<std::set<std::string>> missing;
+};
+
+[[nodiscard]] inline std::vector<std::string> collect_voice_ids(const SampleIndex::Samples& samples) {
+    std::set<std::string> unique;
+    for (const auto& [voice, sample] : samples) {
+        auto id = lower(voice.empty() ? sample.voice_id : voice);
+        if (!safe_component(id)) continue;
+        unique.insert(std::move(id));
+        if (unique.size() >= max_voice_types) break;
+    }
+    return {unique.begin(), unique.end()};
+}
+
+[[nodiscard]] inline std::string encode_voice_types_request(
+    const std::vector<std::string>& voice_types,
+    bool final_report,
+    std::uint64_t unavailable = 0,
+    VoiceTypesWireStyle style = VoiceTypesWireStyle::combined) {
+    json::Value::Array list;
+    list.reserve(std::min(voice_types.size(), max_voice_types));
+    for (const auto& raw : voice_types) {
+        auto id = lower(raw);
+        if (!safe_component(id)) continue;
+        list.emplace_back(std::move(id));
+        if (list.size() >= max_voice_types) break;
+    }
+    json::Value::Object body;
+    if (style == VoiceTypesWireStyle::combined) {
+        body.emplace_back("type", "tts.voice_types");
+        body.emplace_back("voice_types", list);
+        body.emplace_back("voice_ids", std::move(list));
+    } else if (style == VoiceTypesWireStyle::voice_types) {
+        body.emplace_back("voice_types", std::move(list));
+    } else {
+        body.emplace_back("type", "tts.voice_types");
+        body.emplace_back("voice_ids", std::move(list));
+    }
+    body.emplace_back("final", final_report);
+    if (final_report || unavailable > 0) {
+        body.emplace_back("unavailable", unavailable);
+    }
+    return json::write(json::Value{std::move(body)});
+}
+
+[[nodiscard]] inline std::optional<std::set<std::string>> parse_missing_voice_types(std::string_view body) {
+    try {
+        const auto parsed = json::parse(body);
+        if (!parsed.is_object()) return std::nullopt;
+        const auto* missing = parsed.find("missing");
+        if (!missing || !missing->is_array()) return std::nullopt;
+        std::set<std::string> out;
+        for (const auto& entry : missing->as_array()) {
+            if (!entry.is_string()) continue;
+            auto id = lower(entry.as_string());
+            if (safe_component(id)) out.insert(std::move(id));
+        }
+        return out;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+[[nodiscard]] inline VoiceTypesReportResult post_voice_types(
+    client::IHttpTransport& transport,
+    const std::vector<std::string>& voice_types,
+    bool final_report,
+    std::uint64_t unavailable,
+    const client::Cancelled& cancelled,
+    std::optional<VoiceTypesWireStyle> preferred_style = std::nullopt) noexcept {
+    try {
+        if (cancelled && cancelled()) return {};
+        std::vector<VoiceTypesWireStyle> styles;
+        if (preferred_style) {
+            styles.push_back(*preferred_style);
+        } else {
+            styles = {VoiceTypesWireStyle::combined, VoiceTypesWireStyle::voice_types, VoiceTypesWireStyle::voice_ids};
+        }
+        for (const auto style : styles) {
+            if (cancelled && cancelled()) return {};
+            client::HttpRequest request;
+            request.method = client::HttpMethod::post;
+            request.target = std::string{voice_types_path};
+            request.content_type = "application/json";
+            request.body = encode_voice_types_request(voice_types, final_report, unavailable, style);
+            request.timeout_ms = 15'000;
+            request.accept = "application/json";
+            request.maximum_response_bytes = 512U * 1024U;
+            const auto result = transport.send(request, cancelled);
+            if (cancelled && cancelled()) return {};
+            if (!result.delivered()) return {};
+            if (result.response.status == 200) {
+                return {true, style, parse_missing_voice_types(result.response.body)};
+            }
+            if (result.response.status == 400 && !preferred_style) continue;
+            // Older servers (404/405) or transient failures (5xx) fall back cleanly to /vsx.php.
+            return {};
+        }
+        return {};
+    } catch (...) {
+        return {};
+    }
+}
+
+[[nodiscard]] inline VoiceSyncAction voice_sync_action(
+    bool bulk, const std::string& voice, const VoiceTypesReportResult& report) noexcept {
+    if (!bulk || !report.supported || !report.missing) return VoiceSyncAction::probe_then_import;
+    return report.missing->contains(voice) ? VoiceSyncAction::import_direct : VoiceSyncAction::skip_ready;
+}
+
+[[nodiscard]] inline bool should_finalize_voice_types(
+    bool bulk, const VoiceTypesReportResult& initial, std::uint64_t failed, bool cancelled) noexcept {
+    return bulk && initial.supported && failed == 0 && !cancelled;
+}
+
+#if defined(_WIN32)
 
 // Owns a separate connection and worker: bulk cloning cannot occupy dialogue/speech lanes.
 class SampleWorker final {
@@ -212,12 +363,23 @@ private:
                 current.total = job.all ? index.samples().size() : (index.samples().contains(job.voice) ? 1 : 0);
                 const auto total = current.total;
                 std::string last_failure;
+                const auto voice_ids = job.all ? collect_voice_ids(index.samples()) : std::vector<std::string>{};
+                const auto initial_report = (job.all && !cancelled())
+                    ? post_voice_types(transport_, voice_ids, false, 0, cancelled)
+                    : VoiceTypesReportResult{};
                 for (const auto& [voice, sample] : index.samples()) {
                     if (!job.all && voice != job.voice) continue;
                     if (cancelled()) break;
+                    const auto action = voice_sync_action(job.all, voice, initial_report);
+                    if (action == VoiceSyncAction::skip_ready) {
+                        ++complete;
+                        continue;
+                    }
                     status("Voice samples " + std::to_string(complete + failed) + "/" + std::to_string(total) + ": " + voice);
                     try {
-                        if (!exchange(sample, job.actor, true, cancelled)) {
+                        if (action == VoiceSyncAction::import_direct) {
+                            (void)exchange(sample, job.actor, false, cancelled);
+                        } else if (!exchange(sample, job.actor, true, cancelled)) {
                             if (cancelled()) break;
                             (void)exchange(sample, job.actor, false, cancelled);
                         }
@@ -231,6 +393,9 @@ private:
                         status(error.what());
                         if (!job.all) throw;
                     }
+                }
+                if (should_finalize_voice_types(job.all, initial_report, failed, cancelled())) {
+                    (void)post_voice_types(transport_, voice_ids, true, 0, cancelled, initial_report.style);
                 }
                 current.phase = failed ? Phase::failed : (complete ? Phase::complete : Phase::empty);
                 if (std::chrono::steady_clock::now() >= job_deadline) current.phase = Phase::timeout;
@@ -280,5 +445,7 @@ private:
     std::uint64_t sequence_{};
     std::thread worker_; // Last: every field is initialized before the worker starts.
 };
+
+#endif // defined(_WIN32)
 
 } // namespace synth::voice

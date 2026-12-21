@@ -135,7 +135,7 @@ SynthUi.page('factions', ctx => {
         el.dialog.showModal();
     });
     el.dialog.addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
-    el.close.addEventListener('click', () => { if (!state.busy) el.dialog.close(); });
+    el.dialog.querySelectorAll('[data-faction-close]').forEach(btn => btn.addEventListener('click', () => { if (!state.busy) el.dialog.close(); }));
     el.form.addEventListener('submit', async event => {
         event.preventDefault();
         if (state.busy) return;

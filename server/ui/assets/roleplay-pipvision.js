@@ -31,6 +31,37 @@ SynthUi.page('roleplay-pipvision', ctx => {
     let items = [];
     let looks = null;
 
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    // Upgrade capture and description dialogs to shared .synth-dialog-head / .synth-dialog-close / .synth-dialog-foot.
+    const upgradeFormDialog = (dlg, closeAttr) => {
+        const formEl = dlg?.querySelector('form');
+        const head = formEl?.querySelector('.control-dialog-head');
+        if (!head || !formEl) return;
+        head.classList.add('synth-dialog-head');
+        const actionsBox = head.querySelector('.control-dialog-actions');
+        const buttons = actionsBox ? [...actionsBox.querySelectorAll('button')] : [];
+        const saveBtn = buttons.find(b => b.type === 'submit');
+        const closeBtn = buttons.find(b => b.hasAttribute(closeAttr));
+        const extras = buttons.filter(b => b !== saveBtn && b !== closeBtn);
+        actionsBox?.remove();
+        const closeX = h('button', {type: 'button', class: 'synth-dialog-close', [closeAttr]: true, 'aria-label': 'Close', text: '×'});
+        head.append(closeX);
+        const foot = h('div', {class: 'synth-dialog-foot'}, ...extras, closeBtn || null, saveBtn || null);
+        formEl.append(foot);
+    };
+    upgradeFormDialog(dialog, 'data-close');
+    upgradeFormDialog(root.querySelector('[data-look-dialog]'), 'data-look-close');
     const where = item => [item.worldspace_name, item.location_name].filter(Boolean).join(' / ');
     const subject = item => item.subject_name || (item.subject_type ? item.subject_type[0].toUpperCase() + item.subject_type.slice(1) : 'Scene');
     const render = () => {
@@ -98,7 +129,9 @@ SynthUi.page('roleplay-pipvision', ctx => {
             image.src = appBase + '/' + item.image;
             image.alt = 'PipVision capture of ' + subject(item);
         }
-        dialog.querySelector('[data-meta]').textContent = [where(item), item.captured_at, [item.provider, item.model].filter(Boolean).join(' / ')].filter(Boolean).join(' · ');
+        const metaNode = dialog.querySelector('[data-meta]');
+        metaNode.textContent = [where(item), item.captured_at ? formatLocalTime(item.captured_at) : '', [item.provider, item.model].filter(Boolean).join(' / ')].filter(Boolean).join(' · ');
+        metaNode.title = item.captured_at || '';
         editForm.elements.description.value = item.description;
         editForm.elements.description.readOnly = item.native;
         dialog.querySelector('[data-native-note]').hidden = !item.native;
@@ -112,7 +145,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
         dialog.close();
         (opener?.isConnected ? opener : root).focus?.();
     };
-    dialog.querySelector('[data-close]').addEventListener('click', close);
+    dialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', close));
     // A gallery redraw can replace the card remembered by native Escape.
     dialog.addEventListener('cancel', event => {
         event.preventDefault();
@@ -298,8 +331,10 @@ SynthUi.page('roleplay-pipvision', ctx => {
         look = item;
         lookOpener = from;
         lookDialog.querySelector('[data-look-title]').textContent = item.name;
-        lookDialog.querySelector('[data-look-meta]').textContent = [item.kind === 'npc' ? 'Person' : 'Place: ' + item.worldspace,
-            item.described_at ? 'described ' + item.described_at : 'not described yet', item.worn ? 'seen wearing ' + item.worn : ''].filter(Boolean).join(' · ');
+        const lookMeta = lookDialog.querySelector('[data-look-meta]');
+        lookMeta.textContent = [item.kind === 'npc' ? 'Person' : 'Place: ' + item.worldspace,
+            item.described_at ? 'described ' + formatLocalTime(item.described_at) : 'not described yet', item.worn ? 'seen wearing ' + item.worn : ''].filter(Boolean).join(' · ');
+        lookMeta.title = item.described_at || '';
         lookForm.elements.description.value = item.description;
         lookForm.elements.authored.value = item.authored ?? '';
         lookForm.elements.locked.checked = item.locked;
@@ -317,7 +352,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
         looks = null;
         render();
     };
-    lookDialog.querySelector('[data-look-close]').addEventListener('click', closeLook);
+    lookDialog.querySelectorAll('[data-look-close]').forEach(btn => btn.addEventListener('click', closeLook));
     lookForm.addEventListener('submit', async event => {
         event.preventDefault();
         if (!look) return;

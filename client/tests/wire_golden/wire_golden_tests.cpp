@@ -6,6 +6,7 @@
 //
 // Intentional wire changes: rerun with SYNTH_UPDATE_GOLDEN=1, review the golden diff, and update the protocol fixture
 // and its server peer in the same change.
+#include "protocol/item_describe_codec.hpp"
 #include "protocol/v1_codec.hpp"
 #include "net/game_rpc.hpp"
 #include "net/notify_wake.hpp"
@@ -1053,6 +1054,41 @@ void check_message_ack(const std::string& rel) {
     covered["message.ack"]++;
 }
 
+// Automatic item descriptions the client posts (POST /api/v1/items/describe).
+void check_item_describe(const std::string& rel) {
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures/notify" / rel);
+    const auto fixture = json::parse(bytes);
+    const auto hex = [](const std::string& text) {
+        if (text.size() != 8) throw std::invalid_argument{"item form hex"};
+        return static_cast<std::uint32_t>(std::stoul(text, nullptr, 16));
+    };
+    pn::ItemDescribeRequest request;
+    request.plugin = str(fixture, "plugin");
+    request.local_form_id = hex(str(fixture, "local_form_id"));
+    request.runtime_form_id = hex(str(fixture, "runtime_form_id"));
+    request.item.name = str(fixture, "name");
+    request.item.form_type = str(fixture, "form_type");
+    request.item.game_text = str_or(fixture, "game_text");
+    if (opt(fixture, "value")) request.item.value = i64(fixture, "value");
+    if (opt(fixture, "weight")) request.item.weight = dbl(fixture, "weight");
+    if (opt(fixture, "damage")) request.item.damage = dbl(fixture, "damage");
+    if (opt(fixture, "armor_rating")) request.item.armor_rating = static_cast<std::uint32_t>(u64(fixture, "armor_rating"));
+    request.item.ammo = str_or(fixture, "ammo");
+    if (const auto* effects = opt(fixture, "effects")) {
+        for (const auto& entry : effects->as_array()) {
+            core::ItemTextEffect effect;
+            effect.name = str(entry, "name");
+            if (opt(entry, "magnitude")) effect.magnitude = dbl(entry, "magnitude");
+            if (opt(entry, "duration")) effect.duration = static_cast<std::uint32_t>(u64(entry, "duration"));
+            request.item.effects.push_back(std::move(effect));
+        }
+    }
+    const auto encoded = pn::encode_item_describe(str(fixture, "session_id"), u64(fixture, "generation"), request);
+    if (const auto diff = same(json::parse(encoded), fixture); !diff.empty()) { fail(rel + ": item describe differs at " + diff); return; }
+    pin_bytes("protocol/v2/fixtures/notify/" + rel, bytes, encoded);
+    covered["item.describe"]++;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Decoders: a canonical description of everything the production decoder kept, pinned per fixture.
 json::Value describe(const pn::Identity& v) {
@@ -1324,6 +1360,11 @@ void check_notify_inbound(const std::string& rel, bool valid) {
                 {"applied_revision", r.applied_revision ? json::Value{*r.applied_revision} : json::Value{}}})};
         });
         kind = "spectator_state";
+    } else if (kind == "synth.item.describe.result.v1") {
+        entry = decode_entry([&] {
+            return json::Value{pn::object({{"outcome", pn::decode_item_describe_result(compact)}})};
+        });
+        kind = "item_describe_result";
     } else if (kind == "synth.notify.hint.v1") {
         entry = decode_entry([&] {
             const auto hint = synth::transport::parse_notify_frame(compact);
@@ -1391,6 +1432,7 @@ int main(int argc, char** argv) {
             const auto* schema = doc.find("schema");
             if (schema && schema->is_string() && schema->as_string() == "synth.message.ack.v1") check_message_ack("valid/" + name);
             else if (schema && schema->is_string() && schema->as_string() == "synth.spectator.sync.v1") check_spectator_sync("valid/" + name);
+            else if (schema && schema->is_string() && schema->as_string() == "synth.item.describe.v1") check_item_describe("valid/" + name);
             else if (client_frame) check_rpc_frame("valid/" + name);
             else check_notify_inbound("valid/" + name, true);
         }
@@ -1403,7 +1445,7 @@ int main(int argc, char** argv) {
                 if (const auto* s = doc.find("schema"); s && s->is_string()) schema = s->as_string();
             } catch (...) {}
             // Invalid client-written frames have no encoder path to refuse them; the server tests own those.
-            if (type == "hello" || type == "response" || schema == "synth.message.ack.v1" || schema == "synth.spectator.sync.v1") continue;
+            if (type == "hello" || type == "response" || schema == "synth.message.ack.v1" || schema == "synth.spectator.sync.v1" || schema == "synth.item.describe.v1") continue;
             check_notify_inbound("invalid/" + name, false);
         }
         check_orphans();

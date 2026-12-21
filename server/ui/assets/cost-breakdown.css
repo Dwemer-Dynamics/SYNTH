@@ -2,11 +2,13 @@
 @media (max-width:600px) { .cost-breakdown-page > .synth-card { padding:14px; } }
 .cost-breakdown-page :is(.cost-toolbar,.cost-filter,.btn-row) { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; margin:0; min-width:0; }
 .cost-breakdown-page .control-toolbar.cost-toolbar { gap:8px 18px; margin-top:16px; }
+.cost-breakdown-page .control-toolbar.cost-toolbar:first-child { margin-top:0; }
 .cost-breakdown-page .cost-filter label { display:grid; gap:2px; margin:0; min-width:0; font-size:11px; color:var(--synth-accent-bright); }
 .cost-breakdown-page .cost-filter input { margin:0; min-width:0; max-width:100%; font-size:12px; }
 .cost-breakdown-page .control-meta { margin:10px 0 0; color:var(--synth-text-muted); font-size:.95em; }
-.cost-breakdown-page .cost-facts { display:grid; gap:6px 18px; font-size:.9em; }
-.cost-breakdown-page .cost-facts dt { font-size:.85em; color:var(--synth-text-muted); }
+.cost-breakdown-page .cost-facts { display:flex; flex:1 1 auto; flex-wrap:wrap; gap:6px 28px; margin:0; padding:0; border:0; font-size:.9em; }
+.cost-breakdown-page .cost-facts > div { display:grid; gap:2px; min-width:0; }
+.cost-breakdown-page .cost-facts dt { font-size:12px; font-weight:400; color:var(--synth-text-muted); }
 .cost-breakdown-page .cost-facts dd { margin:0; overflow-wrap:anywhere; }
 .cost-breakdown-page .muted { color:var(--synth-text-muted); }
 .cost-breakdown-page .cost-detail caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
@@ -30,23 +32,21 @@
 .cost-breakdown-page .cost-range { margin:8px 0 10px; overflow-wrap:anywhere; }
 .cost-breakdown-page .cost-overview { display:flex; flex-wrap:wrap; align-items:flex-start; gap:10px 28px; margin:0 0 14px; padding-bottom:12px; border-bottom:1px solid var(--synth-border); }
 .cost-breakdown-page .cost-total { display:grid; gap:2px; min-width:0; }
-.cost-breakdown-page .cost-total-label { color:var(--synth-text-muted); font-size:.85em; }
+.cost-breakdown-page .cost-total-label { color:var(--synth-text-muted); font-size:12px; font-weight:400; }
 .cost-breakdown-page .cost-total-value { color:var(--synth-accent); font-size:1.6em; font-weight:700; line-height:1.15; overflow-wrap:anywhere; }
 .cost-breakdown-page .cost-total-value.is-missing { color:var(--synth-text-muted); font-size:1.15em; font-weight:600; }
-.cost-breakdown-page .cost-total-value .cost-exact { font-size:.55em; }
-.cost-breakdown-page .cost-facts { flex:1 1 420px; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); margin:0; padding:0; border:0; }
 .cost-breakdown-page .cost-exact { color:var(--synth-text-muted); font-weight:400; }
 .cost-breakdown-page .cost-section-title { margin:14px 0 8px; color:var(--synth-accent); font-size:1.05em; font-weight:700; }
 
 /* Pie and legend: side by side on desktop, stacked on narrow frames. */
 .cost-breakdown-page .cost-chart-body { display:grid; grid-template-columns:minmax(200px, 360px) minmax(0, 560px); gap:14px 32px; align-items:start; }
-.cost-breakdown-page .cost-pie-frame { width:100%; max-width:360px; aspect-ratio:1; }
+.cost-breakdown-page .cost-pie-frame { width:100%; max-width:220px; aspect-ratio:1; }
 .cost-breakdown-page .cost-pie { display:block; width:100%; height:100%; overflow:visible; }
 .cost-breakdown-page .cost-slice { stroke:var(--synth-surface-2); stroke-width:2; stroke-linejoin:round; transition:opacity .15s; cursor:default; }
 .cost-breakdown-page .cost-pie.has-active .cost-slice:not(.is-active) { opacity:.45; }
 .cost-breakdown-page .cost-pie-empty { fill:none; stroke:var(--synth-border); stroke-width:2; stroke-dasharray:6 5; }
 .cost-breakdown-page .cost-chart-side { display:grid; gap:8px; min-width:0; }
-.cost-breakdown-page .cost-readout { min-height:2.6em; margin:0; padding:6px 10px; border:1px solid var(--synth-border); border-radius:6px; background:var(--synth-surface-1); color:var(--synth-text); font-size:13px; overflow-wrap:anywhere; }
+.cost-breakdown-page .cost-readout { min-height:2.6em; margin:0; padding:6px 0; color:var(--synth-text-muted); font-size:13px; overflow-wrap:anywhere; }
 .cost-breakdown-page .cost-legend { display:grid; grid-template-columns:minmax(0, 1fr); gap:2px; margin:0; padding:0; list-style:none; }
 .cost-breakdown-page .cost-legend li { min-width:0; margin:0; }
 .cost-breakdown-page .cost-legend-button { display:grid !important; grid-template-columns:14px minmax(0, 1fr) auto auto; align-items:center; gap:8px; width:100% !important; min-width:0 !important; min-height:32px !important; margin:0 !important; padding:4px 8px !important;
@@ -65,7 +65,7 @@
 /* Detail table: short, so it does not take the wide scrolling layout of the request tables. */
 .cost-breakdown-page .cost-detail { max-width:880px; }
 .cost-breakdown-page .cost-detail table.cost-totals { min-width:0; width:100%; table-layout:auto !important; }
-.cost-breakdown-page .cost-purpose { min-width:7.5rem; overflow-wrap:anywhere; word-break:normal; font-weight:400; text-align:left; }
+.cost-breakdown-page .cost-purpose { min-width:7.5rem; overflow-wrap:anywhere; word-break:normal; font-weight:400; text-align:left; text-transform:none; }
 .cost-breakdown-page .cost-purpose .cost-swatch { margin-right:8px; }
 .cost-breakdown-page :is(.cost-cell-amount, .cost-cell-share, .cost-cell-count) { white-space:nowrap; }
 .cost-breakdown-page .cost-cell-share .muted { white-space:normal; }

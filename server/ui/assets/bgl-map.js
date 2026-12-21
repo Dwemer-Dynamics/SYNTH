@@ -43,6 +43,18 @@ SynthUi.page('bglmap', ctx => {
     const LIFE_KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter to you'};
     const DELIVERY = {stored: 'not delivered yet', delivered: 'delivered', read: 'read'};
     const SENT = {travelling: 'on its way', arrived: 'arrived, not read yet', read: 'read'};
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
     const formName = form => form ? (form.name || form.form_id) : '';
     const mapName = id => (state.body.maps.find(map => map.id === id) || {}).name || id;
 
@@ -113,7 +125,7 @@ SynthUi.page('bglmap', ctx => {
                 playthrough: state.pt, npc: npc.form_id})}),
             locate ? h('p', {}, locate) : '',
             h('p', {text: (REASONS[npc.reason] || npc.reason) + ' · ' + whereText(npc, marker)}),
-            h('p', {class: 'synth-muted', text: 'Marker: ' + onMapText(marker) + (npc.seen ? ' · read ' + new Date(npc.seen.at).toLocaleString() : '')
+            h('p', {class: 'synth-muted', title: npc.seen?.at || null, text: 'Marker: ' + onMapText(marker) + (npc.seen ? ' · read ' + formatLocalTime(npc.seen.at) : '')
                 + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
             h('h3', {text: 'Days'}),
             h('p', {text: rules + (npc.rules.merchant !== 'none' ? ' · keeps a ' + npc.rules.merchant + ' shop' : '')}),
@@ -465,7 +477,7 @@ SynthUi.page('bglmap', ctx => {
         status(line, (missing ? 'The selected NPC is no longer on this roster. ' : '')
             + (body.reveal_all ? '' : 'Showing recorded visits for the active flat save and places inside them. ')
             + (body.enabled ? '' : 'Background Life is off: the map shows the last positions read. ')
-            + (body.markers.length ? '' : 'No NPC is on the roster yet (Playthrough › Background Life).'));
+            + (body.markers.length ? '' : 'No NPC is on the roster yet (Roleplay › Background Life).'));
         // The SVG is visible now. Centre once on arrival and leave later pans and player refreshes alone.
         choose(state.npc, !explicitMap);
         await loadPlayer();

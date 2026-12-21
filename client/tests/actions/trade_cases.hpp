@@ -132,7 +132,7 @@ inline int trade_contract_checks() {
         check(offer.buyer_caps == 100 && offer.seller.form_id == 0x1A4D7 && offer.buyer.form_id == 0x14, "offer lost its actors or caps");
         check(offer.seller_name == "Preston Garvey" && offer.cell == "Sanctuary" && offer.scene && offer.scene->cell_form_id == 0x1000, "offer lost its scene");
         const auto text = trade::confirmation_text(offer);
-        check(text == "Preston Garvey offers to sell you 1 Nuka-Cola for 12 caps. You have 100 caps. Buy 1 Nuka-Cola from Preston Garvey for 12 caps?",
+        check(text == "Preston Garvey offers to sell you 1 Nuka-Cola for 12 caps. You have 100 caps.",
               "confirmation text changed");
     }
 

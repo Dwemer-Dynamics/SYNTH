@@ -152,15 +152,18 @@ SynthUi.page('automations', ctx => {
         const start = choosing ? null : hour(row.start_minute), end = choosing ? null : hour(row.end_minute);
         const choices = new Map();
         const picker = h('select', {disabled: true}, h('option', {value: '', text: 'Choose a remembered place'}));
-        const heading = h('h2', {id: 'hours-title', tabindex: -1, text: 'Edit routine ' + field});
         const cancel = h('button', {type: 'button', text: 'Cancel'});
         const review = h('button', {type: 'button', class: 'btn-primary', text: 'Review ' + field});
         const message = h('p', {role: 'status'});
-        const dialog = h('dialog', {class: 'routine-hours', 'aria-labelledby': heading.id}, heading,
+        const head = SynthUi.dialogHead('Edit Routine ' + (field.charAt(0).toUpperCase() + field.slice(1)), () => cancel.click(), {id: 'hours-title', tabindex: '-1'});
+        const heading = head.querySelector('h2');
+        const body = h('div', {class: 'routine-hours-body'},
             h('p', {text: row.npc_name + ' · ' + title}),
             choosing ? h('label', {}, 'Remembered place', picker)
                 : [h('label', {}, 'Start hour', start), h('label', {}, 'End hour', end)],
-            message, h('footer', {}, cancel, review));
+            message);
+        const dialog = h('dialog', {class: 'routine-hours', 'aria-labelledby': heading.id}, head, body,
+            h('footer', {class: 'synth-dialog-foot'}, cancel, review));
         let pending;
         function dismiss() {
             if (editor?.dismiss !== dismiss) return;

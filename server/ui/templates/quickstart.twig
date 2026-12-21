@@ -33,9 +33,6 @@
             <p class="synth-muted" data-routing data-llm-default></p>
             <label class="qs-check"><input type="checkbox" data-single-model> Single Model Mode</label>
             <p class="synth-muted">Save and Continue to run one request at a time per endpoint and model. Combat and player dialogue go first. Unassigned text roles can use Standard and incur charges. Decisions keep their existing routes.</p>
-            <label class="qs-check"><input type="checkbox" name="player2_force_all_llm" data-player2> Use Player2 for every LLM</label>
-            <small class="synth-muted">Routes every LLM call through your local Player2 connector. The model is chosen in the Player2 app.</small>
-            <p class="synth-muted" data-llm-player2 hidden>Player2 mode is on: Standard, Fast, Powerful and Experimental all use the local Player2 connector and the model chosen in the Player2 app.</p>
             <div data-openrouter hidden>
                 <p>OpenRouter charges for usage. Saving a shared key leaves model assignments in place.</p>
                 <label>OpenRouter API key<input type="password" name="openrouter_api_key" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
@@ -55,7 +52,6 @@
             <div data-local hidden>
                 <p data-local-chip>Not set up</p>
                 <p class="synth-muted">Point SYNTH at a model running on your own machine through an OpenAI-compatible server.</p>
-                <p class="synth-callout" data-local-player2 hidden><strong>Player2 is handling every LLM call.</strong> Turn it off above, press Save and Continue, then come back to apply a local model.</p>
                 <div class="qs-fields">
                     <label>Server<select data-local-server></select></label>
                     <label>Model name<input type="text" data-local-model autocomplete="off" spellcheck="false" maxlength="200"></label>
@@ -120,7 +116,7 @@
             {% endfor %}
         </div>
         <small class="synth-muted">Local model: an 8K context window fits Simple only; 16K fits Simple or Reduced.</small>
-        <p data-size-current role="status"></p>
+        <p class="synth-keep-case" data-size-current role="status"></p>
         <fieldset class="qs-conflicts" data-size-conflicts hidden>
             <legend>These Global settings hold your own values</legend>
             <ul data-size-conflict-list></ul>
@@ -134,10 +130,11 @@
         <p>After loading a save, tell NPCs about your character’s background and speech style.</p>
         <a href="{{ ui_base_path }}/configuration?tab=player" target="_blank" rel="noopener">Edit player biography ↗</a>
     </section>
+    <p class="synth-muted qs-init-note" data-init-note role="status">First load in Fallout 4 initializes SYNTH in the background, syncing your Locations and Missing Voice Samples.</p>
     <footer>
         <div class="qs-checks"><span data-choice></span><span data-voice></span><span data-listen></span></div>
         <div class="qs-scope">
-            <p>Save changes to <a href="{{ ui_base_path }}/configuration?tab=keys">API Keys</a>, speech, Player2 and, when ticked, the OpenRouter slots. Local routing requires Apply local model; the prompt size requires Apply prompt size.</p>
+            <p>Save changes to <a href="{{ ui_base_path }}/configuration?tab=keys">API Keys</a>, speech and, when ticked, the OpenRouter slots. Local routing requires Apply local model; the prompt size requires Apply prompt size.</p>
             <p class="synth-status" data-save-status role="status"></p>
         </div>
         <button type="submit" class="qs-primary" data-save>Save and Continue →</button>

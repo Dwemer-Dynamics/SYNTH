@@ -42,7 +42,72 @@ SynthUi.page('roleplay-responses', ctx => {
     limitSelect.value = String(state.limit);
     limitSelect.addEventListener('change', () => window.location.assign(pageUrl({limit: limitSelect.value === '50' ? '' : limitSelect.value})));
 
-    const time = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString().slice(0, 19).replace('T', ' ') : '';
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        let date = null;
+        if (value instanceof Date) date = value;
+        else if (typeof value === 'number' && Number.isFinite(value)) date = new Date(value > 1e12 ? value : value * 1000);
+        else date = new Date(String(value));
+        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    const isoOfSeconds = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString() : '';
+    const time = seconds => Number(seconds) > 0 ? formatLocalTime(isoOfSeconds(seconds)) : '';
+    // Update static "Time (UTC)" column header to "Time".
+    root.querySelectorAll('thead th').forEach(th => {
+        if (th.textContent.trim() === 'Time (UTC)') th.textContent = 'Time';
+    });
+    // Upgrade Reply and Ratings dialogs to shared .synth-dialog-head / .synth-dialog-close / .synth-dialog-foot.
+    const upgradeDialog = dlg => {
+        const head = dlg?.querySelector('.control-dialog-head');
+        if (!head) return;
+        head.classList.add('synth-dialog-head');
+        const actionsBox = head.querySelector('.control-dialog-actions');
+        const oldClose = actionsBox?.querySelector('[data-close]');
+        actionsBox?.remove();
+        head.append(h('button', {type: 'button', class: 'synth-dialog-close', 'data-close': true, 'aria-label': 'Close', text: '×'}));
+        const footBtn = oldClose || h('button', {type: 'button', 'data-close': true, text: 'Close'});
+        footBtn.textContent = 'Close';
+        dlg.append(h('div', {class: 'synth-dialog-foot'}, footBtn));
+    };
+    upgradeDialog(dialog);
+    upgradeDialog(summaryDialog);
+    const openTypedConfirm = ({title, description, word, okLabel}) => new Promise(resolve => {
+        const input = h('input', {type: 'text', name: 'confirm', autocomplete: 'off', spellcheck: 'false'});
+        const okBtn = h('button', {type: 'submit', class: 'danger', disabled: true, text: okLabel});
+        const cancelBtn = h('button', {type: 'button', text: 'Cancel'});
+        const closeBtn = h('button', {type: 'button', class: 'synth-dialog-close', 'aria-label': 'Close', text: '×'});
+        const confirmDialog = h('dialog', {class: 'roleplay-confirm-dialog', 'aria-labelledby': 'responses-confirm-title'},
+            h('form', {method: 'dialog'},
+                h('div', {class: 'synth-dialog-head'},
+                    h('h2', {id: 'responses-confirm-title', class: 'synth-keep-case', text: title}), closeBtn),
+                h('p', {text: description}),
+                h('label', {class: 'roleplay-confirm-label synth-keep-case'}, h('span', {}, 'Type ', h('code', {text: word}), ' to confirm'), input),
+                h('div', {class: 'synth-dialog-foot'}, cancelBtn, okBtn)));
+        let settled = false;
+        const finish = confirmed => {
+            if (settled) return;
+            settled = true;
+            confirmDialog.close();
+            confirmDialog.remove();
+            resolve(confirmed);
+        };
+        input.addEventListener('input', () => { okBtn.disabled = input.value.trim() !== word; });
+        cancelBtn.addEventListener('click', () => finish(false));
+        closeBtn.addEventListener('click', () => finish(false));
+        confirmDialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
+        confirmDialog.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault();
+            if (input.value.trim() !== word) return;
+            finish(true);
+        });
+        root.append(confirmDialog);
+        confirmDialog.showModal();
+        input.focus();
+    });
     const validId = id => Number.isSafeInteger(Number(id)) && Number(id) > 0;
     const stars = score => Number.isInteger(score) && score >= 1 && score <= 5
         ? h('span', {class: 'roleplay-score', role: 'img', 'aria-label': `Rated ${score} of 5`, text: '★'.repeat(score) + '☆'.repeat(5 - score)})
@@ -61,7 +126,10 @@ SynthUi.page('roleplay-responses', ctx => {
     const remember = id => history.replaceState(null, '', pageUrl({offset: state.offset || '', reply: id || ''}));
     const fill = item => {
         record = item;
-        dialog.querySelector('[data-service]').textContent = [time(item.localts) + ' UTC', item.url].filter(Boolean).join(' · ');
+        const serviceNode = dialog.querySelector('[data-service]');
+        const rawIso = isoOfSeconds(item.localts);
+        serviceNode.textContent = [time(item.localts), item.url].filter(Boolean).join(' · ');
+        serviceNode.title = rawIso || '';
         dialog.querySelector('[data-reply]').textContent = item.response ?? '';
         dialog.querySelector('[data-prompt]').textContent = item.prompt ?? '';
         dialog.querySelector('[data-prompt-label]').textContent = 'Prompt (' + size(String(item.prompt ?? '').length) + ')';
@@ -101,7 +169,7 @@ SynthUi.page('roleplay-responses', ctx => {
         remember(null);
         (opener?.isConnected ? opener : form.elements.rated).focus();
     };
-    dialog.querySelector('[data-close]').addEventListener('click', close);
+    dialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', close));
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
 
     const rate = async (method, payload) => {
@@ -172,18 +240,24 @@ SynthUi.page('roleplay-responses', ctx => {
             if (error?.name !== 'AbortError') status(summaryStatus, error.message || 'Ratings could not be read.', 'error');
         }
     });
-    summaryDialog.querySelector('[data-close]').addEventListener('click', () => summaryDialog.close());
+    summaryDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => summaryDialog.close()));
+    summaryDialog.addEventListener('click', event => { if (event.target === summaryDialog) summaryDialog.close(); });
 
     // ---- List ----
     const render = list => {
         const focusedId = rows.contains(document.activeElement) ? document.activeElement.dataset.open : null;
         rows.replaceChildren(...list.items.map(item => {
+            const rawIso = isoOfSeconds(item.localts);
             const stamp = time(item.localts);
+            const split = stamp.lastIndexOf(' ');
+            const datePart = split > 0 ? stamp.slice(0, split) : stamp;
+            const clockPart = split > 0 ? stamp.slice(split + 1) : '';
             const valid = validId(item.rowid);
             const row = h('tr', {tabindex: valid ? '0' : null, 'data-open': valid ? item.rowid : null,
-                title: valid ? 'Review reply ' + item.rowid : null},
-                h('td', {}, h('strong', {title: stamp, text: stamp.slice(11)}),
-                    h('small', {text: [stamp.slice(0, 10), '#' + item.rowid].filter(Boolean).join(' · ')})),
+                title: valid ? 'Review reply #' + item.rowid : null},
+                h('td', {}, h('time', {class: 'control-time', datetime: rawIso, title: rawIso || null},
+                    clockPart ? h('strong', {text: clockPart}) : null,
+                    h('small', {text: datePart}))),
                 h('td', {}, h('span', {class: 'response-preview', text: (item.response ?? '') +
                     (Number(item.response_chars) > String(item.response ?? '').length ? ' …' : '')})),
                 h('td', {}, item.url ?? '', h('small', {text: 'Prompt · ' + size(item.prompt_chars)})),
@@ -236,14 +310,13 @@ SynthUi.page('roleplay-responses', ctx => {
     // ---- Delete all replies: typed words, checked again by the server; not undoable. ----
     root.querySelector('[data-delete-all]').addEventListener('click', async () => {
         const words = 'DELETE ALL REPLIES';
-        const typed = window.prompt(`This deletes every recorded reply with its prompt and rating, and cannot be undone. Export first to keep a copy.
-
-Type ${words} to continue.`);
-        if (typed === null) return;
-        if (typed.trim() !== words) {
-            toast('Nothing was deleted: the words did not match.', {kind: 'error'});
-            return;
-        }
+        const confirmed = await openTypedConfirm({
+            title: 'Delete all replies?',
+            description: 'This deletes every recorded reply with its prompt and rating, and cannot be undone. Export first to keep a copy.',
+            word: words,
+            okLabel: 'Delete All Replies',
+        });
+        if (!confirmed) return;
         try {
             const result = await api.json(url.root('/roleplay/responses/delete-all'), {method: 'POST', purpose: api.EDIT, signal,
                 body: {confirm: words, csrf_token: root.dataset.csrf || ''}});

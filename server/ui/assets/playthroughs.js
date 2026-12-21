@@ -11,6 +11,18 @@ SynthUi.page('playthroughs', ctx => {
     const {root, h, api, status, signal, url} = ctx;
     const csrf = root.dataset.csrf || '';
     const stats = root.querySelector('[data-stats]');
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
 
     const details = root.querySelector('[data-impact] details');
     const picker = details.querySelector('[data-impact-id]');
@@ -91,7 +103,7 @@ SynthUi.page('playthroughs', ctx => {
                     updateTimelineButtons();
                 }
             } else {
-                if (mode === 'refresh' && data.ids.length) picker.append(h('option', {value: '', text: 'Choose a playthrough'}));
+                if (mode === 'refresh' && data.ids.length) picker.append(h('option', {value: '', text: 'Choose a save'}));
                 picker.append(...data.ids.map(value => h('option', {value, text: value})));
                 picker.value = '';
                 more.hidden = !data.more;
@@ -223,7 +235,7 @@ SynthUi.page('playthroughs', ctx => {
                     row.kind === 'history' ? (row.snapshot_id ? 'History undo' : 'History') :
                     row.kind === 'branch' ? (row.snapshot_id ? 'Branch undo' : 'Branch') :
                     row.kind === 'state' ? (row.snapshot_id ? 'Undo' : 'State') :
-                        (row.snapshot_id ? 'Transcript copy' : 'Transcript'), row.label, row.source_scope, row.created_at, after
+                        (row.snapshot_id ? 'Transcript copy' : 'Transcript'), row.label, row.source_scope, formatLocalTime(row.created_at), after
                 ].join(' · ')}));
             }
             field('more').hidden = !data.more;
@@ -442,7 +454,9 @@ SynthUi.page('playthroughs', ctx => {
             if (details.open) inspect('refresh');
         }
     });
-    cancelButton.addEventListener('click', () => { if (!deleting) dialog.close(); });
+    const closeDelete = () => { if (!deleting) dialog.close(); };
+    cancelButton.addEventListener('click', closeDelete);
+    dialog.querySelector('[data-delete-close]')?.addEventListener('click', closeDelete);
     dialog.querySelector('[data-delete-form]').addEventListener('submit', async event => {
         event.preventDefault();
         if (!target || deleting || confirmInput.value !== confirmInput.dataset.word) return;
@@ -511,7 +525,7 @@ SynthUi.page('playthroughs', ctx => {
         h('td', {}, h('strong', {text: item.name || 'Unnamed'}),
             item.is_active ? [' ', h('span', {class: 'synth-pill is-ok', text: 'Active'})] : '',
             h('div', {class: 'synth-muted', text: [item.player_name, item.game].filter(Boolean).join(' · ')})),
-        h('td', {}, String(item.created_at ?? '').slice(0, 19).replace('T', ' '),
+        h('td', {}, h('time', {class: 'control-time', datetime: item.created_at || '', title: item.created_at || '', text: formatLocalTime(item.created_at)}),
             h('div', {class: 'synth-muted', text: gameDay(item.last_gamets)})),
         h('td', {}, 'Events: ' + Number(item.eventlog_count ?? 0).toLocaleString(),
             h('div', {text: 'World knowledge: ' + Number(item.worldknowledge_count ?? 0).toLocaleString()}),

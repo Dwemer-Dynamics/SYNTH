@@ -19,6 +19,7 @@ $synthApiRoutes = [
     'health/api-keys-configured' => [['GET', 'HEAD'], 'health.php'],
     'health/npcs-available' => [['GET', 'HEAD'], 'health.php'],
     'health/llm' => [['GET', 'HEAD'], 'health.php'],
+    'init-status' => [['GET', 'HEAD'], 'init-status.php'],
     'context/preview' => [['GET'], 'context/preview.php'],
     'context/event' => [['POST'], 'context/event.php'],
     'context/exchange' => [['POST'], 'context/exchange.php'],
@@ -68,6 +69,7 @@ $synthApiRoutes = [
     'tts/voice-preview' => [['POST'], 'tts/voice-preview.php'],
     'tts/voice-sample' => [['POST'], 'tts/voice-sample.php'],
     'tts/voice-samples' => [['POST'], 'tts/voice-samples.php'],
+    'tts/voice-types' => [['POST'], 'tts/voice-types.php'],
     // TTS Studio's Play sample (P43): one stored sample as audio/wav.
     'tts/voice-sample-audio' => [['POST'], 'tts/voice-sample-audio.php'],
     'tts/fillers' => [['GET', 'POST'], 'tts/fillers.php'],

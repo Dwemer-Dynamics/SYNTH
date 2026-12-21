@@ -244,6 +244,7 @@
     }
 
     function showScene(open) {
+        if (!open) window.synthDropdown?.close(false);
         if (open && compactDrawers) showAdvanced(false);
         setDrawer(drawer, 'chat-scene-toggle', open);
     }
@@ -372,7 +373,7 @@
         interact.onclick = () => {
             if (interact.hidden || destination || picker.open || disconnected || pendingClose) return;
             fields.hidden = true;
-            progress.textContent = 'Checking items…';
+            progress.textContent = 'Checking items...';
             leave.textContent = 'Cancel';
             picker.showModal();
             leave.focus();
@@ -387,7 +388,7 @@
         compare.onclick = () => {
             if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
             fields.hidden = true;
-            progress.textContent = 'Resuming and checking inventories…';
+            progress.textContent = 'Resuming and checking inventories...';
             command('compare', {row: Number(items.value), amount: quantity.valueAsNumber});
         };
         leave.onclick = () => command('close');
@@ -411,7 +412,7 @@
     if (exchangeReady) exchange.onclick = () => {
         if (exchange.hidden || destination || exchangeDialog.open || disconnected || pendingClose) return;
         byId('exchange-title').textContent = 'Exchange items with ' + byId('npc-wheel-name').textContent + '?';
-        byId('exchange-detail').textContent = 'Choose items in Fallout’s inventory. The game keeps running until it opens.';
+        byId('exchange-detail').textContent = 'Choose items in Fallout\'s inventory. The game keeps running until it opens.';
         exchangeConfirm.disabled = false;
         exchangeDialog.showModal();
         byId('exchange-cancel').focus();
@@ -419,7 +420,7 @@
     if (exchangeReady) exchangeConfirm.onclick = () => {
         if (!exchangeDialog.open || exchangeConfirm.disabled) return;
         exchangeConfirm.disabled = true;
-        byId('exchange-detail').textContent = 'Checking the recipient…';
+        byId('exchange-detail').textContent = 'Checking the recipient...';
         command('exchangeConfirm');
     };
     function cancelExchange() {
@@ -431,6 +432,7 @@
     if (exchangeReady) exchangeDialog.oncancel = event => { event.preventDefault(); cancelExchange(); };
 
     function reset() {
+        window.synthDropdown?.close(false);
         retireExchange();
         retireHud();
         dismissDiscard();
@@ -493,7 +495,10 @@
     }
 
     function showAdvanced(open) {
-        if (!open) disarmHalt();
+        if (!open) {
+            window.synthDropdown?.close(false);
+            disarmHalt();
+        }
         if (open && compactDrawers) showScene(false);
         setDrawer(advanced, 'chat-advanced-toggle', open);
     }
@@ -922,7 +927,7 @@
             scene: 'Open the scene with ' + name + '.',
             npcDiary: 'Have ' + name + ' write a diary entry now.',
             other: 'More actions for ' + name + '.',
-            npcUpdate: 'Update ' + name + '’s profile from recent events now.',
+            npcUpdate: "Update " + name + "'s profile from recent events now.",
             npcFollow: 'Tell ' + name + ' to follow you.',
             npcWait: 'Tell ' + name + ' to wait here.',
             back: 'Return to the main wheel.',
@@ -1083,7 +1088,7 @@
         if (controlsBusy || disconnected || pendingSend) return;
         controlRequest = ++request;
         awaitControls();
-        byId('controls-status').textContent = 'Saving…';
+        byId('controls-status').textContent = 'Saving...';
         command('controlSet', {setting, value}, controlRequest);
     }
 
@@ -1113,7 +1118,7 @@
         byId('mood-picker').hidden = false;
         mood.replaceChildren(...moods.map(key => new Option(key[0].toUpperCase() + key.slice(1), key)));
         if (custom) mood.append(new Option('Custom: ' + custom, 'custom'));
-        mood.append(new Option(custom ? 'Edit custom…' : 'Custom…', 'edit'));
+        mood.append(new Option(custom ? 'Edit custom...' : 'Custom...', 'edit'));
         mood.value = data.mood;
         mood.title = custom || '';
         if (pendingMood && !data.pending) {
@@ -1200,10 +1205,13 @@
         vanilla.onclick = null;
         if (!vanilla.hidden) {
             vanilla.setAttribute('aria-checked', String(data.vanillaDialogue));
-            vanilla.textContent = 'Vanilla Dialogue: ' + (data.vanillaDialogue ? 'On' : 'Off');
+            const chip = document.createElement('span');
+            chip.className = 'chat-state-chip ' + (data.vanillaDialogue ? 'is-on' : 'is-off');
+            chip.textContent = data.vanillaDialogue ? 'On' : 'Off';
+            vanilla.replaceChildren('Vanilla Dialogue ', chip);
             vanilla.onclick = () => setControl('vanillaDialogue', !data.vanillaDialogue);
         }
-        byId('controls-status').textContent = busy ? 'Saving…' : typeof data.status === 'string' ? data.status : '';
+        byId('controls-status').textContent = busy ? 'Saving...' : typeof data.status === 'string' ? data.status : '';
         for (const chip of [delivery, mode, mood]) {
             const value = chip.selectedOptions[0]?.textContent;
             chip.title = chip.getAttribute('aria-label') + (value ? ' · ' + value : '');
@@ -1252,7 +1260,7 @@
     const captions = byId('lines');
     const newContext = document.createElement('button');
     newContext.type = 'button';
-    newContext.textContent = 'New Context';
+    newContext.textContent = 'Jump To Latest';
     newContext.hidden = true;
     newContext.setAttribute('aria-controls', 'lines');
     byId('context-toggle').after(newContext);
@@ -1425,7 +1433,7 @@
         selectedCount = count;
         for (const n of counts) byId('last-' + n).setAttribute('aria-pressed', String(count === n));
         byId('saved-result').textContent = '';
-        warning.textContent = 'Checking saved conversation…';
+        warning.textContent = 'Checking saved conversation...';
         options.hidden = offer.hidden = false;
         remove.hidden = true;
         savedToggle.setAttribute('aria-expanded', 'true');
@@ -1461,13 +1469,13 @@
     }
     deliberate(offer, 'selected', (bounds = offer.getBoundingClientRect()) => {
         offerBounds = bounds;
-        warning.textContent = 'Checking saved lines…';
+        warning.textContent = 'Checking saved lines...';
         cancel.focus();
         savedCommand('savedOffer', 'offering');
     });
     deliberate(remove, 'armed', () => {
         if (!confirmationVisible() || performance.now() >= until || pendingSend || controlsBusy || disconnected) return endSaved();
-        warning.textContent = 'Deleting saved lines…';
+        warning.textContent = 'Deleting saved lines...';
         cancel.focus();
         savedCommand('savedDelete', 'submitting');
     });
@@ -1558,7 +1566,7 @@
             if (number !== pendingNote || disconnected || pendingClose) return;
             savingNote = false;
             if (retrying) return lockNote();
-            byId('note-status').textContent = 'Note unconfirmed. Reading again…';
+            byId('note-status').textContent = 'Note unconfirmed. Reading again...';
             readNote(true);
         }, panelTimeout);
     }
@@ -1568,7 +1576,7 @@
         if (pendingGroup || directRow === undefined || disconnected || pendingClose) return;
         pendingGroup = ++request;
         drawMembership();
-        byId('group-hint').textContent = 'Confirming recipients…';
+        byId('group-hint').textContent = 'Confirming recipients...';
         command(action, fields, pendingGroup);
     }
 
@@ -1682,7 +1690,7 @@
         settings.hidden = settings.disabled = true;
         byId('profile-refresh').disabled = true;
         byId('profile-access').textContent = '';
-        byId('profile-problem').textContent = 'Reading profile…';
+        byId('profile-problem').textContent = 'Reading profile...';
         pendingProfile = ++request;
         watchProfile(pendingProfile, retrying);
         command('profileRefresh', {rid: selected.rid}, pendingProfile);
@@ -1698,7 +1706,7 @@
         writing = true;
         byId('profile-close').textContent = 'Close Chat';
         settings.disabled = byId('profile-refresh').disabled = true;
-        byId('profile-problem').textContent = 'Saving…';
+        byId('profile-problem').textContent = 'Saving...';
         pendingProfile = ++request;
         watchProfile(pendingProfile);
         command(action, {rid: selected.rid, revision, ...fields}, pendingProfile);
@@ -1862,7 +1870,7 @@
         if (!eligibleReplies() || message.value || refresh.disabled) return;
         refresh.disabled = true;
         replyOptions.replaceChildren();
-        replyStatus.textContent = 'Getting replies…';
+        replyStatus.textContent = 'Getting replies...';
         pair = 0;
         replyTimer = setTimeout(() => {
             if (!eligibleReplies() || message.value) {
@@ -1914,7 +1922,7 @@
         message.disabled = true;
         byId('send').hidden = true;
         byId('query').hidden = false;
-        byId('send-status').textContent = 'Sending…';
+        byId('send-status').textContent = 'Sending...';
         clearSuggestions(!selected);
         pendingSend = ++request;
         syncControls();
@@ -1936,7 +1944,7 @@
             return;
         }
         noteIntent = expected;
-        byId('note-status').textContent = clear ? 'Clearing…' : 'Saving…';
+        byId('note-status').textContent = clear ? 'Clearing...' : 'Saving...';
         // Move before disabling the button, even when the bridge replies synchronously.
         if (byId('notes').contains(document.activeElement)) byId('description').focus();
         savingNote = true;

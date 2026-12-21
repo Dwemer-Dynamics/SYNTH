@@ -20,12 +20,12 @@
 /* Newest entries first, grouped by day. */
 [data-requested-diary] .rd-list { border: 1px solid var(--synth-border); border-radius: 7px; background: var(--synth-surface-1); overflow: hidden; }
 [data-requested-diary] .rd-day + .rd-day { border-top: 1px solid var(--synth-border-soft); }
-[data-requested-diary] .rd-day > h3 { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--synth-accent-border); background: var(--synth-surface-2); color: var(--synth-accent); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+[data-requested-diary] .rd-day > h3 { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--synth-accent-border); background: var(--synth-surface-2); color: var(--synth-accent); font-size: 0.85rem; font-weight: 600; letter-spacing: normal; text-transform: none; }
 [data-requested-diary] .rd-entry { padding: 10px 12px; }
 [data-requested-diary] .rd-entry:hover { background: var(--synth-surface-2); }
 [data-requested-diary] .rd-day .rd-entry + .rd-entry { border-top: 1px solid var(--synth-border-soft); }
-[data-requested-diary] .rd-text { max-width: 90ch; }
-[data-requested-diary] .rd-text p { margin: 0 0 0.6em; color: var(--synth-text); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
+[data-requested-diary] .rd-text { max-width: 90ch; padding: 8px 12px; border-left: 3px solid var(--synth-accent-border); border-radius: 4px; background: var(--synth-surface-2); }
+[data-requested-diary] .rd-text p { margin: 0 0 0.6em; color: var(--synth-text); font-weight: 500; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
 [data-requested-diary] .rd-text p:last-child { margin-bottom: 0; }
 
 

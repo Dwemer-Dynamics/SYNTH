@@ -72,5 +72,10 @@ body .locations-page .locations-toolbar .locations-search button[type="submit"] 
 .locations-page [data-place-region] { margin: 20px 0; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md); }
 .locations-page [data-place-rows] td:last-child { white-space: nowrap; }
 .locations-page [data-place-rows] button { margin: 0 6px 0 0; }
-.locations-place-fields { display: grid; gap: 12px; }
-.locations-place-fields label { display: grid; gap: 4px; font-weight: 600; }
+.locations-place-fields { display: grid; gap: 12px; min-width: 0; }
+.locations-place-fields label { display: grid; gap: 4px; min-width: 0; font-weight: 600; }
+.locations-place-fields :is(input, textarea, select) { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; }
+.locations-page [data-place-form] { overflow-wrap: anywhere; }
+.locations-page [data-place-form] label { max-width: 100%; }
+.locations-page [data-place-form] input { box-sizing: border-box; max-width: 100%; }
+.locations-page dialog.control-dialog { box-sizing: border-box; max-width: calc(100vw - 24px); max-height: calc(100dvh - 32px); overflow: auto; }

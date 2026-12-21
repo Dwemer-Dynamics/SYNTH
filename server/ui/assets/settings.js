@@ -195,6 +195,23 @@ SynthUi.page('settings', ctx => {
         for (const item of pickList.children) item.hidden = needle !== '' && !item.textContent.toLowerCase().includes(needle);
     };
     pickFilter.addEventListener('input', filterPicker);
+    const styleDialogFrame = (dlg, closeHandler, readOnly = false) => {
+        if (!dlg) return;
+        dlg.querySelector('.st-dialog-head')?.classList.add('synth-dialog-head');
+        const closeBtn = dlg.querySelector('.st-dialog-head [data-close]');
+        if (closeBtn) {
+            closeBtn.classList.add('synth-dialog-close');
+            closeBtn.textContent = '×';
+            closeBtn.setAttribute('aria-label', 'Close');
+        }
+        dlg.querySelector('.st-dialog-actions')?.classList.add('synth-dialog-foot');
+        if (readOnly && !dlg.querySelector('.synth-dialog-foot')) {
+            const footClose = h('button', {type: 'button', text: 'Close'});
+            footClose.addEventListener('click', closeHandler);
+            dlg.append(h('div', {class: 'synth-dialog-foot'}, footClose));
+        }
+    };
+    styleDialogFrame(pickDialog, () => pickDialog.close());
     pickDialog.querySelector('[data-close]').addEventListener('click', () => pickDialog.close());
     pickDialog.querySelector('[data-pick-form]').addEventListener('submit', event => {
         event.preventDefault();
@@ -209,6 +226,7 @@ SynthUi.page('settings', ctx => {
     // ---- Test Global Connectors (SynthUi.connectorTests, lib/connector-tests.js), only when pressed.
     const globalDialog = $('[data-global-dialog]');
     let testing = false;
+    styleDialogFrame(globalDialog, () => globalDialog.close(), true);
     globalDialog.querySelector('[data-close]').addEventListener('click', () => globalDialog.close());
     $('[data-global-test]').addEventListener('click', async () => {
         globalDialog.showModal();
@@ -529,7 +547,9 @@ SynthUi.page('settings', ctx => {
             }};
         }
         if (type === 'integer' || type === 'number') {
-            const input = h('input', {type: 'number', id, disabled, step: type === 'integer' ? '1' : 'any', min: extra.min, max: extra.max, inputmode: 'decimal'});
+            const min = extra.min ?? definition.min ?? definition.minimum;
+            const max = extra.max ?? definition.max ?? definition.maximum;
+            const input = h('input', {type: 'number', id, disabled, step: type === 'integer' ? '1' : 'any', min, max, inputmode: 'decimal'});
             // The server checks the type only; the classic page's ranges are checked here, before anything is sent.
             const check = () => (input.checkValidity() ? '' : input.validationMessage || 'Enter a number in the allowed range.');
             return {control: input, check, read: () => (input.value.trim() === '' ? '' : Number(input.value)), write: value => { input.value = value ?? ''; }};
@@ -677,7 +697,7 @@ SynthUi.page('settings', ctx => {
         'ENFORCE_STRICT_RECHAT_RESPONSE', 'GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY',
         'HIDE_AMBIENT_COMBAT', 'PROMPT_TIMESTAMP', 'SHORTER_NEARBY_ITEM_LIST',
     ]);
-    const accepts = (key, type, options, extra) => {
+    const accepts = (key, type, options, extra, definition = {}) => {
         if (switches.has(key) && type === 'boolean') return value => typeof value === 'boolean';
         if (['RECHAT_MODE', 'WORLDKNOWLEDGE_AMOUNT'].includes(key) && type === 'select' && Array.isArray(options)) {
             return value => extra.values.includes(value) && options.includes(value);
@@ -686,7 +706,9 @@ SynthUi.page('settings', ctx => {
             return value => Number.isInteger(value) && extra.values.includes(String(value));
         }
         if (key === 'BGL_LETTER_TRAVEL_HOURS' && type === 'integer') {
-            return value => Number.isInteger(value) && value >= extra.min && value <= extra.max;
+            const lo = extra.min ?? definition.min ?? definition.minimum;
+            const hi = extra.max ?? definition.max ?? definition.maximum;
+            return value => Number.isInteger(value) && (lo == null || value >= lo) && (hi == null || value <= hi);
         }
     };
 
@@ -769,6 +791,7 @@ SynthUi.page('settings', ctx => {
         }, {once: true});
         picker.click();
     });
+    styleDialogFrame(review, () => review.close());
     review?.addEventListener('close', () => {
         if (review.open || signal.aborted) return;
         const target = pending || saveAll.disabled ? importButton : saveAll;
@@ -838,7 +861,7 @@ SynthUi.page('settings', ctx => {
                     }
                     rows.push(row);
                     if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
-                        const valid = accepts(key, definition.type, definition.options, extra);
+                        const valid = accepts(key, definition.type, definition.options, extra, definition);
                         // Unset switches have a null server default and display as off.
                         if (valid && revisions.has(key) && definition.global_only === true &&
                             (same(item.value, row.saved) || (item.value === null && definition.type === 'boolean'))) {

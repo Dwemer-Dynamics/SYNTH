@@ -15,7 +15,7 @@
 [data-page="roleplay-memories"] .memory-timeline-list { box-sizing: border-box; overflow-y: auto; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-3); }
 [data-page="roleplay-memories"] .memory-day {
     position: sticky; top: 0; z-index: 1; margin: 0; padding: 10px 12px; background: var(--synth-surface-1); border-bottom: 1px solid var(--synth-accent-border);
-    font: 600 .8rem/1.3 sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--synth-accent-bright) !important;
+    font: 600 .85rem/1.3 sans-serif; letter-spacing: normal; text-transform: none; color: var(--synth-accent-bright) !important;
 }
 [data-page="roleplay-memories"] .memory-rows { margin: 0; padding: 0; list-style: none; }
 [data-page="roleplay-memories"] .memory-rows li { display: flex; margin: 0; border-bottom: 1px solid var(--synth-border-soft); }
@@ -34,9 +34,9 @@
 [data-page="roleplay-memories"] .memory-row-meta strong { color: var(--synth-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 [data-page="roleplay-memories"] .memory-row-text { line-height: 1.55; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 [data-page="roleplay-memories"] .roleplay-forgotten .memory-row-text { color: var(--synth-text-muted); text-decoration: line-through; }
-[data-page="roleplay-memories"] .memory-inspector { min-width: 0; padding: 14px 16px; background: var(--synth-surface-1); border-radius: 7px; overflow-wrap: anywhere; }
+[data-page="roleplay-memories"] .memory-inspector { min-width: 0; padding: 14px 16px; background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: 7px; overflow-wrap: anywhere; }
 [data-page="roleplay-memories"] .memory-inspector h2 { margin: 0 0 6px; color: var(--synth-accent-bright) !important; font: 600 1rem/1.4 sans-serif; letter-spacing: normal; }
-[data-page="roleplay-memories"] .memory-full { white-space: pre-wrap; line-height: 1.55; }
+[data-page="roleplay-memories"] .memory-full { padding: 10px 12px; border-left: 3px solid var(--synth-accent); border-radius: 5px; background: var(--synth-surface-2); color: var(--synth-text); font-weight: 500; white-space: pre-wrap; line-height: 1.6; }
 [data-page="roleplay-memories"] .roleplay-edit-bar .control-inline { flex-wrap: wrap; max-width: 100%; }
 @media (min-width: 901px) {
     [data-page="roleplay-memories"] .memory-timeline-list { max-height: calc(100vh - 360px); min-height: 160px; }

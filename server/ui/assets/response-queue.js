@@ -30,9 +30,10 @@ SynthUi.page('response-queue', ctx => {
     const pageUrl = changes => url.ui('/', {section: 'control', tab: 'responses', limit, size, ...filters, ...changes});
     select.addEventListener('change', () => window.location.assign(pageUrl({limit: select.value, offset})));
     const form = root.querySelector('[data-filters]');
+    const capitalised = value => { const s = String(value ?? ''); return s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s; };
     for (const [state, meaning] of Object.entries(meanings)) {
-        form.elements.status.append(h('option', {value: state, text: state}));
-        root.querySelector('[data-states]').append(h('dt', {text: state}), h('dd', {text: meaning}));
+        form.elements.status.append(h('option', {value: state, text: capitalised(state)}));
+        root.querySelector('[data-states]').append(h('dt', {text: capitalised(state)}), h('dd', {text: meaning}));
     }
     for (const [key, value] of Object.entries(filters)) form.elements[key].value = value;
     form.addEventListener('submit', event => {
@@ -54,14 +55,26 @@ SynthUi.page('response-queue', ctx => {
     const next = root.querySelector('[data-next]');
     next.href = pageUrl({offset: offset + size});
 
-    // localts is the server's Unix time of the line, shown in the browser's own time zone.
-    const localTime = seconds => {
-        if (!Number.isSafeInteger(seconds) || seconds <= 0) return '';
-        const d = new Date(seconds * 1000);
-        const pad = n => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        let date = null;
+        if (value instanceof Date) date = value;
+        else if (typeof value === 'number' && Number.isFinite(value)) date = new Date(value > 1e12 ? value : value * 1000);
+        else {
+            const text = String(value).trim();
+            if (!text) return '';
+            const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+            date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        }
+        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
     };
-    const utcTime = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toISOString().slice(0, 19).replace('T', ' '); };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    const localTime = seconds => (!Number.isSafeInteger(seconds) || seconds <= 0) ? '' : formatLocalTime(new Date(seconds * 1000).toISOString());
+    const isoOfSeconds = seconds => (!Number.isSafeInteger(seconds) || seconds <= 0) ? '' : new Date(seconds * 1000).toISOString();
+    const recordTime = value => (value === null || value === undefined || value === '') ? '' : formatLocalTime(value);
     const short = (value, size = 220) => {
         const text = String(value ?? '').replace(/\s+/g, ' ').trim();
         return text.length > size ? text.slice(0, size - 1) + '…' : text;
@@ -76,12 +89,14 @@ SynthUi.page('response-queue', ctx => {
             root.querySelector('[data-stats]').replaceChildren(stat('Total lines', String(s.total ?? 0)), stat('Pending', String(s.pending ?? 0)),
                 stat('Delivered', String(s.delivered ?? 0)), stat('Latest', localTime(s.latest_localts) || '—'));
             const items = Array.isArray(data.items) ? data.items : [];
-            root.querySelector('[data-rows]').replaceChildren(...items.map(item => h('tr', {},
-                h('td', {class: 'synth-mono', text: item.rowid}),
-                h('td', {}, h('span', {class: 'synth-pill' + (item.sent ? ' is-ok' : ' is-warning'), text: item.sent ? 'Delivered' : 'Pending'})),
-                h('td', {class: 'control-nowrap', text: localTime(item.localts)}),
-                h('td', {text: item.actor ?? ''}), h('td', {class: 'synth-mono', text: item.action ?? ''}), h('td', {text: item.tag ?? ''}),
-                h('td', {title: item.text ?? '', text: short(item.text)}))));
+            root.querySelector('[data-rows]').replaceChildren(...items.map(item => {
+                const rawIso = isoOfSeconds(item.localts);
+                return h('tr', {title: 'Row #' + item.rowid},
+                    h('td', {}, h('span', {class: 'synth-pill' + (item.sent ? ' is-ok' : ' is-warning'), text: item.sent ? 'Delivered' : 'Pending'})),
+                    h('td', {class: 'control-nowrap'}, h('time', {class: 'control-time', datetime: rawIso, title: rawIso || null, text: localTime(item.localts)})),
+                    h('td', {text: item.actor ?? ''}), h('td', {class: 'synth-mono', text: item.action ?? ''}), h('td', {text: item.tag ?? ''}),
+                    h('td', {title: item.text ?? '', text: short(item.text)}));
+            }));
             root.querySelector('[data-region]').hidden = items.length === 0;
             status(line, items.length ? `The newest ${items.length} of ${s.total ?? items.length} lines.` : 'The response log is empty.');
         } catch (error) {
@@ -99,7 +114,7 @@ SynthUi.page('response-queue', ctx => {
     const inspect = async id => {
         history.replaceState(null, '', pageUrl({offset, record: id}));
         const sequence = ++reading;
-        dialog.querySelector('h2').textContent = 'Stored message (ID ' + id + ')';
+        dialog.querySelector('h2').textContent = 'Stored Message #' + id;
         status(notice, 'Loading message…');
         payload.textContent = '';
         summary.replaceChildren();
@@ -109,18 +124,27 @@ SynthUi.page('response-queue', ctx => {
             if (sequence !== reading || !dialog.open) return;
             if (String(item?.id) !== id) throw new Error('The returned message does not match this row.');
             status(notice, '');
-            for (const [key, value] of [['State', item.status], ['Type', item.message_type], ['Request ID', item.request_id],
-                ['Created (UTC)', utcTime(item.created_at)], ['Completed (UTC)', utcTime(item.completed_at)],
-                ['Delivered (UTC)', utcTime(item.delivered_at)], ['Cancelled (UTC)', utcTime(item.cancelled_at)], ['Notification attempts', item.notify_attempts], ['Error', item.last_error]]) {
+            for (const [key, value, raw] of [
+                ['Message ID', '#' + item.id, null],
+                ['State', capitalised(item.status), null],
+                ['Type', item.message_type, null],
+                ['Request ID', item.request_id, null],
+                ['Created', recordTime(item.created_at), item.created_at],
+                ['Completed', recordTime(item.completed_at), item.completed_at],
+                ['Delivered', recordTime(item.delivered_at), item.delivered_at],
+                ['Cancelled', recordTime(item.cancelled_at), item.cancelled_at],
+                ['Notification attempts', item.notify_attempts, null],
+                ['Error', item.last_error, null],
+            ]) {
                 // A queue request ID need not match the log correlation ID.
-                summary.append(h('dt', {text: key}), h('dd', {text: String(value ?? '') || '—'}));
+                summary.append(h('div', {}, h('dt', {text: key}), h('dd', {title: raw || null, text: String(value ?? '') || '—'})));
             }
             payload.textContent = JSON.stringify(item.payload ?? null, null, 2);
         } catch (error) {
             if (sequence === reading && dialog.open && error?.name !== 'AbortError') status(notice, error.message || 'Cannot read message.', 'error');
         }
     };
-    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    dialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => dialog.close()));
     dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
     dialog.addEventListener('close', () => {
         if (dialog.open) return;
@@ -145,12 +169,11 @@ SynthUi.page('response-queue', ctx => {
                 const valid = validId(id);
                 const view = h('button', {type: 'button', class: 'record-view', text: 'View', 'aria-label': 'View message ' + id});
                 if (valid) view.addEventListener('click', () => inspect(id));
-                return h('tr', {},
-                    h('td', {class: 'synth-mono', text: id}),
-                    h('td', {title: item.created_at, text: utcTime(item.created_at)}),
-                    h('td', {text: item.message_type ?? ''}), h('td', {text: item.status ?? ''}),
-                    h('td', {class: 'synth-mono', text: item.request_id ?? ''}),
-                    h('td', {text: utcTime(item.delivered_at)}),
+                const rowTitle = ['Message #' + id, item.request_id ? 'Request ' + item.request_id : ''].filter(Boolean).join(' · ');
+                return h('tr', {title: rowTitle},
+                    h('td', {}, h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? ''), text: recordTime(item.created_at)})),
+                    h('td', {text: item.message_type ?? ''}), h('td', {text: capitalised(item.status ?? '')}),
+                    h('td', {}, item.delivered_at ? h('time', {class: 'control-time', datetime: String(item.delivered_at), title: String(item.delivered_at), text: recordTime(item.delivered_at)}) : '—'),
                     h('td', {text: item.notify_attempts ?? ''}),
                     h('td', {class: 'control-error', text: item.last_error ?? ''}), h('td', {}, valid ? view : ''));
             }));

@@ -88,7 +88,65 @@ SynthUi.page('server-logs', ctx => {
     const labels = {};
     const pinned = new Map();
     const pinnedLine = root.querySelector('[data-pinned]');
-    const time = value => String(value ?? '').replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '');
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    const formatUtcTime = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        const date = new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}\u00a0UTC`;
+    };
+    let useLocalTime = true;
+    const tzButton = root.querySelector('[data-tz]');
+    const time = value => (useLocalTime ? formatLocalTime(value) : formatUtcTime(value));
+    const refreshDisplayedTimes = () => {
+        list.querySelectorAll('time[data-raw-ts]').forEach(node => {
+            node.textContent = time(node.dataset.rawTs);
+        });
+        list.querySelectorAll('[data-fact-time]').forEach(node => {
+            node.textContent = useLocalTime ? 'Time' : 'Time (UTC)';
+        });
+    };
+    if (tzButton) {
+        const updateTzButton = () => {
+            tzButton.textContent = useLocalTime ? 'Show UTC' : 'Show Local Time';
+            tzButton.setAttribute('aria-pressed', useLocalTime ? 'false' : 'true');
+        };
+        updateTzButton();
+        tzButton.addEventListener('click', () => {
+            useLocalTime = !useLocalTime;
+            updateTzButton();
+            refreshDisplayedTimes();
+        });
+    }
+    // Suppress duplicate reason when it repeats the event suffix ("save.recorded" + "recorded") or message text.
+    const summaryMessage = row => {
+        const msg = String(row.message ?? '').trim();
+        const ev = String(row.event ?? '').trim();
+        const reason = String(row.reason ?? '').trim();
+        const showReason = Boolean(reason)
+            && !(ev && ev.endsWith('.' + reason))
+            && !(msg && msg.toLowerCase().includes(reason.toLowerCase()));
+        const parts = [];
+        if (ev && !msg.startsWith(ev)) parts.push(ev);
+        if (showReason) parts.push(reason);
+        if (msg) parts.push(msg);
+        if (parts.length) return parts.join(' ');
+        return (row.detail ?? '').split('\n')[0] || '(no text)';
+    };
     const plain = row => `${row.ts} ${String(row.severity).toUpperCase()} ${row.source} ${row.component ?? ''}${row.request_id ? ' rid=' + row.request_id : ''} ${row.message}`
         + (row.detail ? '\n' + row.detail : '');
     const download = root.querySelector('[data-download]');
@@ -127,7 +185,7 @@ SynthUi.page('server-logs', ctx => {
             if (pin.checked) pinned.set(key, rowText.slice(0, 1500)); else pinned.delete(key);
             showPinned();
         });
-        const facts = [['Time (UTC)', time(row.ts)], ['Log', labels[row.source] ?? row.source], ['Component', row.component], ['Where', row.where], ['Request ID', row.request_id]]
+        const facts = [['time', row.ts], ['Log', labels[row.source] ?? row.source], ['Component', row.component], ['Where', row.where], ['Request ID', row.request_id]]
             .filter(([, value]) => value);
         const copy = h('button', {type: 'button', text: 'Copy row'});
         const feedback = h('span', {class: 'synth-status slv-status', role: 'status'});
@@ -145,15 +203,17 @@ SynthUi.page('server-logs', ctx => {
         const item = h('li', {class: 'slv-line is-' + severity},
             h('details', {},
                 h('summary', {},
-                    h('span', {class: 'slv-time synth-mono', text: time(row.ts)}),
+                    h('time', {class: 'slv-time synth-mono', datetime: String(row.ts ?? ''), title: String(row.ts ?? ''), 'data-raw-ts': String(row.ts ?? ''), text: time(row.ts)}),
                     h('span', {class: 'slv-level-tag', text: LEVEL_SHORT[severity]}),
                     state.source ? null : h('span', {class: 'slv-source', text: labels[row.source] ?? row.source}),
                     h('span', {class: 'slv-message'},
-                        row.message || (row.detail ?? '').split('\n')[0] || '(no text)',
+                        summaryMessage(row),
                         row.request_id ? h('small', {class: 'synth-muted', text: '  Request ' + row.request_id}) : null,
                         row.detail ? h('span', {class: 'slv-detail-hint synth-muted', text: 'Entry details'}) : null)),
                 h('div', {class: 'slv-body'},
-                    h('dl', {class: 'control-summary'}, facts.map(([name, value]) => h('div', {}, h('dt', {text: name}), h('dd', {text: value})))),
+                    h('dl', {class: 'control-summary'}, facts.map(([name, value]) => name === 'time'
+                        ? h('div', {}, h('dt', {'data-fact-time': true, text: useLocalTime ? 'Time' : 'Time (UTC)'}), h('dd', {}, h('time', {class: 'control-time', datetime: String(value), title: String(value), 'data-raw-ts': String(value), text: time(value)})))
+                        : h('div', {}, h('dt', {text: name}), h('dd', {text: value})))),
                     row.detail ? h('pre', {class: 'control-pre', text: row.detail}) : null,
                     h('div', {class: 'synth-toolbar'}, actions))));
         displayed.set(item, rowText);
@@ -218,7 +278,7 @@ SynthUi.page('server-logs', ctx => {
         liveSession++;
         window.clearTimeout(liveTimer);
         liveButton.setAttribute('aria-pressed', on ? 'true' : 'false');
-        liveButton.textContent = on ? 'Live: on' : 'Live: off';
+        liveButton.textContent = on ? 'Live: On' : 'Live: Off';
         liveSince = on ? Date.now() : 0;
         failures = 0;
         if (on) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
@@ -355,14 +415,33 @@ SynthUi.page('server-logs', ctx => {
     const panel = root.querySelector('#slv-panel');
     const toggle = root.querySelector('[data-diagnose]');
     const desktop = window.matchMedia('(min-width: 1280px)');
+    const syncPanelTop = () => {
+        if (!desktop.matches) {
+            panel.style.removeProperty('--slv-panel-top');
+            return;
+        }
+        // Keep the docked Diagnose panel strictly below the top navigation bar and section tabs.
+        let top = 12;
+        for (const el of document.querySelectorAll('header, .synth-top-nav, .synth-sub-nav, .synth-nav, .synth-page-head, .chim-page-head')) {
+            const rect = el.getBoundingClientRect();
+            if (rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight * 0.5) {
+                top = Math.max(top, Math.ceil(rect.bottom) + 8);
+            }
+        }
+        const clamped = Math.min(top, Math.max(12, window.innerHeight - 240));
+        panel.style.setProperty('--slv-panel-top', clamped + 'px');
+    };
+    window.addEventListener('scroll', () => { if (panel.open && desktop.matches) syncPanelTop(); }, {passive: true, signal});
+    window.addEventListener('resize', () => { if (panel.open && desktop.matches) syncPanelTop(); }, {passive: true, signal});
     desktop.addEventListener('change', () => { if (panel.open) panel.close(); }, {signal});
     toggle.addEventListener('click', () => {
         if (panel.open) return panel.close();
+        syncPanelTop();
         if (desktop.matches) panel.show();
         else panel.showModal();
         toggle.setAttribute('aria-expanded', 'true');
     });
-    panel.querySelector('[data-close]').addEventListener('click', () => panel.close());
+    panel.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => panel.close()));
     panel.addEventListener('keydown', event => {
         if (event.key === 'Escape') panel.close();
     });

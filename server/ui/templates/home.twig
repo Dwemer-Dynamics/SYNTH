@@ -145,9 +145,9 @@
     : 'Legacy records shared across all saves. This list does not track visits. Form IDs are raw decimal values.' %}
 {% set columns = mods ? ['Index', 'Plugin', 'Form ID prefix', 'Type'] : ['Name', 'Worldspace', 'Form ID'] %}
 <dialog class="hd-catalog" data-{{ key }}-dialog aria-labelledby="{{ key }}-title" aria-describedby="{{ key }}-scope">
-    <div class="hd-card-head">
+    <div class="synth-dialog-head">
         <h2 id="{{ key }}-title">{{ title }}</h2>
-        <button type="button" class="hd-btn hd-btn-small" data-close aria-label="Close" autofocus>×</button>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close" autofocus>×</button>
     </div>
     <p id="{{ key }}-scope" class="synth-muted">{{ note }}</p>
     <div class="hd-catalog-pages" role="group" aria-label="{{ title }} pages">
@@ -163,12 +163,13 @@
             <tbody></tbody>
         </table>
     </div>
+    <div class="synth-dialog-foot"><button type="button" class="hd-btn hd-btn-small" data-close>Close</button></div>
 </dialog>
 {% endfor %}
 
 {# Browse saves: the saved playthroughs, read-only. #}
 <dialog class="hd-saves" data-saves-dialog aria-labelledby="home-saves-heading">
-    <div class="hd-card-head"><h2 id="home-saves-heading">Saved Playthroughs</h2><button type="button" class="btn-sm" data-saves-close aria-label="Close">×</button></div>
+    <div class="synth-dialog-head"><h2 id="home-saves-heading">Saved Playthroughs</h2><button type="button" class="synth-dialog-close" data-saves-close aria-label="Close">×</button></div>
     <p class="synth-muted">The game picks the active playthrough when a save loads. Manage saves lists them; saving and restoring snapshots are paused.</p>
     <p class="synth-status" data-saves-status role="status"></p>
     <div class="hd-actions" role="group" aria-label="Saved playthrough pages">
@@ -179,10 +180,11 @@
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-saves-region hidden>
         <table class="synth-table">
             <caption class="visually-hidden">Saved Playthroughs</caption>
-            <thead><tr><th scope="col">Name</th><th scope="col">Player</th><th scope="col">Events</th><th scope="col">Created (UTC)</th><th scope="col">State</th></tr></thead>
+            <thead><tr><th scope="col">Name</th><th scope="col">Player</th><th scope="col">Events</th><th scope="col">Created</th><th scope="col">State</th></tr></thead>
             <tbody data-saves-rows></tbody>
         </table>
     </div>
+    <div class="synth-dialog-foot"><button type="button" class="hd-btn hd-btn-small" data-saves-close>Close</button></div>
 </dialog>
 {% endblock %}
 {% block scripts %}

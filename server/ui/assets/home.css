@@ -18,10 +18,8 @@
     white-space: nowrap;
 }
 
-/* Home adds 22px (12px on mobile) inside the shell gutters. Combine the two here
-   because the shared shell clears horizontal padding on every page root. */
+/* Home inherits the shell gutters (10% desktop / 4% <=1200px / 10px <=760px) and sets its vertical breathing room. */
 body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
-    --synth-page-gutter: calc(3% + 22px);
     --synth-page-top: 24px;
     --synth-page-bottom: 52px;
 }
@@ -262,7 +260,7 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
     .home-page .hd-saves td:nth-child(1)::before { content: "Name" / ""; }
     .home-page .hd-saves td:nth-child(2)::before { content: "Player" / ""; }
     .home-page .hd-saves td:nth-child(3)::before { content: "Events" / ""; }
-    .home-page .hd-saves td:nth-child(4)::before { content: "Created (UTC)" / ""; }
+    .home-page .hd-saves td:nth-child(4)::before { content: "Created" / ""; }
     .home-page .hd-saves td:nth-child(5)::before { content: "State" / ""; }
 }
 
@@ -415,14 +413,12 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 
 @media (max-width: 760px) {
     body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
-        --synth-page-gutter: 32px;
         --synth-page-bottom: 44px;
     }
 }
 
 @media (max-width: 600px) {
     body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
-        --synth-page-gutter: 22px;
         --synth-page-top: 20px;
         --synth-page-bottom: 36px;
     }

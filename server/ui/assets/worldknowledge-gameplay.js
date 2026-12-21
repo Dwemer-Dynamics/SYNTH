@@ -60,7 +60,7 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
     };
 
     const syncViewUI = () => {
-        listTitle.textContent = viewMode === 'learned' ? 'Learned This Playthrough' : 'Happening-Grouped Rumors';
+        listTitle.textContent = viewMode === 'learned' ? 'Learned In This Save' : 'Happening-Grouped Rumors';
         viewButtons.forEach(btn => {
             const active = btn.dataset.gpView === viewMode;
             btn.classList.toggle('btn-primary', active);
@@ -73,7 +73,7 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
         const statusSelect = filterForm.elements.status;
         if (isRumors) {
             statusSelect.replaceChildren(
-                h('option', {value: '', text: 'All'}),
+                h('option', {value: '', text: 'Live & Pending'}),
                 h('option', {value: 'live', text: 'Live'}),
                 h('option', {value: 'pending', text: 'Pending'}),
                 h('option', {value: 'suppressed', text: 'Suppressed'}),
@@ -99,19 +99,31 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
             const modeLabel = !res.enabled ? 'Off' : (res.shadow ? 'Shadow (Not In Prompts)' : 'Active (Reaches Prompts)');
             const updLabel = !res.updates_enabled ? 'Off' : (res.updates_shadow ? 'Shadow' : 'Active');
 
+            const lastPass = res.worker?.last_run
+                ? (SynthUi.formatLocalTime(res.worker.last_run) || res.worker.last_run)
+                : 'Waiting for the first check';
             summaryHost.replaceChildren(
                 statBox('Gameplay Learning', modeLabel, res.reaches_prompts ? 'is-ok' : ''),
                 statBox('World State Rules', updLabel),
-                statBox('Playthrough', pt.playthrough_id || 'No active save'),
-                statBox('Live / Pending Rumors', `${Number(c.live_rumors || 0)} live · ${Number(c.pending_rumors || 0)} pending`),
-                statBox('Suppressed / Expired / Lore', `${Number(c.suppressed_rumors || 0)} / ${Number(c.expired_rumors || 0)} / ${Number(c.lore_rumors || 0)}`),
-                statBox('Learned Knows / Active Facts', `${Number(c.knows || 0)} knows · ${Number(c.active_facts || 0)} facts`),
-                statBox('Legendary Lore', res.legendary_lore ? 'Enabled' : 'Disabled'),
-                statBox('Worker Last Pass', res.worker?.last_run || 'Not run yet')
+                statBox('Active Save', pt.playthrough_id || 'No save is active'),
+                statBox('Live & Pending Rumors', `${Number(c.live_rumors || 0).toLocaleString('en-US')} live · ${Number(c.pending_rumors || 0).toLocaleString('en-US')} pending`),
+                statBox('Suppressed / Expired / Lore', `${Number(c.suppressed_rumors || 0).toLocaleString('en-US')} / ${Number(c.expired_rumors || 0).toLocaleString('en-US')} / ${Number(c.lore_rumors || 0).toLocaleString('en-US')}`),
+                statBox('Names Known / Facts', `${Number(c.knows || 0).toLocaleString('en-US')} knows · ${Number(c.active_facts || 0).toLocaleString('en-US')} facts`),
+                statBox('Rumors Spread', Number(c.spread ?? c.rumor_steps ?? c.live_rumors ?? 0).toLocaleString('en-US')),
+                statBox('Worker Last Pass', lastPass)
             );
 
-            cursorsHost.textContent = `Cursors — events: ${cur.last_event_id ?? 0} · milestones: ${cur.last_milestone_id ?? 0} · relationships: ${cur.last_relationship_change_id ?? 0} · BGL encounters: ${cur.last_bgl_encounter_id ?? 0} · BGL letters: ${cur.last_bgl_letter_id ?? 0} · contact days: ${c.contact_days ?? 0}`;
-            status(statusLine, pt.playthrough_id ? `Active playthrough: ${pt.playthrough_id}.` : 'No active playthrough detected yet.');
+            // Event cursors are database row IDs rather than counts; report plain-English sync status instead.
+            if (pt.playthrough_id) {
+                const latestId = Number(cur.latest_event_id ?? pt.latest_event_id ?? 0);
+                const lastId = Number(cur.last_event_id ?? pt.last_event_id ?? 0);
+                const eventsState = latestId > lastId ? 'New game events waiting' : 'All game events read';
+                cursorsHost.textContent = `${eventsState} · Contact days tracked: ${Number(c.contact_days || 0).toLocaleString('en-US')}`;
+                status(statusLine, `Active save: ${pt.playthrough_id}.`);
+            } else {
+                cursorsHost.textContent = 'No save is active. Load a save in Fallout 4 first.';
+                status(statusLine, 'No save is active.');
+            }
         } catch (err) {
             if (err?.name === 'AbortError') return;
             status(statusLine, err?.message || 'Could not load gameplay status.', 'error');
@@ -175,7 +187,7 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
     const renderReachTimeline = item => {
         const steps = Array.isArray(item.reach) ? item.reach : [];
         if (!steps.length) return null;
-        return h('ol', {class: 'wk-reach-timeline', 'aria-label': 'Rumor reach timeline'}, steps.map(step => {
+        return h('ol', {class: 'wk-reach-timeline', 'aria-label': 'Rumors Spread timeline'}, steps.map(step => {
             const reached = !!step.reached;
             const tags = Array.isArray(step.tags) ? step.tags.join(', ') : '';
             const when = reached
@@ -197,8 +209,8 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
 
         if (!items.length) {
             status(listStatus, res.playthrough_id
-                ? `No rumors match these filters (${s.total || 0} total happenings in ${res.playthrough_id}).`
-                : 'No active playthrough rumors yet.');
+                ? `No rumors match these filters (${Number(s.total || 0).toLocaleString('en-US')} total happenings in this save).`
+                : 'No save is active.');
             listBody.replaceChildren(h('p', {class: 'synth-muted', text: 'No rumors found.'}));
             pager.hidden = true;
             return;
@@ -308,7 +320,7 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
 
         listBody.replaceChildren(h('div', {class: 'synth-table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Learned records'},
             h('table', {class: 'synth-table wk-learned-table'},
-                h('thead', {}, h('tr', {}, ['Topic', 'Kind', 'Status', 'What Was Learned', 'Audience / Tags', 'Action'].map(t => h('th', {scope: 'col', text: t})))),
+                h('thead', {}, h('tr', {}, ['Topic', 'Kind', 'Status', 'What Was Learned', 'Audience / Tags', 'Actions'].map(t => h('th', {scope: 'col', text: t})))),
                 h('tbody', {}, rows)
             )
         ));

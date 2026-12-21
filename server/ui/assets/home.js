@@ -44,7 +44,9 @@ SynthUi.page('home', ctx => {
         if (!node) return;
         node.dataset.state = state;
         node.querySelector('[data-value]').textContent = value;
-        node.querySelector('[data-sub]').textContent = sub;
+        const subNode = node.querySelector('[data-sub]');
+        subNode.textContent = sub;
+        subNode.title = sub;
         paint();
     };
     const alerts = new Map();
@@ -54,7 +56,7 @@ SynthUi.page('home', ctx => {
     const paint = () => {
         alertList.replaceChildren(...[...alerts.values()].map(a => h('li', {class: 'hd-alert is-' + a.kind},
             h('span', {class: 'hd-alert-text'}, h('strong', {text: a.text}), ' ', a.help),
-            h('a', {class: 'hd-link', href: url.ui(a.href), text: a.link}))));
+            a.href && a.link ? h('a', {class: 'hd-link', href: url.ui(a.href), text: a.link}) : null)));
         alertList.hidden = alerts.size === 0;
         const states = [...tiles.values()].map(node => node.dataset.state);
         const overall = $('[data-home-overall]');
@@ -118,6 +120,29 @@ SynthUi.page('home', ctx => {
         } else tile('tts', 'ok', 'Configured', tts + ' connector' + (tts === 1 ? '' : 's'));
         if (stt === null) tile('stt', 'warn', 'Unknown');
         else tile('stt', stt === 0 ? 'off' : 'ok', stt === 0 ? 'Off' : 'Configured', stt === 0 ? 'Optional: speak to NPCs' : stt + ' connector' + (stt === 1 ? '' : 's'));
+    };
+
+    // Initialize SYNTH: check whether Locations or Missing Voice Samples still need initialization.
+    // Handles 404 or network errors silently so standalone UI sessions log no console errors.
+    const loadInitStatus = async () => {
+        try {
+            const response = await fetch(url.root('/init-status'), {cache: 'no-store', credentials: 'same-origin', headers: {Accept: 'application/json'}, signal});
+            if (!response.ok) return;
+            const data = await response.json().catch(() => null);
+            if (!data || data.needs_init !== true) {
+                clear('init');
+                return;
+            }
+            const steps = [['locations', 'Locations'], ['voices', 'Missing Voice Samples']]
+                .filter(([key]) => data[key]?.needs_sync === true)
+                .map(([, label]) => label);
+            const pending = steps.length ? steps.join(' and ') : 'Locations or Missing Voice Samples';
+            alert('init', 'warn', 'SYNTH is not initialized for this load order.',
+                `Still to initialize: ${pending}. Load a save in Fallout 4 so SYNTH can finish initializing in the background.`,
+                '/quickstart', 'Quickstart');
+        } catch (error) {
+            if (error?.name === 'AbortError') throw error;
+        }
     };
 
     // The active playthrough (edit API, read-only).
@@ -642,7 +667,7 @@ SynthUi.page('home', ctx => {
                 if (document.activeElement === document.body) opener.focus();
             }
         });
-        catalog.querySelector('[data-close]').addEventListener('click', () => catalog.close());
+        catalog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => catalog.close()));
         catalog.addEventListener('click', event => {
             if (event.target !== catalog) return;
             const box = catalog.getBoundingClientRect();
@@ -661,10 +686,16 @@ SynthUi.page('home', ctx => {
     }
 
     // Browse saves: every saved playthrough, read-only.
-    SynthSavePages(ctx, $('[data-saves-dialog]'), '-created_at', p => h('tr', {},
-        h('td', {text: p.name ?? ''}), h('td', {text: p.player_name ?? ''}), h('td', {text: number(p.eventlog_count ?? 0)}),
-        h('td', {class: 'synth-mono', text: String(p.created_at ?? '').slice(0, 19).replace('T', ' ')}),
-        h('td', {}, p.is_active ? h('span', {class: 'synth-pill is-ok', text: 'Active'}) : '')));
+    const savesDialog = $('[data-saves-dialog]');
+    SynthSavePages(ctx, savesDialog, '-created_at', p => {
+        const rawCreated = String(p.created_at ?? '');
+        const shownCreated = SynthUi.formatLocalTime(rawCreated) || rawCreated.slice(0, 19).replace('T', ' ');
+        return h('tr', {},
+            h('td', {text: p.name ?? ''}), h('td', {text: p.player_name ?? ''}), h('td', {text: number(p.eventlog_count ?? 0)}),
+            h('td', {title: rawCreated, text: shownCreated}),
+            h('td', {}, p.is_active ? h('span', {class: 'synth-pill is-ok', text: 'Active'}) : ''));
+    });
+    savesDialog?.querySelectorAll('.synth-dialog-foot [data-saves-close]').forEach(btn => btn.addEventListener('click', () => savesDialog.close()));
 
     // Test LLM: only on a press. The legacy test reads its plan with GET and runs one test with POST.
     const testButton = $('[data-test-llm]');
@@ -736,5 +767,5 @@ SynthUi.page('home', ctx => {
 
     refresh.addEventListener('click', () => loadSummary(true));
     const settle = promise => promise.catch(error => { if (error?.name !== 'AbortError') throw error; });
-    [loadHealth(), loadConnectors(), loadPlaythrough(), loadSummary()].forEach(settle);
+    [loadHealth(), loadConnectors(), loadInitStatus(), loadPlaythrough(), loadSummary()].forEach(settle);
 });

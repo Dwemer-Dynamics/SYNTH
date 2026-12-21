@@ -16,7 +16,36 @@ SynthUi.page('roleplay-adventure', ctx => {
         picker.showModal();
         calendar.querySelector('[aria-current="date"]')?.focus();
     });
-    picker.querySelector('[data-close]').addEventListener('click', () => picker.close());
+    const pickerHead = picker.querySelector('header');
+    if (pickerHead) {
+        pickerHead.classList.add('synth-dialog-head');
+        const heading = pickerHead.querySelector('h2');
+        if (heading) heading.textContent = 'Choose A Day';
+    }
+    const pickerClose = picker.querySelector('[data-close]');
+    if (pickerClose) pickerClose.classList.add('synth-dialog-close');
+    const pickerFootClose = h('button', {type: 'button', text: 'Close'});
+    pickerFootClose.addEventListener('click', () => picker.close());
+    picker.append(h('div', {class: 'synth-dialog-foot'}, pickerFootClose));
+    pickerClose?.addEventListener('click', () => picker.close());
+    picker.addEventListener('click', event => { if (event.target === picker) picker.close(); });
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        let date = null;
+        if (value instanceof Date) date = value;
+        else if (typeof value === 'number' && Number.isFinite(value)) date = new Date(value > 1e12 ? value : value * 1000);
+        else {
+            const text = String(value).trim();
+            if (!text) return '';
+            const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+            date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        }
+        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
     const title = root.querySelector('[data-chapter-title]');
     const chapterStatus = root.querySelector('[data-chapter-status]');
     const entries = root.querySelector('[data-entries]');
@@ -37,7 +66,7 @@ SynthUi.page('roleplay-adventure', ctx => {
     const parts = date => /^(\d{1,7})-(\d{2})-(\d{2})$/.exec(String(date ?? ''));
     const longDate = date => { const m = parts(date); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${Number(m[1])}` : String(date ?? ''); };
 
-    const retry = h('button', {type: 'button', text: 'Retry this day', hidden: true});
+    const retry = h('button', {type: 'button', text: 'Retry This Day', hidden: true});
     chapterStatus.after(retry);
     const recover = h('button', {type: 'button', hidden: true});
     line.after(recover);
@@ -111,12 +140,16 @@ SynthUi.page('roleplay-adventure', ctx => {
             const chapter = await api.json(url.root('/roleplay/adventure?day=' + day), {signal});
             if (signal.aborted || sequence !== reading) return;
             if (chapter.day !== day || !Array.isArray(chapter.events)) throw new Error('The chapter could not be read.');
-            entries.replaceChildren(...chapter.events.map(event => h('li', {class: 'adventure-entry is-' + String(event.type).replace(/[^a-z_]/g, '')},
-                h('span', {class: 'adventure-time', text: event.time ?? ''}),
+            entries.replaceChildren(...chapter.events.map(event => {
+                const rawLocal = event.recorded_at || (Number(event.localts) > 0 ? new Date(Number(event.localts) * 1000).toISOString() : '');
+                const timeTitle = rawLocal ? formatLocalTime(rawLocal) + ' (' + rawLocal + ')' : null;
+                return h('li', {class: 'adventure-entry is-' + String(event.type).replace(/[^a-z_]/g, '')},
+                h('span', {class: 'adventure-time', title: timeTitle, text: event.time ?? ''}),
                 h('span', {class: 'roleplay-type', text: LABELS[event.type] ?? event.type}),
                 h('div', {class: 'adventure-text'},
                     h('p', {text: event.text ?? ''}),
-                    event.people || event.location ? h('p', {class: 'synth-muted', text: [event.location, event.people].filter(Boolean).join(' · ')}) : ''))));
+                    event.people || event.location ? h('p', {class: 'synth-muted', text: [event.location, event.people].filter(Boolean).join(' · ')}) : ''));
+            }));
             status(chapterStatus, chapter.truncated ? 'This day has more entries than one chapter shows; the first ' + chapter.events.length + ' are listed.'
                 : chapter.events.length ? '' : 'No entries for this day any more.');
         } catch (error) {
@@ -159,7 +192,7 @@ SynthUi.page('roleplay-adventure', ctx => {
         } catch (error) {
             if (signal.aborted || sequence !== reading) return;
             status(line, error.message || 'The journal could not be read.', 'error');
-            recover.textContent = 'Retry journal';
+            recover.textContent = 'Retry Journal';
             recover.hidden = false;
             return;
         }
@@ -170,7 +203,7 @@ SynthUi.page('roleplay-adventure', ctx => {
         const asked = new URLSearchParams(window.location.search).getAll('day');
         if (asked.length && (asked.length !== 1 || !/^\d+$/.test(asked[0]) || !days.some(item => item.day === Number(asked[0])))) {
             status(line, 'The requested day is unavailable in this journal.');
-            recover.textContent = 'Open newest day';
+            recover.textContent = 'Open Newest Day';
             recover.hidden = false;
             return;
         }

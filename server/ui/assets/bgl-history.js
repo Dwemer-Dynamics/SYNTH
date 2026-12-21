@@ -8,6 +8,18 @@ SynthUi.page('bglhistory', ctx => {
     const params = new URLSearchParams(location.search);
     const pt = params.get('playthrough') || 'current';
     const npc = params.get('npc') || '';
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
     const kinds = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move',
         conversation: 'Conversation', meeting: 'Meeting', work: 'Work', rest: 'Rest'};
     const page = (playthrough, filters = {}) => url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough, ...filters});
@@ -55,7 +67,7 @@ SynthUi.page('bglhistory', ctx => {
         $('tbody').replaceChildren(...shown.map(entry => {
             const meta = [entry.title, entry.status, entry.place].filter(Boolean).join(' · ');
             return h('tr', {},
-                h('td', {}, entry.date || '—', h('br'), h('small', {class: 'synth-muted', text: new Date(entry.created_at).toLocaleString()})),
+                h('td', {class: 'control-nowrap'}, entry.date || '—', h('br'), h('small', {class: 'synth-muted'}, h('time', {class: 'control-time', datetime: String(entry.created_at ?? ''), title: String(entry.created_at ?? ''), text: formatLocalTime(entry.created_at)}))),
                 h('td', {}, h('a', {href: page(chosen, {npc: entry.form_id, kind, q: query}), text: entry.name})),
                 h('td', {}, h('strong', {text: kinds[entry.kind]}), meta && h('span', {class: 'synth-muted', text: ' · ' + meta}),
                     h('p', {text: entry.text}),

@@ -11,6 +11,7 @@
     <script defer src="diaries.js"></script>
     <link rel="stylesheet" href="life.css">
     <script defer src="life.js"></script>
+    <script defer src="dropdown.js"></script>
     <script defer src="menu.js?group=1&web=1"></script>
 </head>
 <body>
@@ -248,7 +249,7 @@
                         <output id="mood-status" role="status"></output>
                     </div>
                     <div id="composer" class="row">
-                        <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Say something… Enter sends, Shift+Enter adds a line."></textarea>
+                        <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Say something... Enter sends, Shift+Enter adds a line."></textarea>
                         <button id="send">Send</button>
                         <button id="query" hidden>Check Delivery</button>
                     </div>
@@ -266,7 +267,7 @@
                             <output id="context-status"></output>
                         </div>
                         <div id="saved-tools" hidden>
-                            <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Saved Conversation…</button>
+                            <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Saved Conversation...</button>
                             <div id="saved-options" hidden>
                                 <div class="row" id="saved-counts">
                                     <button id="last-5">Last 5</button><button id="last-10">Last 10</button>
@@ -306,10 +307,10 @@
                 </div>
                 <div class="drawer-footer">
                     <h3>Position</h3>
-                    <div class="row" role="group" aria-label="Chatbox position">
-                        <button data-position="top" title="Top" aria-label="Top">↑</button>
-                        <button data-position="center" aria-pressed="true" title="Center" aria-label="Center">–</button>
-                        <button data-position="bottom" title="Bottom" aria-label="Bottom">↓</button>
+                    <div class="row" role="group" aria-label="Chat position">
+                        <button data-position="top" title="Move chat to top" aria-label="Move chat to top">↑</button>
+                        <button data-position="center" aria-pressed="true" title="Center chat" aria-label="Center chat">–</button>
+                        <button data-position="bottom" title="Move chat to bottom" aria-label="Move chat to bottom">↓</button>
                     </div>
                 </div>
             </aside>
@@ -359,7 +360,7 @@
                     <button id="profile-random" role="switch" aria-checked="false" aria-labelledby="profile-random-label"></button>
                 </div>
                 <div class="row profile-switch-row npc-option">
-                    <span id="profile-middle-term-label"><span aria-hidden="true">&#x1F4C3;</span> Recollections<small>Summarizes this NPC’s recent conversations.</small><small>Changing this overrides the profile default for this NPC only.</small></span>
+                    <span id="profile-middle-term-label"><span aria-hidden="true">&#x1F4C3;</span> Recollections<small>Summarizes this NPC's recent conversations.</small><small>Changing this overrides the profile default for this NPC only.</small></span>
                     <button id="profile-middle-term" role="switch" aria-checked="false" aria-labelledby="profile-middle-term-label"></button>
                 </div>
                 <div class="row profile-switch-row npc-option" hidden>

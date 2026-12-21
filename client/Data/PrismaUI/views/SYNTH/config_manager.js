@@ -268,7 +268,7 @@
                 snapshot.editable === true && review?.showModal && getComputedStyle(review).getPropertyValue('--review-ready')) {
                 return reviewGlobals();
             }
-            message(saving ? 'Saving global settings…' : 'Save or discard your changes before closing.', true);
+            message(saving ? 'Saving global settings...' : 'Save or discard your changes before closing.', true);
             return;
         }
         if (!keyConflict?.visiting || setting !== keyConflict.owner[0] || op !== 'set' || value !== 0) keyConflict = null;
@@ -293,7 +293,7 @@
             drafts.set(setting, value);
         }
         capture = '';
-        message(op === 'read' ? 'Refreshing…' : op === 'close' ? 'Closing…' : 'Waiting for SYNTH…');
+        message(op === 'read' ? 'Refreshing...' : op === 'close' ? 'Closing...' : 'Waiting for SYNTH...');
         render();
         timer = setTimeout(timeout, 10000);
         try {
@@ -619,7 +619,8 @@
         ]) {
             const row = element('div', 'field mcm-row');
             row.dataset.help = help;
-            row.append(element('span', '', label), element('strong', 'mcm-status-value', value));
+            const statusClass = 'mcm-status-value' + (/^(Not |Unknown$)/.test(value) ? ' off' : '');
+            row.append(element('span', '', label), element('strong', statusClass, value));
             if (note) row.append(element('small', '', note));
             card.append(row);
         }
@@ -665,7 +666,7 @@
             }
             const { opening, generation, revision } = confirmed;
             pending = { type: 'settings.utilities.v1', opening, generation, revision };
-            message('Opening Utilities…');
+            message('Opening Utilities...');
             render();
             timer = setTimeout(timeout, 10000);
             try {
@@ -913,20 +914,24 @@
     function globalActions() {
         const dirty = dirtyGlobals();
         const busy = !!starWork || !!waiting;
-        saveGlobals.disabled = !dirty || busy || uncertain || recovery || conflict || snapshot?.editable !== true;
+        const canEdit = snapshot?.editable === true;
+        saveGlobals.hidden = !canEdit;
+        discardGlobals.hidden = !canEdit && !dirty;
+        if (saveGlobals.parentElement) saveGlobals.parentElement.hidden = saveGlobals.hidden && discardGlobals.hidden;
+        saveGlobals.disabled = !dirty || busy || uncertain || recovery || conflict || !canEdit;
         discardGlobals.disabled = !dirty || busy;
         refresh.disabled = busy || (!!dirty && !port) || expired || (conflict && !recovery) || uncertain;
         npcTab.disabled = profilesTab.disabled = localTab.disabled = !!dirty || saving || recovery || uncertain || !!starWork || (!!port && busy);
         close.disabled = saving || !!starWork;
-        if (waiting && !saving && port) message('Reading global settings…');
-        else if (starWork?.type === 'settings.draft.v1') message('Confirming switch draft…');
-        else if (starWork) message(starWork.position ? 'Saving favorite…' : 'Reading favorites…');
+        if (waiting && !saving && port) message('Reading global settings...');
+        else if (starWork?.type === 'settings.draft.v1') message('Confirming switch draft...');
+        else if (starWork) message(starWork.position ? 'Saving favorite...' : 'Reading favorites...');
         else if (conflict) message('Stored switches changed. Review your draft or discard it.', true);
         else if (recovery) message('Settings unconfirmed. Refresh before editing.', true);
         else if (uncertain) message('Save unconfirmed. Discard to reload server settings.', true);
-        else if (saving) message('Saving global settings…');
+        else if (saving) message('Saving global settings...');
         else if (dirty) message('Unsaved changes · Save or discard before leaving.');
-        else if (snapshot) message((snapshot.editable === true ? 'Revision ' : 'Read only · Revision ') + snapshot.revision.slice(0, 12));
+        else if (snapshot) message((snapshot.editable === true ? 'Revision ' : 'Read-only · Revision ') + snapshot.revision.slice(0, 12));
     }
 
     // Filtering changes only the visible cards. Saves always use the full ordered draft.
@@ -1164,7 +1169,7 @@
             command.switches = keys.map(key => draft[key] ? '1' : '0').join('');
         } else {
             if (!port) snapshot = null;
-            message('Reading global settings…');
+            message('Reading global settings...');
         }
         waiting = command.request;
         showGlobals();
@@ -1262,7 +1267,7 @@
         }
         known.setAttribute('aria-pressed', String(active));
         wheel.setAttribute('aria-pressed', String(!active));
-        summary.textContent = active ? 'Known in this playthrough · Read only' : groupSummary;
+        summary.textContent = active ? 'Known in this playthrough · Read-only' : groupSummary;
         if (active) npcSearch.removeAttribute('maxlength');
         else npcSearch.maxLength = 64;
     }
@@ -1301,7 +1306,7 @@
             message('Search is too long. Shorten it.', true);
             return;
         }
-        message('Searching known NPCs…');
+        message('Searching known NPCs...');
         const fields = { query, offset };
         if (knownProfiles) fields.profile = assignedProfile;
         const read = () => requestKnown('page', fields, moveFocus);
@@ -1328,7 +1333,7 @@
                 addEditor(npcDetail, 'known:' + knownRequest);
             }
             if (npcGrid.contains(document.activeElement)) npcDetail.scrollIntoView({ block: 'nearest' });
-            message('Read only · Back to results to choose another NPC.');
+            message('Read-only · Back to results to choose another NPC.');
             return;
         }
         if (data.state !== 'page' || command.action !== 'page' || !Number.isSafeInteger(total) || total < 0 ||
@@ -1349,7 +1354,7 @@
             return;
         }
         if (knownProfiles) showAssignments(data.choices, data.overflow);
-        message('Read only · Select a result to see its full name and origin.');
+        message('Read-only · Select a result to see its full name and origin.');
         byId('npc-count').textContent = total ? total + (total === 1 ? ' match' : ' matches') : 'No matches';
         byId('npc-position').textContent = total ? 'Page ' + (1 + knownOffset / 6) + ' of ' + Math.ceil(total / 6) : '';
         npcBack.disabled = !knownOffset;
@@ -1375,7 +1380,7 @@
                     // Keep the grid visible behind the dialog without retaining the consumed click handlers.
                     for (const result of npcGrid.children) result.onclick = null;
                     byId('known-title').textContent = 'Known NPC · Result ' + (knownOffset + index + 1);
-                    identity.textContent = 'Checking known NPC…';
+                    identity.textContent = 'Checking known NPC...';
                     hideHelp();
                     knownDialog.showModal();
                 } else {
@@ -1388,7 +1393,7 @@
                     byId('npc-count').textContent = byId('npc-position').textContent = '';
                     back.focus();
                 }
-                message('Checking known NPC…');
+                message('Checking known NPC...');
                 requestKnown('detail', { handle });
             };
             npcGrid.append(card);
@@ -1447,7 +1452,7 @@
             card.onclick = () => {
                 if (card.parentNode !== npcGrid) return;
                 for (const item of npcGrid.children) item.setAttribute('aria-pressed', String(item === card));
-                npcDetail.textContent = row.name + ' · ' + role.textContent + ' · Read only';
+                npcDetail.textContent = row.name + ' · ' + role.textContent + ' · Read-only';
                 addEditor(npcDetail, 'group:' + npcRequest + ':' + row.index);
             };
             npcGrid.append(card);
@@ -1481,14 +1486,14 @@
         npcRows = data.names.map((name, index) => ({ name, index }));
         npcSearch.disabled = false;
         drawNpcs();
-        message('Read only · Select an NPC to inspect its place in the group.');
+        message('Read-only · Select an NPC to inspect its place in the group.');
     }
 
     function readNpcs() {
         if (npcPending || !confirmed || pending || expired) return;
         restoreRefresh = document.activeElement === refresh;
         clearNpcs();
-        message('Checking available NPCs…');
+        message('Checking available NPCs...');
         refresh.disabled = npcPending = true;
         const command = { type: 'settings.npcs.v1', opening: confirmed.opening,
             generation: confirmed.generation, request: ++npcRequest };
@@ -1841,7 +1846,7 @@
             return;
         }
         if (wasSaving) byId('profile-memory')?.focus();
-        message((wasSaving ? 'Profile saved' : profileEditable ? 'Assigned profile editable' : 'Read only') +
+        message((wasSaving ? 'Profile saved' : profileEditable ? 'Assigned profile editable' : 'Read-only') +
             ' · Revision ' + data.revision.slice(0, 12));
     }
 
@@ -1859,7 +1864,7 @@
         if (awaitingProfile || !confirmed || pending || expired || (profileDirty && !save)) return;
         restoreRefresh = document.activeElement === refresh;
         if (!save) clearProfiles(!profileUncertain);
-        message(save ? 'Saving profile…' : 'Reading profiles…');
+        message(save ? 'Saving profile...' : 'Reading profiles...');
         refresh.disabled = true;
         const command = { type: 'settings.profiles.v1', opening: confirmed.opening,
             generation: confirmed.generation, request: ++profileRequest };
@@ -1882,6 +1887,7 @@
 
     function selectPanel(target) {
         if (profileDirty || starWork || recovery || uncertain || (port && waiting) || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
+        window.synthDropdown?.close(false);
         hideHelp();
         if (keyConflict) {
             keyConflict = null;
@@ -1965,6 +1971,7 @@
     refresh.onclick = () => !npcPanel.hidden ? (knownActive ? lookup(knownOffset) : readNpcs()) : !profilesPanel.hidden ? readProfiles() : globalPanel.hidden ? send('read') : requestGlobals();
     close.onclick = () => send('close');
     window.addEventListener('pagehide', () => {
+        window.synthDropdown?.close(false);
         hideHelp();
         retired = true;
         if (review?.open) review.close();

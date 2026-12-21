@@ -10,6 +10,7 @@ SynthUi.page('relationship-logs', ctx => {
     const {root, h, api, status, signal, url} = ctx;
     const LIMIT = 50;
     const line = root.querySelector('[data-status]');
+    const dialog = root.querySelector('[data-dialog]');
     const params = new URLSearchParams(window.location.search);
     const kind = ['dialogue', 'npc'].includes(params.get('kind')) ? params.get('kind') : '';
     const offset = /^(0|[1-9][0-9]{0,8})$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0;
@@ -18,10 +19,29 @@ SynthUi.page('relationship-logs', ctx => {
     form.elements.kind.value = kind;
     form.addEventListener('submit', event => { event.preventDefault(); window.location.assign(pageUrl({kind: form.elements.kind.value, offset: ''})); });
 
-    const time = value => {
-        const text = String(value ?? '');
-        const parts = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.\d+)?(?:Z|\+00:00)?$/.exec(text);
-        return parts ? [h('strong', {class: 'synth-mono', text: parts[2]}), h('div', {class: 'synth-muted', text: parts[1]})] : text;
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+
+    const timeNode = value => {
+        const raw = String(value ?? '');
+        const formatted = formatLocalTime(raw);
+        const split = formatted.lastIndexOf(' ');
+        if (split > 0) {
+            return h('time', {class: 'control-time', datetime: raw, title: raw},
+                h('strong', {text: formatted.slice(split + 1)}),
+                h('div', {class: 'synth-muted control-time', text: formatted.slice(0, split)}));
+        }
+        return h('time', {class: 'control-time', datetime: raw, title: raw, text: formatted || '—'});
     };
     const change = (before, after) => {
         if (before === after || before === null || before === undefined) return h('span', {text: after ?? '—'});
@@ -35,32 +55,62 @@ SynthUi.page('relationship-logs', ctx => {
         item.worst && h('div', {class: 'synth-bad', text: '− ' + item.worst})].filter(Boolean);
     const stat = (label, value) => h('div', {class: 'synth-card'}, h('p', {class: 'synth-stat-label', text: label}), h('div', {class: 'synth-stat-value', text: value}));
 
+    let opener = null;
+    const closeDialog = () => {
+        dialog?.close();
+        (opener?.isConnected ? opener : root).focus?.();
+    };
+    dialog?.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', closeDialog));
+    dialog?.addEventListener('cancel', event => { event.preventDefault(); closeDialog(); });
+    dialog?.addEventListener('click', event => { if (event.target === dialog) closeDialog(); });
+    const openDetail = (item, from) => {
+        if (!dialog) return;
+        opener = from ?? null;
+        dialog.querySelector('[data-dialog-title]').textContent = item.actor + (item.subject ? ' → ' + item.subject : '');
+        const rows = [
+            ['Time', h('time', {class: 'control-time', datetime: String(item.recorded_at ?? ''), title: String(item.recorded_at ?? ''), text: formatLocalTime(item.recorded_at) || '—'})],
+            ['Type', item.kind === 'npc' ? 'NPC-to-NPC' : 'Evaluation'],
+            ['Affinity', change(item.before_affinity, item.after_affinity)],
+            ['Relationship', change(item.before_type, item.after_type)],
+            item.note ? ['Note', item.note] : null,
+            item.best ? ['Best moment', item.best] : null,
+            item.worst ? ['Worst moment', item.worst] : null,
+            item.playthrough_id != null ? ['Save ID', h('span', {class: 'synth-mono', text: String(item.playthrough_id)})] : null,
+        ].filter(Boolean);
+        dialog.querySelector('[data-summary]').replaceChildren(...rows.map(([label, value]) => h('div', {}, h('dt', {text: label}), h('dd', {}, value))));
+        dialog.showModal();
+    };
+
     const load = async () => {
         try {
             const data = await api.json(url.root('/control/relationship-logs?' + new URLSearchParams({...(kind ? {kind} : {}), limit: String(LIMIT), offset: String(offset)})), {signal});
             const items = Array.isArray(data.items) ? data.items : [];
             const stats = root.querySelector('[data-stats]');
-            stats.replaceChildren(stat(kind ? 'Changes of this type' : 'Changes', String(data.total ?? 0)), stat('In the last hour', String(data.last_hour ?? 0)));
+            stats.replaceChildren(stat(kind ? 'Changes of this type' : 'Changes', Number(data.total ?? 0).toLocaleString('en-US')), stat('In the last hour', Number(data.last_hour ?? 0).toLocaleString('en-US')));
             stats.hidden = false;
             const scope = root.querySelector('[data-scope]');
             const playthrough = items[0]?.playthrough_id;
             if (playthrough != null && items.every(item => item.playthrough_id === playthrough)) {
-                scope.textContent = 'Playthrough: ' + playthrough;
+                scope.textContent = 'Showing changes from one save.';
+                scope.title = 'Save ID: ' + playthrough;
                 scope.hidden = false;
             }
             root.querySelector('[data-rows]').replaceChildren(...items.map(item => {
                 const context = why(item);
-                return h('tr', {},
-                    h('td', {title: 'Playthrough ' + item.playthrough_id}, time(item.recorded_at)),
+                const detailBtn = h('button', {type: 'button', class: 'btn-sm', text: 'Details'});
+                detailBtn.addEventListener('click', () => openDetail(item, detailBtn));
+                return h('tr', {title: item.playthrough_id != null ? 'Save ID: ' + item.playthrough_id : null},
+                    h('td', {class: 'control-nowrap'}, timeNode(item.recorded_at)),
                     h('td', {}, h('span', {class: 'synth-pill', text: item.kind === 'npc' ? 'NPC-to-NPC' : 'Evaluation'})),
                     h('td', {}, item.actor, item.subject ? ' → ' + item.subject : ''),
                     h('td', {},
                         h('div', {}, 'Affinity ', change(item.before_affinity, item.after_affinity),
                             h('br'), 'Relationship ', change(item.before_type, item.after_type)),
-                        context.length ? h('details', {}, h('summary', {text: 'Context'}), context) : null));
+                        context.length ? h('details', {}, h('summary', {text: 'Context'}), context) : null,
+                        h('div', {class: 'synth-toolbar'}, detailBtn)));
             }));
             root.querySelector('[data-region]').hidden = items.length === 0;
-            status(line, items.length ? `Showing ${offset + 1}–${offset + items.length} of ${data.total ?? items.length} changes.` : offset > 0 ? 'No changes on this page.' : 'No relationship changes have been recorded yet.');
+            status(line, items.length ? `Showing ${offset + 1}–${offset + items.length} of ${Number(data.total ?? items.length).toLocaleString('en-US')} changes.` : offset > 0 ? 'No changes on this page.' : 'No relationship changes have been recorded yet.');
             const pager = root.querySelector('[data-pager]');
             pager.hidden = offset === 0 && (data.total ?? 0) <= LIMIT;
             const previous = pager.querySelector('[data-previous]');

@@ -71,3 +71,11 @@
     --synth-font-body: Arial, sans-serif;
     --synth-font-mono: Consolas, "Courier New", monospace;
 }
+
+/* Preserve stored casing on descriptions, filler text, row headers, monospace values, and explicit opt-outs. */
+:is(.prompt-context-desc, .filler-line-text) {
+    text-transform: none;
+}
+.synth-keep-case, .synth-keep-case *, th[scope="row"], .mono, .synth-mono {
+    text-transform: none !important;
+}

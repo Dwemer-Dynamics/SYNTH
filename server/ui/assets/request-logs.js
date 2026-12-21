@@ -63,14 +63,29 @@ SynthUi.page('request-logs', ctx => {
         } catch (error) {
             if (error?.name === 'AbortError') return;
         }
-        const names = purposes.filter(item => typeof item?.purpose === 'string').map(item => [item.purpose, item.purpose + ' (' + Number(item.requests) + ')']);
-        if (state.purpose && !names.some(([name]) => name === state.purpose)) names.unshift([state.purpose, state.purpose]);
+        const cap = value => { const s = String(value ?? ''); return s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s; };
+        const names = purposes.filter(item => typeof item?.purpose === 'string').map(item => [item.purpose, cap(item.purpose) + ' (' + Number(item.requests).toLocaleString('en-US') + ')']);
+        if (state.purpose && !names.some(([name]) => name === state.purpose)) names.unshift([state.purpose, cap(state.purpose)]);
         purposeSelect.append(...names.map(([value, label]) => h('option', {value, text: label})));
         purposeSelect.value = state.purpose;
     };
 
-    const time = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toISOString().slice(0, 19).replace('T', ' '); };
-    const pill = value => h('span', {class: 'synth-pill' + (value === 'completed' ? ' is-ok' : value === 'failed' ? ' is-error' : value === 'running' ? ' is-warning' : ''), text: String(value ?? 'unknown')});
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    const time = value => formatLocalTime(value);
+    const STATUS_LABELS = {completed: 'Completed', failed: 'Failed', running: 'Running', cancelled: 'Cancelled'};
+    const capitalised = value => { const s = String(value ?? ''); return s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s; };
+    const pill = value => h('span', {class: 'synth-pill' + (value === 'completed' ? ' is-ok' : value === 'failed' ? ' is-error' : value === 'running' ? ' is-warning' : ''), text: STATUS_LABELS[value] ?? capitalised(value ?? 'unknown')});
     const tokens = item => [item.prompt_tokens, item.completion_tokens, item.total_tokens].some(n => n !== null && n !== undefined)
         ? [item.prompt_tokens, item.completion_tokens, item.total_tokens].map(n => n ?? '-').join(' / ') : '';
     const duration = ms => (ms === null || ms === undefined ? '' : Number(ms) >= 1000 ? (Number(ms) / 1000).toFixed(1) + ' s' : Number(ms) + ' ms');
@@ -97,11 +112,12 @@ SynthUi.page('request-logs', ctx => {
     const summary = item => [
         ['Outcome', explain(item)],
         ['Status', pill(item.status)],
-        ['Time (UTC)', time(item.created_at) + (item.finished_at ? ' to ' + time(item.finished_at).slice(11) : '')],
+        ['Time', h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? ''), text: time(item.created_at) + (item.finished_at ? ' → ' + time(item.finished_at) : '')})],
         ['Driver / Model', [item.driver, item.model].filter(Boolean).join(' · ')],
-        ['Purpose', item.purpose || 'Not labelled'],
+        ['Purpose', item.purpose ? capitalised(item.purpose) : 'Not labelled'],
         ['Duration', duration(item.duration_ms) || '—'],
         ['Tokens', tokens(item) || '—'],
+        ['Log ID', '#' + item.id],
         ['Request ID', item.correlation_id || '—'],
         ['Error', item.error_message || '—'],
     ].map(([label, value]) => h('div', {}, h('dt', {text: label}), h('dd', {}, value)));
@@ -146,7 +162,7 @@ SynthUi.page('request-logs', ctx => {
         (opener?.isConnected ? opener : root).focus?.();
     };
     dialog.querySelectorAll('button[data-kind]').forEach(button => button.addEventListener('click', () => { show(button.dataset.kind); if (selectedId) remember(selectedId); }));
-    dialog.querySelector('[data-close]').addEventListener('click', close);
+    dialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', close));
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
 
@@ -235,7 +251,7 @@ SynthUi.page('request-logs', ctx => {
             sending = false;
         }
     });
-    compare.querySelector('[data-compare-close]').addEventListener('click', closeCompare);
+    compare.querySelectorAll('[data-compare-close]').forEach(btn => btn.addEventListener('click', closeCompare));
     compare.addEventListener('cancel', event => { event.preventDefault(); closeCompare(); });
     compare.addEventListener('click', event => { if (event.target === compare) closeCompare(); });
 
@@ -244,12 +260,12 @@ SynthUi.page('request-logs', ctx => {
         'aria-label': 'View ' + kind + ' payload for log ' + id, text: 'View',
     }) : '');
     const render = list => {
-        rows.replaceChildren(...list.items.map(item => h('tr', {}, h('td', {class: 'synth-mono', text: item.id}),
-            h('td', {title: item.created_at, text: time(item.created_at)}),
+        rows.replaceChildren(...list.items.map(item => h('tr', {title: 'Log #' + item.id},
+            h('td', {}, h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? '') + ' · Log #' + item.id, text: time(item.created_at)})),
             h('td', {}, h('div', {text: item.driver}), h('div', {class: 'synth-mono synth-muted', text: item.model})),
             h('td', {}, pill(item.status)),
             h('td', {class: 'synth-mono', text: tokens(item)}),
-            h('td', {}, h('div', {text: item.purpose || '—'}), h('div', {class: 'synth-muted', text: duration(item.duration_ms)})),
+            h('td', {}, h('div', {text: item.purpose ? capitalised(item.purpose) : '—'}), h('div', {class: 'synth-muted', text: duration(item.duration_ms)})),
             view(item.id, 'request'),
             comparable(item) && validId(item.id) ? h('td', {}, view(item.id, 'result').firstChild ?? '', h('button', {
                 type: 'button', class: 'record-view record-compare', 'data-compare-open': item.id,

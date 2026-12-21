@@ -54,16 +54,18 @@
 .automations .routine-hours {
     width: min(520px, 94vw);
     max-width: revert;
-    max-height: min(88vh, 900px);
+    max-height: min(88dvh, 900px);
     box-sizing: border-box;
     padding: 18px 20px;
+    overflow: hidden;
     overflow-wrap: anywhere;
 }
-.automations .routine-hours h2 { margin: 0; color: var(--synth-accent); font-size: 1.3rem; }
+.automations .routine-hours[open] { display: flex; flex-direction: column; }
+.automations .routine-hours .routine-hours-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .automations .routine-hours p { margin: 8px 0 0; }
 .automations .routine-hours label { display: grid; gap: 3px; margin: 10px 0 0; }
 .automations .routine-hours select { width: 100%; min-width: 0; }
-.automations .routine-hours footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.automations .routine-hours footer { flex: 0 0 auto; }
 
 @media (max-width: 560px) {
     .automations summary { grid-template-columns: minmax(0, 1fr); }
