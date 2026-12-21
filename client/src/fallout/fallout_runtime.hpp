@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/generation.hpp"
+#include "../core/item_text.hpp"
 #include "../core/location_catalog.hpp"
 #include "../core/cancellation.hpp"
 #include "../core/runtime_identity.hpp"
@@ -491,6 +492,12 @@ public:
     }
     // Game thread: one location as the catalog sends it, or empty when it is gone, unnamed or unreadable.
     [[nodiscard]] virtual std::optional<core::CatalogLocation> read_catalog_location(const core::PluginForm&) {
+        assert_game_thread();
+        return std::nullopt;
+    }
+    // Game thread: the game's own text and stats of one base item (automatic item descriptions), or empty when the form is
+    // gone, not an item, or the adapter has no reader.
+    [[nodiscard]] virtual std::optional<core::ItemTextSnapshot> read_item_text(std::uint32_t) {
         assert_game_thread();
         return std::nullopt;
     }

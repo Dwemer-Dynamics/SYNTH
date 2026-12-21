@@ -1896,3 +1896,15 @@ Only then may unequip_item use arguments.worn, an ordered array of 2 to 10 disti
 0xXXXXXXXX:Name selectors with no target or other arguments. Single item strings remain unchanged.
 One synth.action.result.v2 covers the batch. Failure can include verified earlier transitions
 and an unavailable observation. Only complete evidence of every piece off and retained permits success.
+
+## Automatic item descriptions
+
+A flat or VR client may post `synth.item.describe.v1` (`item-describe.schema.json`) to `POST /api/v1/items/describe`
+for an item the player looks at or carries. It names the base form by plugin, local FormID and runtime FormID (the local
+ID in a full or light slot of that plugin), with the display name, a form type and the game's own text and stats.
+The session and generation must be the active ones (409 otherwise). No capability is negotiated.
+
+The answer is `synth.item.describe.result.v1` with one `outcome` and never waits for a model:
+`disabled` or `no_connector` (send nothing more this session), `known` (it already has a description), `queued`,
+`pending`, `described`, `tried` (failed recently) or `full`. The client reports each base form at most once per
+session, one at a time. The server stores generated text only for items without a stock or authored description.

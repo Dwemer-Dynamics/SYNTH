@@ -4,7 +4,8 @@
  *
  * A base ID in a FormID form (XX000001, FEXXX801 or eight hex digits) is stored in upper case, as the classic page does.
  * A plugin is required: the edit API names a record by its key segments, so a stored row with an empty plugin is shown
- * read-only here. Delete removes yours and offers Undo.
+ * read-only here. Delete removes yours and offers Undo. An automatic description (origin auto) shows an Auto pill; Edit saves
+ * it as yours and Delete removes it (library/items/auto-delete), and it is not written again.
  */
 SynthUi.page('descriptions', ctx => {
     'use strict';
@@ -24,7 +25,7 @@ SynthUi.page('descriptions', ctx => {
         collection: CUSTOM, keys: ['baseid', 'plugin'],
         noun: 'descriptions',
         stockLabel: 'Supplied',
-        stockHint: 'Read-only descriptions from stock, game text or pictures.',
+        stockHint: 'Read-only descriptions from stock, game text or pictures, and automatic ones.',
         sources: ['stock', 'custom'],
         load: async ({listAll}) => {
             const [stock, custom] = await Promise.all([listAll('/item-description'), listAll(CUSTOM)]);
@@ -42,11 +43,16 @@ SynthUi.page('descriptions', ctx => {
             {label: 'Plugin', class: 'library-small', cell: row => row.item.plugin || '—'},
             {label: 'Name', class: 'library-key', cell: row => row.item.name || '—'},
             {label: 'Description', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.description || ''})},
-            {label: 'Origin', class: 'library-small', cell: row => row.item.origin},
+            {label: 'Origin', class: 'library-small', cell: row => (row.item.origin === 'auto'
+                ? h('span', {class: 'synth-pill', title: 'Written automatically from the game\'s item text', text: 'Auto'}) : row.item.origin)},
         ],
         actions: row => {
             const locked = [row.item.baseid, row.item.plugin].some(part => !part || /[\x00-\x1f\x7f]/.test(part) || new TextEncoder().encode(part).length > 512)
                 ? 'This item key is read-only here.' : '';
+            if (row.source === 'stock' && row.item.origin === 'auto') {
+                return [{label: 'Edit', disabled: Boolean(locked), title: locked || 'Save this description as yours', run: () => save('Edit ' + (row.item.name || row.item.baseid), row.item, true)},
+                    {label: 'Delete', danger: true, disabled: Boolean(locked), title: locked, run: () => removeAuto(row)}];
+            }
             if (row.source === 'stock') {
                 return [{label: 'Edit copy', disabled: Boolean(locked), title: locked || 'Save your own description of this item', run: () => save('Edit a copy of ' + (row.item.name || row.item.baseid), row.item, true)}];
             }
@@ -73,6 +79,15 @@ SynthUi.page('descriptions', ctx => {
         const {baseid, plugin, name, description} = row.item;
         const snapshot = {baseid, plugin, name, description};
         await library.removeAuthored(row.item, snapshot, label);
+    };
+
+    // An automatic description is not an edit API record: delete it through the library route.
+    const removeAuto = row => {
+        const label = row.item.name || row.item.baseid;
+        if (!window.confirm('Delete the automatic description of ' + label + '? It is not written again.')) return;
+        return library.write(() => ctx.api.json(ctx.url.root('/library/items/auto-delete'), {method: 'POST', purpose: ctx.api.EDIT,
+            body: {plugin: row.item.plugin, baseid: row.item.baseid, csrf_token: ctx.root.dataset.csrf || ''}, signal: ctx.signal}),
+            'Automatic description of ' + label + ' deleted.');
     };
 
     ctx.root.querySelector('[data-library-add]').addEventListener('click', () => save('Add a description', null, false));

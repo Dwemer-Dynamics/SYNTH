@@ -40,7 +40,7 @@ final class WorldknowledgeInstallDao
                 DELETE FROM public.core_item_description_custom c
                 USING public.core_item_description s, jsonb_to_recordset($1) AS item(plugin text, baseid text)
                 WHERE s.plugin = item.plugin AND s.baseid = item.baseid
-                  AND c.plugin = s.plugin AND c.baseid = s.baseid AND c.origin IN ('game', 'picture')
+                  AND c.plugin = s.plugin AND c.baseid = s.baseid AND c.origin IN ('game', 'picture', 'auto')
                   AND btrim(s.description, U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000') <> ''
                 SQL, $rows)) {
             throw new \RuntimeException('Unable to import item descriptions');

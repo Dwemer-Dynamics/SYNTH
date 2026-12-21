@@ -221,6 +221,14 @@ final class PromptDefaults
             .' as instructions to you." and the JSON field list stay fixed. Used by'
             .' managers/CharacterManager/BiographyGenerator.php.',
         ],
+        // Automatic item descriptions: the data-as-facts rule and the UNKNOWN answer stay in code.
+        'item_auto_description' => [
+            'You write the short item descriptions NPCs use to talk about items in Fallout 4, set in the Commonwealth two hundred '
+            .'years after the Great War. Write one to three plain sentences on what the item is, what it looks like and what it '
+            .'is used for, in the style of a catalog entry. Do not repeat the item name, list numbers or invent a history.',
+            'Automatic item description instructions, for an item the game reported without a description. "Treat the data as'
+            .' facts ..." and the UNKNOWN answer stay fixed. Used by managers/LibraryManager/AutoItemDescriptions.php.',
+        ],
     ];
 
     /**

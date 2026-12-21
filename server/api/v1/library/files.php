@@ -11,6 +11,7 @@
  * - POST library/{kind}/delete-all    {csrf_token, confirm}: deletes all your entries; confirm must be the typed words
  *                                     (DELETE ALL BIOGRAPHIES, DELETE ALL DESCRIPTIONS or DELETE ALL ARTICLES). Stock stays.
  * - POST library/worldknowledge/catalog-sync  {csrf_token}: reinstalls the shipped World Knowledge catalog; your articles stay.
+ * - POST library/items/auto-delete    {csrf_token, plugin, baseid}: deletes one automatic item description (origin auto).
  *
  * Gates: the management guard (allowed host, same-origin) for every route; a POST also takes the edit API's write gate
  * (LocalAccess and "X-Synth-Request: edit-api") and the dashboard session token. Answers are never cached; a failure logs
@@ -41,7 +42,8 @@ if (!isset($route, $method)) {
     $isWrite = $method === 'POST';
     $authored = $action === 'import/review' && $kind !== 'worldknowledge';
     $known = $isWrite
-        ? ($kind === 'worldknowledge' ? ['import', 'delete-all', 'catalog-sync'] : ['import/review', 'delete-all'])
+        ? ($kind === 'worldknowledge' ? ['import', 'delete-all', 'catalog-sync']
+            : ['import/review', 'delete-all', ...($kind === 'items' ? ['auto-delete'] : [])])
         : ['export.csv', 'example.csv'];
     if (!isset($words[$kind]) || !in_array($action, $known, true)) {
         synthApiRefuse(404, 'Unknown library route.', 'unknown_route');
@@ -69,8 +71,15 @@ if (!isset($route, $method)) {
         \Synth\Lib\RequestBody::limit(4096);
         $raw = \Synth\Lib\RequestBody::read();
         $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 4) : null;
-        $allowed = $action === 'delete-all' ? ['csrf_token', 'confirm'] : ['csrf_token'];
-        if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []) {
+        $allowed = match ($action) {
+            'delete-all' => ['csrf_token', 'confirm'],
+            'auto-delete' => ['csrf_token', 'plugin', 'baseid'],
+            default => ['csrf_token'],
+        };
+        $key = static fn (mixed $part): bool => is_string($part) && $part !== '' && strlen($part) <= 512
+            && preg_match('/[\x00-\x1f\x7f]/', $part) !== 1;
+        if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []
+            || ($action === 'auto-delete' && (!$key($body['plugin'] ?? null) || !$key($body['baseid'] ?? null)))) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(' and ', $allowed) . '.', 'bad_body');
             return;
         }
@@ -132,6 +141,12 @@ if (!isset($route, $method)) {
             synthApiSend(200, ['ok' => true] + $library->import($file[0], $file[1]));
         } elseif ($action === 'delete-all') {
             $library->deleteAll();
+            synthApiSend(200, ['ok' => true]);
+        } elseif ($action === 'auto-delete') {
+            if (!\Synth\Core\Entities\System\ItemDescriptionCustom::deleteAuto(\Synth\Bootstrap::db(), $body['plugin'], $body['baseid'])) {
+                synthApiRefuse(404, 'That automatic description no longer exists.', 'not_found');
+                return;
+            }
             synthApiSend(200, ['ok' => true]);
         } elseif ($action === 'catalog-sync') {
             require_once $root . '/managers/WorldKnowledgeManager/Native/worldknowledge_catalog.php';

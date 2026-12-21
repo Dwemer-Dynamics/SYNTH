@@ -271,7 +271,7 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
             if (empty($candidate['local'])) continue;
             $record = $itemDaos[0]->recordByKey($candidate['plugin'], $candidate['baseid']);
             $candidateRows[$key]['custom'] = $record;
-            if (in_array($record['origin'] ?? null, ['game', 'picture'], true)) {
+            if (in_array($record['origin'] ?? null, ['game', 'picture', 'auto'], true)) {
                 $candidateRows = [$key => $candidateRows[$key]] + $candidateRows;
             }
         }
@@ -288,7 +288,7 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
 
             $origin = $record['origin'] ?? 'stock';
             unset($record['origin']);
-            if (in_array($origin, ['game', 'picture'], true)) {
+            if (in_array($origin, ['game', 'picture', 'auto'], true)) {
                 // Empty picture placeholders still participate in owner and alias precedence.
                 if ($allowGenerated && !empty($candidateRow['local'])) {
                     $preferred = ItemDescriptionResolver::readMapped($candidateRow['plugin'], $candidateRow['baseid'],
@@ -419,7 +419,7 @@ function synthLookupCapturedEquipmentDescription(string $formId, string $plugin)
     // Do not use wildcard, bare runtime-ID or name fallbacks across plugins.
     try {
         $row = \Synth\Core\DbManager\Dao\ItemDescriptionCustomDao::current($db)->requireReadableRecord($plugin, $localFormId);
-        if (in_array($row['origin'] ?? null, ['game', 'picture'], true)) {
+        if (in_array($row['origin'] ?? null, ['game', 'picture', 'auto'], true)) {
             $preferred = ItemDescriptionResolver::readMapped($plugin, $localFormId, strtoupper(substr($formId, 2)), $db);
             if ($preferred === null || $preferred['plugin'] !== $plugin || $preferred['baseid'] !== $localFormId) {
                 return null;

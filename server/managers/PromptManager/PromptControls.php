@@ -31,6 +31,7 @@ final class PromptControls
         'character_draft' => ['Character draft', 2048,
             'You are a writing assistant. Examine this character sheet and any dialogue or events provided from the fictional universe of Fallout.', []],
         'biography_first_draft' => ['First biography', 2500, 'Write in English, in the third person.', ['biography_first_draft']],
+        'item_auto_description' => ['Automatic item descriptions', 200, 'Write in English.', ['item_auto_description']],
         'bgl_life' => ['Background Life thoughts, diaries and letters', 1500,
             'Write in English, in the first person, as {name}.',
             ['bgl_thought_style', 'bgl_diary_style', 'bgl_letter_style', 'bgl_letter_reply_style']],

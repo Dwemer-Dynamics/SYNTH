@@ -13,6 +13,7 @@
 #include "core/cancellation.hpp"
 #include "protocol/v1_codec.hpp"
 #include "protocol/recent_history.hpp"
+#include "protocol/item_describe_codec.hpp"
 #include "net/notify_wake.hpp"
 #include "features/plugins/PluginActions.h"
 
@@ -2597,6 +2598,33 @@ public:
             }, [this, &cancelled] { return halted_.load(std::memory_order_acquire) || (cancelled && cancelled()); });
             if (!result.delivered() || result.response.status != 200) return std::nullopt;
             return protocol_native::decode_spectator_state(result.response.body);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
+    // Network worker: one automatic item description report (POST /api/v1/items/describe) for the current generation. The
+    // server's outcome, or nullopt when the session is not ready, the request failed or the answer was malformed.
+    [[nodiscard]] std::optional<std::string> describe_item(const protocol_native::ItemDescribeRequest& request,
+                                                           const Cancelled& cancelled) {
+        try {
+            std::string body;
+            {
+                std::scoped_lock state_lock{state_mutex_};
+                require_ready();
+                body = protocol_native::encode_item_describe(options_.runtime_session_id, generation_, request);
+            }
+            const auto result = transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/items/describe",
+                .content_type = "application/json",
+                .body = std::move(body),
+                .timeout_ms = 4'000,
+                .accept = "application/json",
+                .maximum_response_bytes = 1024U,
+            }, [this, &cancelled] { return halted_.load(std::memory_order_acquire) || (cancelled && cancelled()); });
+            if (!result.delivered() || result.response.status != 200) return std::nullopt;
+            return protocol_native::decode_item_describe_result(result.response.body);
         } catch (const std::exception&) {
             return std::nullopt;
         }

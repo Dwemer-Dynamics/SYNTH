@@ -145,6 +145,8 @@ $SHORTER_NEARBY_ITEM_LIST=false; //Group duplicate nearby ground items into one 
 $EVENT_TYPE_FILTER=""; //Comma-separated list of event types to exclude from context generation.
 $GROUND_ITEMS_DESCRIPTIONS_ONLY=false; //Only show nearby ground items that have descriptions in the database.
 $INVENTORY_ITEMS_DESCRIPTIONS_ONLY=false; //Only show inventory items that have descriptions in the database.
+$ITEM_AUTO_DESCRIPTIONS_ENABLED=false; //Writes a short description for items the game reports without one. Uses the Small Background connector.
+$ITEM_AUTO_DESCRIPTIONS_PER_HOUR=20; //Most automatic item descriptions written per hour. Range: 1-120.
 $HIDE_AMBIENT_COMBAT=false; //Hide ambient NPC-to-NPC combat deaths from context.
 
 //[AI/LLM Service Selection]

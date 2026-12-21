@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/item-describe.schema.json",
+  "title": "SYNTH automatic item description report (POST /api/v1/items/describe): one item the player saw or carries, with its base form identity and the game's own text and stats, so the server can describe an item that has no description",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "session_id",
+    "generation",
+    "plugin",
+    "local_form_id",
+    "runtime_form_id",
+    "name",
+    "form_type"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.item.describe.v1"
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "plugin": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 255,
+      "pattern": "^[^/\\\\|\\x00-\\x1f\\x7f]+\\.(esp|esm|esl|ESP|ESM|ESL)$"
+    },
+    "local_form_id": {
+      "type": "string",
+      "pattern": "^00[0-9A-F]{6}$"
+    },
+    "runtime_form_id": {
+      "type": "string",
+      "pattern": "^(?!FF)[0-9A-F]{8}$"
+    },
+    "name": {
+      "$ref": "#/$defs/label"
+    },
+    "form_type": {
+      "enum": [
+        "weapon",
+        "armor",
+        "aid",
+        "book",
+        "misc",
+        "ammo",
+        "key",
+        "ingredient",
+        "note"
+      ]
+    },
+    "game_text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "value": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000
+    },
+    "weight": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "damage": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "armor_rating": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "ammo": {
+      "$ref": "#/$defs/label"
+    },
+    "effects": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/label"
+          },
+          "magnitude": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\x00-\\x1f\\x7f]*\\S[^\\x00-\\x1f\\x7f]*$"
+    }
+  }
+}

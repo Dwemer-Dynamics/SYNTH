@@ -109,7 +109,7 @@ final class ItemDescriptionResolver
             $tier = match ($origin) {
                 'manual', 'import' => 0,
                 'stock' => 1,
-                'game', 'picture' => 2,
+                'game', 'picture', 'auto' => 2,
                 default => null,
             };
             if ($tier === null) {
