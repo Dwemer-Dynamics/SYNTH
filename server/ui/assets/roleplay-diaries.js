@@ -351,11 +351,28 @@ SynthUi.page('roleplay-diaries', ctx => {
     let book = null;
     let at = 0;
     let reading = 0;
-    // A Fallout "YYYY-MM-DD HH:MM" as "23 October 2287, 14:05"; entries without a game time show their real date.
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        let date = null;
+        if (value instanceof Date) date = value;
+        else if (typeof value === 'number' && Number.isFinite(value)) date = new Date(value > 1e12 ? value : value * 1000);
+        else date = new Date(String(value));
+        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    // A Fallout "YYYY-MM-DD HH:MM" as "23 October 2287, 14:05"; entries without a game time show their local time.
     const dateOf = entry => {
         const m = /^(\d{1,4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(entry.date ?? ''));
         if (m) return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${Number(m[1])}, ${m[4]}`;
-        return Number(entry.localts) > 0 ? new Date(Number(entry.localts) * 1000).toISOString().slice(0, 10) + ' (real time)' : '';
+        if (Number(entry.localts) > 0) {
+            const formatted = formatLocalTime(new Date(Number(entry.localts) * 1000).toISOString());
+            const split = formatted.lastIndexOf(' ');
+            return split > 0 ? `${formatted.slice(0, split)}, ${formatted.slice(split + 1)}` : formatted;
+        }
+        return '';
     };
     const remember = () => history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'diaries', npc: book?.npc ?? '',
         entry: book && at != null ? at + 1 : '', view: view === 'list' ? view : ''}));
@@ -498,6 +515,58 @@ SynthUi.page('roleplay-diaries', ctx => {
     const editor = root.querySelector('[data-editor]');
     let editing = null;
     const editorForm = root.querySelector('[data-editor-form]');
+    // Upgrade edit dialog to shared .synth-dialog-head / .synth-dialog-close / .synth-dialog-foot layout.
+    const editorHead = editorForm?.querySelector('.control-dialog-head');
+    if (editorHead) {
+        editorHead.classList.add('synth-dialog-head');
+        const saveBtn = editorHead.querySelector('[value="save"]');
+        const cancelBtn = editorHead.querySelector('[value="cancel"]');
+        editorHead.querySelector('.control-dialog-actions')?.remove();
+        const closeX = h('button', {type: 'button', class: 'synth-dialog-close', 'aria-label': 'Close', text: '×'});
+        closeX.addEventListener('click', () => editor.close());
+        editorHead.append(closeX);
+        if (cancelBtn) {
+            cancelBtn.type = 'button';
+            cancelBtn.removeAttribute('formnovalidate');
+            cancelBtn.addEventListener('click', () => editor.close('cancel'));
+        }
+        if (cancelBtn || saveBtn) {
+            editorForm.append(h('div', {class: 'synth-dialog-foot'}, cancelBtn, saveBtn));
+        }
+    }
+    const openTypedConfirm = ({title, description, word, okLabel}) => new Promise(resolve => {
+        const input = h('input', {type: 'text', name: 'confirm', autocomplete: 'off', spellcheck: 'false'});
+        const okBtn = h('button', {type: 'submit', class: 'danger', disabled: true, text: okLabel});
+        const cancelBtn = h('button', {type: 'button', text: 'Cancel'});
+        const closeBtn = h('button', {type: 'button', class: 'synth-dialog-close', 'aria-label': 'Close', text: '×'});
+        const confirmDialog = h('dialog', {class: 'roleplay-confirm-dialog', 'aria-labelledby': 'diary-confirm-title'},
+            h('form', {method: 'dialog'},
+                h('div', {class: 'synth-dialog-head'},
+                    h('h2', {id: 'diary-confirm-title', class: 'synth-keep-case', text: title}), closeBtn),
+                h('p', {text: description}),
+                h('label', {class: 'roleplay-confirm-label synth-keep-case'}, h('span', {}, 'Type ', h('code', {text: word}), ' to confirm'), input),
+                h('div', {class: 'synth-dialog-foot'}, cancelBtn, okBtn)));
+        let settled = false;
+        const finish = confirmed => {
+            if (settled) return;
+            settled = true;
+            confirmDialog.close();
+            confirmDialog.remove();
+            resolve(confirmed);
+        };
+        input.addEventListener('input', () => { okBtn.disabled = input.value.trim() !== word; });
+        cancelBtn.addEventListener('click', () => finish(false));
+        closeBtn.addEventListener('click', () => finish(false));
+        confirmDialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
+        confirmDialog.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault();
+            if (input.value.trim() !== word) return;
+            finish(true);
+        });
+        root.append(confirmDialog);
+        confirmDialog.showModal();
+        input.focus();
+    });
     // Block competing mutations, including a second editor after cancelling a pending save.
     const actions = root.querySelectorAll('[data-edit], [data-delete], [data-delete-all]');
     const write = async (path, method, body) => {
@@ -572,11 +641,13 @@ SynthUi.page('roleplay-diaries', ctx => {
     });
     root.querySelector('[data-delete-all]').addEventListener('click', async () => {
         const words = 'DELETE ALL DIARIES';
-        const typed = window.prompt(`This deletes every diary entry, sent letter and journal note, and cannot be undone. Export first to keep a copy.
-
-Type ${words} to continue.`);
-        if (typed === null) return;
-        if (typed.trim() !== words) { toast('Nothing was deleted: the words did not match.', {kind: 'error'}); return; }
+        const confirmed = await openTypedConfirm({
+            title: 'Delete all diaries?',
+            description: 'This deletes every diary entry, sent letter and journal note, and cannot be undone. Export first to keep a copy.',
+            word: words,
+            okLabel: 'Delete All Diaries',
+        });
+        if (!confirmed) return;
         try {
             const result = await write('delete-all', 'POST', {confirm: words});
             if (!mounted()) return;

@@ -34,16 +34,26 @@
         const dialogFields = dialog.querySelector('[data-manual-fields]');
         const dialogSave = dialog.querySelector('[data-manual-save]');
 
+        // Adopt the shared dialog frame on the manual-fact dialog and clarify save-rollback behavior.
+        dialog.querySelector('.library-dialog-head')?.classList.add('synth-dialog-head');
+        dialog.querySelector('[data-manual-close]')?.classList.add('synth-dialog-close');
+        dialog.querySelector('.library-dialog-actions')?.classList.add('synth-dialog-foot');
+        const sectionLead = sec.querySelector('.wk-section-head p.synth-muted');
+        if (sectionLead) {
+            sectionLead.textContent = 'Inspect active-save updates and manage manual facts. Loading an earlier save discards gameplay-learned facts from after that load point, while manually added facts stay unless suppressed or deleted here.';
+        }
+
         let editingUpdate = null;
 
         const openFactModal = (item = null) => {
             editingUpdate = item;
-            dialogTitle.textContent = item ? `Edit Manual Fact #${item.update_id} (${item.topic})` : 'Add Manual Playthrough Fact';
+            dialogTitle.textContent = item ? `Edit Fact For This Save (${item.topic})` : 'Add A Fact To This Save';
             const errLine = h('p', {class: 'synth-status', 'data-manual-error': '', role: 'alert'});
             dialogFields.replaceChildren(
+                h('p', {class: 'wk-rollback-note', text: 'Appended to one existing article for the active save only. Loading an earlier save keeps manually added facts, whereas gameplay-learned facts after the load point are discarded. Suppress or delete it here if you no longer want it.'}),
                 errLine,
                 h('fieldset', {},
-                    h('legend', {text: 'Manual Playthrough Fact'}),
+                    h('legend', {text: 'Manual Save Fact'}),
                     h('label', {class: 'library-field'},
                         h('span', {text: 'Topic Slug'}),
                         h('input', {
@@ -57,7 +67,7 @@
                     ),
                     h('label', {class: 'library-field'},
                         h('span', {text: 'Basic Fact Text'}),
-                        h('textarea', {name: 'basic_text', rows: 3, text: item?.basic_text || '', placeholder: 'Short Commonwealth fact appended for this playthrough…'})
+                        h('textarea', {name: 'basic_text', rows: 3, text: item?.basic_text || '', placeholder: 'Short Commonwealth fact appended for this save…'})
                     ),
                     h('label', {class: 'library-field'},
                         h('span', {text: 'Basic Tags (optional)'}),
@@ -163,12 +173,12 @@
             const items = Array.isArray(res.items) ? res.items : [];
             if (!items.length) {
                 status(statusLine, res.playthrough_id
-                    ? `No playthrough updates found for ${res.playthrough_id}.`
-                    : 'No active playthrough updates yet.');
-                tbody.replaceChildren(h('tr', {}, h('td', {colspan: 5, class: 'synth-muted', text: 'No updates recorded.'})));
+                    ? 'No updates found for this save.'
+                    : 'No save is active yet. Load a save in Fallout 4 first.');
+                tbody.replaceChildren(h('tr', {}, h('td', {colspan: 5, class: 'synth-muted', text: 'No updates recorded for this save.'})));
                 return;
             }
-            status(statusLine, `Showing ${items.length} of ${Number(res.total || items.length)} updates for ${res.playthrough_id || 'active playthrough'}.`);
+            status(statusLine, `Showing ${items.length.toLocaleString('en-US')} of ${Number(res.total || items.length).toLocaleString('en-US')} updates for this save.`);
             tbody.replaceChildren(...items.map(item => {
                 const suppressed = item.status === 'suppressed';
                 const visBtn = h('button', {
@@ -196,7 +206,7 @@
                 }
 
                 return h('tr', {class: suppressed ? 'is-suppressed' : '', 'data-update-id': String(item.update_id)},
-                    h('td', {class: 'synth-mono'}, item.topic, item.rule_id ? h('div', {class: 'wk-sub-meta', text: item.rule_id}) : null),
+                    h('td', {class: 'synth-mono', title: item.rule_id ? `Rule ID: ${item.rule_id}` : ''}, item.topic),
                     h('td', {}, h('span', {class: 'wk-source-pill is-' + (item.source === 'manual' ? 'manual' : 'stock'), text: item.source + (item.gameplay_kind ? `/${item.gameplay_kind}` : '')})),
                     h('td', {}, h('span', {class: 'synth-pill' + (suppressed ? '' : ' is-ok'), text: item.status})),
                     h('td', {}, ...(lines.length ? lines : [h('span', {class: 'synth-muted', text: '—'})])),
@@ -206,7 +216,7 @@
         };
 
         const load = async () => {
-            status(statusLine, 'Loading playthrough updates…');
+            status(statusLine, 'Loading active save updates…');
             try {
                 const qs = SynthUi.url.query({
                     source: filterForm.elements.source.value,

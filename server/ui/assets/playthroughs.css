@@ -31,9 +31,9 @@
 .playthroughs-page .playthrough-dialog-counts { display: grid; grid-template-columns: 1fr auto; max-height: 14rem; overflow: auto; margin: 8px 0; font-size: .875rem; }
 .playthroughs-page .playthrough-dialog-counts > * { margin: 0; padding: 4px 6px; border-bottom: 1px solid var(--synth-border); }
 .playthroughs-page .playthrough-dialog-counts dd { text-align: right; font-variant-numeric: tabular-nums; }
-.playthroughs-page .playthrough-confirm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 12px; }
-.playthroughs-page .playthrough-confirm input { box-sizing: border-box; min-width: 0; max-width: 100%; }
-.playthroughs-page .playthrough-dialog-actions { justify-content: flex-end; margin-top: 12px; }
+.playthroughs-page .playthrough-confirm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 12px; text-transform: none; }
+.playthroughs-page .playthrough-confirm input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 22rem; }
+.playthroughs-page .playthrough-dialog-actions { justify-content: flex-end; }
 @media (max-width: 600px) {
     .playthroughs-page .playthrough-dialog button, .playthroughs-page [data-delete] { min-height: 44px; }
 }

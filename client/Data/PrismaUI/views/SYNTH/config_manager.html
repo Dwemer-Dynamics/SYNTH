@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH Settings</title>
     <link rel="stylesheet" href="config_manager.css?web=1">
+    <script defer src="dropdown.js"></script>
     <script defer src="config_manager.js?v=settings-editors-1"></script>
 </head>
 <body>
@@ -46,7 +47,7 @@
                 <button id="global-life" class="sub-tab active" type="button" role="tab" aria-selected="true" aria-controls="global-rows" disabled>Background Life</button>
             </div>
             <div id="global-rows" class="settings-section settings-grid" role="tabpanel" aria-labelledby="global-life"></div>
-            <footer class="global-actions">
+            <footer class="global-actions" hidden>
                 <button class="button" type="button" id="globals-discard" disabled>Discard</button>
                 <button class="button" type="button" id="globals-save" disabled>Save Global Settings</button>
             </footer>
@@ -102,7 +103,7 @@
         <header class="panel-header">
             <div>
                 <h2 id="known-title">Known NPC</h2>
-                <p>Read only</p>
+                <p>Read-only</p>
             </div>
             <button id="known-close" class="icon-button" type="button" aria-label="Back to results" autofocus>&times;</button>
         </header>

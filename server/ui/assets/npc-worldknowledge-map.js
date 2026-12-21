@@ -174,7 +174,7 @@
         const summary = el('span', {class: 'wk-map-summary', role: 'status'});
         const refreshBtn = el('button', {type: 'button', class: 'btn-sm', 'data-wk-refresh': '', text: 'Refresh'});
 
-        const toolbar = el('div', {class: 'wk-map-tools'},
+        const toolbar = el('div', {class: 'wk-map-tools', title: 'Every World Knowledge article this NPC can read in the active save, grouped by why.'},
             search,
             el('div', {class: 'wk-map-filters'},
                 el('label', {class: 'wk-map-toggle'}, commonBox, 'Include Common'),
@@ -231,7 +231,7 @@
         const reader = el('section', {class: 'wk-map-details', 'aria-label': 'Article reader preview', 'aria-live': 'polite'},
             el('p', {class: 'wk-map-loading', text: 'Select any topic orb or list item to preview the exact knowledge as this NPC reads it.'})
         );
-        const listHeading = el('h3', {class: 'wk-map-list-title'});
+        const listHeading = el('h3', {class: 'wk-map-list-title synth-keep-case'});
         const listEl = el('ul', {class: 'wk-map-list'});
         const side = el('div', {class: 'wk-map-side'}, reader, listHeading, listEl);
 
@@ -578,7 +578,8 @@
                     onClick: () => showArticlePreview(item),
                 }));
             } else {
-                listHeading.textContent = `Knowledge Groups (${num(state.groups.length)})`;
+                const count = state.groups.length;
+                listHeading.textContent = count ? `${npcName} · ${num(count)} ${count === 1 ? 'group' : 'groups'}` : 'No Knowledge Groups';
                 rows = state.groups.map(g => makeRow({
                     id: 'g:' + g.key,
                     kind: g.kind,
@@ -651,6 +652,7 @@
                 }));
             }
 
+            const sectors = [];
             if (groups.length === 0) {
                 emptyPill.hidden = false;
                 emptyPill.textContent = search.value.trim()
@@ -660,7 +662,6 @@
             } else {
                 emptyPill.hidden = true;
                 // Compute angular sectors for each group
-                const sectors = [];
                 if (activeOpen && groups.length > 1) {
                     const openSpan = TAU * 0.62;
                     const restSpan = (TAU - openSpan) / (groups.length - 1);
@@ -952,11 +953,14 @@
                     text: initialsOf(npcName),
                 }));
             }
+            // Place the centre name above the portrait when a group orb sits directly below (e.g. odd group counts).
+            const hasOrbBelow = sectors.some(s => Math.abs(Math.atan2(Math.sin(s.a - Math.PI / 2), Math.cos(s.a - Math.PI / 2))) < 0.6);
+            const nameY = hasOrbBelow ? (cy - centreR - 8) : (cy + centreR + 14);
             centreNode.append(
                 svgEl('circle', {cx, cy, r: centreR, class: 'wk-map-centre-rim'}),
                 svgEl('text', {
                     x: cx,
-                    y: cy + centreR + 14,
+                    y: nameY,
                     'text-anchor': 'middle',
                     'font-size': narrow ? 11 : 12,
                     class: activeOpen ? 'wk-map-back' : 'wk-map-centre-name',

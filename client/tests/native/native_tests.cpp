@@ -8,6 +8,7 @@
 #include "fallout/fake_fallout_runtime.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "voice/voice_sample_resolver.hpp"
+#include "voice/voice_sample_worker.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -770,6 +771,132 @@ void test_object_npc_parse_and_privacy() {
     CHECK(object_npcs.is_private_actor(priv_actor));
 }
 
+
+void test_voice_types_reporting() {
+    using namespace synth::voice;
+    using namespace synth;
+
+    SampleIndex::Samples samples;
+    samples.emplace("npcmpiper", Sample{"npcmpiper", "sound/voice/fallout4.esm/npcmpiper/a.fuz", {}, 0, 0, 80'000, false, true});
+    samples.emplace("npcmpaladindanse", Sample{"npcmpaladindanse", "sound/voice/fallout4.esm/npcmpaladindanse/a.fuz", {}, 0, 0, 80'000, false, true});
+    samples.emplace("../unsafe", Sample{"../unsafe", "bad", {}, 0, 0, 80'000, false, true});
+
+    const auto ids = collect_voice_ids(samples);
+    CHECK(ids.size() == 2);
+    CHECK(ids[0] == "npcmpaladindanse");
+    CHECK(ids[1] == "npcmpiper");
+
+    // Request encoding for initial (final=false) and completion (final=true, unavailable=N).
+    const auto initial_body = json::parse(encode_voice_types_request(ids, false));
+    CHECK(initial_body.is_object());
+    CHECK(initial_body.find("type") && initial_body.find("type")->as_string() == "tts.voice_types");
+    CHECK(initial_body.find("voice_types") && initial_body.find("voice_types")->as_array().size() == 2);
+    CHECK(initial_body.find("voice_ids") && initial_body.find("voice_ids")->as_array().size() == 2);
+    CHECK(initial_body.find("final") && !initial_body.find("final")->as_bool());
+    CHECK(initial_body.find("unavailable") == nullptr);
+
+    const auto final_body = json::parse(encode_voice_types_request(ids, true, 3));
+    CHECK(final_body.find("final") && final_body.find("final")->as_bool());
+    CHECK(final_body.find("unavailable") && final_body.find("unavailable")->as_uint64() == 3);
+
+    const auto voice_types_only = json::parse(encode_voice_types_request(ids, true, 0, VoiceTypesWireStyle::voice_types));
+    CHECK(voice_types_only.find("type") == nullptr);
+    CHECK(voice_types_only.find("voice_ids") == nullptr);
+    CHECK(voice_types_only.find("voice_types") && voice_types_only.find("voice_types")->as_array().size() == 2);
+    CHECK(voice_types_only.find("final") && voice_types_only.find("final")->as_bool());
+    CHECK(voice_types_only.find("unavailable") && voice_types_only.find("unavailable")->as_uint64() == 0);
+
+    // Missing list parsing: normalizes case and rejects malformed/non-array bodies cleanly.
+    const auto parsed_missing = parse_missing_voice_types(R"({"type":"tts.voice_types","missing":["NPCMPiper","../bad",123]})");
+    CHECK(parsed_missing.has_value() && parsed_missing->size() == 1 && parsed_missing->contains("npcmpiper"));
+    CHECK(!parse_missing_voice_types("not json").has_value());
+    CHECK(!parse_missing_voice_types(R"({"missing":"not-an-array"})").has_value());
+
+    struct RecordingTransport final : client::IHttpTransport {
+        std::vector<client::HttpRequest> seen;
+        std::function<client::HttpResult(const client::HttpRequest&)> handler;
+        client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+            seen.push_back(request);
+            return handler(request);
+        }
+        void cancel_all() noexcept override {}
+    };
+
+    const auto never_cancelled = [] { return false; };
+
+    // Supported server: initial final=false returns missing subset, skips ready voices, final=true on clean finish.
+    {
+        RecordingTransport transport;
+        transport.handler = [](const client::HttpRequest& req) -> client::HttpResult {
+            CHECK(req.method == client::HttpMethod::post);
+            CHECK(req.target == "/api/v1/tts/voice-types");
+            CHECK(req.content_type == "application/json");
+            const auto doc = json::parse(req.body);
+            const bool is_final = doc.find("final") && doc.find("final")->as_bool();
+            return {client::TransportFailure::none, {200, "application/json",
+                is_final ? R"({"type":"tts.voice_types","voice_types":2,"missing":[]})"
+                         : R"({"type":"tts.voice_types","voice_types":2,"missing":["npcmpiper"]})"}};
+        };
+        const auto init = post_voice_types(transport, ids, false, 0, never_cancelled);
+        CHECK(init.supported && init.style == VoiceTypesWireStyle::combined);
+        CHECK(init.missing.has_value() && init.missing->size() == 1 && init.missing->contains("npcmpiper"));
+        CHECK(voice_sync_action(true, "npcmpaladindanse", init) == VoiceSyncAction::skip_ready);
+        CHECK(voice_sync_action(true, "npcmpiper", init) == VoiceSyncAction::import_direct);
+        CHECK(voice_sync_action(false, "npcmpaladindanse", init) == VoiceSyncAction::probe_then_import);
+        CHECK(should_finalize_voice_types(true, init, 0, false));
+        CHECK(!should_finalize_voice_types(true, init, 1, false));
+        CHECK(!should_finalize_voice_types(true, init, 0, true));
+        CHECK(!should_finalize_voice_types(false, init, 0, false));
+        const auto done = post_voice_types(transport, ids, true, 0, never_cancelled, init.style);
+        CHECK(done.supported && transport.seen.size() == 2);
+        const auto second = json::parse(transport.seen[1].body);
+        CHECK(second.find("final") && second.find("final")->as_bool());
+        CHECK(second.find("unavailable") && second.find("unavailable")->as_uint64() == 0);
+    }
+
+    // Strict server rejecting extra keys (400 on combined, 200 on voice_types-only): degrades cleanly and remembers style.
+    {
+        RecordingTransport transport;
+        transport.handler = [](const client::HttpRequest& req) -> client::HttpResult {
+            const auto doc = json::parse(req.body);
+            if (doc.find("voice_ids") != nullptr) {
+                return {client::TransportFailure::none, {400, "application/json", R"({"error":"unknown key"})"}};
+            }
+            return {client::TransportFailure::none, {200, "application/json", R"({"missing":["npcmpiper"]})"}};
+        };
+        const auto init = post_voice_types(transport, ids, false, 0, never_cancelled);
+        CHECK(init.supported && init.style == VoiceTypesWireStyle::voice_types);
+        CHECK(transport.seen.size() == 2);
+        const auto done = post_voice_types(transport, ids, true, 0, never_cancelled, init.style);
+        CHECK(done.supported && transport.seen.size() == 3);
+    }
+
+    // Older server (404): zero retries, falls back cleanly to /vsx.php probe+import, never finalizes.
+    {
+        RecordingTransport transport;
+        transport.handler = [](const client::HttpRequest&) -> client::HttpResult {
+            return {client::TransportFailure::none, {404, "application/json", R"({"error":"Route not found"})"}};
+        };
+        const auto init = post_voice_types(transport, ids, false, 0, never_cancelled);
+        CHECK(!init.supported && !init.missing.has_value());
+        CHECK(transport.seen.size() == 1);
+        CHECK(voice_sync_action(true, "npcmpiper", init) == VoiceSyncAction::probe_then_import);
+        CHECK(!should_finalize_voice_types(true, init, 0, false));
+    }
+
+    // Unavailable / transport failure or pre-cancelled: zero exceptions, falls back cleanly.
+    {
+        RecordingTransport transport;
+        transport.handler = [](const client::HttpRequest&) -> client::HttpResult {
+            return {client::TransportFailure::server_unavailable, {}};
+        };
+        const auto init = post_voice_types(transport, ids, false, 0, never_cancelled);
+        CHECK(!init.supported && transport.seen.size() == 1);
+        const auto cancelled_init = post_voice_types(transport, ids, false, 0, [] { return true; });
+        CHECK(!cancelled_init.supported && transport.seen.size() == 1);
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -781,6 +908,7 @@ int main() {
         test_fake_runtime_flat_and_vr_pose_freshness();
         test_game_thread_dispatcher();
         test_voice_archive_bounds_and_cancellation();
+        test_voice_types_reporting();
         test_dialogue_residency_tracker();
         test_smart_wait_notice_and_byte_limit();
         test_object_npc_parse_and_privacy();

@@ -13,6 +13,6 @@
 .factions-table :is(th,td) { padding: var(--synth-space-3); border-bottom: 1px solid var(--synth-border-soft); text-align: left; }
 .factions-table th, .factions-badge { color: var(--synth-accent); }
 .factions-page :is(small,code,.factions-muted) { display: block; color: var(--synth-text-muted); overflow-wrap: anywhere; }
-.factions-pages, .factions-dialog-buttons { justify-content: center; align-items: center; }
-.factions-dialog { width: min(32rem,90vw); border: 1px solid var(--synth-accent); }
+.factions-pages { justify-content: center; align-items: center; }
+.factions-dialog { width: min(32rem, 90vw); }
 .factions-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -1021,7 +1021,7 @@ inline void draw_recent_context(const ChatPanel::Recent& lines, bool passive) {
                               line->speaker.empty() ? "" : ": ", line->text.c_str());
         if (++shown == 3 && passive) break;
     }
-    if (!shown) ImGuiMCP::TextDisabled("No recent context.");
+    if (!shown) ImGuiMCP::TextDisabled("Nothing said yet.");
 }
 
 inline void draw_chat_shortcuts() {

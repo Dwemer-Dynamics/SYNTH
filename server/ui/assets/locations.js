@@ -61,7 +61,7 @@ SynthUi.page('locations', ctx => {
             state: value('state'), playthrough: value('playthrough'), offset: '', location: ''}));
     });
 
-    const time = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; };
+    const time = value => SynthUi.formatLocalTime(value) || String(value ?? '');
     const yesNo = value => value === true ? h('span', {class: 'synth-pill is-ok', text: 'Yes'}) : value === false ? h('span', {class: 'synth-pill', text: 'No'}) : h('span', {class: 'synth-muted', text: '—'});
     const tags = list => (Array.isArray(list) && list.length ? h('div', {class: 'control-chips'}, list.map(tag => h('span', {class: 'control-chip', text: tag}))) : h('span', {class: 'synth-muted', text: '—'}));
     const ref = (plugin, baseid) => plugin + ' · ' + Number(baseid).toString(16).toUpperCase().padStart(6, '0');
@@ -175,7 +175,23 @@ SynthUi.page('locations', ctx => {
         remember(null);
         (opener?.isConnected ? opener : form.elements.q).focus();
     };
-    dialog.querySelector('[data-close]').addEventListener('click', close);
+    // Adopt shared dialog frame on Details, Edit Location and Edit Custom Place dialogs.
+    const upgradeDialog = (dlg, closeSelector, closeFn, readOnly = false) => {
+        if (!dlg) return;
+        const head = dlg.querySelector('.control-dialog-head');
+        head?.classList.add('synth-dialog-head');
+        if (readOnly && !dlg.querySelector('.synth-dialog-foot')) {
+            const footClose = h('button', {type: 'button', text: 'Close'});
+            footClose.addEventListener('click', closeFn);
+            dlg.append(h('div', {class: 'synth-dialog-foot'}, footClose));
+        }
+        dlg.querySelectorAll(closeSelector).forEach(btn => btn.addEventListener('click', closeFn));
+    };
+    const prevPager = root.querySelector('[data-previous]');
+    const nextPager = root.querySelector('[data-next]');
+    if (prevPager) prevPager.textContent = 'Previous';
+    if (nextPager) nextPager.textContent = 'Next';
+    upgradeDialog(dialog, '[data-close]', close, true);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('click', event => {
         if (event.target === dialog) { close(); return; }
@@ -221,7 +237,7 @@ SynthUi.page('locations', ctx => {
         }
     });
     const closeOverride = () => { overrideDialog.close(); override = null; overrideOpen.focus(); };
-    overrideDialog.querySelector('[data-override-cancel]').addEventListener('click', closeOverride);
+    upgradeDialog(overrideDialog, '[data-override-cancel]', closeOverride);
     overrideDialog.addEventListener('cancel', event => { event.preventDefault(); closeOverride(); });
     // Saves the given values with the revision read; "Use game values" sends all three empty.
     const saveOverride = async values => {
@@ -446,7 +462,7 @@ SynthUi.page('locations', ctx => {
             (editing?.opener?.isConnected ? editing.opener : select).focus();
             editing = null;
         };
-        editDialog.querySelector('[data-place-cancel]').addEventListener('click', closeEdit);
+        upgradeDialog(editDialog, '[data-place-cancel]', closeEdit);
         editDialog.addEventListener('cancel', event => { event.preventDefault(); closeEdit(); });
         editForm.addEventListener('submit', async event => {
             event.preventDefault();

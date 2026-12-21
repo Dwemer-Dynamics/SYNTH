@@ -44,10 +44,20 @@
 .wk-filter-row { display: flex; flex-wrap: wrap; gap: 5px; }
 .wk-search-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .wk-search-inline input { margin: 0 !important; min-width: 210px; max-width: 300px; }
-.wk-rules-table { width: 100%; min-width: 820px; }
-.wk-updates-table { width: 100%; min-width: 740px; }
+.wk-rules-table { width: 100%; min-width: 780px; border-collapse: separate; border-spacing: 0; }
+.wk-updates-table { width: 100%; min-width: 720px; border-collapse: separate; border-spacing: 0; }
+/* Keep State, This Save, and Actions cleanly separated with zero sticky-column overlap. */
+.wk-rules-table :is(th, td):nth-child(4),
+.wk-rules-table :is(th, td):nth-child(5) { white-space: nowrap; min-width: 92px; }
+.wk-rules-table :is(th, td):last-child,
+.wk-updates-table :is(th, td):last-child { position: static; white-space: nowrap; min-width: 170px; background: var(--synth-surface-1); }
 .wk-rule-append { font-size: .82rem; line-height: 1.4; margin-bottom: 4px; }
 .wk-reached-pill { margin-left: 4px; }
+.wk-json-advanced { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-2); }
+.wk-json-advanced > summary { cursor: pointer; font-weight: 600; color: var(--synth-accent); }
+.wk-json-advanced .wk-json-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.wk-json-editor { width: 100%; box-sizing: border-box; margin-top: 8px; font-family: var(--synth-font-mono); font-size: .82rem; }
+.wk-rollback-note { margin: 0 0 10px; font-size: .85rem; color: var(--synth-text-muted); }
 tr.is-suppressed > td { opacity: .55; }
 .wk-dyn-level { font-size: .82rem; line-height: 1.4; margin-bottom: 4px; }
 .wk-dyn-label { display: inline-block; margin-right: 6px; color: var(--synth-accent); font-size: .7rem; font-weight: 700; letter-spacing: .04em; }

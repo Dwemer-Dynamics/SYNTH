@@ -24,6 +24,18 @@ SynthUi.page('bgl', ctx => {
 
     const REASONS = {companion: 'Companion', met: 'Talked with you', manual: 'Added by you'};
     const base = () => url.root('/edit/bgl/' + encodeURIComponent(pt));
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
     const formName = form => form ? (form.name || form.form_id) : '';
 
     // Where the NPC is, as the server worked it out: seen near the player, at its routine's place, or last seen.
@@ -120,7 +132,7 @@ SynthUi.page('bgl', ctx => {
                 send.disabled = false;
             }
         });
-        return h('details', {}, h('summary', {text: 'Write a letter'}), form);
+        return h('details', {}, h('summary', {text: 'Write A Letter'}), form);
     };
 
     // Run now: queues one inner-life run of the NPC. While it waits, the button says so; the page reads the roster again until
@@ -129,7 +141,7 @@ SynthUi.page('bgl', ctx => {
     const PENDING_MAX_CHECKS = 20;
     const runButton = (npc, body) => {
         const pending = (body.run_pending || []).includes(npc.form_id);
-        const button = h('button', {type: 'button', text: pending ? 'Run queued…' : 'Run now',
+        const button = h('button', {type: 'button', text: pending ? 'Run Queued…' : 'Run Now',
             title: body.settings.life ? 'Run their inner life on the next pass (one model call).'
                 : 'Turn on Background Life: Inner Life to run NPCs.'});
         button.disabled = pending || !body.settings.life;
@@ -176,11 +188,10 @@ SynthUi.page('bgl', ctx => {
                 }
             });
             return h('tr', {class: removed ? 'synth-muted' : ''},
-                h('th', {scope: 'row', text: npc.name + (removed ? ' (removed)' : '')},
-                    h('br'), h('small', {class: 'synth-muted', text: npc.form_id})),
+                h('th', {scope: 'row', title: 'Form ID: ' + npc.form_id, text: npc.name + (removed ? ' (removed)' : '')}),
                 h('td', {text: REASONS[npc.reason] || npc.reason}),
                 h('td', {text: whereText(npc) + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
-                h('td', {text: npc.seen ? new Date(npc.seen.at).toLocaleString() : '—'}),
+                h('td', {class: 'control-nowrap'}, npc.seen ? h('time', {class: 'control-time', datetime: String(npc.seen.at ?? ''), title: String(npc.seen.at ?? ''), text: formatLocalTime(npc.seen.at)}) : '—'),
                 lifeCell(npc),
                 daysCell(npc, body.settings),
                 h('td', {}, button, !removed && ' ', !removed && runButton(npc, body), !removed && letterForm(npc, body.settings),
@@ -203,7 +214,7 @@ SynthUi.page('bgl', ctx => {
                     + (settings.letters ? ', companion letters by courier after ' + settings.letter_hours + ' game hours' : '') + ')' : 'off')
                 + ' · encounters ' + (settings.encounters ? 'on' + (settings.conversations ? ' with conversations' : '') : 'off')
                 + ' · drive mode ' + (settings.drive ? 'on' + (settings.economy ? ' with the caps economy' : '') : 'off')
-            : 'Background Life is off: the roster is kept, nothing is added or read (Settings › World rules › Background Life).';
+            : 'Background Life is off: the roster is kept, nothing is added or read (Settings › World & Lore › Background Life).';
         status(line, roster.npcs.length ? '' : 'No NPC is on the roster yet. Add one above'
             + (settings.auto_enroll ? ', or play on: companions and NPCs you talk with join on their own.' : '.'));
         window.clearTimeout(pendingTimer);

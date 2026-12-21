@@ -22,7 +22,8 @@
 [data-page="roleplay-responses"] dialog[data-dialog] { width: 90%; max-width: 1600px; max-height: 90vh; margin-top: 3vh; padding: 20px; box-sizing: border-box; }
 [data-page="roleplay-responses"] [data-dialog-body]:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 [data-page="roleplay-responses"] [data-dialog-body] > * { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-[data-page="roleplay-responses"] [data-dialog-body] :is([data-reply], [data-prompt]) { padding: 12px 14px; border-left: 4px solid var(--synth-accent); border-radius: 6px; background: var(--synth-accent-soft); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 1.05rem; line-height: 1.65; }
+[data-page="roleplay-responses"] .response-preview { color: var(--synth-text); font-weight: 500; }
+[data-page="roleplay-responses"] [data-dialog-body] :is([data-reply], [data-prompt]) { padding: 12px 14px; border: 1px solid var(--synth-border); border-left: 4px solid var(--synth-accent); border-radius: 6px; background: var(--synth-surface-2); color: var(--synth-text); font: inherit; font-size: 1.02rem; font-weight: 500; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 768px) {
     [data-page="roleplay-responses"] [data-region] { margin: 10px 0; border-radius: 0; }
     [data-page="roleplay-responses"] [data-region] table { font-size: .833333rem; }

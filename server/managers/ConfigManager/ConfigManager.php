@@ -271,7 +271,7 @@ class ConfigManager
             if (in_array($type, self::NON_EDITABLE_TYPES, true) || str_starts_with($id, 'SYNTH_DB_') || $id === 'DBDRIVER') {
                 continue;
             }
-            $definitions[$id] = [
+            $definition = [
                 'key' => $id,
                 'type' => $type,
                 'default' => $schema['default'] ?? null,
@@ -280,6 +280,13 @@ class ConfigManager
                 'global_only' => isset($globalOnly[$id]) || strval($schema['scope'] ?? '') === 'global',
                 'options' => is_array($schema['values'] ?? null) ? array_values($schema['values']) : null,
             ];
+            if (isset($schema['min']) && (is_int($schema['min']) || is_float($schema['min']))) {
+                $definition['min'] = $schema['min'];
+            }
+            if (isset($schema['max']) && (is_int($schema['max']) || is_float($schema['max']))) {
+                $definition['max'] = $schema['max'];
+            }
+            $definitions[$id] = $definition;
         }
 
         // Keep optional general rows out of the managed seed list and profile override catalog.

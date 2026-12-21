@@ -74,9 +74,7 @@ struct TradeOffer final {
 
 [[nodiscard]] inline std::string confirmation_text(const TradeOffer& offer) {
     return offer.seller_name + " offers to sell you " + std::to_string(offer.count) + " " + offer.item.display_name + " for " +
-        std::to_string(offer.price) + " caps. You have " + std::to_string(offer.buyer_caps) + " caps. Buy " +
-        std::to_string(offer.count) + " " + offer.item.display_name + " from " + offer.seller_name + " for " +
-        std::to_string(offer.price) + " caps?";
+        std::to_string(offer.price) + " caps. You have " + std::to_string(offer.buyer_caps) + " caps.";
 }
 
 namespace detail {

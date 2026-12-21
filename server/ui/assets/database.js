@@ -23,10 +23,22 @@ SynthUi.page('database', ctx => {
 
     const size = bytes => (bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + ' GB' : bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB'
         : bytes >= 1024 ? (bytes / 1024).toFixed(1) + ' KB' : bytes + ' B');
-    const when = iso => (typeof iso === 'string' ? iso.replace('T', ' ').replace('Z', ' UTC') : '');
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    const when = iso => (typeof iso === 'string' && iso.trim() ? formatLocalTime(iso) : '');
     const number = value => Number(value || 0).toLocaleString();
     const post = (path, body = {}) => api.json(url.edit('/database' + path), {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: csrf}, signal});
-    const kindLabel = {'manual': 'Manual', 'pre-restore': 'Before restore', 'pre-reset': 'Before reset', 'pre-delete': 'Before playthrough delete'};
+    const kindLabel = {'manual': 'Manual', 'pre-restore': 'Before restore', 'pre-reset': 'Before reset', 'pre-delete': 'Before save delete'};
     const sessionText = sessions => sessions.map(s => s.playthrough_id + ' (' + s.runtime_variant + ', last seen ' + when(s.last_seen) + ')').join('; ');
 
     const showLive = (sessions, minutes) => {
@@ -42,12 +54,12 @@ SynthUi.page('database', ctx => {
         }
         const counts = Object.entries(backup.row_counts || {}).map(([table, count]) => table.replace(/^core_/, '') + ' ' + number(count)).join(', ');
         return h('tr', {},
-            h('td', {class: 'control-nowrap', title: backup.id, text: when(backup.created_at)}),
+            h('td', {class: 'control-nowrap'}, h('time', {class: 'control-time', datetime: backup.created_at || '', title: backup.created_at || '', text: when(backup.created_at)})),
             h('td', {}, h('strong', {text: kindLabel[backup.kind] || backup.kind}), backup.label ? h('div', {text: backup.label}) : '',
                 backup.request_logs_included ? '' : h('div', {class: 'db-meta', text: 'Without request logs'})),
             h('td', {class: 'control-nowrap', text: size(Number(backup.bytes) || 0)}),
             h('td', {class: 'synth-mono', title: backup.database, text: String(backup.schema_version || '').replace(/^Version/, '')}),
-            h('td', {class: 'db-counts', text: counts}),
+            h('td', {class: 'db-counts'}, counts, h('details', {class: 'db-advanced'}, h('summary', {text: 'Backup ID'}), h('span', {class: 'synth-mono', text: backup.id}))),
             h('td', {class: 'db-actions'},
                 h('button', {type: 'button', 'data-download': backup.id, text: 'Download'}),
                 h('button', {type: 'button', 'data-restore': backup.id, text: 'Restore…'}),
@@ -73,7 +85,7 @@ SynthUi.page('database', ctx => {
             const backups = Array.isArray(data.backups) ? data.backups : [];
             root.querySelector('[data-rows]').replaceChildren(...backups.map(row));
             root.querySelector('[data-region]').hidden = backups.length === 0;
-            status(line, backups.length ? '' : data.ready ? 'No backups yet. Press Back up now to make the first one.' : '');
+            status(line, backups.length ? '' : data.ready ? 'No backups yet. Press Back Up Now to make the first one.' : '');
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message || 'The backups could not be read.', 'error');
         }
@@ -110,6 +122,8 @@ SynthUi.page('database', ctx => {
     root.querySelector('[data-refresh]').addEventListener('click', load);
 
     // The dialog: a title, what will happen, the word to type, and the action Confirm runs.
+    const cancelButton = dialog.querySelector('[data-dialog-cancel]');
+    const closeDialog = () => { pending = null; dialog.close(); };
     const openDialog = ({title, body, word, label, action}) => {
         pending = action;
         dialog.querySelector('[data-dialog-title]').textContent = title;
@@ -118,14 +132,17 @@ SynthUi.page('database', ctx => {
         dialog.querySelector('[data-confirm-word]').textContent = word || '';
         confirmInput.value = '';
         confirmInput.dataset.word = word || '';
+        okButton.hidden = !action;
         okButton.textContent = label;
         okButton.disabled = Boolean(word) || !action;
+        cancelButton.textContent = action ? 'Cancel' : 'Close';
         status(dialogStatus, '');
         dialog.showModal();
         if (word) confirmInput.focus();
     };
     confirmInput.addEventListener('input', () => { okButton.disabled = !pending || confirmInput.value !== confirmInput.dataset.word; });
-    dialog.querySelector('[data-dialog-cancel]').addEventListener('click', () => { pending = null; dialog.close(); });
+    cancelButton.addEventListener('click', closeDialog);
+    dialog.querySelector('[data-dialog-close]')?.addEventListener('click', closeDialog);
     dialog.querySelector('[data-dialog-form]').addEventListener('submit', event => {
         event.preventDefault();
         if (!pending || okButton.disabled) return;
@@ -151,7 +168,7 @@ SynthUi.page('database', ctx => {
             }
         } else if (button.dataset.delete) {
             const id = button.dataset.delete;
-            openDialog({title: 'Delete backup', label: 'Delete backup', word: id,
+            openDialog({title: 'Delete this backup?', label: 'Delete Backup', word: id,
                 body: [h('p', {text: 'The backup ' + id + ' will be deleted from this server. This cannot be undone.'})],
                 action: typed => run('Deleting the backup…', async () => {
                     await post('/backups/' + encodeURIComponent(id) + '/delete', {confirm: typed});
@@ -164,7 +181,7 @@ SynthUi.page('database', ctx => {
                 const schema = {same: 'It has the same schema as this server.',
                     older: 'It comes from an older schema; the server brings it up to date after the restore.',
                     newer: 'It comes from a newer server.'}[preview.schema] || '';
-                openDialog({title: 'Restore backup', label: 'Restore', word: preview.restorable ? 'RESTORE' : '',
+                openDialog({title: 'Restore this backup?', label: 'Restore', word: preview.restorable ? 'RESTORE' : '',
                     body: [h('p', {text: 'Restoring replaces the whole SYNTH database with the backup made ' + when(preview.backup.created_at)
                         + (preview.backup.label ? ' (' + preview.backup.label + ')' : '') + '. ' + schema}),
                         h('p', {text: 'A safety backup of the current database is made first. If any step fails, the database is left as it was.'}),
@@ -185,7 +202,7 @@ SynthUi.page('database', ctx => {
         try {
             const preview = await post('/reset/preview', {include_logs: root.querySelector('[data-reset-logs]').checked});
             const tables = Object.entries(preview.tables || {});
-            openDialog({title: 'Reset game data', label: 'Reset game data', word: 'RESET',
+            openDialog({title: 'Reset game data?', label: 'Reset Game Data', word: 'RESET',
                 body: [h('p', {text: number(preview.total) + ' rows will be deleted' + (tables.length ? ':' : '.')}),
                     tables.length ? h('ul', {class: 'db-reset-list'}, ...tables.slice(0, 20).map(([table, count]) => h('li', {text: table + ': ' + number(count)})),
                         tables.length > 20 ? h('li', {text: 'and ' + (tables.length - 20) + ' more tables'}) : '') : '',

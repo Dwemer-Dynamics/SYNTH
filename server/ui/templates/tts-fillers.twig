@@ -1,6 +1,6 @@
 {# Edit shared lines and preview cached NPC clips in Studio. #}
 {% extends 'layouts/tts-studio.twig' %}
-{% set page = {key: 'fillers', class: 'tts-studio-page', title: 'Filler Voices', note: 'Prepare and preview short NPC voice clips.'} %}
+{% set page = {key: 'fillers', class: 'tts-studio-page', title: 'Filler Lines', note: 'Prepare and preview short NPC voice clips.'} %}
 {% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-fillers.css">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
@@ -22,7 +22,7 @@
                 <button class="action-button save-button" type="submit" id="filler-save" disabled>Add line</button>
                 <button class="action-button" type="button" id="filler-cancel" hidden>Cancel</button>
             </div>
-            <p class="tts-hint" id="filler-limit">Maximum 64 UTF-8 bytes. Clips longer than three seconds are skipped.</p>
+            <p class="tts-hint" id="filler-limit">Up to 64 characters. Clips longer than three seconds are skipped.</p>
         </form>
         <div id="filler-custom"></div>
     </section>

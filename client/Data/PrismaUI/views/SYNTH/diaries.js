@@ -34,6 +34,7 @@ function createDiaryReader(byId, read, back, options) {
     }
 
     function clear() {
+        window.synthDropdown?.close(false);
         state();
         panel.hidden = true;
         authors.replaceChildren();
@@ -142,7 +143,7 @@ function createDiaryReader(byId, read, back, options) {
             const next = event.key === 'Home' ? 0 : event.key === 'End' ? last :
                 index + (event.key === 'ArrowDown' ? 1 : -1);
             buttons[Math.max(0, Math.min(last, next))].focus();
-        } else if (event.key === 'Escape') {
+        } else if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             if (!event.repeat) byId('diaries-close').click();
         } else if (event.key === 'Tab') {

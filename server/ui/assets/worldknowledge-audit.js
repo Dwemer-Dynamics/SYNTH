@@ -72,6 +72,7 @@ SynthUi.page('worldknowledge-audit', ctx => {
     const tbody = root.querySelector('[data-rows]');
     const form = root.querySelector('[data-filters]');
     const clearBtn = root.querySelector('[data-clear]');
+    const refreshBtn = root.querySelector('[data-refresh]');
     const pager = root.querySelector('[data-pager]');
     const prevBtn = pager.querySelector('[data-previous]');
     const nextBtn = pager.querySelector('[data-next]');
@@ -93,7 +94,7 @@ SynthUi.page('worldknowledge-audit', ctx => {
     form.elements.routing_outcome.value = state.routing_outcome;
     form.elements.request_id.value = state.request_id;
 
-    const fmtTime = iso => String(iso || '').replace('T', ' ').replace(/\.\d+/, '').replace(/\+00:00|Z$/, ' UTC');
+    const fmtTime = iso => SynthUi.formatLocalTime(iso) || String(iso || '');
     const pillTone = value => (['ok', 'grounded', 'fallback_succeeded'].includes(value)
         ? ' is-ok'
         : ['no_match', 'disabled'].includes(value) ? '' : ' is-warning');
@@ -165,7 +166,7 @@ SynthUi.page('worldknowledge-audit', ctx => {
                 : h('td', {class: 'synth-muted', text: '—'});
 
             const summaryRow = h('tr', {class: 'wk-audit-row', 'data-request-id': item.request_id || ''},
-                h('td', {text: fmtTime(item.created_at) || '—'}),
+                h('td', {title: String(item.created_at || ''), text: fmtTime(item.created_at) || '—'}),
                 reqCell,
                 h('td', {}, h('span', {class: 'synth-pill' + pillTone(item.status), text: statusMap.get(item.status) || item.status || '—'})),
                 h('td', {text: routingMap.get(item.routing_outcome) || item.routing_outcome || '—'}),
@@ -241,6 +242,8 @@ SynthUi.page('worldknowledge-audit', ctx => {
         form.elements.request_id.value = '';
         load();
     });
+
+    refreshBtn?.addEventListener('click', load);
 
     prevBtn.addEventListener('click', () => {
         state.offset = Math.max(0, state.offset - LIMIT);

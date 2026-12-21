@@ -44,7 +44,76 @@ SynthUi.page('roleplay-memories', ctx => {
         window.location.assign(pageUrl({status: chosenStatus === '' ? 'all' : chosenStatus === 'active' ? '' : chosenStatus, q: String(data.get('q') ?? '').trim()}));
     });
 
-    const time = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString().slice(0, 16).replace('T', ' ') : '';
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        let date = null;
+        if (value instanceof Date) date = value;
+        else if (typeof value === 'number' && Number.isFinite(value)) date = new Date(value > 1e12 ? value : value * 1000);
+        else {
+            const text = String(value).trim();
+            if (!text) return '';
+            const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+            date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        }
+        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    const isoOfSeconds = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString() : '';
+    const time = seconds => Number(seconds) > 0 ? formatLocalTime(isoOfSeconds(seconds)) : '';
+    // Upgrade edit and read-only Change History dialogs to shared .synth-dialog-* framing.
+    const upgradeDialog = (dlg, isReadOnly) => {
+        const head = dlg?.querySelector('.control-dialog-head');
+        if (!head) return;
+        head.classList.add('synth-dialog-head');
+        const actionsBox = head.querySelector('.control-dialog-actions');
+        const saveBtn = actionsBox?.querySelector('button[type="submit"]');
+        const oldClose = actionsBox?.querySelector('[data-close]');
+        actionsBox?.remove();
+        const closeX = h('button', {type: 'button', class: 'synth-dialog-close', 'data-close': true, 'aria-label': 'Close', text: '×'});
+        head.append(closeX);
+        const footBtn = oldClose || h('button', {type: 'button', 'data-close': true, text: 'Close'});
+        footBtn.textContent = isReadOnly ? 'Close' : 'Cancel';
+        const host = dlg.querySelector('form') || dlg;
+        host.append(h('div', {class: 'synth-dialog-foot'}, footBtn, saveBtn || null));
+    };
+    upgradeDialog(editDialog, false);
+    upgradeDialog(historyDialog, true);
+    const openTypedConfirm = ({title, description, word, okLabel}) => new Promise(resolve => {
+        const input = h('input', {type: 'text', name: 'confirm', autocomplete: 'off', spellcheck: 'false'});
+        const okBtn = h('button', {type: 'submit', class: 'danger', disabled: true, text: okLabel});
+        const cancelBtn = h('button', {type: 'button', text: 'Cancel'});
+        const closeBtn = h('button', {type: 'button', class: 'synth-dialog-close', 'aria-label': 'Close', text: '×'});
+        const confirmDialog = h('dialog', {class: 'roleplay-confirm-dialog', 'aria-labelledby': 'memories-confirm-title'},
+            h('form', {method: 'dialog'},
+                h('div', {class: 'synth-dialog-head'},
+                    h('h2', {id: 'memories-confirm-title', class: 'synth-keep-case', text: title}), closeBtn),
+                h('p', {text: description}),
+                h('label', {class: 'roleplay-confirm-label synth-keep-case'}, h('span', {}, 'Type ', h('code', {text: word}), ' to confirm'), input),
+                h('div', {class: 'synth-dialog-foot'}, cancelBtn, okBtn)));
+        let settled = false;
+        const finish = confirmed => {
+            if (settled) return;
+            settled = true;
+            confirmDialog.close();
+            confirmDialog.remove();
+            resolve(confirmed);
+        };
+        input.addEventListener('input', () => { okBtn.disabled = input.value.trim() !== word; });
+        cancelBtn.addEventListener('click', () => finish(false));
+        closeBtn.addEventListener('click', () => finish(false));
+        confirmDialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
+        confirmDialog.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault();
+            if (input.value.trim() !== word) return;
+            finish(true);
+        });
+        root.append(confirmDialog);
+        confirmDialog.showModal();
+        input.focus();
+    });
     const validId = id => (typeof id === 'number' || typeof id === 'string') && /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(Number(id));
     const admin = body => api.json(url.edit('/memory-edits'), {method: 'POST', body, purpose: ADMIN, signal});
     let items = [];
@@ -124,14 +193,14 @@ SynthUi.page('roleplay-memories', ctx => {
         // A reopened record starts a new edit even when its row ID is unchanged.
         editing = {...item};
         lockEdit(false);
-        editDialog.querySelector('[data-edit-title]').textContent = 'Edit memory ' + item.rowid;
+        editDialog.querySelector('[data-edit-title]').textContent = 'Edit Memory';
         editForm.elements.summary.value = item.summary ?? '';
         editForm.elements.companions.value = item.companions ?? '';
         editForm.elements.tags.value = item.tags ?? '';
         status(editStatus, '');
         editDialog.showModal();
     };
-    editDialog.querySelector('[data-close]').addEventListener('click', () => editDialog.close());
+    editDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => editDialog.close()));
     editForm.addEventListener('submit', async event => {
         event.preventDefault();
         if (!editing || !editDialog.open || editForm.querySelector('[type="submit"]').disabled) return;
@@ -190,14 +259,13 @@ SynthUi.page('roleplay-memories', ctx => {
     // Delete all memory summaries: typed words, checked again by the server; not audited, so no Undo.
     root.querySelector('[data-delete-summaries]').addEventListener('click', async () => {
         const words = 'DELETE ALL MEMORY SUMMARIES';
-        const typed = window.prompt(`This deletes every summary memory for every NPC and cannot be undone. Events, diaries and digests stay.
-
-Type ${words} to continue.`);
-        if (typed === null) return;
-        if (typed.trim() !== words) {
-            toast('Nothing was deleted: the words did not match.', {kind: 'error'});
-            return;
-        }
+        const confirmed = await openTypedConfirm({
+            title: 'Delete all memory summaries?',
+            description: 'This deletes every summary memory for every NPC and cannot be undone. Events, diaries and digests stay.',
+            word: words,
+            okLabel: 'Delete All Summaries',
+        });
+        if (!confirmed) return;
         try {
             const result = await admin({action: 'delete_summaries', confirm: words});
             toast(`Deleted ${result.deleted} memory summaries.`);
@@ -222,10 +290,10 @@ Type ${words} to continue.`);
                     });
                 }
                 const targets = Array.isArray(entry.target_ids) ? entry.target_ids : [];
-                return h('li', {}, h('div', {class: 'roleplay-recent-head'},
+                return h('li', {title: targets.length ? 'Memory IDs: ' + targets.slice(0, 12).join(', ') : null}, h('div', {class: 'roleplay-recent-head'},
                     h('strong', {text: (ACTIONS[entry.action] ?? entry.action) + ' · ' + targets.length + (targets.length === 1 ? ' memory' : ' memories')}),
-                    h('span', {class: 'synth-muted', text: String(entry.created_at ?? '').slice(0, 19).replace('T', ' ') + ' · ' + (entry.channel ?? '')}),
-                    action), h('div', {class: 'synth-muted synth-mono', text: 'IDs ' + targets.slice(0, 12).join(', ') + (targets.length > 12 ? ' …' : '')}));
+                    h('span', {class: 'synth-muted'}, h('time', {class: 'control-time', datetime: String(entry.created_at ?? ''), title: String(entry.created_at ?? ''), text: formatLocalTime(entry.created_at)}), entry.channel ? ' · ' + entry.channel : ''),
+                    action));
             }));
         } catch (error) {
             if (error?.name !== 'AbortError') status(historyStatus, error.message || 'Changes could not be read.', 'error');
@@ -235,7 +303,8 @@ Type ${words} to continue.`);
         historyDialog.showModal();
         showHistory();
     });
-    historyDialog.querySelector('[data-close]').addEventListener('click', () => historyDialog.close());
+    historyDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => historyDialog.close()));
+    historyDialog.addEventListener('click', event => { if (event.target === historyDialog) historyDialog.close(); });
 
     // ---- List ----
     const inspector = root.querySelector('#memory-inspector');
@@ -287,17 +356,20 @@ Type ${words} to continue.`);
         inspector.hidden = !items.length;
         let day, group;
         for (const item of items) {
+            const rawIso = isoOfSeconds(item.localts);
             const stamp = time(item.localts);
-            const date = stamp.slice(0, 10) || 'Time not recorded';
+            const split = stamp.lastIndexOf(' ');
+            const date = split > 0 ? stamp.slice(0, split).replace(/\u00a0/g, ' ') : (stamp || 'Time not recorded');
+            const clock = split > 0 ? stamp.slice(split + 1) : '';
             if (date !== day) {
                 day = date;
                 group = h('ol', {class: 'memory-rows'});
                 rows.append(h('h3', {class: 'memory-day', text: day}), group);
             }
             const forgotten = item.status === 'forgotten';
-            const button = h('button', {type: 'button', class: 'memory-row', 'aria-pressed': 'false', 'aria-controls': inspector.id},
-                h('span', {class: 'memory-row-meta'}, h('strong', {text: stamp ? stamp.slice(11) + ' UTC' : ''}),
-                    forgotten ? h('span', {text: 'Forgotten'}) : null, item.companions || '#' + item.rowid),
+            const button = h('button', {type: 'button', class: 'memory-row', 'aria-pressed': 'false', 'aria-controls': inspector.id, title: 'Memory #' + item.rowid},
+                h('span', {class: 'memory-row-meta'}, clock ? h('strong', {class: 'control-time', title: rawIso || null, text: clock}) : null,
+                    forgotten ? h('span', {text: 'Forgotten'}) : null, item.companions || 'Memory'),
                 h('span', {class: 'memory-row-text', text: item.summary ?? ''}));
             const id = unique(item.rowid) ? Number(item.rowid) : null;
             const inspect = moveFocus => {
@@ -311,7 +383,7 @@ Type ${words} to continue.`);
                 const toggle = h('button', {type: 'button', class: 'btn-sm' + (forgotten ? '' : ' danger'), 'data-memory-action': 'toggle', text: forgotten ? 'Restore' : 'Forget'});
                 toggle.addEventListener('click', () => setStatus(forgotten ? 'restore' : 'forget', [Number(item.rowid)]));
                 details.replaceChildren(back,
-                    h('div', {class: 'synth-muted', text: ['#' + item.rowid, stamp && stamp + ' UTC', forgotten ? 'Forgotten' : 'Remembered'].filter(Boolean).join(' · ')}),
+                    h('div', {class: 'synth-muted', title: 'Memory #' + item.rowid + (rawIso ? ' · ' + rawIso : '')}, stamp ? h('time', {class: 'control-time', datetime: rawIso, title: rawIso, text: stamp}) : null, stamp ? ' · ' : '', forgotten ? 'Forgotten' : 'Remembered'),
                     h('p', {class: 'memory-full', text: item.summary ?? ''}),
                     h('div', {class: 'synth-muted', text: [item.companions, item.location, item.tags].filter(Boolean).join(' · ')}),
                     id === null ? 'This memory has no unique ID on this page.' : h('div', {class: 'synth-toolbar'}, edit, toggle));

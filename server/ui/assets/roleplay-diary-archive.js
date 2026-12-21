@@ -17,7 +17,23 @@ SynthUi.page('roleplay-diary-archive', ctx => {
     const view = Object.fromEntries(KEYS.map(key => [key, params.get(key) ?? '']));
     view.page = /^[1-9][0-9]{0,4}$/.test(params.get('page') ?? '') ? Number(params.get('page')) : 1;
     let filled = false;
-    const when = value => { const time = Date.parse(value); return Number.isNaN(time) ? 'Date unavailable' : new Date(time).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; };
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        const text = String(value).trim();
+        if (!text) return '';
+        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        if (Number.isNaN(date.getTime())) return text;
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    const when = value => { const t = Date.parse(value); return Number.isNaN(t) ? 'Date unavailable' : formatLocalTime(value); };
+    // Consistent "Diaries" naming on the header action link.
+    root.querySelectorAll('a[href*="tab=diaries"]').forEach(link => {
+        if (link.textContent.trim().toLowerCase() === 'diary books') link.textContent = 'Diaries';
+    });
 
     const load = async () => {
         const query = Object.fromEntries(Object.entries(view).filter(([key, value]) => value !== '' && !(key === 'page' && value === 1)).map(([key, value]) => [key, String(value)]));
@@ -37,10 +53,10 @@ SynthUi.page('roleplay-diary-archive', ctx => {
             status(line, data.total === 0 ? (KEYS.some(key => view[key] !== '') ? 'No matching entries. Try another author, playthrough or search.'
                 : 'No diaries written yet. In game, point at an NPC, open SYNTH Control and choose Write Diary.') : data.total + (data.total === 1 ? ' entry' : ' entries') + ', newest first.');
             list.replaceChildren(...data.entries.map((entry, index) => h('details', {class: 'synth-card diary-archive-entry', open: index === 0},
-                h('summary', {}, h('strong', {text: entry.topic || 'Untitled'}), h('span', {class: 'synth-muted', text: ' · ' + entry.author + ' · ' + (ROLES[entry.role] ?? entry.role) + ' · ' + when(entry.written_at)})),
+                h('summary', {}, h('strong', {text: entry.topic || 'Untitled'}), h('span', {class: 'synth-muted'}, ' · ' + entry.author + ' · ' + (ROLES[entry.role] ?? entry.role) + ' · ', h('time', {class: 'control-time', datetime: String(entry.written_at ?? ''), title: String(entry.written_at ?? ''), text: when(entry.written_at)}))),
                 entry.location ? h('p', {class: 'synth-muted', text: entry.location}) : null,
                 h('div', {class: 'diary-text'}, ...String(entry.content ?? '').split(/\n{2,}/).map(part => h('p', {text: part}))),
-                h('p', {class: 'synth-muted', text: 'Playthrough ' + String(entry.save_key ?? '').slice(0, 4)}))));
+                h('p', {class: 'synth-muted', title: 'Save ' + String(entry.save_key ?? ''), text: 'Save ' + String(entry.save_key ?? '').slice(0, 4)}))));
             pager.hidden = data.pages <= 1;
             root.querySelector('[data-range]').textContent = 'Page ' + view.page + ' of ' + data.pages;
             root.querySelector('[data-previous]').disabled = view.page <= 1;

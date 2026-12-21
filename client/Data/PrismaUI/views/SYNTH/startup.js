@@ -6,8 +6,8 @@
     const close = document.getElementById('startup-close');
     const health = document.getElementById('startup-health');
     const labels = new Map([
-        ['checking', 'Checking server…'], ['reachable', 'Server responded'],
-        ['unreachable', 'No server response'], ['unavailable', 'Check unavailable']
+        ['checking', 'Checking the SYNTH server...'], ['reachable', 'Server health check passed. Server responded.'],
+        ['unreachable', "Can't reach the SYNTH server."], ['unavailable', 'Server health check unavailable.']
     ]);
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
     let token = '', request = 0, failed = false;
@@ -19,7 +19,7 @@
         // Stop acknowledging probes so the host releases focus after a broken bridge.
         failed = true;
         check.disabled = true;
-        health.textContent = 'Menu disconnected. Closing…';
+        health.textContent = 'Menu disconnected. Closing...';
     }
 
     window.synthReceive = raw => {
@@ -57,7 +57,7 @@
         post({action: 'check', token, request: ++request});
     };
     document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || !token) return;
+        if ((event.key !== 'Escape' && event.keyCode !== 27) || !token) return;
         event.preventDefault();
         close.onclick();
     });

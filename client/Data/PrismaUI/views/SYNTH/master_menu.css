@@ -51,8 +51,8 @@
 #hud-layout label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #hud-layout select { padding: 6px 8px; }
 #hud-layout select:focus { outline: 2px solid var(--accent); }
-#hud-layout-error { margin-top: 8px; color: #efb79b; }
-#master-menu-server.offline { color: #efb79b; }
+#hud-layout-error { margin-top: 8px; color: var(--warn); }
+#master-menu-server.offline { color: var(--warn); }
 #master-modal [data-close] {
     grid-column: 3;
     grid-row: 1;
@@ -243,13 +243,14 @@
 }
 .npc-wheel-actions { margin-top: .6vh; }
 #npc-wheel-refresh {
-    padding: .15em .8em;
-    font-size: clamp(10px, 1.25vh, 15px);
-    letter-spacing: .1em;
-    background: none;
-    color: var(--muted);
+    padding: .25em 1em;
+    font-size: clamp(10px, 1.3vh, 15px);
+    letter-spacing: .04em;
+    color: var(--text);
+    background: var(--surface-raised);
+    border: 1px solid var(--frame);
 }
-#npc-wheel-refresh:focus, #npc-wheel-refresh:hover { color: var(--accent); }
+#npc-wheel-refresh:focus, #npc-wheel-refresh:hover { color: var(--accent); border-color: var(--accent); background: var(--surface-hover); }
 #npc-wheel .npc-slot { width: 20%; line-height: 1.06; }
 #npc-wheel .npc-slot[data-slot=npcDiary],
 #npc-wheel .npc-slot[data-slot=npcBackgroundLife],
@@ -315,8 +316,8 @@
 #npc-wheel .npc-wheel-hints #wheel-escape-button { padding: 0; }
 #npc-wheel-menu {
     letter-spacing: inherit;
-    color: #e9e5dc;
-    background: #1e2023e0;
+    color: var(--text);
+    background: var(--surface-raised);
     border: 1px solid var(--line);
     padding: .2em .5em;
 }

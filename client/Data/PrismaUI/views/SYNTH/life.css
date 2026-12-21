@@ -45,7 +45,7 @@
     font-size: 13px;
     text-overflow: ellipsis;
     border-color: var(--frame);
-    background-color: #040507;
+    background-color: var(--surface);
     background-image:
         linear-gradient(45deg, transparent 48%, var(--accent) 50%, var(--accent) 72%, transparent 74%),
         linear-gradient(-45deg, transparent 48%, var(--accent) 50%, var(--accent) 72%, transparent 74%),
@@ -53,18 +53,18 @@
     background-position: right 16px center, right 10px center, right 30px center;
     background-size: 6px 6px, 6px 6px, 1px 55%;
     background-repeat: no-repeat;
-    color: #f3f0e9;
+    color: var(--text);
 }
 #life-actor:hover, #life-actor:focus { border-color: var(--accent); }
-#life-actor option { background: #101214; color: #f3f0e9; }
+#life-actor option { background: var(--surface-raised); color: var(--text); }
 #life-status { flex: 1 1 140px; }
 #life-heading:has(#life-actor[hidden]):has(#life-status:empty) { padding: 0; }
 #life-columns {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 90px 66px;
+    grid-template-columns: minmax(0, 1fr) 90px 78px;
     gap: 10px;
     padding: 8px 10px;
-    background: #040507;
+    background: var(--surface);
     color: var(--muted);
     font-size: 12px;
     font-weight: 600;
@@ -78,7 +78,7 @@
 #life-list[inert] { opacity: .45; }
 #life-list > div {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 90px 66px;
+    grid-template-columns: minmax(0, 1fr) 90px 78px;
     align-items: center;
     gap: 10px;
     border-top: 1px solid var(--line);
@@ -97,13 +97,14 @@
 @container (min-width: 540px) {
     #life-content:has(.life-state) #life-state-heading { display: block; }
     #life-content:has(.life-state) :is(#life-columns, #life-list > div) {
-        grid-template-columns: minmax(0, 1fr) 90px 180px 66px;
+        grid-template-columns: minmax(0, 1fr) 90px 180px 78px;
     }
     #life-list .life-state { grid-column: 3; grid-row: 1; }
     #life-list > div > button { grid-column: -2; }
 }
 #life-list small { display: block; color: var(--accent); font-size: 12px; font-weight: 400; }
-#life-list button { padding: 4px 8px; font-size: 13px; }
+/* Action buttons keep one fixed width so Run, Queued and History never shift columns. */
+#life-list button { min-width: 74px; padding: 4px 8px; font-size: 13px; text-align: center; white-space: nowrap; }
 #life-list span, #life-list time { color: var(--muted); font-size: 12px; }
 #life-list article { padding: 10px 2px; }
 #life-list article + article { border-top: 1px solid var(--line); }
@@ -116,7 +117,7 @@
     border: 0;
     border-radius: 3px;
     background: var(--wash);
-    color: #f3f0e9;
+    color: var(--text);
     font-weight: 400;
     white-space: nowrap;
 }
@@ -152,7 +153,7 @@
     border: 1px solid var(--frame);
     border-radius: 4px;
     background: var(--wash);
-    color: #f3f0e9;
+    color: var(--text);
     font: 600 20px/1 Arial, sans-serif;
     display: grid;
     place-items: center;

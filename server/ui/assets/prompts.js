@@ -215,7 +215,7 @@ SynthUi.page('prompts', ctx => {
                 rest = rest.replace(marker, '');
             }
             if (item.prompt_key.endsWith('_diary__fixed') && new TextEncoder().encode(rest).length >= 16384) {
-                return 'Use fewer than 16384 bytes outside the diary wording placeholder.';
+                return 'Use up to 16,384 characters outside the diary wording placeholder.';
             }
             if (/[{}]/.test(rest)) return 'Use only the placeholders in the default instructions.';
         }

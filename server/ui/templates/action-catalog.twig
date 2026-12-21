@@ -46,7 +46,7 @@
 <div class="ac-list" data-rows></div>
 
 <dialog class="ac-dialog" data-test-dialog aria-labelledby="ac-npc-title">
-    <div class="ac-dialog-head"><h2 class="ac-dialog-title" id="ac-npc-title">Test an NPC</h2><button type="button" data-test-close>Close</button></div>
+    <div class="ac-dialog-head synth-dialog-head"><h2 class="ac-dialog-title" id="ac-npc-title">Test An NPC</h2><button type="button" class="synth-dialog-close" data-test-close aria-label="Close">×</button></div>
     <p class="synth-muted ac-intro">What one NPC may be offered now, from stored records: activation, the scope, cooldowns left at the last game time the server saw, and its newest receipts. It starts no turn and calls no model. A live turn also checks the game's own clock and capabilities.</p>
     <form class="ac-npc-form" data-npc-form novalidate>
         <label class="ac-grow">NPC name<input type="text" name="name" maxlength="128" autocomplete="off" spellcheck="false" list="ac-npc-names" required></label>
@@ -60,12 +60,13 @@
         <h3 class="ac-subtitle">Newest receipts</h3>
         <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Newest action receipts" data-receipts-region>
             <table class="synth-table ac-table">
-                <thead><tr><th scope="col">Recorded (UTC)</th><th scope="col">Action</th><th scope="col">Outcome</th><th scope="col">Reason</th><th scope="col">Game time</th></tr></thead>
+                <thead><tr><th scope="col">Recorded</th><th scope="col">Action</th><th scope="col">Outcome</th><th scope="col">Reason</th><th scope="col">Game time</th></tr></thead>
                 <tbody data-receipts></tbody>
             </table>
         </div>
         <p class="synth-muted" data-receipts-empty hidden>No receipts are stored for this NPC.</p>
     </div>
+    <div class="synth-dialog-foot"><button type="button" data-test-close>Close</button></div>
 </dialog>
 
 <section class="synth-card ac-custom" aria-labelledby="ac-custom-title" data-custom hidden>
@@ -80,9 +81,9 @@
 </section>
 
 <dialog class="ac-dialog" data-dialog aria-labelledby="ac-dialog-title">
-    <div class="ac-dialog-head">
+    <div class="ac-dialog-head synth-dialog-head">
         <h2 id="ac-dialog-title" class="ac-dialog-title" data-dialog-title>Action</h2>
-        <button type="button" data-close>Close</button>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close">×</button>
     </div>
     <div data-dialog-body></div>
 </dialog>

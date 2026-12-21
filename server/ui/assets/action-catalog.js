@@ -80,7 +80,7 @@ SynthUi.page('action-catalog', ctx => {
         const pad = n => String(n).padStart(2, '0');
         return 'Day ' + Math.floor(s / 86400) + ', ' + pad(Math.floor((s % 86400) / 3600)) + ':' + pad(Math.floor((s % 3600) / 60));
     };
-    const utcTime = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toISOString().slice(0, 19).replace('T', ' '); };
+    const localTime = value => SynthUi.formatLocalTime(value) || String(value ?? '');
     const pill = (text, kind = '', title = '') => h('span', {class: 'synth-pill' + (kind ? ' ' + kind : ''), text, title});
     const familyLabel = key => catalog.families.find(family => family.key === key)?.label ?? key;
     const offeredAs = offers => Object.keys(SCOPES).filter(scope => offers?.[scope]).map(scope => SCOPES[scope]).join(', ') || 'None';
@@ -267,7 +267,7 @@ SynthUi.page('action-catalog', ctx => {
             dialog.querySelector('[data-close]').focus();
         }
     };
-    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    dialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => dialog.close()));
     dialog.addEventListener('close', () => { opener?.focus(); opener = null; });
 
     const testDialog = root.querySelector('[data-test-dialog]');
@@ -275,7 +275,7 @@ SynthUi.page('action-catalog', ctx => {
         testDialog.showModal();
         npcForm.elements.name.focus();
     });
-    root.querySelector('[data-test-close]').addEventListener('click', () => testDialog.close());
+    testDialog.querySelectorAll('[data-test-close]').forEach(btn => btn.addEventListener('click', () => testDialog.close()));
 
     const actionRow = action => {
         const npc = npcView?.actions.find(item => item.code === action.code);
@@ -501,7 +501,7 @@ SynthUi.page('action-catalog', ctx => {
         root.querySelector('[data-npc-counts]').replaceChildren(...Object.keys(NPC_STATES).map(key =>
             h('span', {class: 'ac-chip', title: NPC_STATES[key][2]}, NPC_STATES[key][0] + ': ', h('strong', {text: String(counts[key] ?? 0)}))));
         receiptRows.replaceChildren(...npcView.receipts.map(receipt => h('tr', {},
-            h('td', {class: 'ac-nowrap', text: utcTime(receipt.created_at)}),
+            h('td', {class: 'ac-nowrap', title: String(receipt.created_at ?? ''), text: localTime(receipt.created_at)}),
             h('td', {}, h('code', {text: receipt.action})),
             h('td', {}, pill(receipt.outcome, receipt.outcome === 'applied' ? 'is-ok' : receipt.outcome === 'refused' || receipt.outcome === 'failed' ? 'is-error' : 'is-warning')),
             h('td', {text: receipt.reason ?? ''}),

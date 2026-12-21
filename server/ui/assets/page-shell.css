@@ -5,7 +5,7 @@
   two things and nothing else:
 
   1. The page gutters and top spacing. The frame carries them, so every page's content starts at the same place:
-     3% on the dashboard and 10px at 760px and below, and 10px below the frame edge. The frame
+     10% on desktop, 4% at 1200px and below, 10px at 760px and below, and 10px below the frame edge. The frame
      is main.synth-page-frame in shell.twig (body.synth-shell was the classic pages' body, R13d). A page drawn without the
      menu (a popup tool or partial load, body.synth-embedded) keeps only a 10px edge. Page
      roots add no horizontal padding, side margin, centring or max-width of their own.
@@ -40,16 +40,12 @@ html body.synth-shell {
     padding-top: calc(var(--synth-bar-height, 64px) + var(--synth-page-top)) !important;
 }
 body.synth-shell-twig {
-    --synth-page-gutter: 3%;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     height: 100vh;
     margin: 0;
     padding: var(--synth-bar-height) 10px 8px;
-}
-@media (max-width: 760px) {
-    body.synth-shell-twig { --synth-page-gutter: 10px; }
 }
 .synth-skip-link {
     position: fixed;
@@ -201,3 +197,69 @@ html body.synth-embedded,
 body.synth-shell-twig {
     overflow-x: clip;
 }
+
+/* Shared dialog frame: one header band (title left in the display font, close button right),
+   one footer row (Cancel/secondary first, primary or danger last), and a unified 1px accent border. */
+body .synth-dialog-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 12px;
+    padding: 0 0 10px;
+    border-bottom: 1px solid var(--synth-border-soft, #343434);
+}
+body .synth-dialog-head :is(h1, h2, h3, .modal-title, .synth-dialog-title) {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    color: var(--synth-accent) !important;
+    font-family: var(--synth-font-title, "Monofonto", Arial, sans-serif) !important;
+    font-size: 1.3rem;
+    font-weight: normal;
+    line-height: 1.25;
+    text-shadow: none;
+    overflow-wrap: anywhere;
+}
+body .synth-dialog-close {
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 32px !important;
+    min-width: 32px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    margin: 0 0 0 auto !important;
+    padding: 0 !important;
+    border: 1px solid var(--synth-border, #404040) !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--synth-text-muted, #aaa69e) !important;
+    font: 400 20px/1 Arial, sans-serif !important;
+    text-transform: none !important;
+    cursor: pointer;
+}
+body .synth-dialog-close:hover:not(:disabled) {
+    border-color: var(--synth-accent) !important;
+    background: transparent !important;
+    color: var(--synth-text, #f5f1e8) !important;
+}
+body .synth-dialog-close:focus-visible {
+    outline: 2px solid var(--synth-accent);
+    outline-offset: 2px;
+}
+body .synth-dialog-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 12px 0 0;
+    border-top: 1px solid var(--synth-border-soft, #343434);
+}
+body .synth-dialog-foot > :first-child:not(button) { margin-right: auto; }
+body .synth-dialog-head, body .synth-dialog-foot { background: transparent !important; box-shadow: none !important; }
+body :is(dialog[open], .modal .modal-content) { border: 1px solid var(--synth-accent) !important; }
+body .tts-studio-tabs .tts-tab-list a { min-height: 60px; box-sizing: border-box; }

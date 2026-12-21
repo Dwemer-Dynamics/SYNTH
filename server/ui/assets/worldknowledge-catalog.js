@@ -45,9 +45,10 @@ SynthUi.page('worldknowledge-catalog', ctx => {
         syncControls();
     };
 
-    const statBox = (label, value, mono = false) => h('div', {class: 'wk-stat-box'},
+    const fmtCount = value => (Number.isFinite(Number(value ?? 0)) ? Number(value ?? 0).toLocaleString('en-US') : String(value ?? '0'));
+    const statBox = (label, value, mono = false, title = '') => h('div', {class: 'wk-stat-box'},
         h('small', {text: label}),
-        h('strong', {class: mono ? 'synth-mono' : '', text: String(value ?? '—')})
+        h('strong', {class: mono ? 'synth-mono' : '', title, text: String(value ?? '—')})
     );
 
     const renderStatus = data => {
@@ -62,12 +63,12 @@ SynthUi.page('worldknowledge-catalog', ctx => {
                 statBox('Catalog Status', data.status || 'unknown'),
                 statBox('Catalog ID', data.catalog_id || 'fallout-4'),
                 statBox('Catalog Version', data.catalog_version || 'Not imported', true),
-                statBox('Stored Stock Articles', Number(data.stored_articles || 0).toLocaleString()),
-                statBox('Package Row Count', Number(data.package_row_count || 0).toLocaleString()),
-                statBox('K3 Subject Bindings', Number(data.subject_bindings || 0).toLocaleString()),
-                statBox('K3 Reader-Tag Topics', Number(data.reader_tag_topics || 0).toLocaleString()),
-                statBox('Authored Overlays / Custom', `${additions.toLocaleString()} additions · ${standalone.toLocaleString()} standalone`),
-                statBox('Last Imported (UTC)', data.imported_at || 'Never', true)
+                statBox('Stored Stock Articles', fmtCount(data.stored_articles)),
+                statBox('Package Row Count', fmtCount(data.package_row_count)),
+                statBox('K3 Subject Bindings', fmtCount(data.subject_bindings)),
+                statBox('K3 Reader-Tag Topics', fmtCount(data.reader_tag_topics)),
+                statBox('Authored Overlays / Custom', `${fmtCount(additions)} additions · ${fmtCount(standalone)} standalone`),
+                statBox('Last Imported', data.imported_at ? (SynthUi.formatLocalTime(data.imported_at) || data.imported_at) : 'Never', false, String(data.imported_at || ''))
             ),
             h('p', {class: 'wk-digest synth-mono', text: `Articles SHA-256: ${data.articles_sha256 || '—'}`}),
             h('p', {class: 'wk-digest synth-mono', text: `Manifest SHA-256: ${data.manifest_sha256 || '—'}`}),
@@ -77,14 +78,14 @@ SynthUi.page('worldknowledge-catalog', ctx => {
             nodes.push(
                 h('h3', {text: 'Installed Supplements'}),
                 h('div', {class: 'wk-stat-grid'}, supplements.map(([name, info]) =>
-                    statBox(`Supplement: ${name}`, `${info?.catalog_version || 'bundled'} · ${Number(info?.row_count || 0).toLocaleString()} rows`, true)
+                    statBox(`Supplement: ${name}`, `${info?.catalog_version || 'bundled'} · ${fmtCount(info?.row_count)} rows`, true)
                 ))
             );
         }
 
         if (categories.length) {
             nodes.push(
-                h('h3', {text: `Supplied Categories (${categories.length})`}),
+                h('h3', {text: `Supplied Categories (${fmtCount(categories.length)})`}),
                 h('div', {class: 'wk-pill-list'}, categories.map(cat =>
                     h('a', {
                         class: 'synth-pill',
@@ -116,12 +117,12 @@ SynthUi.page('worldknowledge-catalog', ctx => {
         const nodes = [
             h('div', {class: 'wk-stat-grid'},
                 statBox('Bundled Version', pkg.catalog_version || '—', true),
-                statBox('Bundled Rows', Number(pkg.row_count || 0).toLocaleString()),
+                statBox('Bundled Rows', fmtCount(pkg.row_count)),
                 statBox('Sync State', preview.in_sync ? 'Already In Sync' : (blocked ? 'Blocked by Collisions' : 'Update Available')),
-                statBox('To Insert', Number(plan.inserted || 0).toLocaleString()),
-                statBox('To Update', Number(plan.updated || 0).toLocaleString()),
-                statBox('Unchanged', Number(plan.unchanged || 0).toLocaleString()),
-                statBox('Kept Absent', Number(plan.kept_absent || 0).toLocaleString())
+                statBox('To Insert', fmtCount(plan.inserted)),
+                statBox('To Update', fmtCount(plan.updated)),
+                statBox('Unchanged', fmtCount(plan.unchanged)),
+                statBox('Kept Absent', fmtCount(plan.kept_absent))
             ),
             h('p', {class: 'wk-digest synth-mono', text: `Preview Digest: ${preview.preview_digest}`}),
         ];
@@ -132,7 +133,7 @@ SynthUi.page('worldknowledge-catalog', ctx => {
                 h('div', {class: 'wk-stat-grid'}, suppEntries.map(([name, sp]) =>
                     statBox(
                         `Supplement: ${name}`,
-                        `+${sp.inserted || 0} ins, ${sp.updated || 0} upd · subjects: +${sp.subjects?.inserted || 0}/${sp.subjects?.updated || 0} · reader tags: +${sp.reader_tags?.inserted || 0}/${sp.reader_tags?.updated || 0}`
+                        `+${fmtCount(sp.inserted)} ins, ${fmtCount(sp.updated)} upd · subjects: +${fmtCount(sp.subjects?.inserted)}/${fmtCount(sp.subjects?.updated)} · reader tags: +${fmtCount(sp.reader_tags?.inserted)}/${fmtCount(sp.reader_tags?.updated)}`
                     )
                 ))
             );
@@ -152,7 +153,7 @@ SynthUi.page('worldknowledge-catalog', ctx => {
                     ' — ',
                     h('a', {href: url.ui('/configuration', {tab: 'worldknowledge', topic}), text: 'Open conflicting custom entry'})
                 )));
-                range.textContent = `${offset + 1}–${Math.min(offset + 50, collisions.length)} of ${collisions.length}`;
+                range.textContent = `${fmtCount(offset + 1)}–${fmtCount(Math.min(offset + 50, collisions.length))} of ${fmtCount(collisions.length)}`;
                 prevBtn.disabled = offset === 0;
                 nextBtn.disabled = offset + 50 >= collisions.length;
             };
@@ -241,7 +242,7 @@ SynthUi.page('worldknowledge-catalog', ctx => {
             const res = await api.json(url.edit('/worldknowledge-catalog/status'), {signal});
             currentStatus = res;
             renderStatus(res);
-            status(notice, `Loaded catalog status (${Number(res.stored_articles || 0).toLocaleString()} stock articles, ${Number(res.subject_bindings || 0).toLocaleString()} K3 subject bindings).`);
+            status(notice, `Loaded catalog status (${fmtCount(res.stored_articles)} stock articles, ${fmtCount(res.subject_bindings)} K3 subject bindings).`);
         } catch (err) {
             if (err?.name === 'AbortError') return;
             status(notice, err?.message || 'Could not read stock catalog status.', 'error');
@@ -264,7 +265,7 @@ SynthUi.page('worldknowledge-catalog', ctx => {
                 signal,
             });
             renderPreview(res);
-            status(notice, res.in_sync ? 'Packaged catalog is already in sync.' : 'Sync preview ready. Review digest and confirm to apply.');
+            status(notice, 'The catalog checked out. Nothing has changed yet.');
         } catch (err) {
             if (err?.name === 'AbortError') return;
             status(notice, err?.message || 'Could not preview packaged catalog.', 'error');

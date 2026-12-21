@@ -22,32 +22,37 @@
             <label>Search<input type="search" name="q" maxlength="200" placeholder="Type, request ID or error"></label>
             <label>Request ID<input type="text" name="request" maxlength="200" spellcheck="false" autocomplete="off"></label>
             <label>Order<select name="order"><option value="oldest">Oldest first</option><option value="newest">Newest first</option></select></label>
-            <button type="submit" class="btn-sm">Apply</button><a class="button" data-clear hidden>Clear filters</a>
+            <button type="submit" class="btn-sm">Apply</button><a class="button" data-clear hidden>Clear Filters</a>
         </form>
     </div>
     <div class="record-meta">
         <span data-queue-status class="synth-status" role="status">Loading responses…</span>
-        <details><summary>Message states</summary><dl class="control-summary" data-states></dl></details>
+        <details><summary>Message States</summary><dl class="control-summary" data-states></dl></details>
     </div>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Speech message queue" data-queue-region hidden>
         <table class="synth-table control-table">
-            <colgroup>{% for width in [6,12,10,9,18,11,11,16,7] %}<col style="width:{{ width }}%">{% endfor %}</colgroup>
-            <thead><tr><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">Type</th><th scope="col">State</th><th scope="col">Request ID</th><th scope="col">Delivered (UTC)</th><th scope="col">Notification attempts</th><th scope="col">Error</th><th scope="col"><span class="visually-hidden">Record</span></th></tr></thead>
+            <colgroup>{% for width in [16,14,11,16,12,23,8] %}<col style="width:{{ width }}%">{% endfor %}</colgroup>
+            <thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">State</th><th scope="col">Delivered</th><th scope="col">Attempts</th><th scope="col">Error</th><th scope="col"><span class="visually-hidden">Record</span></th></tr></thead>
             <tbody data-queue-rows></tbody>
         </table>
     </div>
 </div>
 <dialog class="control-dialog" data-dialog aria-labelledby="queue-title">
-    <div class="control-dialog-head">
-        <h2 id="queue-title" class="control-dialog-title">Stored message</h2>
+    <div class="synth-dialog-head">
+        <h2 id="queue-title" class="control-dialog-title">Stored Message</h2>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="control-dialog-body">
+        <p class="synth-status" data-dialog-status role="status"></p>
+        <dl class="control-summary" data-summary></dl>
+        <pre class="control-pre" data-payload></pre>
+    </div>
+    <div class="synth-dialog-foot">
         <button type="button" data-close>Close</button>
     </div>
-    <p class="synth-status" data-dialog-status role="status"></p>
-    <dl class="control-summary" data-summary></dl>
-    <pre class="control-pre" data-payload></pre>
 </dialog>
 <details class="record-log" open>
-<summary>Response log</summary>
+<summary>Response Log</summary>
 <div class="synth-card-grid control-stats" data-stats></div>
 <div class="synth-toolbar">
     <label class="control-inline">Response log rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option><option value="500">500</option></select></label>
@@ -56,7 +61,7 @@
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Response log" data-region hidden>
     <table class="synth-table control-table">
         <caption>Response log</caption>
-        <thead><tr><th scope="col">Row</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Tag</th><th scope="col">Text</th></tr></thead>
+        <thead><tr><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Tag</th><th scope="col">Text</th></tr></thead>
         <tbody data-rows></tbody>
     </table>
 </div>

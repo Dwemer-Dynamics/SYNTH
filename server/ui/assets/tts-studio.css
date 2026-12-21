@@ -105,3 +105,7 @@
     .pron-top { grid-template-columns: minmax(0, 1fr); }
     .pron-actions { flex-wrap: wrap; }
 }
+
+/* Keep the TTS Studio tab strip at a uniform height across Samples, Providers, Fallbacks, Filler Lines and Pronunciations. */
+.tts-studio-tabs .tts-tab-list a { min-height: 60px; box-sizing: border-box; justify-content: center; }
+.studio-static [data-provider-status] { visibility: hidden; }

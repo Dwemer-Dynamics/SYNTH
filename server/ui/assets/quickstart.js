@@ -21,21 +21,18 @@ SynthUi.page('quickstart', ctx => {
     const providers = root.querySelectorAll('[data-provider]');
     let provider = $('[data-provider="keep"]');
     const summarize = () => {
-        $('[data-choice]').textContent = $('[data-player2]').checked ? 'Player2 override on' : 'Player2 override off';
+        $('[data-choice]').textContent = 'AI: ' + (provider.querySelector('strong')?.textContent || 'Current setup');
         for (const [kind, target] of [['tts', 'voice'], ['stt', 'listen']]) {
             const select = form.elements[kind];
             $('[data-' + target + ']').textContent = kind.toUpperCase() + ': ' + (select.selectedOptions[0]?.textContent || 'Current');
         }
     };
-    const player2 = () => {
-        const on = $('[data-player2]').checked;
-        $('[data-llm-default]').hidden = on;
-        $('[data-llm-player2]').hidden = !on;
+    const updateProvider = () => {
         const choice = provider.dataset.provider;
-        $('[data-heading]').textContent = on && choice !== 'local' ? 'Player2' : provider.querySelector('strong').textContent;
+        $('[data-heading]').textContent = provider.querySelector('strong').textContent;
         summarize();
-        $('[data-openrouter]').hidden = on || choice !== 'openrouter';
-        $('[data-nanogpt]').hidden = on || choice !== 'nanogpt';
+        $('[data-openrouter]').hidden = choice !== 'openrouter';
+        $('[data-nanogpt]').hidden = choice !== 'nanogpt';
         $('[data-local]').hidden = choice !== 'local';
         $('[data-routing]').textContent = {
             keep: 'Keep the current connector settings.',
@@ -49,7 +46,7 @@ SynthUi.page('quickstart', ctx => {
         provider.setAttribute('aria-pressed', 'false');
         provider = button;
         provider.setAttribute('aria-pressed', 'true');
-        player2();
+        updateProvider();
     }));
     $('[data-tts]').addEventListener('change', summarize);
     $('[data-stt]').addEventListener('change', summarize);
@@ -139,7 +136,6 @@ SynthUi.page('quickstart', ctx => {
     let hosts = ['127.0.0.1'];
     let savedUrl = '';
     let hasKey = false;
-    let player2Saved = false;
     const normalize = value => {
         const text = String(value ?? '').trim();
         try { const parsed = new URL(text); if (parsed.hostname === 'localhost') parsed.hostname = '127.0.0.1'; return parsed.href; } catch { return text; }
@@ -194,8 +190,7 @@ SynthUi.page('quickstart', ctx => {
         } catch (error) {
             if (error?.name !== 'AbortError') status(local.line, error.message || 'The request failed.', 'error');
         } finally {
-            local.test.disabled = $('[data-save]').disabled = false;
-            local.apply.disabled = player2Saved;
+            local.test.disabled = local.apply.disabled = $('[data-save]').disabled = false;
         }
     };
     local.test.addEventListener('click', () => localSubmit('test'));
@@ -292,7 +287,7 @@ SynthUi.page('quickstart', ctx => {
         const button = $('[data-save]');
         const line = $('[data-save-status]');
         if (button.disabled) return;
-        const body = {player2_force_all_llm: $('[data-player2]').checked};
+        const body = {};
         for (const kind of ['tts', 'stt']) {
             const value = form.elements[kind].value;
             if (value && value !== state[kind].value) body[kind] = value;
@@ -313,7 +308,7 @@ SynthUi.page('quickstart', ctx => {
             body.single_model = $('[data-single-model]').checked;
         }
         if (!$('[data-router-slots]').hidden && $('[data-use-openrouter]').checked) body.use_openrouter = true;
-        if (savedSummary && body.player2_force_all_llm === player2Saved && Object.keys(body).length === 1) {
+        if (savedSummary && Object.keys(body).length === 0) {
             window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue';
             return;
         }
@@ -339,21 +334,18 @@ SynthUi.page('quickstart', ctx => {
                 for (const kind of ['tts', 'stt']) {
                     if (body[kind]) state[kind].value = body[kind];
                 }
-                player2Saved = body.player2_force_all_llm;
                 const single = $('[data-single-model]');
                 if ('single_model' in body) single.defaultChecked = body.single_model;
                 $('[data-router-slots]').hidden = true;
                 button.textContent = single.checked === single.defaultChecked ? 'Continue →' : 'Save and Continue →';
                 form.addEventListener('input', () => { button.textContent = 'Save and Continue →'; }, {once: true});
-                button.disabled = local.test.disabled = false;
-                local.apply.disabled = player2Saved;
+                button.disabled = local.test.disabled = local.apply.disabled = false;
                 status(line, routerSummary(result.openrouter), 'ok');
                 return;
             }
             window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue';
         } catch (error) {
-            button.disabled = local.test.disabled = false;
-            local.apply.disabled = player2Saved;
+            button.disabled = local.test.disabled = local.apply.disabled = false;
             if (error?.name !== 'AbortError') status(line, error.message || 'Quickstart could not save.', 'error');
         }
     });
@@ -383,17 +375,30 @@ SynthUi.page('quickstart', ctx => {
         $('[data-stt]').addEventListener('change', deepgram);
         deepgram();
         $('[data-single-model]').defaultChecked = $('[data-single-model]').checked = state.single_model === true;
-        $('[data-player2]').checked = Boolean(state.player2_force_all_llm);
-        player2Saved = Boolean(state.player2_force_all_llm);
-        $('[data-player2]').addEventListener('change', player2);
         form.elements.openrouter_api_key.addEventListener('input', routerSlots);
-        player2();
-        $('[data-local-player2]').hidden = !player2Saved;
-        local.apply.disabled = player2Saved;
+        updateProvider();
+        local.apply.disabled = false;
         $('[data-general]').replaceChildren(...(state.general_connectors.length
             ? state.general_connectors.map(item => h('li', {}, h('strong', {text: item.name + ': '}), item.label))
             : [h('li', {class: 'synth-muted', text: 'No other connectors are set in Global Settings.'})]));
         fillLocal(state.local_llm || {});
         planSize('recommended');
+        // Non-blocking initialization status note (graceful no-op if endpoint is absent).
+        fetch(url.root('/init-status'), {cache: 'no-store', credentials: 'same-origin', headers: {Accept: 'application/json'}, signal})
+            .then(res => (res.ok ? res.json().catch(() => null) : null))
+            .then(info => {
+                const note = $('[data-init-note]');
+                if (!note || !info || typeof info !== 'object') return;
+                if (info.needs_init === true) {
+                    const steps = [['locations', 'Locations'], ['voices', 'Missing Voice Samples']]
+                        .filter(([key]) => info[key]?.needs_sync === true)
+                        .map(([, label]) => label);
+                    const pending = steps.length ? steps.join(' and ') : 'Locations and Missing Voice Samples';
+                    note.textContent = `Initialization pending: ${pending}. Load a save in Fallout 4 so SYNTH can finish initializing in the background.`;
+                } else if (info.needs_init === false) {
+                    note.textContent = 'Initialization complete: Locations and voice samples are up to date for this load order.';
+                }
+            })
+            .catch(() => {});
     })();
 });

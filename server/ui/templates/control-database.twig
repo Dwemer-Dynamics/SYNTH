@@ -11,7 +11,7 @@
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 <div class="synth-card db-card">
-<p class="db-meta db-intro">A backup is a compressed copy of the whole SYNTH database: playthroughs, NPCs, memories, events, profiles and settings. API keys in the shared key store, voice samples, the audio cache and conf.php are not included. The game can keep running while a backup is made.</p>
+<p class="db-meta db-intro">A backup is a compressed copy of the whole SYNTH database: saves, NPCs, memories, events, profiles and settings. API keys in the shared key store, voice samples, the audio cache and conf.php are not included. The game can keep running while a backup is made.</p>
 <p class="synth-status" data-status role="status">Reading the backups…</p>
 <p class="synth-callout is-warning" data-not-ready hidden></p>
 <p class="synth-callout is-warning" data-live hidden></p>
@@ -21,7 +21,7 @@
     <form class="synth-toolbar db-create" data-create novalidate>
         <label class="control-grow">Label<input type="text" name="label" maxlength="80" autocomplete="off" placeholder="Optional, for example Before new mods"></label>
         <label class="db-check"><input type="checkbox" name="include_request_logs" checked> Include LLM request logs</label>
-        <button type="submit" class="btn-primary" data-create-button disabled>Back up now</button>
+        <button type="submit" class="btn-primary" data-create-button disabled>Back Up Now</button>
         <button type="button" data-refresh>Refresh</button>
     </form>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Backups" data-region hidden>
@@ -35,25 +35,28 @@
 <section class="db-section db-maintenance" aria-labelledby="db-maintenance-title">
     <h2 id="db-maintenance-title" class="db-heading">Maintenance</h2>
     <p class="db-meta">Checks and tidies the database without changing your data. Nothing runs until you press a button.</p>
-    <div class="synth-toolbar"><button type="button" data-size>Check size</button><button type="button" data-vacuum>Vacuum and analyze</button></div>
+    <div class="synth-toolbar"><button type="button" data-size>Check Size</button><button type="button" data-vacuum>Vacuum And Analyze</button></div>
     <div data-report></div>
 </section>
 <section class="db-section db-danger" aria-labelledby="db-danger-title">
-    <h2 id="db-danger-title" class="db-heading">Danger zone</h2>
-    <p class="db-meta"><strong>Reset game data</strong> deletes everything recorded in your playthroughs: events, memories, diaries, relationships, quests, sessions and save points. Settings, profiles, connectors, registered NPCs, libraries, prompts and backups stay. A safety backup is made first, and nothing is deleted if it fails.</p>
+    <h2 id="db-danger-title" class="db-heading">Danger Zone</h2>
+    <p class="db-meta"><strong>Reset game data</strong> deletes everything recorded in your saves: events, memories, diaries, relationships, quests, sessions and save points. Settings, profiles, connectors, registered NPCs, libraries, prompts and backups stay. A safety backup is made first, and nothing is deleted if it fails.</p>
     <div class="synth-toolbar">
         <label class="db-check"><input type="checkbox" data-reset-logs> Also clear the LLM request log and message queue</label>
-        <button type="button" class="btn-danger" data-reset>Review reset…</button>
+        <button type="button" class="btn-danger" data-reset>Reset Game Data…</button>
     </div>
 </section>
 </div>
 <dialog class="db-dialog" data-dialog aria-labelledby="db-dialog-title">
     <form method="dialog" data-dialog-form>
-        <h2 id="db-dialog-title" data-dialog-title></h2>
+        <div class="synth-dialog-head">
+            <h2 id="db-dialog-title" class="synth-keep-case" data-dialog-title></h2>
+            <button type="button" class="synth-dialog-close" data-dialog-close aria-label="Close">×</button>
+        </div>
         <div data-dialog-body></div>
-        <label class="db-confirm" data-confirm-label>Type <code data-confirm-word></code> to confirm<input type="text" name="confirm" autocomplete="off" spellcheck="false" data-confirm></label>
+        <label class="db-confirm synth-keep-case" data-confirm-label><span>Type <code data-confirm-word></code> to confirm</span><input type="text" name="confirm" autocomplete="off" spellcheck="false" data-confirm></label>
         <p class="synth-status" data-dialog-status role="status"></p>
-        <div class="synth-toolbar db-dialog-actions"><button type="button" value="cancel" data-dialog-cancel>Cancel</button><button type="submit" class="btn-danger" data-dialog-ok disabled>Confirm</button></div>
+        <div class="synth-toolbar db-dialog-actions synth-dialog-foot"><button type="button" value="cancel" data-dialog-cancel>Cancel</button><button type="submit" class="btn-danger" data-dialog-ok disabled>Confirm</button></div>
     </form>
 </dialog>
 {% endblock %}

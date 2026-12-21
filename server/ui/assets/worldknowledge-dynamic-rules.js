@@ -49,7 +49,18 @@
         const dialogFields = dialog.querySelector('[data-rule-fields]');
         const dialogSave = dialog.querySelector('[data-rule-save]');
 
+        // Adopt shared dialog frame and replace the raw Rule ID column with Trigger + This Save.
+        dialog.querySelector('.library-dialog-head')?.classList.add('synth-dialog-head');
+        dialog.querySelector('[data-rule-close]')?.classList.add('synth-dialog-close');
+        dialog.querySelector('.library-dialog-actions')?.classList.add('synth-dialog-foot');
+        if (addBtn) addBtn.textContent = 'Add Rule';
+        const rulesHeadRow = sec.querySelector('.wk-rules-table thead tr');
+        if (rulesHeadRow) {
+            rulesHeadRow.replaceChildren(...['Trigger', 'Topics & Appends', 'Source', 'State', 'This Save', 'Actions'].map(label => h('th', {scope: 'col', text: label})));
+        }
+
         const filter = {source: '', state: '', q: '', offset: 0};
+        let jsonMode = false;
         let choicesCache = null;
         let lastCounts = null;
         let pendingImportDoc = null;
@@ -128,13 +139,36 @@
             return choicesCache;
         };
 
+        const buildRuleFromForm = () => {
+            const f = dialogForm.elements;
+            const id = f.id.value.trim().toLowerCase();
+            const kind = f.trigger_kind.value;
+            const topic = f.topic.value.trim().toLowerCase();
+            const basicText = f.basic_text.value.trim();
+            const advText = f.advanced_text.value.trim();
+            const trigger = {kind};
+            if (f.plugin.value.trim()) trigger.plugin = f.plugin.value.trim();
+            if (f.form_id.value.trim()) trigger.form_id = f.form_id.value.trim();
+            if (f.editor_id.value.trim()) trigger.editor_id = f.editor_id.value.trim();
+            if (kind === 'quest_stage') trigger.stage = Number.parseInt(f.stage.value || '0', 10) || 0;
+            const append = {topic};
+            if (basicText) append.basic_text = basicText;
+            if (f.basic_tags.value.trim()) append.basic_tags = f.basic_tags.value.trim();
+            if (advText) append.advanced_text = advText;
+            if (f.advanced_tags.value.trim()) append.advanced_tags = f.advanced_tags.value.trim();
+            const ruleObj = {id, trigger, appends: [append]};
+            if (f.note.value.trim()) ruleObj.note = f.note.value.trim();
+            return ruleObj;
+        };
+
         const openRuleModal = async (existingItem = null) => {
             const choices = await loadChoices();
             const rule = existingItem?.rule || null;
             const trig = rule?.trigger || {};
             const firstAppend = Array.isArray(rule?.appends) && rule.appends[0] ? rule.appends[0] : {};
             const isEdit = !!existingItem;
-            dialogTitle.textContent = isEdit ? `Edit / Override Rule: ${existingItem.rule_id}` : 'Add Dynamic Rule';
+            jsonMode = false;
+            dialogTitle.textContent = isEdit ? 'Edit Rule' : 'Add Rule';
 
             const topicListId = 'wk-rule-topic-choices';
             const datalist = h('datalist', {id: topicListId},
@@ -142,9 +176,7 @@
             );
 
             const errLine = h('p', {class: 'synth-status', 'data-rule-error': '', role: 'alert'});
-            dialogFields.replaceChildren(
-                errLine,
-                datalist,
+            const formSections = h('div', {'data-rule-form-sections': ''},
                 h('fieldset', {},
                     h('legend', {text: 'Rule Identity & Trigger'}),
                     h('label', {class: 'library-field'},
@@ -211,39 +243,90 @@
                     )
                 )
             );
+
+            // Tuck raw JSON editing inside an Advanced disclosure rather than crowding the dialog footer.
+            const jsonEditor = h('textarea', {
+                name: 'rule_json',
+                class: 'wk-json-editor',
+                rows: 12,
+                hidden: true,
+                'aria-label': 'Rule JSON',
+                text: JSON.stringify(rule || {id: '', trigger: {kind: 'quest_stage', plugin: 'Fallout4.esm', stage: 10}, appends: [{topic: '', basic_text: ''}]}, null, 2),
+            });
+            const jsonToggle = h('button', {type: 'button', class: 'btn-sm', text: 'Edit As JSON'});
+            jsonToggle.addEventListener('click', () => {
+                status(errLine, '');
+                if (!jsonMode) {
+                    jsonEditor.value = JSON.stringify(buildRuleFromForm(), null, 2);
+                    jsonMode = true;
+                } else {
+                    try {
+                        const parsed = JSON.parse(jsonEditor.value);
+                        if (!parsed || typeof parsed !== 'object') throw new Error('Rule JSON must be an object.');
+                        const f = dialogForm.elements;
+                        if (typeof parsed.id === 'string' && !isEdit) f.id.value = parsed.id;
+                        if (parsed.trigger && typeof parsed.trigger === 'object') {
+                            if (parsed.trigger.kind) f.trigger_kind.value = parsed.trigger.kind;
+                            f.plugin.value = parsed.trigger.plugin || 'Fallout4.esm';
+                            f.form_id.value = parsed.trigger.form_id || '';
+                            f.editor_id.value = parsed.trigger.editor_id || '';
+                            if (parsed.trigger.stage != null) f.stage.value = String(parsed.trigger.stage);
+                        }
+                        const ap = Array.isArray(parsed.appends) && parsed.appends[0] ? parsed.appends[0] : {};
+                        f.topic.value = ap.topic || '';
+                        f.basic_text.value = ap.basic_text || '';
+                        f.basic_tags.value = ap.basic_tags || '';
+                        f.advanced_text.value = ap.advanced_text || '';
+                        f.advanced_tags.value = ap.advanced_tags || '';
+                        f.note.value = parsed.note || '';
+                        jsonMode = false;
+                    } catch (err) {
+                        status(errLine, err?.message || 'Fix invalid JSON before returning to the form.', 'error');
+                        return;
+                    }
+                }
+                formSections.hidden = jsonMode;
+                jsonEditor.hidden = !jsonMode;
+                jsonToggle.textContent = jsonMode ? 'Back To The Form' : 'Edit As JSON';
+            });
+            const advancedBox = h('details', {class: 'wk-json-advanced'},
+                h('summary', {text: 'Advanced'}),
+                h('div', {class: 'wk-json-tools'}, jsonToggle),
+                jsonEditor
+            );
+            const subtitle = isEdit
+                ? h('p', {class: 'synth-muted', text: `${existingItem.source || 'stock'}${existingItem.overridden ? ' (replaces stock rule)' : ''} · ${existingItem.status === 'active' ? 'Active' : 'Disabled'}`})
+                : null;
+
+            dialogFields.replaceChildren(subtitle, errLine, datalist, formSections, advancedBox);
             dialog.showModal();
         };
 
         dialogForm.addEventListener('submit', async event => {
             event.preventDefault();
             const errLine = dialogFields.querySelector('[data-rule-error]');
-            const f = dialogForm.elements;
-            const id = f.id.value.trim().toLowerCase();
-            const kind = f.trigger_kind.value;
-            const topic = f.topic.value.trim().toLowerCase();
-            const basicText = f.basic_text.value.trim();
-            const advText = f.advanced_text.value.trim();
-            if (!id || !topic || (!basicText && !advText)) {
-                status(errLine, 'Rule ID, target topic, and at least one append text are required.', 'error');
-                return;
+            let ruleObj;
+            if (jsonMode) {
+                try {
+                    ruleObj = JSON.parse(dialogForm.elements.rule_json.value);
+                    if (!ruleObj || typeof ruleObj !== 'object' || !ruleObj.id) {
+                        throw new Error('Rule JSON must be an object with an id.');
+                    }
+                } catch (err) {
+                    status(errLine, err?.message || 'Enter valid JSON for this rule.', 'error');
+                    return;
+                }
+            } else {
+                ruleObj = buildRuleFromForm();
+                const firstAp = ruleObj.appends?.[0] || {};
+                if (!ruleObj.id || !firstAp.topic || (!firstAp.basic_text && !firstAp.advanced_text)) {
+                    status(errLine, 'Rule ID, target topic, and at least one append text are required.', 'error');
+                    return;
+                }
             }
-            const trigger = {kind};
-            if (f.plugin.value.trim()) trigger.plugin = f.plugin.value.trim();
-            if (f.form_id.value.trim()) trigger.form_id = f.form_id.value.trim();
-            if (f.editor_id.value.trim()) trigger.editor_id = f.editor_id.value.trim();
-            if (kind === 'quest_stage') trigger.stage = Number.parseInt(f.stage.value || '0', 10) || 0;
-
-            const append = {topic};
-            if (basicText) append.basic_text = basicText;
-            if (f.basic_tags.value.trim()) append.basic_tags = f.basic_tags.value.trim();
-            if (advText) append.advanced_text = advText;
-            if (f.advanced_tags.value.trim()) append.advanced_tags = f.advanced_tags.value.trim();
-
-            const ruleObj = {id, trigger, appends: [append]};
-            if (f.note.value.trim()) ruleObj.note = f.note.value.trim();
 
             dialogSave.disabled = true;
-            status(errLine, 'Saving dynamic rule…');
+            status(errLine, 'Saving rule…');
             try {
                 await api.json(url.edit('/worldknowledge-updates/rules'), {
                     method: 'POST',
@@ -252,7 +335,7 @@
                     signal,
                 });
                 dialog.close();
-                toast(`Saved rule ${id}.`);
+                toast('Rule saved.');
                 await load();
                 window.dispatchEvent(new CustomEvent('wk:rules-changed'));
                 window.dispatchEvent(new CustomEvent('wk:dynamic-changed'));
@@ -275,7 +358,7 @@
                     purpose: api.EDIT,
                     signal,
                 });
-                toast(`${enable ? 'Enabled' : 'Disabled'} rule ${ruleId}.`);
+                toast(enable ? 'Rule turned on.' : 'Rule turned off.');
                 await load();
                 window.dispatchEvent(new CustomEvent('wk:rules-changed'));
                 window.dispatchEvent(new CustomEvent('wk:dynamic-changed'));
@@ -294,7 +377,7 @@
                     purpose: api.EDIT,
                     signal,
                 });
-                toast(item.overridden ? `Reverted ${item.rule_id} to stock.` : `Deleted rule ${item.rule_id}.`);
+                toast(item.overridden ? 'Rule reverted to stock.' : 'Rule deleted.');
                 await load();
                 window.dispatchEvent(new CustomEvent('wk:rules-changed'));
                 window.dispatchEvent(new CustomEvent('wk:dynamic-changed'));
@@ -338,22 +421,20 @@
                     actions.push(delBtn);
                 }
 
+                // Keep the raw Rule ID out of the table; expose it on the Trigger cell tooltip and inside Advanced JSON.
                 return h('tr', {class: isActive ? '' : 'is-suppressed', 'data-rule-id': item.rule_id},
-                    h('td', {class: 'synth-mono'},
-                        item.rule_id,
+                    h('td', {title: `Rule ID: ${item.rule_id}`},
+                        describeTrigger(item.rule?.trigger),
                         item.overridden ? h('div', {class: 'wk-sub-meta', text: 'Overridden'}) : null
                     ),
-                    h('td', {}, h('span', {class: 'wk-source-pill is-' + (item.source === 'manual' ? 'manual' : item.source === 'custom' ? 'custom' : 'stock'), text: item.source || 'stock'})),
-                    h('td', {},
-                        h('span', {class: 'synth-pill' + (isActive ? ' is-ok' : ''), text: isActive ? 'Active' : 'Disabled'}),
-                        item.reached ? h('span', {class: 'synth-pill is-ok wk-reached-pill', text: 'Reached'}) : null
-                    ),
-                    h('td', {text: describeTrigger(item.rule?.trigger)}),
                     h('td', {}, appends.map(ap => h('div', {class: 'wk-rule-append'},
                         h('strong', {class: 'synth-mono', text: ap.topic}),
                         ': ',
                         String(ap.basic_text || ap.advanced_text || '').slice(0, 140)
                     ))),
+                    h('td', {}, h('span', {class: 'wk-source-pill is-' + (item.source === 'manual' ? 'manual' : item.source === 'custom' ? 'custom' : 'stock'), text: item.source || 'stock'})),
+                    h('td', {}, h('span', {class: 'synth-pill' + (isActive ? ' is-ok' : ''), text: isActive ? 'Active' : 'Disabled'})),
+                    h('td', {}, item.reached ? h('span', {class: 'synth-pill is-ok', text: 'Reached'}) : h('span', {class: 'synth-muted', text: 'Waiting'})),
                     h('td', {class: 'library-actions'}, ...actions)
                 );
             }));

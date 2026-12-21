@@ -3,9 +3,9 @@
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/factions.css">{% endblock %}
 {% block page_body %}
     <p>Public groups can appear in nearby profiles when enabled. Secret groups appear only in the member’s own profile. Hidden groups appear in neither. Unnamed groups stay hidden.</p>
-    <p>Counts include recorded actor identities across playthroughs, including base records. Mod factions need an actor record with a plugin and local FormID.</p>
+    <p>Counts include recorded actor identities across playthroughs, including base records. Mod factions need an actor record with a plugin and local Form ID.</p>
     <form class="factions-filters" role="search" data-faction-filters>
-        <label class="factions-search"><span>Search</span><input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Name, plugin or FormID"></label>
+        <label class="factions-search"><span>Search</span><input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Name, plugin or Form ID"></label>
         <label><span>Plugin</span><select name="plugin"><option value="">Any plugin</option></select></label>
         <label><span>Visibility</span><select name="visibility"><option value="">Any</option><option value="public">Public</option><option value="secret">Secret</option><option value="hidden">Hidden</option></select></label>
         <label><span>Visibility set by</span><select name="source"><option value="">Anyone</option><option value="user">You</option><option value="shipped">SYNTH defaults</option><option value="automatic">Automatic rules</option></select></label>
@@ -25,13 +25,13 @@
         </table>
     </div>
     <nav class="factions-pages" aria-label="Faction pages">
-        <button type="button" data-faction-prev disabled>&laquo; Previous</button>
+        <button type="button" data-faction-prev disabled>Previous</button>
         <span data-faction-range></span>
-        <button type="button" data-faction-next disabled>Next &raquo;</button>
+        <button type="button" data-faction-next disabled>Next</button>
     </nav>
     <dialog class="factions-dialog" data-faction-dialog aria-labelledby="faction-dialog-title">
         <form data-faction-form>
-            <h2 id="faction-dialog-title" data-faction-title></h2>
+            <div class="synth-dialog-head"><h2 id="faction-dialog-title" data-faction-title></h2><button type="button" class="synth-dialog-close" data-faction-close aria-label="Close">×</button></div>
             <p class="factions-muted" data-faction-record></p>
             <label for="faction-name">Name in prompts</label>
             <input id="faction-name" name="name" type="text" maxlength="128" autocomplete="off">
@@ -40,7 +40,7 @@
             <textarea id="faction-description" name="description" rows="4" maxlength="480"></textarea>
             <small>One line told with the name. Leave empty to use the default, if available.</small>
             <p data-faction-form-status role="status" tabindex="-1"></p>
-            <div class="factions-dialog-buttons"><button type="button" data-faction-close>Cancel</button><button type="submit" class="btn-primary">Save</button></div>
+            <div class="factions-dialog-buttons synth-dialog-foot"><button type="button" data-faction-close>Cancel</button><button type="submit" class="btn-primary">Save</button></div>
         </form>
     </dialog>
 {% endblock %}

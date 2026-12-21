@@ -10,7 +10,7 @@
 {% set page = {key: 'request-logs', class: 'control-view request-logs-page', title: 'Request Logs', note: 'Each request sent to a language model, with its purpose, status, tokens and payload.'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/control-records.css">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" class="danger" data-clear-audit title="Deletes the request audit that Home's request counts read; this list is kept">Clear audit log</button>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" class="danger" data-clear-audit title="Deletes the request audit that Home's request counts read; this list is kept">Clear Audit Log</button>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
 <div class="record-card">
     <div class="record-toolbar">
@@ -24,45 +24,53 @@
         </nav>
         <form class="control-filters" data-filters role="search" aria-label="Filter request logs">
             <label>Purpose<select name="purpose" data-purpose><option value="">All purposes</option></select></label>
-            <label>Status<select name="status"><option value="">All</option><option value="completed">completed</option><option value="failed">failed</option><option value="running">running</option><option value="cancelled">cancelled</option></select></label>
+            <label>Status<select name="status"><option value="">All</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="running">Running</option><option value="cancelled">Cancelled</option></select></label>
             <label>Search<input type="search" name="q" maxlength="200" placeholder="Model, driver, purpose, error or reply"></label>
             <label>Request ID<input type="text" name="request" maxlength="200" spellcheck="false" autocomplete="off"></label>
-            <div class="control-filter-actions"><button type="submit" class="btn-sm">Apply</button><a class="button" data-clear hidden>Clear filters</a></div>
+            <div class="control-filter-actions"><button type="submit" class="btn-sm">Apply</button><a class="button" data-clear hidden>Clear Filters</a></div>
         </form>
     </div>
 <p class="synth-status" data-status role="status">Loading requests…</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Language model requests" data-region hidden>
     <table class="synth-table control-table">
-        <colgroup>{% for width in [5,11,14,9,10,15,7,7,22] %}<col style="width:{{ width }}%">{% endfor %}</colgroup>
-        <thead><tr><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">Driver / Model</th><th scope="col">Status</th><th scope="col" title="Prompt / completion / total">Tokens</th><th scope="col">Purpose / Duration</th><th scope="col">Request</th><th scope="col">Result</th><th scope="col">Error</th></tr></thead>
+        <colgroup>{% for width in [14,16,10,11,15,7,8,19] %}<col style="width:{{ width }}%">{% endfor %}</colgroup>
+        <thead><tr><th scope="col">Time</th><th scope="col">Driver / Model</th><th scope="col">Status</th><th scope="col" title="Prompt / completion / total">Tokens</th><th scope="col">Purpose / Duration</th><th scope="col">Request</th><th scope="col">Result</th><th scope="col">Error</th></tr></thead>
         <tbody data-rows></tbody>
     </table>
 </div>
 </div>
 <dialog class="control-dialog" data-dialog aria-labelledby="request-log-title">
-    <div class="control-dialog-head">
+    <div class="synth-dialog-head">
         <h2 id="request-log-title" class="control-dialog-title" data-dialog-title>Request</h2>
-        <div class="control-dialog-actions">
-            <div class="control-toggle" role="group" aria-label="Payload shown"><button type="button" data-kind="request">Request</button><button type="button" data-kind="result">Result</button></div>
-            <button type="button" data-close>Close</button>
-        </div>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close">×</button>
     </div>
-    <p class="synth-status" data-dialog-status role="status"></p>
-    <dl class="control-summary" data-summary hidden></dl>
-    <pre class="control-pre" data-payload></pre>
+    <div class="control-dialog-body">
+        <div class="control-toggle" role="group" aria-label="Payload shown"><button type="button" data-kind="request">Request</button><button type="button" data-kind="result">Result</button></div>
+        <p class="synth-status" data-dialog-status role="status"></p>
+        <dl class="control-summary" data-summary hidden></dl>
+        <pre class="control-pre" data-payload></pre>
+    </div>
+    <div class="synth-dialog-foot">
+        <button type="button" data-close>Close</button>
+    </div>
 </dialog>
 <dialog class="control-dialog" data-compare aria-labelledby="request-compare-title">
-    <div class="control-dialog-head">
+    <div class="synth-dialog-head">
         <h2 id="request-compare-title" class="control-dialog-title" data-compare-title>Compare</h2>
-        <div class="control-dialog-actions"><button type="button" data-compare-close>Close</button></div>
+        <button type="button" class="synth-dialog-close" data-compare-close aria-label="Close">×</button>
     </div>
-    <form class="compare-send" data-compare-form>
-        <label>Connector<select name="connector" required data-compare-connector><option value="">Choose a connector</option></select></label>
-        <button type="submit" data-compare-send>Send once</button>
-    </form>
-    <p class="synth-muted compare-note">Each Send is one request to the chosen connector and may cost what the original cost. The answer is only shown here: nothing reaches the game, voices or history.</p>
-    <p class="synth-status" data-compare-status role="status"></p>
-    <div class="compare-grid" data-compare-grid></div>
+    <div class="control-dialog-body">
+        <form class="compare-send" data-compare-form>
+            <label>Connector<select name="connector" required data-compare-connector><option value="">Choose a connector</option></select></label>
+            <button type="submit" data-compare-send>Send Once</button>
+        </form>
+        <p class="synth-muted compare-note">Each Send is one request to the chosen connector and may cost what the original cost. The answer is only shown here: nothing reaches the game, voices or history.</p>
+        <p class="synth-status" data-compare-status role="status"></p>
+        <div class="compare-grid" data-compare-grid></div>
+    </div>
+    <div class="synth-dialog-foot">
+        <button type="button" data-compare-close>Close</button>
+    </div>
 </dialog>
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path }}/assets/request-logs.js" defer></script>{% endblock %}

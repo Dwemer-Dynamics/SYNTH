@@ -66,7 +66,81 @@ SynthUi.page('roleplay-events', ctx => {
         typeSelect.value = state.type;
     };
 
-    const time = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString().split('.')[0].replace('T', ' ') : '';
+    const formatLocalTimeFallback = value => {
+        if (value === null || value === undefined || value === '') return '';
+        let date = null;
+        if (value instanceof Date) date = value;
+        else if (typeof value === 'number' && Number.isFinite(value)) date = new Date(value > 1e12 ? value : value * 1000);
+        else {
+            const text = String(value).trim();
+            if (!text) return '';
+            const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
+            date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
+        }
+        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
+        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
+        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
+        return `${d} ${t}`;
+    };
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
+    const isoOfSeconds = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString() : '';
+    const time = seconds => Number(seconds) > 0 ? formatLocalTime(isoOfSeconds(seconds)) : '';
+    // Update static table headers from "Time (UTC)" -> "Time" and "ID" -> "Actions".
+    root.querySelectorAll('.roleplay-events-table thead th').forEach(th => {
+        if (th.textContent.trim() === 'Time (UTC)') th.textContent = 'Time';
+        else if (th.textContent.trim() === 'ID') th.textContent = 'Actions';
+    });
+    // Upgrade read-only Recently Deleted and Hidden Types dialogs to shared .synth-dialog-* framing.
+    const upgradeDialog = (dlg, isReadOnly) => {
+        const head = dlg?.querySelector('.control-dialog-head');
+        if (!head) return;
+        head.classList.add('synth-dialog-head');
+        const actionsBox = head.querySelector('.control-dialog-actions');
+        const saveBtn = actionsBox?.querySelector('button[type="submit"]');
+        const oldClose = actionsBox?.querySelector('[data-close]');
+        actionsBox?.remove();
+        const closeX = h('button', {type: 'button', class: 'synth-dialog-close', 'data-close': true, 'aria-label': 'Close', text: '×'});
+        head.append(closeX);
+        const footBtn = oldClose || h('button', {type: 'button', 'data-close': true, text: 'Close'});
+        footBtn.textContent = isReadOnly ? 'Close' : 'Cancel';
+        const host = dlg.querySelector('form') || dlg;
+        host.append(h('div', {class: 'synth-dialog-foot'}, footBtn, saveBtn || null));
+    };
+    upgradeDialog(recentDialog, true);
+    upgradeDialog(hiddenDialog, false);
+    const openTypedConfirm = ({title, description, word, okLabel}) => new Promise(resolve => {
+        const input = h('input', {type: 'text', name: 'confirm', autocomplete: 'off', spellcheck: 'false'});
+        const okBtn = h('button', {type: 'submit', class: 'danger', disabled: true, text: okLabel});
+        const cancelBtn = h('button', {type: 'button', text: 'Cancel'});
+        const closeBtn = h('button', {type: 'button', class: 'synth-dialog-close', 'aria-label': 'Close', text: '×'});
+        const confirmDialog = h('dialog', {class: 'roleplay-confirm-dialog', 'aria-labelledby': 'events-confirm-title'},
+            h('form', {method: 'dialog'},
+                h('div', {class: 'synth-dialog-head'},
+                    h('h2', {id: 'events-confirm-title', class: 'synth-keep-case', text: title}), closeBtn),
+                h('p', {text: description}),
+                h('label', {class: 'roleplay-confirm-label synth-keep-case'}, h('span', {}, 'Type ', h('code', {text: word}), ' to confirm'), input),
+                h('div', {class: 'synth-dialog-foot'}, cancelBtn, okBtn)));
+        let settled = false;
+        const finish = confirmed => {
+            if (settled) return;
+            settled = true;
+            confirmDialog.close();
+            confirmDialog.remove();
+            resolve(confirmed);
+        };
+        input.addEventListener('input', () => { okBtn.disabled = input.value.trim() !== word; });
+        cancelBtn.addEventListener('click', () => finish(false));
+        closeBtn.addEventListener('click', () => finish(false));
+        confirmDialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
+        confirmDialog.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault();
+            if (input.value.trim() !== word) return;
+            finish(true);
+        });
+        root.append(confirmDialog);
+        confirmDialog.showModal();
+        input.focus();
+    });
     const gameDay = gamets => Number(gamets) > 0 ? 'Day ' + (Math.floor(Number(gamets) / 10000000) + 1) : '—';
     const validId = id => (typeof id === 'number' || (typeof id === 'string' && /^[1-9][0-9]*$/.test(id)))
         && Number.isSafeInteger(Number(id)) && Number(id) > 0;
@@ -112,13 +186,15 @@ SynthUi.page('roleplay-events', ctx => {
 
     // A row action never reads or changes the checkbox selection.
     const record = id => {
-        const cell = h('td', {class: 'control-nowrap'}, h('span', {class: 'synth-mono', text: '#' + id}));
+        const cell = h('td', {class: 'control-nowrap', title: 'Event #' + id});
         if (!live) {
-            const button = h('button', {type: 'button', class: 'btn-sm danger', text: 'Delete', 'aria-label': 'Delete event #' + id});
+            const button = h('button', {type: 'button', class: 'btn-sm danger', text: 'Delete', 'aria-label': 'Delete event #' + id, title: 'Event #' + id});
             button.addEventListener('click', () => {
                 if (rows.contains(button)) remove({ids: [Number(id)]}, 'event #' + id);
             });
-            cell.append(' ', button);
+            cell.append(button);
+        } else {
+            cell.append(h('span', {class: 'synth-muted', text: '—'}));
         }
         return cell;
     };
@@ -130,7 +206,7 @@ SynthUi.page('roleplay-events', ctx => {
             h('td', {class: 'roleplay-text', text: item.data ?? ''}),
             h('td', {class: 'roleplay-people'}, people(item)),
             h('td', {class: 'control-nowrap', text: gameDay(item.gamets)}),
-            h('td', {class: 'control-nowrap', text: time(item.localts), title: String(item.localts)}),
+            h('td', {class: 'control-nowrap'}, h('time', {class: 'control-time', datetime: isoOfSeconds(item.localts), title: isoOfSeconds(item.localts) || String(item.localts), text: time(item.localts)})),
             h('td', {text: item.location ?? ''}),
             record(item.rowid))));
         rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
@@ -447,7 +523,7 @@ SynthUi.page('roleplay-events', ctx => {
                 return h('li', {},
                     h('div', {class: 'roleplay-recent-head'},
                         h('strong', {text: `${item.event_count} event${item.event_count === 1 ? '' : 's'}`}),
-                        h('span', {class: 'synth-muted', text: String(item.created_at ?? '').slice(0, 19).replace('T', ' ') + ' · ' + (item.channel ?? '')}),
+                        h('span', {class: 'synth-muted'}, h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? ''), text: formatLocalTime(item.created_at)}), item.channel ? ' · ' + item.channel : ''),
                         button),
                     h('ul', {class: 'roleplay-recent-preview'}, ...(item.preview ?? []).map(event =>
                         h('li', {}, h('span', {class: 'roleplay-type', text: event.type ?? ''}), ' ', event.text ?? ''))));
@@ -461,21 +537,20 @@ SynthUi.page('roleplay-events', ctx => {
         recentDialog.showModal();
         showRecent();
     });
-    recentDialog.querySelector('[data-close]').addEventListener('click', () => recentDialog.close());
+    recentDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => recentDialog.close()));
     recentDialog.addEventListener('click', event => { if (event.target === recentDialog) recentDialog.close(); });
 
     // ---- Delete all events: typed words, checked again by the server; not undoable. ----
     root.querySelector('[data-delete-all]').addEventListener('click', async () => {
         if (writing || live || suspended || signal.aborted) return;
         const words = 'DELETE ALL EVENTS';
-        const typed = window.prompt(`This deletes every Event Log line and cannot be undone. Memories and diaries already made from them stay.
-
-Type ${words} to continue.`);
-        if (typed === null) return;
-        if (typed.trim() !== words) {
-            toast('Nothing was deleted: the words did not match.', {kind: 'error'});
-            return;
-        }
+        const confirmed = await openTypedConfirm({
+            title: 'Delete all events?',
+            description: 'This deletes every Event Log line and cannot be undone. Memories and diaries already made from them stay.',
+            word: words,
+            okLabel: 'Delete All Events',
+        });
+        if (!confirmed) return;
         try {
             const result = await edit({action: 'delete_all', confirm: words});
             undoBar.hidden = true;
@@ -503,7 +578,7 @@ Type ${words} to continue.`);
     hiddenDialog.querySelector('[data-show-all]').addEventListener('click', () => {
         hiddenList.querySelectorAll('input:checked').forEach(box => { box.checked = false; });
     });
-    hiddenDialog.querySelector('[data-close]').addEventListener('click', () => hiddenDialog.close());
+    hiddenDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => hiddenDialog.close()));
     hiddenDialog.querySelector('[data-hidden-form]').addEventListener('submit', async event => {
         event.preventDefault();
         if (writing || live || suspended || signal.aborted) return;

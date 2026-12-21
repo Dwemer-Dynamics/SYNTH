@@ -33,7 +33,48 @@
     const qs = (selector, scope = document) => scope.querySelector(selector);
     const qsa = (selector, scope = document) => [...scope.querySelectorAll(selector)];
 
-    SynthUi.dom = Object.freeze({escape, h, el: h, qs, qsa});
+    // Format an ISO timestamp or Unix epoch into local time ("Dec\u00a021,\u00a02026 5:58\u00a0PM"),
+    // using non-breaking spaces inside the date and time so table cells never wrap mid-date or mid-time.
+    const formatLocalTime = value => {
+        if (value === null || value === undefined || value === '' || typeof value === 'boolean') return '';
+        let date = null;
+        if (value instanceof Date) {
+            date = value;
+        } else if (typeof value === 'number') {
+            if (!Number.isFinite(value)) return '';
+            date = new Date(Math.abs(value) < 1e12 ? value * 1000 : value);
+        } else {
+            const raw = String(value).trim();
+            if (!raw) return '';
+            if (/^-?\d+(?:\.\d+)?$/.test(raw)) {
+                const num = Number(raw);
+                if (!Number.isFinite(num)) return '';
+                date = new Date(Math.abs(num) < 1e12 ? num * 1000 : num);
+            } else {
+                const normalized = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?$/.test(raw)
+                    ? raw.replace(' ', 'T') + 'Z'
+                    : raw;
+                date = new Date(normalized);
+            }
+        }
+        if (!date || !Number.isFinite(date.getTime())) return '';
+        const datePart = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s+/g, '\u00a0');
+        const timePart = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s+/g, '\u00a0');
+        return `${datePart} ${timePart}`;
+    };
+
+    // Build the shared dialog header bar (title left, close button right).
+    const dialogHead = (title, onClose, attrs = {}) => {
+        const {level = 'h2', className = '', ...rest} = attrs;
+        const titleAttrs = {...rest, class: className || undefined, text: title};
+        const close = h('button', {type: 'button', class: 'synth-dialog-close', 'aria-label': 'Close', text: '×'});
+        if (typeof onClose === 'function') close.addEventListener('click', onClose);
+        return h('div', {class: 'synth-dialog-head'}, h(level, titleAttrs), close);
+    };
+
+    SynthUi.dom = Object.freeze({escape, h, el: h, qs, qsa, formatLocalTime, dialogHead});
     SynthUi.escape = escape;
     SynthUi.h = h;
+    SynthUi.formatLocalTime = formatLocalTime;
+    SynthUi.dialogHead = dialogHead;
 })();

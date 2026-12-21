@@ -49,6 +49,12 @@ SynthUi.page('connectors', ctx => {
         sttcfg: ['/tests/stt-test.php', false], pipvision: ['/tests/itt-test.php', false]};
     const testDialog = root.querySelector('#cw-test');
     const testFrame = testDialog.querySelector('iframe');
+    testDialog.querySelector('.synth-modal-head, .modal-header')?.classList.add('synth-dialog-head');
+    if (!testDialog.querySelector('.synth-dialog-foot')) {
+        const footClose = h('button', {type: 'button', text: 'Close'});
+        footClose.addEventListener('click', () => testDialog.close());
+        testDialog.append(h('div', {class: 'synth-dialog-foot'}, footClose));
+    }
     testDialog.querySelector('[data-close]').addEventListener('click', () => testDialog.close());
     testDialog.addEventListener('close', () => { testFrame.src = 'about:blank'; });
 

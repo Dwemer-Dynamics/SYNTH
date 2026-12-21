@@ -14,7 +14,8 @@
         <label>Log<select name="source" data-source><option value="">All logs</option></select></label>
         <label>Time<select name="range"><option value="">All retained</option><option value="900">Last 15 minutes</option><option value="3600">Last hour</option><option value="21600">Last 6 hours</option><option value="86400">Last 24 hours</option><option value="604800">Last 7 days</option></select></label>
         <label class="control-grow">Search<input type="search" name="q" maxlength="80" placeholder="Message, component, file or request ID"></label>
-        <button type="button" data-live aria-pressed="false">Live: off</button>
+        <button type="button" data-live aria-pressed="false">Live: Off</button>
+        <button type="button" data-tz aria-pressed="false">Show UTC</button>
         <button type="button" data-refresh>Refresh</button>
         <button type="button" data-diagnose aria-controls="slv-panel" aria-expanded="false">Diagnose</button>
     </div>
@@ -66,8 +67,10 @@
         <button type="button" data-older hidden>Load older</button>
     </section>
     <dialog id="slv-panel" class="synth-card slv-diagnose" aria-labelledby="slv-diagnose-title">
-        <button type="button" data-close aria-label="Close diagnosis">×</button>
-        <h2 id="slv-diagnose-title" class="slv-diagnose-title">Diagnose</h2>
+        <div class="synth-dialog-head">
+            <h2 id="slv-diagnose-title" class="slv-diagnose-title">Diagnose</h2>
+            <button type="button" class="synth-dialog-close" data-close aria-label="Close diagnosis">×</button>
+        </div>
         <p class="synth-muted" data-connector>Checking the Summaries connector…</p>
         <p class="synth-muted">Ask why something does not work. The assistant reads these logs and the model request log; it cannot change anything. Pin entries to include them.</p>
         <div class="slv-chat" data-chat aria-live="polite"></div>
@@ -76,6 +79,7 @@
             <textarea id="slv-question" name="question" rows="3" maxlength="2000" placeholder="Why did my companion stop answering?"></textarea>
             <div class="synth-toolbar"><button type="submit" class="btn-primary" data-ask-button disabled>Ask</button><span class="synth-muted" data-pinned>No entries pinned.</span></div>
         </form>
+        <div class="synth-dialog-foot"><button type="button" data-close>Close</button></div>
     </dialog>
 </div>
 {% endblock %}

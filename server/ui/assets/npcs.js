@@ -1352,6 +1352,29 @@ SynthUi.page('npcs', ctx => {
 
     // Picture: one of the image gallery's pictures becomes the NPC's portrait.
     const pictures = $('[data-pictures]');
+    const frameNpcDialog = (dlg, closeSel, closeFn, readOnly = false) => {
+        if (!dlg) return;
+        dlg.querySelector('.npcs-editor-head')?.classList.add('synth-dialog-head');
+        const headClose = dlg.querySelector('.npcs-editor-head ' + closeSel);
+        if (headClose) {
+            headClose.classList.add('synth-dialog-close');
+            headClose.textContent = '×';
+            headClose.setAttribute('aria-label', 'Close');
+        }
+        dlg.querySelector('.npcs-editor-actions')?.classList.add('synth-dialog-foot');
+        if (readOnly && !dlg.querySelector('.synth-dialog-foot')) {
+            const footClose = h('button', {type: 'button', text: 'Close'});
+            footClose.addEventListener('click', closeFn);
+            dlg.append(h('div', {class: 'synth-dialog-foot'}, footClose));
+        }
+    };
+    frameNpcDialog(pictures, '[data-pictures-close]', () => pictures.close(), true);
+    const aiDlg = $('[data-ai]');
+    const hypnosisDlg = $('[data-hypnosis]');
+    const reportDlg = $('[data-report]');
+    frameNpcDialog(aiDlg, '[data-ai-close]', () => aiDlg.close());
+    frameNpcDialog(hypnosisDlg, '[data-hypnosis-close]', () => hypnosisDlg.close());
+    frameNpcDialog(reportDlg, '[data-report-close]', () => reportDlg.close(), true);
     $('[data-pictures-close]').addEventListener('click', () => pictures.close());
     $('[data-editor-picture]').addEventListener('click', async () => {
         if (!editor || editor.id === null) { status(editorLine, 'Save the NPC before choosing its picture.', 'error'); return; }
@@ -2012,7 +2035,8 @@ SynthUi.page('npcs', ctx => {
         el.relation_detail.value = item.relation_detail;
         el.custom_info.value = item.custom_info;
         el.private_notes.value = item.private_notes;
-        el.baseline_type.value = item.baseline_type;
+        // Default new relationships to non-romantic 'neutral'.
+        el.baseline_type.value = item.baseline_type || 'neutral';
         el.baseline_affinity.value = String(item.baseline_affinity);
         el.automatic_updates_locked.checked = item.automatic_updates_locked === true;
         let revision = item.revision;
@@ -2302,15 +2326,17 @@ SynthUi.page('npcs', ctx => {
         const back = h('button', {type: 'button', text: '← Back To Editor'});
         const body = h('div', {class: 'wk-map-host'});
         const name = current.record.npc_name || 'NPC ' + id;
+        const footClose = h('button', {type: 'button', text: 'Close'});
         const modal = h('dialog', {class: 'wk wk-map-dialog', 'aria-labelledby': 'wk-title'},
-            h('header', {class: 'wk-map-dialog-head'},
+            h('header', {class: 'wk-map-dialog-head synth-dialog-head'},
                 h('div', {},
                     h('small', {text: 'Commonwealth  /  World Knowledge Map'}),
                     h('h2', {id: 'wk-title', text: name})
                 ),
                 back
             ),
-            body
+            body,
+            h('div', {class: 'synth-dialog-foot'}, footClose)
         );
         root.append(modal);
         const life = new AbortController();
@@ -2335,6 +2361,7 @@ SynthUi.page('npcs', ctx => {
         };
 
         back.onclick = closeKnowledge;
+        footClose.onclick = closeKnowledge;
         modal.oncancel = event => { event.preventDefault(); closeKnowledge(); };
         dialog.addEventListener('close', closeKnowledge, options);
         signal.addEventListener('abort', closeKnowledge, options);

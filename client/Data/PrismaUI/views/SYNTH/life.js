@@ -12,6 +12,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     let displayed, home, fromWheel, profile;
 
     function clear() {
+        window.synthDropdown?.close(false);
         displayed = home = undefined;
         fromWheel = false;
         profile?.remove();
@@ -68,7 +69,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         older.hidden = !append;
         older.disabled = append;
         summary.textContent = slot ? 'Recent history · ' + actor.value + ' · Up to 100 entries' : 'Enrolled NPCs';
-        status.textContent = 'Loading…';
+        status.textContent = 'Loading...';
         if (!home) {
             server.textContent = 'Open On Server';
             server.title = slot ? "Close this page and open the server's History" :
@@ -140,7 +141,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         list.replaceChildren();
         actor.replaceChildren();
         history.disabled = !rows.length;
-        status.textContent = rows.length ? '' : 'No NPCs enrolled.';
+        status.textContent = rows.length ? 'Choose an NPC to see their history.' : 'No NPCs enrolled.';
         byId('life-columns').hidden = !rows.length;
         for (const [index, row] of rows.entries()) {
             actor.add(new Option(row.name + ' · ' + row.form, row.form));
@@ -207,7 +208,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
             list.replaceChildren();
             byId('life-columns').hidden = true;
             if (!slot) actor.replaceChildren();
-            status.textContent = 'Could not load Background Life. Refresh the roster if enrollment changed.';
+            status.textContent = 'Could not load Background Life. Load the save again, then press Refresh.';
             retry.hidden = false;
             return;
         }
@@ -250,7 +251,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     }).observe(list);
 
     function key(event) {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             if (!event.repeat) {
                 restoreRow = !!slot;

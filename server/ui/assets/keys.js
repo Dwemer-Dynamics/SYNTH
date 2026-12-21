@@ -33,6 +33,12 @@ SynthUi.page('keys', ctx => {
     const TESTABLE = ['openrouter', 'openai'];
     const testForm = root.querySelector('[data-key-test-form]');
     const testDialog = root.querySelector('#key-test');
+    testDialog.querySelector('.synth-modal-head, .modal-header')?.classList.add('synth-dialog-head');
+    if (!testDialog.querySelector('.synth-dialog-foot')) {
+        const footClose = h('button', {type: 'button', text: 'Close'});
+        footClose.addEventListener('click', () => testDialog.close());
+        testDialog.append(h('div', {class: 'synth-dialog-foot'}, footClose));
+    }
     testDialog.querySelector('[data-close]').addEventListener('click', () => testDialog.close());
     testDialog.addEventListener('close', () => { testDialog.querySelector('iframe').src = 'about:blank'; });
     const testButton = (provider, secret, item) => {

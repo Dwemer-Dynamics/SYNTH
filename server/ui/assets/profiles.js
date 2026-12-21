@@ -948,6 +948,16 @@ SynthUi.page('profiles', ctx => {
     // Test: this profile's connectors (SynthUi.connectorTests, lib/connector-tests.js), only when pressed.
     const testDialog = $('[data-pf-test-dialog]');
     let testing = false;
+    const frameProfileDialog = (dlg, readOnly = false) => {
+        if (!dlg) return;
+        dlg.querySelector('.st-dialog-head')?.classList.add('synth-dialog-head');
+        if (readOnly && !dlg.querySelector('.synth-dialog-foot')) {
+            const footClose = h('button', {type: 'button', text: 'Close'});
+            footClose.addEventListener('click', () => dlg.close());
+            dlg.append(h('div', {class: 'synth-dialog-foot'}, footClose));
+        }
+    };
+    frameProfileDialog(testDialog, true);
     testDialog.querySelector('[data-close]').addEventListener('click', () => testDialog.close());
     const testProfile = async profile => {
         testDialog.querySelector('[data-pf-test-title]').textContent = 'Connector test: ' + (profile.label || 'Profile #' + profile.id);
@@ -970,6 +980,9 @@ SynthUi.page('profiles', ctx => {
     const metaDialog = $('[data-pf-meta-dialog]');
     const metaText = metaDialog.querySelector('[data-pf-meta-text]');
     const metaStatus = metaDialog.querySelector('[data-pf-meta-status]');
+    frameProfileDialog(metaDialog);
+    frameProfileDialog($('[data-pf-rules-dialog]'));
+    frameProfileDialog($('[data-pf-starters-dialog]'), true);
     const metaClose = metaDialog.querySelector('[data-close]');
     const metaSave = metaDialog.querySelector('[type="submit"]');
     const metaReload = reloadButton(metaStatus);

@@ -61,14 +61,17 @@
 .bglmap-page .bglmap-list .synth-muted { grid-column: 2; }
 .bglmap-page .bglmap-detail h3 { margin: 14px 0 6px; font: inherit; font-weight: 600; font-size: 11px; color: var(--synth-gold); letter-spacing: .08em; text-transform: uppercase; }
 .bglmap-page .bglmap-detail ul { margin: 0; padding-left: 1.1rem; }
-.bglmap-page .bglmap-detail p { margin: 6px 0; }
+.bglmap-page .bglmap-detail p { margin: 6px 0; color: var(--synth-text); font-weight: 500; line-height: 1.5; }
+.bglmap-page .bglmap-detail li > p { padding: 6px 8px; border-left: 2px solid var(--synth-accent-border); border-radius: 4px; background: var(--synth-surface-2); }
 
 /* The editable roster keeps its own table and keyboard-scrollable region. */
 .bgl-page [data-switches] { flex-basis: 100%; font-size: 12px; }
 .bgl-page .control-table { min-width: 820px; }
 .bgl-page .control-table caption { padding-bottom: 4px; font-size: 17px; color: var(--synth-text); }
 .bgl-page .control-table :is(th, td) { padding: 10px 12px !important; vertical-align: top; }
-.bgl-page .control-table thead th { border-bottom: 1px solid var(--synth-accent-border) !important; text-transform: uppercase; letter-spacing: .06em; }
+.bgl-page .control-table thead th { border-bottom: 1px solid var(--synth-accent-border) !important; text-transform: none; letter-spacing: normal; }
+.bgl-page .control-table details p { padding: 6px 8px; border-left: 2px solid var(--synth-accent-border); border-radius: 4px; background: var(--synth-surface-2); color: var(--synth-text); font-weight: 500; line-height: 1.5; }
+.bgl-page [data-switches]:empty, .bglmap-page [data-player]:empty { display: none; }
 .bgl-page .control-table tbody th { font-size: 14px; white-space: normal; color: var(--synth-text) !important; }
 .bgl-page .control-table form { display: grid; gap: 6px; min-width: 120px; margin: 0; }
 .bgl-page .control-table summary { cursor: pointer; }

@@ -10,14 +10,14 @@
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 <div class="synth-card rel-history">
-<p class="synth-muted">Relationship changes, newest first. Expand a change to see the evaluator’s notes when available.</p>
+<p class="synth-muted">Relationship changes, newest first. Expand a change or open Details to see the evaluator’s notes when available.</p>
 <p class="synth-muted">Cleaning up evaluation requests keeps the relationship history below.</p>
 <div class="rel-toolbar">
 <form class="control-filters" data-filters aria-label="Filter relationship changes">
     <label>Type<select name="kind"><option value="">All types</option><option value="dialogue">Evaluations</option><option value="npc">NPC-to-NPC</option></select></label>
     <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button></div>
 </form>
-<div class="rel-cleanup"><label class="control-inline">Requests<select data-cleanup-age aria-label="Which evaluation requests to delete"><option value="">All</option><option value="1 hour">Older than 1 hour</option><option value="6 hours">Older than 6 hours</option><option value="1 day">Older than 1 day</option><option value="3 days">Older than 3 days</option><option value="1 week" selected>Older than 1 week</option><option value="2 weeks">Older than 2 weeks</option><option value="1 month">Older than 1 month</option></select></label><button type="button" class="danger" data-cleanup>Clean up requests</button></div>
+<div class="rel-cleanup"><label class="control-inline">Requests<select data-cleanup-age aria-label="Which evaluation requests to delete"><option value="">All</option><option value="1 hour">Older than 1 hour</option><option value="6 hours">Older than 6 hours</option><option value="1 day">Older than 1 day</option><option value="3 days">Older than 3 days</option><option value="1 week" selected>Older than 1 week</option><option value="2 weeks">Older than 2 weeks</option><option value="1 month">Older than 1 month</option></select></label><button type="button" class="danger" data-cleanup>Clean Up Requests</button></div>
 </div>
 <div class="control-stats" role="group" aria-label="Relationship change counts" data-stats hidden></div>
 <p class="synth-muted" data-scope hidden></p>
@@ -25,7 +25,7 @@
 <p class="synth-muted rel-hint">Scroll the table sideways to see every column.</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Relationship changes" data-region hidden>
     <table class="synth-table control-table">
-        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Type</th><th scope="col">NPC</th><th scope="col">Changes &amp; Context</th></tr></thead>
+        <thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">NPC</th><th scope="col">Changes &amp; Context</th></tr></thead>
         <tbody data-rows></tbody>
     </table>
 </div>
@@ -33,5 +33,17 @@
     <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
 </nav>
 </div>
+<dialog class="control-dialog" data-dialog aria-labelledby="rel-detail-title">
+    <div class="synth-dialog-head">
+        <h2 id="rel-detail-title" class="control-dialog-title" data-dialog-title>Relationship Change</h2>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="control-dialog-body">
+        <dl class="control-summary" data-summary></dl>
+    </div>
+    <div class="synth-dialog-foot">
+        <button type="button" data-close>Close</button>
+    </div>
+</dialog>
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path }}/assets/relationship-logs.js" defer></script>{% endblock %}
