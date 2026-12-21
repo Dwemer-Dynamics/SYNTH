@@ -75,6 +75,9 @@ final class WorldKnowledgeManager
         $profile = $character->profile;
         $input = $request->text();
         $trace = [
+            'request_id' => strval($request->event['request_id'] ?? ($request->context['request_id'] ?? '')),
+            'routing_outcome' => 'not_attempted',
+            'topics' => [],
             'algorithm_version' => \SynthWorldKnowledgeRetriever::VERSION,
             'status' => 'disabled',
             'request_type' => strval($request->event['type'] ?? 'conversation'),
@@ -218,6 +221,7 @@ final class WorldKnowledgeManager
             $trace['retrieval_elapsed_ms'] = round((hrtime(true) - $retrievalStarted) / 1_000_000, 3);
 
             $lineSet = array_flip($lineTopics);
+            $matchOrigins = [];
             foreach ($topics as $rank => $topic) {
                 $origin = match (true) {
                     $routedTopic !== null && $topic === $routedTopic => 'routed',
@@ -225,8 +229,10 @@ final class WorldKnowledgeManager
                     isset($forcedByTopic[$topic]) => 'forced_' . $forcedByTopic[$topic],
                     default => 'location',
                 };
+                $matchOrigins[\synthWorldKnowledgeNormalizeCanonicalTopic(strval($topic))] = $origin;
                 $trace['grounded_matches'][] = ['topic' => $topic, 'source' => $origin, 'rank' => $rank];
             }
+            $trace['routing_outcome'] = \synthWorldKnowledgeResolveRoutingOutcome($trace);
 
             // Targeted full-row fetch ONLY for matched/forced/location candidates (+ wasteland_vocabulary if present).
             $fetchTopics = $topics;
@@ -306,6 +312,32 @@ final class WorldKnowledgeManager
                 $boundDecisions
             );
             $trace['status'] = $block === '' ? 'no_match' : 'grounded';
+            $trace['topics'] = [];
+            foreach ($trace['access_decisions'] as $decision) {
+                if (!is_array($decision)) {
+                    continue;
+                }
+                $topicName = trim(strval($decision['topic'] ?? ''));
+                if ($topicName === '') {
+                    continue;
+                }
+                $canonicalKey = \synthWorldKnowledgeNormalizeCanonicalTopic($topicName);
+                $accessLevel = trim(strval($decision['level'] ?? 'denied'));
+                $boundDecision = $boundDecisions[$topicName] ?? ($boundDecisions[$canonicalKey] ?? null);
+                $why = $matchOrigins[$canonicalKey]
+                    ?? ($canonicalKey === 'wasteland_vocabulary' ? 'vocabulary' : trim(strval($decision['source'] ?? 'named')));
+                $trace['topics'][] = [
+                    'topic' => $topicName,
+                    'why' => $why,
+                    'decision' => $boundDecision !== null
+                        ? strval($boundDecision)
+                        : trim(strval($decision['reason'] ?? $accessLevel)),
+                    'access' => $accessLevel,
+                ];
+                if (count($trace['topics']) >= 200) {
+                    break;
+                }
+            }
 
             $present = [];
             foreach ((array) ($payload['audience'] ?? []) as $member) {

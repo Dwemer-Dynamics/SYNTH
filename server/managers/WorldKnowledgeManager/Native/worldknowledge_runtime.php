@@ -590,6 +590,63 @@ function synthWorldKnowledgeRenderXml(
     return implode("\n", $lines);
 }
 
+/**
+ * Maps WorldKnowledgeTopicRouter::OUTCOME_* constants, reasons, and direct native matches
+ * onto the canonical core_worldknowledge_audit.routing_outcome enum.
+ *
+ * @param array<string, mixed> $trace
+ */
+function synthWorldKnowledgeResolveRoutingOutcome(array $trace): string
+{
+    $explicit = strtolower(trim(strval($trace['routing_outcome'] ?? 'not_attempted')));
+    $allowed = \Synth\Core\DbManager\Dao\WorldknowledgeAuditDao::ROUTING_OUTCOMES;
+    if ($explicit !== '' && $explicit !== 'not_attempted' && in_array($explicit, $allowed, true)) {
+        return $explicit;
+    }
+
+    $fallbackMeta = is_array($trace['fallback'] ?? null) ? $trace['fallback'] : [];
+    $outcome = strtolower(trim(strval($fallbackMeta['outcome'] ?? '')));
+    $reason = strtolower(trim(strval($fallbackMeta['reason'] ?? '')));
+
+    if ($outcome !== '' && $outcome !== 'skipped') {
+        $mapped = match ($outcome) {
+            'matched', 'routed' => 'routed',
+            'no_connector' => 'no_connector',
+            'disabled' => $reason === 'no_connector' ? 'no_connector' : 'not_attempted',
+            'shortlist_empty', 'no_shortlist' => 'no_shortlist',
+            'failed' => match ($reason) {
+                'timeout' => 'timeout',
+                'error', 'call_failed', 'exception' => 'error',
+                default => 'failed',
+            },
+            'timeout' => 'timeout',
+            'error' => 'error',
+            'none' => 'none',
+            'no_match' => 'no_match',
+            'native' => 'native',
+            default => 'not_attempted',
+        };
+        if ($mapped !== 'not_attempted' || $outcome === 'disabled') {
+            return $mapped;
+        }
+    }
+
+    foreach (is_array($trace['grounded_matches'] ?? null) ? $trace['grounded_matches'] : [] as $match) {
+        if (!is_array($match)) {
+            continue;
+        }
+        $source = strtolower(trim(strval($match['source'] ?? '')));
+        if ($source === 'routed') {
+            return 'routed';
+        }
+        if ($source !== '') {
+            return 'native';
+        }
+    }
+
+    return 'not_attempted';
+}
+
 function synthWorldKnowledgeRecordAudit(object $db, array $trace): void
 {
     if (!method_exists($db, 'execQuery') || !method_exists($db, 'escapeLiteral')) {
@@ -601,24 +658,42 @@ function synthWorldKnowledgeRecordAudit(object $db, array $trace): void
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
         );
         $text = static fn(string $key): ?string => ($trace[$key] ?? '') === '' ? null : strval($trace[$key]);
+        $fallbackMeta = is_array($trace['fallback'] ?? null) ? $trace['fallback'] : [];
+        $routingOutcome = synthWorldKnowledgeResolveRoutingOutcome($trace);
+        $topicRows = [];
+        if (is_array($trace['topics'] ?? null) && $trace['topics'] !== []) {
+            $topicRows = array_slice(array_values($trace['topics']), 0, 200);
+        } else {
+            foreach (is_array($trace['access_decisions'] ?? null) ? $trace['access_decisions'] : [] as $decision) {
+                if (!is_array($decision) || trim(strval($decision['topic'] ?? '')) === '') {
+                    continue;
+                }
+                $topicRows[] = [
+                    'topic' => trim(strval($decision['topic'])),
+                    'why' => trim(strval($decision['source'] ?? 'named')),
+                    'decision' => trim(strval($decision['reason'] ?? ($decision['level'] ?? 'denied'))),
+                    'access' => trim(strval($decision['level'] ?? 'denied')),
+                ];
+                if (count($topicRows) >= 200) {
+                    break;
+                }
+            }
+        }
         \Synth\Core\DbManager\Dao\WorldknowledgeAuditDao::current($db)->record([
+            'request_id' => $text('request_id'),
+            'routing_outcome' => $routingOutcome,
+            'topics' => $json($topicRows),
             'algorithm_version' => strval($trace['algorithm_version'] ?? SynthWorldKnowledgeRetriever::VERSION),
             'status' => strval($trace['status'] ?? 'no_match'),
             'request_type' => strval($trace['request_type'] ?? ''),
-            'npc_name' => strval($trace['npc_name'] ?? ''),
-            'input_text' => strval($trace['input_text'] ?? ''),
-            'normalized_input' => strval($trace['normalized_input'] ?? ''),
             'catalog_id' => $text('catalog_id'),
             'catalog_version' => $text('catalog_version'),
             'grounded_matches' => $json($trace['grounded_matches'] ?? []),
             'rejected_candidates' => $json($trace['rejected_candidates'] ?? []),
-            'tag_decisions' => $json($trace['tag_decisions'] ?? []),
-            'context_tags' => $json($trace['context_tags'] ?? []),
-            'fallback' => $json($trace['fallback'] ?? []),
+            'fallback' => $json($fallbackMeta),
             'forced_signals' => $json($trace['forced_signals'] ?? []),
             'access_decisions' => $json($trace['access_decisions'] ?? []),
             'selected_articles' => $json($trace['selected_articles'] ?? []),
-            'settings' => $json($trace['settings'] ?? []),
             'catalog_checksum' => $text('catalog_checksum'),
             'prompt_hash' => $text('prompt_hash'),
             'retrieval_elapsed_ms' => strval(round(floatval($trace['retrieval_elapsed_ms'] ?? 0), 3)),

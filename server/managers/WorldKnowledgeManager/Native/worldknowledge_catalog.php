@@ -400,6 +400,34 @@ function synthWorldKnowledgeInstallFactoryCatalog(object $db, string $rootPath, 
             throw new RuntimeException('Unable to begin World Knowledge catalog installation');
         }
         $transactionOpen = $manageTransaction;
+        $phase2Tables = $db->fetchOne(
+            "SELECT to_regclass('public.core_worldknowledge_catalog_state') AS state_tbl, "
+            . "to_regclass('public.core_worldknowledge_custom') AS custom_tbl"
+        );
+        $hasCatalogStateTable = is_array($phase2Tables) && trim(strval($phase2Tables['state_tbl'] ?? '')) !== '';
+        $hasCustomTable = is_array($phase2Tables) && trim(strval($phase2Tables['custom_tbl'] ?? '')) !== '';
+        if ($hasCatalogStateTable) {
+            $locked = $db->fetchOne('SELECT id FROM public.core_worldknowledge_catalog_state WHERE id = 1 FOR UPDATE');
+            if (!is_array($locked) || intval($locked['id'] ?? 0) !== 1) {
+                throw new RuntimeException('The World Knowledge catalog state row is missing; run the database migrations.');
+            }
+        }
+        if ($hasCustomTable) {
+            $factoryTopics = array_values(array_map(
+                static fn (array $r): string => (string) $r['canonical_topic'],
+                $catalog['rows']
+            ));
+            $collisions = \Synth\Core\DbManager\Dao\WorldKnowledgeCustomDao::current($db)->customOnlyTopicsIn($factoryTopics);
+            if ($collisions !== []) {
+                throw new DomainException(
+                    \Synth\Core\Entities\System\WorldKnowledgeCatalogState::COLLISION . ': ' . count($collisions)
+                    . ' factory catalog topic(s) collide with authored custom-only topics: '
+                    . implode(', ', array_slice($collisions, 0, 50))
+                    . '. Export, review and resolve them before syncing; nothing was imported.'
+                );
+            }
+        }
+
         foreach (['worldknowledge_topic_unique_idx', 'worldknowledge_canonical_topic_unique_idx'] as $legacyIndex) {
             if (!(new \Synth\Core\DbManager\Dao\WorldknowledgeInstallDao($db))->dropLegacyIndex($legacyIndex)) {
                 throw new RuntimeException("Unable to remove obsolete World Knowledge index {$legacyIndex}");
@@ -429,6 +457,33 @@ function synthWorldKnowledgeInstallFactoryCatalog(object $db, string $rootPath, 
         $npcTemplateTagsInstalled = synthWorldKnowledgeInstallNpcAccessTags($db, $rootPath);
         synthWorldKnowledgeAssertCatalogComplete($db, $catalogId, $catalogVersion);
 
+        $subjectsReport = ['csv_rows' => 0, 'subject_bindings' => 0, 'reader_tag_topics' => 0];
+        $hasCatalogState = $db->fetchOne("SELECT to_regclass('public.core_worldknowledge_catalog_state') AS tbl");
+        if (is_array($hasCatalogState) && trim(strval($hasCatalogState['tbl'] ?? '')) !== '') {
+            $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+            $manifestPath = rtrim($rootPath, '/\\') . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'fallout_worldknowledge_manifest.json';
+            $manifestSha = is_readable($manifestPath) ? strval(hash_file('sha256', $manifestPath)) : hash('sha256', $manifestJson);
+            $stateDao = \Synth\Core\DbManager\Dao\WorldKnowledgeCatalogStateDao::current($db);
+            $stateDao->writeMarker($catalogId, $catalogVersion, $checksum, $manifestSha, count($catalog['rows']), $now);
+            $subjectsCsv = rtrim($rootPath, '/\\') . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'fallout_worldknowledge_subjects.csv';
+            if (is_readable($subjectsCsv)) {
+                $subjectsReport = \Synth\Managers\WorldKnowledgeManager\PersonSubjects::syncFromCsv($db, $rootPath, $catalogVersion);
+                $stateDao->writeSupplementMarker(
+                    'subjects',
+                    $subjectsReport['catalog_version'],
+                    $subjectsReport['sha256'],
+                    $subjectsReport['sha256'],
+                    0,
+                    $now,
+                    [
+                        'csv_row_count' => $subjectsReport['csv_rows'],
+                        'subject_count' => $subjectsReport['subject_bindings'],
+                        'reader_tag_topics' => $subjectsReport['reader_tag_topics'],
+                    ]
+                );
+            }
+        }
+
         if ($manageTransaction && !(new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->commit()) {
             throw new RuntimeException('Unable to commit World Knowledge catalog installation');
         }
@@ -448,5 +503,7 @@ function synthWorldKnowledgeInstallFactoryCatalog(object $db, string $rootPath, 
         'synchronized' => true,
         'legacy_seed_rows_removed' => 0,
         'npc_template_tags_installed' => $npcTemplateTagsInstalled ?? 0,
+        'subjects_installed' => $subjectsReport['subject_bindings'],
+        'reader_tag_topics_installed' => $subjectsReport['reader_tag_topics'],
     ];
 }

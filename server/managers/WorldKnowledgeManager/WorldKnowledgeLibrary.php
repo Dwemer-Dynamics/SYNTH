@@ -74,7 +74,11 @@ final class WorldKnowledgeLibrary
         if (trim($text['topic_desc']) === '' && trim($text['topic_desc_basic']) === '') {
             throw EditError::invalid('Write at least one description (basic or advanced).', 'missing_description');
         }
-        $standalone = !($origin !== null && $origin['source_kind'] === 'factory');
+        $canonical = $origin !== null && $origin['source_kind'] === 'factory'
+            ? (string) $origin['canonical_topic']
+            : \synthWorldKnowledgeCanonicalTopic($topic);
+        $standalone = !($origin !== null && $origin['source_kind'] === 'factory')
+            && !$this->hasFactoryArticle($canonical);
         $advanced = $this->validateAccessTags(
             $text['knowledge_class'],
             'knowledge_class',
@@ -87,9 +91,6 @@ final class WorldKnowledgeLibrary
             WorldKnowledgeValues::LEVEL_BASIC,
             $standalone
         );
-        $canonical = $origin !== null && $origin['source_kind'] === 'factory'
-            ? (string) $origin['canonical_topic']
-            : \synthWorldKnowledgeCanonicalTopic($topic);
         $aliases = \synthWorldKnowledgeFilterAliases($topic, $text['aliases'], $this->articles->effectiveAliasRows());
         $fields = [
             'topic' => $topic,
@@ -231,6 +232,20 @@ final class WorldKnowledgeLibrary
         }
 
         return \synthWorldKnowledgeNormalizeAccessRule($validated ?? '');
+    }
+
+    /** Checks whether a stock (factory) article exists for this canonical topic so re-edits never become standalone. */
+    private function hasFactoryArticle(string $canonical): bool
+    {
+        try {
+            if ($this->articles->existsFactoryTopic($canonical)) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // Lightweight test doubles without an EntityManager fall back to effectiveOrigin().
+        }
+
+        return ($this->articles->effectiveOrigin($canonical)['source_kind'] ?? '') === 'factory';
     }
 
     /** PostgreSQL booleans arrive as bool or as 't'/'f', depending on the driver. */
