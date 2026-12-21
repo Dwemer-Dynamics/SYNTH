@@ -46,3 +46,18 @@ No proprietary master files, scripts, audio or raw extraction tables are shipped
 ## Rare equipment and appearance refinement — 9 October 2026
 
 18 sourced character appearance refinements and selected base-game/DLC equipment adaptations retain the per-entry Fallout Wiki source links. New authored equipment text and its CSV/JSON review copies use CC BY-SA 4.0, adapted from CC BY-SA 3.0 sources. Revision IDs remain unverified. Typed item identities were checked against the owner's installed masters without copying game assets. The separate rare-equipment review records constructor IDs as LVLI metadata, never as fake weapon/armor bases.
+
+## Item catalog pack — 20 December 2026
+
+The `fallout4-items` catalog pack (`fallout4_items_equipment.json`, `fallout4_items_aid.json` and
+`fallout4_items_misc.json`) adds 1,775 item descriptions: weapons, armour and clothing, power armour
+pieces, ammunition, chems, food and drink, magazines, bobbleheads, notable junk, keys and keepsakes,
+and 81 legendary effects keyed by their OMOD form. `fallout4_items_sources.json` records every row's
+Fallout Wiki source URL, permanent revision URL, revision ID, retrieval date and match rule.
+
+The rows adapt CC BY-SA 3.0 Fallout Wiki articles and are distributed under CC BY-SA 4.0. Changes:
+concise model-assisted paraphrase (DeepSeek through OpenRouter), followed by a full review that
+rewrote most rows to remove unsupported detail, stat and crafting wording, and spoilers; legendary
+effects are hand-written paraphrase. Every row passed the twelve-word copy guard against its full
+source article. Item identities are plugin and local FormID records read from the owner's installed
+masters; forms that share a display name share one description. No game text or asset is shipped.

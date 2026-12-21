@@ -2,7 +2,7 @@
   "schema": "synth.fallout4-catalogue-sql.v1",
   "migration_version": 20261009002,
   "sql_file": "fallout4_catalogue_seed.sql",
-  "sql_sha256": "14ee4e8fe560dc1c29b5bd7904b16a1afe10156677588405f9b10841ee9072d2",
+  "sql_sha256": "8e621bd1891ca60a764f1aee714354dd50a28717a6557e47776f935c793de701",
   "source_files": {
     "data/fallout4_content_pack.json": "41d19d3a70fa46a10d8800da9d919f31bb82f5f505ce6d7dd4e7c22a58bc7173",
     "data/fallout4_named_bios.csv": "94f4556a56b59a5d323f5690abf8e6a984c91e78d3dc3329eeb0e644090fccb3",
