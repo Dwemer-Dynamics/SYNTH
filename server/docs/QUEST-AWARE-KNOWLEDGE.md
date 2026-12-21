@@ -207,6 +207,21 @@ CC BY-SA 4.0 notice and per-quest source links are recorded in the data file.
 Stable source-page revisions were unavailable; the lore review is explicitly
 flagged as a secondary-source review rather than independently verified dialogue.
 
+## Quest-stage rules (world updates)
+
+`data/fallout_quest_stage_rules.json` is the Fallout 4 counterpart of chevo's Dynamic Oghma rule package
+(`resources/oghma/updates/skyrim-vanilla-v1`). Each rule names one quest stage (plugin, 8-hex local FormID, editor ID
+and stage index from the game records, optionally up to four other stages that must also be reached) and appends a
+basic and/or advanced text to existing World Knowledge articles. The audience is the article level's own: a basic
+append reaches that article's public, an advanced append its insiders (faction members, or a person and their
+acquaintances). `managers/QuestManager/QuestStageRules.php` loads and validates the file; `php bin/quest-stage-rules.php
+verify` also checks that every append names a shipped article. The participant rules above are unchanged.
+
+The client already reports what the rules key on: each journal quest carries its plugin, runtime FormID and
+`current_stage`, and flat `context.quest_events` reports each stage set (`kind: stage` with its index) of a quest the
+journal shows. Admitted steps are kept once per playthrough in `core_quest_milestone` under the plugin-local FormID. No reader merges the appends into articles yet; that layer (chevo's `core_oghma_update`) is
+the next step. Coverage, stage choices and deliberate omissions are in [QUEST-RULE-COVERAGE.md](QUEST-RULE-COVERAGE.md).
+
 ## Validation and manual acceptance
 
 The current integration retains `DataGetCurrentTask('speaker')` compatibility,
