@@ -1,0 +1,15 @@
+{
+  "schema": "synth.item.describe.v1",
+  "session_id": "runtime-6f1c2a",
+  "generation": 3,
+  "plugin": "ExampleArmory.esp",
+  "local_form_id": "00000801",
+  "runtime_form_id": "05000801",
+  "name": "Salvaged arc welder",
+  "form_type": "weapon",
+  "game_text": "A cutting torch rebuilt to throw a short electric arc.",
+  "value": 240,
+  "weight": 6.5,
+  "damage": 32,
+  "ammo": "Fusion Cell"
+}

@@ -380,6 +380,16 @@ public:
         facing_pump_ = std::move(pump);
     }
 
+    // The item text reader (fallout/commonlib_item_text.hpp), shared by flat and VR. Without it nothing is read.
+    void set_item_text_pump(std::function<std::optional<core::ItemTextSnapshot>(std::uint32_t)> pump) {
+        assert_game_thread();
+        item_text_pump_ = std::move(pump);
+    }
+    [[nodiscard]] std::optional<core::ItemTextSnapshot> read_item_text(std::uint32_t form_id) final {
+        assert_game_thread();
+        return item_text_pump_ ? item_text_pump_(form_id) : std::nullopt;
+    }
+
     void set_speech_pump(std::function<void(const std::optional<runtime::RuntimeSpeechFrame>&, bool)> pump) {
         assert_game_thread();
         speech_pump_ = std::move(pump);
@@ -539,6 +549,7 @@ private:
     std::function<bool()> conversation_action_ready_pump_;
     std::function<std::string(const runtime::RuntimeActorIdentity&)> conversation_end_pump_;
     std::function<runtime::RuntimeActionResult(const runtime::RuntimeFacingRequest&)> facing_pump_;
+    std::function<std::optional<core::ItemTextSnapshot>(std::uint32_t)> item_text_pump_;
     std::function<void(const std::optional<runtime::RuntimeSpeechFrame>&, bool)> speech_pump_;
     std::function<bool(const std::optional<runtime::RuntimeSpeechOwner>&, bool)> speech_owner_pump_, rechat_owner_pump_;
     float (*gain_)(){};

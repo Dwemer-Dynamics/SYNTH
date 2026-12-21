@@ -14,6 +14,7 @@
 #include "fallout/vr/VrWorldEvents.h"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/commonlib_item_text.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/commonlib_papyrus_api.hpp"
@@ -815,6 +816,7 @@ void pump_runtime_impl() {
                 now, manual ? synth::runtime::RuntimeCapturePurpose::dialogue
                             : synth::runtime::RuntimeCapturePurpose::background);
             if (session.get() != owner || runtime->generation() != generation) return;
+            if (periodic && !manual && !menu_mode) session->note_item_descriptions(*runtime, snapshot);
             if (periodic && !menu_mode && session->actor_resurrections_ready()) {
                 returns.observe(snapshot, session->actor_event_session_id(), [](auto bound) {
                     return session->observe_actor_events(std::move(bound));
@@ -1081,6 +1083,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     synth::adapters::commonlib::FlatOrderAction::check_mappings();
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatOrderAction::wait_observation;
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
+    runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);
     exchange_receipt.check_support();
     if (synth::adapters::commonlib::vr_speech_categories)
         runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);

@@ -25,7 +25,8 @@
     </details>
     <details class="synth-card library-card">
         <summary><h2>Database management</h2></summary>
-        <p>Stock, game and picture descriptions are read-only. Use <strong>Edit copy</strong> to save your own text.</p>
+        <p>Stock, game and picture descriptions are read-only. Use <strong>Edit copy</strong> to save your own text.
+            Descriptions marked <strong>Auto</strong> were written for items that had none; edit one to keep it as yours, or delete it.</p>
         <p>Deleting all your manual and imported descriptions cannot be undone. Supplied text stays.</p>
         <div class="library-files"><button type="button" class="danger" data-library-delete-all>Delete all of yours</button></div>
     </details>
@@ -39,4 +40,4 @@
             <div class="library-filter-buttons" role="group" aria-labelledby="item-sort-label" data-library-sort></div>
         </div>
 {% endblock %}
-{% block scripts %}{{ parent() }}<script src="{{ ui_base_path }}/assets/descriptions.js?v=library-drafts-1" defer></script>{% endblock %}
+{% block scripts %}{{ parent() }}<script src="{{ ui_base_path }}/assets/descriptions.js?v=auto-items-1" defer></script>{% endblock %}

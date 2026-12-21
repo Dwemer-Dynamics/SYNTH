@@ -621,7 +621,7 @@ final class EntityEditor
             // Edit copy expects no authored row. Only a supplied row may be consumed.
             $conflict = " ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name,"
                 . " description = EXCLUDED.description, origin = 'manual'"
-                . " WHERE core_item_description_custom.origin IN ('game', 'picture')";
+                . " WHERE core_item_description_custom.origin IN ('game', 'picture', 'auto')";
         }
         $keys = implode(', ', array_map($this->quote(...), $this->keyColumns($name)));
         if ($insert === []) {
@@ -1877,7 +1877,7 @@ final class EntityEditor
                         CASE WHEN s.description ~ '[^[:space:]]' THEN 'stock' ELSE COALESCE(g.origin, 'stock') END AS origin
                  FROM public.core_item_description s
                  FULL JOIN (SELECT * FROM public.core_item_description_custom
-                            WHERE origin IN ('game', 'picture') AND description ~ '[^[:space:]]') g
+                            WHERE origin IN ('game', 'picture', 'auto') AND description ~ '[^[:space:]]') g
                    USING (plugin, baseid)) supplied
                 SQL,
             default => $this->table($name),

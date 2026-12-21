@@ -33,6 +33,7 @@
 #include "fallout/flat/flat_location_catalog.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/commonlib_item_text.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "features/bgl/BglLetterInbox.h"
@@ -341,6 +342,7 @@ void bind_runtime_to_game_thread() {
                                   synth::adapters::commonlib::FlatRadioProbe::execute);
     runtime->set_location_catalog_pumps(synth::adapters::commonlib::FlatLocationCatalog::list,
                                         synth::adapters::commonlib::FlatLocationCatalog::read);
+    runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);
     runtime->set_perception_pump(synth::FlatPerceptionScan::scan);
     runtime->set_positions_pump(synth::FlatActorPositions::read);
     // NPC editor (npc.travel, npc.say): a line goes to the same exact-speech queue as SYNTHNative.SpeakExact, only for the
@@ -2076,6 +2078,7 @@ void pump_runtime_impl(bool& dub_checked) {
             }
             // First entry into a named location: its catalog record is queued before this snapshot's context.
             session->note_location_entry(*runtime, snapshot);
+            if (periodic && !manual) session->note_item_descriptions(*runtime, snapshot);
             session->observe_place(snapshot, now);
             if (periodic && !manual && background_view && !manual_vision && !pip_vision_pending && !pip_vision_mode)
                 session->observe_portraits(snapshot, now);

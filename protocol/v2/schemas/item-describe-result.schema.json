@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/item-describe-result.schema.json",
+  "title": "SYNTH answer to an automatic item description report: what the server did with the item; it never waits for a model",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "outcome"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.item.describe.result.v1"
+    },
+    "outcome": {
+      "enum": [
+        "disabled",
+        "no_connector",
+        "known",
+        "queued",
+        "pending",
+        "described",
+        "tried",
+        "full"
+      ]
+    }
+  }
+}

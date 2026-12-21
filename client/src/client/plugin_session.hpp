@@ -34,6 +34,7 @@
 #include "client/observed_event_delivery.hpp"
 #include "client/diary_requests.hpp"
 #include "client/location_catalog_sync.hpp"
+#include "client/item_description_sync.hpp"
 #include "client/spectator_sync.hpp"
 #include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
@@ -385,6 +386,7 @@ public:
         transport_.cancel_all();
         network_.shutdown(tasks::ShutdownMode::cancel_pending);
         locations_.shutdown(tasks::ShutdownMode::cancel_pending);
+        items_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.join_jobs();
         control_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.halt_playback();
@@ -1426,6 +1428,12 @@ public:
     // Game thread, with the snapshot about to be published: upserts a location the session enters for the first time.
     void note_location_entry(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) {
         if (snapshot && snapshot->generation() == cancellation_.token().generation()) location_sync_.note_entry(runtime, *snapshot);
+    }
+
+    // Game thread, with a periodic snapshot: reports one item without a known description (ItemDescriptionSync).
+    void note_item_descriptions(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) {
+        if (snapshot && snapshot->generation() == cancellation_.token().generation())
+            item_descriptions_.note(runtime, *snapshot, ItemDescriptionSync::Clock::now());
     }
 
     // Game thread: the Control menu's Send Locations row; returns the line the menu shows.
@@ -3004,6 +3012,9 @@ private:
     tasks::TaskLanes locations_{{tasks::LaneConfig{std::string{LocationCatalogSync::lane}, 4, 0, 1}}, 1};
     LocationCatalogSync location_sync_{{client_, locations_, terminal_, cancellation_.token(),
                                         [this](std::string message) { push_notification(std::move(message)); }}};
+    // Automatic item description reports: one worker of their own, one small request at a time.
+    tasks::TaskLanes items_{{tasks::LaneConfig{std::string{ItemDescriptionSync::lane}, 2, 0, 1}}, 1};
+    ItemDescriptionSync item_descriptions_{{client_, items_, terminal_, cancellation_.token()}};
     ConversationHolds conversation_holds_;
     // A86-4: the NPC a player line was sent to, looking at the player until its reply starts. Any thread.
     PlayerAttention attention_;

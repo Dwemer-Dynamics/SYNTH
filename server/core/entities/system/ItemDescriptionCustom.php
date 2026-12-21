@@ -34,6 +34,18 @@ final class ItemDescriptionCustom extends AbstractItemDescriptionCustom
         return ItemDescriptionCustomDao::current()->insertGameText($plugin, $baseid, $name, $text, $eligible, $stillCurrent);
     }
 
+    /** Stores an automatic description only where the item has no row and no stock text. */
+    public static function insertAuto(string $plugin, string $baseid, string $name, string $text): bool
+    {
+        return ItemDescriptionCustomDao::current()->insertAuto($plugin, $baseid, $name, $text);
+    }
+
+    /** Deletes one automatic description. */
+    public static function deleteAuto(?object $db, string $plugin, string $baseid): bool
+    {
+        return ItemDescriptionCustomDao::current($db)->deleteAuto($plugin, $baseid);
+    }
+
     /** @return list<array<string, mixed>> */
     public static function exportAuthored(?object $db): array
     {

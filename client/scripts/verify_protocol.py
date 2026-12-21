@@ -204,6 +204,10 @@ def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
         return PROTOCOL / "v2/schemas/spectator-sync.schema.json"
     if value.get("schema") == "synth.spectator.state.v1":
         return PROTOCOL / "v2/schemas/spectator-state.schema.json"
+    if value.get("schema") == "synth.item.describe.v1":
+        return PROTOCOL / "v2/schemas/item-describe.schema.json"
+    if value.get("schema") == "synth.item.describe.result.v1":
+        return PROTOCOL / "v2/schemas/item-describe-result.schema.json"
     if value.get("schema") == "synth.visual_context.capture.v2":
         return PROTOCOL / "v2/schemas/visual-context-capture.schema.json"
     if value.get("schema") == "synth.event.v2":
@@ -243,6 +247,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         "synth.message.ack.v1",
         "synth.spectator.sync.v1",
         "synth.spectator.state.v1",
+        "synth.item.describe.v1",
+        "synth.item.describe.result.v1",
     }:
         return
     catalog_path = V1 / "schemas/payloads.schema.json"

@@ -87,6 +87,27 @@ final class ItemDescriptionCustomDao
         });
     }
 
+    /** Stores an automatic description only into a gap: no row of any origin for the key and no stock text. */
+    public function insertAuto(string $plugin, string $baseid, string $name, string $text): bool
+    {
+        return $this->connection()->executeStatement(
+            'INSERT INTO public.core_item_description_custom (plugin, baseid, name, description, origin) '
+            ."SELECT ?, ?, ?, ?, 'auto' WHERE NOT EXISTS (SELECT 1 FROM public.core_item_description "
+            ."WHERE plugin = ? AND baseid = ? AND description ~ '[^[:space:]]') "
+            .'ON CONFLICT (plugin, baseid) DO NOTHING',
+            [$plugin, $baseid, $name, $text, $plugin, $baseid]
+        ) === 1;
+    }
+
+    /** Removes one automatic description; never an authored, game or picture row. */
+    public function deleteAuto(string $plugin, string $baseid): bool
+    {
+        return $this->connection()->executeStatement(
+            "DELETE FROM public.core_item_description_custom WHERE plugin = ? AND baseid = ? AND origin = 'auto'",
+            [$plugin, $baseid]
+        ) === 1;
+    }
+
     /** An explicit CSV row owns its exact key, even when its text is blank. */
     public function importRow(string $plugin, string $baseid, string $name, string $description): void
     {

@@ -13,6 +13,7 @@ use Synth\Workers\BglLetters\BglLettersWorker;
 use Synth\Workers\BglLife\BglLifeWorker;
 use Synth\Workers\BglTrack\BglTrackWorker;
 use Synth\Workers\ExtensionEvents\ExtensionEventsWorker;
+use Synth\Workers\ItemDescriptions\ItemDescriptionsWorker;
 use Synth\Workers\Memory\MemoryWorker;
 use Synth\Workers\Memory\MiddleTermWorker;
 use Synth\Workers\MemoryContext\MemoryContextWorker;
@@ -48,6 +49,7 @@ final class WorkerRegistry
         ExtensionEventsWorker::NAME => ExtensionEventsWorker::class,
         RumorScanWorker::NAME => RumorScanWorker::class,
         RumorJudgeWorker::NAME => RumorJudgeWorker::class,
+        ItemDescriptionsWorker::NAME => ItemDescriptionsWorker::class,
         // The former name of memory-context, in no lane; kept so older launch scripts still work.
         MemoryWorker::NAME => MemoryWorker::class,
     ];
@@ -73,6 +75,7 @@ final class WorkerRegistry
             ExtensionEventsWorker::NAME,
             RumorScanWorker::NAME,
             RumorJudgeWorker::NAME,
+            ItemDescriptionsWorker::NAME,
         ],
         'speech' => [SpeechWorker::NAME],
     ];
