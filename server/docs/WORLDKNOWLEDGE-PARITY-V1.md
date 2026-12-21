@@ -10,6 +10,27 @@ Custom entries remain independent of factory entries and override an active
 factory topic with the same canonical identifier through the
 `synth.worldknowledge_effective` view.
 
+## Access tags
+
+Access follows CHIM 4's Oghma rules, each level on its own, advanced first:
+
+1. A `!tag` the NPC has closes the level, even to `knowall`.
+2. A level with no positive tag is open to everyone.
+3. `common` opens the basic level to everyone.
+4. A positive tag the NPC has opens the level.
+5. `knowall` opens the advanced level only.
+
+`common` and `esoteric` are never taken from an NPC's tags; `!tag` on an NPC removes that tag. `prewar` stays a
+SYNTH era rule. Article tags are a closed vocabulary, `knowledge_classes` in
+`data/fallout_worldknowledge_vocabulary.json` (rules, regions, communities, factions, professions), plus person name
+tags (a person article's topic; aliases are never tags). Topic articles are basic `common` with a region, faction or
+profession advanced level; person articles are basic home region or community, advanced associates and their groups.
+NPCs hold tags from their template, their reader tags, their race, the curated `knowledge_tag` of their factions
+(`resources/factions/fallout4-curated.json`, since most faction records have no usable game name), their location and
+worldspace region. `tools/build-fallout-npc-articles.py --check` and `tools/build-fallout-content-sql.py --check`
+fail on any tag outside the vocabulary, and the first also when no template, reader tag, faction or place grants a
+class an article uses.
+
 ## Native conversation turns
 
 Native `/talk` conversation turns (`intent=conversation`) select World Knowledge in

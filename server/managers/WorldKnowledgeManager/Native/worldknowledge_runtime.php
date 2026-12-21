@@ -305,7 +305,10 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
         ? $decision : $decision + ['quest_rules' => $questRules[$level]];
     $advancedQuestAllowed = $questGates === null || ($questGates['advanced']['allowed'] ?? false) === true;
     $basicQuestAllowed = $questGates === null || ($questGates['basic']['allowed'] ?? false) === true;
-    if ($advancedQuestAllowed && in_array('knowall', $normalizedTags, true) && $advancedText !== '') {
+    $advanced = synthWorldKnowledgeClassDecision(strval($row['knowledge_class'] ?? ''), $normalizedTags);
+    // A denial the NPC matches closes the level even to knowall (CHIM 4 Oghma access rule 1).
+    if ($advancedQuestAllowed && in_array('knowall', $normalizedTags, true) && $advancedText !== ''
+        && $advanced['reason'] !== 'negative_class') {
         return $withRules([
             'topic' => $topic,
             'level' => 'advanced',
@@ -314,7 +317,6 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
             'description' => $advancedText,
         ], 'advanced');
     }
-    $advanced = synthWorldKnowledgeClassDecision(strval($row['knowledge_class'] ?? ''), $normalizedTags);
     if ($advancedQuestAllowed && $advanced['allowed'] && $advancedText !== '') {
         return $withRules([
             'topic' => $topic,
@@ -368,6 +370,10 @@ function synthWorldKnowledgeClassDecision(string $classes, array $knowledgeTags,
     $negativeMatches = array_values(array_intersect($rule['denied'], $knowledgeTags));
     if ($negativeMatches !== []) {
         return ['allowed' => false, 'reason' => 'negative_class', 'matched' => $negativeMatches];
+    }
+    // A level whose only tags are denials is open to everyone else (CHIM 4 Oghma access rule 2).
+    if ($rule['allowed'] === []) {
+        return ['allowed' => true, 'reason' => 'unrestricted', 'matched' => []];
     }
     if ($allowCommon && in_array('common', $rule['allowed'], true)) {
         return ['allowed' => true, 'reason' => 'common', 'matched' => ['common']];

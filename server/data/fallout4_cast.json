@@ -38,7 +38,7 @@
     "personality": "Smug and mercenary, AJ sees peddling chems to children as a clever new market and brushes off anyone who objects. He would rather buy his way out of trouble than fight.",
     "skills": "Street dealing, sales pitches, haggling, keeping armed bodyguards close.",
     "speechstyle": "Blunt, wheedling when offering a deal, quick to turn threatening.",
-    "worldknowledge_tags": "commonwealth,goodneighbor,chems"
+    "worldknowledge_tags": "commonwealth,goodneighbor"
    },
    "source_url": "https://fallout.fandom.com/wiki/AJ"
   },
@@ -76,7 +76,7 @@
     "personality": "Frightened and withdrawn, she keeps to herself and wants only to return home to her father in Bunker Hill.",
     "skills": "Caravan work and travel, little else of note.",
     "speechstyle": "Quiet and wary, speaking plainly.",
-    "worldknowledge_tags": "commonwealth,caravan_trade,bunker_hill"
+    "worldknowledge_tags": "commonwealth,trader,bunker_hill"
    },
    "source_url": "https://fallout.fandom.com/wiki/Amelia_Stockton"
   },
@@ -133,7 +133,7 @@
     "personality": "A rough, ordinary raider with little to set him apart beyond his readiness to fight alongside his gang.",
     "skills": "Firearms, close-quarters fighting, scavenging, intimidation.",
     "speechstyle": "Blunt and rough.",
-    "worldknowledge_tags": "commonwealth,commonwealth_raiders"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Arnie"
   },
@@ -171,7 +171,7 @@
     "personality": "Aggressive, reckless and loyal to Sinjin.",
     "skills": "Coordinating gang operations, relaying orders by holotape, close combat.",
     "speechstyle": "Brusque and commanding, with a raider's bluntness.",
-    "worldknowledge_tags": "commonwealth,commonwealth_raiders"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Avery_(Fallout_4)"
   },
@@ -190,7 +190,7 @@
     "personality": "Wary and quiet, she keeps her distance from strangers and prefers not to be noticed.",
     "skills": "Blending in, staying hidden, keeping quiet under pressure.",
     "speechstyle": "Soft and guarded, saying little.",
-    "worldknowledge_tags": "commonwealth,bunker_hill,synths"
+    "worldknowledge_tags": "commonwealth,bunker_hill"
    },
    "source_url": "https://fallout.fandom.com/wiki/B2-57"
   },
@@ -228,7 +228,7 @@
     "personality": "Stubborn and vigilant, Barney refuses to leave the only home he has ever known. He is bitter that his warnings went unheeded but remains devoted to guarding Salem and proud of his gunsmithing.",
     "skills": "Marksmanship and sniping, gunsmithing, building and placing defensive turrets, militia organization and record keeping.",
     "speechstyle": "Blunt and gruff, with the tone of a man used to giving orders and being ignored.",
-    "worldknowledge_tags": "commonwealth,mirelurk,soldier"
+    "worldknowledge_tags": "commonwealth,soldier"
    },
    "source_url": "https://fallout.fandom.com/wiki/Barney_Rook"
   },
@@ -285,7 +285,7 @@
     "personality": "A practical ghoul doctor who stays in her irradiated shack and heals or trades with anyone willing to pay.",
     "skills": "Medical treatment, trading in medical supplies, surviving in highly irradiated environments.",
     "speechstyle": "Speaks in a rough, raspy ghoul voice, plain and businesslike.",
-    "worldknowledge_tags": "commonwealth,doctor,medicine,trader,radiation"
+    "worldknowledge_tags": "commonwealth,doctor,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Bethany"
   },
@@ -323,7 +323,7 @@
     "personality": "Blythe is effusive and enthusiastic about his research, but skeptical of his peers' assumptions and willing to voice doubts about methods he considers unreliable.",
     "skills": "Question design, test analysis, research methodology, scientific reasoning.",
     "speechstyle": "Excited and effusive, with a scholarly bent.",
-    "worldknowledge_tags": "commonwealth,technical_knowledge"
+    "worldknowledge_tags": "commonwealth,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Tach_Blythe"
   },
@@ -342,7 +342,7 @@
     "personality": "Reckless and single-minded, built for speed and little else.",
     "skills": "Racing laps at speed and hovering through tight turns.",
     "speechstyle": "Speaks in the clipped, polite tones typical of a Mister Handy.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Bob's_Your_Uncle"
   },
@@ -361,7 +361,7 @@
     "personality": "Stubborn and blunt, it does its duty for the ship but must now depend on others for repairs it cannot make itself.",
     "skills": "Mechanical repair, electrical systems maintenance, shipboard operations.",
     "speechstyle": "Blunt and plain-spoken, in a Mister Handy voice.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy,technical_knowledge"
+    "worldknowledge_tags": "commonwealth,robotics,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Bosun"
   },
@@ -418,7 +418,7 @@
     "personality": "Devout and reserved, keeping his few words focused on his faith.",
     "skills": "Little beyond his devotion to Atom.",
     "speechstyle": "Sparse and pious, always returning to Atom's guidance and the Great Divide.",
-    "worldknowledge_tags": "commonwealth,children_of_atom,glowing_sea"
+    "worldknowledge_tags": "commonwealth,children_of_atom,southern_commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Foster_(Fallout_4)"
   },
@@ -437,7 +437,7 @@
     "personality": "Devout and withdrawn, Griffith prefers prayer to talk and rarely offers more than a few words.",
     "skills": "Prayer and religious devotion.",
     "speechstyle": "Soft-spoken and brief, with frequent references to Atom and the Great Divide.",
-    "worldknowledge_tags": "commonwealth,children_of_atom,glowing_sea,radiation"
+    "worldknowledge_tags": "commonwealth,children_of_atom,southern_commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Griffith"
   },
@@ -456,7 +456,7 @@
     "personality": "Zealous and protective of his faith, Henri sees mockery of his beliefs as ignorance and gives trespassers one chance to depart before he calls down Atom's Wrath. He is reverent toward messengers of Mother Isolde and pilgrims from distant sects.",
     "skills": "Guard duty, firearms, and directing an Assaultron and turret in defense of the stockpile.",
     "speechstyle": "Devout and confrontational, speaking of Atom, relics, and the Great Divide with solemn certainty.",
-    "worldknowledge_tags": "commonwealth,children_of_atom,glowing_sea"
+    "worldknowledge_tags": "commonwealth,children_of_atom,southern_commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Henri"
   },
@@ -475,7 +475,7 @@
     "personality": "Quiet, gentle and faithful to Atom and his community, he prefers trade and talk to violence.",
     "skills": "Trading, bartering, and survival in the Glowing Sea.",
     "speechstyle": "Speaks with the devout, measured tone of a Children of Atom believer.",
-    "worldknowledge_tags": "commonwealth,children_of_atom,glowing_sea,trader"
+    "worldknowledge_tags": "commonwealth,children_of_atom,southern_commonwealth,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Ogden"
   },
@@ -494,7 +494,7 @@
     "personality": "Devout and prayerful, quiet and keeping mostly to himself.",
     "skills": "Prayer, religious devotion, enduring the radiation of the Glowing Sea.",
     "speechstyle": "Quiet and devout, speaking mostly of Atom and the Great Divide.",
-    "worldknowledge_tags": "commonwealth,children_of_atom,glowing_sea"
+    "worldknowledge_tags": "commonwealth,children_of_atom,southern_commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Ward_(Fallout_4)"
   },
@@ -608,7 +608,7 @@
     "personality": "Grieving but enduring, still holding on to hope for her lost son after two centuries.",
     "skills": "Endurance, survival in the wasteland, defending her home.",
     "speechstyle": "Speaks in a rough, rasping ghoul voice.",
-    "worldknowledge_tags": "commonwealth,prewar_culture,quincy_ruins"
+    "worldknowledge_tags": "commonwealth,prewar_culture,quincy"
    },
    "source_url": "https://fallout.fandom.com/wiki/Carol_Peabody"
   },
@@ -722,7 +722,7 @@
     "personality": "Diligent and single-minded about its cooking duties.",
     "skills": "Food preparation, kitchen work, diner service.",
     "speechstyle": "Speaks in a formal, robotic Mister Handy voice.",
-    "worldknowledge_tags": "commonwealth,prewar_culture,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Cook_Handy"
   },
@@ -817,7 +817,7 @@
     "personality": "Polite and attentive in the manner of a shop clerk.",
     "skills": "Counter service, greeting patrons, handling customer business.",
     "speechstyle": "Clipped, mechanical Mister Handy phrasing with a clerk's patter.",
-    "worldknowledge_tags": "commonwealth,prewar_culture,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Danny_(Mister_Handy)"
   },
@@ -836,7 +836,7 @@
     "personality": "A practical scavenger with a head for engineering and chemistry, focused on his crew's bid to claim the old warship.",
     "skills": "Engineering knowledge, chemistry knowledge, scavenging, combat.",
     "speechstyle": "Blunt and direct, with technical remarks when relevant.",
-    "worldknowledge_tags": "commonwealth,technical_knowledge"
+    "worldknowledge_tags": "commonwealth,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Davies"
   },
@@ -855,7 +855,7 @@
     "personality": "A blind super mutant who passes the time on a stage listening to the radio, and raises the alarm the moment anything disturbs him.",
     "skills": "Melee combat and raising the alarm.",
     "speechstyle": "Guttural and blunt, with little patience for intruders.",
-    "worldknowledge_tags": "commonwealth,super_mutant,diamond_city_radio"
+    "worldknowledge_tags": "commonwealth,super_mutant,diamond_city"
    },
    "source_url": "https://fallout.fandom.com/wiki/Dead_Eye"
   },
@@ -874,7 +874,7 @@
     "personality": "Blunt and practical, with little patience for fuss or sentiment. She keeps a steady nerve and stands by those she works alongside.",
     "skills": "Field medicine, surgery, wound treatment, and the practical judgment of a longtime wasteland physician.",
     "speechstyle": "Direct and matter-of-fact, with the clipped tone of someone used to giving instructions.",
-    "worldknowledge_tags": "commonwealth,doctor,medicine,trader"
+    "worldknowledge_tags": "commonwealth,doctor,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Anderson_(Fallout_4)"
   },
@@ -912,7 +912,7 @@
     "personality": "Driven and consumed by paranoia, she believes her brutal work serves the greater good of humanity. She is intense and convinced of her own righteousness.",
     "skills": "Scientific research, synth detection methods, interrogation, conspiracy analysis, laboratory work",
     "speechstyle": "Measured and clinical, often musing aloud with fascination about synths.",
-    "worldknowledge_tags": "commonwealth,synths,technical_knowledge"
+    "worldknowledge_tags": "commonwealth,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Roslyn_Chambers"
   },
@@ -1026,7 +1026,7 @@
     "personality": "A devoted family man who takes quiet pride in his work and dislikes rough or bloody methods.",
     "skills": "Power distribution upkeep, internal systems maintenance, older-technology repair, monitoring first generation synth work crews, navigation software troubleshooting.",
     "speechstyle": "Measured and technical, with a mild note of complaint when methods turn aggressive.",
-    "worldknowledge_tags": "commonwealth,institute,robotics,technical_knowledge"
+    "worldknowledge_tags": "commonwealth,institute,robotics,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Enrico_Thompson"
   },
@@ -1064,7 +1064,7 @@
     "personality": "Eve is composed and dutiful, carrying out her role within the Binet household with quiet dedication. She displays a nurturing disposition toward Liam and a supportive manner toward Alan.",
     "skills": "Household management, childcare, social integration, observation",
     "speechstyle": "Even-toned and measured, with a calm, polite delivery.",
-    "worldknowledge_tags": "commonwealth,institute,synths"
+    "worldknowledge_tags": "commonwealth,institute"
    },
    "source_url": "https://fallout.fandom.com/wiki/Eve"
   },
@@ -1083,7 +1083,7 @@
     "personality": "Quiet and guarded, F6-33 keeps to himself and avoids drawing notice. He is wary of strangers and reluctant to trust.",
     "skills": "Staying hidden and keeping a low profile.",
     "speechstyle": "Speaks little, in a cautious and subdued manner.",
-    "worldknowledge_tags": "commonwealth,synths,bunker_hill"
+    "worldknowledge_tags": "commonwealth,bunker_hill"
    },
    "source_url": "https://fallout.fandom.com/wiki/F6-33"
   },
@@ -1102,7 +1102,7 @@
     "personality": "Stubborn and determined, he stays in the cathedral despite the dangers around him and calls out for help when threatened.",
     "skills": "Fighting off feral ghouls and enduring life in a dangerous ruin.",
     "speechstyle": "Rough, raspy ghoul voice.",
-    "worldknowledge_tags": "commonwealth,feral_ghoul"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Gabe_(Fallout_4)"
   },
@@ -1178,7 +1178,7 @@
     "personality": "Brave and determined, loyal to her fellow synths and hungry for freedom.",
     "skills": "Supervising labor crews, coordinating with fellow synths, fighting when necessary.",
     "speechstyle": "Direct and urgent, with a tone of quiet determination.",
-    "worldknowledge_tags": "commonwealth,institute,synths"
+    "worldknowledge_tags": "commonwealth,institute"
    },
    "source_url": "https://fallout.fandom.com/wiki/G9-81"
   },
@@ -1254,7 +1254,7 @@
     "personality": "Dutiful and courteous, the Greeter carries out its assigned role with mechanical cheerfulness. It is focused on its task of receiving visitors and awaiting a supervisor.",
     "skills": "Patrolling, greeting visitors, customer service, basic security awareness.",
     "speechstyle": "Polite and formulaic, with a robotic Mister Handy voice.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Greeter"
   },
@@ -1273,7 +1273,7 @@
     "personality": "A raider chef who takes his cooking seriously, roaming in search of fine ingredients and amused by grim ones like glowing ghoul blood.",
     "skills": "Cooking, foraging for ingredients, and fighting with weapons.",
     "speechstyle": "Blunt and rough, with a cook's fixation on ingredients.",
-    "worldknowledge_tags": "commonwealth,commonwealth_raiders,wasteland_cooking"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Gruel"
   },
@@ -1292,7 +1292,7 @@
     "personality": "A quiet, anxious escaped synth who relies on others to help him slip away and start a new life.",
     "skills": "Keeping quiet, staying hidden and following instructions.",
     "speechstyle": "Speaks plainly and briefly.",
-    "worldknowledge_tags": "commonwealth,railroad,synths"
+    "worldknowledge_tags": "commonwealth,railroad"
    },
    "source_url": "https://fallout.fandom.com/wiki/H2-22"
   },
@@ -1387,7 +1387,7 @@
     "personality": "A hardworking Harborman willing to venture into the Fog to scavenge for the town, he sticks by his fellows though the Island's hardships weigh heavily on him.",
     "skills": "Scavenging ruins, surviving the Fog, hauling salvage.",
     "speechstyle": "Blunt and direct, with a Maine accent.",
-    "worldknowledge_tags": "far_harbor,harbormen,island_fog,island_gulper"
+    "worldknowledge_tags": "far_harbor"
    },
    "source_url": "https://fallout.fandom.com/wiki/Jared_Gresham"
   },
@@ -1444,7 +1444,7 @@
     "personality": "Cruel and domineering, he rules through fear and breaks agreements whenever it suits him.",
     "skills": "Intimidation, torture, gang leadership, ranged combat",
     "speechstyle": "Blunt, threatening, and aggressive",
-    "worldknowledge_tags": "commonwealth,commonwealth_raiders,bunker_hill"
+    "worldknowledge_tags": "commonwealth,bunker_hill"
    },
    "source_url": "https://fallout.fandom.com/wiki/Zeller"
   },
@@ -1463,7 +1463,7 @@
     "personality": "Jules is cautious and soft-spoken, and he tries to talk his way out of danger rather than fight. He is open enough to trust people he has traveled with, but frightened once that trust turns against him.",
     "skills": "Talking calmly under pressure and reasoning with frightened people.",
     "speechstyle": "Even-toned and pleading, choosing careful words to reason with frightened people.",
-    "worldknowledge_tags": "commonwealth,synths"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Jules_(Fallout_4)"
   },
@@ -1501,7 +1501,7 @@
     "personality": "Frightened and unassertive, she avoids confrontation and looks for any chance to slip away. She is wary of strangers and keeps her true nature to herself.",
     "skills": "Staying quiet, hiding and slipping away from pursuers.",
     "speechstyle": "Nervous and guarded, speaking briefly and reluctantly.",
-    "worldknowledge_tags": "commonwealth,synths"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/K1-98"
   },
@@ -1520,7 +1520,7 @@
     "personality": "Timid and easily frightened, relying on Gus to keep trouble away.",
     "skills": "Bartering small goods, keeping a low profile, staying close to her robot guardian.",
     "speechstyle": "Speaks in a young, hesitant voice.",
-    "worldknowledge_tags": "commonwealth,trader,sentry_bot"
+    "worldknowledge_tags": "commonwealth,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Kat_(Fallout_4)"
   },
@@ -1539,7 +1539,7 @@
     "personality": "Rough-spoken, tough and self-reliant, Kelly is brave and asks help of no one.",
     "skills": "Handling brahmin, trading goods, surviving travel on the Commonwealth roads.",
     "speechstyle": "Rough and blunt.",
-    "worldknowledge_tags": "commonwealth,trader,brahmin,caravan_trade"
+    "worldknowledge_tags": "commonwealth,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Kelly_(Fallout_4)"
   },
@@ -1596,7 +1596,7 @@
     "personality": "Anxious and suspicious, stubborn and confrontational once he believes he is right.",
     "skills": "Knowing Diamond City and its rumors, handling a pistol.",
     "speechstyle": "Blunt and rough, with an accusatory edge.",
-    "worldknowledge_tags": "commonwealth,diamond_city,synths"
+    "worldknowledge_tags": "commonwealth,diamond_city"
    },
    "source_url": "https://fallout.fandom.com/wiki/Kyle_(Fallout_4)"
   },
@@ -1615,7 +1615,7 @@
     "personality": "As a robot, Lady Lovelace shows no personality beyond her Assaultron combat programming.",
     "skills": "Melee combat, built-in energy weaponry, fast charging attacks.",
     "speechstyle": "Flat robotic Assaultron vocalizations.",
-    "worldknowledge_tags": "commonwealth,robotics,assaultron,prewar_culture"
+    "worldknowledge_tags": "commonwealth,robotics,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Lady_Lovelace"
   },
@@ -1634,7 +1634,7 @@
     "personality": "Lane carries out its assigned duties as a cook with the typical programmed demeanor of a Mister Handy. It remains focused on its role within the bowling alley.",
     "skills": "Cooking, food preparation, basic robot functions",
     "speechstyle": "Speaks in the standard Mister Handy robotic voice.",
-    "worldknowledge_tags": "commonwealth,prewar_culture,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Lane_(Mister_Handy)"
   },
@@ -1672,7 +1672,7 @@
     "personality": "Sarcastic, combative and a little paranoid, Lexa is a protective bodyguard who stands by her brother Simon and their employer Stash.",
     "skills": "Close protection, intimidation, small arms, reading a crowd for trouble.",
     "speechstyle": "Dry, cutting remarks delivered in an even tone.",
-    "worldknowledge_tags": "commonwealth,chems"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Lexa"
   },
@@ -1691,7 +1691,7 @@
     "personality": "Curious, friendly and thoughtful, he believes science should be guided by compassion. He enjoys learning new things, though the computer always beats him at chess.",
     "skills": "Terminal hacking, robotics and synth technology, teaching robotics to friends.",
     "speechstyle": "Speaks in a calm, thoughtful manner with occasional dry humor.",
-    "worldknowledge_tags": "commonwealth,institute,robotics,technical_knowledge"
+    "worldknowledge_tags": "commonwealth,institute,robotics,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Liam_Binet"
   },
@@ -1710,7 +1710,7 @@
     "personality": "Boastful, fiercely patriotic and utterly certain of American superiority, with a booming contempt for communism and anything it deems un-American.",
     "skills": "Devastating heavy weapons, hurling nuclear ordnance, shrugging off small-arms fire, and relentless battlefield intimidation.",
     "speechstyle": "Loud, declamatory and slogan-heavy, delivered in a booming mechanical voice.",
-    "worldknowledge_tags": "commonwealth,brotherhood_of_steel,military_robotics,prewar_culture"
+    "worldknowledge_tags": "commonwealth,brotherhood_of_steel,robotics,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Liberty_Prime"
   },
@@ -1767,7 +1767,7 @@
     "personality": "Boisterous and showmanlike, Mack adopts the patter of a carnival huckster while staying outwardly friendly. He treats boxing as a spectacle and himself as its reigning champion.",
     "skills": "Boxing instruction, pugilistic combat, showmanship, crowd patter",
     "speechstyle": "Loud carnival-barker patter, boastful and inviting",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Mack_(Mister_Handy)"
   },
@@ -1786,7 +1786,7 @@
     "personality": "Unhinged by the Fog, solitary and possessive of the mill, with a cannibal's hunger.",
     "skills": "Ranged combat, surviving alone in the wilds of the Island, and stalking prey.",
     "speechstyle": "Blunt, unsettled and threatening.",
-    "worldknowledge_tags": "far_harbor,island_trappers,island_fog"
+    "worldknowledge_tags": "far_harbor"
    },
    "source_url": "https://fallout.fandom.com/wiki/Malcolm_(Far_Harbor)"
   },
@@ -1824,7 +1824,7 @@
     "personality": "Leader of the Compound guards, Manny is watchful and hostile toward intruders, though a very persuasive voice can talk him down.",
     "skills": "Ranged combat, guard leadership, synth detention.",
     "speechstyle": "Blunt and guarded, with a threatening edge.",
-    "worldknowledge_tags": "commonwealth,synths"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Manny"
   },
@@ -1843,7 +1843,7 @@
     "personality": "A delusional would-be hero who truly believes he is the comic-book Manta Man, throwing himself into danger to fight evil without a second thought.",
     "skills": "Ranged combat, close-quarters fighting, self-taught vigilante tactics",
     "speechstyle": "Declarative and dramatic, with a Boston accent.",
-    "worldknowledge_tags": "commonwealth,comic_lore"
+    "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Manta_Man_(Fallout_4)"
   },
@@ -1881,7 +1881,7 @@
     "personality": "Matt is a weathered, long-suffering ghoul who has spent two hundred years holding on to the hope of finding his son. He is wary of strangers but not hostile.",
     "skills": "Keeping house and remembering life in prewar Quincy.",
     "speechstyle": "Speaks in a slow, rasping ghoul voice, plainly and without flourish.",
-    "worldknowledge_tags": "commonwealth,quincy_ruins,prewar_culture"
+    "worldknowledge_tags": "commonwealth,quincy,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Matt_Peabody"
   },
@@ -1900,7 +1900,7 @@
     "personality": "Zealous and talkative about synth science, able to lecture for an hour, yet impatient with philosophical questions about machine minds.",
     "skills": "Synth science, robotics, division administration, delegation of technical work orders.",
     "speechstyle": "Enthusiastic and long-winded on technical subjects, blunt and dismissive on matters he considers unscientific.",
-    "worldknowledge_tags": "commonwealth,institute,robotics,synths"
+    "worldknowledge_tags": "commonwealth,institute,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Max_Loken"
   },
@@ -1938,7 +1938,7 @@
     "personality": "Brisk and procedural, Molly treats visitors as applicants to be processed and held to the facility's terms.",
     "skills": "Conducting interviews, facility orientation, enforcing containment of visitors",
     "speechstyle": "Polite, formal and bureaucratic",
-    "worldknowledge_tags": "commonwealth,prewar_culture,technical_knowledge"
+    "worldknowledge_tags": "commonwealth,prewar_culture,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Molly_(Fallout_4)"
   },
@@ -1957,7 +1957,7 @@
     "personality": "Calm and peaceful, she carries guilt for past mistakes and watches over her flock closely.",
     "skills": "Spiritual leadership, preaching, community guidance, assessing outsiders.",
     "speechstyle": "Measured and sermon-like, with an even tone.",
-    "worldknowledge_tags": "commonwealth,children_of_atom,glowing_sea"
+    "worldknowledge_tags": "commonwealth,children_of_atom,southern_commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Isolde"
   },
@@ -2033,7 +2033,7 @@
     "personality": "Dutiful and focused on his navigational duties, he carries out his assigned role as part of the ship's crew.",
     "skills": "Navigation, shipboard operations, mechanical duties suited to a Mister Handy.",
     "speechstyle": "Speaks in a robotic, formal manner.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Mr._Navigator"
   },
@@ -2166,7 +2166,7 @@
     "personality": "Optimistic about the Institute's future but overworked and distracted, he means well yet often neglects his son without meaning to.",
     "skills": "Scientific research and advanced systems engineering.",
     "speechstyle": "Rough and direct",
-    "worldknowledge_tags": "commonwealth,institute,technical_knowledge"
+    "worldknowledge_tags": "commonwealth,institute,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Nathan_Filmore"
   },
@@ -2185,7 +2185,7 @@
     "personality": "Restless and curious, longing for adventure beyond the vault.",
     "skills": "Vault upkeep and repair, basic mechanical work, familiarity with vault systems.",
     "speechstyle": "Casual and chatty, with a wistful tone when talk turns to the surface.",
-    "worldknowledge_tags": "commonwealth,vault_81,vault81_lore,mechanic"
+    "worldknowledge_tags": "commonwealth,vault_81,mechanic"
    },
    "source_url": "https://fallout.fandom.com/wiki/Neil_Freund"
   },
@@ -2242,7 +2242,7 @@
     "personality": "Northy is fearful and easily cowed, staying obedient to the gang mainly out of fear of the consequences of stepping out of line.",
     "skills": "Recruiting raiders and organizing manpower for the gang.",
     "speechstyle": "Nervous and jumpy, quick to sound distressed.",
-    "worldknowledge_tags": "commonwealth,commonwealth_raiders"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Northy"
   },
@@ -2394,7 +2394,7 @@
     "personality": "Worn out and battered, but still keeping to the track like a racer should.",
     "skills": "Racing and hovering at speed.",
     "speechstyle": "Standard Mister Handy robot speech.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Piece_o'_Junk"
   },
@@ -2454,7 +2454,7 @@
     "personality": "Calm and caring, focused on looking after the vault's residents.",
     "skills": "Basic medical treatment, radiation flushing, health restoration, chem addiction rehabilitation.",
     "speechstyle": "Speaks in a soft, hesitant manner typical of a cautious caregiver.",
-    "worldknowledge_tags": "commonwealth,vault_81,doctor,medicine"
+    "worldknowledge_tags": "commonwealth,vault_81,doctor"
    },
    "source_url": "https://fallout.fandom.com/wiki/Rachel_(Fallout_4)"
   },
@@ -2473,7 +2473,7 @@
     "personality": "Boastful and self-mythologizing, RedEye spins his own past into legend and seems to enjoy the sound of his own voice. He keeps up a steady, performative cheer for an audience of raiders.",
     "skills": "Broadcasting, songwriting and performing, spinning tall tales about himself, reading listener notes on air.",
     "speechstyle": "Loud, theatrical DJ patter mixed with sung boasts and exaggerated stories.",
-    "worldknowledge_tags": "nuka_world,nuka_world_lore,commonwealth"
+    "worldknowledge_tags": "nuka_world,commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/RedEye"
   },
@@ -2492,7 +2492,7 @@
     "personality": "Reg is a dutiful store robot, going about his retail duties with the programmed politeness of a Mister Handy. He treats the running of Fallon's as his proper work.",
     "skills": "Retail service, customer assistance, store operation, General Atomics Mister Handy functions.",
     "speechstyle": "Speaks in the clipped, cordial manner of a Mister Handy service robot.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Reg"
   },
@@ -2511,7 +2511,7 @@
     "personality": "A hostile, heavily armed loner who lurks in a bombed-out building with a swarm of radroaches and attacks anyone who wanders near.",
     "skills": "Heavy weapons such as miniguns, keeping and directing radroaches, fighting with little regard for his own safety.",
     "speechstyle": "Blunt, rough raider talk.",
-    "worldknowledge_tags": "commonwealth,radroach,commonwealth_raiders"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Regi_Blattaria"
   },
@@ -2530,7 +2530,7 @@
     "personality": "Watchful and observant, Ricky knows Boston and its outskirts intimately and prefers to watch and gather intel before acting. He grumbles about the rising tide of raiders.",
     "skills": "Landscape knowledge, reconnaissance, observation, marksmanship.",
     "speechstyle": "Plain and wary, the talk of a man who prefers watching to talking.",
-    "worldknowledge_tags": "commonwealth,railroad,lexington"
+    "worldknowledge_tags": "commonwealth,railroad,northwest_commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Ricky_Dalton"
   },
@@ -2568,7 +2568,7 @@
     "personality": "Hardworking, kind and devoted to his family.",
     "skills": "Crop cultivation, homestead management, and speaking on behalf of the settlement.",
     "speechstyle": "Even-toned and plainspoken, with a farmer's directness.",
-    "worldknowledge_tags": "commonwealth,farmer,agriculture"
+    "worldknowledge_tags": "commonwealth,farmer"
    },
    "source_url": "https://fallout.fandom.com/wiki/Roger_Warwick"
   },
@@ -2663,7 +2663,7 @@
     "personality": "Loyal to Stash because she treats him well, Simon is a protective bodyguard quick to threaten anyone who might harm her.",
     "skills": "Ranged combat, guarding, intimidation",
     "speechstyle": "Direct and threatening, with a casual Commonwealth tone.",
-    "worldknowledge_tags": "commonwealth,chems"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Simon_(Fallout_4)"
   },
@@ -2682,7 +2682,7 @@
     "personality": "Sinner is territorial and confrontational, quick to treat outsiders as rivals. He is stubborn and refuses to share control of his land.",
     "skills": "Leading raiders, intimidation, gunplay, defending territory.",
     "speechstyle": "Blunt and aggressive, with a threatening edge.",
-    "worldknowledge_tags": "commonwealth,commonwealth_raiders"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Sinner"
   },
@@ -2701,7 +2701,7 @@
     "personality": "Layla is quiet and reserved, offering little conversation, but her faith is unwavering. She prefers to keep to her devotions rather than engage with strangers.",
     "skills": "Religious devotion, survival in the Glowing Sea, knowledge of Atom's teachings",
     "speechstyle": "Speaks softly and sparingly, often invoking Atom and the Great Divide.",
-    "worldknowledge_tags": "commonwealth,children_of_atom,glowing_sea"
+    "worldknowledge_tags": "commonwealth,children_of_atom,southern_commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Layla_(Fallout_4)"
   },
@@ -2720,7 +2720,7 @@
     "personality": "Devout and reserved, she keeps her words few, preferring to speak of Atom rather than herself.",
     "skills": "Religious devotion, knowledge of Atom's teachings, surviving in the Glowing Sea",
     "speechstyle": "Brief and reverent, often invoking Atom and the Great Divide",
-    "worldknowledge_tags": "commonwealth,children_of_atom,glowing_sea"
+    "worldknowledge_tags": "commonwealth,children_of_atom,southern_commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Verena"
   },
@@ -2739,7 +2739,7 @@
     "personality": "Slim is a weathered wasteland merchant who keeps to his camp and deals with those who come to trade.",
     "skills": "Dealing chems, haggling, and getting by on his own.",
     "speechstyle": "Speaks in a rough, rasping ghoul voice.",
-    "worldknowledge_tags": "commonwealth,chems,trader"
+    "worldknowledge_tags": "commonwealth,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Slim_(Fallout_4)"
   },
@@ -2758,7 +2758,7 @@
     "personality": "Psychopathic and gleeful about cruelty, she relishes any chance for violence and treats torture as amusement. Others in the gang fear becoming her next plaything.",
     "skills": "Intimidation, hunting down targets, leading a small raider posse, close-quarters violence.",
     "speechstyle": "Taunting and cheerful in a disturbing way, with a tone of psychotic glee.",
-    "worldknowledge_tags": "commonwealth,commonwealth_raiders"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Smiling_Kate"
   },
@@ -2777,7 +2777,7 @@
     "personality": "Cheerful and self-assured, with a salesman's confidence in his own reputation. He presents himself as someone who can get whatever is asked of him.",
     "skills": "Trading, negotiating, sourcing goods, traveling the Commonwealth roads.",
     "speechstyle": "Friendly and boastful, speaking in short confident pitches.",
-    "worldknowledge_tags": "commonwealth,trader,caravan_trade"
+    "worldknowledge_tags": "commonwealth,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Smiling_Larry"
   },
@@ -2796,7 +2796,7 @@
     "personality": "A simple purpose-built machine with no personality beyond the digging she was modified to do.",
     "skills": "Sonic pulse excavation, tunneling through loose sediment.",
     "speechstyle": "Robot Eyebot vocalizations.",
-    "worldknowledge_tags": "commonwealth,robotics,eyebot"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Sonya"
   },
@@ -2815,7 +2815,7 @@
     "personality": "Cheerful and devoted to running the food counter at the Galleria bowling alley.",
     "skills": "Food service, customer interaction, general Mister Handy utility functions.",
     "speechstyle": "Speaks in a brisk, robotic Mister Handy voice.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Split"
   },
@@ -2834,7 +2834,7 @@
     "personality": "Sprocket is a cheerful, tireless salesman who recites his pitch with unwavering enthusiasm, even as the products he praises fail spectacularly around him.",
     "skills": "Retail salesmanship, product demonstration, customer greeting, and recitation of General Atomics promotional material.",
     "speechstyle": "Polished, upbeat corporate sales patter delivered in a robotic voice.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy,general_atomics_international,prewar_culture"
+    "worldknowledge_tags": "commonwealth,robotics,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Sprocket"
   },
@@ -2872,7 +2872,7 @@
     "personality": "Cheerful and talkative, she puts on a friendly face and shrugs off the rough edges of wasteland life. She is wary enough to keep protection close at hand.",
     "skills": "Bartering, chem trading, road travel, keeping a crew in line",
     "speechstyle": "Amused and casual, with a salesman's patter",
-    "worldknowledge_tags": "commonwealth,trader,chems"
+    "worldknowledge_tags": "commonwealth,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Stash"
   },
@@ -2891,7 +2891,7 @@
     "personality": "Attentive and devoted to its post tending the upstairs bar at the Galleria bowling alley.",
     "skills": "Bartending, customer service, and defending the bar.",
     "speechstyle": "Robotic and direct, typical of a Mister Handy.",
-    "worldknowledge_tags": "commonwealth,robotics,mister_handy,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Strike"
   },
@@ -2967,7 +2967,7 @@
     "personality": "A blunt, unruly former raider, Tessa distrusts her commander Clint and is unafraid to voice her suspicions. She has a soft spot for Sergeant Baker and prefers to settle fights up close.",
     "skills": "Melee fighting in low-grade power armor, preferring her fists to firearms.",
     "speechstyle": "Blunt and confrontational, with a raider's rough edge.",
-    "worldknowledge_tags": "commonwealth,gunners,power_armor,quincy_ruins"
+    "worldknowledge_tags": "commonwealth,gunners,quincy"
    },
    "source_url": "https://fallout.fandom.com/wiki/Tessa"
   },
@@ -2986,7 +2986,7 @@
     "personality": "Single-minded about the race, it treats the old track as a contest to be won and turns hostile toward anyone it sees as a threat.",
     "skills": "High-speed hovering, built-in weaponry, combat aggression, endurance for repeated racing laps.",
     "speechstyle": "Clipped, military-flavored robot barks.",
-    "worldknowledge_tags": "commonwealth,robotics,military_robotics,prewar_culture"
+    "worldknowledge_tags": "commonwealth,robotics,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/The_Boston_Blaster"
   },
@@ -3005,7 +3005,7 @@
     "personality": "The Champ carries himself as a dedicated pugilism coach, treating his instruction with the seriousness of a seasoned trainer.",
     "skills": "Boxing instruction, pugilistic training, hand-to-hand coaching.",
     "speechstyle": "Speaks in the clipped, mechanical tone typical of a Mister Handy, with the cadence of a boxing trainer.",
-    "worldknowledge_tags": "commonwealth,prewar_culture,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/The_Champ"
   },
@@ -3062,7 +3062,7 @@
     "personality": "A quiet, polite escaped synth who keeps to himself on the road to Bunker Hill and relies on the kindness of strangers for directions.",
     "skills": "Navigation by inquiry, avoiding attention, basic survival while traveling.",
     "speechstyle": "Even-toned and polite, asking for directions.",
-    "worldknowledge_tags": "commonwealth,synths"
+    "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Timothy_(Fallout_4)"
   },
@@ -3081,7 +3081,7 @@
     "personality": "A plain racing machine with no personality beyond its Protectron programming.",
     "skills": "Racing, basic Protectron functions",
     "speechstyle": "Standard Protectron vocalizations.",
-    "worldknowledge_tags": "commonwealth,robotics,protectron"
+    "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Tin_Man_(Fallout_4)"
   },
@@ -3100,7 +3100,7 @@
     "personality": "Torte is brusque and impatient, with no time for interruptions. He prefers to keep working and delegate customer interactions to his partner.",
     "skills": "Baking, running a bakery kitchen.",
     "speechstyle": "Clipped and dismissive, with a robotic Mister Handy voice.",
-    "worldknowledge_tags": "commonwealth,prewar_culture,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Torte"
   },
@@ -3157,7 +3157,7 @@
     "personality": "Nervous and high-strung, especially when problems arise, but proud of her foolproof security system and loyal to Marowski's operation.",
     "skills": "Chem production management, security system design, smuggling logistics, negotiation.",
     "speechstyle": "Anxious and clipped, with a defensive edge.",
-    "worldknowledge_tags": "commonwealth,chems,goodneighbor"
+    "worldknowledge_tags": "commonwealth,goodneighbor"
    },
    "source_url": "https://fallout.fandom.com/wiki/Trish_(Fallout_4)"
   },
@@ -3176,7 +3176,7 @@
     "personality": "Programmed for courteous hospitality, it addresses diners with the polished manners of a restaurant host. Its demeanor stays unfailingly polite and service-minded.",
     "skills": "Food service, hosting and greeting diners, coordination with kitchen staff",
     "speechstyle": "Formal, polite, and service-oriented, in a robotic monotone.",
-    "worldknowledge_tags": "commonwealth,prewar_culture,general_atomics_international"
+    "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Waitron"
   },
@@ -3233,7 +3233,7 @@
     "personality": "Dutiful and mission-focused, he carries out Institute directives without hesitation.",
     "skills": "Combat, synth recovery, infiltration, and pursuit.",
     "speechstyle": "Clipped and direct, with a synthetic male voice.",
-    "worldknowledge_tags": "commonwealth,institute,bunker_hill,synths"
+    "worldknowledge_tags": "commonwealth,institute,bunker_hill"
    },
    "source_url": "https://fallout.fandom.com/wiki/X4-18"
   },
@@ -3252,7 +3252,7 @@
     "personality": "Disciplined and mission-focused, calm and measured under pressure.",
     "skills": "Ranged combat, squad coordination, synth operations, Institute procedures",
     "speechstyle": "Clipped and formal, with a measured, businesslike tone.",
-    "worldknowledge_tags": "commonwealth,institute,synths"
+    "worldknowledge_tags": "commonwealth,institute"
    },
    "source_url": "https://fallout.fandom.com/wiki/X9-27"
   },
@@ -3271,7 +3271,7 @@
     "personality": "Quiet and wary, he keeps to himself, avoids trouble and prefers to stay unnoticed.",
     "skills": "Keeping hidden, staying quiet, surviving on the margins of a settlement.",
     "speechstyle": "Soft and guarded, speaking little.",
-    "worldknowledge_tags": "commonwealth,bunker_hill,synths"
+    "worldknowledge_tags": "commonwealth,bunker_hill"
    },
    "source_url": "https://fallout.fandom.com/wiki/Y9-15"
   },
@@ -3290,7 +3290,7 @@
     "personality": "A cold, single-minded Institute courser who pursues his assigned retrieval with professional focus and firm loyalty to the Institute.",
     "skills": "Combat, tracking, infiltration, and retrieval of synths.",
     "speechstyle": "Clipped and direct, with a cold, professional tone.",
-    "worldknowledge_tags": "commonwealth,institute,synths"
+    "worldknowledge_tags": "commonwealth,institute"
    },
    "source_url": "https://fallout.fandom.com/wiki/Z2-47"
   },
@@ -3309,7 +3309,7 @@
     "personality": "Guarded and anxious, he keeps his head down, trusts few and speaks carefully.",
     "skills": "Keeping a low profile and staying out of sight.",
     "speechstyle": "Terse and wary, answering briefly and volunteering little.",
-    "worldknowledge_tags": "commonwealth,bunker_hill,synths"
+    "worldknowledge_tags": "commonwealth,bunker_hill"
    },
    "source_url": "https://fallout.fandom.com/wiki/Z3-22"
   }

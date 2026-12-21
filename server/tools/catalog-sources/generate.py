@@ -27,13 +27,13 @@ from catalog_lib import append_jsonl, name_key, ngrams, outside_checkout, read_j
 
 MODEL = 'deepseek/deepseek-v4.1-flash'
 API = 'https://openrouter.ai/api/v1/chat/completions'
-PROMPT_VERSION = 'k01-v4'
+PROMPT_VERSION = 'k01-v5'
 WIKI_CHARS = 4000
-# The model sees vocabulary classes minus topic names, the reserved public 'common' tier and runtime-only tags.
+# The model sees vocabulary classes minus topic names and the rule tags (common, esoteric, knowall).
 CLASSES_HINT = ('Allowed access tags (use only these, or the subject\'s own snake_case name): ' + ', '.join(sorted(
     c for c in guards.known_classes() - set(json.loads(
         (guards.DATA / 'fallout_worldknowledge_vocabulary.json').read_text(encoding='utf-8'))['topics'])
-    if c != 'common' and not c.startswith('player_') and not c.endswith('_observed'))))
+    if c not in ('common', 'esoteric', 'knowall'))))
 RULES = (
     'You write reference text for an in-world Fallout 4 companion system. Rules:\n'
     '- Paraphrase in your own words. Never copy a phrase of more than eight words from the source text.\n'
@@ -46,8 +46,9 @@ RULES = (
     '- Basic (public) text never reveals a secret identity, a hidden alias, a hidden base or what someone does in '
     'secret; that belongs only in the deeper text, if anywhere.\n'
     '- Access tags: use prewar only when the subject itself dates from before the war (prewar_culture is knowledge '
-    'of prewar culture). For a basic tier use the region (commonwealth, far_harbor, nuka_world) or a smaller '
-    'community or district tag.\n'
+    'of prewar culture). A topic\'s basic tier is common; its deeper tier is a region, faction or profession tag. '
+    'A person\'s basic tier is their home region (commonwealth, far_harbor, nuka_world) or community tag; their '
+    'deeper tier is the names of people who know them and their faction tag.\n'
     '- Plain ASCII. No double quotes, no line breaks inside values. Reply with one JSON object only.\n')
 SPECS = {
     'bios': (

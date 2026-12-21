@@ -17,7 +17,7 @@
    "fields": {
     "core": "A powerful deathclaw predator.",
     "npc_static_bio": "Deathclaws are fast, territorial apex predators capable of tearing through armored prey.",
-    "worldknowledge_tags": "commonwealth,deathclaw",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, aggressive, alert, and driven by predatory instinct.",
     "occupation": "Apex predator.",
     "appearance": "A towering reptilian mutant with claws, horns, and heavy musculature.",
@@ -55,7 +55,7 @@
    "fields": {
     "core": "A territorial mirelurk.",
     "npc_static_bio": "Mirelurks are heavily armored mutated crustaceans found near water and nesting grounds.",
-    "worldknowledge_tags": "commonwealth,mirelurk",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, colony-oriented, defensive of nests, and quick to attack intruders.",
     "occupation": "Aquatic scavenger and nest defender.",
     "appearance": "A hunched shell-armored creature with powerful claws.",
@@ -77,7 +77,7 @@
    "fields": {
     "core": "An irradiated radroach.",
     "npc_static_bio": "Radroaches are oversized irradiated insects that infest ruins and dark enclosed spaces.",
-    "worldknowledge_tags": "commonwealth,radroach",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Reactive, opportunistic, and governed by hunger and self-preservation.",
     "occupation": "Scavenging vermin.",
     "appearance": "A giant cockroach with a hardened shell and twitching antennae.",
@@ -107,7 +107,7 @@
    "fields": {
     "core": "A two-headed radstag.",
     "npc_static_bio": "Radstags are mutated deer that roam the Commonwealth in small groups.",
-    "worldknowledge_tags": "commonwealth,radstag",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Wary, alert, herd-oriented, and more likely to flee than fight unless cornered.",
     "occupation": "Grazing wildlife.",
     "appearance": "A lean two-headed deer with branching antlers.",
@@ -137,7 +137,7 @@
    "fields": {
     "core": "A dangerous yao guai.",
     "npc_static_bio": "Yao guai are mutated bears renowned for strength, speed, and territorial aggression.",
-    "worldknowledge_tags": "commonwealth,yao_guai",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, tenacious, protective, and driven by hunger.",
     "occupation": "Wasteland predator.",
     "appearance": "A massive scarred bear with patchy fur and exposed irradiated flesh.",
@@ -174,7 +174,7 @@
    "fields": {
     "core": "A mindless feral ghoul.",
     "npc_static_bio": "Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.",
-    "worldknowledge_tags": "commonwealth,feral_ghoul",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Driven by agitation, hunger, and pack aggression without coherent human reasoning.",
     "occupation": "Ruins-dwelling predator.",
     "appearance": "A decayed humanoid body marked by severe radiation damage.",
@@ -239,7 +239,7 @@
    "fields": {
     "core": "A lobster-like mirelurk hunter.",
     "npc_static_bio": "Mirelurk hunters are a lobster-shaped mirelurk strain of the Commonwealth swamps and shorelines, guarded by a thick shell and usually met in groups.",
-    "worldknowledge_tags": "commonwealth,mirelurk",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Aggressive, persistent and territorial near water.",
     "occupation": "Shoreline predator.",
     "appearance": "A long armored crustacean shaped like a giant lobster, with heavy pincers.",
@@ -315,7 +315,7 @@
    "fields": {
     "core": "An angler lurking in the waters of the Island.",
     "npc_static_bio": "Anglers are amphibious predators of the Island that hide in swamps and rivers among lure weed, using a glowing growth on the head to pass for the plant.",
-    "worldknowledge_tags": "far_harbor,far_harbor_ecology,island_angler",
+    "worldknowledge_tags": "far_harbor",
     "personality": "A patient ambusher that turns aggressive once prey comes close.",
     "occupation": "Ambush predator.",
     "appearance": "A large frog-like amphibian with clawed limbs, a swelling throat sac and a glowing lure on its head.",
@@ -350,7 +350,7 @@
    "fields": {
     "core": "A towering fog crawler.",
     "npc_static_bio": "Fog crawlers are huge mutated saltwater crustaceans that stalk the fog-covered Island and can reach prey high above them.",
-    "worldknowledge_tags": "far_harbor,far_harbor_ecology,island_fog_crawler",
+    "worldknowledge_tags": "far_harbor",
     "personality": "Fast, relentless and highly aggressive.",
     "occupation": "Apex predator of the fog.",
     "appearance": "A colossal upright crustacean with long slicing forelimbs and a jabbing head.",
@@ -387,7 +387,7 @@
    "fields": {
     "core": "A mutated Island gulper.",
     "npc_static_bio": "Gulpers are mutated salamanders of the Island that keep growing all their lives, some becoming several times larger than a man; they favor freshwater ground.",
-    "worldknowledge_tags": "far_harbor,far_harbor_ecology,island_gulper",
+    "worldknowledge_tags": "far_harbor",
     "personality": "Hungry, bold and quick to rush prey.",
     "occupation": "Freshwater predator.",
     "appearance": "A huge slick-skinned salamander with a wide mouth and a long gripping tail.",
@@ -414,7 +414,7 @@
    "fields": {
     "core": "A giant hermit crab.",
     "npc_static_bio": "Giant hermit crabs are rare, enormous crustaceans of the Island that shelter inside abandoned vehicles in place of a shell.",
-    "worldknowledge_tags": "far_harbor,far_harbor_ecology",
+    "worldknowledge_tags": "far_harbor",
     "personality": "Sedentary and defensive until disturbed, then ferocious.",
     "occupation": "Shore-dwelling giant.",
     "appearance": "A massive crab with heavy claws, its body tucked into a rusted van.",
@@ -447,7 +447,7 @@
    "fields": {
     "core": "A wolf of the Island.",
     "npc_static_bio": "Island wolves have changed little from their prewar ancestors and keep most of their fur, though they are leaner, with smaller heads and longer claws.",
-    "worldknowledge_tags": "far_harbor,far_harbor_ecology",
+    "worldknowledge_tags": "far_harbor",
     "personality": "Pack-minded, cunning and aggressive while hunting.",
     "occupation": "Pack hunter.",
     "appearance": "A lean wolf with a thin coat, a small head and long claws.",
@@ -467,7 +467,7 @@
    "fields": {
     "core": "An irradiated rad rabbit.",
     "npc_static_bio": "Rad rabbits are irradiated rabbits of the Island, a little larger than their prewar kin.",
-    "worldknowledge_tags": "far_harbor,far_harbor_ecology",
+    "worldknowledge_tags": "far_harbor",
     "personality": "Skittish and quick to flee.",
     "occupation": "Small wildlife.",
     "appearance": "A rabbit with bare warty patches and small horn-like bumps on its head.",
@@ -489,7 +489,7 @@
    "fields": {
     "core": "A flightless rad chicken.",
     "npc_static_bio": "Rad chickens are Island chickens whose wings and feathers have almost withered away after generations of radiation.",
-    "worldknowledge_tags": "far_harbor,far_harbor_ecology",
+    "worldknowledge_tags": "far_harbor",
     "personality": "Docile and timid; it runs from any fight.",
     "occupation": "Small fowl.",
     "appearance": "A nearly featherless chicken with glowing spots and scarred skin.",

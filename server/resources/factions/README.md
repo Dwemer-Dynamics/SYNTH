@@ -17,6 +17,7 @@ faction of those masters is hidden. Factions of other plugins keep the automatic
 | `name` | The name shown in prompts and on the Factions page. |
 | `description` | One or two sentences for the member's own profile; nearby actors see the start of it. |
 | `visibility` | `public` (the member and nearby actors), `secret` (only the member) or `hidden` (no prompt). |
+| `knowledge_tag` | Optional. The World Knowledge access tag a member holds (a vocabulary class), whatever the visibility. |
 | `source` | The Fallout Wiki page revision the description adapts: permanent `url` and `revision_id`. |
 
 Two records may share a name, for example a town's inner and outer guard. A prompt lists the same line once.

@@ -118,6 +118,18 @@ def build(root):
     catalog_version=manifest['catalog_version']
     assert re.fullmatch(r'[a-z0-9][a-z0-9._-]{2,100}',catalog_id)
     assert re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,100}',catalog_version)
+    # Access tags are the closed vocabulary or person name tags (the person topics), in templates and articles alike.
+    vocabulary=set(json.loads((root/'data/fallout_worldknowledge_vocabulary.json').read_text(encoding='utf-8'))['knowledge_classes'])
+    allowed=vocabulary|{row[0] for row in lore if row[7]=='person'}
+    for pack_file in sorted((root/'data/catalog-packs').glob('*.json')):
+        pack_manifest=json.loads(pack_file.read_text(encoding='utf-8'))
+        for name in pack_manifest['files'] if pack_manifest['kind']=='fallout4_content' else []:
+            for npc in json.loads((root/'data'/name).read_text(encoding='utf-8'))['npcs']:
+                unknown=set(npc['fields']['worldknowledge_tags'].split(','))-allowed
+                assert not unknown,f"Template {npc['npc_name']} has tags outside the vocabulary: {sorted(unknown)}"
+    for row in lore:
+        unknown={tag.strip().lstrip('!') for tag in re.split(r'[,;]+',row[3]+','+row[5]) if tag.strip()}-allowed
+        assert not unknown,f'Article {row[0]} has access tags outside the vocabulary: {sorted(unknown)}'
     topics=set()
     lore_rows=[]
     for source in lore:

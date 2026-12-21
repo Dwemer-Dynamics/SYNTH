@@ -222,8 +222,9 @@ long rumors are told. `WORLDKNOWLEDGE_RUMOR_JUDGE` (global, off) adds the rumor 
 **NPC article pack (P25b, K3).** The factory catalogue ships 414 `person` articles: 193 for the named NPCs in
 `data/fallout4_named_bios.csv`, authored in `tools/fallout_npc_articles.py` and merged by
 `tools/build-fallout-npc-articles.py` (then `tools/build-fallout-content-sql.py`). The topic is the NPC's name tag;
-the advanced level also lists the NPC's other name forms, close associates (other pack NPCs' name tags) or a small
-community class, and the basic level a region, community or location tag (`diamond_city`, `vault_81`, `acadia`...).
+the advanced level also lists close associates (other person articles' topics; aliases are never tags) and their
+faction or community, and the basic level a region or community tag (`diamond_city`, `vault_81`, `acadia`...). Tags
+come from the closed vocabulary; see [Access tags](../../docs/WORLDKNOWLEDGE-PARITY-V1.md#access-tags).
 The quest gate applies to quest topics only, so hidden identities and quest outcomes are left out of these articles.
 The other 221 are subject-bound articles for named NPCs without a biography template (K3). They are kept in
 `tools/fallout_npc_lore_articles.jsonl`, one entry per NPC with its base records (`subjects`), reader tags, both levels
