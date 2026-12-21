@@ -68,6 +68,7 @@
 #include <atomic>
 #include <algorithm>
 #include <functional>
+#include <future>
 #include <chrono>
 #include <charconv>
 #include <condition_variable>
@@ -447,6 +448,7 @@ public:
 
     // Game thread, once per plugin frame: what game.state reports to the server (menu mode and this session's own pause).
     void observe_game_frame(bool menu_open) noexcept {
+        if (menu_open || runtime_paused()) vision_.cancel_isolated_upload();
         menu_open_.store(menu_open, std::memory_order_release);
         game_state_.observe_frame(transport::GameStateProbe::Clock::now(), menu_open, runtime_paused());
     }
@@ -893,6 +895,9 @@ public:
         request_stop();
         return client_.retire_session();
     }
+
+    // Safe from any thread to abort an in-flight WinHTTP request (including retirement Halt).
+    void cancel_transport() noexcept { client_.cancel_for_process_exit(); }
 
     void import_voice_samples() { voice_samples_.request_all(); }
     [[nodiscard]] std::optional<diagnostics::ConversationRecord> take_conversation_trace() { return trace_->take(); }
@@ -2512,15 +2517,62 @@ public:
         return result > 32;
     }
 
+    [[nodiscard]] bool isolated_portrait_ready() const noexcept {
+        return client_.isolated_portrait_ready() && !terminal_.load() && !runtime_paused_.load() &&
+            !halting_.load() && !cancellation_.is_cancelled() && !vision_.active();
+    }
+
+    // Send the worker JPEG back to the pump for final actor and appearance checks.
+    [[nodiscard]] std::future<std::shared_ptr<const media_capture::CapturedImage>> encode_isolated_portrait(
+        media_capture::CapturedPixels pixels, const core::CancellationToken& turn, tasks::TaskLanes::Deadline deadline) {
+        return vision_.encode_isolated_portrait(std::move(pixels), turn, deadline);
+    }
+
+    // Pin the manual recipient and turn until the renderer completes on a later frame.
+    [[nodiscard]] std::optional<integration::PromptTarget> prepare_manual_portrait(
+        const Snapshot& snapshot, const integration::PromptTarget* retained) {
+        const auto turn = dialogue_.current_turn();
+        if (!snapshot || turn.is_cancelled() || snapshot->generation() != turn.generation()) return {};
+        const auto target = retained ? dialogue_.selected_target(*snapshot, false, retained)
+                                     : PlayerDialogue::pointed_subject(*snapshot);
+        if (!target) return {};
+        for (const auto& actor : snapshot->actors()) {
+            if (context::identity_of(actor) != target->identity()) continue;
+            integration::PromptTarget pinned{turn, actor.form_id(), actor.base_form_id(), actor.origin_plugin(),
+                actor.base_origin_plugin(), actor.playthrough_id(), actor.name()};
+            if (core::runtime_form_id(actor.form_id())) {
+                pinned.runtime_id = core::runtime_actor_store().id_for(actor.form_id());
+                if (pinned.runtime_id.empty()) return {};
+            }
+            return pinned;
+        }
+        return {};
+    }
+
     // VisualCapture owns admission, the copied payload, pixel freeze and its worker; the pointed
     // subject and the "describe" turn replacement stay here and run during this call only.
     // A retained target (the menu wheel's recipient) is the portrait subject instead of the pointed actor.
     [[nodiscard]] bool submit_visual_capture(Snapshot snapshot, std::string interaction_mode,
-                                             const integration::PromptTarget* retained = nullptr) {
+                                             const integration::PromptTarget* retained = nullptr,
+                                             VisualCapture::IsolatedFrame isolated = {}, bool crosshair_portrait = false) {
         if (interaction_mode != "place_describe") portraits_.cancel();
         if (interaction_mode == "npc_portrait") portraits_.captured(core::SnapshotClock::now());
         return vision_.submit(std::move(snapshot), std::move(interaction_mode),
-            [this, retained](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
+            [this, retained, crosshair_portrait](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
+                // Keep the crosshair's original eligibility rules without applying menu dialogue cooldowns.
+                if (crosshair_portrait) {
+                    if (!retained || retained->session.is_cancelled() ||
+                        retained->session.generation() != current.generation()) return std::nullopt;
+                    for (const auto& actor : current.actors()) {
+                        if (!retained->matches(actor) || !targeting::dialogue_actor_available(actor)) continue;
+                        if ((!retained->runtime_id.empty() &&
+                             retained->runtime_id != core::runtime_actor_store().id_for(actor.form_id())) ||
+                            targeting::distance(current.player_pose().position(), actor.position()) >
+                                targeting::SelectionBounds{}.maximum_distance) return std::nullopt;
+                        return identity(actor);
+                    }
+                    return std::nullopt;
+                }
                 if (retained) {
                     if (auto target = dialogue_.selected_target(current, false, retained)) return identity(*target);
                     return std::nullopt;
@@ -2528,7 +2580,8 @@ public:
                 if (auto target = PlayerDialogue::pointed_subject(current)) return identity(*target);
                 return std::nullopt;
             },
-            [this](std::string actor) { return begin_player_turn(std::move(actor), false, actions::confirm::Interrupt::new_line); });
+            [this](std::string actor) { return begin_player_turn(std::move(actor), false, actions::confirm::Interrupt::new_line); },
+            {}, nullptr, std::move(isolated));
     }
 
     // Flat Settings can withdraw consent while an availability check or upload is queued.

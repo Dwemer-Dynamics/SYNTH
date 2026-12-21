@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -98,12 +99,34 @@ public:
     VisualCapture(const VisualCapture&) = delete;
     VisualCapture& operator=(const VisualCapture&) = delete;
 
+    // Send the worker JPEG back to the pump for final actor and appearance checks.
+    [[nodiscard]] std::future<std::shared_ptr<const media_capture::CapturedImage>> encode_isolated_portrait(
+        media_capture::CapturedPixels pixels, const core::CancellationToken& turn, tasks::TaskLanes::Deadline deadline) {
+        using Image = std::shared_ptr<const media_capture::CapturedImage>;
+        auto encode = std::make_shared<std::packaged_task<Image()>>([pixels = std::move(pixels)] {
+            return std::make_shared<const media_capture::CapturedImage>(media_capture::encode_jpeg(pixels));
+        });
+        auto result = encode->get_future();
+        if (network_.try_submit("network", tasks::TaskClass::current_turn, deadline, turn,
+                [encode](const core::CancellationToken& token) {
+                    if (!token.is_cancelled()) (*encode)();
+                }) != tasks::SubmitResult::accepted) return {};
+        return result;
+    }
+
+    // Only the immutable image may cross to the worker. The revision check runs on the game thread.
+    struct IsolatedFrame final {
+        std::shared_ptr<const media_capture::CapturedImage> image;
+        std::function<bool()> current;
+    };
+
     // Bind subject/context and freeze pixels on the pump; encode/hash/upload only on the worker.
     // `pointed` resolves the session's pointed subject for "npc_portrait"; `begin_turn` replaces the
     // player turn for "describe". Each is invoked at most once, during this call.
     template <class Pointed, class BeginTurn>
     [[nodiscard]] bool submit(Snapshot snapshot, std::string interaction_mode, Pointed&& pointed, BeginTurn&& begin_turn,
-                              core::CancellationToken automatic = {}, media_capture::WindowReader read_window = nullptr) {
+                              core::CancellationToken automatic = {}, media_capture::WindowReader read_window = nullptr,
+                              IsolatedFrame isolated = {}) {
         const bool background_portrait = automatic.generation().valid();
         if (background_portrait && (!read_window || interaction_mode != "npc_portrait" || !automatic.child_of(session_) ||
             automatic.is_cancelled() || !snapshot || snapshot->variant() != core::RuntimeVariant::flat || active())) return false;
@@ -112,6 +135,9 @@ public:
             paused_.load(std::memory_order_acquire) || halting_.load(std::memory_order_acquire)) {
             return false;
         }
+        if (isolated.image && (background_portrait || interaction_mode != "npc_portrait" ||
+            snapshot->variant() != core::RuntimeVariant::flat || !client_.isolated_portrait_ready() ||
+            !isolated.current)) return false;
         // Admission is game-thread-only; a worker only releases this lifetime counter.
         if (visual_tasks_.load(std::memory_order_acquire) != 0) {
             notify_("SYNTH PipVision capture is still processing");
@@ -137,15 +163,21 @@ public:
         }
 
         auto frozen = freeze(std::move(snapshot), std::move(interaction_mode), std::move(subject),
-                             background_portrait ? read_window : nullptr);
+                             background_portrait ? read_window : nullptr, isolated.image);
         if (!frozen) return false;
+        if (isolated.image && (!isolated.current() || !client_.isolated_portrait_ready())) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto place = frozen->interaction_mode == "place_describe";
         // A background place look must not die on a turn an autochat departure or a failed reply already cancelled.
-        const auto turn = background_portrait ? automatic : frozen->interaction_mode == "describe"
+        auto turn = background_portrait ? automatic : frozen->interaction_mode == "describe"
             ? std::forward<BeginTurn>(begin_turn)(frozen->subject ? actor_key(*frozen->subject) : std::string{})
             : place ? dialogue_.background_turn() : dialogue_.current_turn();
+        // A menu must permanently revoke even an upload that is still waiting for the network lane.
+        if (isolated.image) {
+            isolated_upload_.emplace(turn);
+            turn = isolated_upload_->token();
+        }
         const auto claimed = frozen->subject;
         const auto accepted = network_.try_submit(
             "network", background_portrait ? tasks::TaskClass::background : tasks::TaskClass::current_turn, deadline, turn,
@@ -158,7 +190,7 @@ public:
                     // Held from the context publish through the reaction, as one context turn.
                     std::unique_lock<std::recursive_mutex> context_turn;
                     const auto described = describe(frozen, cancellation, deadline, context_turn, {}, background_portrait);
-                    if (background_portrait || !described) return;
+                    if (background_portrait || !described || (frozen.isolated && cancellation.is_cancelled())) return;
                     if (frozen.interaction_mode == "describe" && frozen.subject && !react(frozen, *described, cancellation)) return;
                     if (frozen.interaction_mode == "place_describe") return;
                     notify_(frozen.interaction_mode == "npc_portrait"
@@ -167,7 +199,7 @@ public:
                                       ? "SYNTH PipVision scene described"
                                       : "SYNTH PipVision scene captured");
                 } catch (const std::exception& error) {
-                    if (!background_portrait || !cancellation.is_cancelled())
+                    if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled())
                         notify_(std::string{"SYNTH PipVision: "} + error.what());
                 }
             })));
@@ -178,6 +210,14 @@ public:
         // Background captures leave external asks alone.
         if (!place && !background_portrait) dialogue_.claim_external(claimed ? std::optional{actor_key(*claimed)} : std::nullopt);
         return true;
+    }
+
+    // Game thread only. Cancel the portrait child without interrupting its dialogue turn.
+    void cancel_isolated_upload() noexcept {
+        if (isolated_upload_) {
+            if (visual_tasks_.load() != 0) isolated_upload_->cancel();
+            isolated_upload_.reset();
+        }
     }
 
     // Game thread: whether a capture is still being taken, uploaded or described.
@@ -193,6 +233,7 @@ private:
         std::optional<protocol_native::Identity> subject;
         std::vector<protocol_native::Identity> nearby;
         std::string perspective;
+        std::shared_ptr<const media_capture::CapturedImage> isolated;
     };
 
     // A capture the server accepted: the context it is bound to and its id.
@@ -262,16 +303,18 @@ private:
     // Game thread: copy the nearby audience and world and freeze the pixels. Empty when the subject cannot be enriched.
     [[nodiscard]] std::optional<Frozen> freeze(Snapshot snapshot, std::string interaction_mode,
                                                std::optional<protocol_native::Identity> subject,
-                                               media_capture::WindowReader read_window = nullptr) {
+                                               media_capture::WindowReader read_window = nullptr,
+                                               std::shared_ptr<const media_capture::CapturedImage> isolated = {}) {
         if (subject && !observations_.enrich_selected_actor(snapshot, *subject)) return std::nullopt;
         std::vector<protocol_native::Identity> nearby;
         const auto hearing_distance = snapshot->world() && snapshot->world()->interior
             ? configuration_.activation.interior_hearing_distance
             : configuration_.activation.exterior_hearing_distance;
         nearby.reserve(std::min<std::size_t>(snapshot->actors().size(), 16));
+        const bool flat = snapshot->variant() == core::RuntimeVariant::flat;
         for (const auto& actor : snapshot->actors()) {
-            // The automatic image belongs solely to its checked subject, regardless of crowd ordering.
-            if (read_window || nearby.size() == 16) break;
+            // Every flat portrait belongs to one subject. A camera fallback must not add bystanders.
+            if ((flat && interaction_mode == "npc_portrait") || nearby.size() == 16) break;
             if (((subject && actor_key(identity(actor)) == actor_key(*subject)) ||
                  targeting::distance(snapshot->player_pose().position(), actor.position()) <= hearing_distance) &&
                 targeting::dialogue_actor_available(actor)) {
@@ -285,9 +328,12 @@ private:
                 snapshot->world()->weather, snapshot->world()->interior,
                 snapshot->world()->game_time_ticks};
         }
+        // Keep the context binding, but the image has no nearby audience or camera perspective.
+        if (isolated) return Frozen{std::move(snapshot), std::move(interaction_mode), {},
+                                    std::move(world), std::move(subject), {}, "isolated", std::move(isolated)};
         // Share one immutable buffer through std::function copies, not many 128 MB pixel copies.
         auto pixels = std::make_shared<const media_capture::CapturedPixels>(
-            media_capture::capture_game_window_pixels(read_window));
+            media_capture::capture_game_window_pixels(read_window, flat && interaction_mode == "npc_portrait"));
         const auto perspective = snapshot->variant() == core::RuntimeVariant::vr ? "hmd" : "first_person";
         return Frozen{std::move(snapshot), std::move(interaction_mode), std::move(pixels), std::move(world),
                       std::move(subject), std::move(nearby), perspective};
@@ -300,7 +346,8 @@ private:
                                                     tasks::TaskLanes::Deadline deadline,
                                                     std::unique_lock<std::recursive_mutex>& context_turn,
                                                     const std::string& action_id = {}, bool background_portrait = false) {
-        const auto image = media_capture::encode_jpeg(*frozen.pixels);
+        const auto window = frozen.isolated ? media_capture::CapturedImage{} : media_capture::encode_jpeg(*frozen.pixels);
+        const auto& image = frozen.isolated ? *frozen.isolated : window;
         frozen.pixels.reset();
         if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
             tasks::TaskLanes::Clock::now() >= deadline) return std::nullopt;
@@ -310,27 +357,30 @@ private:
         std::string body(reinterpret_cast<const char*>(image.bytes.data()), image.bytes.size());
         if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
             tasks::TaskLanes::Clock::now() >= deadline) return std::nullopt;
-        const auto upload = client_.upload_media(media, std::move(body), [this, &cancellation] {
-            return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire);
-        });
+        SynthClient::PortraitUpload receipt;
+        auto* isolated = frozen.isolated ? &receipt : nullptr;
+        const auto stopped = [this, &cancellation, portrait = isolated != nullptr] {
+            return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+                (portrait && (!client_.isolated_portrait_ready() || paused_.load() || halting_.load()));
+        };
+        if (stopped()) return std::nullopt;
+        const auto upload = client_.upload_media(media, std::move(body), stopped, isolated);
         if (!upload.delivered() || upload.response.status < 200 || upload.response.status >= 300) {
-            if (!background_portrait || !cancellation.is_cancelled()) notify_("SYNTH PipVision image upload failed");
+            if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision image upload failed");
             return std::nullopt;
         }
         context_turn = client_.begin_context_turn();
-        if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return std::nullopt;
+        if (stopped()) return std::nullopt;
         const auto context_outcome = context_.publish(frozen.snapshot, frozen.subject, cancellation);
         if (context_outcome.status != RequestStatus::complete) {
-            if (!background_portrait || !cancellation.is_cancelled()) notify_("SYNTH PipVision capture context failed: " + context_outcome.detail);
+            if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision capture context failed: " + context_outcome.detail);
             return std::nullopt;
         }
         const auto outcome = client_.send_visual_capture(
             frozen.interaction_mode, frozen.perspective, media, frozen.world, frozen.subject, frozen.nearby,
-            [this, &cancellation] {
-                return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire);
-            }, context_outcome.context_binding, action_id, background_portrait);
+            stopped, context_outcome.context_binding, action_id, background_portrait, isolated);
         if (outcome.status != RequestStatus::complete) {
-            if (!background_portrait || !cancellation.is_cancelled()) notify_("SYNTH PipVision failed: " + outcome.detail);
+            if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision failed: " + outcome.detail);
             return std::nullopt;
         }
         return Described{context_outcome.context_binding, outcome.capture_id};
@@ -396,6 +446,7 @@ private:
     const core::CancellationToken session_;
     LineSink line_;
     Notify notify_;
+    std::optional<core::CancellationSource> isolated_upload_;
     // A cancelled automatic upload may drain while a manual capture takes priority.
     std::atomic_size_t visual_tasks_{}, automatic_tasks_{};
 };

@@ -11,6 +11,23 @@ Quest.IsActive is independent of running. Objective text and flat tracking remai
 Ship the rebuilt gameplay plugin and flat Wait controller together. See [NPC tasks](NPC-TASKS.md#offscreen-routes-and-work).
 One private slot handles marker navigation and location work. Verify actual low-process movement in game.
 
+## Flat speech mix lookup
+
+Flat 1.11.240 faulted on the default object singleton and exposed no manager in the form array.
+Look up the typed default object record directly. When absent, resolve the three sound categories
+from the base game by form ID. Missing categories leave gain unchanged and music alone.
+The VR lookup is unchanged.
+
+## Manual portrait capture
+
+Pin the F8 or wheel recipient before rendering or waiting for a camera frame. A delayed camera
+retry requires the original actor under the crosshair. A menu cancels the isolated upload without
+cancelling dialogue. A request already processed by the server cannot be recalled.
+
+The wheel waits briefly for the focus menu to finish closing before requesting pixels.
+Camera portraits also send only their subject. If the client-area copy is entirely black,
+retry on the foreground game window with full-content rendering. Reject a second blank frame.
+
 ## Barter quantity offers
 
 The flat position reader supports an explicit, single-vendor [quantity observation](../../../server/docs/PROTOCOL.md#barter-quantity-offers).
@@ -355,6 +372,12 @@ teammate going down as one closed list on its own context; witnessed crimes are 
 [WORLD-EVENTS.md](WORLD-EVENTS.md).
 
 ## PipVision capture presentation candidate
+
+On flat v2, a manual NPC portrait first tries an already loaded compatible renderer when
+the server acknowledges isolated portraits. The game thread checks the selected actor and
+appearance before handing owned pixels to the upload worker. A successful render skips
+window capture and HUD/FOV changes. Automatic portraits, world views and VR retain their
+camera paths. See the PipVision acceptance checks before enabling this in a game profile.
 
 Flat only and off by default: `[PipVision] HideHUD` hides the menus and `PortraitFOV` narrows the view for a portrait
 capture, two frames before the picture is frozen, and both are put back right after it, or at once on a menu, a load,

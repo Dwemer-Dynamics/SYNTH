@@ -2,6 +2,7 @@
 
 #include "client/plugin_session.hpp"
 
+#include <atomic>
 #include <condition_variable>
 #include <chrono>
 #include <cstdint>
@@ -99,6 +100,25 @@ public:
         return request_id;
     }
 
+    // Process-exit fast path: cancel any in-flight remote Halt and skip new ones,
+    // while keeping the coordinator alive to drain sessions retired before destruction.
+    void prepare_process_exit() noexcept {
+        {
+            std::scoped_lock retiring_lock{retiring_mutex_};
+            skip_remote_retire_.store(true, std::memory_order_release);
+            if (retiring_session_) retiring_session_->cancel_transport();
+        }
+        std::scoped_lock lock{mutex_};
+        ++epoch_;
+        stop_bound_writer_locked();
+        pending_.reset();
+        if (ready_ && ready_->session) {
+            retired_.push_back(std::move(ready_->session));
+        }
+        ready_.reset();
+        condition_.notify_one();
+    }
+
     // Invalidates queued and completed initialization without waiting for any
     // in-flight network operation. Stale sessions are destroyed by the host. The latest binding's exact
     // writer is revoked too, so a request already popped by the worker cannot start its HTTP exchange.
@@ -180,14 +200,26 @@ private:
     // Network retirement and destruction stay outside the host mutex on its coordinator thread.
     void retire_and_destroy(std::unique_ptr<PluginSession>& session) noexcept {
         if (!session) return;
-        try {
-            const auto outcome = session->retire_remote_session();
-            if (outcome && retirement_observer_) retirement_observer_(*outcome);
-        } catch (...) {
+        bool run_remote_retire = false;
+        {
+            std::scoped_lock retiring_lock{retiring_mutex_};
+            if (!skip_remote_retire_.load(std::memory_order_acquire)) {
+                retiring_session_ = session.get();
+                run_remote_retire = true;
+            }
+        }
+        if (run_remote_retire) {
             try {
-                if (retirement_observer_) retirement_observer_(RequestOutcome{
-                    RequestStatus::transport_failure, {}, {}, "retirement failed"});
-            } catch (...) {}
+                const auto outcome = session->retire_remote_session();
+                if (outcome && retirement_observer_) retirement_observer_(*outcome);
+            } catch (...) {
+                try {
+                    if (retirement_observer_) retirement_observer_(RequestOutcome{
+                        RequestStatus::transport_failure, {}, {}, "retirement failed"});
+                } catch (...) {}
+            }
+            std::scoped_lock retiring_lock{retiring_mutex_};
+            retiring_session_ = nullptr;
         }
         session.reset();
     }
@@ -229,9 +261,14 @@ private:
             std::optional<Request> request;
             {
                 std::unique_lock lock{mutex_};
-                condition_.wait_until(lock, next_settings_probe, [this] {
+                const auto wake = [this] {
                     return stopping_ || !retired_.empty() || pending_.has_value();
-                });
+                };
+                if (skip_remote_retire_.load(std::memory_order_acquire)) {
+                    condition_.wait(lock, wake);
+                } else {
+                    condition_.wait_until(lock, next_settings_probe, wake);
+                }
                 if (!retired_.empty()) {
                     retired = std::move(retired_.front());
                     retired_.pop_front();
@@ -245,7 +282,7 @@ private:
             // Do not hold the host mutex across filesystem access: a delayed
             // MO2 hook must not prevent the game thread from adopting/retiring.
             const auto now = std::chrono::steady_clock::now();
-            if (now >= next_settings_probe) {
+            if (!skip_remote_retire_.load(std::memory_order_acquire) && now >= next_settings_probe) {
                 next_settings_probe = now + std::chrono::seconds{1};
                 try {
                     const auto revision = config::inspect_file_revision(
@@ -353,6 +390,9 @@ private:
     std::uint64_t epoch_{};
     // Writer epoch of the latest successful bind; 0 once revoked by invalidate or destruction.
     std::uint64_t bound_save_epoch_{};
+    std::mutex retiring_mutex_;
+    PluginSession* retiring_session_{};
+    std::atomic_bool skip_remote_retire_{};
     bool stopping_{};
     // Initialized last: the worker may enter worker_loop immediately and must
     // never observe an unconstructed mutex, condition variable, or queue.

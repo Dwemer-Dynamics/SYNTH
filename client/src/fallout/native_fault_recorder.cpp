@@ -32,6 +32,21 @@ public:
         return true;
     }
 
+    static void uninstall() noexcept {
+        if (handler_) {
+            RemoveVectoredExceptionHandler(handler_);
+            handler_ = nullptr;
+        }
+        while (writing_.test_and_set(std::memory_order_acquire)) {
+            Sleep(0);
+        }
+        if (file_ != INVALID_HANDLE_VALUE) {
+            CloseHandle(file_);
+            file_ = INVALID_HANDLE_VALUE;
+        }
+        writing_.clear(std::memory_order_release);
+    }
+
 private:
     // Keep exception-path work bounded and pass every exception to its original handlers.
     static LONG CALLBACK record(EXCEPTION_POINTERS* failure) noexcept {
@@ -44,7 +59,7 @@ private:
             return EXCEPTION_CONTINUE_SEARCH;
         // Do not attempt formatting or a stack walk during stack exhaustion.
         if (writing_.test_and_set(std::memory_order_acquire)) return EXCEPTION_CONTINUE_SEARCH;
-        if (records_++ < 16) {
+        if (file_ != INVALID_HANDLE_VALUE && records_++ < 16) {
             MEMORY_BASIC_INFORMATION region{};
             VirtualQuery(exception.ExceptionAddress, &region, sizeof(region));
             wchar_t module[768]{};
@@ -98,5 +113,7 @@ bool NativeFaultRecorder::install_game_log() {
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, documents))) return false;
     return install(std::filesystem::path{documents} / "My Games/Fallout4/F4SE");
 }
+
+void NativeFaultRecorder::uninstall() noexcept { NativeFaultRecorderState::uninstall(); }
 
 } // namespace synth::adapters

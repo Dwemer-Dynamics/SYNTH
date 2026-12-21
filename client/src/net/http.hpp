@@ -28,6 +28,11 @@ struct HttpRequest final {
     // Keep the request layout identical in the core library and both plugins.
     enum class Common { none, negotiate, star };
     Common common{};
+    // Present only on a manual isolated portrait PUT. Its matching capture consumes the upload once.
+    struct Portrait final {
+        std::string session, capture;
+        std::uint64_t generation{};
+    } portrait{};
 };
 
 struct HttpResponse final {

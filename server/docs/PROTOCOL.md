@@ -66,6 +66,22 @@ lock and reports HTTP 409 `portrait_exists` if another selection won. Manual cap
 field and keep replacement behavior.
 Both handlers verify the stored session listing under the current context lock.
 
+A flat v2 client can offer `synth.isolated_render.v1` alongside `media.image.upload`,
+`visual_context.capture` and `visual_context.portrait`. Only an accepted init with
+`isolated_render: true` permits a manual `npc_portrait` with `perspective: "isolated"`.
+The client supplies one 512 by 768 JPEG up to 2 MiB, the exact snapshot target, and no
+nearby actors or custom visual key. World fields still match the snapshot for correlation.
+This path updates the portrait without scene interpretation, a reaction or an automatic
+write. Without a grant the client keeps its existing camera path.
+
+The client rechecks the actor and appearance on the game thread after JPEG encoding.
+The media PUT sends `X-SYNTH-Portrait-Session`, `X-SYNTH-Portrait-Generation` and
+`X-SYNTH-Portrait-Capture` together. These identifiers bind the uploaded hash to one
+pending capture for that session for two minutes. A new capture supersedes the old one.
+An identical PUT does not extend the deadline. Claiming the capture consumes the
+receipt atomically. An exact retry returns the stored result. Reusing the image for
+another isolated capture needs a new upload even when storage deduplicates the bytes.
+
 Optional v2 post-combat companion comments use negotiated participant evidence and
 the `companion_combat_comment` trigger. See [the feature contract](COMPANION-COMBAT-COMMENTS.md).
 The v1 contract remains unchanged.

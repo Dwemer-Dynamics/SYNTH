@@ -119,7 +119,7 @@ function synth_visual_validate_request(array $request): array
         || !in_array($request['runtime_variant'] ?? '', ['flat', 'vr'], true)
         || !in_array($request['interaction_mode'] ?? '', $native ? ['store_only', 'describe', 'npc_portrait', 'action_describe', 'place_describe']
             : ['store_only', 'describe', 'npc_portrait'], true)
-        || !in_array($request['perspective'] ?? '', ['first_person', 'third_person', 'hmd'], true)
+        || !in_array($request['perspective'] ?? '', ['first_person', 'third_person', 'hmd', 'isolated'], true)
         || ($request['runtime_variant'] === 'vr' && $request['perspective'] !== 'hmd')
         || ($request['runtime_variant'] === 'flat' && $request['perspective'] === 'hmd')) {
         throw new SynthVisualRequestException(422, 'invalid_visual_request', 'Visual protocol, game, runtime, mode or perspective is invalid.');
@@ -150,6 +150,7 @@ function synth_visual_validate_request(array $request): array
         throw new SynthVisualRequestException(422, 'invalid_visual_request', 'place_describe is flat only and has no subject.');
     }
     require_once dirname(__DIR__) . '/CaptureProcessor.php';
+    \Synth\Managers\VisualContext\CaptureProcessor::validateIsolatedPortrait($request, $native);
     \Synth\Managers\VisualContext\CaptureProcessor::validateAutomaticPortrait($request);
     // Use PipVision (action_describe) names the issued action it answers, on flat only; no other mode names one.
     if (($request['interaction_mode'] === 'action_describe') !== array_key_exists('action_id', $request)
@@ -229,6 +230,9 @@ function synth_visual_validate_runtime($db, array $request): array
         : (in_array($request['interaction_mode'], ['describe', 'action_describe', 'place_describe'], true) ? 'visual_context.describe' : 'visual_context.capture');
     if (!in_array($modeCapability, $capabilities, true)) {
         throw new SynthVisualRequestException(409, 'capability_not_negotiated', "Runtime did not negotiate {$modeCapability}.");
+    }
+    if ($request['perspective'] === 'isolated' && !in_array('synth.isolated_render.v1', $capabilities, true)) {
+        throw new SynthVisualRequestException(409, 'capability_not_negotiated', 'Runtime did not negotiate synth.isolated_render.v1.');
     }
     if ($request['interaction_mode'] === 'action_describe' && !in_array('action.use_pipvision', $capabilities, true)) {
         throw new SynthVisualRequestException(409, 'capability_not_negotiated', 'Runtime did not negotiate action.use_pipvision.');

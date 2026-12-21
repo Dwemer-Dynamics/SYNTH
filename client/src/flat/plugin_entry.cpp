@@ -44,6 +44,8 @@
 #include "fallout/flat/flat_social_visit.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "client/connection_notice.hpp"
+#include "client/isolated_portrait.hpp"
+#include <future>
 #include "client/plugin_session_host.hpp"
 #include "core/player_inventory_refresh.hpp"
 #include "fallout/desktop_input.hpp"
@@ -149,8 +151,10 @@ void cancel_control_wait() {
 std::uint64_t control_status_revision{};
 std::string control_locations_status;
 bool trace_first_background_cycle{};
-// A PipVision capture waiting for the frames after the HUD was hidden or the view narrowed. Any other session,
+// A PipVision capture waiting for either an isolated render or the camera to settle. Any other session,
 // generation, a menu, a lifecycle change or the deadline restores the screen and drops it.
+using IsolatedPortrait = synth::client::IsolatedPortrait;
+IsolatedPortrait isolated_portrait;
 struct PendingPipVision final {
     std::string mode;
     std::optional<synth::adapters::flat_menu::Target> retained;  // the menu wheel's New portrait recipient
@@ -159,13 +163,19 @@ struct PendingPipVision final {
     std::uint32_t frames{};
     synth::core::SnapshotClock::time_point deadline{};
     bool automatic{};
+    bool isolated{};
+    bool camera_retry{};
+    bool crosshair_portrait{};
+    std::future<std::shared_ptr<const synth::media_capture::CapturedImage>> encoded;
 };
 std::optional<PendingPipVision> pip_vision_pending;
 // The flat menu's Activate, New portrait, Continue Speaking or Stop, run once on the first menu-free pump after it closed.
 std::optional<synth::adapters::flat_menu::MenuRequest> menu_request;
+synth::core::SnapshotClock::time_point wheel_portrait_after{};
 std::optional<std::uint64_t> menu_picker_refusal;  // the control revision a flat chat picker change was refused at
 synth::adapters::FlatCapturePresentation pip_vision_presentation;
 void drop_pip_vision_capture() noexcept {
+    isolated_portrait.reset();
     pip_vision_presentation.end();
     pip_vision_pending.reset();
 }
@@ -175,6 +185,7 @@ synth::adapters::FlatDialogueSubtitles dialogue_subtitles;
 synth::radio::ProbeHost radio_probe;
 
 void pump_runtime() noexcept;
+void shutdown_runtime() noexcept;
 
 // Hook the only 1.11.240 call to Main::Update. This executes in Fallout's
 // ordinary engine-update phase without relying on migrating F4SE task queues
@@ -238,6 +249,15 @@ private:
         const auto* engine = RE::Main::GetSingleton();
         if (!stopping_.load(std::memory_order_acquire) && engine != nullptr &&
             engine->threadID != 0 && current_thread_id == engine->threadID) {
+            if (engine->quitGame) {
+                if (!callback_active_) {
+                    callback_active_ = true;
+                    shutdown_runtime();
+                    callback_active_ = false;
+                }
+                synth::adapters::NativeFaultRecorder::phase("engine shutdown");
+                return;
+            }
             if (!first_entry_logged_) {
                 REX::INFO("SYNTH runtime: entered Fallout engine-update pump on thread {}",
                           current_thread_id);
@@ -246,13 +266,24 @@ private:
             if (!callback_active_) {
                 callback_active_ = true;
                 pump_runtime();
+                const auto* after_engine = RE::Main::GetSingleton();
+                if (!stopping_.load(std::memory_order_acquire) && after_engine != nullptr &&
+                    after_engine->quitGame) {
+                    shutdown_runtime();
+                }
                 callback_active_ = false;
             }
+            synth::adapters::NativeFaultRecorder::phase(
+                stopping_.load(std::memory_order_acquire) ? "engine shutdown" : "engine");
         } else if (!stopping_.load(std::memory_order_acquire) && !wrong_thread_reported_) {
             const auto expected_thread_id = engine == nullptr ? 0 : engine->threadID;
             REX::WARN("SYNTH runtime: rejected engine-update pump thread {}; expected {}",
                       current_thread_id, expected_thread_id);
             wrong_thread_reported_ = true;
+            synth::adapters::NativeFaultRecorder::phase("engine");
+        } else {
+            synth::adapters::NativeFaultRecorder::phase(
+                stopping_.load(std::memory_order_acquire) ? "engine shutdown" : "engine");
         }
     }
 
@@ -268,6 +299,7 @@ private:
 };
 
 void apply_lifecycle(LifecycleAction action);
+void defer_lifecycle(LifecycleAction action) noexcept;
 
 [[nodiscard]] synth::adapters::Version version_of(const REL::Version& version) noexcept {
     return {version.major(), version.minor(), version.patch(), version.build()};
@@ -740,7 +772,9 @@ void pump_runtime_impl(bool& dub_checked) {
     if (pip_vision_pending) {
         if (lifecycle.state() != synth::adapters::LifecycleState::ready || !runtime || session.get() != pip_vision_pending->owner ||
             runtime->generation().value() != pip_vision_pending->generation || synth::adapters::commonlib::menu_mode_active() ||
+            (pip_vision_pending->retained && pip_vision_pending->retained->session.is_cancelled()) ||
             synth::core::SnapshotClock::now() >= pip_vision_pending->deadline) {
+            if (pip_vision_pending->isolated) REX::INFO("SYNTH PipVision: cancelled pending isolated portrait");
             drop_pip_vision_capture();
         } else if (pip_vision_pending->frames != 0) {
             --pip_vision_pending->frames;
@@ -1656,6 +1690,9 @@ void pump_runtime_impl(bool& dub_checked) {
                 }
                 return;
             }
+            // The focus menu closes asynchronously. Its final hide event invalidates in-flight renders.
+            if (request->kind == flat_menu::MenuRequest::Kind::portrait)
+                wheel_portrait_after = now + std::chrono::milliseconds{150};
             menu_request = std::move(request);
         }
         // The flat chat's Speech, Mode and Model pickers mirror SYNTH Control: the same acknowledged state and requests.
@@ -1822,7 +1859,10 @@ void pump_runtime_impl(bool& dub_checked) {
         const auto hotkey_pressed = [](auto code) { return desktop_input.pressed(code); };
         using MenuKind = flat_menu::MenuRequest::Kind;
         std::optional<flat_menu::MenuRequest> menu_action;
-        if (menu_request && !menu_input) {
+        if (menu_request && menu_request->kind == MenuKind::portrait &&
+            (now > wheel_portrait_after + std::chrono::seconds{1} || (!menu_input && regular_dialogue_blocked)))
+            menu_request.reset();
+        if (menu_request && !menu_input && (menu_request->kind != MenuKind::portrait || now >= wheel_portrait_after)) {
             menu_action = std::exchange(menu_request, std::nullopt);
             if (menu_action->target.session.is_cancelled() || menu_action->target.session.generation() != runtime->generation() ||
                 (regular_dialogue_blocked && menu_action->kind != MenuKind::halt && menu_action->kind != MenuKind::continue_speaking))
@@ -1966,12 +2006,68 @@ void pump_runtime_impl(bool& dub_checked) {
         bool automatic_portrait = false;
         std::optional<std::string> pip_vision_mode;
         std::optional<flat_menu::Target> pip_vision_retained;
+        std::shared_ptr<const synth::media_capture::CapturedImage> portrait_image;
+        bool camera_retry = false;
+        bool crosshair_portrait = false;
         if (menu_vision && pip_vision_pending) present_notification("SYNTH PipVision capture is still processing");
         if (pip_vision_pending && pip_vision_pending->frames == 0) {
-            automatic_portrait = pip_vision_pending->automatic;
-            pip_vision_mode = std::move(pip_vision_pending->mode);
-            pip_vision_retained = std::move(pip_vision_pending->retained);
-            pip_vision_pending.reset();
+            if (pip_vision_pending->isolated) {
+                auto& pending = *pip_vision_pending;
+                auto state = IsolatedPortrait::State::stale;
+                if (session->isolated_portrait_ready() && !pending.retained->session.is_cancelled()) {
+                    // The future comes from a packaged task. Dropping it never joins the encoder.
+                    if (pending.encoded.valid()) {
+                        state = IsolatedPortrait::State::pending;
+                        if (pending.encoded.wait_for(std::chrono::seconds{0}) == std::future_status::ready) {
+                            try {
+                                portrait_image = pending.encoded.get();
+                                state = portrait_image ? IsolatedPortrait::State::ready : IsolatedPortrait::State::stale;
+                            } catch (const std::future_error&) {
+                                // A discarded task breaks the promise. Never retry a cancelled turn.
+                                state = IsolatedPortrait::State::stale;
+                            } catch (const std::runtime_error&) {
+                                state = IsolatedPortrait::State::failed;
+                            }
+                        }
+                    } else {
+                        synth::media_capture::CapturedPixels pixels;
+                        state = isolated_portrait.poll(pixels);
+                        if (state == IsolatedPortrait::State::ready) {
+                            pending.deadline = now + std::chrono::seconds{2};
+                            pending.encoded = session->encode_isolated_portrait(
+                                std::move(pixels), pending.retained->session, pending.deadline);
+                            state = pending.encoded.valid() ? IsolatedPortrait::State::pending : IsolatedPortrait::State::failed;
+                        }
+                    }
+                }
+                if (state == IsolatedPortrait::State::failed && !isolated_portrait.current())
+                    state = IsolatedPortrait::State::stale;
+                if (state == IsolatedPortrait::State::stale) {
+                    REX::INFO("SYNTH PipVision: discarded stale isolated portrait");
+                    drop_pip_vision_capture();
+                } else if (state == IsolatedPortrait::State::ready) {
+                    pending.isolated = false;
+                } else if (state == IsolatedPortrait::State::failed) {
+                    REX::INFO("SYNTH PipVision: isolated portrait failed, retrying camera on original target");
+                    isolated_portrait.reset();
+                    pip_vision_pending->isolated = false;
+                    pip_vision_pending->camera_retry = true;
+                    const auto& behavior = session->configuration().behavior;
+                    if (pip_vision_presentation.begin(behavior.pip_vision_hide_hud, behavior.pip_vision_portrait_fov)) {
+                        pip_vision_pending->frames = 2;
+                        pip_vision_pending->deadline = now + std::chrono::seconds{2};
+                    }
+                }
+            }
+            if (pip_vision_pending && !pip_vision_pending->isolated && pip_vision_pending->frames == 0) {
+                auto& pending = *pip_vision_pending;
+                automatic_portrait = pending.automatic;
+                camera_retry = pending.camera_retry;
+                crosshair_portrait = pending.crosshair_portrait;
+                pip_vision_mode = std::move(pending.mode);
+                pip_vision_retained = std::move(pending.retained);
+                pip_vision_pending.reset();
+            }
         } else if (!pip_vision_pending && !regular_dialogue_blocked &&
                    (menu_vision || pip_vision != synth::input::PressGestureEvent::none)) {
             if (menu_kind(MenuKind::portrait)) pip_vision_retained = menu_action->target;
@@ -1982,13 +2078,38 @@ void pump_runtime_impl(bool& dub_checked) {
                                                ? "describe"
                                                : "store_only";
             const auto& behavior = session->configuration().behavior;
-            // Hide the HUD and narrow a portrait's view first, then take the picture two frames later.
-            if (pip_vision_presentation.begin(behavior.pip_vision_hide_hud,
-                    mode == "npc_portrait" ? behavior.pip_vision_portrait_fov : 0)) {
-                pip_vision_pending = PendingPipVision{mode, std::move(pip_vision_retained), session.get(),
-                    runtime->generation().value(), 2, now + std::chrono::seconds{2}};
-            } else {
-                pip_vision_mode = mode;
+            // Try an isolated manual portrait before changing the player's HUD or field of view.
+            if (mode == "npc_portrait") {
+                const auto* owner = session.get();
+                const auto generation = runtime->generation();
+                auto snapshot = runtime->capture_snapshot(now);
+                if (session.get() != owner || runtime->generation() != generation || !desktop_input.current()) return;
+                if (auto target = session->prepare_manual_portrait(snapshot, pip_vision_retained ? &*pip_vision_retained : nullptr)) {
+                    if (session->isolated_portrait_ready() && IsolatedPortrait::installed() &&
+                        isolated_portrait.begin(target->form_id, target->base_form_id)) {
+                        REX::INFO("SYNTH PipVision: isolated portrait accepted via {}", pip_vision_retained ? "wheel" : "crosshair");
+                        pip_vision_pending = PendingPipVision{mode, std::move(target), owner, generation.value(),
+                            0, now + std::chrono::seconds{11}, false, true, false, !pip_vision_retained};
+                    } else {
+                        // Admission can fail before a ticket exists. Keep the same recipient through camera settling.
+                        camera_retry = true;
+                        crosshair_portrait = !pip_vision_retained;
+                        pip_vision_retained = std::move(target);
+                    }
+                } else {
+                    present_notification("SYNTH PipVision: target an NPC first");
+                    return;
+                }
+            }
+            if (!pip_vision_pending) {
+                if (pip_vision_presentation.begin(behavior.pip_vision_hide_hud,
+                        mode == "npc_portrait" ? behavior.pip_vision_portrait_fov : 0)) {
+                    pip_vision_pending = PendingPipVision{mode, std::move(pip_vision_retained), session.get(),
+                        runtime->generation().value(), 2, now + std::chrono::seconds{2}, false, false,
+                        camera_retry, crosshair_portrait};
+                } else {
+                    pip_vision_mode = mode;
+                }
             }
         } else if (!pip_vision_pending && !manual_vision && !regular_dialogue_blocked && !menu_mode && !player_in_combat && !captured &&
                    !chat_composing() && session->place_capture_due(now)) {
@@ -2014,7 +2135,10 @@ void pump_runtime_impl(bool& dub_checked) {
         if (pip_vision_mode) {
             // Restore the HUD and FOV even if snapshot collection or window capture throws.
             struct RestorePresentation {
-                ~RestorePresentation() { pip_vision_presentation.end(); }
+                ~RestorePresentation() {
+                    isolated_portrait.reset();
+                    pip_vision_presentation.end();
+                }
             } restore;
             const auto* owner = session.get();
             const auto generation = runtime->generation();
@@ -2027,8 +2151,20 @@ void pump_runtime_impl(bool& dub_checked) {
             if (automatic_portrait) {
                 session->capture_auto_portrait(std::move(snapshot), synth::adapters::FlatCapturePresentation::game_window);
             } else {
+                // A delayed camera retry must still point at the original recipient.
+                if (camera_retry && (!snapshot || !pip_vision_retained ||
+                    snapshot->picked_actor_form_id() != pip_vision_retained->form_id)) return;
+                synth::client::VisualCapture::IsolatedFrame frame;
+                if (portrait_image) {
+                    frame.image = std::move(portrait_image);
+                    frame.current = [&] {
+                        if (isolated_portrait.current() && !pip_vision_retained->session.is_cancelled()) return true;
+                        REX::INFO("SYNTH PipVision: discarded stale encoded portrait");
+                        return false;
+                    };
+                }
                 (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode,
-                    pip_vision_retained ? &*pip_vision_retained : nullptr);
+                    pip_vision_retained ? &*pip_vision_retained : nullptr, std::move(frame), crosshair_portrait);
             }
         }
         if (!menu_mode && player_inventory_refresh.due(runtime->generation().value(), now,
@@ -2139,10 +2275,12 @@ void pump_runtime() noexcept {
     try {
         pump_runtime_impl(dub_checked);
     } catch (const std::exception& error) {
+        drop_pip_vision_capture();
         if (runtime) runtime->restore_music_safely();
         REX::WARN("SYNTH runtime callback failed: {}", error.what());
         synth::integration::external_requests.set_available(false);
     } catch (...) {
+        drop_pip_vision_capture();
         if (runtime) runtime->restore_music_safely();
         REX::WARN("SYNTH runtime callback failed with an unknown exception");
         synth::integration::external_requests.set_available(false);
@@ -2156,6 +2294,28 @@ void pump_runtime() noexcept {
     finish_pump_trace();
 }
 
+// Run orderly teardown on the final game-thread tick before Fallout exits the
+// main loop into Main::Shutdown (and before CRT/DLL_PROCESS_DETACH static dtors).
+void shutdown_runtime() noexcept {
+    EngineMainUpdatePump::request_stop();
+    const auto started = std::chrono::steady_clock::now();
+    try {
+        synth::adapters::NativeFaultRecorder::phase("shutdown");
+        REX::INFO("SYNTH runtime: game quit detected; stopping runtime before engine shutdown");
+        defer_lifecycle(lifecycle.handle(synth::adapters::LifecycleEvent::shutdown));
+        (void)deferred_lifecycle.take();
+        apply_lifecycle(LifecycleAction::stop);
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started).count();
+        REX::INFO("SYNTH runtime: orderly shutdown complete in {} ms", elapsed_ms);
+    } catch (const std::exception& error) {
+        REX::WARN("SYNTH runtime shutdown failed: {}", error.what());
+    } catch (...) {
+        REX::WARN("SYNTH runtime shutdown failed with an unknown exception");
+    }
+    synth::adapters::NativeFaultRecorder::phase("engine shutdown");
+}
+
 void apply_lifecycle(LifecycleAction action) {
     if (action == LifecycleAction::invalidate || action == LifecycleAction::invalidate_and_ready || action == LifecycleAction::stop)
         radio_probe.invalidate();
@@ -2163,6 +2323,56 @@ void apply_lifecycle(LifecycleAction action) {
         synth::adapters::FlatMenuPause::sync(false);
     if (action == LifecycleAction::invalidate || action == LifecycleAction::invalidate_and_ready || action == LifecycleAction::stop)
         synth::adapters::FlatRestEvents::invalidate();
+    if (action == LifecycleAction::stop) {
+        EngineMainUpdatePump::request_stop();
+        synth::adapters::NativeFaultRecorder::phase("shutdown: probes");
+        if (dispatcher != nullptr) {
+            dispatcher->stop_accepting(true);
+        }
+        if (session_host != nullptr) {
+            session_host->prepare_process_exit();
+        }
+        connection_watch.stop();
+#if defined(SYNTH_PRISMA_F4)
+        flat_menu::stop_startup_probe();
+#endif
+        synth::adapters::commonlib::FlatInteractInspection::shutdown();
+        synth::adapters::NativeFaultRecorder::phase("shutdown: invalidate");
+        drop_pip_vision_capture();
+        invalidate_sessions(true);
+        synth::ModEvents::get().open(0);
+        synth::client::MouthBusy::get().open(0);
+        synth::adapters::FlatReadingEvents::reset();
+        reading_recents.clear();
+        synth::adapters::FlatWorldEvents::reset();
+        synth::adapters::FlatDetailEvents::reset();
+        synth::adapters::FlatActivationEvents::reset();
+        synth::adapters::FlatPerkEvents::reset();
+        synth::adapters::FlatMagazineEvents::reset();
+        synth::adapters::FlatSpeechChallengeEvents::reset();
+        synth::adapters::FlatReadableNotes::invalidate();
+        synth::NpcTravel::get().reset();
+        synth::adapters::NativeFaultRecorder::phase("shutdown: runtime");
+        try {
+            synth::ui::MenuFramework::publish({});
+            if (runtime) {
+                dialogue_subtitles.present({});
+                runtime->restore_music_safely();
+                face_animation.reset(*runtime);
+                (void)runtime->invalidate();
+            }
+        } catch (...) {
+            REX::WARN("SYNTH runtime: optional presentation cleanup threw during shutdown");
+        }
+        profile_timer_paused_at = {};
+        runtime_ready_after = synth::core::SnapshotClock::time_point::max();
+        // Join coordinator and session workers before Main::Shutdown / DLL_PROCESS_DETACH.
+        synth::adapters::NativeFaultRecorder::phase("shutdown: host join");
+        session_host.reset();
+        dispatcher.reset();
+        runtime.reset();
+        return;
+    }
     if (runtime == nullptr) {
         return;
     }
@@ -2189,22 +2399,6 @@ void apply_lifecycle(LifecycleAction action) {
         (void)runtime->invalidate();
         break;
     case LifecycleAction::stop:
-        connection_watch.stop();
-#if defined(SYNTH_PRISMA_F4)
-        flat_menu::stop_startup_probe();
-#endif
-        synth::adapters::commonlib::FlatInteractInspection::shutdown();
-        EngineMainUpdatePump::request_stop();
-        if (dispatcher != nullptr) {
-            dispatcher->stop_accepting(true);
-        }
-        invalidate_sessions(true);
-        publish_ui_configuration();
-        if (runtime) face_animation.reset(*runtime);
-        profile_timer_paused_at = {};
-        runtime_ready_after = synth::core::SnapshotClock::time_point::max();
-        (void)runtime->invalidate();
-        break;
     case LifecycleAction::none:
     case LifecycleAction::rejected:
         break;
@@ -2280,7 +2474,7 @@ void log_microphone_devices() noexcept {
 }
 
 void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
-    if (message == nullptr) {
+    if (message == nullptr || lifecycle.state() == synth::adapters::LifecycleState::stopped) {
         return;
     }
     LifecycleAction action{LifecycleAction::none};
@@ -2419,13 +2613,17 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     } else {
         REX::WARN("SYNTH native fault recorder could not open its diagnostic output");
     }
-    if (!synth::adapters::commonlib::register_save_context({on_identity_revoked, on_save_write_failed})) return false;
+    if (!synth::adapters::commonlib::register_save_context({on_identity_revoked, on_save_write_failed})) {
+        synth::adapters::NativeFaultRecorder::uninstall();
+        return false;
+    }
     if (!synth::adapters::commonlib::register_papyrus_api())
         REX::WARN("SYNTH Papyrus registration unavailable; native dialogue remains enabled");
     const auto* messaging = F4SE::GetMessagingInterface();
     if (messaging == nullptr || messaging->Version() != F4SE::MessagingInterface::kVersion ||
         !messaging->RegisterListener(on_f4se_message)) {
         apply_lifecycle(lifecycle.handle(synth::adapters::LifecycleEvent::shutdown));
+        synth::adapters::NativeFaultRecorder::uninstall();
         return false;
     }
     try {
@@ -2442,12 +2640,14 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
             }, &synth::adapters::commonlib::save_context_store);
     } catch (...) {
         apply_lifecycle(lifecycle.handle(synth::adapters::LifecycleEvent::shutdown));
+        synth::adapters::NativeFaultRecorder::uninstall();
         return false;
     }
     if (lifecycle.handle(synth::adapters::LifecycleEvent::plugin_loaded) ==
             LifecycleAction::rejected ||
         !EngineMainUpdatePump::install()) {
         apply_lifecycle(lifecycle.handle(synth::adapters::LifecycleEvent::shutdown));
+        synth::adapters::NativeFaultRecorder::uninstall();
         return false;
     }
     return true;

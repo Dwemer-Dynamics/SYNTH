@@ -13,6 +13,50 @@ class VisualContextDao
 {
     use UsesEntityManager;
 
+    /** A new manual attempt supersedes an abandoned one; delayed retries of superseded or consumed captures fail. */
+    public function reservePortrait(string $session, int $generation, string $capture, string $media): bool
+    {
+        $db = $this->connection();
+        return $this->inTransaction(static function () use ($db, $session, $generation, $capture, $media): bool {
+            $eligible = $db->fetchOne(<<<'SQL'
+                SELECT 1
+                FROM public.core_runtime_session r
+                WHERE r.session_id = ? AND r.active_generation = ? AND r.state = 'active' AND r.runtime_variant = 'flat'
+                  AND r.capabilities @> '["synth.isolated_render.v1","media.image.upload","visual_context.capture","visual_context.portrait"]'::jsonb
+                  AND EXISTS (SELECT 1 FROM public.core_protocol_event e WHERE e.session_id = r.session_id
+                      AND e.generation = r.active_generation AND e.event_type = 'init' AND e.canonical_event->>'protocol_version' = '2')
+                  AND NOT EXISTS (SELECT 1 FROM public.core_visual_context WHERE capture_id = ?)
+                FOR UPDATE OF r
+                SQL, [$session, $generation, $capture]);
+            if ($eligible === false) {
+                return false;
+            }
+            $existing = $db->fetchAssociative(<<<'SQL'
+                SELECT generation, media_id, active, (expires_at > clock_timestamp()) AS unexpired
+                FROM public.core_portrait_upload
+                WHERE session_id = ? AND capture_id = ?
+                SQL, [$session, $capture]);
+            if ($existing !== false) {
+                return (bool) $existing['active']
+                    && (bool) $existing['unexpired']
+                    && (int) $existing['generation'] === $generation
+                    && (string) $existing['media_id'] === $media;
+            }
+            $db->executeStatement(
+                'UPDATE public.core_portrait_upload SET active = FALSE WHERE session_id = ? AND active = TRUE',
+                [$session]
+            );
+            $db->executeStatement(
+                "DELETE FROM public.core_portrait_upload WHERE session_id = ? AND active = FALSE AND expires_at < clock_timestamp() - interval '10 minutes'",
+                [$session]
+            );
+            return $db->executeStatement(<<<'SQL'
+                INSERT INTO public.core_portrait_upload (session_id, generation, capture_id, media_id, active, expires_at)
+                VALUES (?, ?, ?, ?, TRUE, clock_timestamp() + interval '2 minutes')
+                SQL, [$session, $generation, $capture, $media]) === 1;
+        });
+    }
+
     /** Read the same unique player load for the summary, gallery and locked writes. */
     private function portraitLoad(bool $lock): array|false {
         return $this->connection()->fetchAssociative(<<<'SQL'
@@ -153,11 +197,23 @@ class VisualContextDao
             }
             $parameters[] = $value;
         }
-        $id = $this->connection()->fetchOne(
-            'INSERT INTO public.core_visual_context ('.implode(', ', $columns).') VALUES ('.implode(', ', $placeholders)
-            .') ON CONFLICT (capture_id) DO NOTHING RETURNING id',
-            $parameters
-        );
+        $insert = 'INSERT INTO public.core_visual_context ('.implode(', ', $columns).') ';
+        $source = 'VALUES ('.implode(', ', $placeholders).')';
+        if (($values['perspective'] ?? '') === 'isolated') {
+            // Consume the active receipt and create its only durable claim in the same statement.
+            $insert = <<<'SQL'
+                WITH receipt AS (
+                    UPDATE public.core_portrait_upload
+                    SET active = FALSE
+                    WHERE session_id = ? AND generation = ? AND capture_id = ? AND media_id = ?
+                      AND active = TRUE AND expires_at > clock_timestamp()
+                    RETURNING 1
+                )
+                SQL . ' ' . $insert;
+            array_unshift($parameters, $values['session_id'], $values['generation'], $values['capture_id'], $values['media_id']);
+            $source = 'SELECT '.implode(', ', $placeholders).' FROM receipt';
+        }
+        $id = $this->connection()->fetchOne($insert.$source.' ON CONFLICT (capture_id) DO NOTHING RETURNING id', $parameters);
 
         return $id === false ? 0 : (int) $id;
     }

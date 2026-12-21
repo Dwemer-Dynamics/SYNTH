@@ -8,6 +8,15 @@ At a work destination check B52, activity, departure and loaded Wait handoff. Te
 call, replacement, menu, combat, quest alias, conversation and Follow takeover. Check all three
 aliases clear and the previous package ends without changing another owner's orders.
 
+## Flat speech mix and portrait startup
+
+On 1.11.240 the game resolved Master, Voice and Music in fresh sessions. Verify audible slider
+tracking, mute, music attenuation and restoration separately. F8 and wheel portraits persisted
+for a specific NPC and a later F8 portrait showed new headwear. A paused upload produced no
+capture. Repeat with same-name actors, equipment changes during rendering, and nondefault HUD
+and FOV settings. Without a renderer the saved camera JPEG showed the NPC and HUD. Check framing,
+frame cost and hidden-HUD behavior separately. Keep VR separate.
+
 ## Barter quantity offers
 
 On each supported flat build, compare the server command with both lists after sorting and filtering,
@@ -506,6 +515,16 @@ See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
 See [WORLD-EVENTS.md](WORLD-EVENTS.md). No gameplay or deployment proof.
 
 ## PipVision capture presentation
+
+- [ ] Flat v2 with a compatible renderer and an acknowledged isolated portrait capability.
+  Confirm the init grant on first load with both 128-entry and 256-entry limits.
+  Repeat on a new session with the same save and verify distinct capture IDs.
+  Use both the crosshair and wheel. Verify the selected NPC alone gets a 512×768 portrait,
+  the HUD and FOV stay unchanged, and no world description or dialogue is generated.
+- [ ] Verify the camera path with an older server or absent renderer. On render failure
+  allow a delayed camera retry only on the original target. Change outfit, enter a menu,
+  reload and disconnect while pending. Check for stale writes and leaked requests.
+- [ ] Check automatic portraits, VR and ordinary scene captures still use their original paths.
 
 - [ ] Flat in game with `[PipVision] HideHUD=true`: a capture's picture has no HUD, and the HUD comes back right after,
   also when a menu opens or a save loads in between.

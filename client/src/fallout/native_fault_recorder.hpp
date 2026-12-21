@@ -9,6 +9,7 @@ public:
     static void phase(const char* value) noexcept;
     static bool install(const std::filesystem::path& directory);
     static bool install_game_log();
+    static void uninstall() noexcept;
 };
 
 } // namespace synth::adapters

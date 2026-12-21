@@ -27,11 +27,12 @@ struct CapturedImage final {
     std::uint32_t height{};
 };
 
-// Owned top-down BGRX pixels cross the worker boundary, never a DC, bitmap or COM pointer.
+// Owned top-down BGRX window pixels or straight RGBA portrait pixels.
 struct CapturedPixels final {
     std::vector<std::byte> bytes;
     std::uint32_t width{};
     std::uint32_t height{};
+    bool straight_rgba{};
 };
 
 namespace detail {
@@ -80,8 +81,16 @@ using WindowReader = HWND (*)() noexcept;
            IsWindowVisible(window) && !IsIconic(window);
 }
 
+// A redirected game window can report success while returning only black RGB and opaque padding.
+[[nodiscard]] inline bool has_window_colour(const void* pixels, std::size_t count) noexcept {
+    const auto* bytes = static_cast<const unsigned char*>(pixels);
+    for (std::size_t i = 0; i < count; ++i, bytes += 4)
+        if (bytes[0] || bytes[1] || bytes[2]) return true;
+    return false;
+}
+
 // Freeze input-time pixels only; Windows readback still needs game-side latency validation.
-[[nodiscard]] inline CapturedPixels capture_game_window_pixels(WindowReader read_window = nullptr) {
+[[nodiscard]] inline CapturedPixels capture_game_window_pixels(WindowReader read_window = nullptr, bool portrait = false) {
     const auto window = read_window ? read_window() : detail::game_window();
     if (read_window && !foreground_game_window(window, read_window))
         throw std::runtime_error{"Fallout is not in the foreground"};
@@ -110,7 +119,17 @@ using WindowReader = HWND (*)() noexcept;
     HGDIOBJ previous = bitmap == nullptr ? nullptr : SelectObject(memory, bitmap);
     const auto captured = previous != nullptr && previous != HGDI_ERROR &&
                           BitBlt(memory, 0, 0, width, height, source, 0, 0, SRCCOPY | CAPTUREBLT);
-    const auto flushed = captured && GdiFlush();
+    auto flushed = captured && GdiFlush();
+    if (portrait && pixels && previous && previous != HGDI_ERROR) {
+        const auto count = static_cast<std::size_t>(width) * height;
+        if (!flushed || !has_window_colour(pixels, count)) {
+            // Request only our game client surface. Never substitute a screenshot of the desktop.
+            constexpr UINT render_full_content = 0x00000002;
+            flushed = GetForegroundWindow() == window && GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId() &&
+                      PrintWindow(window, memory, PW_CLIENTONLY | render_full_content) && GdiFlush() &&
+                      has_window_colour(pixels, count);
+        }
+    }
     if (previous != nullptr && previous != HGDI_ERROR) SelectObject(memory, previous);
     if (memory != nullptr) DeleteDC(memory);
     if (source != nullptr) ReleaseDC(window, source);
@@ -159,10 +178,24 @@ using WindowReader = HWND (*)() noexcept;
         ComPtr<IWICBitmap> source_bitmap;
         const auto stride = static_cast<UINT>(width * 4);
         const auto byte_count = static_cast<UINT>(stride * height);
+        // JPEG has no alpha. Composite isolated subjects on neutral grey on the encoder worker.
+        std::vector<BYTE> matte;
+        auto* source = reinterpret_cast<BYTE*>(const_cast<std::byte*>(pixels.bytes.data()));
+        if (pixels.straight_rgba) {
+            matte.resize(byte_count);
+            for (UINT i = 0; i < byte_count; i += 4) {
+                const auto alpha = source[i + 3];
+                for (UINT channel = 0; channel < 3; ++channel) {
+                    matte[i + channel] = static_cast<BYTE>(
+                        (source[i + 2 - channel] * alpha + 48 * (255 - alpha) + 127) / 255);
+                }
+            }
+            source = matte.data();
+        }
         detail::require(factory->CreateBitmapFromMemory(
                             static_cast<UINT>(width), static_cast<UINT>(height),
                             GUID_WICPixelFormat32bppBGR, stride, byte_count,
-                            reinterpret_cast<BYTE*>(const_cast<std::byte*>(pixels.bytes.data())), &source_bitmap),
+                            source, &source_bitmap),
                         "bitmap import");
 
         ComPtr<IWICFormatConverter> converter;

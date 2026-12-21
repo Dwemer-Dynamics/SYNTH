@@ -918,6 +918,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && in_array('context.item_effects.v1', $event['capabilities'] ?? [], true)) $statusPayload['item_effects'] = true;
+    if (\Synth\Managers\VisualContext\CaptureProcessor::supportsIsolatedRender($event, $status)) {
+        $statusPayload['isolated_render'] = true;
+    }
     // Background place looks (vision.place_background.v1): a flat v2 init that listed it, only while VISION_BACKGROUND_PLACES is on.
     if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')

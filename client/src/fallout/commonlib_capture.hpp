@@ -453,12 +453,53 @@ inline void check_vr_capture_support() {
 }
 #endif
 
+struct SpeechCategories {
+    RE::BGSSoundCategory* master{};
+    RE::BGSSoundCategory* voice{};
+    RE::BGSSoundCategory* music{};
+};
+
+// Resolve only on the game thread. Never retain category pointers between pumps.
+[[nodiscard]] inline SpeechCategories speech_categories() {
+#if defined(SYNTH_WITH_F4SEVR)
+    auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
+#else
+    // The flat singleton call faulted on 1.11.240 and the DOBJ form array was empty.
+    // Look up Fallout4.esm's DOBJ record directly to respect category remapping when available.
+    auto* defaults = RE::TESForm::GetFormByID<RE::BGSDefaultObjectManager>(0x00000800);
+#endif
+    SpeechCategories categories;
+    if (defaults) {
+        categories.master = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMasterSoundCategory);
+        categories.voice = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kDialogueVoiceCategory);
+        categories.music = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMusicSoundCategory);
+    }
+#if !defined(SYNTH_WITH_F4SEVR)
+    else {
+        // Fallout4.esm DOBJ DNAM keys MTSC, DDSC and MDSC reference these SNCT forms.
+        const auto category = [](std::uint32_t id) {
+            auto* form = RE::TESForm::GetFormByID<RE::BGSSoundCategory>(id);
+            return form && !form->IsDeleted() ? form : nullptr;
+        };
+        categories = {category(0x000EB803), category(0x000876BB), category(0x00071E64)};
+    }
+    const auto id = [](auto* form) -> std::uint32_t { return form ? form->GetFormID() : 0; };
+    const std::array ids{id(categories.master), id(categories.voice), id(categories.music)};
+    static std::optional<std::array<std::uint32_t, 3>> reported;
+    if (reported != ids) {
+        reported = ids;
+        REX::INFO("SYNTH speech mix: {} master={:08X} voice={:08X} music={:08X}",
+                  defaults ? "DOBJ" : "SNCT", ids[0], ids[1], ids[2]);
+    }
+#endif
+    return categories;
+}
+
 // Read local multipliers once, even if a replacement dialogue chain cycles or omits Master.
 [[nodiscard]] inline float speech_gain() {
-    auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
-    if (!defaults) return 1.0F;
-    auto* master = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMasterSoundCategory);
-    auto* voice = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kDialogueVoiceCategory);
+    const auto categories = speech_categories();
+    auto* master = categories.master;
+    auto* voice = categories.voice;
     const auto gain = [](const RE::BGSSoundCategory* category) {
         if (!category || !std::isfinite(category->volumeMult) || category->volumeMult < 0.0F) return 1.0F;
         return category->CategoryMute() ? 0.0F : std::min(1.0F, category->volumeMult);
@@ -483,11 +524,7 @@ inline void duck_music(bool wanted) {
     if ((!wanted && !owner) || yielded) return;
     // Restore the original form even when the default category is temporarily unavailable or replaced.
     auto* music = owner ? RE::TESForm::GetFormByID<RE::BGSSoundCategory>(owner) : nullptr;
-    if (!owner) {
-        auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
-        if (!defaults) return;
-        music = defaults->GetDefaultObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kMusicSoundCategory);
-    }
+    if (!owner) music = speech_categories().music;
     if (!music || !music->GetFormID()) return;
     // The SDK exposes an opaque FadeType. Use the value-initialized channel for both operations.
     constexpr RE::BSISoundCategoryUtils::FadeType channel{};
@@ -531,8 +568,7 @@ inline void duck_music(bool wanted) {
     return true;
 }
 #else
-[[nodiscard]] inline bool hearing_ray_clear(RE::TESObjectCELL&, RE::PlayerCharacter&, RE::Actor&,
-                                            const std::vector<RE::NiAVObject*>&) noexcept;
+[[nodiscard]] inline bool hearing_ray_clear(RE::TESObjectCELL&, RE::PlayerCharacter&, RE::Actor&) noexcept;
 #endif
 
 // Lightweight active-clip capture. A loaded actor in the player's current physical area is required;
@@ -570,8 +606,7 @@ inline void duck_music(bool wanted) {
 #if defined(SYNTH_WITH_F4SEVR)
                 obstructed = vr_speech_obstructed(*player_cell, camera->cameraRoot->world.translate, *player, *actor);
 #else
-                obstructed = !hearing_ray_clear(*player_cell, *player, *actor,
-                    {player->Get3D(false), player->Get3D(true), actor->Get3D()});
+                obstructed = !hearing_ray_clear(*player_cell, *player, *actor);
 #endif
             }
             const bool submerged = player->boolFlags.any(RE::Actor::BOOL_FLAGS::kUnderwater) ||
@@ -2036,10 +2071,8 @@ struct HearingPathSample final {
     core::SnapshotClock::time_point at{};
 };
 
-// Geometric ray from the player's head to one actor's head on the LOS collision layer, so it has no
-// view cone. A hit on the listener, the player or another captured actor reads clear, and so does any failure.
-[[nodiscard]] inline bool hearing_ray_clear(RE::TESObjectCELL& cell, RE::PlayerCharacter& player, RE::Actor& listener,
-                                            const std::vector<RE::NiAVObject*>& actor_roots) noexcept {
+// Cast head to head without a view cone. Failed queries and actor hits leave speech clear.
+[[nodiscard]] inline bool hearing_ray_clear(RE::TESObjectCELL& cell, RE::PlayerCharacter& player, RE::Actor& listener) noexcept {
     try {
         const auto start = player.GetLookingAtLocation();
         const auto end = listener.GetLookingAtLocation();
@@ -2050,14 +2083,26 @@ struct HearingPathSample final {
         filter.SetCollisionLayer(RE::COL_LAYER::kLOS);
         pick.castQuery.m_filterData.m_collisionFilterInfo = filter.filter;
         (void)cell.Pick(pick);
-        if (!pick.HasHit()) return true;
+        if (pick.pickFailed || !pick.HasHit()) return true;
         const auto fraction = pick.GetHitFraction();
         if (!std::isfinite(fraction) || fraction < 0.0F || fraction >= 0.97F) return true;
-        auto* hit = pick.GetNiAVObject();
-        if (hit == nullptr) return true;
-        for (std::size_t depth = 0; hit != nullptr && depth < 64; ++depth, hit = hit->parent)
-            if (std::ranges::find(actor_roots, hit) != actor_roots.end()) return true;
-        return false;
+        // A physics hit can lack a scene object. Resolving one can fault inside the engine.
+        // Only known environmental layers establish obstruction. Actor and unknown layers fail open.
+        const auto hit = pick.result.hitBodyInfo.shapeCollisionFilterInfo.val();
+        if (hit.QNoCollision()) return true;
+        switch (hit.GetCollisionLayer()) {
+        case RE::COL_LAYER::kStatic:
+        case RE::COL_LAYER::kAnimStatic:
+        case RE::COL_LAYER::kTerrain:
+        case RE::COL_LAYER::kGround:
+        case RE::COL_LAYER::kTransparent:
+        case RE::COL_LAYER::kProps:
+        case RE::COL_LAYER::kClutterLarge:
+        case RE::COL_LAYER::kInvisibleWall:
+            return false;
+        default:
+            return true;
+        }
     } catch (...) {
         return true;
     }
@@ -2086,7 +2131,6 @@ inline void sample_hearing_paths(std::vector<core::ActorSnapshot>& actors, RE::P
     }
     if (band.empty()) return;
     std::ranges::sort(band);
-    std::vector<RE::NiAVObject*> roots;
     std::size_t rays = 0;
     for (const auto& [range, index] : band) {
         auto& actor = actors[index];
@@ -2096,15 +2140,8 @@ inline void sample_hearing_paths(std::vector<core::ActorSnapshot>& actors, RE::P
         } else if (rays < 16) {
             auto* reference = RE::TESForm::GetFormByID<RE::Actor>(actor.form_id());
             if (reference == nullptr || reference == &player || reference->IsDeleted() || !reference->Get3D()) continue;
-            if (roots.empty()) {
-                roots.push_back(player.Get3D(false));
-                roots.push_back(player.Get3D(true));
-                for (const auto& other : actors)
-                    if (auto* form = RE::TESForm::GetFormByID<RE::Actor>(other.form_id())) roots.push_back(form->Get3D());
-                std::erase(roots, nullptr);
-            }
             ++rays;
-            clear = hearing_ray_clear(*cell, player, *reference, roots);
+            clear = hearing_ray_clear(*cell, player, *reference);
             cache[actor.form_id()] = {*clear, now};
         }
         if (clear) actor = std::move(actor).with_hearing_path_clear(clear);
