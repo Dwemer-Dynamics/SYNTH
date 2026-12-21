@@ -65,6 +65,12 @@ def shipped_texts():
     return texts
 
 
+def catalog_topics():
+    """The shipped World Knowledge articles by topic: the articles a quest rule may append to."""
+    with (DATA / 'fallout_worldknowledge_parity_v1.csv').open(encoding='utf-8', newline='') as stream:
+        return {row['topic']: row for row in csv.DictReader(stream)}
+
+
 def known_classes():
     vocabulary = json.loads((DATA / 'fallout_worldknowledge_vocabulary.json').read_text(encoding='utf-8'))
     return set(vocabulary['knowledge_classes']) | set(articles.NEW_CLASSES) | set(vocabulary['topics'])
@@ -135,6 +141,40 @@ def schema_errors(category, row, classes):
             errors.append('baseid: invalid')
     elif category == 'quests':
         prose('safe_basic', row.get('safe_basic', ''), 8, 60)
+    elif category == 'quest_rules':
+        topics = catalog_topics()
+        rules = row.get('rules', [])
+        if not 0 <= len(rules) <= 3 or (not rules and not row.get('skip_reason')):
+            errors.append('rules: zero to three, with a skip_reason when zero')
+        for n, rule in enumerate(rules):
+            if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{2,95}', rule.get('id', '')) or rule['id'].endswith('.'):
+                errors.append('rule %d: invalid id' % n)
+            if not 1 <= len(rule.get('appends', [])) <= 4:
+                errors.append('rule %d: one to four appends' % n)
+            for m, append in enumerate(rule.get('appends', [])):
+                if append.get('topic') not in topics:
+                    errors.append('rule %d append %d: unknown topic %s' % (n, m, append.get('topic')))
+                if not append.get('basic_text') and not append.get('advanced_text'):
+                    errors.append('rule %d append %d: no text' % (n, m))
+                for level in ('basic_text', 'advanced_text'):
+                    if append.get(level):
+                        prose('rule %d append %d %s' % (n, m, level), append[level], 6, 60)
+                        if len(append[level]) > 400:
+                            errors.append('rule %d append %d %s: over 400 characters' % (n, m, level))
+    return errors
+
+
+def quest_rule_errors(row, candidate):
+    """A rule's stage must be a stage the dump and the wiki stage table both list; one rule per stage and slug."""
+    allowed = {s['stage'] for s in (candidate.get('facts') or {}).get('stages', [])}
+    errors, seen = [], set()
+    for n, rule in enumerate(row.get('rules', [])):
+        stage = rule.get('trigger', {}).get('stage')
+        if not isinstance(stage, int) or stage not in allowed:
+            errors.append('rule %d: stage %s is not a listed stage' % (n, stage))
+        if rule.get('id') in seen:
+            errors.append('rule %d: duplicate id' % n)
+        seen.add(rule.get('id'))
     return errors
 
 
@@ -147,6 +187,10 @@ def prose_of(category, row):
         return {'basic': row.get('topic_desc_basic', ''), 'advanced': row.get('topic_desc', '')}
     if category == 'items':
         return {'description': row.get('description', '')}
+    if category == 'quest_rules':
+        return {'r%d.a%d.%s' % (n, m, level): append[level] for n, rule in enumerate(row.get('rules', []))
+                for m, append in enumerate(rule.get('appends', [])) for level in ('basic_text', 'advanced_text')
+                if append.get(level)}
     return {'safe_basic': row.get('safe_basic', '')}
 
 
@@ -155,6 +199,20 @@ def lore_flags(category, row, candidate):
     texts = prose_of(category, row)
     joined = ' '.join(texts.values())
     basic = texts.get('basic') or texts.get('core') or joined
+    if category == 'quest_rules':
+        # Quest rules state outcomes by design (they apply only once the stage is reached); the checks left are
+        # out-of-world wording, second person, gameplay detail and faction secrets in a public (basic) text.
+        for label, text in texts.items():
+            hit = OUT_OF_WORLD.search(text.replace('{{player}}', ''))
+            if hit:
+                flags.append('out-of-world wording in %s: %s' % (label, hit.group(0)))
+            if label.endswith('basic_text') and SECRET.search(text):
+                flags.append('faction-only fact in a public basic text: %s' % SECRET.search(text).group(0))
+        if re.search(r'you(r|rself)?', joined, re.I):
+            flags.append('second-person wording')
+        if GAMEPLAY.search(joined):
+            flags.append('gameplay detail: %s' % GAMEPLAY.search(joined).group(0))
+        return flags
     for label, text in texts.items():
         if SPOILER.search(text) and label != 'advanced':
             flags.append('possible spoiler in %s: %s' % (label, SPOILER.search(text).group(0)))
@@ -193,6 +251,8 @@ def lore_flags(category, row, candidate):
 def check(category, row, candidate, source_grams, classes):
     """Return (status, reasons) for one generated row."""
     reasons = schema_errors(category, row, classes)
+    if category == 'quest_rules':
+        reasons += quest_rule_errors(row, candidate)
     for label, text in prose_of(category, row).items():
         copied = ngrams(text) & source_grams
         if copied:

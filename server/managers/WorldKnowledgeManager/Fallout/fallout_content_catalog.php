@@ -19,8 +19,10 @@ function synthFalloutContentIdentity(array $row,bool $allowReference=true): ?str
     if (($kind==='reference' && array_key_exists('baseid',$row))
         || ($kind==='base' && array_key_exists('reference_local_formid',$row))) return null;
     if (array_key_exists('base_aliases',$row)) {
+        // A creature template covers every leveled and variant record of its races; a person has a few forms.
+        $maxAliases=($row['is_nonverbal_creature'] ?? false)===true ? 128 : 8;
         if ($kind!=='base' || !$allowReference || !is_array($row['base_aliases'])
-            || !array_is_list($row['base_aliases']) || count($row['base_aliases'])>8) return null;
+            || !array_is_list($row['base_aliases']) || count($row['base_aliases'])>$maxAliases) return null;
         foreach ($row['base_aliases'] as $alias)
             if (!is_string($alias) || !preg_match('/^00[0-9A-F]{6}$/D',$alias) || $alias==='00000000') return null;
     }
