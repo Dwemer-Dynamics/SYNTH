@@ -5,10 +5,9 @@
  * playthrough, recorded by GameplayLearning and read here. It never changes an authored article.
  *
  * - Acquaintances join articles: a reader who knows a subject gets its name tag added to that level of every article
- *   about the subject (its canonical topic or an alias as a tag), so it opens only what the article already says. A
- *   person article (category person) also opens its advanced level to the person it is about. An unrestricted level
- *   stays unrestricted, negative tags and the quest gate still apply, and a prewar reader (tags ['prewar']) never
- *   matches a name tag.
+ *   about the subject (its canonical topic or an alias as a tag), so it opens only what the article already says. The
+ *   person an article is about never reads it (PersonSubjects). An unrestricted level stays unrestricted, negative
+ *   tags and the quest gate still apply, and a prewar reader (tags ['prewar']) never matches a name tag.
  * - <gameplay_knowledge> tells the answering NPC, in a bounded section, how it knows the people present or named in
  *   the player's line, and the newest facts and rumors that reached it: a fact is readable by an NPC whose knowledge
  *   tags meet its audience, or a spread step's tags once that step's game time has passed. Facts about the reader
@@ -150,9 +149,6 @@ final class GameplayKnowledge
             return $row;
         }
         $add = ['basic' => [], 'advanced' => []];
-        if (strtolower(trim(strval($row['category'] ?? ''))) === 'person') {
-            $add['advanced'][] = array_key_first($subjects);
-        }
         $scope = self::scope();
         if ($scope !== null) {
             $key = $scope['playthrough'] . '|' . $scope['gamets'];

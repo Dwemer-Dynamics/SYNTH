@@ -79,3 +79,17 @@ record names its character pack row and source page; no page was retrieved again
 outcomes are omitted, and facts carried only by the character pack are listed as
 `uncertainties`. Deacon's disguise roles, two unnamed Vault 88 applicants and two
 feral ghouls have no article. No verbatim game dialogue or game assets are included.
+
+## Subject-bound NPC person articles
+
+The 20 December 2026 pass (K3) adds 221 `person` articles for named characters that
+have no biography template. Each adapts one Fallout Wiki page by its contributors
+(Fandom, CC BY-SA 3.0), matched to the game record by editor ID, FormID or a reviewed
+name match. The text is a concise model-assisted paraphrase, checked by the catalog
+pipeline's twelve-word copy guard and read in full by reviewers for accuracy, spoilers,
+hidden identities and access tiers. The adaptations join the catalog under CC BY-SA 4.0.
+Each topic's source record in `fallout_worldknowledge_sources.jsonl` gives the page URL,
+its permanent revision URL and revision ID, and the retrieval date. Characters whose
+only role is a hidden identity (two Bunker Hill runaway synths and one courser) and
+the two central main-story identities have no article. No verbatim game dialogue,
+book or terminal text, or game assets are included.

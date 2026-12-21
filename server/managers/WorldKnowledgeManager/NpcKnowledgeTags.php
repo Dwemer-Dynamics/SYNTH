@@ -33,7 +33,7 @@ final class NpcKnowledgeTags
             $npc['extended_data'] = json_encode($npc['extended_data']);
         }
         $signals = \synthWorldKnowledgeCurrentNpcSignals($db, $ambient ? null : $npc);
-        array_push($tags, ...$signals['race'], ...$signals['faction']);
+        array_push($tags, ...$signals['race'], ...$signals['faction'], ...PersonSubjects::readerTags($npc));
 
         return self::effective('', $tags);
     }

@@ -196,12 +196,12 @@ and their `--check` modes.
 | Category | Goes to | Then run |
 | --- | --- | --- |
 | `bios` | `data/fallout4_content_pack.json` `npcs`, `data/fallout4_named_bios.csv` (fifteen columns, blank optional fields), `data/fallout4_content_sources.json` receipt | `python tools/build-fallout-content-sql.py` |
-| `npc_lore` | A `P(...)` entry in `tools/fallout_npc_articles.py` (`keys`, `name`, `aliases`, classes, tags, `basic`, `advanced`; the builder adds the closing sentence) | `python tools/build-fallout-npc-articles.py`, then the SQL builder |
+| `npc_lore` | With a biography template: a `P(...)` entry in `tools/fallout_npc_articles.py` (`keys`, `name`, `aliases`, classes, tags, `basic`, `advanced`; the builder adds the closing sentence). Without one: a line in `tools/fallout_npc_lore_articles.jsonl` (`subjects` as `Plugin.esm|00XXXXXX`, `reader_tags`, the `source` record; the text is shipped as written) | `python tools/build-fallout-npc-articles.py` (also writes `data/fallout_worldknowledge_subjects.csv`), then the SQL builder |
 | `topic_lore`, `factions` | `data/fallout_worldknowledge_parity_v1.csv` row plus the `source` record in `fallout_worldknowledge_sources.jsonl`; update the manifest checksums | `python tools/build-fallout-npc-articles.py` (rewrites the manifest), then the SQL builder |
 | `items` | `data/fallout4_content_pack.json` `items` and `data/fallout4_common_descriptions.csv` | `python tools/build-fallout-content-sql.py` |
 | `quests` | `data/fallout_quest_knowledge_rules.json` `quests` (add participants with exact actor references by hand) | the quest rule loader's existing checks |
 
-`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 318 articles). A lane
+`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 539 articles). A lane
 that adds rows updates those counts in the same PR. Bump the catalog and content versions the way the builders
 expect, and add the source records and attribution notes.
 
