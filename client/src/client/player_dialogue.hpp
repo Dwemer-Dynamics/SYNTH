@@ -118,6 +118,7 @@ public:
         std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, bool*)> aimed;
         std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, const context::ActorIdentity&, bool*)> locate;
         std::function<bool(const protocol_native::Identity&)> is_private;
+        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, bool*)> carried{};
     };
     void route_object_npcs(ObjectNpcRoute route) { object_route_ = std::move(route); }
     [[nodiscard]] bool is_private_object(const protocol_native::Identity& actor) const {
@@ -540,6 +541,19 @@ public:
         }
         refresh_group(*snapshot, voice_controls_);
         voice_target_ = prepare_chat_target(snapshot, [selection = voice_controls_] { return selection; });
+        if (!voice_target_ && !pinned) {
+            bool carried_private{};
+            if (const auto carried = carried_object_npc_target(*snapshot, voice_controls_,
+                    protocol_native::TextIntent::unmarked, nullptr, &carried_private)) {
+                voice_object_ = carried->identity();
+                voice_object_private_ = carried_private;
+                if (carried_private) {
+                    std::scoped_lock lock{turn_mutex_};
+                    if (!voice_turn_.is_cancelled() && turn_cancellation_.contains(voice_turn_))
+                        private_object_capture_ = true;
+                }
+            }
+        }
     }
 
     // Empty and target-less recordings are reported here; the session submits an admitted turn.
@@ -778,6 +792,16 @@ public:
             return std::nullopt;
         }
         if (!selected && !untargeted) {
+            bool carried_private{};
+            if (auto carried = carried_object_npc_target(snapshot, controls, intent, retained, &carried_private)) {
+                if (carried_private) {
+                    controls.direct = true;
+                    controls.private_object = true;
+                    controls.rechat_roster.clear();
+                    controls.group_revision.reset();
+                }
+                return TextTurn{TextCommand::text, std::move(text), controls, intent, std::move(carried), true, carried_private};
+            }
             if (!refuse_everyone(controls, nullptr)) notify_("SYNTH text input needs an eligible target");
             return std::nullopt;
         }
@@ -1095,6 +1119,20 @@ private:
             controls.audience != protocol_native::AudienceIntent::normal || intent != protocol_native::TextIntent::unmarked ||
             (retained && (!retained->nearby_conversation || !retained->nearest_fallback))) return std::nullopt;
         return object_route_.aimed(snapshot, is_private);
+    }
+
+    // Carried inventory object NPC fallback: only consulted after human actor targeting finds no eligible actor,
+    // and never when the player is directly aiming at an actor.
+    [[nodiscard]] std::optional<context::TargetContext> carried_object_npc_target(const core::RuntimeSnapshot& snapshot,
+        const protocol_native::ControlSelection& controls, protocol_native::TextIntent intent,
+        const integration::PromptTarget* retained, bool* is_private = nullptr) const {
+        if (is_private) *is_private = false;
+        if (!object_route_.carried || snapshot.generation() != session_.generation() ||
+            snapshot.picked_actor().has_value() ||
+            (controls.mode != "STANDARD" && controls.mode != "SHOUT") ||
+            controls.audience != protocol_native::AudienceIntent::normal || intent != protocol_native::TextIntent::unmarked ||
+            (retained && (!retained->nearby_conversation || !retained->nearest_fallback))) return std::nullopt;
+        return object_route_.carried(snapshot, is_private);
     }
 
     // Player conversation only: commands retain their existing pointed/explicit selection semantics.

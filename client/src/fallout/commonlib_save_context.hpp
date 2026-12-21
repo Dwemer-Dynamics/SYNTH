@@ -2,6 +2,9 @@
 
 #include "core/runtime_actors.hpp"
 #include "core/save_context.hpp"
+#if !defined(SYNTH_WITH_F4SEVR)
+#include "core/object_npc_store.hpp"
+#endif
 #include <F4SE/F4SE.h>
 
 // The one bcrypt.dll import, declared with its exact ABI types. Including <windows.h> here would
@@ -61,6 +64,11 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
             if (dialogue)
                 (void)serialization->WriteRecord(core::vanilla_dialogue_record_type, core::vanilla_dialogue_record_version,
                                                  &*dialogue, 1);
+#if !defined(SYNTH_WITH_F4SEVR)
+            try {
+                (void)core::write_object_npcs(*serialization, core::object_npc_store());
+            } catch (...) {}
+#endif
         }
     } catch (...) {}
     if (!written && !std::exchange(reported, true) && save_context_observer.write_failed) save_context_observer.write_failed();
@@ -70,10 +78,17 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
 // becomes active. A missing interface or any exception stages a malformed outcome through the claim.
 inline void load_context_callback(const F4SE::SerializationInterface* serialization) noexcept {
     try {
+#if !defined(SYNTH_WITH_F4SEVR)
+        try { core::object_npc_store().clear(); } catch (...) {}
+#endif
         if (serialization) core::read_saved_context(*serialization, save_context_store,
             [](const F4SE::SerializationInterface& source, std::uint32_t type, std::uint32_t version, std::uint32_t length) {
                 if (type == core::runtime_actors_record_type)
                     (void)core::read_runtime_actors(source, version, length, core::runtime_actor_store());
+#if !defined(SYNTH_WITH_F4SEVR)
+                else if (type == core::object_npc_record_type)
+                    (void)core::read_object_npcs(source, version, length, core::object_npc_store());
+#endif
             });
         else (void)save_context_store.enter_load();
     } catch (...) {}
@@ -83,6 +98,9 @@ inline void revert_context_callback(const F4SE::SerializationInterface*) noexcep
     bool revoked{};
     try { revoked = save_context_store.revert(); } catch (...) {}
     try { core::runtime_actor_store().clear(); } catch (...) {}
+#if !defined(SYNTH_WITH_F4SEVR)
+    try { core::object_npc_store().clear(); } catch (...) {}
+#endif
     if (revoked && save_context_observer.revoked) save_context_observer.revoked();
 }
 
