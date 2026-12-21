@@ -20,6 +20,7 @@ final class ReadingHistory
     // A retry reuses its capture within a few contexts; the duplicate lookup only reaches this far back so its
     // cost does not grow with the whole history. A schema-level unique key belongs to the persistence redesign.
     private const RETRY_WINDOW = 256;
+    private const MAX_COMPANIONS = 4;
 
     /**
      * Stores the reading carried by a context event; a retry of the same reading is a no-op.
@@ -59,6 +60,11 @@ final class ReadingHistory
         if ($readableId !== null) {
             $metadata['readable_id'] = $readableId;
         }
+        // The companions present saw the player read it too; RecentReads names it to them by title only.
+        $companions = $targeted ? self::companions($payload, $name) : [];
+        if ($companions !== []) {
+            $metadata['companions'] = $companions;
+        }
         $gamets = (int) ($payload['world']['game_time_ticks'] ?? 0);
         \synth_protocol_persist_observation_history($db, $event, 'reading_event', ReadingEvent::describe($reading, $name),
             $targeted ? self::people($payload) : '', (string) ($payload['world']['location'] ?? ''), $metadata,
@@ -97,6 +103,22 @@ final class ReadingHistory
             throw new DomainException('reading_event_target_required');
         }
         return '|' . $name . '|';
+    }
+
+    // The display names of the companions present (actor_states teammates), never the player or the addressed actor, who
+    // already recalls the full row. At most MAX_COMPANIONS, in capture order.
+    private static function companions(array $payload, string $playerName): array
+    {
+        $target = str_replace('|', ' ', trim((string) ($payload['target']['display_name'] ?? '')));
+        $names = [];
+        foreach ((array) ($payload['actor_states'] ?? []) as $state) {
+            $name = is_array($state) && ($state['teammate'] ?? false) === true
+                ? str_replace('|', ' ', trim((string) ($state['actor']['display_name'] ?? ''))) : '';
+            if ($name !== '' && $name !== $playerName && $name !== $target && count($names) < self::MAX_COMPANIONS) {
+                $names[$name] = $name;
+            }
+        }
+        return array_values($names);
     }
 
     // Looks for the same event ID in this session; same content is a retry, different content a conflict.

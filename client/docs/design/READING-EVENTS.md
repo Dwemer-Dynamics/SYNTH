@@ -50,9 +50,13 @@ Source: `src/fallout/flat/flat_reading_events.hpp`, `src/core/reading_event.hpp`
 
 - Books and magazines are found by pairing the player's activation of a book reference with the book
   menu opening within three seconds. The candidate is dropped when nothing claims it, when the player
-  activates anything else first, and when the Pip-Boy is open at that moment (another item). Books,
-  magazines and holotapes opened from the Pip-Boy inventory expose no item identity to this adapter and
-  are not captured. This is the largest gap.
+  activates anything else first, and when the Pip-Boy is open at that moment (another item).
+- A book or magazine opened from the Pip-Boy inventory comes from the verified flat 1.11.240 BookMenu open
+  hook of the readable-notes design ([READABLE-NOTES.md](../READABLE-NOTES.md)): when that hook admits a fresh,
+  visible read while the Pip-Boy is open, the same BOOK form and displayed body are also offered here, unless
+  the record carries the note keyword. The note path is unchanged. An offer not polled within three seconds is
+  dropped. When the hook is not installed or not owned, inventory reads are missed, as before. Holotapes played
+  from the Pip-Boy are still not captured.
 - A terminal entry is reported only when the terminal menu's own last-selection record names a
   text or holotape entry of the current list. The server keys a stored entry by its terminal and title
   (`#<title>`); an index-based key would survive duplicate titles but needs a Creation Kit check first. Anything else reports nothing rather than guessing. That

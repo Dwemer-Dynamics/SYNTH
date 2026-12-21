@@ -18,7 +18,8 @@ final class PromptManager
     // $knowledge is the turn's already rendered and bounded World Knowledge block, framed as in ordinary dialogue.
     // $questKnowledge is the already rendered, 8 KiB-bounded <quest_knowledge> block for this NPC.
     // $latestDiary is the actor's own escaped, bounded diary text; it is framed as subjective reflection.
-    // $noteKnowledge is the already rendered, 12 KiB-bounded <shared_notes> block of notes handed to this NPC.
+    // $noteKnowledge is the already rendered, 12 KiB-bounded <shared_notes> block of notes handed to this NPC, followed by
+    // the 1 KiB-bounded <recent_reads> titles the player read with this NPC nearby.
     public function messages(PlacedCharacter $character, array $situation, array $history, string $text, string $skills = '',
         string $knowledge = '', string $questKnowledge = '', string $latestDiary = '', string $noteKnowledge = '',
         string $sceneNotes = ''): array

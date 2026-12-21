@@ -408,8 +408,11 @@ See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). No gameplay 
   within ten minutes does not; load and main menu discard pending captures.
 - [ ] Flat in game: a terminal text entry and a terminal-launched holotape report once each; an unknown
   selection reports nothing. Confirm the terminal menu's last-selection record names the chosen entry.
-- [ ] Flat in game: books, magazines and holotapes opened from the Pip-Boy inventory are not captured
-  (known gap); decide on an audited source before claiming them.
+- [ ] Flat in game: a book or magazine opened from the Pip-Boy inventory reports once through the audited
+  BookMenu open hook; a paper note from the Pip-Boy still reports nothing here. Holotapes played from the
+  Pip-Boy are not captured (known gap).
+- [ ] Model answers: a companion present but not addressed knows the title of what was read (`<recent_reads>`),
+  not its text.
 - [ ] Model answers: a nearby NPC can refer to what was read; a distant NPC cannot.
 - [ ] VR: builds, but capture is unavailable.
 

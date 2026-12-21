@@ -66,6 +66,16 @@ final class Readable extends AbstractReadable
     }
 
     /**
+     * The kind and title of what the player read while this companion was present but not addressed, newest first.
+     *
+     * @return list<array{kind: string, title: string}>
+     */
+    public static function readWith(string $playthroughId, string $npcName, int $limit, ?object $db = null): array
+    {
+        return ReadableDao::current($db)->readWith($playthroughId, str_replace('|', ' ', trim($npcName)), $limit);
+    }
+
+    /**
      * The readable an NPC is reading aloud in a playthrough, or null.
      *
      * @return array{session_id: string, generation: int, reader: string, readable_id: int, content_sha256: string, next_offset: int}|null

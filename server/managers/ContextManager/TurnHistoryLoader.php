@@ -125,7 +125,8 @@ final class TurnHistoryLoader
             \Logger::info(("Task injected for " . \Synth\Bootstrap::config('SYNTH_NAME')));
             // Only notes the player explicitly handed to this responder; prompt-only, never written to history, memory or diary.
             \Synth\Bootstrap::set('COMMAND_PROMPT', \Synth\Bootstrap::config('COMMAND_PROMPT')
-                . \Synth\Managers\ReadingManager\ReadableNotes::legacyPrompt($db, \Synth\Bootstrap::requestEvent()['json'] ?? []));
+                . \Synth\Managers\ReadingManager\ReadableNotes::legacyPrompt($db, \Synth\Bootstrap::requestEvent()['json'] ?? [])
+                . \Synth\Managers\ReadingManager\RecentReads::legacyPrompt($db, \Synth\Bootstrap::requestEvent()['json'] ?? []));
         }
 
         // The game answers serially. Start after nearby items and overlap the scan with recall.
