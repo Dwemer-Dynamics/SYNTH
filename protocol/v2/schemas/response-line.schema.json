@@ -138,6 +138,9 @@
         "nearby_equipment": {
           "type": "boolean"
         },
+        "item_effects": {
+          "const": true
+        },
         "place_vision": {
           "const": true
         },

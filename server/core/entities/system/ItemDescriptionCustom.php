@@ -22,6 +22,12 @@ final class ItemDescriptionCustom extends AbstractItemDescriptionCustom
         return ItemDescriptionCustomDao::current($db)->catalogueRows($ids);
     }
 
+    /** @param list<string> $ids upper-case IDs @return list<string> the ones with a custom or stock row */
+    public static function describedIds(?object $db, array $ids): array
+    {
+        return ItemDescriptionCustomDao::current($db)->describedIds($ids);
+    }
+
     /** Internal transaction boundary for ItemGameTextWriter. */
     public static function insertGameText(
         string $plugin,

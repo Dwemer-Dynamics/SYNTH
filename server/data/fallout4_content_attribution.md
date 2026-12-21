@@ -61,3 +61,10 @@ rewrote most rows to remove unsupported detail, stat and crafting wording, and s
 effects are hand-written paraphrase. Every row passed the twelve-word copy guard against its full
 source article. Item identities are plugin and local FormID records read from the owner's installed
 masters; forms that share a display name share one description. No game text or asset is shipped.
+
+## Named item pack — 20 December 2026
+
+The `fallout4-items-named` catalog pack (`fallout4_items_named.json`) adds the 43 named variants from
+`fallout4_rare_equipment_review.json`, each keyed by its LVLI constructor record with its Fallout Wiki
+source link. The one- or two-sentence descriptions are new hand-written paraphrase of the reviewed
+effect notes under CC BY-SA 4.0, adapted from CC BY-SA 3.0 sources, without stats or quest spoilers.

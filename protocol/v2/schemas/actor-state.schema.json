@@ -579,6 +579,35 @@
           },
           "equipped": {
             "type": "boolean"
+          },
+          "mod_form_ids": {
+            "$comment": "context.item_effects.v1 (flat): runtime FormIDs of the mods fitted to this equipped weapon or armor instance",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^0x[0-9A-Fa-f]{8}$"
+            }
+          }
+        },
+        "if": {
+          "required": [
+            "mod_form_ids"
+          ]
+        },
+        "then": {
+          "properties": {
+            "equipped": {
+              "const": true
+            },
+            "form_type": {
+              "enum": [
+                29,
+                43
+              ]
+            }
           }
         }
       }

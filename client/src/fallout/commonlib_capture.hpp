@@ -893,6 +893,8 @@ struct InventoryMetadata final {
     RE::BSTSmartPointer<RE::TBO_InstanceData> instance;
     std::uint32_t reference_count{1};
     std::optional<std::uint32_t> reference_loaded_ammo;
+    // Weapons and armor only: runtime FormIDs of the enabled fitted mods; empty means none read.
+    std::vector<std::uint32_t> mods;
 };
 
 // Both native item getters take blocking extra-data locks; copy cached names and pin instances instead.
@@ -913,6 +915,8 @@ struct InventoryMetadata final {
         const RE::ExtraInstanceData* instance{};
         const RE::BSExtraData* count{};
         const RE::BSExtraData* ammo{};
+        const RE::BGSObjectInstanceExtra* mods{};
+        bool ambiguous_mods{};
         for (std::size_t inspected = 0; entry != nullptr && inspected < maximum_extra_data_entries;
              entry = entry->next, ++inspected) {
             if (entry->GetExtraType() == RE::ExtraTextDisplayData::TYPE) {
@@ -927,6 +931,11 @@ struct InventoryMetadata final {
             } else if (ammo_vtable != 0 && entry->GetExtraType() == RE::EXTRA_DATA_TYPE::kAmmo) {
                 if (ammo != nullptr) return std::nullopt;
                 ammo = entry;
+            } else if (entry->GetExtraType() == RE::BGSObjectInstanceExtra::TYPE &&
+                       (object.Is(RE::ENUM_FORM_ID::kWEAP) || object.Is(RE::ENUM_FORM_ID::kARMO))) {
+                // A second mod list is unexpected: report no mods rather than guess which one applies.
+                ambiguous_mods = mods != nullptr;
+                mods = static_cast<const RE::BGSObjectInstanceExtra*>(entry);
             }
         }
         if (entry != nullptr) return std::nullopt;
@@ -968,6 +977,28 @@ struct InventoryMetadata final {
         if (instance != nullptr) {
             if (instance->base != nullptr && instance->base != &object) return std::nullopt;
             metadata.instance = instance->data;
+        }
+        // Copy the fitted mod list under the same read lease. BSTDataBuffer<1> holds `size` payload bytes followed by
+        // one block header (size:24, id:8); block 0 is the ObjectIndexData array. An unreadable list only omits mods.
+        if (mods != nullptr && !ambiguous_mods && mods->values != nullptr) {
+            constexpr std::uint32_t row_size = sizeof(RE::BGSMod::ObjectIndexData);
+            static_assert(row_size == 8);
+            const auto* buffer = mods->values->buffer;
+            const auto bytes = mods->values->size;
+            if (buffer != nullptr && bytes != 0 && bytes <= 64 * row_size) {
+                std::uint32_t header{};
+                std::memcpy(&header, buffer + bytes, sizeof(header));
+                const auto block_bytes = header & 0x00FFFFFFU;
+                if ((header >> 24) == 0 && block_bytes <= bytes && block_bytes % row_size == 0) {
+                    for (std::uint32_t offset = 0; offset < block_bytes && metadata.mods.size() < 32; offset += row_size) {
+                        RE::BGSMod::ObjectIndexData row{};
+                        std::memcpy(&row, buffer + offset, row_size);
+                        if (row.objectID == 0 || row.disabled != 0 ||
+                            std::ranges::find(metadata.mods, row.objectID) != metadata.mods.end()) continue;
+                        metadata.mods.push_back(row.objectID);
+                    }
+                }
+            }
         }
     }
     if (metadata.name.empty()) {
@@ -1136,6 +1167,9 @@ template <class Clock = core::SnapshotClock>
             std::max<std::int32_t>(0, raw_value),
             std::isfinite(raw_weight) && raw_weight > 0.0 ? raw_weight : 0.0,
             static_cast<std::uint16_t>(item.object->GetFormType()), copy.equipped};
+#if !defined(SYNTH_WITH_F4SEVR)
+        if (copy.equipped) captured.mod_form_ids = std::move(metadata->mods);
+#endif
         if (!captured.valid()) { observation = "partial"; continue; }
         result.push_back(std::move(captured));
     }

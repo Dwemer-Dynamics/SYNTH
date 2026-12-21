@@ -140,7 +140,8 @@ final class TurnPromptBuilder
                 ? (is_array($audienceSnapshot['player'] ?? null) ? $audienceSnapshot['player'] : [])
                 : $playerIdentity,
             $targetIdentity,
-            'synthLookupCapturedEquipmentDescription'
+            'synthLookupCapturedEquipmentDescription',
+            [\Synth\Managers\LibraryManager\ItemInstanceDescriptions::class, 'forItem']
         );
         if ($equipmentPrompt === '' && $audienceSnapshot !== null) {
             $equipmentPrompt = "\n\n<current_observed_equipment unavailable=\"true\">"

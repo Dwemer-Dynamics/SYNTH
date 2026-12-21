@@ -383,6 +383,10 @@ public:
     [[nodiscard]] bool nearby_equipment_ready() const noexcept {
         return nearby_equipment_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Fitted mod effects (context.item_effects.v1): flat v2 only, granted by an init that carried item_effects.
+    [[nodiscard]] bool item_effects_ready() const noexcept {
+        return item_effects_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Background place looks (vision.place_background.v1): flat v2 only, granted by an init that carried place_vision.
     [[nodiscard]] bool place_vision_ready() const noexcept {
         return place_vision_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -710,6 +714,7 @@ public:
             text_origin_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
+            item_effects_negotiated_.store(false, std::memory_order_release);
             place_vision_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
@@ -866,6 +871,10 @@ public:
             nearby_equipment_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->nearby_equipment &&
                 std::ranges::find(options_.capabilities, "context.nearby_equipment.v1") != options_.capabilities.end(),
+                std::memory_order_release);
+            item_effects_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->item_effects &&
+                std::ranges::find(options_.capabilities, "context.item_effects.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             place_vision_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->place_vision &&
@@ -3411,6 +3420,7 @@ private:
     std::atomic_bool name_targeting_negotiated_{};
     std::atomic_bool text_origin_negotiated_{};
     std::atomic_bool nearby_equipment_negotiated_{};
+    std::atomic_bool item_effects_negotiated_{};
     std::atomic_bool place_vision_negotiated_{};
     std::atomic_bool agents_deactivate_negotiated_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_

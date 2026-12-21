@@ -443,6 +443,10 @@ public:
             result.push_back("speech.rechat_actions.v1");
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("dialogue.suggestions.v1");
+        // Fitted mod FormIDs on equipped gear, for the legendary effect in the equipment prompt: sent only after the
+        // server's item_effects grant. VR never lists it (its inventory capture reads no instance extra data).
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("context.item_effects.v1");
         if (variant == core::RuntimeVariant::vr && paired_menu_routes && result.size() < capabilities_max)
             result.push_back("dialogue.vr_suggestions.v1");
         return result;
@@ -702,6 +706,13 @@ public:
                 inventory.push_back(protocol_native::InventoryItem{
                     form_id, item.origin_plugin, item.display_name, item.count, item.form_type,
                     item.value, item.weight, item.equipped});
+                // Granted context.item_effects.v1 only: older servers reject the extra field.
+                if (item.equipped && (item.form_type == 29 || item.form_type == 43) && client_.item_effects_ready())
+                    for (const auto mod : item.mod_form_ids) {
+                        char mod_id[11]{};
+                        std::snprintf(mod_id, sizeof(mod_id), "0x%08X", mod);
+                        inventory.back().mod_form_ids.emplace_back(mod_id);
+                    }
             }
             std::vector<protocol_native::FactionMembership> factions;
             factions.reserve(actor.factions().size());
