@@ -57,7 +57,7 @@ if (!function_exists('synthWorldKnowledgeNormalizeTopicList')) {
 }
 
 if (!function_exists('synthWorldKnowledgeNormalizeCanonicalTopic')) {
-    /** Normalize the stable Herika-compatible topic identifier. */
+    /** Normalize the stable canonical topic identifier. */
     function synthWorldKnowledgeNormalizeCanonicalTopic($value): string
     {
         $value = strtolower(trim((string)$value));
@@ -210,7 +210,7 @@ if (!function_exists('synthWorldKnowledgeNormalizeAccessTag')) {
 }
 
 if (!function_exists('synthWorldKnowledgeParseAccessRule')) {
-    /** Parse the flat Oghma any-of classes while collecting negatives separately. */
+    /** Parse flat any-of access classes while collecting negatives separately. */
     function synthWorldKnowledgeParseAccessRule($value): array
     {
         $value = trim((string)$value);
@@ -227,16 +227,18 @@ if (!function_exists('synthWorldKnowledgeParseAccessRule')) {
                 $allowed[] = $tag;
             }
         }
+        $allowed = array_values(array_unique($allowed));
+        $denied = array_values(array_unique($denied));
         return [
-            'allowed' => array_values(array_unique($allowed)),
-            'denied' => array_values(array_unique($denied)),
-            'unrestricted' => $value === '',
+            'allowed' => $allowed,
+            'denied' => $denied,
+            'unrestricted' => $allowed === [],
         ];
     }
 }
 
 if (!function_exists('synthWorldKnowledgeNormalizeAccessRule')) {
-    /** Canonicalize a stored Oghma class list to comma-separated plain IDs. */
+    /** Canonicalize a stored access class list to comma-separated plain IDs. */
     function synthWorldKnowledgeNormalizeAccessRule($value): string
     {
         $rule = synthWorldKnowledgeParseAccessRule($value);

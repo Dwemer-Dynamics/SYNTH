@@ -75,8 +75,13 @@ final class NpcKnowledgeTags
     public static function effective(string $stored, array $automatic = []): array
     {
         $tags = [];
-        // Rule tags describe articles; an NPC never holds them (CHIM 4 Oghma access).
-        $removed = ['common', 'esoteric', 'blocked', '', ...self::exclusions($stored)];
+        $removed = [
+            WorldKnowledgeValues::TAG_COMMON,
+            WorldKnowledgeRules::TAG_ESOTERIC,
+            'blocked',
+            '',
+            ...self::exclusions($stored),
+        ];
         foreach ([...explode(',', $stored), ...$automatic] as $value) {
             $tag = \synthWorldKnowledgeNormalizeAccessTag($value);
             if (!str_starts_with($tag, '!')) {
