@@ -53,7 +53,7 @@ and must import last. Two packs that ship the same `npc_name` or item key overwr
 
 | Kind | Data file format | Importer |
 | --- | --- | --- |
-| `fallout4_content` | `synth.fallout4-content.v1` (`npcs` and `items`, either may be empty; at most 300 NPCs and 1000 items per file) | `synthInstallFalloutContentPack()` |
+| `fallout4_content` | `synth.fallout4-content.v1` (`npcs` and `items`, either may be empty; at most 300 NPCs and 1000 items per file; a row maps one plugin, with up to 8 `base_aliases`, or 128 for a nonverbal creature) | `synthInstallFalloutContentPack()` |
 | `worldknowledge` | `fallout_worldknowledge_manifest.json` and the files it names. Only one pack of this kind: its installer owns every factory article | `synthWorldKnowledgeInstallFactoryCatalog()` |
 
 To extend World Knowledge, add rows to the factory CSV, update its manifest checksum and row count, and bump the

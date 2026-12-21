@@ -95,8 +95,8 @@ This joins the dump with the wiki cache and with what SYNTH already ships. It re
 - `fallout_quest_knowledge_rules.json`
 - `fallout4_creature_bio_templates.sql`
 
-An entity counts as covered when it is shipped by plugin and local FormID, by World Knowledge topic or alias, or
-(for creatures) by race. Covered entities get no candidate.
+An entity counts as covered when it is shipped by plugin and local FormID (in any `fallout4_content` catalog pack), by
+World Knowledge topic or alias, or (for creatures) by race. Covered entities get no candidate.
 
 | Category | Entities | Lane |
 | --- | --- | --- |
@@ -196,6 +196,8 @@ and their `--check` modes.
 | Category | Goes to | Then run |
 | --- | --- | --- |
 | `bios` | `data/fallout4_content_pack.json` `npcs`, `data/fallout4_named_bios.csv` (fifteen columns, blank optional fields), `data/fallout4_content_sources.json` receipt | `python tools/build-fallout-content-sql.py` |
+| `bios` (later lanes) | A separate content pack such as `data/fallout4_cast.json` with its sources file and a `data/catalog-packs/` manifest | `php bin/catalog-sync.php verify` |
+| `creature_bios` | The matching plugin file of the `fallout4-creatures` pack (`data/fallout4_creatures*.json`) and `data/fallout4_creatures_sources.jsonl` | `php bin/catalog-sync.php verify` |
 | `npc_lore` | A `P(...)` entry in `tools/fallout_npc_articles.py` (`keys`, `name`, `aliases`, classes, tags, `basic`, `advanced`; the builder adds the closing sentence) | `python tools/build-fallout-npc-articles.py`, then the SQL builder |
 | `topic_lore`, `factions` | `data/fallout_worldknowledge_parity_v1.csv` row plus the `source` record in `fallout_worldknowledge_sources.jsonl`; update the manifest checksums | `python tools/build-fallout-npc-articles.py` (rewrites the manifest), then the SQL builder |
 | `items` | `data/fallout4_content_pack.json` `items` and `data/fallout4_common_descriptions.csv` | `python tools/build-fallout-content-sql.py` |
