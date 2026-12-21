@@ -458,7 +458,11 @@
 #synth-diaries-panel .entry-text { font-size: 1.08em; line-height: 1.55; }
 #synth-diaries-panel .diary-day, #synth-diaries-panel .entry-timestamp { font-size: .84em; font-weight: 400; }
 
-#synth-diaries-panel .panel-title { letter-spacing: .14em; }
+#synth-diaries-panel .panel-title {
+    letter-spacing: .14em;
+    font-family: "Futura PT Cond", "Futura Condensed", "Bahnschrift SemiCondensed", "Bahnschrift",
+        "Arial Narrow", "Segoe UI", sans-serif;
+}
 #synth-diaries-panel .panel-body { min-width: 0; }
 #synth-diaries-panel .entry-speaker { color: var(--accent); min-width: 0; }
 #synth-diaries-panel .entry-timestamp { color: var(--muted); }

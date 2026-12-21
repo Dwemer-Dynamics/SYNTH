@@ -411,8 +411,8 @@
     }
     if (exchangeReady) exchange.onclick = () => {
         if (exchange.hidden || destination || exchangeDialog.open || disconnected || pendingClose) return;
-        byId('exchange-title').textContent = 'Exchange items with ' + byId('npc-wheel-name').textContent + '?';
-        byId('exchange-detail').textContent = 'Choose items in Fallout\'s inventory. The game keeps running until it opens.';
+        byId('exchange-title').textContent = 'Exchange Items?';
+        byId('exchange-detail').textContent = 'Trade with ' + byId('npc-wheel-name').textContent + ' in Fallout\'s inventory. The game keeps running until it opens.';
         exchangeConfirm.disabled = false;
         exchangeDialog.showModal();
         byId('exchange-cancel').focus();
@@ -580,7 +580,7 @@
         const wheelReady = npc?.managed === true;
         const available = wheelReady && !npc.dead && npc.active === true && can('chat');
         primarySlot = npc?.active || npc?.dead ? 'talk' : 'npcActivate';
-        byId('master-menu-server').textContent = data.server ? 'Server: connected' : 'Server: offline';
+        byId('master-menu-server').textContent = data.server ? 'Connected' : 'Not connected';
         byId('master-menu-server').classList.toggle('offline', !data.server);
         byId('target').hidden = !wheelReady;
         byId('fallback').hidden = wheelReady;
@@ -621,7 +621,7 @@
         settingsSlot.hidden = !can('settings');
         let settingsShortcut;
         byId('npc-wheel-refresh').hidden = !available || !can('npcPortrait');
-        const help = {talk: 'Open SYNTH Chat to type a line', scene: 'Open the scene description',
+        const help = {talk: 'Open the chat to talk with ' + (npc?.name || 'this NPC'), scene: 'Open the scene description',
             settings: 'Edit local SYNTH settings', profile: 'View the NPC profile and language model'};
         byId('shortcuts').replaceChildren();
         for (const slot of slots) {
@@ -681,7 +681,13 @@
             const button = document.createElement('button');
             button.id = 'open-life';
             button.className = 'setting-btn';
-            button.textContent = 'Background Life';
+            const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            icon.setAttribute('viewBox', '0 0 24 24');
+            icon.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(icon.namespaceURI, 'path');
+            path.setAttribute('d', 'M2 12h5l3-8 4 16 3-8h5');
+            icon.append(path);
+            button.append(icon, 'Background Life');
             button.dataset.help = 'Read recent history for enrolled NPCs';
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
@@ -932,7 +938,7 @@
             npcWait: 'Tell ' + name + ' to wait here.',
             back: 'Return to the main wheel.',
             settings: 'Edit local SYNTH settings.',
-            npcBackgroundLife: 'Browse Background Life. Highlight ' + name + ' if the roster confirms a match.',
+            npcBackgroundLife: 'Browse Background Life and find ' + name + '.',
             menu: 'Return to the SYNTH menu.',
             profile: 'View roleplay and profile settings for ' + name + '.'
         };
@@ -1417,7 +1423,7 @@
         clearSuggestions();
         const n = savedRequest = ++request;
         savedTimer = setTimeout(() => {
-            if (savedRequest === n) endSaved('Saved conversation unavailable.');
+            if (savedRequest === n) endSaved('Saved lines unavailable.');
         }, next === 'submitting' ? 28000 : 19000);
         command(action, fields, n);
     }
@@ -1433,7 +1439,7 @@
         selectedCount = count;
         for (const n of counts) byId('last-' + n).setAttribute('aria-pressed', String(count === n));
         byId('saved-result').textContent = '';
-        warning.textContent = 'Checking saved conversation...';
+        warning.textContent = 'Checking saved lines...';
         options.hidden = offer.hidden = false;
         remove.hidden = true;
         savedToggle.setAttribute('aria-expanded', 'true');
@@ -1482,7 +1488,7 @@
 
     function showSaved(data) {
         if (!savedRequest || data.request !== savedRequest || disconnected || pendingClose) return;
-        if (data.status === 'unavailable') return endSaved('Saved conversation unavailable.');
+        if (data.status === 'unavailable') return endSaved('Saved lines unavailable.');
         if (phase === 'submitting') {
             if (data.status === 'deleted') return endSaved('Saved lines deleted. Local captions are unchanged.', false);
             if (data.status === 'refreshFailed') return endSaved('Saved lines deleted. Reopen History to refresh.', false);
@@ -1679,7 +1685,7 @@
             if (!retrying) return readProfile(true);
             pendingProfile = 0;
             byId('profile-refresh').disabled = false;
-            byId('profile-problem').textContent = 'Profile unconfirmed. Read Again.';
+            byId('profile-problem').textContent = 'Profile unconfirmed. Press Refresh.';
         }, panelTimeout);
     }
 
@@ -1751,7 +1757,7 @@
         if (reply.state !== 'ready' || reply.problem || typeof data?.revision !== 'string' ||
             !data.revision.trim() || new TextEncoder().encode(data.revision).length > 256 || (saved && data.revision === revision) ||
             !Array.isArray(data.slots) || data.slots.length > 256 || !data.profile) {
-            byId('profile-problem').textContent = reply.problem || 'Could not confirm the profile. Read Again.';
+            byId('profile-problem').textContent = reply.problem || 'Could not confirm the profile. Press Refresh.';
             return;
         }
         revision = data.revision;
@@ -1821,7 +1827,7 @@
         byId('roleplay-status').textContent = '';
         if (roleplayDirty()) {
             byId('profile-problem').textContent = available && !data.locked ?
-                'Unsaved roleplay edits kept. Review before saving.' : 'Unsaved roleplay edits kept. Read Again to retry.';
+                'Unsaved roleplay edits kept. Review before saving.' : 'Unsaved roleplay edits kept. Press Refresh to retry.';
         }
         settings.hidden = false;
         settings.disabled = data.locked === true;

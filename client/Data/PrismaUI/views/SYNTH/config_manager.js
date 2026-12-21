@@ -177,7 +177,15 @@
     positions(203, 'ArrowLeft');
     positions(205, 'ArrowRight');
     positions(207, 'End ArrowDown PageDown Insert Delete');
-    const names = new Map([...scan].map(([code, n]) => [n, code.replace(/^(Key|Digit)/, '')]));
+    // Show keys by their printed names, as CHIM 4 does. Escape is display-only; it is never captured.
+    const printed = {ShiftLeft: 'Left Shift', ShiftRight: 'Right Shift', ControlLeft: 'Left Ctrl', ControlRight: 'Right Ctrl',
+        AltLeft: 'Left Alt', AltRight: 'Right Alt', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+        PageUp: 'Page Up', PageDown: 'Page Down', CapsLock: 'Caps Lock', NumLock: 'Num Lock', ScrollLock: 'Scroll Lock',
+        BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`', Backslash: '\\', IntlBackslash: '\\',
+        Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', NumpadEnter: 'Num Enter', NumpadMultiply: 'Num *',
+        NumpadSubtract: 'Num -', NumpadAdd: 'Num +', NumpadDivide: 'Num /', NumpadDecimal: 'Num .'};
+    const names = new Map([[1, 'Esc'], ...[...scan].map(([code, n]) =>
+        [n, printed[code] || code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ')])]);
     const keyName = n => n ? names.get(n) || 'Scan ' + n : 'Unbound';
 
     // All framework bindings are Hotkeys rows. Consult only the latest native values.
@@ -389,7 +397,7 @@
         } else {
             if (command?.setting) drafts.delete(command.setting);
             message(command?.op === 'run' ? 'Request recorded. Completion is not reported here.' :
-                'Changes save automatically. Values shown are confirmed by SYNTH.');
+                'Changes save automatically.');
         }
         render();
         if (document.activeElement === document.body) {
@@ -614,8 +622,7 @@
         card.append(element('h2', '', refreshed ? 'Status At Last Refresh' : valid ? 'Status When Opened' : 'Status'));
         for (const [label, value, help, note] of [
             ['SYNTH Plugin', build, 'Version of the running SYNTH plugin.'],
-            ['SYNTH Session', readiness, 'Local readiness only. Does not check the server or confirm initialization.',
-                'Local status only. Ready does not confirm a server connection or successful initialization.']
+            ['SYNTH Session', readiness, 'Local readiness only. Does not check the server or confirm initialization.']
         ]) {
             const row = element('div', 'field mcm-row');
             row.dataset.help = help;
@@ -633,7 +640,7 @@
         const row = element('div', 'field mcm-row');
         const open = element('button', 'button secondary compact', 'Open Utilities');
         open.id = 'open-utilities';
-        row.dataset.help = 'Review voice import progress, send samples, or stop an import in Utilities.';
+        row.dataset.help = 'Review import progress, send game voices, or stop an import in Utilities.';
         row.append(element('span', '', 'Game Voices'), open);
         card.append(element('h2', '', 'Server Catalog'), row);
         open.disabled = expired || !!pending;
@@ -931,7 +938,7 @@
         else if (uncertain) message('Save unconfirmed. Discard to reload server settings.', true);
         else if (saving) message('Saving global settings...');
         else if (dirty) message('Unsaved changes · Save or discard before leaving.');
-        else if (snapshot) message((snapshot.editable === true ? 'Revision ' : 'Read-only · Revision ') + snapshot.revision.slice(0, 12));
+        else if (snapshot) message(snapshot.editable === true ? '' : 'Read-only.');
     }
 
     // Filtering changes only the visible cards. Saves always use the full ordered draft.
@@ -1846,8 +1853,7 @@
             return;
         }
         if (wasSaving) byId('profile-memory')?.focus();
-        message((wasSaving ? 'Profile saved' : profileEditable ? 'Assigned profile editable' : 'Read-only') +
-            ' · Revision ' + data.revision.slice(0, 12));
+        message(wasSaving ? 'Profile saved.' : profileEditable ? 'Assigned profile editable.' : 'Read-only.');
     }
 
     // A timeout can follow commit. Keep the attempted value visible and require a fresh read.
@@ -1857,7 +1863,7 @@
         const discard = byId('profile-discard');
         discard.disabled = false;
         discard.focus();
-        message('Save unconfirmed. Discard and read again before editing.', true);
+        message('Save unconfirmed. Discard and press Refresh before editing.', true);
     }
 
     function readProfiles(save = false) {

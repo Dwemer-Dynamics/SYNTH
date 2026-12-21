@@ -52,7 +52,7 @@
                 <button id="life-roster" role="tab" aria-controls="life-content" aria-selected="true">Roster</button>
                 <button id="life-history" role="tab" aria-controls="life-content" aria-selected="false" tabindex="-1" disabled>History</button>
             </div>
-            <button id="life-refresh">↻ Refresh</button>
+            <button id="life-refresh"><span aria-hidden="true">↻</span> Refresh</button>
             <button id="life-back">Menu</button>
             <button id="life-close" aria-label="Close" title="Close (Esc)">×</button>
         </header>
@@ -101,7 +101,7 @@
         <div class="tools">
             <h2 id="utilities-title">Utilities</h2>
             <div>
-                <strong>Voice Import</strong>
+                <strong>Import Game Voices</strong>
                 <span>Send all voice samples from active game files to your SYNTH server.</span>
                 <div class="row">
                     <button id="voice-send" aria-label="Send all voice samples">Send All</button>
@@ -109,14 +109,14 @@
             </div>
             <section class="voice-readback" aria-labelledby="voice-heading">
                 <div class="row">
-                    <h3 id="voice-heading">Voice Import Progress</h3>
+                    <h3 id="voice-heading">Import Progress</h3>
                     <button id="voice-stop" aria-label="Stop all voice jobs">Stop</button>
                 </div>
                 <progress id="voice-progress" aria-label="Voice samples processed" hidden></progress>
                 <p id="voice-status" role="status" aria-live="polite" aria-atomic="true"></p>
             </section>
         </div>
-        <footer>Both actions close this menu. Stop cancels all active and queued voice jobs and keeps saved samples.</footer>
+        <footer>Both actions close this menu. Stop keeps samples already imported.</footer>
     </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
@@ -183,7 +183,7 @@
     <main id="focus-chatbox-modal" hidden>
         <div class="workspace">
             <aside id="chat-scene-drawer" class="panel" aria-label="Scene" hidden>
-                <header><h2>Scene</h2><button id="hide-scene" aria-label="Hide scene">◀</button></header>
+                <header><h2>Scene</h2><button id="hide-scene" aria-label="Hide scene" title="Close (Ctrl+[)">◀</button></header>
                 <div class="scene-body">
                     <div class="row sections">
                         <button id="show-npcs" aria-controls="chat-target-list">NPCs</button>
@@ -197,7 +197,7 @@
                     <ul id="chat-target-list"></ul>
                     <section id="notes" hidden>
                         <label for="note">Scene Description</label>
-                        <textarea id="note" rows="4" placeholder="Describe the scene"></textarea>
+                        <textarea id="note" rows="4" placeholder="Describe the scene all NPCs should know about."></textarea>
                         <div class="row">
                             <button id="save">Save</button>
                             <button id="clear">Clear</button>
@@ -249,8 +249,8 @@
                         <output id="mood-status" role="status"></output>
                     </div>
                     <div id="composer" class="row">
-                        <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Say something... Enter sends, Shift+Enter adds a line."></textarea>
-                        <button id="send">Send</button>
+                        <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Say something..."></textarea>
+                        <button id="send" title="Send (Enter). Shift+Enter adds a line.">Send</button>
                         <button id="query" hidden>Check Delivery</button>
                     </div>
                     <div id="chat-suggestions" hidden>
@@ -267,7 +267,7 @@
                             <output id="context-status"></output>
                         </div>
                         <div id="saved-tools" hidden>
-                            <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Saved Conversation...</button>
+                            <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Delete Saved Lines...</button>
                             <div id="saved-options" hidden>
                                 <div class="row" id="saved-counts">
                                     <button id="last-5">Last 5</button><button id="last-10">Last 10</button>
@@ -287,12 +287,11 @@
                 </div>
             </section>
             <aside id="chat-advanced-drawer" class="panel" aria-label="Advanced" hidden>
-                <header><h2>Advanced</h2><button id="hide-advanced" aria-label="Hide advanced">▶</button></header>
+                <header><h2>Advanced</h2><button id="hide-advanced" aria-label="Hide advanced" title="Close (Ctrl+])">▶</button></header>
                 <div class="advanced-body">
                     <div id="advanced-ai"></div>
                     <details open>
                         <summary>Actions</summary>
-                        <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
                         <div class="row npc-actions">
                             <button data-advanced="waitHere" title="Close chat. The NPC waits here until released or the wait expires.">Wait Here</button>
                             <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>
@@ -303,6 +302,7 @@
                             <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">New Portrait</button>
                             <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe View</button>
                         </details>
+                        <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
                     </details>
                 </div>
                 <div class="drawer-footer">
@@ -352,11 +352,11 @@
                 <button id="profile-close">Back</button>
             </header>
             <fieldset id="settings" disabled>
-                <label for="profile-select">Current Profile</label>
+                <label for="profile-select">Assigned Profile</label>
                 <select id="profile-select" aria-describedby="profile-select-hint"></select>
                 <small id="profile-select-hint">Changing this reassigns only this NPC.</small>
                 <div class="row profile-switch-row">
-                    <span id="profile-random-label">Random LLM<small>Picks a random model each reply.</small><small id="profile-random-hint" hidden>Read-only in this menu.</small></span>
+                    <span id="profile-random-label">Random Model<small>Picks a random model each reply.</small><small id="profile-random-hint" hidden>Read-only in this menu.</small></span>
                     <button id="profile-random" role="switch" aria-checked="false" aria-labelledby="profile-random-label"></button>
                 </div>
                 <div class="row profile-switch-row npc-option">
@@ -368,7 +368,7 @@
                     <button id="profile-bgl" role="switch" aria-checked="false" aria-labelledby="profile-bgl-label"></button>
                 </div>
                 <section id="connector-section">
-                    <h3>Configured Connectors</h3>
+                    <h3>Services</h3>
                     <div id="profile-connectors"></div>
                 </section>
                 <section id="roleplay-section" hidden>
@@ -387,7 +387,7 @@
                     </div>
                 </section>
             </fieldset>
-            <button id="profile-refresh">Read Again</button>
+            <button id="profile-refresh">Refresh</button>
         </section>
     </div>
     <p id="status" role="alert" hidden></p>

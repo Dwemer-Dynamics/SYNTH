@@ -124,9 +124,9 @@ function createLifeReader(byId, send, menu, close, dashboard) {
 
     // These reasons describe enrollment at the time it happened, not current NPC behavior.
     const reasons = new Map([
-        ['manual', 'Manual'],
-        ['companion', 'Automatic · Companion observed'],
-        ['met', 'Automatic · Chat threshold reached']
+        ['manual', 'Added Manually'],
+        ['companion', 'Added As Companion'],
+        ['met', 'Added After Chatting']
     ]);
 
     function renderRoster(rows, binding) {
@@ -152,7 +152,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
             if (row.membership === 'enrolled' && (row.enrollmentReason === null || reasons.has(row.enrollmentReason))) {
                 const membership = document.createElement('small');
                 const reason = reasons.get(row.enrollmentReason);
-                membership.textContent = reason ? 'Enrolled · ' + reason : 'Enrolled';
+                membership.textContent = reason || 'Enrolled';
                 name.append(membership);
             }
             form.textContent = row.form;
@@ -166,7 +166,8 @@ function createLifeReader(byId, send, menu, close, dashboard) {
                 const state = document.createElement('span');
                 state.className = 'life-state';
                 state.id = 'life-state-' + index;
-                state.textContent = 'Combat at snapshot: ' + (row.snapshot.inCombat ? 'Yes' : 'No');
+                state.textContent = row.snapshot.inCombat ? 'In Combat' : 'Not In Combat';
+                state.title = 'At the last snapshot';
                 button.setAttribute('aria-describedby', state.id);
                 line.append(state);
             }
