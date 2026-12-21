@@ -49,6 +49,12 @@ class AbstractWorldknowledgeArticle
     #[ORM\Column(name: 'knowledge_class', type: 'text', nullable: true)]
     protected ?string $knowledgeClass = null;
 
+    #[ORM\Column(name: 'retrieval_phrases', type: 'text')]
+    protected string $retrievalPhrases = '';
+
+    #[ORM\Column(name: 'row_sha256', type: 'text')]
+    protected string $rowSha256 = '';
+
     #[ORM\Column(name: 'source_kind', type: 'text')]
     protected string $sourceKind;
 
@@ -67,6 +73,41 @@ class AbstractWorldknowledgeArticle
     #[ORM\Column(name: 'updated_at', type: 'datetime_immutable')]
     protected DateTimeImmutable $updatedAt;
 
+    public function getTopic(): string
+    {
+        return $this->topic;
+    }
+
+    public function getCanonicalTopic(): string
+    {
+        return $this->canonicalTopic;
+    }
+
+    public function getAliases(): string
+    {
+        return $this->aliases;
+    }
+
+    public function getRetrievalPhrases(): string
+    {
+        return $this->retrievalPhrases;
+    }
+
+    public function getRowSha256(): string
+    {
+        return $this->rowSha256;
+    }
+
+    public function getCategory(): ?string
+    {
+        return $this->category;
+    }
+
+    public function getCatalogVersion(): ?string
+    {
+        return $this->catalogVersion;
+    }
+
     /** The row as an array keyed by column name, for pages and tests. @return array<string, mixed> */
     public function toArray(): array
     {
@@ -82,6 +123,8 @@ class AbstractWorldknowledgeArticle
             'is_active' => $this->isActive,
             'knowledge_class_basic' => $this->knowledgeClassBasic,
             'knowledge_class' => $this->knowledgeClass,
+            'retrieval_phrases' => $this->retrievalPhrases,
+            'row_sha256' => $this->rowSha256,
             'source_kind' => $this->sourceKind,
             'tags' => $this->tags,
             'topic_desc_basic' => $this->topicDescBasic,

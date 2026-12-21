@@ -1,31 +1,78 @@
 <?php
 
 // Person articles and the NPCs they describe: the own-article guard and the reader tags of bound NPCs.
+// Reads DB-backed core_worldknowledge_subject + core_worldknowledge_reader_tags when connected and populated,
+// falling back cleanly to data/fallout_worldknowledge_subjects.csv when offline or unseeded.
+
 declare(strict_types=1);
 
 namespace Synth\Managers\WorldKnowledgeManager;
 
-/**
- * Subject bindings of the factory person articles (CHIM 4's Oghma subjects and reader tags).
- *
- * data/fallout_worldknowledge_subjects.csv, written by tools/build-fallout-npc-articles.py, binds each person article
- * to the NPC base records it is about (plugin and local FormID) and lists the reader tags those NPCs carry (home
- * region, community, affiliation). A person article describes what others know of its subject; the subject already
- * has its profile and biography, so the speaking NPC never reads its own article. An article is its own when a
- * binding names the NPC's captured base record, or when it is a person article whose topic is the NPC's name tag.
- */
+use DateTimeImmutable;
+use DateTimeZone;
+use Synth\Core\DbManager\Dao\WorldKnowledgeReaderTagsDao;
+use Synth\Core\DbManager\Dao\WorldKnowledgeSubjectDao;
+use Throwable;
+
 final class PersonSubjects
 {
     private const FILE = 'fallout_worldknowledge_subjects.csv';
 
-    /** @var array<string, list<array{topic: string, tags: list<string>}>>|null bindings by "plugin|last six FormID digits" */
-    private static ?array $bindings = null;
+    /** @var array<string, list<array{topic: string, tags: list<string>}>>|null */
+    private static ?array $csvBindings = null;
+
+    /** @var array<string, list<array{topic: string, tags: list<string>}>>|null */
+    private static ?array $dbBindings = null;
+
+    private static ?object $dbBindingSource = null;
+
+    /** Clears cached DB and CSV bindings (used after catalog sync and in tests). */
+    public static function resetCache(): void
+    {
+        self::$csvBindings = null;
+        self::$dbBindings = null;
+        self::$dbBindingSource = null;
+    }
+
+    /**
+     * Synchronizes subject bindings and reader tags from data/fallout_worldknowledge_subjects.csv into
+     * public.core_worldknowledge_subject and public.core_worldknowledge_reader_tags.
+     *
+     * @return array{csv_rows: int, subject_bindings: int, reader_tag_topics: int, subjects: array{inserted: int, updated: int, unchanged: int}, reader_tags: array{inserted: int, updated: int, unchanged: int}, sha256: string, catalog_version: string}
+     */
+    public static function syncFromCsv(object $db, ?string $rootPath = null, ?string $catalogVersion = null): array
+    {
+        $root = $rootPath ?? dirname(__DIR__, 2);
+        $csvPath = rtrim($root, '/\\') . '/data/' . self::FILE;
+        $version = $catalogVersion !== null && trim($catalogVersion) !== ''
+            ? trim($catalogVersion)
+            : 'subjects-csv';
+        $package = WorldKnowledgeImporter::loadSubjectsCsv($csvPath, $version);
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+
+        $subjectDao = WorldKnowledgeSubjectDao::current($db);
+        $readerTagsDao = WorldKnowledgeReaderTagsDao::current($db);
+        $subjectCounts = $subjectDao->saveRows($package['subjects'], $subjectDao->topicsByKey(), $package['catalog_version'], $now);
+        $readerTagCounts = $readerTagsDao->saveReaderTags($package['reader_tags'], $readerTagsDao->readerTagsByTopic(), $package['catalog_version'], $now);
+
+        self::resetCache();
+
+        return [
+            'csv_rows' => (int) ($package['csv_row_count'] ?? count($package['subjects'])),
+            'subject_bindings' => count($package['subjects']),
+            'reader_tag_topics' => count($package['reader_tags']),
+            'subjects' => $subjectCounts,
+            'reader_tags' => $readerTagCounts,
+            'sha256' => (string) $package['articles_sha256'],
+            'catalog_version' => (string) $package['catalog_version'],
+        ];
+    }
 
     /**
      * Whether $row is the speaking NPC's own article. $npc is the request's NPC row (native callers); null reads the
      * legacy request globals, as the other access checks do.
      */
-    public static function isOwnArticle(array $row, ?array $npc): bool
+    public static function isOwnArticle(array $row, ?array $npc, ?object $db = null): bool
     {
         $name = $npc === null ? strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? '') : strval($npc['npc_name'] ?? '');
         $npc = $npc ?? (\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA') ?? null);
@@ -36,7 +83,7 @@ final class PersonSubjects
         if (strtolower(trim(strval($row['category'] ?? ''))) === 'person' && GameplayKnowledge::tag($name) === $topic) {
             return true;
         }
-        foreach (self::boundTo(is_array($npc) ? $npc : null) as $binding) {
+        foreach (self::boundTo(is_array($npc) ? $npc : null, $db) as $binding) {
             if ($binding['topic'] === $topic) {
                 return true;
             }
@@ -50,10 +97,10 @@ final class PersonSubjects
      *
      * @return list<string>
      */
-    public static function readerTags(array $npc): array
+    public static function readerTags(array $npc, ?object $db = null): array
     {
         $tags = [];
-        foreach (self::boundTo($npc) as $binding) {
+        foreach (self::boundTo($npc, $db) as $binding) {
             array_push($tags, ...$binding['tags']);
         }
 
@@ -65,7 +112,7 @@ final class PersonSubjects
      *
      * @return list<array{topic: string, tags: list<string>}>
      */
-    private static function boundTo(?array $npc): array
+    private static function boundTo(?array $npc, ?object $db = null): array
     {
         $captured = $npc['extended_data'] ?? [];
         if (is_string($captured)) {
@@ -76,24 +123,76 @@ final class PersonSubjects
             return [];
         }
 
-        return self::bindings()[strtolower(trim($captured['base_origin_plugin'])).'|'.strtoupper($match[1])] ?? [];
+        $key = strtolower(trim($captured['base_origin_plugin'])) . '|' . strtoupper($match[1]);
+
+        return self::bindings($db)[$key] ?? [];
     }
 
     /** @return array<string, list<array{topic: string, tags: list<string>}>> */
-    private static function bindings(): array
+    private static function bindings(?object $db = null): array
     {
-        if (self::$bindings !== null) {
-            return self::$bindings;
+        $connection = $db ?? (is_object(\Synth\Bootstrap::db() ?? null) ? \Synth\Bootstrap::db() : null);
+        if (is_object($connection)) {
+            if (self::$dbBindings !== null && self::$dbBindingSource === $connection) {
+                return self::$dbBindings;
+            }
+            $loaded = self::loadFromDatabase($connection);
+            if ($loaded !== null && $loaded !== []) {
+                self::$dbBindings = $loaded;
+                self::$dbBindingSource = $connection;
+
+                return self::$dbBindings;
+            }
         }
-        self::$bindings = [];
-        $handle = @fopen(dirname(__DIR__, 2).'/data/'.self::FILE, 'rb');
+
+        return self::loadFromCsv();
+    }
+
+    /** @return array<string, list<array{topic: string, tags: list<string>}>>|null */
+    private static function loadFromDatabase(object $db): ?array
+    {
+        try {
+            $raw = WorldKnowledgeSubjectDao::current($db)->allWithReaderTags();
+            if ($raw === []) {
+                return null;
+            }
+            $parsed = [];
+            foreach ($raw as $key => $entries) {
+                foreach ($entries as $entry) {
+                    $topic = GameplayKnowledge::tag((string) $entry['topic']);
+                    if ($topic === '') {
+                        continue;
+                    }
+                    $tags = array_values(array_filter(array_map(
+                        static fn (string $tag): string => function_exists('synthWorldKnowledgeNormalizeAccessTag')
+                            ? \synthWorldKnowledgeNormalizeAccessTag($tag)
+                            : strtolower(trim($tag)),
+                        explode(',', (string) $entry['tags'])
+                    )));
+                    $parsed[$key][] = ['topic' => $topic, 'tags' => $tags];
+                }
+            }
+
+            return $parsed;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** @return array<string, list<array{topic: string, tags: list<string>}>> */
+    private static function loadFromCsv(): array
+    {
+        if (self::$csvBindings !== null) {
+            return self::$csvBindings;
+        }
+        self::$csvBindings = [];
+        $handle = @fopen(dirname(__DIR__, 2) . '/data/' . self::FILE, 'rb');
         if ($handle === false) {
-            // No bindings file: only the name-tag rule applies.
-            return self::$bindings;
+            return self::$csvBindings;
         }
         try {
             if (fgetcsv($handle, 0, ',', '"', '\\') !== ['plugin', 'formid', 'topic', 'reader_tags']) {
-                return self::$bindings;
+                return self::$csvBindings;
             }
             while (($row = fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
                 if (count($row) !== 4 || preg_match('/^[0-9A-F]{2}([0-9A-F]{6})$/', strval($row[1]), $match) !== 1) {
@@ -103,13 +202,18 @@ final class PersonSubjects
                 if ($topic === '') {
                     continue;
                 }
-                $tags = array_values(array_filter(array_map('synthWorldKnowledgeNormalizeAccessTag', explode(',', strval($row[3])))));
-                self::$bindings[strtolower(trim(strval($row[0]))).'|'.$match[1]][] = ['topic' => $topic, 'tags' => $tags];
+                $tags = array_values(array_filter(array_map(
+                    static fn (string $tag): string => function_exists('synthWorldKnowledgeNormalizeAccessTag')
+                        ? \synthWorldKnowledgeNormalizeAccessTag($tag)
+                        : strtolower(trim($tag)),
+                    explode(',', strval($row[3]))
+                )));
+                self::$csvBindings[strtolower(trim(strval($row[0]))) . '|' . $match[1]][] = ['topic' => $topic, 'tags' => $tags];
             }
         } finally {
             fclose($handle);
         }
 
-        return self::$bindings;
+        return self::$csvBindings;
     }
 }

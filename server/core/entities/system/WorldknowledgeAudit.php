@@ -1,6 +1,7 @@
 <?php
 
-// One row of core_worldknowledge_audit as pages and managers see it, copied out of the mapped row so changing it never touches the database.
+// Stores and reads the latest correlated World Knowledge retrieval decisions in a bounded 1,000-slot ring buffer.
+// Privacy-preserving: zero PII, zero raw player input, and zero NPC tags are persisted or returned.
 
 declare(strict_types=1);
 
@@ -8,11 +9,15 @@ namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\WorldknowledgeAuditDao;
 use Synth\Core\Entities\Base\AbstractWorldknowledgeAudit;
+use Throwable;
 
-/** One row of core_worldknowledge_audit. */
+/** One row of core_worldknowledge_audit plus bounded 1,000-slot request_id-correlated ring operations. */
 final class WorldknowledgeAudit extends AbstractWorldknowledgeAudit
 {
     use CopiesMappedEntity;
+
+    public const RETAINED = WorldknowledgeAuditDao::RETAINED;
+    public const ROUTING = WorldknowledgeAuditDao::ROUTING_OUTCOMES;
 
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractWorldknowledgeAudit $mapped): self
@@ -20,11 +25,53 @@ final class WorldknowledgeAudit extends AbstractWorldknowledgeAudit
         return self::copyOf($mapped);
     }
 
+    /** Accepts only lowercase/canonical UUID correlation strings. */
+    public static function validRequestId(?string $id): bool
+    {
+        return $id !== null && preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i', $id) === 1;
+    }
+
     /**
-     * One page of retrieval decisions, newest first, with the matching total. $matchedOnly keeps grounded and
-     * fallback_succeeded rows; $status ('' for any) is one exact status. Each row is projected for the audit page: topic
-     * names, the articles a character received or was refused, the access decisions without article bodies (only their
-     * length), and the fallback's outcome. Article text and the stored settings never leave the server here.
+     * Writes at most one bounded privacy-preserving ring record correlated by UUID request_id.
+     * Silently skips invalid request IDs or unavailable databases so retrieval is never interrupted.
+     *
+     * @param list<array<string, mixed>> $topics
+     */
+    public static function recordRing(
+        ?string $requestId,
+        string $status,
+        string $routing,
+        array $topics,
+        ?object $db = null
+    ): void {
+        if (!self::validRequestId($requestId)) {
+            return;
+        }
+        try {
+            WorldknowledgeAuditDao::current($db)->recordRing($requestId, $status, $routing, $topics);
+        } catch (Throwable) {
+            // Optional audit must never disrupt dialogue retrieval.
+        }
+    }
+
+    /**
+     * Reads one bounded page of ring-buffer audit rows, newest first, with optional exact routing and request_id filters.
+     *
+     * @return array{items: list<array<string, mixed>>, has_more: bool}
+     */
+    public static function pageRing(
+        int $limit,
+        int $offset,
+        ?string $routing = null,
+        ?string $requestId = null,
+        ?object $db = null
+    ): array {
+        return WorldknowledgeAuditDao::current($db)->pageRing($limit, $offset, $routing, $requestId);
+    }
+
+    /**
+     * One page of retrieval decisions, newest first, with matching total (control panel compatibility view).
+     * Never exposes raw player input or NPC tags for ring rows.
      *
      * @return array{total: int, items: list<array<string, mixed>>}
      */
@@ -67,27 +114,30 @@ final class WorldknowledgeAudit extends AbstractWorldknowledgeAudit
                 if (!is_array($decision)) {
                     continue;
                 }
-                $view = array_intersect_key($decision, array_flip(['topic', 'level', 'reason', 'matched', 'source', 'quest_rules']));
+                $view = array_intersect_key($decision, array_flip(['topic', 'level', 'reason', 'matched', 'source', 'quest_rules', 'description_chars']));
                 if (array_key_exists('description', $decision)) {
                     $view['description_chars'] = strlen((string) (is_scalar($decision['description']) ? $decision['description'] : ''));
                 }
                 $access[] = $view;
             }
             $fallback = $json($row['fallback']);
-            $tags = array_values(array_filter($json($row['context_tags']), 'is_scalar'));
 
             return [
                 'audit_id' => (int) $row['audit_id'],
+                'slot' => $row['slot'] === null ? null : (int) $row['slot'],
+                'request_id' => $row['request_id'],
+                'routing_outcome' => (string) ($row['routing_outcome'] ?? 'not_attempted'),
+                'topics' => $json($row['topics'] ?? '[]'),
                 'created_at' => (string) $row['created_at'],
                 'status' => (string) $row['status'],
                 'request_type' => (string) $row['request_type'],
-                'npc_name' => $row['npc_name'],
-                'input_text' => (string) $row['input_text'],
+                'npc_name' => null,
+                'input_text' => '',
                 'catalog_version' => $row['catalog_version'],
                 'algorithm_version' => (string) $row['algorithm_version'],
                 'grounded_topics' => $topics($json($row['grounded_matches'])),
                 'rejected_topics' => $topics($json($row['rejected_candidates'])),
-                'context_tags' => array_slice(array_map('strval', $tags), 0, 60),
+                'context_tags' => [],
                 'shared' => $shared,
                 'withheld' => $withheld,
                 'access' => $access,

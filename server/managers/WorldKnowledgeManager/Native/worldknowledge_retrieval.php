@@ -85,10 +85,44 @@ if (!function_exists('synthWorldKnowledgeFetchSearchIndex')) {
     function synthWorldKnowledgeFetchSearchIndex(object $db): array
     {
         $effectiveSql = <<<'SQL'
-            SELECT entry_id, topic, canonical_topic, coalesce(aliases, '') AS aliases,
-                   coalesce(category, '') AS category, coalesce(source_kind, 'factory') AS source_kind,
-                   coalesce(catalog_id, '') AS catalog_id, coalesce(catalog_version, '') AS catalog_version
-              FROM synth.worldknowledge_effective
+            SELECT a.entry_id, a.topic, a.canonical_topic,
+                   CASE
+                       WHEN coalesce(btrim(c.aliases), '') <> '' AND coalesce(btrim(a.aliases), '') <> '' THEN a.aliases || ', ' || c.aliases
+                       WHEN coalesce(btrim(c.aliases), '') <> '' THEN c.aliases
+                       ELSE coalesce(a.aliases, '')
+                   END AS aliases,
+                   coalesce(a.retrieval_phrases, '') AS retrieval_phrases,
+                   coalesce(NULLIF(btrim(c.category), ''), a.category, '') AS category,
+                   CASE WHEN c.topic IS NOT NULL THEN 'factory+custom' ELSE 'factory' END AS source_kind,
+                   coalesce(a.catalog_id, '') AS catalog_id,
+                   coalesce(a.catalog_version, '') AS catalog_version
+              FROM public.core_worldknowledge_article a
+              JOIN public.core_worldknowledge_catalog cat
+                ON cat.catalog_id = a.catalog_id AND cat.catalog_version = a.catalog_version AND cat.is_active
+              LEFT JOIN public.core_worldknowledge_custom c
+                ON c.topic = a.canonical_topic AND c.kind = 'addition'
+             WHERE a.source_kind = 'factory' AND a.is_active
+            UNION ALL
+            SELECT (-abs(hashtext(c.topic))::bigint) AS entry_id, c.topic, c.topic AS canonical_topic,
+                   coalesce(c.aliases, '') AS aliases,
+                   ''::text AS retrieval_phrases,
+                   coalesce(c.category, '') AS category,
+                   'custom'::text AS source_kind,
+                   ''::text AS catalog_id,
+                   ''::text AS catalog_version
+              FROM public.core_worldknowledge_custom c
+             WHERE c.kind = 'custom_only'
+            UNION ALL
+            SELECT wk.entry_id, wk.topic, wk.canonical_topic,
+                   coalesce(wk.aliases, '') AS aliases,
+                   coalesce(wk.retrieval_phrases, '') AS retrieval_phrases,
+                   coalesce(wk.category, '') AS category,
+                   'custom'::text AS source_kind,
+                   ''::text AS catalog_id,
+                   ''::text AS catalog_version
+              FROM public.core_worldknowledge_article wk
+             WHERE wk.source_kind = 'custom' AND wk.is_active
+               AND NOT EXISTS (SELECT 1 FROM public.core_worldknowledge_custom c WHERE c.topic = wk.canonical_topic)
              ORDER BY canonical_topic
             SQL;
         $fallbackSql = <<<'SQL'
@@ -149,18 +183,41 @@ if (!function_exists('synthWorldKnowledgeFetchArticlesByTopics')) {
         }
         $params = array_values($wanted);
         $placeholders = implode(',', array_fill(0, count($params), '?'));
-        $effectiveSql = "SELECT entry_id, topic, aliases, canonical_topic, topic_desc, knowledge_class, "
-            . "topic_desc_basic, knowledge_class_basic, tags, category, source_kind, catalog_id, "
-            . "catalog_version, is_active "
+        $effectiveSql = "SELECT COALESCE(a.entry_id, (-abs(hashtext(c.topic))::bigint)) AS entry_id, "
+            . "COALESCE(a.topic, c.topic) AS topic, "
+            . "COALESCE(a.canonical_topic, c.topic) AS canonical_topic, "
+            . "COALESCE(a.aliases, '') AS factory_aliases, "
+            . "COALESCE(a.retrieval_phrases, '') AS retrieval_phrases, "
+            . "a.topic_desc AS f_advanced_text, a.knowledge_class AS f_advanced_tags, "
+            . "a.topic_desc_basic AS f_basic_text, a.knowledge_class_basic AS f_basic_tags, "
+            . "a.tags AS f_tags, a.category AS f_category, "
+            . "a.catalog_id, a.catalog_version, "
+            . "(a.canonical_topic IS NOT NULL) AS has_factory, "
+            . "c.topic AS custom_topic, c.kind AS c_kind, c.source AS c_source, "
+            . "c.advanced_text AS c_advanced_text, c.advanced_tags AS c_advanced_tags, "
+            . "c.basic_text AS c_basic_text, c.basic_tags AS c_basic_tags, "
+            . "c.aliases AS c_aliases, c.tags AS c_tags, c.category AS c_category "
+            . "FROM (SELECT wk.* FROM public.core_worldknowledge_article wk "
+            . "JOIN public.core_worldknowledge_catalog cat ON cat.catalog_id = wk.catalog_id "
+            . "AND cat.catalog_version = wk.catalog_version AND cat.is_active "
+            . "WHERE wk.source_kind = 'factory' AND wk.is_active) a "
+            . "FULL OUTER JOIN public.core_worldknowledge_custom c ON c.topic = a.canonical_topic "
+            . "WHERE a.canonical_topic IN ({$placeholders}) OR c.topic IN ({$placeholders})";
+        $fallbackSql = "SELECT entry_id, topic, coalesce(aliases, '') AS aliases, canonical_topic, "
+            . "topic_desc, knowledge_class, topic_desc_basic, knowledge_class_basic, tags, category, "
+            . "source_kind, catalog_id, catalog_version, is_active "
             . "FROM synth.worldknowledge_effective "
             . "WHERE canonical_topic IN ({$placeholders})";
-        $fallbackSql = "SELECT entry_id, topic, ''::text AS aliases, lower(btrim(split_part(topic, ',', 1))) AS canonical_topic, "
-            . "topic_desc, knowledge_class, topic_desc_basic, knowledge_class_basic, tags, category, "
-            . "'custom'::text AS source_kind, NULL::text AS catalog_id, NULL::text AS catalog_version, TRUE AS is_active "
-            . "FROM public.core_worldknowledge_article "
-            . "WHERE lower(btrim(split_part(topic, ',', 1))) IN ({$placeholders})";
 
-        $rows = synthWorldKnowledgeQueryRows($db, $effectiveSql, $params, $fallbackSql, $params);
+        $rows = synthWorldKnowledgeQueryRows($db, $effectiveSql, [...$params, ...$params], $fallbackSql, $params);
+        $joinText = static function (?string $a, ?string $b): string {
+            $parts = array_filter([trim((string) $a), trim((string) $b)], static fn (string $v): bool => $v !== '');
+            return implode("\n\n", $parts);
+        };
+        $joinCsv = static function (?string $a, ?string $b): string {
+            $parts = array_filter([trim((string) $a), trim((string) $b)], static fn (string $v): bool => $v !== '');
+            return implode(', ', $parts);
+        };
         $byTopic = [];
         foreach ($rows as $row) {
             if (!is_array($row)) {
@@ -169,8 +226,76 @@ if (!function_exists('synthWorldKnowledgeFetchArticlesByTopics')) {
             $canonical = synthWorldKnowledgeNormalizeCanonicalTopic(strval(
                 $row['canonical_topic'] ?? synthWorldKnowledgeCanonicalTopic(strval($row['topic'] ?? ''))
             ));
-            if ($canonical !== '' && isset($wanted[$canonical])) {
+            if ($canonical === '' || !isset($wanted[$canonical])) {
+                continue;
+            }
+            if (array_key_exists('has_factory', $row)) {
+                $hasFactory = $row['has_factory'] === true || $row['has_factory'] === 't' || $row['has_factory'] === 1 || $row['has_factory'] === '1';
+                $hasCustom = $row['custom_topic'] !== null;
+                $factory = $hasFactory ? [
+                    'basic_text' => (string) ($row['f_basic_text'] ?? ''),
+                    'basic_tags' => (string) ($row['f_basic_tags'] ?? ''),
+                    'advanced_text' => (string) ($row['f_advanced_text'] ?? ''),
+                    'advanced_tags' => (string) ($row['f_advanced_tags'] ?? ''),
+                ] : null;
+                $custom = $hasCustom ? [
+                    'kind' => (string) ($row['c_kind'] ?? ($hasFactory ? 'addition' : 'custom_only')),
+                    'source' => (string) ($row['c_source'] ?? 'manual'),
+                    'basic_text' => $row['c_basic_text'] === null ? null : (string) $row['c_basic_text'],
+                    'basic_tags' => $row['c_basic_tags'] === null ? null : (string) $row['c_basic_tags'],
+                    'advanced_text' => $row['c_advanced_text'] === null ? null : (string) $row['c_advanced_text'],
+                    'advanced_tags' => $row['c_advanced_tags'] === null ? null : (string) $row['c_advanced_tags'],
+                ] : null;
+                $sourceKind = $hasFactory
+                    ? ($hasCustom ? 'factory+custom' : 'factory')
+                    : 'custom';
+                $byTopic[$canonical] = [
+                    'entry_id' => $row['entry_id'],
+                    'topic' => (string) $row['topic'],
+                    'canonical_topic' => $canonical,
+                    'aliases' => $joinCsv((string) ($row['factory_aliases'] ?? ''), $row['c_aliases'] ?? null),
+                    'retrieval_phrases' => (string) ($row['retrieval_phrases'] ?? ''),
+                    'topic_desc' => $joinText($factory['advanced_text'] ?? null, $custom['advanced_text'] ?? null),
+                    'knowledge_class' => $joinCsv($factory['advanced_tags'] ?? null, $custom['advanced_tags'] ?? null),
+                    'topic_desc_basic' => $joinText($factory['basic_text'] ?? null, $custom['basic_text'] ?? null),
+                    'knowledge_class_basic' => $joinCsv($factory['basic_tags'] ?? null, $custom['basic_tags'] ?? null),
+                    'tags' => trim((string) ($row['c_tags'] ?? '')) !== '' ? (string) $row['c_tags'] : (string) ($row['f_tags'] ?? ''),
+                    'category' => trim((string) ($row['c_category'] ?? '')) !== '' ? (string) $row['c_category'] : (string) ($row['f_category'] ?? ''),
+                    'source_kind' => $sourceKind,
+                    'standalone' => !$hasFactory,
+                    'catalog_id' => $row['catalog_id'] ?? null,
+                    'catalog_version' => $row['catalog_version'] ?? null,
+                    'is_active' => true,
+                    'factory' => $factory,
+                    'custom' => $custom,
+                ];
+            } else {
                 $byTopic[$canonical] = $row;
+            }
+        }
+        // Active legacy custom rows in core_worldknowledge_article (without a core_worldknowledge_custom overlay)
+        // continue to serve as legacy custom rows for backward compatibility with direct article-table writers.
+        $legacyTopics = array_values(array_filter(
+            array_keys($wanted),
+            static fn (string $topic): bool => !isset($byTopic[$topic]) || ($byTopic[$topic]['custom'] ?? null) === null
+        ));
+        if ($legacyTopics !== []) {
+            $lPlace = implode(',', array_fill(0, count($legacyTopics), '?'));
+            $legacySql = "SELECT entry_id, topic, coalesce(aliases, '') AS aliases, canonical_topic, "
+                . "coalesce(retrieval_phrases, '') AS retrieval_phrases, "
+                . "topic_desc, knowledge_class, topic_desc_basic, knowledge_class_basic, tags, category, "
+                . "source_kind, catalog_id, catalog_version, is_active "
+                . "FROM public.core_worldknowledge_article "
+                . "WHERE source_kind = 'custom' AND is_active AND canonical_topic IN ({$lPlace})";
+            foreach (synthWorldKnowledgeQueryRows($db, $legacySql, $legacyTopics, $legacySql, $legacyTopics) as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $canonical = synthWorldKnowledgeNormalizeCanonicalTopic(strval($row['canonical_topic'] ?? ''));
+                if ($canonical !== '' && isset($wanted[$canonical])) {
+                    $row['standalone'] = !isset($byTopic[$canonical]) || ($byTopic[$canonical]['factory'] ?? null) === null;
+                    $byTopic[$canonical] = $row;
+                }
             }
         }
         foreach (synthQuestAccessCatalogRows() as $questRow) {

@@ -66,11 +66,17 @@ class AbstractWorldknowledgeAudit
     #[ORM\Column(name: 'rejected_candidates', type: 'json', options: ['jsonb' => true])]
     protected mixed $rejectedCandidates = null;
 
+    #[ORM\Column(name: 'request_id', type: 'guid', nullable: true)]
+    protected ?string $requestId = null;
+
     #[ORM\Column(name: 'request_type', type: 'text')]
     protected string $requestType;
 
     #[ORM\Column(name: 'retrieval_elapsed_ms', type: 'decimal', precision: 38, scale: 10)]
     protected string $retrievalElapsedMs;
+
+    #[ORM\Column(name: 'routing_outcome', type: 'string', length: 20)]
+    protected string $routingOutcome = 'not_attempted';
 
     #[ORM\Column(name: 'selected_articles', type: 'json', options: ['jsonb' => true])]
     protected mixed $selectedArticles = null;
@@ -78,11 +84,17 @@ class AbstractWorldknowledgeAudit
     #[ORM\Column(type: 'json', options: ['jsonb' => true])]
     protected mixed $settings = null;
 
+    #[ORM\Column(type: 'smallint')]
+    protected int $slot = 0;
+
     #[ORM\Column(type: 'text')]
     protected string $status;
 
     #[ORM\Column(name: 'tag_decisions', type: 'json', options: ['jsonb' => true])]
     protected mixed $tagDecisions = null;
+
+    #[ORM\Column(type: 'json', options: ['jsonb' => true])]
+    protected mixed $topics = [];
 
     /** The row as an array keyed by column name, for pages and tests. @return array<string, mixed> */
     public function toArray(): array
@@ -105,12 +117,16 @@ class AbstractWorldknowledgeAudit
             'npc_name' => $this->npcName,
             'prompt_hash' => $this->promptHash,
             'rejected_candidates' => $this->rejectedCandidates,
+            'request_id' => $this->requestId,
             'request_type' => $this->requestType,
             'retrieval_elapsed_ms' => $this->retrievalElapsedMs,
+            'routing_outcome' => $this->routingOutcome,
             'selected_articles' => $this->selectedArticles,
             'settings' => $this->settings,
+            'slot' => $this->slot,
             'status' => $this->status,
             'tag_decisions' => $this->tagDecisions,
+            'topics' => $this->topics,
         ];
     }
 }

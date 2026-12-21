@@ -76,12 +76,20 @@ class CatalogVersionDao
     /** Row counts of the core catalog tables that readiness requires to be non-empty. @return array<string, int> */
     public function catalogCounts(): array
     {
-        $row = $this->connection()->fetchAssociative(
+        $connection = $this->connection();
+        $row = $connection->fetchAssociative(
             'SELECT (SELECT count(*) FROM public.core_npc_biography_template) AS bio_templates,
                 (SELECT count(*) FROM public.core_worldknowledge_article) AS worldknowledge_articles,
                 (SELECT count(*) FROM public.core_item_description) AS item_descriptions'
         );
+        $counts = array_map('intval', $row ?: []);
+        if (trim((string) ($connection->fetchOne("SELECT to_regclass('public.core_worldknowledge_subject')") ?: '')) !== '') {
+            $counts['worldknowledge_subjects'] = (int) $connection->fetchOne('SELECT count(*) FROM public.core_worldknowledge_subject');
+        }
+        if (trim((string) ($connection->fetchOne("SELECT to_regclass('public.core_worldknowledge_reader_tags')") ?: '')) !== '') {
+            $counts['worldknowledge_reader_tags'] = (int) $connection->fetchOne('SELECT count(*) FROM public.core_worldknowledge_reader_tags');
+        }
 
-        return array_map('intval', $row ?: []);
+        return $counts;
     }
 }

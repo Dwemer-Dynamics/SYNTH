@@ -102,8 +102,14 @@ final class CatalogSync
                     $summary['item_descriptions'] += count($content['items']);
                 }
             } else {
-                $summary['world_articles'] = count(synthWorldKnowledgeLoadFactoryCatalog($root)['rows']);
+                $bundled = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeImporter::loadBundled($root);
+                $summary['world_articles'] = $bundled['primary']['row_count'];
                 $summary['npc_access_tags'] = count(synthWorldKnowledgeLoadNpcAccessTags($root));
+                $subjects = $bundled['supplements']['subjects'] ?? null;
+                if (is_array($subjects)) {
+                    $summary['subject_bindings'] = count($subjects['subjects'] ?? []);
+                    $summary['reader_tag_topics'] = count($subjects['reader_tags'] ?? []);
+                }
             }
             $summaries[] = $summary;
         }
@@ -129,6 +135,14 @@ final class CatalogSync
             $due = $force || ($installed[$pack['pack_id']]['content_sha256'] ?? null) !== $pack['content_sha256']
                 || ($fillEmptyProfiles && $pack['kind'] === 'fallout4_content');
             if (!$due) {
+                if ($pack['kind'] === 'worldknowledge' && self::subjectsMissing($db, $root)) {
+                    if ($dryRun) {
+                        $results[] = $result + ['result' => 'would_import', 'subjects_missing' => true];
+                    } else {
+                        $results[] = $result + ['result' => 'imported', 'report' => self::syncSubjectsOnly($db, $root)];
+                    }
+                    continue;
+                }
                 $results[] = $result + ['result' => 'current'];
                 continue;
             }
@@ -191,6 +205,52 @@ final class CatalogSync
         }
 
         return $rows;
+    }
+
+    /** Tells whether the WK subject/reader-tag tables exist yet are empty while the shipped subjects CSV is readable. */
+    private static function subjectsMissing(object $db, string $root): bool
+    {
+        $subjectsCsv = rtrim($root, '/\\') . '/data/fallout_worldknowledge_subjects.csv';
+        if (!is_readable($subjectsCsv)) {
+            return false;
+        }
+        $counts = CatalogVersionDao::current($db)->catalogCounts();
+
+        return (array_key_exists('worldknowledge_subjects', $counts) && $counts['worldknowledge_subjects'] === 0)
+            || (array_key_exists('worldknowledge_reader_tags', $counts) && $counts['worldknowledge_reader_tags'] === 0);
+    }
+
+    /** Seeds core_worldknowledge_subject & core_worldknowledge_reader_tags on an upgraded DB under the catalog lock. */
+    private static function syncSubjectsOnly(object $db, string $root): array
+    {
+        $stateDao = \Synth\Core\DbManager\Dao\WorldKnowledgeCatalogStateDao::current($db);
+
+        return $stateDao->withLock(static function () use ($db, $root, $stateDao): array {
+            $catalogVersion = $stateDao->currentCatalogVersion()
+                ?? (\Synth\Core\DbManager\Dao\WorldknowledgeCatalogDao::current($db)->active()['catalog_version'] ?? null)
+                ?? 'bundled';
+            $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+            $report = \Synth\Managers\WorldKnowledgeManager\PersonSubjects::syncFromCsv($db, $root, (string) $catalogVersion);
+            $stateDao->writeSupplementMarker(
+                'subjects',
+                $report['catalog_version'],
+                $report['sha256'],
+                $report['sha256'],
+                0,
+                $now,
+                [
+                    'csv_row_count' => $report['csv_rows'],
+                    'subject_count' => $report['subject_bindings'],
+                    'reader_tag_topics' => $report['reader_tag_topics'],
+                ]
+            );
+
+            return [
+                'subjects_installed' => $report['subject_bindings'],
+                'reader_tag_topics_installed' => $report['reader_tag_topics'],
+                'synchronized' => true,
+            ];
+        });
     }
 
     /** Imports one pack and records its checksum in one transaction; any failure rolls both back. */
