@@ -295,37 +295,45 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
         ? ($row['topic_desc'] ?? '') : ($questGates['advanced']['description'] ?? '')));
     $basicText = trim(strval($questGates === null
         ? ($row['topic_desc_basic'] ?? '') : ($questGates['basic']['description'] ?? '')));
+    // This playthrough's quest-stage appends join an article outside the quest gate (chevo's Dynamic Oghma).
+    $questRules = ['advanced' => [], 'basic' => []];
+    if ($questGates === null) {
+        $updated = \Synth\Managers\WorldKnowledgeManager\QuestStageUpdates::texts($row, $advancedText, $basicText);
+        [$advancedText, $basicText, $questRules] = [$updated['advanced'], $updated['basic'], $updated['rules']];
+    }
+    $withRules = static fn (array $decision, string $level): array => $questRules[$level] === []
+        ? $decision : $decision + ['quest_rules' => $questRules[$level]];
     $advancedQuestAllowed = $questGates === null || ($questGates['advanced']['allowed'] ?? false) === true;
     $basicQuestAllowed = $questGates === null || ($questGates['basic']['allowed'] ?? false) === true;
     if ($advancedQuestAllowed && in_array('knowall', $normalizedTags, true) && $advancedText !== '') {
-        return [
+        return $withRules([
             'topic' => $topic,
             'level' => 'advanced',
             'reason' => $questGates === null ? 'knowall' : $questGates['advanced']['reason'],
             'matched' => array_values(array_unique(array_merge(['knowall'], $questGates['advanced']['matched'] ?? []))),
             'description' => $advancedText,
-        ];
+        ], 'advanced');
     }
     $advanced = synthWorldKnowledgeClassDecision(strval($row['knowledge_class'] ?? ''), $normalizedTags);
     if ($advancedQuestAllowed && $advanced['allowed'] && $advancedText !== '') {
-        return [
+        return $withRules([
             'topic' => $topic,
             'level' => 'advanced',
             'reason' => $questGates === null ? $advanced['reason'] : $questGates['advanced']['reason'],
             'matched' => array_values(array_unique(array_merge($advanced['matched'], $questGates['advanced']['matched'] ?? []))),
             'description' => $advancedText,
-        ];
+        ], 'advanced');
     }
 
     $basic = synthWorldKnowledgeClassDecision(strval($row['knowledge_class_basic'] ?? ''), $normalizedTags, true);
     if ($basicQuestAllowed && $basic['allowed'] && $basicText !== '') {
-        return [
+        return $withRules([
             'topic' => $topic,
             'level' => 'basic',
             'reason' => $questGates === null ? $basic['reason'] : $questGates['basic']['reason'],
             'matched' => array_values(array_unique(array_merge($basic['matched'], $questGates['basic']['matched'] ?? []))),
             'description' => $basicText,
-        ];
+        ], 'basic');
     }
 
     return [

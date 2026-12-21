@@ -21,8 +21,8 @@ The reads over `core_runtime_context`, `core_protocol_event` and `synth.actor_id
 
 ## Quest memory (chevo `QuestEngine/QuestProgress`)
 
-chevo watches the quest stages its Dynamic Oghma rules name. SYNTH now ships those rules (`QuestStageRules`), but
-nothing applies them yet (see Not built), so the watch set is still the player's own journal: the flat client reports every native quest transition, and ingress admits one only with a
+chevo watches the quest stages its Dynamic Oghma rules name. SYNTH ships those rules (`QuestStageRules`, applied to
+World Knowledge articles by `WorldKnowledgeManager\QuestStageUpdates`), but the watch set is still the player's own journal: the flat client reports every native quest transition, and ingress admits one only with a
 journal witness that showed the quest. `synth_protocol_persist_quest_events` and `synth_protocol_persist_active_quests`
 hand the admitted steps to `QuestMilestones`, which keeps each once per playthrough in `core_quest_milestone`
 (`QuestMilestone`, `QuestMilestoneDao`), with the game time it was first seen.
@@ -131,9 +131,8 @@ active quests.
 ## Not built
 
 - chevo's watch and progress routes: the watch set comes from Dynamic Oghma rules (P25).
-- Applying the quest-stage rules: `QuestStageRules::fired()` gives the appends of a reached stage and `watched()` the
-  stages to watch, but no reader merges the appends into World Knowledge articles yet (chevo's per-playthrough
-  `core_oghma_update` layer).
+- A rule-driven watch set: `QuestStageRules::watched()` lists the stages to watch, but the client still reports only
+  journal quests, so a stage the journal skips never fires its rule.
 - Authored quests: game-placed NPCs, items and letters in drafts and quests (chevo
   `QuestAssetSync`, needs client code), a Pip-Boy quest entry for authored quests (client), and
   progress from an NPC's own line (chevo's player-only switch off).
