@@ -41,8 +41,9 @@ def fields(data):
         raise ValueError('Dangling extended subrecord')
 
 
-def strings(root, stem):
-    loose = root / 'Strings' / (stem + '_en.STRINGS')
+def strings(root, stem, table='strings'):
+    """Load one English string table: strings, or the length-prefixed dlstrings and ilstrings."""
+    loose = root / 'Strings' / (stem + '_en.' + table.upper())
     sources = []
     if loose.is_file():
         data = loose.read_bytes()
@@ -60,7 +61,7 @@ def strings(root, stem):
             for i in range(count):
                 size = struct.unpack('<H', stream.read(2))[0]
                 name = stream.read(size).decode('utf-8')
-                if name.replace('\\', '/').lower() == 'strings/' + stem.lower() + '_en.strings':
+                if name.replace('\\', '/').lower() == 'strings/' + stem.lower() + '_en.' + table:
                     if index is not None:
                         raise ValueError('Duplicate strings archive entry')
                     index, entry = i, name
@@ -87,15 +88,65 @@ def strings(root, stem):
         key, offset = struct.unpack_from('<II', data, 8 + i * 8)
         if key in result or offset >= size:
             raise ValueError('Invalid string identity')
-        end = data.find(b'\0', start + offset)
-        if end < 0:
+        if table == 'strings':
+            begin = start + offset
+            end = data.find(b'\0', begin)
+        else:
+            begin = start + offset + 4
+            end = begin + struct.unpack_from('<I', data, start + offset)[0] - 1
+        if end < begin or end > len(data):
             raise ValueError('Unterminated string entry')
-        text = data[start + offset:end]
+        text = data[begin:end]
         try:
             result[key] = text.decode('utf-8')
         except UnicodeDecodeError:
             result[key] = text.decode('cp1252')
     return result, sources, None
+
+
+def records(data, plugin, wanted):
+    """Yield (offset, sig, flags, form, body, groups) for wanted records in file order, body decompressed.
+
+    groups is the live stack of enclosing GRUP (type, label) pairs. Top-level groups of other record types are
+    skipped unread; the CELL and WRLD trees are entered when cells or placed references are wanted.
+    """
+    deep = bool(wanted & {b'CELL', b'WRLD', b'ACHR', b'REFR'})
+    pos = 0
+    ends = [len(data)]
+    groups = []
+    while pos < len(data):
+        while len(ends) > 1 and pos == ends[-1]:
+            ends.pop()
+            groups.pop()
+        if pos + 24 > ends[-1]:
+            raise ValueError('Truncated record header: ' + plugin)
+        sig, size, flags, form = struct.unpack_from('<4sIII', data, pos)
+        if sig == b'GRUP':
+            if size < 24 or pos + size > ends[-1]:
+                raise ValueError('Invalid group boundary')
+            label = data[pos + 8:pos + 12]
+            if form == 0 and label not in wanted and not (deep and label in (b'CELL', b'WRLD')):
+                pos += size
+                continue
+            ends.append(pos + size)
+            groups.append((form, flags))
+            pos += 24
+            continue
+        offset, end = pos, pos + 24 + size
+        if end > ends[-1]:
+            raise ValueError('Invalid record boundary')
+        pos = end
+        if sig not in wanted:
+            continue
+        body = data[offset + 24:end]
+        if flags & 0x40000:
+            if len(body) < 4:
+                raise ValueError('Invalid compressed record')
+            expected = struct.unpack_from('<I', body)[0]
+            body = zlib.decompress(body[4:])
+            if len(body) != expected:
+                raise ValueError('Invalid compressed record')
+        yield offset, sig, flags, form, body, groups
 
 
 def export(root):
@@ -112,40 +163,13 @@ def export(root):
         labels, source, strings_error = strings(root, path.stem)
         masters = []
         localized = False
-        pos = 0
-        ends = [len(data)]
         counts = {'NPC_': 0, 'ACHR': 0}
         unresolved = 0
         header_seen = False
-        while pos < len(data):
-            while len(ends) > 1 and pos == ends[-1]:
-                ends.pop()
-            if pos + 24 > ends[-1]:
-                raise ValueError('Truncated record header: ' + plugin)
-            sig, size, flags, form = struct.unpack_from('<4sIII', data, pos)
-            if sig == b'GRUP':
-                if size < 24 or pos + size > ends[-1]:
-                    raise ValueError('Invalid group boundary')
-                ends.append(pos + size)
-                pos += 24
-                continue
-            end = pos + 24 + size
-            if end > ends[-1]:
-                raise ValueError('Invalid record boundary')
-            body = data[pos + 24:end]
-            pos = end
-            if sig not in (b'TES4', b'NPC_', b'ACHR'):
-                continue
-            if flags & 0x40000:
-                if len(body) < 4:
-                    raise ValueError('Invalid compressed record')
-                expected = struct.unpack_from('<I', body)[0]
-                body = zlib.decompress(body[4:])
-                if len(body) != expected:
-                    raise ValueError('Invalid compressed record')
+        for offset, sig, flags, form, body, _ in records(data, plugin, {b'TES4', b'NPC_', b'ACHR'}):
             parts = list(fields(body))
             if sig == b'TES4':
-                if header_seen or pos != 24 + size:
+                if header_seen or offset != 0:
                     raise ValueError('Duplicate or misplaced TES4 header')
                 header_seen = True
                 if not parts or parts[0][0] != b'HEDR' or len(parts[0][1]) != 12:
