@@ -189,8 +189,8 @@ long rumors are told. `WORLDKNOWLEDGE_RUMOR_JUDGE` (global, off) adds the rumor 
 the advanced level also lists the NPC's other name forms, close associates (other pack NPCs' name tags) or a small
 community class, and the basic level a region, community or location tag (`diamond_city`, `vault_81`, `acadia`...).
 The quest gate applies to quest topics only, so hidden identities and quest outcomes are left out of these articles.
-An installed database picks the catalogue up through the Library page's catalogue sync or
-`tools/install-fallout-content.php`.
+An installed database picks the catalogue up on its next bootstrap (deploy or restore) through the catalog sync
+(`managers/CatalogSync`), or at once through the Library page's catalogue sync or `php bin/catalog-sync.php import`.
 
 **Not built.** Background Life, places found, suppression,
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).

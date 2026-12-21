@@ -17,6 +17,9 @@ final class ReadableDao
 {
     use UsesEntityManager;
 
+    // How far back readWith() looks: history rows of every type, so "recent" stays a bounded index range per turn.
+    private const RECENT_HISTORY_ROWS = 5000;
+
     // An existing row is rewritten only when the game sent something new, so updated_at stays meaningful.
     private const UPSERT_SQL = "INSERT INTO public.core_readable (source, source_key, plugin, base_id, kind, title, content, metadata)
         VALUES (:source, :sourceKey, :plugin, :baseId, :kind, :title, :content, CAST(:metadata AS jsonb))
@@ -79,6 +82,31 @@ final class ReadableDao
 
         return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'kind' => (string) $row['kind'],
             'title' => (string) $row['title'], 'newest' => (int) $row['newest']], $rows);
+    }
+
+    /**
+     * What the player read while one companion was present but not addressed, newest first, at most $limit: the kind and
+     * title of the reading_event history rows whose `companions` list names it. Titles only, never the text. It runs on
+     * every dialogue turn, so it looks only at the newest RECENT_HISTORY_ROWS history rows (a primary key range). Reads only.
+     *
+     * @return list<array{kind: string, title: string}>
+     */
+    public function readWith(string $playthroughId, string $name, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT p.party->'input_event'->>'kind' AS kind, p.party->'input_event'->>'title' AS title
+               FROM public.core_history_event h
+               CROSS JOIN LATERAL (SELECT CASE WHEN h.event_payload->>'type' = 'reading_event'
+                   THEN (h.event_payload->>'party')::jsonb END AS party) p
+              WHERE h.id > (SELECT COALESCE(max(id), 0) - :window FROM public.core_history_event)
+                AND h.playthrough_id = :playthrough AND jsonb_exists(p.party->'companions', :name)
+              ORDER BY h.id DESC LIMIT :limit",
+            ['window' => self::RECENT_HISTORY_ROWS, 'playthrough' => $playthroughId, 'name' => $name,
+                'limit' => max(1, min(16, $limit))],
+            ['window' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['kind' => (string) $row['kind'], 'title' => (string) $row['title']], $rows);
     }
 
     /**

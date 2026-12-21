@@ -19,10 +19,10 @@ final class HealthCheckManager
     // Most distinct endpoints probed per request, so a large connector list cannot stretch the check.
     private const MAX_ENDPOINTS = 5;
 
-    /** Checks health.php serves through ?check=. "live" needs no configuration; "all" runs the other four. */
+    /** Checks health.php serves through ?check=. "live" needs no configuration; "all" runs the others. */
     public static function checkNames(): array
     {
-        return ['live', 'db', 'api-keys', 'npcs', 'llm', 'all'];
+        return ['live', 'db', 'api-keys', 'npcs', 'catalog', 'llm', 'all'];
     }
 
     /** @return array{0:int,1:array} HTTP status and JSON body of the cheapest possible liveness answer. */
@@ -88,6 +88,27 @@ final class HealthCheckManager
         }
         $body['npcs_available'] = $count;
         $body['status'] = $count > 0 ? 'ok' : 'warning';
+        return [200, $body];
+    }
+
+    /**
+     * Shipped catalog content: rows in the character biography, World Knowledge and item description tables. An empty
+     * table is an error, because the server cannot report ready without them.
+     * @return array{0:int,1:array}
+     */
+    public static function catalog(object $db): array
+    {
+        $body = ['check' => 'catalog', 'status' => 'error', 'catalog_counts' => null];
+        try {
+            $readiness = \Synth\Managers\CatalogSync\CatalogSync::readiness($db);
+        } catch (\Throwable) {
+            return [503, $body + ['error' => 'SYNTH could not read its catalog tables; see the web server error log.']];
+        }
+        $body['catalog_counts'] = $readiness['counts'];
+        if (!$readiness['ready']) {
+            return [503, $body + ['error' => \Synth\Managers\CatalogSync\CatalogSync::NOT_READY_MESSAGE]];
+        }
+        $body['status'] = 'ok';
         return [200, $body];
     }
 
@@ -265,9 +286,10 @@ final class HealthCheckManager
         if ($checks['db']['status'] === 'ok') {
             [, $checks['api-keys']] = self::apiKeys();
             [, $checks['npcs']] = self::npcs($db);
+            [, $checks['catalog']] = self::catalog($db);
             [, $checks['llm']] = self::llm();
         } else {
-            foreach (['api-keys', 'npcs', 'llm'] as $name) {
+            foreach (['api-keys', 'npcs', 'catalog', 'llm'] as $name) {
                 $checks[$name] = $skipped($name);
             }
         }

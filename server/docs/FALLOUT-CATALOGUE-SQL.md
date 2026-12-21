@@ -1,10 +1,10 @@
 # Fallout 4 catalogue SQL release
 
-The PHP installer loads the reviewed JSON through
-`tools/install-fallout-content.php`. Bootstrap also calls the bundle installer
-for a pristine starter catalog. An existing installation needs an explicit
-content reinstall to pick up biography repairs. The generated SQL is a separate
-artifact. Rebuild it with `python tools/build-fallout-content-sql.py` and
+The PHP catalog sync loads the reviewed JSON as a registered catalog pack
+(`bin/catalog-sync.php`, [CatalogSync](../managers/CatalogSync/README.md)). Bootstrap
+runs it on every install, update and restore and imports changed packs, so
+biography repairs reach existing installations without a manual reinstall. The
+generated SQL is a separate artifact. Rebuild it with `python tools/build-fallout-content-sql.py` and
 verify with `--check` after editing the pack and matching CSV.
 
 `data/fallout4_catalogue_sql_manifest.json` records the SQL checksum, six
@@ -18,8 +18,9 @@ Apply the database migrations before importing reference-only mappings.
 
 Character templates, actor mappings and equipment descriptions use conflict
 preservation. Existing standard edits and custom overlays keep precedence.
-The installer and generated SQL refresh nine biographies only when the entire
-prior factory row matches. The pack records only changed values in
+The PHP catalog sync replaces stock rows outright, because operator edits live
+in the custom tables. The generated SQL is more conservative: it refreshes nine
+biographies only when the entire prior factory row matches. The pack records only changed values in
 `previous_factory_fields`. The other authored fields must still match and the
 five optional columns must remain NULL. A deliberate empty string blocks the
 repair. No custom template or encountered profile is rewritten by this step.
@@ -65,13 +66,12 @@ It does not add prompt, action, inventory or history projections.
 
 ## Transactions and verification
 
-Run `php tools/install-fallout-content.php` from the server directory to
-validate the content pack, world knowledge catalog and access tags without
-connecting to the database. With `--apply`, the PHP installer loads the JSON
-bundle and world knowledge data on an idle PostgreSQL connection. It locks
-the bundle and records the content version in the same transaction as the
-imports. On failure it attempts rollback. If commit acknowledgement is lost,
-inspect the catalog and version before retrying.
+Run `php bin/catalog-sync.php verify` from the server directory to validate
+every registered pack (content pack, world knowledge catalog and access tags)
+without connecting to the database. `import` loads each changed pack on an idle
+PostgreSQL connection, in its own transaction with its checksum record. On
+failure it rolls back that pack. If commit acknowledgement is lost, run
+`status` before retrying.
 
 Check the separate generated SQL and its manifest with
 `python tools/build-fallout-content-sql.py --check`. That check compares

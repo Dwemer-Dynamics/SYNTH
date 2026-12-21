@@ -12,6 +12,9 @@ with `SYNTH_LEGACY_MANAGER=1` for one release (see [workers/README.md](../worker
 running (`SYNTH_NOTIFY_SERVER=0` turns that off), `tools/notify-server-wsl.sh` restarts it after a WSL deploy, and
 `notify-server.php --check` exits 0 when it answers.
 
+`catalog-sync.php` checks and imports the shipped catalog packs (`status|verify|import`); `tools/bootstrap-database.php`
+runs the same import on every install, update and restore (see [managers/CatalogSync/README.md](../managers/CatalogSync/README.md)).
+
 `mcp-access.php` reads or sets the MCP adapter's access mode (`status|off|read-only|read-write`); it runs only as root
 (see [docs/MCP-ADAPTER.md](../docs/MCP-ADAPTER.md)).
 

@@ -13,7 +13,10 @@ final class WorldknowledgeInstallDao
 {
     public function __construct(private readonly object $db) {}
 
-    /** @internal Seed validated pack keys on the installer's open transaction, without reconnecting. */
+    /**
+     * @internal Insert or replace validated pack keys on the installer's open transaction, without reconnecting.
+     * Authored descriptions live in core_item_description_custom and are never touched here.
+     */
     public function seedItemDescriptions(array $items): void
     {
         if ($items === []) {
@@ -34,7 +37,9 @@ final class WorldknowledgeInstallDao
                 INSERT INTO public.core_item_description (plugin, baseid, name, description)
                 SELECT plugin, baseid, name, description
                 FROM jsonb_to_recordset($1) AS item(plugin text, baseid text, name text, description text)
-                ON CONFLICT (plugin, baseid) DO NOTHING
+                ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description
+                WHERE (core_item_description.name, core_item_description.description)
+                    IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.description)
                 SQL, $rows)
             || !pg_query_params($link, <<<'SQL'
                 DELETE FROM public.core_item_description_custom c
@@ -55,55 +60,10 @@ final class WorldknowledgeInstallDao
         $this->db->fetchAll('SELECT pg_advisory_lock(' . self::BOOTSTRAP_KEY . ')');
     }
 
-    /** Explicit reinstalls wait for bootstrap, but always run when requested. */
-    public function lockBundle(bool $starterOnly = false): void
+    /** Catalog sync waits for a running bootstrap, and a second sync waits for the first. */
+    public function lockBundle(): void
     {
-        // The advisory SELECT must not pin a snapshot from before the table locks.
-        if ($starterOnly && $this->db->execQuery('SET TRANSACTION ISOLATION LEVEL READ COMMITTED') === false) {
-            throw new \RuntimeException('Unable to set starter content transaction isolation');
-        }
         $this->db->fetchAll('SELECT pg_advisory_xact_lock(' . self::BOOTSTRAP_KEY . ')');
-    }
-
-    // SHA-256 of the Version20261117000000.fresh.sql catalog and ordered articles, including
-    // the custom seed. Only CURRENT_TIMESTAMP varies between installs; check it separately.
-    private const STARTER_SHA256 = '8bc1f6d954831d1d33510efdadd5c540271fc41777fd8d12f401081ea1916f4a';
-
-    /** Ordinary reruns can skip the write locks. This hint never authorizes a replacement. */
-    public function hasStarterCatalog(): bool
-    {
-        $rows = $this->db->fetchAll("SELECT count(*) AS starter FROM public.core_worldknowledge_catalog
-            WHERE catalog_id = 'fallout-4-starter-official' AND catalog_version = 'content-v4-2026-10-08'");
-        return (int) $rows[0]['starter'] === 1;
-    }
-
-    /**
-     * Independent editors need not take the advisory lock. Wait for their writes, then read
-     * a fresh snapshot and exclude updates and inserts through the bundle commit. A restore
-     * can give every row the same xmin, so writer identity alone cannot prove pristine content.
-     */
-    public function lockAndCheckStarterContent(): bool
-    {
-        if ($this->db->execQuery('LOCK TABLE public.core_worldknowledge_article,
-            public.core_worldknowledge_catalog, public.core_catalog_version IN SHARE ROW EXCLUSIVE MODE') === false) {
-            throw new \RuntimeException('Unable to lock starter content');
-        }
-        $rows = $this->db->fetchAll("SELECT encode(sha256(convert_to(jsonb_build_array(
-                to_jsonb(c) - 'installed_at' - 'activated_at',
-                (SELECT jsonb_agg(to_jsonb(a) - 'created_at' - 'updated_at' ORDER BY a.entry_id)
-                 FROM public.core_worldknowledge_article a))::text, 'UTF8')), 'hex') AS digest
-            FROM public.core_worldknowledge_catalog c
-            WHERE c.activated_at = c.installed_at
-              AND (SELECT count(*) FROM public.core_worldknowledge_catalog) = 1
-              AND (SELECT count(*) FROM public.core_worldknowledge_article) = 126
-              AND NOT EXISTS (SELECT 1 FROM public.core_worldknowledge_article a
-                  WHERE a.created_at <> c.installed_at OR a.updated_at <> c.installed_at OR a.xmin <> c.xmin)
-              AND EXISTS (SELECT 1 FROM synth_meta.doctrine_migration_versions m
-                  WHERE m.version = 'Synth\\Migrations\\Version20261117000000' AND m.xmin = c.xmin)
-              AND (SELECT count(*) FROM public.core_catalog_version WHERE catalog_key = 'fallout4_content_pack') = 1
-              AND EXISTS (SELECT 1 FROM public.core_catalog_version v
-                  WHERE v.catalog_key = 'fallout4_content_pack' AND v.version = 20261008003 AND v.xmin = c.xmin)");
-        return ($rows[0]['digest'] ?? null) === self::STARTER_SHA256;
     }
 
     /** Locks core_catalog_version against concurrent version writes for the rest of the transaction. */

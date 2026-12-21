@@ -23,10 +23,10 @@ using namespace std::literals;
 // a core::ReadingEvent; nothing here talks to the network. A reading is only reported when the item it
 // belongs to can be named exactly, so an unknown selection reports nothing rather than a guess.
 //
-// Covered: a book, note or magazine the player activates in the world (the book menu opens on it), and
-// the text entry or holotape a terminal shows. Not covered: books, magazines and holotapes opened from
-// the Pip-Boy inventory, which expose no item identity to this adapter; audio holotapes are only reported
-// when a terminal launches them, and then by title alone.
+// Covered: a book or magazine the player activates in the world (the book menu opens on it), one read from
+// the Pip-Boy inventory (offered by the verified flat BookMenu open hook, see offer_inventory_read), and the
+// text entry or holotape a terminal shows. Not covered: holotapes played from the Pip-Boy; audio holotapes
+// are only reported when a terminal launches them, and then by title alone.
 class FlatReadingEvents final {
 public:
     // Idempotent. The activation sink only copies the base form of what the player just activated.
@@ -43,6 +43,7 @@ public:
     // Session retirement or a new save: forget half-observed state so nothing crosses a load.
     static void reset() noexcept {
         candidate_form_.store(0, std::memory_order_release);
+        offered_.reset();
         book_open_ = false;
         terminal_open_ = false;
         terminal_key_.clear();
@@ -60,7 +61,23 @@ public:
         if (book && !book_open_) reading = book_reading(*ui, now);
         book_open_ = book;
         if (!reading) reading = terminal_reading(*ui, now);
+        if (!reading && offered_) {
+            // An offer nothing polled in time (capture was not ready) is dropped, never replayed later.
+            if (now >= offered_->observed_at && now - offered_->observed_at <= candidate_window) reading = std::move(offered_);
+            offered_.reset();
+        }
         return reading;
+    }
+
+    // Game pump only. A BookMenu read the verified open hook admitted while the Pip-Boy is open is an inventory item the
+    // activation pairing cannot see; it is kept for the next poll(). Paper notes stay private and are skipped here.
+    static void offer_inventory_read(std::uint32_t form_id, std::string_view body, core::SnapshotClock::time_point now) {
+        auto* ui = RE::UI::GetSingleton();
+        if (!installed_ || !ui || !ui->GetMenuOpen("PipboyMenu"sv)) return;
+        auto* book = RE::TESForm::GetFormByID<RE::TESObjectBOOK>(form_id);
+        if (!book || book->HasKeywordString("ObjectTypeNote"sv)) return;
+        const auto kind = book->HasKeywordString("ObjectTypeMagazine"sv) ? core::ReadingKind::magazine : core::ReadingKind::book;
+        offered_ = make(kind, *book, RE::TESFullName::GetFullName(*book), body, now);
     }
 
 private:
@@ -184,6 +201,7 @@ private:
     static inline bool book_open_{}, terminal_open_{};
     static inline int terminal_mode_{-1};
     static inline std::string terminal_key_;
+    static inline std::optional<core::ReadingEvent> offered_;
 };
 
 } // namespace synth::adapters
