@@ -67,7 +67,7 @@ def build(root):
     lore=read_csv(root/SOURCES[3],8,LORE_FIELDS)
     assert pack['schema']=='synth.fallout4-content.v1'
     assert len(pack['npcs'])==len(bios)==300 and len(pack['items'])==len(items_csv) and 83 < len(items_csv) <= 1000
-    assert len(lore)==manifest['row_count']==318
+    assert len(lore)==manifest['row_count']==327
     assert sha((root/SOURCES[3]).read_bytes())==manifest['checksum_sha256']
     assert manifest['editorial_review']['status']=='approved'
     bio_by_name={row[0]:dict(zip(BIO_FIELDS,row)) for row in bios}
