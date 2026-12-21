@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "plugin"))
 
-from audit_release_tree import LANES, AuditError, audit_path  # noqa: E402
+from audit_release_tree import LANES, MENU_FILES, AuditError, audit_path  # noqa: E402
 from package_release import stage_release, write_zip  # noqa: E402
 
 
@@ -41,6 +41,11 @@ class ReleaseAuditTests(unittest.TestCase):
         stage, archive = self._package("flat")
         audit_path(stage, "flat")
         audit_path(archive, "flat")
+
+    def test_menu_files_cover_all_prismaui_views(self) -> None:
+        views_dir = ROOT / "Data/PrismaUI/views/SYNTH"
+        actual = {path.name for path in views_dir.iterdir() if path.is_file()}
+        self.assertEqual(set(MENU_FILES), actual)
 
     def test_vr_stage_and_archive_pass(self) -> None:
         stage, archive = self._package("vr")
