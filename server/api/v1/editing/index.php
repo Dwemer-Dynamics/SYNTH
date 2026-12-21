@@ -790,6 +790,9 @@ function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = 
         ],
     ];
 
+    if (!headers_sent()) {
+        header('X-Content-Type-Options: nosniff');
+    }
     // Same browser-origin defence as the dashboard; a read has no effect, so it is judged by host and origin evidence only.
     if (PHP_SAPI !== 'cli' && synthManagementRequestRefusal($_SERVER, 'browser') !== null) {
         synthApiRefuse(403, 'Request not allowed', 'forbidden');
@@ -798,6 +801,30 @@ function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = 
 
     $parts = array_map('rawurldecode', array_slice(explode('/', $route), 1));
     $entityName = $parts[0] ?? null;
+    if ($entityName === 'worldknowledge-updates') {
+        require __DIR__ . '/worldknowledge-updates.php';
+        return;
+    }
+    if ($entityName === 'worldknowledge-audit') {
+        require __DIR__ . '/worldknowledge-audit.php';
+        return;
+    }
+    if ($entityName === 'worldknowledge-catalog') {
+        require __DIR__ . '/worldknowledge-catalog.php';
+        return;
+    }
+    if ($entityName === 'worldknowledge-custom-transfer') {
+        require __DIR__ . '/worldknowledge-custom-transfer.php';
+        return;
+    }
+    if ($entityName === 'worldknowledge-library') {
+        require __DIR__ . '/worldknowledge-library.php';
+        return;
+    }
+    if ($entityName === 'worldknowledge' && in_array($parts[1] ?? '', ['rumor', 'rumors'], true)) {
+        require __DIR__ . '/worldknowledge-rumor.php';
+        return;
+    }
     if ($entityName !== null && $entityName !== 'config' && !in_array('', $parts, true)) {
         synthEditServeEntity($parts, $method, $route);
         return;

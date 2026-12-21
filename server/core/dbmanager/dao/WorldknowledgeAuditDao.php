@@ -72,7 +72,7 @@ class WorldknowledgeAuditDao
      *
      * @return array{items: list<array<string, mixed>>, has_more: bool}
      */
-    public function pageRing(int $limit, int $offset, ?string $routing = null, ?string $requestId = null): array
+    public function pageRing(int $limit, int $offset, ?string $routing = null, ?string $requestId = null, ?string $status = null): array
     {
         $where = ['slot IS NOT NULL'];
         $params = [];
@@ -83,6 +83,10 @@ class WorldknowledgeAuditDao
         if ($requestId !== null && $requestId !== '') {
             $where[] = 'request_id = ?';
             $params[] = $requestId;
+        }
+        if ($status !== null && $status !== '') {
+            $where[] = 'status = ?';
+            $params[] = $status;
         }
         $limit = max(1, min(50, $limit));
         $offset = max(0, min(self::RETAINED, $offset));

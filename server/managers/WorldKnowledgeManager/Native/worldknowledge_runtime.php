@@ -304,15 +304,17 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
         ? ($row['topic_desc'] ?? '') : ($questGates['advanced']['description'] ?? '')));
     $basicText = trim(strval($questGates === null
         ? ($row['topic_desc_basic'] ?? '') : ($questGates['basic']['description'] ?? '')));
-    // This playthrough's quest-stage appends join an article outside the quest gate.
+    // This playthrough's dynamic appends (rules, manual facts, gameplay knows) join an article outside the quest gate.
     $questRules = ['advanced' => [], 'basic' => []];
     $tails = ['advanced' => '', 'basic' => ''];
+    $dynamicTags = ['advanced' => '', 'basic' => ''];
     if ($questGates === null) {
         $updated = \Synth\Managers\WorldKnowledgeManager\QuestStageUpdates::texts($row, $advancedText, $basicText);
         $advancedText = $updated['advanced'];
         $basicText = $updated['basic'];
         $questRules = $updated['rules'];
         $tails = $updated['tails'] ?? ['advanced' => '', 'basic' => ''];
+        $dynamicTags = $updated['tags'] ?? ['advanced' => '', 'basic' => ''];
     }
     $withDynamicMeta = static function (array $decision, string $level) use ($questRules, $tails): array {
         if ($questRules[$level] !== []) {
@@ -329,8 +331,12 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
     $advancedQuestAllowed = $questGates === null || ($questGates['advanced']['allowed'] ?? false) === true;
     $basicQuestAllowed = $questGates === null || ($questGates['basic']['allowed'] ?? false) === true;
 
-    $advanced = synthWorldKnowledgeClassDecision(
+    $advancedClasses = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeUpdateRules::mergeAccessTags(
         strval($row['knowledge_class'] ?? ''),
+        strval($dynamicTags['advanced'] ?? '')
+    );
+    $advanced = synthWorldKnowledgeClassDecision(
+        $advancedClasses,
         $normalizedTags,
         false,
         $standalone
@@ -345,8 +351,12 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
         ], 'advanced');
     }
 
-    $basic = synthWorldKnowledgeClassDecision(
+    $basicClasses = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeUpdateRules::mergeAccessTags(
         strval($row['knowledge_class_basic'] ?? ''),
+        strval($dynamicTags['basic'] ?? '')
+    );
+    $basic = synthWorldKnowledgeClassDecision(
+        $basicClasses,
         $normalizedTags,
         true,
         $standalone

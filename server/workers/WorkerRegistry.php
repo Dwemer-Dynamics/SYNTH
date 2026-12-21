@@ -23,6 +23,7 @@ use Synth\Workers\Player2\Player2HealthWorker;
 use Synth\Workers\Profiles\DynamicProfileWorker;
 use Synth\Workers\Profiles\ProfileAutofillWorker;
 use Synth\Workers\Relationships\RelationshipWorker;
+use Synth\Workers\GameplayWorldKnowledge\GameplayWorldKnowledgeWorker;
 use Synth\Workers\RumorJudge\RumorJudgeWorker;
 use Synth\Workers\RumorScan\RumorScanWorker;
 use Synth\Workers\Speech\SpeechWorker;
@@ -47,6 +48,7 @@ final class WorkerRegistry
         SpeechWorker::NAME => SpeechWorker::class,
         ProfileAutofillWorker::NAME => ProfileAutofillWorker::class,
         ExtensionEventsWorker::NAME => ExtensionEventsWorker::class,
+        GameplayWorldKnowledgeWorker::NAME => GameplayWorldKnowledgeWorker::class,
         RumorScanWorker::NAME => RumorScanWorker::class,
         RumorJudgeWorker::NAME => RumorJudgeWorker::class,
         ItemDescriptionsWorker::NAME => ItemDescriptionsWorker::class,
@@ -73,6 +75,7 @@ final class WorkerRegistry
             BglLettersWorker::NAME,
             Player2HealthWorker::NAME,
             ExtensionEventsWorker::NAME,
+            GameplayWorldKnowledgeWorker::NAME,
             RumorScanWorker::NAME,
             RumorJudgeWorker::NAME,
             ItemDescriptionsWorker::NAME,

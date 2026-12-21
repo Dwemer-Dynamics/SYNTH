@@ -64,9 +64,10 @@ final class WorldknowledgeAudit extends AbstractWorldknowledgeAudit
         int $offset,
         ?string $routing = null,
         ?string $requestId = null,
-        ?object $db = null
+        ?object $db = null,
+        ?string $status = null
     ): array {
-        return WorldknowledgeAuditDao::current($db)->pageRing($limit, $offset, $routing, $requestId);
+        return WorldknowledgeAuditDao::current($db)->pageRing($limit, $offset, $routing, $requestId, $status);
     }
 
     /**
