@@ -9,12 +9,12 @@ declare(strict_types=1);
 
 namespace Synth\Tests\WorldKnowledge;
 
-use PHPUnit\Framework\TestCase;
+use DatabaseTestCase;
 use RuntimeException;
+use Synth\Core\DbManager\Database;
 use Synth\Core\DbManager\Dao\GeneralSettingsDao;
 use Synth\Core\PlacedCharacter;
 use Synth\Core\TurnRequest;
-use Synth\Managers\ConfigManager\RuntimeConfig;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
 use Synth\Managers\DecisionManager\ChoiceResult;
 use Synth\Managers\DialogueManager\TurnContext;
@@ -31,7 +31,7 @@ require_once dirname(__DIR__, 2) . '/managers/WorldKnowledgeManager/Native/world
 require_once dirname(__DIR__, 2) . '/managers/WorldKnowledgeManager/Native/worldknowledge_forced_context.php';
 require_once dirname(__DIR__) . '/Fixtures/DatabaseTestCase.php';
 
-final class WorldKnowledgeRouterNarratorTest extends TestCase
+final class WorldKnowledgeRouterNarratorTest extends DatabaseTestCase
 {
     private const SAMPLE_INDEX = [
         ['topic' => 'diamond_city', 'aliases' => '', 'retrieval_phrases' => ''],
@@ -50,128 +50,14 @@ final class WorldKnowledgeRouterNarratorTest extends TestCase
     private const SECRET = 'Provider secret 7f3a';
     private const UNMATCHED_LORE = 'Tell me about the scientists beneath Boston.';
 
-    private static bool $pgReady = false;
-    private static string $testDbName = '';
-    private static string $testDbBkpName = '';
-    private static string $pgHost = 'localhost';
-    private static string $pgPort = '5433';
-
     /** @var list<ChoiceQuestion> */
     private array $sent = [];
     private string $logFile = '';
     private ?\sql $db = null;
 
-    public static function setUpBeforeClass(): void
+    public function setUp(): void
     {
-        if (!function_exists('pg_connect')) {
-            self::$pgReady = false;
-
-            return;
-        }
-        $settings = \synthTestDatabaseSettings();
-        self::$pgHost = $settings['host'];
-        self::$pgPort = $settings['port'];
-        self::$testDbName = \synthTestDatabaseName('testdb_wk_router');
-        self::$testDbBkpName = \synthTestDatabaseName('testdb_wk_router_bkp');
-
-        $admin = @pg_connect(
-            sprintf(
-                'host=%s port=%s dbname=postgres user=%s password=%s connect_timeout=3',
-                self::$pgHost,
-                self::$pgPort,
-                $settings['user'],
-                $settings['password']
-            ),
-            PGSQL_CONNECT_FORCE_NEW
-        );
-        if (!$admin) {
-            self::$pgReady = false;
-
-            return;
-        }
-
-        try {
-            pg_query($admin, 'DROP DATABASE IF EXISTS ' . self::$testDbName . ' WITH (FORCE)');
-            pg_query($admin, 'DROP DATABASE IF EXISTS ' . self::$testDbBkpName . ' WITH (FORCE)');
-            $created = pg_query(
-                $admin,
-                'CREATE DATABASE ' . self::$testDbName . " WITH TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
-            );
-            if (!$created) {
-                self::fail('Failed to create disposable test database: ' . pg_last_error($admin));
-            }
-            pg_query($admin, 'ALTER DATABASE ' . self::$testDbName . ' SET search_path TO synth, synth_meta, public');
-            pg_close($admin);
-
-            $env = \synthTestDatabaseEnvironment(['SYNTH_DB_NAME' => self::$testDbName]);
-            $process = proc_open(
-                [PHP_BINARY, dirname(__DIR__, 2) . '/tools/bootstrap-database.php'],
-                [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
-                $pipes,
-                null,
-                $env
-            );
-            if (!is_resource($process)) {
-                self::fail('Failed to launch tools/bootstrap-database.php');
-            }
-            $output = stream_get_contents($pipes[1]);
-            fclose($pipes[1]);
-            $exit = proc_close($process);
-            if ($exit !== 0) {
-                self::fail("tools/bootstrap-database.php failed (exit {$exit}): {$output}");
-            }
-
-            $admin = pg_connect(
-                sprintf(
-                    'host=%s port=%s dbname=postgres user=%s password=%s',
-                    self::$pgHost,
-                    self::$pgPort,
-                    $settings['user'],
-                    $settings['password']
-                ),
-                PGSQL_CONNECT_FORCE_NEW
-            );
-            pg_query($admin, 'CREATE DATABASE ' . self::$testDbBkpName . ' WITH TEMPLATE ' . self::$testDbName);
-            pg_query($admin, 'ALTER DATABASE ' . self::$testDbBkpName . ' SET search_path TO synth, synth_meta, public');
-            pg_close($admin);
-
-            putenv('SYNTH_DB_NAME=' . self::$testDbName);
-            $_ENV['SYNTH_DB_NAME'] = self::$testDbName;
-            self::$pgReady = true;
-        } catch (\Throwable $error) {
-            self::$pgReady = false;
-            throw $error;
-        }
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        if (!self::$pgReady) {
-            return;
-        }
-        if (class_exists('sql', false) && method_exists('sql', 'resetConnection')) {
-            \sql::resetConnection();
-        }
-        $settings = \synthTestDatabaseSettings();
-        $admin = @pg_connect(
-            sprintf(
-                'host=%s port=%s dbname=postgres user=%s password=%s',
-                self::$pgHost,
-                self::$pgPort,
-                $settings['user'],
-                $settings['password']
-            ),
-            PGSQL_CONNECT_FORCE_NEW
-        );
-        if ($admin) {
-            pg_query($admin, 'DROP DATABASE IF EXISTS ' . self::$testDbName . ' WITH (FORCE)');
-            pg_query($admin, 'DROP DATABASE IF EXISTS ' . self::$testDbBkpName . ' WITH (FORCE)');
-            pg_close($admin);
-        }
-    }
-
-    protected function setUp(): void
-    {
+        parent::setUp();
         $this->sent = [];
         $this->logFile = (string) tempnam(sys_get_temp_dir(), 'wk-router-test');
         ini_set('error_log', $this->logFile);
@@ -180,7 +66,7 @@ final class WorldKnowledgeRouterNarratorTest extends TestCase
         QuestStageUpdates::bind(null, '', 0, '');
     }
 
-    protected function tearDown(): void
+    public function tearDown(): void
     {
         TurnWorldKnowledge::setRouterFactory(null);
         GameplayKnowledge::bind(null, '', 0);
@@ -189,13 +75,13 @@ final class WorldKnowledgeRouterNarratorTest extends TestCase
             $this->db->close();
             $this->db = null;
         }
-        \Synth\Bootstrap::forget('db');
-        RuntimeConfig::reset();
         \Synth\Managers\ConfigManager\ConfigManager::reset();
+        Database::reset();
         ini_restore('error_log');
         if ($this->logFile !== '') {
             @unlink($this->logFile);
         }
+        parent::tearDown();
     }
 
     // -------------------------------------------------------------------------
@@ -765,38 +651,10 @@ final class WorldKnowledgeRouterNarratorTest extends TestCase
 
     private function freshPgDb(): \sql
     {
-        if (!self::$pgReady) {
-            self::markTestSkipped('Isolated PostgreSQL 17 test cluster is not available.');
-        }
-        if (class_exists('sql', false) && method_exists('sql', 'resetConnection')) {
-            \sql::resetConnection();
-        }
-        $settings = \synthTestDatabaseSettings();
-        $admin = pg_connect(
-            sprintf(
-                'host=%s port=%s dbname=postgres user=%s password=%s',
-                self::$pgHost,
-                self::$pgPort,
-                $settings['user'],
-                $settings['password']
-            ),
-            PGSQL_CONNECT_FORCE_NEW
-        );
-        pg_query($admin, 'DROP DATABASE IF EXISTS ' . self::$testDbName . ' WITH (FORCE)');
-        pg_query($admin, 'CREATE DATABASE ' . self::$testDbName . ' TEMPLATE ' . self::$testDbBkpName);
-        pg_query($admin, 'ALTER DATABASE ' . self::$testDbName . ' SET search_path TO synth, synth_meta, public');
-        pg_close($admin);
-
-        require_once dirname(__DIR__, 2) . '/lib/postgresql.class.php';
-        $this->db = new \sql([
-            'SYNTH_DB_HOST' => self::$pgHost,
-            'SYNTH_DB_PORT' => self::$pgPort,
-            'SYNTH_DB_NAME' => self::$testDbName,
-            'SYNTH_DB_USER' => $settings['user'],
-            'SYNTH_DB_PASSWORD' => $settings['password'],
-        ]);
+        $this->db = new \sql();
         \Synth\Bootstrap::set('db', $this->db);
         \Synth\Managers\ConfigManager\ConfigManager::reset();
+        Database::reset();
 
         return $this->db;
     }
