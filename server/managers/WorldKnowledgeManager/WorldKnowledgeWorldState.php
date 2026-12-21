@@ -301,6 +301,8 @@ final class WorldKnowledgeWorldState
             "SELECT topic, gamets, provenance FROM public.core_worldknowledge_update
              WHERE playthrough_id = :playthrough AND status = 'active'
                AND (provenance ->> 'rule' IN ('death', 'murder', 'actor_death') OR rule_id LIKE 'subject-death.%')
+               AND COALESCE(provenance ->> 'shadow', 'false') <> 'true'
+               AND COALESCE(provenance ->> 'death_role', 'victim') = 'victim'
              ORDER BY gamets ASC, update_id ASC LIMIT 2048",
             ['playthrough' => $playthroughId]
         );
@@ -465,6 +467,8 @@ final class WorldKnowledgeWorldState
              FROM public.core_worldknowledge_update
              WHERE playthrough_id = :playthrough AND status = 'active'
                AND (provenance ->> 'rule' IN ('death', 'murder', 'actor_death') OR rule_id LIKE 'subject-death.%')
+               AND COALESCE(provenance ->> 'shadow', 'false') <> 'true'
+               AND COALESCE(provenance ->> 'death_role', 'victim') = 'victim'
              ORDER BY gamets ASC, update_id ASC LIMIT 500",
             ['playthrough' => $playthroughId]
         );
