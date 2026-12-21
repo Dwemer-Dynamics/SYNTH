@@ -1,0 +1,14 @@
+{
+    "schema": "synth.catalog-pack.v1",
+    "pack_id": "fallout4-worldknowledge",
+    "kind": "worldknowledge",
+    "version": 2026122001,
+    "order": 900,
+    "description": "The factory World Knowledge catalog and the knowledge tags it projects onto character templates.",
+    "files": [
+        "fallout_worldknowledge_manifest.json",
+        "fallout_worldknowledge_parity_v1.csv",
+        "fallout_worldknowledge_vocabulary.json",
+        "fallout_worldknowledge_npc_tags.csv"
+    ]
+}

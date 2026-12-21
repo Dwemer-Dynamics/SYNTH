@@ -49,4 +49,39 @@ class CatalogVersionDao
             return false;
         }
     }
+
+    /**
+     * Records the exact version and content checksum of one synchronized catalog pack on the caller's transaction, which
+     * has locked the table (lockCatalogVersions). Unlike recordVersion() the version may go down: a restore of an older
+     * release ships older content. False when either statement fails.
+     */
+    public function recordPack(string $catalogKey, int $version, string $contentSha256): bool
+    {
+        try {
+            $this->connection()->executeStatement(
+                'INSERT INTO public.core_catalog_version(catalog_key,version) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM public.core_catalog_version WHERE catalog_key=?)',
+                [$catalogKey, $version, $catalogKey]
+            );
+            $this->connection()->executeStatement(
+                'UPDATE public.core_catalog_version SET version=?,content_sha256=?,synced_at=now() WHERE catalog_key=?',
+                [$version, $contentSha256, $catalogKey]
+            );
+
+            return true;
+        } catch (DbalException|DriverException $error) {
+            return false;
+        }
+    }
+
+    /** Row counts of the core catalog tables that readiness requires to be non-empty. @return array<string, int> */
+    public function catalogCounts(): array
+    {
+        $row = $this->connection()->fetchAssociative(
+            'SELECT (SELECT count(*) FROM public.core_npc_biography_template) AS bio_templates,
+                (SELECT count(*) FROM public.core_worldknowledge_article) AS worldknowledge_articles,
+                (SELECT count(*) FROM public.core_item_description) AS item_descriptions'
+        );
+
+        return array_map('intval', $row ?: []);
+    }
 }

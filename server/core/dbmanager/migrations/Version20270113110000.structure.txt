@@ -1,0 +1,3 @@
+# Structure of Version20270113110000 (catalog pack checksums). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_catalog_version|content_sha256|text|text|YES||
+column|public|core_catalog_version|synced_at|timestamp with time zone|timestamptz|YES||

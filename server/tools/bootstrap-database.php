@@ -4,7 +4,6 @@ $root = dirname(__DIR__);
 
 require_once $root . DIRECTORY_SEPARATOR . "lib" . DIRECTORY_SEPARATOR . "runtime_bootstrap.php";
 require_once $root . DIRECTORY_SEPARATOR . "managers/ListenerManager/Native/synth_runtime.php";
-require_once $root . DIRECTORY_SEPARATOR . "managers/WorldKnowledgeManager/Fallout/fallout_content_pack.php";
 
 try {
     // One bootstrap reads conf.php once and connects through the exception path: the legacy constructor's plaintext
@@ -106,14 +105,18 @@ if (!in_array('Synth\\Migrations\\Version20261117000000', $migrationVersions, tr
     exit(1);
 }
 
-$contentReport = null;
+// Install, update and restore all come here, so the shipped catalog packs are synchronized every time. Only changed
+// packs import; custom rows and edited NPC profiles are never written (managers/CatalogSync).
 try {
-    if ($installer->hasStarterCatalog()) {
-        $contentReport = synthInstallFalloutContentBundle($db, $root, starterOnly: true);
-    }
+    $catalog = \Synth\Managers\CatalogSync\CatalogSync::sync($db, $root);
 } catch (\Throwable $error) {
-    fwrite(STDERR, "SYNTH database bootstrap failed: Fallout content install failed: " . $error->getMessage()
-        . "\nThe schema is installed; run php tools/install-fallout-content.php --apply to retry the content.\n");
+    fwrite(STDERR, "SYNTH database bootstrap failed: catalog content sync failed: " . $error->getMessage()
+        . "\nThe schema is installed; run php bin/catalog-sync.php import to retry the content.\n");
+    exit(1);
+}
+if (!$catalog['readiness']['ready']) {
+    fwrite(STDERR, "SYNTH database bootstrap failed: catalog tables are empty after sync: "
+        . implode(', ', $catalog['readiness']['empty']) . ".\n");
     exit(1);
 }
 
@@ -124,6 +127,6 @@ echo "schema migrations recorded: " . count($migrationVersions) . " (latest " . 
 foreach ($seedCounts as $seedName => $seedCount) {
     echo "{$seedName} rows: {$seedCount}\n";
 }
-if ($contentReport !== null) {
-    echo "fallout content installed: " . strval($contentReport['worldknowledge']['catalog_version'] ?? '') . "\n";
+foreach ($catalog['packs'] as $pack) {
+    echo "catalog pack {$pack['pack_id']}: {$pack['result']} (version {$pack['version']})\n";
 }

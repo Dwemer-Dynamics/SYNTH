@@ -129,11 +129,10 @@ An empty database is installed by the baseline migration. Normal bootstrap (`too
   comment, and the stock rows. Seed timestamps are the install time (`CURRENT_TIMESTAMP`), as with the chain.
 - The bootstrap then runs as before: it records nothing else, rechecks the gate and loads the settings (the
   narrator loader still seeds its missing keys there, on both paths).
-- The frozen seeds hold the Fallout catalogue of their export (`content-v4-2026-10-08`). When the baseline was not
-  recorded before the run, `tools/bootstrap-database.php` then installs the shipped Fallout content release in one
-  transaction, the same path as `php tools/install-fallout-content.php --apply` (without
-  `--fill-empty-profiles`), so a fresh install holds the current catalogue. An existing database is left alone;
-  it takes a new release through that CLI or the Library catalog sync.
+- The frozen seeds hold the Fallout catalogue of their export (`content-v4-2026-10-08`). After the migrations,
+  `tools/bootstrap-database.php` synchronizes the shipped catalog packs (`managers/CatalogSync`): every changed pack
+  imports in its own transaction, on a fresh install, an update and a restore alike, so every database holds the
+  current catalogue. Bootstrap fails when the core catalog tables are still empty afterwards.
 
 ### Provenance and regeneration
 

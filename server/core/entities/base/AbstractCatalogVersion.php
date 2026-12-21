@@ -20,12 +20,21 @@ class AbstractCatalogVersion
     #[ORM\Column(type: 'bigint')]
     protected int|string $version;
 
+    // Set only for shipped catalog packs (managers/CatalogSync); older catalogue keys leave it null.
+    #[ORM\Column(name: 'content_sha256', type: 'text', nullable: true)]
+    protected ?string $contentSha256 = null;
+
+    #[ORM\Column(name: 'synced_at', type: 'datetime_immutable', nullable: true)]
+    protected ?\DateTimeImmutable $syncedAt = null;
+
     /** The row as an array keyed by column name, for pages and tests. @return array<string, mixed> */
     public function toArray(): array
     {
         return [
             'catalog_key' => $this->catalogKey,
             'version' => $this->version,
+            'content_sha256' => $this->contentSha256,
+            'synced_at' => $this->syncedAt?->format(DATE_ATOM),
         ];
     }
 }

@@ -5,12 +5,11 @@ require_once dirname(__DIR__, 3).'/managers/CharacterManager/Native/synth_biogra
 
 require_once __DIR__.'/fallout_content_catalog.php';
 
-const SYNTH_FALLOUT_CONTENT_MIGRATION_VERSION = 20261008003;
-
-// Install standard template/description rows; custom overlays and existing standard edits win.
-function synthInstallFalloutContentPack(object $db,string $root,bool $fillExistingProfiles=false,bool $manageTransaction=true): array
+// Insert or replace the factory template/description rows of one content pack file; custom overlays win and are never
+// written. Called by the catalog sync (managers/CatalogSync) on its per-pack transaction.
+function synthInstallFalloutContentPack(object $db,string $root,bool $fillExistingProfiles=false,bool $manageTransaction=true,string $file='fallout4_content_pack.json'): array
 {
-    $pack=synthLoadFalloutContentPack($root);
+    $pack=synthLoadFalloutContentPack($root,$file);
     if (!$manageTransaction && (!method_exists($db,'isTransactionIdle') || $db->isTransactionIdle()!==false))
         throw new LogicException('Fallout content import requires an active caller-owned transaction');
     if ($manageTransaction && method_exists($db,'isTransactionIdle') && $db->isTransactionIdle()!==true)
@@ -20,13 +19,8 @@ function synthInstallFalloutContentPack(object $db,string $root,bool $fillExisti
     try {
         foreach ($pack['npcs'] as $row) {
             $fields=['npc_name'=> $row['npc_name']]+$row['fields'];
-            if (!\Synth\Core\DbManager\Dao\NpcBiographyTemplateDao::current($db)->insertIfMissing($fields))
+            if (!\Synth\Core\DbManager\Dao\NpcBiographyTemplateDao::current($db)->upsertFactory($fields))
                 throw new RuntimeException('Unable to import NPC template');
-            if (isset($row['previous_factory_fields'])) {
-                \Synth\Core\DbManager\Dao\NpcBiographyTemplateDao::current($db)->refreshFactoryBiography(
-                    $row['npc_name'], $row['fields'], $row['previous_factory_fields']
-                );
-            }
             $reference=($row['mapping_kind'] ?? 'base')==='reference';
             $mappingIds=$reference ? [$row['reference_local_formid']]
                 : array_merge([$row['baseid']],$row['base_aliases'] ?? []);
@@ -66,37 +60,4 @@ function synthInstallFalloutContentPack(object $db,string $root,bool $fillExisti
     } catch (Throwable $error) { if ($manageTransaction) (new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->rollback();throw $error; }
     return ['npc_templates'=>count($pack['npcs']),'item_descriptions'=>count($pack['items']),
         'profiles_filled'=>$filled,'custom_content_preserved'=>true];
-}
-
-// The CLI installs one content release as a single unit. Standalone importers
-// retain their own transactions; this owner rolls back both imports and version
-// recording together without committing any transaction supplied by its caller.
-// Only automatic bootstrap may skip a non-pristine starter and return null.
-function synthInstallFalloutContentBundle(object $db,string $root,bool $fillExistingProfiles=false,bool $starterOnly=false): ?array
-{
-    require_once dirname(__DIR__, 3).'/managers/WorldKnowledgeManager/Native/worldknowledge_catalog.php';
-    if (!method_exists($db,'isTransactionIdle') || $db->isTransactionIdle()!==true)
-        throw new LogicException('Fallout content bundle requires an idle PostgreSQL transaction');
-    if ((new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->begin()===false) throw new RuntimeException('Unable to begin Fallout content bundle');
-    try {
-        $installer=new \Synth\Core\DbManager\Dao\WorldknowledgeInstallDao($db);
-        $installer->lockBundle($starterOnly);
-        if ($starterOnly && !$installer->lockAndCheckStarterContent()) {
-            if ((new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->rollback()===false)
-                throw new RuntimeException('Unable to close skipped Fallout content transaction');
-            return null;
-        }
-        synthLoadFalloutContentPack($root);
-        synthWorldKnowledgeLoadFactoryCatalog($root);
-        synthWorldKnowledgeLoadNpcAccessTags($root);
-        $report=synthInstallFalloutContentPack($db,$root,$fillExistingProfiles,false);
-        $report['worldknowledge']=synthWorldKnowledgeInstallFactoryCatalog($db,$root,false);
-        // Older populated installations have no unique key on this legacy table.
-        if ($installer->lockCatalogVersions()===false
-            || !\Synth\Core\DbManager\Dao\CatalogVersionDao::current($db)->recordVersion('fallout4_content_pack',SYNTH_FALLOUT_CONTENT_MIGRATION_VERSION))
-            throw new RuntimeException('Unable to record Fallout content bundle version');
-        if ((new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->commit()===false) throw new RuntimeException('Unable to commit Fallout content bundle');
-    } catch (Throwable $error) { (new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->rollback();throw $error; }
-    $report['content_version']=SYNTH_FALLOUT_CONTENT_MIGRATION_VERSION;
-    return $report;
 }

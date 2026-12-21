@@ -88,21 +88,21 @@ templates expands the library without creating unseen playthrough characters.
 Management pages use the canonical `synth` schema. World Knowledge displays the
 effective article after custom overrides, and searches topics, aliases and tags.
 
-The versioned `fallout4_content_pack` migration inserts standard rows additively.
-Existing standard content and custom overlays win. Existing unlocked native NPC
-profiles receive only empty fields or the two exact generated personality/speech
-placeholders. Edited fields, locks, voices, relationships, diaries, memories,
-provider assignments and saves are preserved.
+The content pack and the World Knowledge catalog are registered catalog packs
+(`data/catalog-packs/`). `tools/bootstrap-database.php` synchronizes them on every
+install, update and restore ([CatalogSync](../managers/CatalogSync/README.md)). A pack
+imports only when its checksum changed, in one transaction with its checksum record.
+Stock template and item rows are inserted or replaced, because operator edits live in
+the custom tables; custom overlays win and are never written. Existing unlocked native
+NPC profiles are filled only with `--fill-empty-profiles`, and receive only empty fields
+or the two exact generated personality/speech placeholders. Edited fields, locks,
+voices, relationships, diaries, memories, provider assignments and saves are preserved.
 
-`php tools/install-fallout-content.php` validates both catalogs without database
-writes. `--apply --fill-empty-profiles` installs the named/item rows and synchronizes
-the existing factory world catalog and records content version 20261008003 in one
-PostgreSQL transaction. A content or version-recording failure rolls back the whole
-CLI import. Standalone import helpers retain their own transaction by default;
-caller-owned mode requires an active transaction and never commits its owner.
-Take a verified backup before a live installation. Re-running is safe.
-A fresh database gets the same install (without `--fill-empty-profiles`) from
-`tools/bootstrap-database.php`, because the baseline's frozen seeds hold an older catalogue. Dashboard
+`php bin/catalog-sync.php verify` validates every pack without database writes.
+`import --force --fill-empty-profiles` re-imports every pack and fills empty profile
+fields; `status` shows each pack's installed version and the readiness counts.
+`tools/install-fallout-content.php` (`--apply`, `--fill-empty-profiles`) forwards to it.
+Take a verified backup before a live installation. Re-running is safe. Dashboard
 uploads write custom overrides and are distinct from the factory installer.
 The shipped lore CSV matches its header-based uploader. The named biography CSV,
 `data/fallout4_named_bios.csv`, matches the biography uploader's fifteen positional

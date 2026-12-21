@@ -32,9 +32,10 @@ function synthFalloutContentIdentity(array $row,bool $allowReference=true): ?str
 }
 
 // Curated lore is data. It cannot assign voices, relationship scores, actions or save outcomes.
-function synthLoadFalloutContentPack(string $root): array
+// $file names a pack data file directly in data/ (the catalog pack registry checks the name).
+function synthLoadFalloutContentPack(string $root,string $file='fallout4_content_pack.json'): array
 {
-    $path=$root.'/data/fallout4_content_pack.json';
+    $path=$root.'/data/'.basename($file);
     if (!is_readable($path) || filesize($path)>1048576) throw new RuntimeException('Fallout content pack unavailable or oversized');
     $bytes=file_get_contents($path);
     $pack=json_decode($bytes,true,64,JSON_THROW_ON_ERROR);
@@ -46,7 +47,7 @@ function synthLoadFalloutContentPack(string $root): array
     if (array_column($pack['npcs'],'previous_factory_fields')!==[]) {
         $manifestPath=$root.'/data/fallout4_catalogue_sql_manifest.json';
         $manifest=is_readable($manifestPath) ? json_decode(file_get_contents($manifestPath),true,16,JSON_THROW_ON_ERROR) : [];
-        if (($manifest['source_files']['data/fallout4_content_pack.json'] ?? null)!==hash('sha256',$bytes))
+        if (($manifest['source_files']['data/'.basename($file)] ?? null)!==hash('sha256',$bytes))
             throw new RuntimeException('Fallout biography repairs require a matching catalogue manifest');
     }
     $identities=[];$names=[];
