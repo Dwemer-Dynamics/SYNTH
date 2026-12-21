@@ -271,6 +271,12 @@ function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?ar
 {
     // Gameplay acquaintances and person articles join the row's access classes (P25).
     $row = \Synth\Managers\WorldKnowledgeManager\GameplayKnowledge::withAcquaintances($row);
+    // The speaking NPC never reads its own person article; its profile already speaks for it.
+    if (\Synth\Managers\WorldKnowledgeManager\PersonSubjects::isOwnArticle($row, $context === null ? null
+        : (is_array($context['npc'] ?? null) ? $context['npc'] : []))) {
+        return ['topic' => synthWorldKnowledgeCanonicalTopic(strval($row['topic'] ?? $row['canonical_topic'] ?? '')),
+            'level' => 'denied', 'reason' => 'own_subject', 'matched' => [], 'description' => ''];
+    }
     // Authored quest policy precedes knowall, flat access classes and basic fallback.
     // Protected tiers use reviewed replacements, never raw custom or legacy article text.
     $questGates = synthWorldKnowledgeQuestAccessGates($row, $context === null ? null

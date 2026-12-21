@@ -203,13 +203,13 @@ and their `--check` modes.
 | `bios` | `data/fallout4_content_pack.json` `npcs`, `data/fallout4_named_bios.csv` (fifteen columns, blank optional fields), `data/fallout4_content_sources.json` receipt | `python tools/build-fallout-content-sql.py` |
 | `bios` (later lanes) | A separate content pack such as `data/fallout4_cast.json` with its sources file and a `data/catalog-packs/` manifest | `php bin/catalog-sync.php verify` |
 | `creature_bios` | The matching plugin file of the `fallout4-creatures` pack (`data/fallout4_creatures*.json`) and `data/fallout4_creatures_sources.jsonl` | `php bin/catalog-sync.php verify` |
-| `npc_lore` | A `P(...)` entry in `tools/fallout_npc_articles.py` (`keys`, `name`, `aliases`, classes, tags, `basic`, `advanced`; the builder adds the closing sentence) | `python tools/build-fallout-npc-articles.py`, then the SQL builder |
+| `npc_lore` | With a biography template: a `P(...)` entry in `tools/fallout_npc_articles.py` (`keys`, `name`, `aliases`, classes, tags, `basic`, `advanced`; the builder adds the closing sentence). Without one: a line in `tools/fallout_npc_lore_articles.jsonl` (`subjects` as `Plugin.esm|00XXXXXX`, `reader_tags`, the `source` record; the text is shipped as written) | `python tools/build-fallout-npc-articles.py` (also writes `data/fallout_worldknowledge_subjects.csv`), then the SQL builder |
 | `topic_lore`, `factions` | `data/fallout_worldknowledge_parity_v1.csv` row plus the `source` record in `fallout_worldknowledge_sources.jsonl`; update the manifest checksums | `python tools/build-fallout-npc-articles.py` (rewrites the manifest), then the SQL builder |
 | `items` | `data/fallout4_content_pack.json` `items` and `data/fallout4_common_descriptions.csv`, or the `fallout4-items` pack files (`data/fallout4_items_*.json`, sources in `data/fallout4_items_sources.json`) | `python tools/build-fallout-content-sql.py`, or `php bin/catalog-sync.php verify` for the pack |
 | `quests` | `data/fallout_quest_knowledge_rules.json` `quests` (add participants with exact actor references by hand) | the quest rule loader's existing checks |
 | `quest_rules` | `data/fallout_quest_stage_rules.json` `rules`, plus a row in `docs/QUEST-RULE-COVERAGE.md` | `php bin/quest-stage-rules.php verify` |
 
-`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 794 articles). A lane
+`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 1014 articles). A lane
 that adds rows updates those counts in the same PR. Bump the catalog and content versions the way the builders
 expect, and add the source records and attribution notes.
 

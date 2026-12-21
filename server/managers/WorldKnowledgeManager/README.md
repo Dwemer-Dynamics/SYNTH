@@ -45,9 +45,23 @@ tags: an NPC's name as `synthWorldKnowledgeNormalizeAccessTag` makes it (`Presto
 | `core_worldknowledge_acquaintance` | Who knows whom: one row per subject, reader and level (`basic`, `advanced`), with the rule that taught it | The reader's name tag joins that level of every article about the subject (its topic or an alias as a tag), so it opens only what the article says. `<gameplay_knowledge>` lists how the NPC knows the people present or named |
 | `core_worldknowledge_fact` | A short fact with its audience tags and spread steps (`{after, tags}`) | `<gameplay_knowledge>` lists the newest facts that reached the NPC: its tags meet the audience, or a spread step's tags once its game time passed |
 
-**NPC-subject articles.** An article with category `person` is about the NPC whose name tag is its topic: that NPC
-reads its advanced level, and acquaintances open the level they know. A restricted level gains tags; an unrestricted
-one stays unrestricted. Negative tags, the quest gate and the prewar rule still apply.
+**NPC-subject articles.** An article with category `person` is about the NPC whose name tag is its topic:
+acquaintances open the level they know. A restricted level gains tags; an unrestricted one stays unrestricted. Negative
+tags, the quest gate and the prewar rule still apply.
+
+**Own-article guard (CHIM 4's Oghma subjects).** The speaking NPC never reads its own person article; its profile and
+biography already speak for it. `PersonSubjects.php` denies it (reason `own_subject`) in
+`synthWorldKnowledgeAccessDecision`, so prompts, forced context and the NPC knowledge map all leave it out. An article
+is the NPC's own when `data/fallout_worldknowledge_subjects.csv` binds it to the NPC's captured base record (plugin and
+the last six FormID digits of `extended_data`), or when it is a person article whose topic is the NPC's name tag. The
+bindings file is written by `tools/build-fallout-npc-articles.py`: every pack template's base record and base aliases,
+and the subjects of the subject-bound articles. It is read from disk, so no database table or catalog import is
+involved; without the file only the name rule applies.
+
+**Reader tags.** A binding also carries reader tags (CHIM 4's `reader_tags.json`): the home region, community and
+affiliation classes of a subject-bound NPC. `NpcKnowledgeTags::inherited()` adds them to the NPC's tags, so a named NPC
+without a biography template still reads the articles of its home and faction. Pack templates keep their own
+`worldknowledge_tags`; their bindings carry none. Prewar and long-dead subjects carry none.
 
 **Producers** (`GameplayLearning`, no model or network call; only registered NPCs, never the player):
 
@@ -183,12 +197,15 @@ Rows learned after the loaded game time are ignored, so loading an earlier save 
 long rumors are told. `WORLDKNOWLEDGE_RUMOR_JUDGE` (global, off) adds the rumor judge: one model call per 8 new rumors.
 `WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS` (global, 0: never) deletes rumors that many game days after they expired.
 
-**NPC article pack (P25b).** The factory catalogue ships 193 `person` articles for the named NPCs in
+**NPC article pack (P25b, K3).** The factory catalogue ships 414 `person` articles: 193 for the named NPCs in
 `data/fallout4_named_bios.csv`, authored in `tools/fallout_npc_articles.py` and merged by
 `tools/build-fallout-npc-articles.py` (then `tools/build-fallout-content-sql.py`). The topic is the NPC's name tag;
 the advanced level also lists the NPC's other name forms, close associates (other pack NPCs' name tags) or a small
 community class, and the basic level a region, community or location tag (`diamond_city`, `vault_81`, `acadia`...).
 The quest gate applies to quest topics only, so hidden identities and quest outcomes are left out of these articles.
+The other 221 are subject-bound articles for named NPCs without a biography template (K3). They are kept in
+`tools/fallout_npc_lore_articles.jsonl`, one entry per NPC with its base records (`subjects`), reader tags, both levels
+and its wiki source record (URL and revision ID), and the builder appends them after the pack articles.
 An installed database picks the catalogue up on its next bootstrap (deploy or restore) through the catalog sync
 (`managers/CatalogSync`), or at once through the Library page's catalogue sync or `php bin/catalog-sync.php import`.
 

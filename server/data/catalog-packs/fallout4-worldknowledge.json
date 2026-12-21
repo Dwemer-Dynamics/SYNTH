@@ -2,7 +2,7 @@
     "schema": "synth.catalog-pack.v1",
     "pack_id": "fallout4-worldknowledge",
     "kind": "worldknowledge",
-    "version": 2026122008,
+    "version": 2026122009,
     "order": 900,
     "description": "The factory World Knowledge catalog and the knowledge tags it projects onto character templates.",
     "files": [

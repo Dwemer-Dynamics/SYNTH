@@ -2,7 +2,8 @@
 build-fallout-npc-articles.py.
 
 Each entry: P(template keys, display name, aliases, basic classes, advanced classes, lexical tags, basic, advanced).
-- The topic is the display name's access tag, so the NPC reads its own advanced level (category person).
+- The topic is the display name's access tag (category person). The NPC itself never reads its own article
+  (managers/WorldKnowledgeManager/PersonSubjects.php).
 - Advanced classes add the NPC's other name forms and close associates (name tags of other pack NPCs) or a
   small community class. Basic classes are the region, community or location where a local would know them.
 - Texts use the character pack bio and established base-game and DLC lore only. Hidden identities, quest
