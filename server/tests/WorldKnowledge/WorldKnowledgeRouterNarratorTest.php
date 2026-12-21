@@ -346,9 +346,11 @@ final class WorldKnowledgeRouterNarratorTest extends DatabaseTestCase
     }
 
     /**
-     * WorldKnowledgeNarrator enforces positive-tag-only access, profile -> defaults -> global settings,
-     * context.prompt_excluded_sections ("knowledge"), QuestStageUpdates dynamic appends, and zero
-     * routing / forced context / audit writes / own-subject exclusion.
+     * WorldKnowledgeNarrator gives narrators without positive tags access to all World Knowledge
+     * lore (every level and every append), narrows to NPC-equivalent access when positive tags are
+     * present, enforces profile -> defaults -> global settings and context.prompt_excluded_sections
+     * ("knowledge") even with blank tags, merges QuestStageUpdates dynamic appends, and performs
+     * zero routing / forced context / audit writes / own-subject exclusion.
      */
     public function testPg17WorldKnowledgeNarratorFullContract(): void
     {
@@ -357,16 +359,81 @@ final class WorldKnowledgeRouterNarratorTest extends DatabaseTestCase
         // Record baseline audit count to prove narrator writes zero audit rows.
         $auditBefore = intval($db->fetchOne('SELECT COUNT(*) AS c FROM public.core_worldknowledge_audit')['c'] ?? 0);
 
-        // Blank, common, !tag, and esoteric-only tags always return [] (never grant common basic articles).
+        // Add a basic-only restricted custom topic to verify highest-available-level fallback (basic) alongside advanced topics.
+        $db->execQuery(
+            "INSERT INTO public.core_worldknowledge_custom
+                (topic, kind, source, basic_text, basic_tags, advanced_text, advanced_tags, aliases, tags, category)
+             VALUES
+                ('minutemen_signal_flag', 'custom_only', 'manual',
+                 'Minutemen scouts hang lantern flags along Concord rooftops.', 'minutemen',
+                 NULL, NULL, 'signal flag', 'minutemen', 'lore')
+             ON CONFLICT (topic) DO UPDATE SET
+                basic_text = EXCLUDED.basic_text,
+                basic_tags = EXCLUDED.basic_tags,
+                advanced_text = NULL,
+                advanced_tags = NULL"
+        );
+
+        // Blank, common, !tag, and esoteric-only tags know all candidate topics at their highest available level.
         foreach ([null, '', '   ', 'common', 'esoteric', '!institute', 'common, !railroad, esoteric'] as $noPositive) {
+            $allLore = WorldKnowledgeNarrator::knowledgeFor(
+                $noPositive,
+                null,
+                'Diamond City',
+                'Tell me about the Railroad and the Institute.',
+                $db
+            );
             self::assertSame(
-                [],
-                WorldKnowledgeNarrator::knowledgeFor($noPositive, null, 'Diamond City', 'Tell me about the Railroad and the Institute.', $db),
+                ['the_institute' => 'advanced', 'the_railroad' => 'advanced', 'diamond_city' => 'advanced'],
+                array_column($allLore, 'access', 'topic'),
+                var_export($noPositive, true)
+            );
+
+            $mixedLevels = WorldKnowledgeNarrator::knowledgeFor(
+                $noPositive,
+                null,
+                null,
+                'Tell me about Vault 111 and the signal flag.',
+                $db
+            );
+            self::assertSame(
+                ['minutemen_signal_flag' => 'basic', 'vault_111' => 'advanced', 'vault' => 'advanced'],
+                array_column($mixedLevels, 'access', 'topic'),
                 var_export($noPositive, true)
             );
         }
 
-        // Positive tag returns matched topics + current location, bounded, with advanced/basic tiers.
+        // Reviewed quest-access policy still precedes knowsAll: reviewed quests return real safe_basic lore (never
+        // the internal 'Authored quest background.' stub) while bypassing region/class tags, and unreviewed quest_*
+        // custom topics remain fail-closed even when tags are blank.
+        $questKnowsAll = WorldKnowledgeNarrator::knowledgeFor(null, null, null, 'Tell me about When Freedom Calls.', $db);
+        self::assertSame(['quest_when_freedom_calls' => 'basic'], array_column($questKnowsAll, 'access', 'topic'));
+        self::assertStringNotContainsString('Authored quest background.', $questKnowsAll[0]['content']);
+        self::assertStringContainsString('Museum of Freedom', $questKnowsAll[0]['content']);
+        $questTagged = WorldKnowledgeNarrator::knowledgeFor('commonwealth', null, null, 'Tell me about When Freedom Calls.', $db);
+        self::assertSame(['quest_when_freedom_calls' => 'basic'], array_column($questTagged, 'access', 'topic'));
+
+        $db->execQuery(
+            "INSERT INTO public.core_worldknowledge_custom
+                (topic, kind, source, basic_text, basic_tags, advanced_text, advanced_tags, aliases, tags, category)
+             VALUES
+                ('quest_unreviewed_secret', 'custom_only', 'manual',
+                 'Unreviewed basic quest spoiler.', 'common',
+                 'Unreviewed advanced quest spoiler.', 'common', 'unreviewed secret quest', 'common', 'quest')
+             ON CONFLICT (topic) DO UPDATE SET
+                basic_text = EXCLUDED.basic_text,
+                advanced_text = EXCLUDED.advanced_text"
+        );
+        self::assertSame(
+            [],
+            WorldKnowledgeNarrator::knowledgeFor(null, null, null, 'Tell me about the unreviewed secret quest.', $db)
+        );
+        self::assertSame(
+            [],
+            WorldKnowledgeNarrator::knowledgeFor('knowall', null, null, 'Tell me about the unreviewed secret quest.', $db)
+        );
+
+        // Positive tags restrict access to exactly what an NPC with those tags knows.
         $known = WorldKnowledgeNarrator::knowledgeFor(
             'commonwealth, institute',
             null,
@@ -380,6 +447,23 @@ final class WorldKnowledgeRouterNarratorTest extends DatabaseTestCase
         self::assertArrayHasKey('diamond_city', $byTopic);
         self::assertSame('advanced', $byTopic['the_institute']['access']);
         self::assertSame('basic', $byTopic['the_railroad']['access']);
+        self::assertSame('advanced', $byTopic['diamond_city']['access']);
+
+        $instituteOnly = WorldKnowledgeNarrator::knowledgeFor(
+            'institute',
+            null,
+            'Diamond City',
+            'Tell me about the Railroad and the Institute.',
+            $db
+        );
+        self::assertSame(
+            ['the_institute' => 'advanced', 'the_railroad' => 'basic', 'diamond_city' => 'basic'],
+            array_column($instituteOnly, 'access', 'topic')
+        );
+        self::assertSame(
+            [],
+            WorldKnowledgeNarrator::knowledgeFor('institute', null, null, 'Tell me about the signal flag.', $db)
+        );
 
         // No routing even on explicit lore question with a decision connector configured.
         $db->execQuery(
@@ -392,28 +476,34 @@ final class WorldKnowledgeRouterNarratorTest extends DatabaseTestCase
             [],
             WorldKnowledgeNarrator::knowledgeFor('commonwealth', null, null, 'Tell me about those vanished astronomers from the ruins.', $db)
         );
+        self::assertSame(
+            [],
+            WorldKnowledgeNarrator::knowledgeFor(null, null, null, 'Tell me about those vanished astronomers from the ruins.', $db)
+        );
 
-        // QuestStageUpdates dynamic appends merge into narrator articles with +dynamic source.
+        // QuestStageUpdates dynamic appends merge into narrator articles with +dynamic source (tagged and blank tags).
         $playthrough = 'pt-narrator-test';
         $db->execQuery(
             "INSERT INTO public.core_quest_milestone
                 (playthrough_id, session_id, quest_plugin, quest_form_id, quest_name, kind, stage, failed, source, gamets)
              VALUES ('{$playthrough}', 'sess-1', 'Fallout4.esm', '0x000229E5', 'MQ103', 'stage', 100, false, 'event', 5000)"
         );
-        $withDynamic = WorldKnowledgeNarrator::knowledgeFor(
-            'commonwealth',
-            null,
-            null,
-            'What happened in Diamond City?',
-            $db,
-            $playthrough,
-            6000,
-            'Nora'
-        );
-        self::assertCount(1, $withDynamic);
-        self::assertSame('diamond_city', $withDynamic[0]['topic']);
-        self::assertStringEndsWith('+dynamic', $withDynamic[0]['source']);
-        self::assertStringContainsString('detective agency', $withDynamic[0]['content']);
+        foreach (['commonwealth', null, ''] as $dynamicTags) {
+            $withDynamic = WorldKnowledgeNarrator::knowledgeFor(
+                $dynamicTags,
+                null,
+                null,
+                'What happened in Diamond City?',
+                $db,
+                $playthrough,
+                6000,
+                'Nora'
+            );
+            self::assertCount(1, $withDynamic, var_export($dynamicTags, true));
+            self::assertSame('diamond_city', $withDynamic[0]['topic']);
+            self::assertStringEndsWith('+dynamic', $withDynamic[0]['source']);
+            self::assertStringContainsString('detective agency', $withDynamic[0]['content']);
+        }
 
         // Profile -> defaults -> global precedence and context.prompt_excluded_sections ("knowledge").
         $db->execQuery("UPDATE public.core_profiles SET default_narrator = '0', default_npc = '0'");
@@ -427,13 +517,21 @@ final class WorldKnowledgeRouterNarratorTest extends DatabaseTestCase
         );
         $multiLine = 'Tell me about the Railroad, the Institute, and the Minutemen.';
         self::assertCount(1, WorldKnowledgeNarrator::knowledgeFor('commonwealth', null, null, $multiLine, $db));
+        self::assertCount(1, WorldKnowledgeNarrator::knowledgeFor('', null, null, $multiLine, $db));
         self::assertCount(3, WorldKnowledgeNarrator::knowledgeFor('commonwealth', 702, null, $multiLine, $db));
+        self::assertCount(3, WorldKnowledgeNarrator::knowledgeFor(null, 702, null, $multiLine, $db));
         self::assertSame([], WorldKnowledgeNarrator::knowledgeFor('commonwealth', 703, null, $multiLine, $db));
+        self::assertSame([], WorldKnowledgeNarrator::knowledgeFor('', 703, null, $multiLine, $db));
+        self::assertSame([], WorldKnowledgeNarrator::knowledgeFor(null, 703, null, $multiLine, $db));
         self::assertSame([], WorldKnowledgeNarrator::knowledgeFor('commonwealth', 704, null, $multiLine, $db));
+        self::assertSame([], WorldKnowledgeNarrator::knowledgeFor('', 704, null, $multiLine, $db));
+        self::assertSame([], WorldKnowledgeNarrator::knowledgeFor(null, 704, null, $multiLine, $db));
 
-        // Global disable wins when neither narrator profile nor defaults overrides enabled.
+        // Global disable wins when neither narrator profile nor defaults overrides enabled (even with blank tags).
         $this->upsertGeneralSetting($db, 'WORLDKNOWLEDGE_INFINIUM', 'false');
         self::assertSame([], WorldKnowledgeNarrator::knowledgeFor('commonwealth', 702, null, $multiLine, $db));
+        self::assertSame([], WorldKnowledgeNarrator::knowledgeFor('', 702, null, $multiLine, $db));
+        self::assertSame([], WorldKnowledgeNarrator::knowledgeFor(null, 702, null, $multiLine, $db));
 
         // Zero audit rows written by narrator lookups.
         $auditAfter = intval($db->fetchOne('SELECT COUNT(*) AS c FROM public.core_worldknowledge_audit')['c'] ?? 0);

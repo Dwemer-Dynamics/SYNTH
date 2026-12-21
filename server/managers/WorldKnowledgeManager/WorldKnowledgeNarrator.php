@@ -6,8 +6,9 @@
  * A narrator is not an NPC: it has no actor identity or stored NPC knowledge tags, so its caller
  * supplies the narrator's knowledge tags and profile ID. Topics, tier evaluation, quest-stage
  * appends and character bounds follow WorldKnowledgeRules with strict narrator boundaries:
- * - Tags with no positive tag (null, blank, or only common, esoteric or !tag) return [],
- *   never granting common basic articles.
+ * - Tags with no positive tag (null, blank, or only common, esoteric or !tag) know everything:
+ *   every level and every append of each candidate topic, whatever its tags. Positive tags narrow
+ *   it to exactly what an NPC with those tags knows.
  * - No topic routing, no forced location/race, no audit write, and no own-subject exclusion.
  * - Settings resolve from the narrator's profile -> defaults profile -> global settings -> defaults,
  *   and honor context.prompt_excluded_sections ("knowledge").
@@ -34,7 +35,7 @@ final class WorldKnowledgeNarrator
     /**
      * Returns the bounded articles the narrator knows for this place and line, best first.
      *
-     * @param string|null $knowledgeTags Comma-separated knowledge tags for the narrator.
+     * @param string|null $knowledgeTags Comma-separated knowledge tags for the narrator; no positive tag means it knows all.
      * @param int|null $profileId Narrator's profile ID; null falls back to the defaults profile then global.
      * @param string|null $locationName Current location name, when available.
      * @param string|null $playerText Latest player line, when available.
@@ -55,9 +56,7 @@ final class WorldKnowledgeNarrator
         string $playerName = ''
     ): array {
         $tags = WorldKnowledgeRules::npcTags($knowledgeTags);
-        if ($tags === []) {
-            return [];
-        }
+        $knowsAll = $tags === [];
 
         $db ??= \Synth\Bootstrap::db();
         if (!is_object($db)) {
@@ -104,7 +103,7 @@ final class WorldKnowledgeNarrator
                 if (!is_array($row)) {
                     continue;
                 }
-                $article = self::selectForNarrator($topic, $row, $tags, $narratorQuestView);
+                $article = self::selectForNarrator($topic, $row, $tags, $narratorQuestView, $knowsAll);
                 if ($article !== null) {
                     $known[] = $article;
                 }
@@ -120,15 +119,19 @@ final class WorldKnowledgeNarrator
 
     /**
      * Evaluates one candidate row for a narrator: no own-subject exclusion and no NPC gameplay
-     * acquaintances, while preserving QuestStageUpdates appends, Fallout prewar isolation,
-     * reviewed quest gates and WorldKnowledgeRules tier semantics.
+     * acquaintances, while preserving QuestStageUpdates appends and reviewed quest-access policy.
+     * When $knowsAll is true (no positive tags), tier class-tag gating is bypassed so every
+     * non-protected level and append of each candidate topic is readable (while reviewed quest
+     * topics still use reviewed safe descriptions and unreviewed quest_* topics stay fail-closed);
+     * otherwise Fallout prewar isolation and WorldKnowledgeRules tier semantics apply.
      *
      * @param array<string, mixed> $row
      * @param list<string> $tags
      * @param array<string, mixed> $questView
+     * @param bool $knowsAll Bypasses tier class-tag gating while honoring reviewed quest-access gates.
      * @return array{topic: string, source: string, access: string, content: string, tail?: string}|null
      */
-    private static function selectForNarrator(string $topic, array $row, array $tags, array $questView): ?array
+    private static function selectForNarrator(string $topic, array $row, array $tags, array $questView, bool $knowsAll = false): ?array
     {
         $questGates = \synthWorldKnowledgeQuestAccessGates($row, $questView);
         $advancedText = trim(strval($questGates === null
@@ -153,13 +156,13 @@ final class WorldKnowledgeNarrator
         $advancedQuestAllowed = $questGates === null || ($questGates['advanced']['allowed'] ?? false) === true;
         $basicQuestAllowed = $questGates === null || ($questGates['basic']['allowed'] ?? false) === true;
 
-        $advanced = \synthWorldKnowledgeClassDecision(
+        $advancedAllowed = $advancedQuestAllowed && ($knowsAll || \synthWorldKnowledgeClassDecision(
             strval($row['knowledge_class'] ?? ''),
             $tags,
             false,
             $standalone
-        );
-        if ($advancedQuestAllowed && $advanced['allowed'] && $advancedText !== '') {
+        )['allowed']);
+        if ($advancedAllowed && $advancedText !== '') {
             $decision = [
                 'topic' => $topic,
                 'level' => WorldKnowledgeValues::LEVEL_ADVANCED,
@@ -179,13 +182,13 @@ final class WorldKnowledgeNarrator
             return $article;
         }
 
-        $basic = \synthWorldKnowledgeClassDecision(
+        $basicAllowed = $basicQuestAllowed && ($knowsAll || \synthWorldKnowledgeClassDecision(
             strval($row['knowledge_class_basic'] ?? ''),
             $tags,
             true,
             $standalone
-        );
-        if ($basicQuestAllowed && $basic['allowed'] && $basicText !== '') {
+        )['allowed']);
+        if ($basicAllowed && $basicText !== '') {
             $decision = [
                 'topic' => $topic,
                 'level' => WorldKnowledgeValues::LEVEL_BASIC,

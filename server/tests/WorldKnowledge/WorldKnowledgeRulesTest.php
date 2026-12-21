@@ -834,6 +834,111 @@ final class WorldKnowledgeRulesTest extends TestCase
     }
 
     /**
+     * With $knowsAll = true, selectArticle() and selectKnown() read every level (preferring advanced,
+     * else basic) and every dynamic append regardless of level tags, !tag denials, or append audiences.
+     */
+    public function testSelectArticleAndSelectKnownWithKnowsAll(): void
+    {
+        $restrictedAdvanced = [
+            'factory' => [
+                'basic_text' => 'Secret basic summary.',
+                'basic_tags' => 'railroad',
+                'advanced_text' => 'Classified relay coordinates under CIT.',
+                'advanced_tags' => 'institute, !minutemen',
+            ],
+            'custom' => null,
+            'dynamic' => [
+                [
+                    'basic_text' => 'A Brotherhood patrol spotted relay activity.',
+                    'advanced_text' => 'Teleporter telemetry spiked near Greenetech.',
+                    'audience' => ['brotherhood_of_steel'],
+                ],
+            ],
+        ];
+        $basicOnlyEsoteric = [
+            'factory' => [
+                'basic_text' => 'Esoteric Vault-Tec engineering notes.',
+                'basic_tags' => 'esoteric, !settler',
+                'advanced_text' => '',
+                'advanced_tags' => '',
+            ],
+            'custom' => null,
+            'dynamic' => [
+                [
+                    'basic_text' => 'Diamond City scouts recovered a holotape.',
+                    'audience' => ['diamond_city'],
+                ],
+            ],
+        ];
+        $customDenied = [
+            'factory' => null,
+            'custom' => self::entry('Hidden Railroad dead drop.', ['basic_tags' => 'railroad, !institute']),
+        ];
+
+        // Default ($knowsAll = false) with no tags denies all three articles and skips audience-restricted appends.
+        self::assertNull(WorldKnowledgeRules::selectArticle('the_institute', $restrictedAdvanced, []));
+        self::assertNull(WorldKnowledgeRules::selectArticle('vault_notes', $basicOnlyEsoteric, []));
+        self::assertNull(WorldKnowledgeRules::selectArticle('dead_drop', $customDenied, []));
+        self::assertSame([], WorldKnowledgeRules::selectKnown(
+            ['the_institute', 'vault_notes', 'dead_drop'],
+            [
+                'the_institute' => $restrictedAdvanced,
+                'vault_notes' => $basicOnlyEsoteric,
+                'dead_drop' => $customDenied,
+            ],
+            []
+        ));
+
+        // $knowsAll = true reads the tagged advanced level and audience-restricted dynamic appends.
+        $adv = WorldKnowledgeRules::selectArticle('the_institute', $restrictedAdvanced, [], true);
+        self::assertNotNull($adv);
+        self::assertSame('advanced', $adv['access']);
+        self::assertSame('factory+dynamic', $adv['source']);
+        self::assertSame(
+            "Classified relay coordinates under CIT.\n\nA Brotherhood patrol spotted relay activity.\n\nTeleporter telemetry spiked near Greenetech.",
+            $adv['content']
+        );
+        self::assertSame(
+            "A Brotherhood patrol spotted relay activity.\n\nTeleporter telemetry spiked near Greenetech.",
+            $adv['tail']
+        );
+
+        // Even when $npcTags holds a denied tag, $knowsAll = true bypasses levelAllows().
+        $advDespiteDeny = WorldKnowledgeRules::selectArticle('the_institute', $restrictedAdvanced, ['minutemen'], true);
+        self::assertNotNull($advDespiteDeny);
+        self::assertSame('advanced', $advDespiteDeny['access']);
+
+        // Basic-only esoteric article falls back to basic and includes its audience-restricted append.
+        $basic = WorldKnowledgeRules::selectArticle('vault_notes', $basicOnlyEsoteric, [], true);
+        self::assertNotNull($basic);
+        self::assertSame('basic', $basic['access']);
+        self::assertSame('factory+dynamic', $basic['source']);
+        self::assertSame(
+            "Esoteric Vault-Tec engineering notes.\n\nDiamond City scouts recovered a holotape.",
+            $basic['content']
+        );
+
+        // Empty article still returns null under $knowsAll = true.
+        self::assertNull(WorldKnowledgeRules::selectArticle('empty', ['factory' => null, 'custom' => null], [], true));
+
+        // selectKnown() propagates $knowsAll = true across all candidate topics in order.
+        $knownAll = WorldKnowledgeRules::selectKnown(
+            ['the_institute', 'vault_notes', 'dead_drop', 'missing'],
+            [
+                'the_institute' => $restrictedAdvanced,
+                'vault_notes' => $basicOnlyEsoteric,
+                'dead_drop' => $customDenied,
+            ],
+            [],
+            true
+        );
+        self::assertSame(
+            ['the_institute' => 'advanced', 'vault_notes' => 'basic', 'dead_drop' => 'basic'],
+            array_column($knownAll, 'access', 'topic')
+        );
+    }
+
+    /**
      * Builds a custom-only authored row with basic text and the given columns overridden.
      *
      * @param array<string, mixed> $columns

@@ -250,3 +250,23 @@ displayed playthrough, load_key and revision. A changed row or load requires a r
 precedence over Live and Expired in the filters. It hides the incident from prompts, scans, judging and
 extensions. Restore changes no dates, audience tags or verdicts. Ordinary rewind and retirement still apply.
 Previously generated dialogue and independent rumors remain in history.
+
+## Narrator knowledge
+
+`WorldKnowledgeNarrator::knowledgeFor()` finds the World Knowledge articles a named narrator knows for its scene and
+latest player line. Because a narrator has no actor identity or stored NPC tags, its caller supplies the narrator's
+knowledge tags and profile ID. It uses the same search index, topic order, tier semantics, quest-stage appends and
+character bounds as `WorldKnowledgeRules`, with these boundaries:
+
+- **No positive tag, knows all.** Null, blank, or only `common`, `esoteric` or `!tag` bypasses class-tag gating and
+  gives every non-protected level of each candidate topic (preferring `advanced`, else `basic`) and every
+  `QuestStageUpdates` append, whatever their tags, while still honoring reviewed quest-access gates (reviewed quest
+  topics return their reviewed safe premise rather than placeholder stubs, and unreviewed `quest_*` topics stay
+  fail-closed). Positive tags narrow it to what an NPC with those tags knows.
+- **No topic routing, nothing forced.** No decision-connector routing runs, `force_location` and `force_race` do not
+  apply, no audit rows are written, and own-subject exclusion does not apply. The current location stays a candidate
+  while World Knowledge is enabled, and every topic named in the player's line is kept within the article limit.
+- **Profile and section gates.** Settings resolve from the narrator's profile, then defaults profile, then global
+  settings (`WORLDKNOWLEDGE_INFINIUM`, `WORLDKNOWLEDGE_RESULT_LIMIT` / `worldknowledge.max_articles`, and
+  `context.prompt_excluded_sections`). When World Knowledge is disabled or `knowledge` is excluded, nothing is returned
+  even when the narrator has no knowledge tags.
