@@ -275,6 +275,11 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         payload_schema = dict(payload_schema)
         payload_schema["properties"] = dict(payload_schema["properties"])
         payload_schema["properties"]["requested"] = {"type": "boolean"}
+    if value.get("schema") == "synth.event.v2" and payload_type == "activate":
+        # agents.deactivate.v1: v2 activate accepts source "manual_off" when capability-gated in event.schema.json.
+        payload_schema = dict(payload_schema)
+        payload_schema["properties"] = dict(payload_schema["properties"])
+        payload_schema["properties"]["source"] = {"enum": ["manual", "automatic", "manual_off"]}
     if value.get("schema") == "synth.event.v2" and payload_type == "cancel":
         catalog_path = PROTOCOL / "v2/schemas/conversation.schema.json"
         payload_schema = {"$ref": "#/$defs/cancel"}

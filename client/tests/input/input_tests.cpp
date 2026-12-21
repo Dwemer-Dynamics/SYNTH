@@ -545,6 +545,79 @@ int main() try {
             const auto dead_scene = make_scene(gen, false);
             CHECK(!bridge.wheel_target(dead_scene, *opening).has_value());
         }
+
+        // Wheel Activate / Other -> Deactivate permissions, real active/dead state, and target revalidation.
+        {
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            // Inactive NPC wheel: NPC AI permissions revoked; Activate + global master-menu permissions preserved.
+            Codec::Permissions perms{};
+            perms.chat = false; perms.send = false; perms.activate = true; perms.deactivate = false;
+            perms.portrait = false; perms.write_diary = false; perms.update_npc = false;
+            perms.wait_here = false; perms.follow_player = false; perms.read_profile = false;
+            perms.dashboard = true; perms.settings = true; perms.background_life = true;
+            perms.player_diary = true; perms.narrator_diary = true;
+            const auto open_inactive = codec.open(scene, wheel_owner.token(), token, rows, perms, true, "Sanctuary", false, false, false);
+            CHECK(!open_inactive.empty());
+            const auto parsed_inactive = synth::json::parse(open_inactive);
+            const auto* npc_obj = parsed_inactive.find("npc");
+            CHECK(npc_obj && npc_obj->find("active") && !npc_obj->find("active")->as_bool());
+            CHECK(npc_obj->find("dead") && !npc_obj->find("dead")->as_bool());
+            const auto* caps = parsed_inactive.find("capabilities");
+            CHECK(caps && caps->is_array());
+            const auto has_cap = [&](std::string_view name) {
+                return std::ranges::any_of(caps->as_array(), [&](const auto& v) { return v.is_string() && v.as_string() == name; });
+            };
+            CHECK(has_cap("npcActivate") && has_cap("settings") && has_cap("browserHome") &&
+                  has_cap("backgroundLife") && has_cap("diary.player") && has_cap("diary.narrator"));
+            CHECK(!has_cap("chat") && !has_cap("npcPortrait") && !has_cap("npcDiary") &&
+                  !has_cap("npcUpdate") && !has_cap("npcWait") && !has_cap("npcFollow") &&
+                  !has_cap("npcDeactivate") && !has_cap("profileRefresh"));
+            const auto serial = codec.opening().serial;
+            // All NPC AI wheel commands are refused host-side for an inactive NPC without closing the wheel.
+            std::uint64_t req = 1;
+            for (const std::string_view denied_action : {"chat", "npcPortrait", "npcDiary", "npcUpdate", "npcWait", "npcFollow", "npcDeactivate"}) {
+                const auto ev = codec.command(scene, make_cmd(denied_action, serial, req++));
+                CHECK(ev.host == Host::none && !ev.closed && ev.receive.empty());
+            }
+            // Global master-menu actions (bglRead, diaryRead) still work while the inactive wheel is open.
+            const auto bgl_ev = codec.command(scene, make_cmd("bglRead", serial, req++, token, R"(,"direction":"roster")"));
+            CHECK(bgl_ev.life.has_value() && !bgl_ev.closed);
+            const auto diary_ev = codec.command(scene, make_cmd("diaryRead", serial, req++, token, R"(,"role":"player","direction":"latest")"));
+            CHECK(diary_ev.diary.has_value() && !diary_ev.closed);
+            // Activate accepted when actor is alive and present.
+            const auto act_ev = codec.command(scene, make_cmd("npcActivate", serial, req++));
+            CHECK(act_ev.host == Host::activate && act_ev.closed);
+        }
+        {
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.activate = true; perms.deactivate = true; perms.dashboard = true;
+            const auto open_active = codec.open(scene, wheel_owner.token(), token, rows, perms, true, "Sanctuary", true, true, false);
+            CHECK(!open_active.empty());
+            const auto parsed_active = synth::json::parse(open_active);
+            const auto* npc_obj = parsed_active.find("npc");
+            CHECK(npc_obj && npc_obj->find("active") && npc_obj->find("active")->as_bool());
+            CHECK(npc_obj->find("follower") && npc_obj->find("follower")->as_bool());
+            const auto* caps = parsed_active.find("capabilities");
+            CHECK(caps && std::ranges::any_of(caps->as_array(), [](const auto& v) { return v.is_string() && v.as_string() == "npcDeactivate"; }));
+            const auto serial = codec.opening().serial;
+            const auto deact_ev = codec.command(scene, make_cmd("npcDeactivate", serial, 1));
+            CHECK(deact_ev.host == Host::deactivate && deact_ev.closed);
+        }
+        {
+            // Dead actor before npcActivate or npcDeactivate is revoked without dispatching host action.
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.activate = true; perms.deactivate = true;
+            CHECK(!codec.open(scene, wheel_owner.token(), token, rows, perms, true, "Sanctuary", false, true, false).empty());
+            const auto serial = codec.opening().serial;
+            const auto dead_scene = make_scene(gen, false);
+            const auto deact_dead = codec.command(dead_scene, make_cmd("npcDeactivate", serial, 1));
+            CHECK(deact_dead.host == Host::none && deact_dead.closed);
+        }
     }
     std::cout << "input tests passed\n";
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

@@ -481,8 +481,9 @@ VrDashboard::Result VrDashboard::captured(client::PluginSession& session, client
     if (!overlay_ || !api || !api->IsOverlayVisible(overlay_) || !scene || scene->variant() != core::RuntimeVariant::vr ||
         controls.revision != revision_ || controls.audience_unconfirmed || !session.suggestions_allowed() ||
         controls.status != "Server settings confirmed") return refuse();
-    const auto pointed = session.prepare_chat_target(scene);
-    if (!pointed || pointed->nearest_fallback || !pointed->runtime_id.empty() || core::runtime_form_id(pointed->form_id) ||
+    const auto pointed = session.prepare_chat_target(scene, false);
+    if (!pointed || pointed->nearest_fallback || session.actor_deactivated(*scene, *pointed) ||
+        !pointed->runtime_id.empty() || core::runtime_form_id(pointed->form_id) ||
         !pointed->form_id || !pointed->base_form_id || pointed->form_id == 0x14 || pointed->session.is_cancelled() ||
         pointed->session.generation() != scene->generation() || pointed->display_name.empty() ||
         pointed->display_name == "Unknown" || pointed->display_name == "unknown" ||

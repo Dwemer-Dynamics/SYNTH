@@ -104,6 +104,14 @@ final class TurnEventGates
                 $boredEligibleActors = is_array($boredPayload['eligible_actors'] ?? null)
                     ? array_values($boredPayload['eligible_actors'])
                     : [];
+                $boredPlaythroughId = trim((string)($boredPayload['playthrough_id']
+                    ?? $turn->wireEvent['payload']['playthrough_id']
+                    ?? $turn->wireEvent['payload']['actor']['playthrough_id']
+                    ?? ''));
+                if ($boredPlaythroughId === '' && !empty($turn->wireEvent['session_id'])) {
+                    $boredPlaythroughId = trim((string)(\Synth\Core\DbManager\Dao\RuntimeSessionDao::current($turn->db)
+                        ->playthroughOf(strval($turn->wireEvent['session_id'])) ?? ''));
+                }
                 \Logger::info(
                     "Redirecting bored event to rolemaster with seed actor '{$boredSeedActor}' and "
                     . count($boredEligibleActors) . " eligible actor(s)"
@@ -120,7 +128,8 @@ final class TurnEventGates
                     . " " . escapeshellarg($managerPath)
                     . " rolemaster instruction " . escapeshellarg("")
                     . " bored " . escapeshellarg($boredSeedActor)
-                    . " " . escapeshellarg(json_encode($boredEligibleActors, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+                    . " " . escapeshellarg(json_encode($boredEligibleActors, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
+                    . " " . escapeshellarg($boredPlaythroughId);
                 exec($command, $output, $returnCode);
                 if ($returnCode !== 0) {
                     \Logger::warn("Failed to start bored rolemaster request (exit code {$returnCode})");

@@ -25,7 +25,7 @@ public:
     struct Permissions {
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
         bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{}, bgl{};
-        bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
+        bool activate{}, deactivate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
@@ -53,7 +53,7 @@ public:
         bool profile{true};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
-    enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
+    enum class HostAction { none, activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
     struct SavedAction {
         std::string action;
         Id request{}, previous{}, count{};
@@ -158,7 +158,8 @@ public:
     // Each row must already be eligible and managed. Row one is the wheel target.
     [[nodiscard]] std::string open(const Snapshot& now, core::CancellationToken session, std::string token,
                                    std::span<const Row> rows, Permissions allowed, bool server,
-                                   std::string location = {}, bool follower = false) {
+                                   std::string location = {}, bool follower = false,
+                                   bool active = true, bool dead = false) {
         if (page_.empty() || opening_.serial || !text(token, 4096) || rows.empty() || rows.size() > 16)
             return {};
         std::vector<std::uint32_t> forms;
@@ -178,7 +179,7 @@ public:
         group_ = std::move(targets);
         auto result = message("masterMenuSetState", {{"server", server}, {"capabilities", capabilities()},
             {"npc", Object{{"name", name_}, {"location", location}, {"managed", true},
-                           {"active", true}, {"dead", false}, {"follower", follower}}}});
+                           {"active", active}, {"dead", dead}, {"follower", follower}}}});
         if (result.empty()) close();
         return result;
     }
@@ -335,17 +336,21 @@ public:
             if ((action == "npcDiary" && allowed_.write_diary) ||
                 (action == "npcUpdate" && allowed_.update_npc) ||
                 (action == "npcWait" && allowed_.wait_here) ||
-                (action == "npcFollow" && allowed_.follow_player)) {
+                (action == "npcFollow" && allowed_.follow_player) ||
+                (action == "npcActivate" && allowed_.activate) ||
+                (action == "npcDeactivate" && allowed_.deactivate)) {
                 if (count != 7) return {};
                 if (!bridge_.wheel_target(now, opening_)) return revoke();
                 auto event = revoke();
                 if (action == "npcDiary") event.host = HostAction::write_diary;
                 else if (action == "npcUpdate") event.host = HostAction::update_npc;
                 else if (action == "npcWait") event.host = HostAction::wait_here;
-                else event.host = HostAction::follow_player;
+                else if (action == "npcFollow") event.host = HostAction::follow_player;
+                else if (action == "npcActivate") event.host = HostAction::activate;
+                else event.host = HostAction::deactivate;
                 return event;
             }
-            if ((action == "npcActivate" && allowed_.activate) || (action == "npcPortrait" && allowed_.portrait) ||
+            if ((action == "npcPortrait" && allowed_.portrait) ||
                 (allowed_.dashboard && (action == "browserHome" || action == "serverPlayer" ||
                     action == "serverNarrators" || action == "serverPlugins" ||
                     (allowed_.background_life && (action == "serverLife" || action == "serverLifeHistory"))))) {
@@ -358,7 +363,7 @@ public:
                 else if (action == "serverPlugins") event.host = HostAction::server_plugins;
                 else if (action == "serverLife") event.host = HostAction::server_life;
                 else if (action == "serverLifeHistory") event.host = HostAction::server_life_history;
-                else event.host = action == "npcActivate" ? HostAction::activate : HostAction::portrait;
+                else event.host = HostAction::portrait;
                 return event;
             }
             if (action != "chat" || count != 7 || !allowed_.chat) return {};
@@ -804,6 +809,7 @@ private:
         // Keep the launcher within the capability limit. Chat publishes its own complete grants.
         if (!chat_ && allowed_.dashboard) {
             if (allowed_.activate) result.emplace_back("npcActivate");
+            if (allowed_.deactivate) result.emplace_back("npcDeactivate");
             if (allowed_.portrait) result.emplace_back("npcPortrait");
             if (allowed_.read_profile) result.emplace_back("profileRefresh");
             result.emplace_back("browserHome");
@@ -817,6 +823,7 @@ private:
         if (allowed_.suggestions) result.emplace_back("chatSuggest");
         if (allowed_.send) result.emplace_back("send");
         if (allowed_.activate) result.emplace_back("npcActivate");
+        if (allowed_.deactivate) result.emplace_back("npcDeactivate");
         if (allowed_.portrait) result.emplace_back("npcPortrait");
         if (allowed_.continue_speaking) result.emplace_back("chatContinue");
         if (allowed_.halt) result.emplace_back("chatHalt");

@@ -3526,6 +3526,45 @@
           }
         }
       }
+    },
+    {
+      "$comment": "agents-deactivate: manual_off deactivation requires v2, a bound context and capability agents.deactivate.v1",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "activate"
+          },
+          "payload": {
+            "required": [
+              "source"
+            ],
+            "properties": {
+              "source": {
+                "const": "manual_off"
+              }
+            }
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "capabilities": {
+            "contains": {
+              "const": "agents.deactivate.v1"
+            }
+          }
+        }
+      }
     }
   ]
 }

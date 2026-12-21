@@ -429,14 +429,24 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!available() || !views.IsValid(view)) return false;
     if (!focused) {
         if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
-        Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
-                                   .continue_speaking = true, .halt = true, .controls = true, .advanced = true, .dashboard = true,
+        const auto target_actor = std::ranges::find_if(scene->actors(), [&](const auto& actor) {
+            return target.matches(actor);
+        });
+        const bool npc_dead = target_actor == scene->actors().end() || !target_actor->alive();
+        const bool npc_active = !npc_dead && owner->wheel_npc_active(*scene, target);
+        const bool npc_follower = target_actor != scene->actors().end() && target_actor->teammate();
+        const std::string npc_location = scene->world() ? scene->world()->location : std::string{};
+        Codec::Permissions allowed{.chat = npc_active, .send = npc_active, .activate = !npc_dead,
+                                   .deactivate = npc_active && owner->can_deactivate_npc(*scene, target),
+                                   .portrait = npc_active,
+                                   .continue_speaking = npc_active, .halt = true, .controls = npc_active,
+                                   .advanced = npc_active, .dashboard = true,
                                    .settings = mcm::owner.load() != mcm::Owner::unavailable,
-                                   .write_diary = true, .update_npc = true, .wait_here = true,
-                                   .follow_player = companion_orders_ready && owner->configuration().behavior.companion_orders};
-        allowed.manual_group = owner->manual_group_ready();
+                                   .write_diary = npc_active, .update_npc = npc_active, .wait_here = npc_active,
+                                   .follow_player = npc_active && companion_orders_ready && owner->configuration().behavior.companion_orders};
+        allowed.manual_group = npc_active && owner->manual_group_ready();
         if (auto receipt = owner->menu_receipt(target.session); Panels::matches(receipt, *scene)) {
-            allowed.read_note = allowed.save_note = allowed.clear_note = true;
+            allowed.read_note = allowed.save_note = allowed.clear_note = npc_active;
             // Menu capabilities apply to the whole group. Never offer a profile
             // for a runtime form or another row outside the acknowledged audience.
             const auto eligible = [&](const Codec::Row& row) {
@@ -447,7 +457,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                     it->alive() && !it->disabled() && Panels::placed(receipt, {row.form, it->base_form_id(),
                     it->origin_plugin(), it->base_origin_plugin(), {}});
             };
-            allowed.suggestions = owner->suggestions_ready() && exchangeTarget(receipt, target, *scene);
+            allowed.suggestions = npc_active && owner->suggestions_ready() && exchangeTarget(receipt, target, *scene);
             if (eligible(rows.front())) {
                 if (allowed.manual_group) {
                     // Keep real scene actors visible even without a profile grant.
@@ -455,7 +465,9 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 } else std::erase_if(rows, [&](const auto& row) { return !eligible(row); });
                 wheelDirectoryOwner = receipt;
                 if (portrait_context(*owner, target.session) == receipt) portrait_receipt = receipt;
-                allowed.read_profile = allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = true;
+                if (npc_active) {
+                    allowed.read_profile = allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = true;
+                }
             }
         }
         // Control can pause dialogue. Bind the same acknowledged, save-owned receipt it reads.
@@ -476,14 +488,15 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             scene->player().playthrough_id() != target.playthrough_id)) return false;
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
-        const auto state = codec.open(*scene, target.session, token, rows, allowed, true);
+        const auto state = codec.open(*scene, target.session, token, rows, allowed, true,
+                                      npc_location, npc_follower, npc_active, npc_dead);
         if (state.empty()) return false;
         if (!focus_view()) return false;
         if (wheelDirectoryOwner && scene->player().playthrough_id() == target.playthrough_id) {
             const auto sample = owner->knownSample(wheelDirectoryOwner, target.session, epoch, true);
             if (sample.allowed && sample.receipt == wheelDirectoryOwner) wheelKnownGrant = sample.grant;
         }
-        if (!utilities && exchangeTarget(wheelDirectoryOwner, target, *scene)) {
+        if (!utilities && npc_active && exchangeTarget(wheelDirectoryOwner, target, *scene)) {
             const auto stamp = commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id);
             if (stamp) {
                 auto& offer = exchange.emplace(target, stamp);
@@ -503,7 +516,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     const auto previous = codec.opening();
     const auto event = codec.command(*scene, raw);
     if (event.interact) {
-        if (!compareReady || !exchange || exchange->read || exchange->confirming ||
+        if (!owner->wheel_npc_active(*scene, target) || !compareReady || !exchange || exchange->read || exchange->confirming ||
             exchange->opening != previous.serial || !exchangeTarget(exchange->receipt, target, *scene)) return false;
         picker.emplace();
         compareReady = false;
@@ -514,7 +527,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return publish(epoch, codec.exchange_state(false));
     }
     if (event.exchange_confirm) {
-        if (!exchange || exchange->read || exchange->confirming || exchange->child.is_cancelled() || previous.serial != exchange->opening ||
+        if (!owner->wheel_npc_active(*scene, target) || !exchange || exchange->read || exchange->confirming || exchange->child.is_cancelled() || previous.serial != exchange->opening ||
             exchange->save != commonlib::FlatInteractInspection::exchangeEpoch.load() ||
             Clock::now() >= exchange->expires || !exchangeTarget(exchange->receipt, target, *scene) ||
             commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id) != exchange->lifetime) return false;
@@ -596,7 +609,9 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return false;
     }
     if (event.host != Host::none)
-        host_request = MenuRequest{event.host == Host::activate ? Kind::activate : event.host == Host::portrait ? Kind::portrait :
+        host_request = MenuRequest{event.host == Host::activate ? Kind::activate :
+                                   event.host == Host::deactivate ? Kind::deactivate :
+                                   event.host == Host::portrait ? Kind::portrait :
                                    event.host == Host::server_home ? Kind::server_home :
                                    event.host == Host::server_player ? Kind::server_player :
                                    event.host == Host::server_narrators ? Kind::server_narrators :

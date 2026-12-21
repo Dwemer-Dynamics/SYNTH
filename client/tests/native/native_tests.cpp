@@ -1,3 +1,4 @@
+#include "client/private_narrator.hpp"
 #include "core/cancellation.hpp"
 #include "core/event_witness.hpp"
 #include "core/priority_event_queue.hpp"
@@ -7,6 +8,7 @@
 #include "fallout/game_thread_dispatcher.hpp"
 #include "voice/voice_sample_resolver.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <exception>
@@ -533,6 +535,114 @@ void test_dialogue_residency_tracker() {
     CHECK(!tracker.present(2, other));
 }
 
+void test_smart_wait_notice_and_byte_limit() {
+    using namespace synth;
+    using client::PrivateNarrator;
+
+    // Underlying 500-byte validation and single-line normalization remain exact.
+    static_assert(PrivateNarrator::smart_wait_bytes == 500);
+    CHECK(!PrivateNarrator::smart_wait_line(""));
+    CHECK(!PrivateNarrator::smart_wait_line("  \t\r\n "));
+    CHECK(PrivateNarrator::smart_wait_line("  watch\tthe\nroad  ") == std::optional<std::string>{"watch the road"});
+    CHECK(PrivateNarrator::smart_wait_line(std::string(500, 'a')) == std::optional<std::string>(std::string(500, 'a')));
+    CHECK(!PrivateNarrator::smart_wait_line(std::string(501, 'a')));
+    CHECK(!PrivateNarrator::smart_wait_line(std::string{"bad"} + char{0x07} + "line"));
+    CHECK(!PrivateNarrator::smart_wait_line(std::string{"bad"} + char{0x7F} + "line"));
+    CHECK(!PrivateNarrator::smart_wait_line("bad\xC2\x80line"));
+
+    class SmartWaitTransport final : public client::IHttpTransport {
+    public:
+        client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+            const auto event = json::parse(request.body);
+            const auto type = protocol_native::text(event, "type");
+            const auto id = protocol_native::text(event, "request_id");
+            const auto turn = protocol_native::text(event, "turn_id");
+            const auto generation = json::write(protocol_native::required(event, "generation"));
+            const auto seq = json::write(protocol_native::required(event, "context_sequence"));
+            const auto line = [&](std::string_view kind, std::string_view suffix, std::string_view payload) {
+                return std::string{R"({"schema":"synth.response.line.v2","protocol_version":2,"type":")"} +
+                    std::string{kind} + R"(","line_id":")" + id + ":" + std::string{suffix} + R"(","request_id":")" +
+                    id + R"(","turn_id":")" + turn + R"(","generation":)" + generation +
+                    R"(,"game":"fo4","runtime_variant":"flat","payload":)" + std::string{payload} +
+                    R"(,"context_sequence":)" + seq + "}\n";
+            };
+            std::string wire = line("response_start", "start", R"({"server_version":"0.1.0"})");
+            if (type == "init") {
+                wire += line("status", "status", R"({"code":"init_accepted","private_narrator":true})");
+            } else if (type == "context") {
+                wire += line("status", "status", R"({"code":"context_accepted"})");
+            } else if (type == "narrator_command") {
+                wire += line("narrator_state", "state",
+                    R"({"state_id":12,"selected":{"definition_id":"nd-0123456789abcdef0123456789abcdef","revision_id":4,"display_name":"Mercer"},)"
+                    R"("definitions":[{"definition_id":"nd-0123456789abcdef0123456789abcdef","revision_id":4,"display_name":"Mercer"}],)"
+                    R"("transcript":[],"triggers":["smart_wait"]})");
+            }
+            wire += line("response_end", "end", R"({"status":"complete"})");
+            return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(wire)}};
+        }
+        void cancel_all() noexcept override {}
+    };
+
+    SmartWaitTransport wire;
+    client::SessionOptions options{};
+    options.runtime_session_id = "smart-wait-notice-test";
+    options.runtime_variant = "flat";
+    options.client_version = "test";
+    options.runtime_version = "1.11.240";
+    options.capabilities = {"narrator.private.v1", "narrator.triggers.v1", "narrator.smart_wait.v1",
+                            "context.saved_anchor", "dialogue.turn_ownership"};
+    options.protocol_version = 2;
+    client::SynthClient synth_client{wire, std::move(options)};
+    CHECK(synth_client.initialize(1, false).status == client::RequestStatus::complete);
+    CHECK(synth_client.private_narrator_ready());
+
+    tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 4, 1, 3}}, 1};
+    std::atomic_bool terminal{};
+    client::ConversationHolds holds;
+    client::DialogueRequests requests{{synth_client, lanes, terminal, holds,
+        [](const auto&, const auto&, core::CancellationToken, const auto&) { return client::RequestOutcome{}; },
+        [](const auto&, const auto&, const auto&) {}, [](const auto&) { return false; }, [](std::string) {},
+        [](const client::RequestOutcome&) {}}};
+    core::CancellationSource session{core::RuntimeGeneration::initial()};
+    const protocol_native::Identity player{"0x00000014", "Fallout4.esm", "save:smart-wait", "Player", ""};
+    std::vector<std::string> notices;
+    PrivateNarrator narrator{{synth_client, lanes, requests, terminal, session.token(),
+        [&](const auto&, core::CancellationToken cancellation) {
+            auto out = synth_client.publish_context(0, "save:smart-wait", player, std::nullopt, {}, {}, std::nullopt, {}, {}, {});
+            out.context_binding.cancellation = std::move(cancellation);
+            return out;
+        },
+        [](const auto&, const auto&, const auto&, const auto&, auto) {},
+        [](std::uint64_t, const auto&) {},
+        [&](std::string message) { notices.push_back(std::move(message)); },
+        30'000,
+        {}}};
+    const auto snapshot = std::make_shared<const core::RuntimeSnapshot>(core::Game::fallout4, core::RuntimeVariant::flat,
+        session.token().generation(), 1, core::SnapshotClock::now(), pose(),
+        std::nullopt, std::nullopt, std::nullopt,
+        core::ActorSnapshot{0x14, "Player", {}, "Fallout4.esm", "save:smart-wait"},
+        std::vector<core::ActorSnapshot>{});
+    CHECK(narrator.refresh(snapshot));
+    lanes.shutdown(tasks::ShutdownMode::drain);
+    CHECK(narrator.view().loaded);
+
+    const std::string expected_notice = "SYNTH Smart Wait: describe the wait in one short line";
+    for (const std::string& rejected : {std::string{"   "}, std::string(501, 'x'), std::string{"bad\x01text"}}) {
+        notices.clear();
+        CHECK(!narrator.hold_wait(rejected));
+        CHECK(!narrator.wait_held());
+        CHECK(notices.size() == 1);
+        CHECK(notices.front() == expected_notice);
+        CHECK(notices.front().find("500 bytes") == std::string::npos);
+    }
+
+    notices.clear();
+    CHECK(narrator.hold_wait(std::string(500, 'y')));
+    CHECK(narrator.wait_held());
+    CHECK(notices.size() == 1);
+    CHECK(notices.front().find("SYNTH Smart Wait ready:") == 0);
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -545,6 +655,7 @@ int main() {
         test_game_thread_dispatcher();
         test_voice_archive_bounds_and_cancellation();
         test_dialogue_residency_tracker();
+        test_smart_wait_notice_and_byte_limit();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

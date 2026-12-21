@@ -1643,6 +1643,67 @@ int main(int argc,char** argv){
     if (!rejects([&] { return decode_line(status_line(1, synth::json::Value{object({{"intent", "normal"}, {"reset_epoch", std::uint64_t{0}}})})); }))
       throw std::runtime_error{"v1 status accepted a control audience"};
   }
+  {
+    // agents.deactivate.v1: manual_off activation source, init grant, and context_accepted deactivated_actors sync.
+    using namespace synth::protocol_native;
+    const auto rejects_bad = [](auto&& fn) {
+      try { (void)fn(); return false; } catch (const std::exception&) { return true; }
+    };
+    const Identity preston{"0x0001A4D7", "Fallout4.esm", "save:fo4:001", "Preston Garvey", ""};
+    EventContext v2_ctx{"session:flat:deact", "req-deact-1", "turn-deact-1", "flat", "0.1.0", "1.11.240", 7,
+        {"agents.manage", "context.actor_identity", "agents.deactivate.v1"}, 2, 7};
+    const auto manual_off_wire = encode_activate(v2_ctx, preston, "manual_off");
+    const auto parsed = synth::json::parse(manual_off_wire);
+    if (text(required(parsed, "payload"), "source") != "manual_off")
+      throw std::runtime_error{"manual_off source was not encoded"};
+    // Requires capability, v2, and bound context_sequence >= 1.
+    auto no_cap = v2_ctx;
+    std::erase(no_cap.capabilities, std::string{"agents.deactivate.v1"});
+    if (!rejects_bad([&] { return encode_activate(no_cap, preston, "manual_off"); }))
+      throw std::runtime_error{"manual_off encoded without agents.deactivate.v1"};
+    auto unbound = v2_ctx;
+    unbound.context_sequence = 0;
+    if (!rejects_bad([&] { return encode_activate(unbound, preston, "manual_off"); }))
+      throw std::runtime_error{"manual_off encoded without bound context_sequence"};
+    auto v1_ctx = v2_ctx;
+    v1_ctx.protocol_version = 1;
+    if (!rejects_bad([&] { return encode_activate(v1_ctx, preston, "manual_off"); }))
+      throw std::runtime_error{"v1 accepted manual_off"};
+    // Init grant agents_deactivate: true.
+    const auto make_status = [](std::string code, synth::json::Value::Object extra) {
+      extra.insert(extra.begin(), {"code", std::move(code)});
+      return synth::json::write(synth::json::Value{object({
+          {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+          {"type", "status"}, {"line_id", "deact:1:status"}, {"request_id", "deact:1"}, {"turn_id", "turn:1"},
+          {"generation", std::uint64_t{1}}, {"game", "fo4"}, {"runtime_variant", "flat"},
+          {"context_sequence", std::uint64_t{0}}, {"payload", synth::json::Value{std::move(extra)}}})});
+    };
+    const auto init_st = std::get<Status>(decode_line(make_status("init_accepted", {{"agents_deactivate", true}})).payload);
+    if (!init_st.agents_deactivate) throw std::runtime_error{"agents_deactivate init grant not decoded"};
+    if (!rejects_bad([&] { return decode_line(make_status("init_accepted", {{"agents_deactivate", false}})); }))
+      throw std::runtime_error{"agents_deactivate false accepted"};
+    if (!rejects_bad([&] { return decode_line(make_status("context_accepted", {{"agents_deactivate", true}})); }))
+      throw std::runtime_error{"agents_deactivate accepted on non-init status"};
+    // context_accepted deactivated_actors sync.
+    synth::json::Value::Array list;
+    list.emplace_back(object({{"form_id", "0x0001A4D7"}, {"origin_plugin", "Fallout4.esm"},
+        {"playthrough_id", "save:fo4:001"}, {"display_name", "Preston Garvey"}}));
+    const auto ctx_st = std::get<Status>(decode_line(make_status("context_accepted",
+        {{"deactivated_actors", synth::json::Value{list}}})).payload);
+    if (!ctx_st.deactivated_actors || ctx_st.deactivated_actors->size() != 1 ||
+        ctx_st.deactivated_actors->front().form_id != "0x0001A4D7")
+      throw std::runtime_error{"deactivated_actors not decoded"};
+    const auto empty_st = std::get<Status>(decode_line(make_status("context_accepted",
+        {{"deactivated_actors", synth::json::Value{synth::json::Value::Array{}}}})).payload);
+    if (!empty_st.deactivated_actors || !empty_st.deactivated_actors->empty())
+      throw std::runtime_error{"empty deactivated_actors not decoded"};
+    if (!rejects_bad([&] { return decode_line(make_status("init_accepted", {{"deactivated_actors", synth::json::Value{list}}})); }))
+      throw std::runtime_error{"deactivated_actors accepted on init_accepted"};
+    list.emplace_back(object({{"form_id", "0x0001A4D7"}, {"origin_plugin", "fallout4.esm"},
+        {"playthrough_id", "save:fo4:001"}}));
+    if (!rejects_bad([&] { return decode_line(make_status("context_accepted", {{"deactivated_actors", synth::json::Value{list}}})); }))
+      throw std::runtime_error{"duplicate deactivated_actors accepted"};
+  }
   std::cout<<"protocol native tests passed\n"; return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

@@ -58,6 +58,8 @@ struct SessionOptions final {
     // Called after an init with the capability limit the server advertised (256) or 128 when it did not, so the next session
     // lists no more than this server accepts. Not called for a short list that never reached the server.
     std::function<void(std::size_t)> capabilities_max_changed;
+    // agents.deactivate.v1: called after an accepted context carries the playthrough's deactivated actor identities.
+    std::function<void(std::uint64_t, const std::string&, std::vector<protocol_native::Identity>)> deactivated_actors_synced;
     std::function<ReplyObserver(const core::CancellationToken&)> begin_reply;
     std::function<void(std::shared_ptr<FillerTurn>)> submit_filler{};
 };
@@ -494,6 +496,10 @@ public:
     [[nodiscard]] bool speech_events_ready() const noexcept {
         return speech_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // agents.deactivate.v1: flat and VR v2 sessions granted manual deactivation and playthrough sync.
+    [[nodiscard]] bool agents_deactivate_ready() const noexcept {
+        return agents_deactivate_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Actions other plugins registered: v2, listed in init and granted by the server.
     [[nodiscard]] bool plugin_actions_ready() const noexcept {
         return plugin_actions_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -842,6 +848,11 @@ public:
             place_names_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->place_names &&
                 std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
+                std::memory_order_release);
+            agents_deactivate_negotiated_.store(framed_init && options_.protocol_version == 2 &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
+                status->agents_deactivate &&
+                std::ranges::find(options_.capabilities, "agents.deactivate.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             text_origin_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->text_origin &&
@@ -1345,6 +1356,7 @@ public:
             outcome.status = RequestStatus::malformed_response;
             outcome.detail = "native event context acknowledgement is missing";
         }
+        std::optional<std::vector<protocol_native::Identity>> synced_deactivated;
         {
             std::scoped_lock state_lock{state_mutex_};
             if (generation_ == generation) {
@@ -1363,7 +1375,20 @@ public:
                         if (!context_refresh_attempts_) context_refresh_attempts_ = 2;
                     }
                 }
+                if (context_accepted(outcome) && agents_deactivate_ready() && !halted_.load() &&
+                    !(cancellation.generation().valid() && cancellation.is_cancelled())) {
+                    for (const auto& line : outcome.lines) {
+                        if (const auto* status = std::get_if<protocol_native::Status>(&line.payload);
+                            status && status->code == "context_accepted" && status->deactivated_actors) {
+                            synced_deactivated = *status->deactivated_actors;
+                            break;
+                        }
+                    }
+                }
             }
+        }
+        if (synced_deactivated && options_.deactivated_actors_synced) {
+            options_.deactivated_actors_synced(generation, playthrough_id, std::move(*synced_deactivated));
         }
         return outcome;
     }
@@ -1906,7 +1931,11 @@ public:
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if (source != "manual" && source != "automatic") {
+            if (source == "manual_off") {
+                if (!agents_deactivate_ready() || binding.sequence < 1) {
+                    throw std::invalid_argument{"manual deactivation is not negotiated"};
+                }
+            } else if (source != "manual" && source != "automatic") {
                 throw std::invalid_argument{"invalid activation source"};
             }
             request_id = next_id("activate");
@@ -3355,6 +3384,7 @@ private:
     std::atomic_bool text_origin_negotiated_{};
     std::atomic_bool nearby_equipment_negotiated_{};
     std::atomic_bool place_vision_negotiated_{};
+    std::atomic_bool agents_deactivate_negotiated_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_
     std::atomic_bool place_vision_known_pending_{};
     bool halt_attempted_{};

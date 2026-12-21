@@ -1,5 +1,23 @@
 # SYNTH protocol v2
 
+## Persistent manual NPC deactivation
+
+`agents.deactivate.v1` is an additive v2 capability for both flat and VR clients. Protocol v1 and older v2 clients
+that omit it remain unchanged.
+
+- **Grant.** An accepted v2 init that lists `agents.deactivate.v1` receives `agents_deactivate: true` in its status.
+- **Deactivate.** A granted client sends a bound v2 `activate` event (`context_sequence >= 1`) with
+  `payload.source` set to `"manual_off"`. The server marks `core_actor_activation.state = 'inactive'` for the
+  session and generation and, for registered NPCs, stores `metadata['activation'] = {"active": false, "reason": "manual_off"}`
+  on `public.core_npc` under row lock. Unregistered actors stay deactivated for the current session and generation.
+- **Refusal and reactivation.** Automatic activation (`source: "automatic"`), ambient exchanges (`bored`), and
+  Rechat selection refuse any manually deactivated actor. Only a manual activation (`source: "manual"`) clears
+  `manual_off` and restores `'active'`.
+- **Playthrough sync.** After `context` binds `playthrough_id`, every `context_accepted` status for a session that
+  listed `agents.deactivate.v1` carries `deactivated_actors`: up to 256 canonical actor identities currently
+  manually deactivated for that playthrough or session. Until the first `context_accepted` sync completes after a
+  load or reconnect, the client suppresses automatic activation and ambient exchanges.
+
 ## Barter quantity observation
 
 For one vendor, scoped `actors.positions` may include `barter: "quantity"` alongside

@@ -271,6 +271,8 @@
 }
 #npc-wheel .npc-slot[data-slot=npcUpdate] { width: 28%; }
 #npc-wheel .npc-slot[data-slot=npcUpdate] span { white-space: nowrap; }
+#npc-wheel .npc-slot[data-slot=npcDeactivate] { width: 24%; margin-left: -1.2%; }
+#npc-wheel .npc-slot[data-slot=npcDeactivate] span { white-space: nowrap; }
 #npc-wheel .npc-slot[data-slot=npcFollow],
 #npc-wheel .npc-slot[data-slot=npcWait] { width: 17%; }
 #npc-wheel .npc-slot[data-slot=menu] { width: 20%; }

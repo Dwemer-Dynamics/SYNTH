@@ -107,7 +107,7 @@ function createDiaryReader(byId, read, back, options) {
         topic.textContent = data.topic;
         const reason = document.createElement('span');
         reason.className = 'entry-timestamp';
-        reason.textContent = {manual: 'On request', sleep: 'After sleep', wait: 'After waiting'}[data.reason] || '';
+        reason.textContent = {manual: 'On Request', sleep: 'After Sleep', wait: 'After Waiting'}[data.reason] || '';
         header.append(topic, reason);
         const text = document.createElement('div');
         text.className = 'entry-text';

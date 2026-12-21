@@ -115,7 +115,7 @@
     width: calc(80vw / var(--scale, 1));
     height: calc(80vh / var(--scale, 1));
     background: rgba(20,20,24,.95);
-    border-color: rgba(242,124,17,.45);
+    border-color: var(--frame);
     border-radius: 14px;
     box-shadow: 0 24px 64px rgba(0,0,0,.55);
     overflow: hidden;
@@ -123,14 +123,18 @@
 #life-panel.home header { justify-content: flex-end; padding: 8px 10px; }
 .home #life-title { margin-right: auto; }
 .home #life-close {
-    border: 2px solid #f27c11;
+    border: 2px solid var(--frame);
     border-radius: 6px;
-    background: #f27c11;
-    color: #1c1c20;
+    background: var(--wash);
+    color: #f3f0e9;
     font: 600 16px Arial, sans-serif;
     padding: 10px 20px;
 }
-.home #life-close:hover { background: #ff9b42; }
+.home #life-close:hover {
+    background: var(--wash);
+    border-color: var(--accent);
+    color: var(--accent);
+}
 #home-target {
     padding: 6px 16px;
     white-space: nowrap;

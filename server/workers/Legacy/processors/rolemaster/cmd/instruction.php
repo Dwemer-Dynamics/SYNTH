@@ -26,10 +26,13 @@ $isBoredInstruction = ((\Synth\Bootstrap::config("argv")[4] ?? "") === "bored");
 $boredSeedActor = trim((string)(\Synth\Bootstrap::config("argv")[5] ?? ""));
 $boredActors = json_decode((string)(\Synth\Bootstrap::config("argv")[6] ?? "[]"), true);
 $boredActors = is_array($boredActors) ? $boredActors : [];
+$boredPlaythroughId = trim((string)(\Synth\Bootstrap::config("argv")[7] ?? ""));
 $boredActorMap = synthRolemasterBoredActorMap(
     $boredActors,
     (string)(\Synth\Bootstrap::config("PLAYER_NAME") ?? ''),
-    $boredSeedActor
+    $boredSeedActor,
+    null,
+    $boredPlaythroughId !== '' ? $boredPlaythroughId : null
 );
 \Synth\Bootstrap::set('ROLEMASTER_BORED_MODE', $isBoredInstruction);
 \Synth\Bootstrap::set('ROLEMASTER_BORED_SEED', $boredSeedActor);

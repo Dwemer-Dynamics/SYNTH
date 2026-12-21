@@ -11,12 +11,24 @@
     "player_mood": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
     "chat_modes": {"properties": {"code": {"const": "control_state"}}},
     "authored_quest_notices": {"properties": {"code": {"const": "context_accepted"}}},
+    "deactivated_actors": {"properties": {"code": {"const": "context_accepted"}}},
     "retarget": {"properties": {"code": {"const": "speech_retarget"}}},
     "place_vision_known": {"required": ["place_vision"]},
+    "agents_deactivate": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
     "capabilities_max": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}}
   },
   "if": {"properties": {"code": {"const": "speech_retarget"}}, "required": ["code"]},
   "then": {"required": ["retarget"]},
+  "allOf": [
+    {
+      "if": {"required": ["deactivated_actors"]},
+      "then": {"properties": {"code": {"const": "context_accepted"}}}
+    },
+    {
+      "if": {"required": ["agents_deactivate"]},
+      "then": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}}
+    }
+  ],
   "properties": {
     "player_mood": {"const": true},
     "code": {
@@ -343,6 +355,19 @@
     "capabilities_max": {
       "$comment": "protocol.capabilities_max.v1: this server accepts up to 256 capabilities in later v2 events",
       "const": 256
+    },
+    "agents_deactivate": {
+      "$comment": "agents.deactivate.v1 (flat and VR): this server accepts manual_off activation requests and syncs manually deactivated actors on context_accepted",
+      "const": true
+    },
+    "deactivated_actors": {
+      "$comment": "agents.deactivate.v1 context_accepted only: canonical identities currently manually deactivated for the bound playthrough and session",
+      "type": "array",
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "../../v1/schemas/identity.schema.json"
+      }
     },
     "retarget": {
       "$ref": "#/$defs/retarget"

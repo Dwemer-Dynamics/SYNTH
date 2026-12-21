@@ -212,6 +212,11 @@ public:
                       .capabilities_max_changed = [this](std::size_t limit) {
                           ContextPublication::remember_capabilities_max(configuration_.server.base_url, limit);
                       },
+                      .deactivated_actors_synced = [this](std::uint64_t gen, const std::string& playthrough_id,
+                                                          std::vector<protocol_native::Identity> actors) {
+                          activation_.sync_deactivated_actors(gen, playthrough_id, actors);
+                          for (const auto& actor : actors) rechat_.forget(actor_key(actor));
+                      },
                       .begin_reply = [this](const core::CancellationToken& owner) { return spectator_.begin_reply(owner); },
                       .submit_filler = [this](std::shared_ptr<FillerTurn> turn) {
                           if (FillerAdmission::available(filler_variant_)) speech_.submit_filler(std::move(turn));
@@ -345,7 +350,11 @@ public:
                               std::optional<core::SnapshotClock::time_point> companion_start_by) {
                            handle_line(line, snapshot, cancellation, allow_followup, {}, combat_bark, companion_start_by);
                        },
-                       [this](std::string message) { push_notification(std::move(message)); }}},
+                       [this](std::string message) { push_notification(std::move(message)); },
+                       [this](const std::string& key) {
+                           rechat_.forget(key);
+                           reading_.clear();
+                       }}},
           diary_{{configuration_, client_, network_, context_, terminal_, runtime_paused_, halting_, cancellation_.token(),
                   variant == core::RuntimeVariant::flat && rest_events_available,
                   [this](std::string message) { push_notification(std::move(message)); }}},
@@ -354,6 +363,7 @@ public:
                    [this](const protocol_native::Line& line, const Snapshot& snapshot,
                           const core::CancellationToken& cancellation) { handle_line(line, snapshot, cancellation); },
                    [this](std::string message) { push_notification(std::move(message)); }}} {
+        dialogue_.set_deactivated_predicate([this](const std::string& key) { return activation_.is_deactivated(key); });
         if (variant == core::RuntimeVariant::flat && configuration_.audio.authored_dubs) {
             dubs_.load("Data/F4SE/Plugins/SYNTH/Dubs", generation.value());
             if (dubs_.enabled()) speech_.prepare_dubs();
@@ -1035,11 +1045,13 @@ public:
     [[nodiscard]] std::array<std::uint64_t, 2> player_event_health() const noexcept { return observations_.player_event_health(); }
     [[nodiscard]] bool publish_player_event(Snapshot snapshot) { return observations_.publish_player_event(std::move(snapshot)); }
 
-    // A retained target (the menu wheel's recipient) is activated only while it is still that actor; it never retargets.
-    [[nodiscard]] bool activate_target(Snapshot snapshot, bool manual, const integration::PromptTarget* retained = nullptr) {
+    // A retained target (the menu wheel's recipient) is activated/deactivated only while it is still that actor; it never retargets.
+    [[nodiscard]] bool activate_target(Snapshot snapshot, bool manual, const integration::PromptTarget* retained = nullptr,
+                                       ActivationTriggers::ManualAction action = ActivationTriggers::ManualAction::toggle) {
         if (!snapshot || !client_.ready() || runtime_paused_.load(std::memory_order_acquire)) {
             return false;
         }
+        if (!manual && !activation_.deactivation_sync_ready()) return false;
         const bool flat_automatic=!manual&&snapshot->variant()==core::RuntimeVariant::flat;
         if(flat_automatic&&(!activation_.automatic_current(snapshot)||!speech_.captions_idle()||snapshot->game_time_ticks()==0))return false;
         // Ambient activation must not fill the request queue while a reply or
@@ -1049,7 +1061,7 @@ public:
                         speech_.jobs_active() || !speech_.playback_idle())) {
             return false;
         }
-        auto target = dialogue_.selected_target(*snapshot, !manual, manual ? retained : nullptr);
+        auto target = dialogue_.selected_target(*snapshot, !manual, manual ? retained : nullptr, manual);
         if (!target) {
             if (!manual) activation_.forget_automatic_target(snapshot->variant());
             if (manual) push_notification("SYNTH could not find an eligible target to activate");
@@ -1058,7 +1070,8 @@ public:
         const auto actor = identity(*target);
         // ActivationTriggers owns cadence, enrichment, the request and its ACK; only a manual turn is replaced.
         return activation_.submit_activation(std::move(snapshot), actor, manual,
-                                             [this, &actor] { return begin_player_turn(actor_key(actor), false, actions::confirm::Interrupt::new_line); });
+                                             [this, &actor] { return begin_player_turn(actor_key(actor), false, actions::confirm::Interrupt::new_line); },
+                                             action);
     }
 
     // Combat cancels one response owner, not the session or its observation/activation state.
@@ -1721,6 +1734,10 @@ public:
             runtime_paused() || terminal_.load(std::memory_order_acquire) || !client_.ready() ||
             !speech_.playback_idle() || !speech_.captions_idle() || speech_.jobs_active() || requests_.responses() != 0 ||
             actions_.active() != 0 || !rechat_.idle()) return false;
+        if (activation_.is_deactivated(actor_key(*reader))) {
+            reading_.clear();
+            return false;
+        }
         reading_.clear();
         return activation_.queue_context_trigger("reading_continue", *reader, std::move(snapshot), "reading stopped");
     }
@@ -1729,6 +1746,7 @@ public:
     [[nodiscard]] bool maybe_trigger_bored(Snapshot snapshot, core::SnapshotClock::time_point now) {
         if (!snapshot || player_voice_active() || composing_.load(std::memory_order_acquire) ||
             runtime_paused_.load(std::memory_order_acquire) || !configuration_.activation.enabled ||
+            !activation_.deactivation_sync_ready() ||
             terminal_.load(std::memory_order_acquire) || !client_.ready() || !client_.ambient_npc_ready() ||
             !speech_.playback_idle() || !speech_.captions_idle() || speech_.jobs_active() ||
             requests_.responses() != 0 ||
@@ -1741,7 +1759,7 @@ public:
             ? configuration_.activation.interior_hearing_distance : configuration_.activation.exterior_hearing_distance;
         const auto pair = select_ambient_pair(*snapshot, now, cancellation_.token().generation(), hearing,
             configuration_.activation.automatic_hearing_distance,
-            [&](const auto& actor) { return !conversation_on_cooldown(identity(actor), now); });
+            [&](const auto& actor) { return !activation_.is_deactivated(actor) && !conversation_on_cooldown(identity(actor), now); });
         if (!pair || !activation_.claim_bored(now)) return false;
         const auto actor = identity(*pair->speaker);
         const auto deadline = snapshot->captured_at() + std::chrono::seconds{2};
@@ -1793,6 +1811,7 @@ public:
         const context::PlaythroughIdentity playthrough{snapshot->player().playthrough_id()};
         const auto eligible = [&](const core::ActorSnapshot& actor) {
             return targeting::dialogue_actor_available(actor) && actor.in_combat() &&
+                   !activation_.is_deactivated(actor) &&
                    (configuration_.activation.include_hostile || !actor.hostile_to_player());
         };
         auto selected = targeting::select_nearest(
@@ -2079,11 +2098,24 @@ public:
     }
 
     // Retain only identity before opening the pausing UI, never the old world snapshot.
-    [[nodiscard]] std::optional<integration::PromptTarget> prepare_chat_target(const Snapshot& snapshot) {
+    [[nodiscard]] std::optional<integration::PromptTarget> prepare_chat_target(const Snapshot& snapshot,
+                                                                               bool allow_direct_deactivated = true) {
         if (snapshot) dialogue_.refresh_group(*snapshot, current_controls()());
-        auto target = dialogue_.prepare_chat_target(snapshot, current_controls());
+        auto target = dialogue_.prepare_chat_target(snapshot, current_controls(), allow_direct_deactivated);
         if (target && snapshot) target->activation_confirmed = activation_.activation_confirmed(*snapshot, *target);
         return target;
+    }
+
+    [[nodiscard]] bool wheel_npc_active(const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) const {
+        return activation_.is_active_for_wheel(snapshot, target);
+    }
+
+    [[nodiscard]] bool can_deactivate_npc(const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) const {
+        return client_.agents_deactivate_ready() && activation_.is_active_for_wheel(snapshot, target);
+    }
+
+    [[nodiscard]] bool actor_deactivated(const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) const {
+        return activation_.is_deactivated(snapshot, target);
     }
 
     [[nodiscard]] std::vector<integration::PromptTarget> prepare_chat_targets(const Snapshot& snapshot) {

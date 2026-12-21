@@ -70,7 +70,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         summary.textContent = slot ? 'Recent history · ' + actor.value + ' · Up to 100 entries' : 'Enrolled NPCs';
         status.textContent = 'Loading…';
         if (!home) {
-            server.textContent = slot ? 'Open History On Server' : 'Open On Server';
+            server.textContent = 'Open On Server';
             server.title = slot ? "Close this page and open the server's History" :
                 "Close this page and open the server's Background Life page";
         }

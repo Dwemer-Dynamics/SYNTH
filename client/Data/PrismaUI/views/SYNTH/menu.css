@@ -226,7 +226,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .workspace details { min-width: 0; }
 .workspace summary { cursor: pointer; font: 600 14px "Bahnschrift SemiCondensed", sans-serif; }
 .workspace details[open] > summary { margin-bottom: 8px; }
-.advanced-body details { padding: 8px 0 12px; border-bottom: 1px solid var(--line); }
+.advanced-body details { padding: 6px 0 8px; border-bottom: 1px solid var(--line); }
 .advanced-body .vision-options { border: 0; padding-bottom: 0; }
 .vision-options summary, .vision-options button { display: block; width: 100%; text-align: center; }
 .vision-options summary { border: 1px solid var(--frame); padding: 4px; background: var(--wash); }
@@ -499,6 +499,13 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     font-size: 12px;
     font-weight: normal;
 }
+.profile-switch-row [role=switch] {
+    justify-content: center;
+    gap: 0;
+    width: auto;
+    min-width: 52px;
+    padding: 6px 9px;
+}
 [role=switch]::before {
     content: "";
     width: 34px;
@@ -561,6 +568,7 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     #note { height: 68px; }
     #profile-panel { padding: 12px; }
     [role=switch] { width: 88px; gap: 7px; }
+    .profile-switch-row [role=switch] { width: auto; gap: 0; }
 }
 
 @media (max-width: 700px) and (max-height: 540px) {

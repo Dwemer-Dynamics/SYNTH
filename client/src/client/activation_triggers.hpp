@@ -66,6 +66,10 @@ public:
                                         bool allow_followup, bool combat_bark,
                                         std::optional<core::SnapshotClock::time_point> companion_start_by)>;
 
+    // Wheel actions are directional; Hotkeys.ManualActivate toggles confirmed state.
+    enum class ManualAction : unsigned char { toggle, enable, disable };
+    using OnDeactivated = std::function<void(const std::string&)>;
+
     struct Dependencies final {
         const config::Config& configuration;
         SynthClient& client;
@@ -81,6 +85,7 @@ public:
         AmbientReady ambient_ready;
         LineSink line;
         Notify notify;
+        OnDeactivated on_deactivated{};
     };
 
     explicit ActivationTriggers(Dependencies dependencies)
@@ -97,7 +102,8 @@ public:
           session_{std::move(dependencies.session)},
           ambient_ready_{std::move(dependencies.ambient_ready)},
           line_{std::move(dependencies.line)},
-          notify_{std::move(dependencies.notify)} {
+          notify_{std::move(dependencies.notify)},
+          on_deactivated_{std::move(dependencies.on_deactivated)} {
         if (!ambient_ready_ || !line_ || !notify_)
             throw std::invalid_argument{"activation triggers require ambient mode, line and notification sinks"};
     }
@@ -119,13 +125,97 @@ public:
         else last_automatic_actor_.clear();
     }
 
+    // True once the server's playthrough deactivation sync completed (or when the server did not negotiate it).
+    [[nodiscard]] bool deactivation_sync_ready() const noexcept {
+        return !client_.agents_deactivate_ready() || deactivation_sync_completed_.load(std::memory_order_acquire);
+    }
+
+    // Populated from context_accepted after the first context binds playthrough_id (and kept current on later contexts).
+    void sync_deactivated_actors(std::uint64_t generation, const std::string& playthrough_id,
+                                 const std::vector<protocol_native::Identity>& actors) {
+        if (generation != session_.generation().value() || playthrough_id.empty()) return;
+        std::vector<std::string> keys;
+        keys.reserve(std::min<std::size_t>(actors.size(), 256));
+        for (const auto& actor : actors) {
+            if (keys.size() == 256) break;
+            auto key = actor_key(actor);
+            if (!key.empty() && std::ranges::find(keys, key) == keys.end()) keys.push_back(std::move(key));
+        }
+        {
+            std::scoped_lock lock{active_quest_actors_mutex_};
+            deactivated_actors_ = keys;
+            synced_playthrough_ = playthrough_id;
+            for (const auto& key : keys) {
+                std::erase(active_quest_actors_, key);
+            }
+        }
+        {
+            std::scoped_lock lock{activation_mutex_};
+            for (const auto& key : keys) {
+                automatic_activation_cadence_.forget(key);
+                if (last_automatic_actor_ == key) last_automatic_actor_.clear();
+            }
+        }
+        deactivation_sync_completed_.store(true, std::memory_order_release);
+    }
+
+    [[nodiscard]] bool is_deactivated(const std::string& key) const {
+        if (key.empty()) return false;
+        std::scoped_lock lock{active_quest_actors_mutex_};
+        return std::ranges::find(deactivated_actors_, key) != deactivated_actors_.end();
+    }
+
+    [[nodiscard]] bool is_deactivated(const core::ActorSnapshot& actor) const {
+        return is_deactivated(actor_key(identity(actor)));
+    }
+
+    [[nodiscard]] bool is_deactivated(const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) const {
+        if (target.session.is_cancelled() || target.session.generation() != snapshot.generation()) return false;
+        const auto actor = std::ranges::find_if(snapshot.actors(), [&](const auto& value) { return target.matches(value); });
+        return actor != snapshot.actors().end() && is_deactivated(*actor);
+    }
+
+    // Active state for the NPC wheel and Hotkeys.ManualActivate toggle:
+    // - Manually deactivated actors are always inactive until manually reactivated.
+    // - When AutoActivate is disabled, an actor is active only after a confirmed activation ACK.
+    // - When AutoActivate is enabled, a non-deactivated actor is treated as active.
+    [[nodiscard]] bool is_actor_active(const std::string& key) const {
+        if (key.empty()) return false;
+        std::scoped_lock lock{active_quest_actors_mutex_};
+        if (std::ranges::find(deactivated_actors_, key) != deactivated_actors_.end()) return false;
+        return configuration_.activation.enabled ||
+               std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end();
+    }
+
+    [[nodiscard]] bool is_active_for_wheel(const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) const {
+        if (target.session.is_cancelled() || target.session.generation() != snapshot.generation()) return false;
+        const auto actor = std::ranges::find_if(snapshot.actors(), [&](const auto& value) { return target.matches(value); });
+        if (actor == snapshot.actors().end() || !actor->alive() || actor->disabled()) return false;
+        return is_actor_active(actor_key(identity(*actor)));
+    }
+
     // Game thread, after the session's admission and target selection. `begin_turn` replaces the
     // player turn for a manual activation and is invoked at most once, during this call.
     template <class BeginTurn>
     [[nodiscard]] bool submit_activation(Snapshot snapshot, const protocol_native::Identity& actor, bool manual,
-                                         BeginTurn&& begin_turn) {
+                                         BeginTurn&& begin_turn, ManualAction action = ManualAction::toggle) {
         const bool flat_automatic=!manual&&snapshot->variant()==core::RuntimeVariant::flat;
         const auto automatic_key=actor_key(actor);
+        if (!manual) {
+            if (!deactivation_sync_ready() || is_deactivated(automatic_key)) return false;
+        }
+        std::string wire_source = "automatic";
+        if (manual) {
+            bool disable = false;
+            if (action == ManualAction::disable) disable = true;
+            else if (action == ManualAction::enable) disable = false;
+            else disable = is_actor_active(automatic_key) && client_.agents_deactivate_ready();
+            if (disable && !client_.agents_deactivate_ready()) {
+                notify_("SYNTH deactivation requires a compatible server");
+                return false;
+            }
+            wire_source = disable ? "manual_off" : "manual";
+        }
         if(flat_automatic) {
             std::scoped_lock lock{activation_mutex_};
             if(!automatic_activation_cadence_.due(automatic_key,tasks::TaskLanes::Clock::now()))return false;
@@ -137,25 +227,63 @@ public:
             "network", manual ? tasks::TaskClass::current_turn : tasks::TaskClass::background,
             deadline, manual ? std::forward<BeginTurn>(begin_turn)() : dialogue_.current_turn(),
             requests_.track_response(
-            [this, snapshot = std::move(snapshot), actor, manual,flat_automatic](const core::CancellationToken& cancellation) {
+            [this, snapshot = std::move(snapshot), actor, manual, flat_automatic, wire_source = std::move(wire_source)](
+                const core::CancellationToken& cancellation) {
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
-                if(flat_automatic&&!automatic_current(snapshot))return;
+                if(flat_automatic&&(!automatic_current(snapshot)||!deactivation_sync_ready()||is_deactivated(actor_key(actor))))return;
 
                 try {
                     const auto context_turn = client_.begin_context_turn();
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
-                    if(flat_automatic&&!automatic_current(snapshot))return;
+                    if(flat_automatic&&(!automatic_current(snapshot)||!deactivation_sync_ready()||is_deactivated(actor_key(actor))))return;
                     const auto context_outcome = context_.publish(snapshot, actor, cancellation);
                     if (context_outcome.status != RequestStatus::complete) {
                         notify_("SYNTH activation context failed: " + context_outcome.detail);
                         return;
                     }
-                    const auto outcome = client_.activate(actor, manual ? "manual" : "automatic", context_outcome.context_binding);
+                    if (flat_automatic && is_deactivated(actor_key(actor))) return;
+                    const auto outcome = client_.activate(actor, wire_source, context_outcome.context_binding);
+                    const auto key = actor_key(actor);
+                    if (wire_source == "manual_off") {
+                        if (outcome.status == RequestStatus::complete) {
+                            {
+                                std::scoped_lock lock{active_quest_actors_mutex_};
+                                std::erase(active_quest_actors_, key);
+                                if (std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end()) {
+                                    if (deactivated_actors_.size() == 256) deactivated_actors_.erase(deactivated_actors_.begin());
+                                    deactivated_actors_.push_back(key);
+                                }
+                            }
+                            forget(key);
+                            if (on_deactivated_) on_deactivated_(key);
+                            notify_("SYNTH deactivated " + actor.display_name);
+                        } else {
+                            notify_("SYNTH deactivation failed: " + outcome.detail);
+                        }
+                        return;
+                    }
                     if (outcome.status == RequestStatus::complete) {
-                        dialogue_.clear_rechat_suppression(actor_key(actor));
+                        const bool refused_manual_off = !manual && std::ranges::any_of(outcome.lines, [](const auto& line) {
+                            const auto* status = std::get_if<protocol_native::Status>(&line.payload);
+                            return status && status->code == "activate_accepted" && status->detail == "manual_off";
+                        });
+                        if (refused_manual_off) {
+                            {
+                                std::scoped_lock lock{active_quest_actors_mutex_};
+                                std::erase(active_quest_actors_, key);
+                                if (std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end()) {
+                                    if (deactivated_actors_.size() == 256) deactivated_actors_.erase(deactivated_actors_.begin());
+                                    deactivated_actors_.push_back(key);
+                                }
+                            }
+                            forget(key);
+                            if (on_deactivated_) on_deactivated_(key);
+                            return;
+                        }
+                        dialogue_.clear_rechat_suppression(key);
                         {
                             std::scoped_lock lock{active_quest_actors_mutex_};
-                            const auto key = actor_key(actor);
+                            if (manual) std::erase(deactivated_actors_, key);
                             if (std::ranges::find(active_quest_actors_, key) == active_quest_actors_.end()) {
                                 if (active_quest_actors_.size() == 128) active_quest_actors_.erase(active_quest_actors_.begin());
                                 active_quest_actors_.push_back(key);
@@ -164,8 +292,7 @@ public:
                         if (manual) {
                             notify_("SYNTH activated " + actor.display_name);
                         } else if (snapshot->game_time_ticks() > 0) {
-                            const auto key = actor_key(actor);
-                            if(flat_automatic&&!automatic_current(snapshot))return;
+                            if(flat_automatic&&(!automatic_current(snapshot)||is_deactivated(key)))return;
                             bool newly_observed=flat_automatic;
                             if(!flat_automatic) {
                                 std::scoped_lock lock{activation_mutex_};
@@ -235,7 +362,8 @@ public:
             const context::PlaythroughIdentity playthrough{snapshot.player().playthrough_id()};
             const auto eligible = [&](const core::ActorSnapshot& actor) {
                 const auto key = actor_key(identity(actor));
-                return std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end() &&
+                return std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end() &&
+                    std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end() &&
                     !cooling(key, now) && (!only || only(actor)) &&
                     targeting::dialogue_actor_available(actor) && actor.life_state() == "alive" &&
                     (actor.posture() == "normal" || actor.posture() == "sitting") &&
@@ -280,7 +408,8 @@ public:
             selected = core::select_companion_speaker(snapshot, end, configuration_.activation.automatic_hearing_distance,
                 [&](const core::ActorSnapshot& actor) {
                     const auto key = actor_key(identity(actor));
-                    return std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end() && !cooling(key, now) &&
+                    return std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end() &&
+                        std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end() && !cooling(key, now) &&
                         targeting::dialogue_actor_available(actor);
                 });
         }) || !selected) return std::nullopt;
@@ -349,7 +478,13 @@ public:
                                              std::optional<core::CancellationToken> owner_turn = std::nullopt,
                                              std::vector<protocol_native::Identity> candidates = {}) {
         if (!observations_.enrich_selected_actor(snapshot, actor)) return false;
+        if ((kind == "bored" || kind == "combat_bark" || kind == "reading_continue" || kind == "auto_greeting" ||
+             kind == "quest_updated" || kind == "player_reaction" || kind == "companion_combat_comment" ||
+             kind == "world_reaction" || kind == "overheard_reaction") && is_deactivated(actor_key(actor))) {
+            return false;
+        }
         if (kind == "bored") {
+            if (!deactivation_sync_ready()) return false;
             const auto captured_deadline = snapshot->captured_at() + std::chrono::seconds{2};
             event_deadline = std::min(event_deadline.value_or(captured_deadline), captured_deadline);
             const auto observed_now = core::SnapshotClock::now();
@@ -357,7 +492,10 @@ public:
                 ? configuration_.activation.interior_hearing_distance : configuration_.activation.exterior_hearing_distance;
             const auto pair = select_ambient_pair(*snapshot, observed_now, session_.generation(),
                 hearing, configuration_.activation.automatic_hearing_distance,
-                [&](const auto& value) { return !dialogue_.on_cooldown(actor_key(identity(value)), observed_now); });
+                [&](const auto& value) {
+                    const auto key = actor_key(identity(value));
+                    return !is_deactivated(key) && !dialogue_.on_cooldown(key, observed_now);
+                });
             if (!pair || actor_key(identity(*pair->speaker)) != actor_key(actor) || !ambient_ready_()) return false;
         }
         const auto owner = actor_key(actor);
@@ -445,11 +583,15 @@ private:
     AmbientReady ambient_ready_;
     LineSink line_;
     Notify notify_;
+    OnDeactivated on_deactivated_;
     std::mutex activation_mutex_;
     std::string last_automatic_actor_;
     AutomaticActivationCadence automatic_activation_cadence_;
     std::vector<std::string> active_quest_actors_; // Successful activation ACKs only; bounded.
-    std::mutex active_quest_actors_mutex_;
+    std::vector<std::string> deactivated_actors_;  // Confirmed manual_off ACKs & server sync; bounded.
+    std::string synced_playthrough_;
+    std::atomic_bool deactivation_sync_completed_{false};
+    mutable std::mutex active_quest_actors_mutex_;
     std::mutex activity_mutex_;
     core::SnapshotClock::time_point last_activity_at_{core::SnapshotClock::now()};
     core::SnapshotClock::time_point last_combat_bark_at_{};

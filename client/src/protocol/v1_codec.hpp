@@ -300,7 +300,10 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool place_vision{};
     // Beside place_vision: the lowercase worldspace|location keys of places that already have a look; none when unsaid.
     std::optional<std::vector<std::string>> place_vision_known;
-    bool manual_group{}; bool worn_gear{}; };
+    bool manual_group{}; bool worn_gear{};
+    // agents.deactivate.v1 (flat and VR): init grant and context_accepted playthrough sync.
+    bool agents_deactivate{};
+    std::optional<std::vector<Identity>> deactivated_actors; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -986,7 +989,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1161,6 +1164,31 @@ inline Line decode_line(std::string_view wire) {
             if (integer(payload, "capabilities_max") != 256 || !code.starts_with("init_") || !code.ends_with("_accepted"))
                 throw std::invalid_argument{"invalid capabilities_max"};
             std::get<Status>(line.payload).capabilities_max = 256;
+        }
+        if (payload.find("agents_deactivate")) {
+            const auto& code = std::get<Status>(line.payload).code;
+            if (!boolean(payload, "agents_deactivate") || !code.starts_with("init_") || !code.ends_with("_accepted"))
+                throw std::invalid_argument{"invalid agents_deactivate"};
+            std::get<Status>(line.payload).agents_deactivate = true;
+        }
+        if (const auto* deactivated = payload.find("deactivated_actors")) {
+            if (std::get<Status>(line.payload).code != "context_accepted" ||
+                !deactivated->is_array() || deactivated->as_array().size() > 256)
+                throw std::invalid_argument{"invalid deactivated_actors"};
+            std::vector<Identity> entries;
+            entries.reserve(deactivated->as_array().size());
+            std::vector<std::string> seen;
+            seen.reserve(deactivated->as_array().size());
+            for (const auto& item : deactivated->as_array()) {
+                auto parsed = identity(item);
+                std::string key = parsed.form_id + "|" + parsed.origin_plugin + "|" + parsed.playthrough_id;
+                std::ranges::transform(key, key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (std::ranges::find(seen, key) != seen.end())
+                    throw std::invalid_argument{"duplicate deactivated_actors entry"};
+                seen.push_back(std::move(key));
+                entries.push_back(std::move(parsed));
+            }
+            std::get<Status>(line.payload).deactivated_actors = std::move(entries);
         }
         if (payload.find("plugin_actions"))
             std::get<Status>(line.payload).plugin_actions = boolean(payload, "plugin_actions");
@@ -3069,6 +3097,13 @@ inline std::string encode_context(const EventContext& context, std::string playt
 }
 inline std::string encode_activate(const EventContext& context, const Identity& actor,
                                    std::string source) {
+    if (source == "manual_off") {
+        if (context.protocol_version != 2 || context.context_sequence < 1 ||
+            std::ranges::find(context.capabilities, "agents.deactivate.v1") == context.capabilities.end())
+            throw std::invalid_argument{"manual_off requires v2 bound context with agents.deactivate.v1"};
+    } else if (source != "manual" && source != "automatic") {
+        throw std::invalid_argument{"invalid activation source"};
+    }
     return encode_event(context,"activate",json::Value{object({
         {"actor",identity_value(actor)}, {"source",std::move(source)}})});
 }

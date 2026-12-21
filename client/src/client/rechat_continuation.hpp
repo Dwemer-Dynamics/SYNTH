@@ -177,7 +177,8 @@ public:
             capture_.reset();
         }
         if (client_.rechat_blocked(line.turn_id) ||
-            whisper_turn_blocked(cancellation, binding, line.generation, line.context_sequence)) return;
+            whisper_turn_blocked(cancellation, binding, line.generation, line.context_sequence) ||
+            dialogue_.is_deactivated(actor_key(actor))) return;
         const auto current_actor = std::ranges::find_if(
             snapshot->actors(), [&](const core::ActorSnapshot& candidate) {
                 return actor_key(identity(candidate)) == actor_key(actor);

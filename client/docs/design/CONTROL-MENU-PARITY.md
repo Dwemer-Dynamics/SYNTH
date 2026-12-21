@@ -40,12 +40,24 @@ On the flat PrismaUI NPC wheel, **Write Diary** routes through `MenuBridge`/`Men
 existing deferred `ControlAction::diary_target` → `PluginSession::request_npc_diary()` path, keeping
 the wheel's opening serial, token, generation, and game-thread actor revalidation intact.
 
+### NPC activation state and persistent deactivation
+
+- **Active state semantics**:
+  - A manually deactivated NPC (`manual_off`) is always `active = false` until the player manually reactivates them.
+  - When `[AutoActivate] Enabled=false`, a living NPC that has not received a confirmed activation ACK in the current generation is `active = false`.
+  - When `[AutoActivate] Enabled=true`, any living NPC that is not manually deactivated is treated as `active = true`.
+- **Wheel presentation**: For a living inactive NPC, **Activate** replaces **Talk** at the top of the main wheel and is selected on open. AI-dependent slots (**Scene**, **Write Diary**, **Other**, **Background Life**, **Profile**) remain visible but disabled (`aria-disabled="true"`) with help text `Activate <Name> first.`, while **Activate**, **Menu**, and **Settings** stay active. Selecting **Activate** closes the wheel and dispatches directional `ManualAction::enable` (`source: "manual"`).
+- **Other → Deactivate**: For an active living NPC on a server that granted `agents.deactivate.v1`, **Other** exposes **Deactivate**. Selecting it closes the wheel immediately (no confirmation dialog) and dispatches directional `ManualAction::disable` (`source: "manual_off"`), persisting `manual_off` for registered NPCs in `core_npc.metadata` and session-scoped `'inactive'` in `core_actor_activation`.
+- **Hotkey toggle (flat + VR)**: `Hotkeys.ManualActivate` dispatches `ManualAction::toggle` against the directly aimed actor (flat crosshair or VR right-controller ray / HMD gaze), enabling inactive/deactivated NPCs and deactivating active ones when supported.
+- **Exclusion and reload sync**: Deactivated actors are excluded from automatic activation, ambient exchanges (`bored`), Rechat continuation/selection, combat barks, companion combat comments, observation reactors, read-aloud continuation, and nearest/bystander/audience selection, while direct crosshair / VR ray / HMD gaze remains reachable for wheel open and `ManualActivate`. On load or reconnect against a server with `agents.deactivate.v1`, automatic activation and ambient exchanges stay suppressed until the first `context_accepted` syncs `deactivated_actors`.
+
 **Other** switches the wheel ring in place without closing, reopening, or losing the captured NPC or
 opening serial. `Escape` or **Back** returns to the main wheel. The sub-wheel exposes:
 
 - **Update NPC** — routes to the existing `ControlAction::profile_target` → `refresh_dynamic_profiles("target", actor)` path.
 - **Wait Here** — routes to the existing deferred `ControlAction::wait_here` wait-package path.
 - **Follow Me** — routes to `FlatOrderAction::follow_player` through `ControlAction::follow_player`, strictly gated on `[Actions] CompanionOrders=true` (which stays `false` by default) and ready order records. When disabled, the slot stays visibly marked unavailable (`aria-disabled="true"`), explains the setting in the wheel caption, and is refused by both the page and `MenuBridgeCodec`.
+- **Deactivate** — visible only when `npc.active` is true and `agents.deactivate.v1` is negotiated; closes the wheel and dispatches directional `ManualAction::disable`.
 - **Back** — returns in place to the main wheel with **Other** selected.
 
 ## Chatbox

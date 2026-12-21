@@ -67,11 +67,20 @@ final class BglJournal
                     $entry['title'] = 'From you to ' . $names[$form];
                     $entry['status'] = $data['read'] ? 'read' : ($load['gamets'] >= $data['arrives'] ? 'arrived' : 'travelling');
                 } elseif ($row['kind'] === 'letter') {
-                    $entry['status'] = 'To you · ' . ($states[$row['id']] ?? 'stored');
+                    $entry['status'] = self::letterStatus($states[$row['id']] ?? null);
                 }
             }
             $entries[] = $entry;
         }
         return $entries;
+    }
+
+    public static function letterStatus(?string $state): string
+    {
+        return match ($state) {
+            'read' => 'To you · read',
+            'delivered' => 'To you · delivered',
+            default => 'To you · on its way',
+        };
     }
 }
