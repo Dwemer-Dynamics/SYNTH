@@ -14,6 +14,12 @@ final class VisualContext extends AbstractVisualContext
 {
     use CopiesMappedEntity;
 
+    /** Bind a checked image upload to the next isolated capture from this runtime. */
+    public static function reservePortrait(string $session, int $generation, string $capture, string $media): bool
+    {
+        return VisualContextDao::current()->reservePortrait($session, $generation, $capture, $media);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractVisualContext $mapped): self
     {

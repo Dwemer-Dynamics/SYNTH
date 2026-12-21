@@ -679,6 +679,22 @@ long-lived dialectic-schema alias is planned; migration fixtures are implementat
 
 ## Native PipVision capture ownership (2026-09-05)
 
+Flat v2 clients may advertise `synth.isolated_render.v1`. Only an accepted init with
+`isolated_render: true` permits a manual `npc_portrait` with `perspective: isolated`.
+It carries one bound subject, no nearby audience and a 512×768 JPEG (2 MiB maximum).
+The client composites transparent pixels over grey during encoding. The world fields
+still bind the request to its snapshot. The image provides no view of that world.
+
+The client rechecks the actor and appearance on the game thread after JPEG encoding.
+A menu or pause invalidates the pending isolated upload even if the menu closes before
+the network worker resumes. An upload without a capture may leave an unused receipt.
+The media PUT sends `X-SYNTH-Portrait-Session`, `X-SYNTH-Portrait-Generation` and
+`X-SYNTH-Portrait-Capture` together. These identifiers bind the uploaded hash to one
+pending capture for that session for two minutes. A new capture supersedes the old one.
+An identical PUT does not extend the deadline. Claiming the capture consumes the
+receipt atomically. An exact retry returns the stored result. Reusing the image for
+another isolated capture needs a new upload even when storage deduplicates the bytes.
+
 Native v2 sessions use `synth.visual_context.capture.v2` with the acknowledged
 `context_sequence` and the same `turn_id` as the capture's immutable context.
 The client publishes that snapshot before image processing and passes the returned

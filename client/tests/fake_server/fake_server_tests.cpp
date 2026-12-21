@@ -124,6 +124,7 @@ public:
     std::optional<synth::json::Value> control_audience;  // control_state control_audience
     std::string player_ack{"context_accepted"};
     bool readable_notes_support{};
+    bool isolated_render_support{};
     std::string note_code{"note_read_accepted"}, note_detail{"player_private"};
     std::size_t note_timeouts{};
     std::vector<synth::client::HttpRequest> requests;
@@ -134,6 +135,7 @@ public:
         if (fault == Fault::timeout) return {client::TransportFailure::timeout, {}};
         if (fault == Fault::http_error) return {client::TransportFailure::none, {409, "application/json",
             R"({"schema":"synth.error.response.v1","code":"unknown_context_snapshot","error":"Do not reflect this text"})"}};
+        if (request.method == client::HttpMethod::put) return {client::TransportFailure::none, {200, "application/json", "{}"}};
         const auto event = json::parse(request.body);
         const auto* kind = event.find("type");
         const bool note = kind && kind->is_string() && kind->as_string().starts_with("note_");
@@ -174,7 +176,7 @@ public:
                 ? std::string{"b8e2a470-1c9d-4f63-a5e8-0d7c3b6a2f94"} : sent->as_string());
         }
         std::string body = line("response_start", json::Value{std::move(start)});
-        if ((readable_notes_support || conversation_support || location_catalog_support || everyone_ack || social_support || location_ancestry_support || enemy_awareness_ack || combat_contacts_ack || ambient_npc_ack || ambient_npc_support || combat_targets_support || rechat_scene_support || gift_menu_support || player_item_support || player_caps_support || caps_support || transfer_support || consumption_support || action_inventory_support || inventory_support || actor_support || quest_support || quest_tracking_support || quest_reaction_support || player_support || player_reaction_support) && protocol_native::text(event, "type") == "init") {
+        if ((isolated_render_support || readable_notes_support || conversation_support || location_catalog_support || everyone_ack || social_support || location_ancestry_support || enemy_awareness_ack || combat_contacts_ack || ambient_npc_ack || ambient_npc_support || combat_targets_support || rechat_scene_support || gift_menu_support || player_item_support || player_caps_support || caps_support || transfer_support || consumption_support || action_inventory_support || inventory_support || actor_support || quest_support || quest_tracking_support || quest_reaction_support || player_support || player_reaction_support) && protocol_native::text(event, "type") == "init") {
             const auto code = gift_menu_support ? "init_gift_menu_inventory_accepted" : player_item_support ? "init_player_item_inventory_accepted" : player_caps_support ? "init_player_caps_inventory_accepted" : caps_support ? "init_caps_inventory_accepted" : transfer_support ? "init_transfer_inventory_accepted" : consumption_support ? "init_consume_inventory_accepted" : action_inventory_support ? "init_action_inventory_accepted" : inventory_support ? "init_inventory_512_accepted" : actor_support ? "init_actor_events_accepted" : player_reaction_support ? "init_player_reactions_accepted" : player_support ? "init_player_events_accepted" : quest_reaction_support ? "init_quest_reactions_accepted" : quest_support ? (quest_tracking_support ? "init_quest_events_tracking_accepted" : "init_quest_events_accepted")
                                             : quest_tracking_support ? "init_quest_tracking_accepted" : "init_accepted";
             auto payload=protocol_native::object({{"code", code}});
@@ -195,6 +197,7 @@ public:
             else if (ambient_npc_support) payload.emplace_back("ambient_npc",true);
             if (companion_support) payload.emplace_back("companion_combat_comments",true);
             if (readable_notes_support) payload.emplace_back("readable_notes",true);
+            if (isolated_render_support) payload.emplace_back("isolated_render", true);
             if (everyone_ack) payload.emplace_back("control_audience",*everyone_ack);
             body += line("status", json::Value{std::move(payload)});
         }
@@ -1187,6 +1190,62 @@ int main() {
         }
         const std::string image_hash(64, 'a');
         const synth::protocol_native::Media image_media{"media/" + image_hash, "image/png", image_hash, 100};
+        {
+            BindingEchoTransport wire;
+            wire.isolated_render_support = true;
+            // Exercise the longest flat manifest, including opt-in background and action captures.
+            for (const auto limit : {128U, 256U}) {
+                const auto offers = synth::client::ContextPublication::capabilities(synth::core::RuntimeVariant::flat,
+                    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+                    true, true, true, true, true, true, true, limit, true, true);
+                CHECK(offers.size() <= limit);
+                CHECK(std::ranges::find(offers, "protocol.capabilities_max.v1") != offers.end());
+                CHECK(std::ranges::find(offers, "synth.isolated_render.v1") != offers.end());
+            }
+            SynthClient portraits{wire, SessionOptions{
+                .runtime_session_id = "session:portrait", .runtime_variant = "flat", .client_version = "test",
+                .runtime_version = "1.11.240", .capabilities = {"synth.isolated_render.v1", "media.image.upload",
+                    "visual_context.capture", "visual_context.portrait"}, .protocol_version = 2}};
+            CHECK(portraits.initialize(1, false).status == RequestStatus::complete);
+            CHECK(portraits.isolated_portrait_ready());
+            const auto scene = portraits.publish_context(0, "save:one", player, actor, {}, {}, std::nullopt, {}, {}, {});
+            const synth::protocol_native::Media jpeg{"media/" + image_hash, "image/jpeg", image_hash, 100};
+            SynthClient::PortraitUpload receipt;
+            CHECK(portraits.upload_media(jpeg, std::string(100, 'x'), {}, &receipt).delivered());
+            const auto put = wire.requests.back().portrait;
+            CHECK(put.session == "session:portrait" && put.generation == 1 && put.capture.ends_with(":session:portrait"));
+            CHECK(portraits.send_visual_capture("npc_portrait", "isolated", jpeg, std::nullopt, actor, {}, {},
+                scene.context_binding, {}, false, &receipt).status == RequestStatus::complete);
+            const auto post = synth::json::parse(wire.requests.back().body);
+            CHECK(synth::protocol_native::text(post, "perspective") == "isolated");
+            CHECK(synth::protocol_native::text(post, "capture_id") == put.capture);
+            bool replayed = false;
+            try { (void)portraits.send_visual_capture("npc_portrait", "isolated", jpeg, std::nullopt, actor, {}, {},
+                scene.context_binding, {}, false, &receipt); }
+            catch (const std::invalid_argument&) { replayed = true; }
+            CHECK(replayed);
+
+            // A menu between upload and publication revokes only this image, even after gameplay resumes.
+            synth::core::CancellationSource owner{synth::core::RuntimeGeneration::initial()};
+            synth::core::CancellationSource upload{owner.token()};
+            CHECK(portraits.upload_media(jpeg, std::string(100, 'x'), {}, &receipt).delivered());
+            const auto before_cancel = wire.requests.size();
+            upload.cancel();
+            CHECK(portraits.send_visual_capture("npc_portrait", "isolated", jpeg, std::nullopt, actor, {},
+                [token = upload.token()] { return token.is_cancelled(); }, scene.context_binding, {}, false, &receipt)
+                .status == RequestStatus::cancelled);
+            CHECK(wire.requests.size() == before_cancel && !owner.is_cancelled());
+            CHECK(portraits.upload_media(jpeg, std::string(100, 'x')).delivered());
+            CHECK(wire.requests.back().portrait.capture.empty());
+            bool refused = false;
+            try { (void)portraits.send_visual_capture("npc_portrait", "isolated", jpeg, std::nullopt, actor, {}, {},
+                scene.context_binding, {}, true); }
+            catch (const std::invalid_argument&) { refused = true; }
+            CHECK(refused);
+            wire.isolated_render_support = false;
+            CHECK(portraits.initialize(2, false).status == RequestStatus::complete);
+            CHECK(!portraits.isolated_portrait_ready());
+        }
         const auto captured = bound_client.send_visual_capture("describe", "first_person", image_media,
             std::nullopt, actor, {}, {}, first.context_binding);
         CHECK(captured.status == RequestStatus::complete);

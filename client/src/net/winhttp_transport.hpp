@@ -316,6 +316,11 @@ private:
             headers += L"Accept: " + detail::utf8_to_wide(request.accept) + L"\r\n";
         if (!request.binding.empty())
             headers += L"X-SYNTH-Binding: " + detail::utf8_to_wide(request.binding) + L"\r\n";
+        if (!request.portrait.capture.empty()) {
+            headers += L"X-SYNTH-Portrait-Session: " + detail::utf8_to_wide(request.portrait.session) + L"\r\n";
+            headers += L"X-SYNTH-Portrait-Generation: " + std::to_wstring(request.portrait.generation) + L"\r\n";
+            headers += L"X-SYNTH-Portrait-Capture: " + detail::utf8_to_wide(request.portrait.capture) + L"\r\n";
+        }
         // The read buffer outlives AsyncRequest even on cancellation or exceptions.
         std::array<char, 64U * 1024U> buffer;
         // A fresh direct session cannot inherit state from ordinary proxied requests.
@@ -432,6 +437,16 @@ private:
     }
 
     void validate_request(const HttpRequest& request) const {
+        const auto& portrait = request.portrait;
+        if (!portrait.capture.empty() || !portrait.session.empty() || portrait.generation) {
+            const auto valid = [](std::string_view id) {
+                return !id.empty() && id.size() <= 128 &&
+                    id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-") == id.npos;
+            };
+            if (request.method != HttpMethod::put || !request.target.starts_with("/media.php/media/") ||
+                request.content_type != "image/jpeg" || !valid(portrait.session) || !valid(portrait.capture) ||
+                !portrait.generation) throw std::invalid_argument{"invalid isolated portrait upload"};
+        }
         if (request.timeout_ms == 0 || request.maximum_response_bytes == 0
             || request.target.empty() || request.target.front() != '/'
             || request.binding.find_first_not_of("0123456789abcdef") != std::string::npos) {

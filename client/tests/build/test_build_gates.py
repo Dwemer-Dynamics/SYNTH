@@ -1308,7 +1308,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         freeze, rest = vision.split("std::optional<Frozen> freeze(", 1)[1].split("std::optional<Described> describe(", 1)
         describe, react = rest.split("bool react(", 1)
         self.assertLess(freeze.index("observations_.enrich_selected_actor(snapshot, *subject)"),
-                        freeze.index("media_capture::capture_game_window_pixels(read_window)"))
+                        freeze.index("media_capture::capture_game_window_pixels(read_window"))
         self.assertLess(describe.index("media_capture::encode_jpeg(*frozen.pixels)"), describe.index("client_.upload_media("))
         self.assertIn("line_(line, snapshot, cancellation);", react)
 

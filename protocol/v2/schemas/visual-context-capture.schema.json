@@ -69,6 +69,7 @@
       "enum": [
         "first_person",
         "third_person",
+        "isolated",
         "hmd"
       ]
     },
@@ -164,6 +165,20 @@
   },
   "allOf": [
     {
+      "if": {"properties": {"perspective": {"const": "isolated"}}},
+      "then": {
+        "not": {"required": ["only_if_missing"]},
+        "properties": {
+          "interaction_mode": {"const": "npc_portrait"},
+          "runtime_variant": {"const": "flat"},
+          "media": {"properties": {"content_type": {"const": "image/jpeg"}, "size": {"maximum": 2097152}}},
+          "visual_type": {"const": "actor"},
+          "visual_key": {"const": ""},
+          "nearby_actors": {"maxItems": 0}
+        }
+      }
+    },
+    {
       "if": {"required": ["only_if_missing"]},
       "then": {"properties": {"interaction_mode": {"const": "npc_portrait"}, "runtime_variant": {"const": "flat"}}}
     },
@@ -196,7 +211,8 @@
           "perspective": {
             "enum": [
               "first_person",
-              "third_person"
+              "third_person",
+              "isolated"
             ]
           }
         }

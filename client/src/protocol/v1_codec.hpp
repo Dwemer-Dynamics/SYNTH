@@ -302,6 +302,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool item_effects{};
     // vision.place_background.v1 (flat): the init grant for place_describe captures of a new location.
     bool place_vision{};
+    bool isolated_render{};
     // Beside place_vision: the lowercase worldspace|location keys of places that already have a look; none when unsaid.
     std::optional<std::vector<std::string>> place_vision_known;
     bool manual_group{}; bool worn_gear{};
@@ -993,7 +994,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1145,6 +1146,13 @@ inline Line decode_line(std::string_view wire) {
         }
         if (payload.find("manual_group"))
             std::get<Status>(line.payload).manual_group = boolean(payload, "manual_group");
+        if (payload.find("isolated_render")) {
+            auto& status = std::get<Status>(line.payload);
+            if (line.protocol_version != 2 || !status.code.starts_with("init_") || !status.code.ends_with("_accepted") ||
+                !boolean(payload, "isolated_render"))
+                throw std::invalid_argument{"invalid isolated_render grant"};
+            status.isolated_render = true;
+        }
         if (payload.find("place_vision"))
             std::get<Status>(line.payload).place_vision = boolean(payload, "place_vision");
         if (const auto* known = payload.find("place_vision_known")) {
@@ -2607,6 +2615,10 @@ inline std::string encode_visual_capture(
     const std::optional<Identity>& subject,
     const std::vector<Identity>& nearby_actors,
     std::string action_id = {}, bool only_if_missing = false) {
+    if (perspective == "isolated" && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
+        only_if_missing || interaction_mode != "npc_portrait" || !subject || !nearby_actors.empty() ||
+        media.content_type != "image/jpeg" || media.size == 0 || media.size > 2U * 1024U * 1024U))
+        throw std::invalid_argument{"isolated capture requires a manual flat v2 NPC portrait in JPEG format"};
     if (only_if_missing && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
                             interaction_mode != "npc_portrait" || !subject))
         throw std::invalid_argument{"automatic portraits require a flat v2 subject"};

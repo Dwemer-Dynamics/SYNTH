@@ -20,6 +20,38 @@ final class CaptureProcessor
         }
     }
 
+    // Grant isolated manual portraits only on flat v2 init with all required media/portrait capabilities.
+    public static function supportsIsolatedRender(array $event, string $status): bool
+    {
+        return ($event['type'] ?? '') === 'init'
+            && ($event['protocol_version'] ?? 1) === 2
+            && ($event['runtime_variant'] ?? '') === 'flat'
+            && str_starts_with($status, 'init_')
+            && str_ends_with($status, '_accepted')
+            && array_diff(
+                ['synth.isolated_render.v1', 'media.image.upload', 'visual_context.capture', 'visual_context.portrait'],
+                $event['capabilities'] ?? []
+            ) === [];
+    }
+
+    // An isolated image belongs only to the frozen actor; never accept scenes or automatic writes.
+    public static function validateIsolatedPortrait(array $request, bool $native): void
+    {
+        if (($request['perspective'] ?? '') !== 'isolated') {
+            return;
+        }
+        if (!$native
+            || ($request['interaction_mode'] ?? '') !== 'npc_portrait'
+            || array_key_exists('only_if_missing', $request)
+            || ($request['media']['content_type'] ?? '') !== 'image/jpeg'
+            || ($request['media']['size'] ?? 0) > 2097152
+            || (array_key_exists('nearby_actors', $request) && $request['nearby_actors'] !== [])
+            || (array_key_exists('visual_type', $request) && $request['visual_type'] !== 'actor')
+            || (array_key_exists('visual_key', $request) && $request['visual_key'] !== '')) {
+            throw new \SynthVisualRequestException(422, 'invalid_visual_request', 'Isolated images require a manual flat NPC portrait.');
+        }
+    }
+
     /** @param string $enginePath server root with a trailing separator */
     public function __construct(private string $enginePath, private object $db)
     {
@@ -82,14 +114,19 @@ final class CaptureProcessor
             throw new \SynthVisualRequestException(422, 'invalid_image', 'Published media is not a valid bounded image.');
         }
 
+        if ($request['perspective'] === 'isolated' && ($width !== 512 || $height !== 768)) {
+            throw new \SynthVisualRequestException(422, 'invalid_image', 'Isolated portraits must be 512 by 768.');
+        }
+
         $subject = is_array($request['subject'] ?? null) ? $request['subject'] : [];
         $actorIdentityId = $subject !== [] ? synth_protocol_actor_identity_id($db, $subject) : 0;
-        synth_media_register($db, $media, [
+        $correlation = [
             'request_id' => $request['request_id'],
             'turn_id' => $request['turn_id'],
             'generation' => $request['generation'],
             'speaker_identity_id' => $actorIdentityId,
-        ]);
+        ];
+        if ($request['perspective'] !== 'isolated') synth_media_register($db, $media, $correlation);
         $world = $request['world'];
         $subjectType = synthVisualContextSubjectType($request['visual_type'] ?? ($subject !== [] ? 'actor' : 'scene'));
         $subjectName = synthVisualContextText($subject['display_name'] ?? '', 300);
@@ -130,11 +167,15 @@ final class CaptureProcessor
         if ($recordId < 1) {
             $existing = synthVisualContextFindCapture($request['capture_id']);
             if (!$existing) {
+                if ($request['perspective'] === 'isolated') {
+                    throw new \SynthVisualRequestException(409, 'portrait_upload_missing', 'No matching pending portrait upload.');
+                }
                 throw new \RuntimeException('Visual request claim could not be persisted.');
             }
             return self::replay($existing, $requestHash);
         }
 
+        if ($request['perspective'] === 'isolated') synth_media_register($db, $media, $correlation);
         \Logger::phaseStart('itt', [
             'capture_id' => $request['capture_id'],
             'mode' => $request['interaction_mode'],

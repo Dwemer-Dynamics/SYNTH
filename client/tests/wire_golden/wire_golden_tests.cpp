@@ -1174,6 +1174,7 @@ json::Value describe(const pn::Payload& payload) {
             // Only an init that granted /place records it; every older status golden stays as it was.
             if (p.place_names) description.emplace_back("place_names", true);
             // Only an init that granted background place looks records them; every older status golden stays as it was.
+            if (p.isolated_render) description.emplace_back("isolated_render", true);
             if (p.place_vision) description.emplace_back("place_vision", true);
             if (p.place_vision_known) {
                 json::Value::Array keys;

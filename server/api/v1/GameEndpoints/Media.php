@@ -76,7 +76,7 @@ final class Media
                     throw new \SynthMediaException(409, 'media_hash_mismatch', 'Media bytes do not match the opaque media ID.');
                 }
 
-                [$published, $replayed] = MediaObjects::publish($root, $db, $id, $bytes, $contentType);
+                [$published, $replayed] = MediaObjects::publish($root, $db, $id, $bytes, $contentType, $_SERVER);
                 http_response_code($replayed ? 200 : 201);
                 header('Content-Type: application/json; charset=utf-8');
                 header('Cache-Control: no-store');

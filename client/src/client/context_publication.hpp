@@ -449,6 +449,12 @@ public:
             result.push_back("context.item_effects.v1");
         if (variant == core::RuntimeVariant::vr && paired_menu_routes && result.size() < capabilities_max)
             result.push_back("dialogue.vr_suggestions.v1");
+        // Advertise the wire format only. A manual portrait also needs the server grant and a local renderer.
+        if (variant == core::RuntimeVariant::flat) {
+            if (result.size() < capabilities_max) result.push_back("synth.isolated_render.v1");
+            // The world snapshot is unconditional. Its descriptive label gates no grants.
+            else std::ranges::replace(result, "context.world", "synth.isolated_render.v1");
+        }
         return result;
     }
 

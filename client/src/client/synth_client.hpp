@@ -387,6 +387,9 @@ public:
     [[nodiscard]] bool item_effects_ready() const noexcept {
         return item_effects_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    [[nodiscard]] bool isolated_portrait_ready() const noexcept {
+        return isolated_render_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Background place looks (vision.place_background.v1): flat v2 only, granted by an init that carried place_vision.
     [[nodiscard]] bool place_vision_ready() const noexcept {
         return place_vision_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -715,6 +718,7 @@ public:
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
             item_effects_negotiated_.store(false, std::memory_order_release);
+            isolated_render_negotiated_.store(false, std::memory_order_release);
             place_vision_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
@@ -875,6 +879,12 @@ public:
             item_effects_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->item_effects &&
                 std::ranges::find(options_.capabilities, "context.item_effects.v1") != options_.capabilities.end(),
+                std::memory_order_release);
+            isolated_render_negotiated_.store(supported_init && status->isolated_render &&
+                std::ranges::all_of(std::array{"synth.isolated_render.v1", "media.image.upload",
+                    "visual_context.capture", "visual_context.portrait"}, [this](std::string_view name) {
+                    return std::ranges::find(options_.capabilities, name) != options_.capabilities.end();
+                }),
                 std::memory_order_release);
             place_vision_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->place_vision &&
@@ -2168,19 +2178,36 @@ public:
         return outcome;
     }
 
+    class PortraitUpload final {
+        friend class SynthClient;
+        HttpRequest::Portrait binding_;
+        std::string hash_;
+    };
+
     [[nodiscard]] HttpResult upload_media(const protocol_native::Media& media,
                                           std::string bytes,
-                                          const Cancelled& cancelled = {}) {
+                                          const Cancelled& cancelled = {},
+                                          PortraitUpload* isolated = nullptr) {
         std::scoped_lock request_lock{request_mutex_};
+        HttpRequest::Portrait portrait;
+        if (isolated) *isolated = {};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
+            if (isolated) {
+                if (!isolated_portrait_ready() || media.content_type != "image/jpeg" || bytes.size() > 2U * 1024U * 1024U)
+                    throw std::invalid_argument{"isolated portrait upload requires an active grant and a bounded JPEG"};
+                // Capture IDs are globally unique in storage, while counters restart with each runtime.
+                auto capture = next_id("capture") + ':' + options_.runtime_session_id;
+                if (capture.size() > 128) throw std::invalid_argument{"portrait capture id exceeds the wire limit"};
+                portrait = {options_.runtime_session_id, std::move(capture), generation_};
+            }
         }
         if (media.media_id != "media/" + media.sha256 || media.size != bytes.size()
             || bytes.empty() || bytes.size() > 16U * 1024U * 1024U) {
             throw std::invalid_argument{"media upload does not match its opaque reference"};
         }
-        return transport_.send(HttpRequest{
+        const auto result = transport_.send(HttpRequest{
             .method = HttpMethod::put,
             .target = "/media.php/" + media.media_id,
             .content_type = media.content_type,
@@ -2188,7 +2215,13 @@ public:
             .timeout_ms = options_.request_timeout_ms,
             .accept = "application/json",
             .maximum_response_bytes = 64U * 1024U,
+            .portrait = portrait,
         }, cancelled);
+        if (isolated && result.delivered() && result.response.status >= 200 && result.response.status < 300) {
+            isolated->binding_ = std::move(portrait);
+            isolated->hash_ = media.sha256;
+        }
+        return result;
     }
 
     [[nodiscard]] VisualOutcome send_visual_capture(
@@ -2198,7 +2231,8 @@ public:
         const std::optional<protocol_native::WorldState>& world,
         const std::optional<protocol_native::Identity>& subject,
         const std::vector<protocol_native::Identity>& nearby_actors,
-        const Cancelled& cancelled = {}, ContextBinding binding = {}, std::string action_id = {}, bool only_if_missing = false) {
+        const Cancelled& cancelled = {}, ContextBinding binding = {}, std::string action_id = {}, bool only_if_missing = false,
+        PortraitUpload* isolated = nullptr) {
         std::scoped_lock request_lock{request_mutex_};
         VisualOutcome outcome;
         const auto capture_cancelled = [&] {
@@ -2227,7 +2261,7 @@ public:
             }
             if ((options_.runtime_variant == "vr" && perspective != "hmd") ||
                 (options_.runtime_variant == "flat" && perspective != "first_person" &&
-                 perspective != "third_person")) {
+                 perspective != "third_person" && !(perspective == "isolated" && isolated_portrait_ready()))) {
                 throw std::invalid_argument{"visual perspective does not match runtime lane"};
             }
             if (interaction_mode == "npc_portrait" && !subject) {
@@ -2235,7 +2269,13 @@ public:
             }
             outcome.request_id = next_id("visual");
             outcome.turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
-            outcome.capture_id = next_id("capture");
+            if ((perspective == "isolated") != (isolated != nullptr) ||
+                (isolated && (isolated->binding_.session != options_.runtime_session_id ||
+                    isolated->binding_.generation != generation_ || isolated->binding_.capture.empty() ||
+                    isolated->hash_ != media.sha256))) {
+                throw std::invalid_argument{"isolated capture requires its own acknowledged upload"};
+            }
+            outcome.capture_id = isolated ? std::exchange(isolated->binding_.capture, {}) : next_id("capture");
             generation = generation_;
             body = protocol_native::encode_visual_capture(
                 context(outcome.request_id, outcome.turn_id, binding), outcome.capture_id,
@@ -2559,11 +2599,18 @@ public:
                        : RequestOutcome{RequestStatus::cancelled, {}, {}, "session has no unretired initialization"};
     }
 
+    // Persistent process-exit cancellation: aborts any in-flight Halt and prevents a queued one from starting.
+    void cancel_for_process_exit() noexcept {
+        process_exiting_.store(true, std::memory_order_release);
+        transport_.cancel_all();
+    }
+
     // Coordinator-only retirement also covers init sent without an acknowledgement.
     [[nodiscard]] std::optional<RequestOutcome> retire_session() {
         halted_.store(true, std::memory_order_release);
         paired_menu_grant_.store(nullptr, std::memory_order_release);
         transport_.cancel_all();
+        if (process_exiting_.load(std::memory_order_acquire)) return std::nullopt;
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -2698,7 +2745,8 @@ private:
                                             std::string target = "/main.php", ContextBinding binding = {},
                                             bool owns_turn = false, std::uint32_t timeout_ms = 0) {
         const auto cancelled = [this, cancel_when_halted, cancellation = binding.cancellation] {
-            return (cancel_when_halted && halted_.load(std::memory_order_acquire)) ||
+            return process_exiting_.load(std::memory_order_acquire) ||
+                (cancel_when_halted && halted_.load(std::memory_order_acquire)) ||
                 (cancellation.generation().valid() && cancellation.is_cancelled());
         };
         if (cancelled()) return {RequestStatus::cancelled, request_id, turn_id,
@@ -3421,6 +3469,7 @@ private:
     std::atomic_bool text_origin_negotiated_{};
     std::atomic_bool nearby_equipment_negotiated_{};
     std::atomic_bool item_effects_negotiated_{};
+    std::atomic_bool isolated_render_negotiated_{};
     std::atomic_bool place_vision_negotiated_{};
     std::atomic_bool agents_deactivate_negotiated_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_
@@ -3428,6 +3477,7 @@ private:
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;
     std::atomic_bool halted_{};
+    std::atomic_bool process_exiting_{};
 };
 
 }  // namespace synth::client
