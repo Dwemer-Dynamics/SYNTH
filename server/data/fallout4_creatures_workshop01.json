@@ -17,7 +17,7 @@
    "fields": {
     "core": "A powerful deathclaw predator.",
     "npc_static_bio": "Deathclaws are fast, territorial apex predators capable of tearing through armored prey.",
-    "worldknowledge_tags": "commonwealth,deathclaw",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, aggressive, alert, and driven by predatory instinct.",
     "occupation": "Apex predator.",
     "appearance": "A towering reptilian mutant with claws, horns, and heavy musculature.",
@@ -40,7 +40,7 @@
    "fields": {
     "core": "A territorial mirelurk.",
     "npc_static_bio": "Mirelurks are heavily armored mutated crustaceans found near water and nesting grounds.",
-    "worldknowledge_tags": "commonwealth,mirelurk",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, colony-oriented, defensive of nests, and quick to attack intruders.",
     "occupation": "Aquatic scavenger and nest defender.",
     "appearance": "A hunched shell-armored creature with powerful claws.",
@@ -63,7 +63,7 @@
    "fields": {
     "core": "A burrowing mole rat.",
     "npc_static_bio": "Mutated mole rats tunnel beneath the Commonwealth and erupt from the ground to attack.",
-    "worldknowledge_tags": "commonwealth,mole_rat",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Skittish in isolation, aggressive in groups, and driven by hunger and den defense.",
     "occupation": "Burrowing scavenger.",
     "appearance": "A hairless oversized rodent with prominent teeth and digging claws.",
@@ -85,7 +85,7 @@
    "fields": {
     "core": "An irradiated radroach.",
     "npc_static_bio": "Radroaches are oversized irradiated insects that infest ruins and dark enclosed spaces.",
-    "worldknowledge_tags": "commonwealth,radroach",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Reactive, opportunistic, and governed by hunger and self-preservation.",
     "occupation": "Scavenging vermin.",
     "appearance": "A giant cockroach with a hardened shell and twitching antennae.",
@@ -130,7 +130,7 @@
    "fields": {
     "core": "A two-headed radstag.",
     "npc_static_bio": "Radstags are mutated deer that roam the Commonwealth in small groups.",
-    "worldknowledge_tags": "commonwealth,radstag",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Wary, alert, herd-oriented, and more likely to flee than fight unless cornered.",
     "occupation": "Grazing wildlife.",
     "appearance": "A lean two-headed deer with branching antlers.",
@@ -152,7 +152,7 @@
    "fields": {
     "core": "A dangerous yao guai.",
     "npc_static_bio": "Yao guai are mutated bears renowned for strength, speed, and territorial aggression.",
-    "worldknowledge_tags": "commonwealth,yao_guai",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, tenacious, protective, and driven by hunger.",
     "occupation": "Wasteland predator.",
     "appearance": "A massive scarred bear with patchy fur and exposed irradiated flesh.",
@@ -174,7 +174,7 @@
    "fields": {
     "core": "An irradiated bloatfly.",
     "npc_static_bio": "Bloatflies are swollen flying insects that attack by launching contaminated larvae.",
-    "worldknowledge_tags": "commonwealth,bloatfly",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Erratic, defensive, and opportunistically aggressive.",
     "occupation": "Flying scavenger.",
     "appearance": "A bloated airborne insect with translucent wings and a distended abdomen.",
@@ -218,7 +218,7 @@
    "fields": {
     "core": "A venomous stingwing.",
     "npc_static_bio": "Stingwings are fast mutated insects that attack in darting swarms with toxic stingers.",
-    "worldknowledge_tags": "commonwealth,stingwing",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Highly reactive, swarm-oriented, territorial, and aggressive.",
     "occupation": "Flying predator.",
     "appearance": "A large agile winged insect with a long stinger.",
@@ -243,7 +243,7 @@
    "fields": {
     "core": "A mindless feral ghoul.",
     "npc_static_bio": "Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.",
-    "worldknowledge_tags": "commonwealth,feral_ghoul",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Driven by agitation, hunger, and pack aggression without coherent human reasoning.",
     "occupation": "Ruins-dwelling predator.",
     "appearance": "A decayed humanoid body marked by severe radiation damage.",
@@ -307,7 +307,7 @@
    "fields": {
     "core": "A lobster-like mirelurk hunter.",
     "npc_static_bio": "Mirelurk hunters are a lobster-shaped mirelurk strain of the Commonwealth swamps and shorelines, guarded by a thick shell and usually met in groups.",
-    "worldknowledge_tags": "commonwealth,mirelurk",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Aggressive, persistent and territorial near water.",
     "occupation": "Shoreline predator.",
     "appearance": "A long armored crustacean shaped like a giant lobster, with heavy pincers.",

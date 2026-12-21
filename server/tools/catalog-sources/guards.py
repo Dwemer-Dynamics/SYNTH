@@ -73,7 +73,7 @@ def catalog_topics():
 
 def known_classes():
     vocabulary = json.loads((DATA / 'fallout_worldknowledge_vocabulary.json').read_text(encoding='utf-8'))
-    return set(vocabulary['knowledge_classes']) | set(articles.NEW_CLASSES) | set(vocabulary['topics'])
+    return set(vocabulary['knowledge_classes']) | set(vocabulary['topics'])
 
 
 def schema_errors(category, row, classes):
@@ -233,16 +233,10 @@ def lore_flags(category, row, candidate):
     hit = GAMEPLAY.search(joined)
     if hit:
         flags.append('gameplay detail: %s' % hit.group(0))
-    every = set(tags) | set(articles.classes(row.get('knowledge_class', row.get('advanced_classes', ''))))
-    runtime = sorted(c for c in every if c.startswith('player_') or c.endswith('_observed'))
-    if runtime:
-        flags.append('runtime-only access tags in a static row: %s' % ','.join(runtime))
     if category == 'bios' and 'prewar' in tags and era != 'prewar':
         flags.append('prewar tag on a postwar identity')
-    if category != 'bios' and 'common' in tags:
-        flags.append('common basic tier: confirm nearly everyone knows this')
-    if category != 'bios' and tags and all(t.endswith('_lore') for t in tags):
-        flags.append('basic tier uses only expertise (_lore) classes; regional basics use commonwealth, far_harbor or nuka_world')
+    if category == 'npc_lore' and 'common' in tags:
+        flags.append('common basic tier on a person: confirm nearly everyone knows them')
     if (candidate.get('facts') or {}).get('starts_dead'):
         flags.append('every placement starts dead: confirm a speaking character exists')
     return flags

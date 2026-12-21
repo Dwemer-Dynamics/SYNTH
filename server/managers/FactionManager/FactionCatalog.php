@@ -118,6 +118,19 @@ final class FactionCatalog {
         ];
     }
 
+    /** World Knowledge tags of the shipped factions in a profile's faction snapshot (curated knowledge_tag). */
+    public static function knowledgeTags(array $snapshot): array {
+        $tags = [];
+        foreach (self::memberships($snapshot) as $entry) {
+            $tag = self::shipped(['owner' => strtolower($entry['plugin']), 'local_formid' => $entry['local_formid'],
+                'editor_id' => $entry['editor_id']])['knowledge_tag'] ?? null;
+            if (is_string($tag)) {
+                $tags[$tag] = $tag;
+            }
+        }
+        return array_values($tags);
+    }
+
     /** Use the stored owner, never the current occupant of an old runtime slot. */
     public static function prompt(array $snapshot, bool $nearby): array {
         return self::promptGroups([$snapshot], $nearby)['lines'][0] ?? [];

@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Synth\Managers\WorldKnowledgeManager;
 
 use Synth\Core\Entities\System\NpcBiographyTemplate;
+use Synth\Managers\FactionManager\FactionCatalog;
 
 require_once __DIR__.'/Native/worldknowledge_forced_context.php';
 
@@ -34,6 +35,9 @@ final class NpcKnowledgeTags
         }
         $signals = \synthWorldKnowledgeCurrentNpcSignals($db, $ambient ? null : $npc);
         array_push($tags, ...$signals['race'], ...$signals['faction'], ...PersonSubjects::readerTags($npc));
+        // Most shipped faction records have no usable game name, so their curated knowledge tag stands in.
+        $extended = json_decode((string) ($npc['extended_data'] ?? ''), true);
+        array_push($tags, ...FactionCatalog::knowledgeTags(is_array($extended) ? $extended : []));
 
         return self::effective('', $tags);
     }

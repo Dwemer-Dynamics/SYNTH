@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fallout_npc_articles import ENTRIES, UNCERTAIN  # noqa: E402
 
-CATALOG_VERSION = 'content-v6-2026-12-20'
+CATALOG_VERSION = 'content-v7-2026-12-21'
 LORE_FILE = 'fallout_npc_lore_articles.jsonl'
 FIELDS = ['topic', 'aliases', 'topic_desc', 'knowledge_class', 'topic_desc_basic', 'knowledge_class_basic', 'tags', 'category']
 BASE_TAGS = ['fallout four', 'person knowledge']
@@ -135,34 +135,8 @@ EXCLUDED = {
     'fo4_security_chief_andersen': 'feral ghoul; no rational subject or public knowledge',
     'fo4_julian_vault88': 'feral ghoul; no rational subject or public knowledge',
 }
-# Community and location classes the pack adds to the vocabulary.
-NEW_CLASSES = {
-    'sanctuary_hills': 'Presence in or residence at Sanctuary Hills (location tag).',
-    'cambridge_police_station': 'Presence at the Cambridge Police Station (location tag).',
-    'trinity_tower': 'Presence at Trinity Tower (location tag).',
-    'super_mutant': 'Super mutant race signal.',
-    'abernathy_farm': 'Presence at Abernathy Farm (location tag).',
-    'goodneighbor': 'Presence in Goodneighbor (location tag).',
-    'diamond_city': 'Presence in Diamond City (location tag).',
-    'vault_81': 'Presence in Vault 81 (location tag).',
-    'bunker_hill': 'Presence at Bunker Hill (location tag).',
-    'finch_farm': 'Presence at Finch Farm (location tag).',
-    'warwick_homestead': 'Presence at Warwick Homestead (location tag).',
-    'vault_88': 'Presence in Vault 88 (location tag).',
-    'vault_118': 'Presence in Vault 118 (location tag).',
-    'nakano_residence': 'Presence at the Nakano residence (location tag).',
-    'rust_devils': 'Rust Devils gang affiliation.',
-    'covenant': 'Presence in or residence at Covenant (location tag).',
-    'the_slog': 'Presence at the Slog ghoul farm (location tag).',
-    'quincy': 'Presence in Quincy (location tag).',
-    'crater_of_atom': 'Presence at the Crater of Atom in the Glowing Sea (location tag).',
-    'uss_constitution': 'Presence aboard the USS Constitution (location tag).',
-    'general_atomics_galleria': 'Presence at the General Atomics Galleria (location tag).',
-    'easy_city_downs': 'Presence at Easy City Downs (location tag).',
-    'atom_cats': 'Atom Cats gang affiliation.',
-    'gunners': 'Gunners mercenary affiliation.',
-    'children_of_atom': 'Children of Atom faith affiliation.',
-}
+# Rule tags: they describe articles and are never granted to an NPC as a reader tag.
+RULE_CLASSES = ['common', 'esoteric', 'knowall', 'prewar']
 CLASS_RE = re.compile(r'^[a-z0-9][a-z0-9_]{0,100}$')
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9 .'-]*$")
 
@@ -190,7 +164,7 @@ def fail(message):
     raise SystemExit('NPC article pack: ' + message)
 
 
-def build_rows(root, base_rows, vocabulary):
+def build_rows(root, base_rows, vocabulary, lore_topics):
     pack = json.loads((root / 'data/fallout4_content_pack.json').read_text(encoding='utf-8'))
     npcs = {npc['npc_name']: npc for npc in pack['npcs']}
     covered = [key for entry in ENTRIES for key in entry['keys']]
@@ -200,9 +174,10 @@ def build_rows(root, base_rows, vocabulary):
     unknown = set(covered) - set(npcs)
     if missing or unknown or set(EXCLUDED) & set(covered):
         fail(f'template coverage mismatch: missing={sorted(missing)} unknown={sorted(unknown)}')
-    known_classes = set(vocabulary['knowledge_classes']) | set(NEW_CLASSES)
+    known_classes = set(vocabulary['knowledge_classes'])
     topics = [access_tag(entry['name']) for entry in ENTRIES]
-    name_tags = set(topics) | {access_tag(alias) for entry in ENTRIES for alias in entry['aliases'].split(',') if alias}
+    # One name tag per person: the topic. Aliases are never access tags.
+    name_tags = set(topics) | {row['topic'] for row in base_rows if row['category'] == 'person'} | set(lore_topics)
     base_topics = {row['topic'] for row in base_rows}
     if len(topics) != len(set(topics)) or set(topics) & base_topics:
         fail('duplicate topic')
@@ -270,14 +245,12 @@ def build_lore_rows(entries, base_rows, vocabulary):
     those NPCs carry. The advanced level opens to listed associates; the NPC itself never reads its own article
     (managers/WorldKnowledgeManager/PersonSubjects.php).
     """
-    known_classes = set(vocabulary['knowledge_classes']) | set(NEW_CLASSES)
+    known_classes = set(vocabulary['knowledge_classes'])
     topics = [entry['topic'] for entry in entries]
     taken = {row['topic'] for row in base_rows}
     if len(topics) != len(set(topics)) or set(topics) & taken:
         fail('duplicate subject-bound topic')
-    people = [row for row in base_rows if row['category'] == 'person'] + entries
-    name_tags = {row['topic'] for row in people} | {access_tag(alias) for row in people
-                                                    for alias in row['aliases'].split(',') if alias}
+    name_tags = {row['topic'] for row in base_rows if row['category'] == 'person'} | set(topics)
     rows, sources, bindings = [], [], []
     for entry in entries:
         topic = entry['topic']
@@ -291,8 +264,8 @@ def build_lore_rows(entries, base_rows, vocabulary):
                 fail(f'{topic}: invalid access tag {value}')
             if value not in known_classes and value not in name_tags:
                 fail(f'{topic}: unknown access tag {value}')
-        if set(reader_tags) - known_classes or {'prewar', 'common'} & set(reader_tags):
-            fail(f'{topic}: reader tags must be vocabulary classes other than prewar and common')
+        if set(reader_tags) - known_classes or set(RULE_CLASSES) & set(reader_tags):
+            fail(f'{topic}: reader tags must be vocabulary classes other than {", ".join(RULE_CLASSES)}')
         if len(set(advanced_classes)) != len(advanced_classes) or len(set(basic_classes)) != len(basic_classes):
             fail(f'{topic}: repeated access tag')
         if set(advanced_classes) & set(basic_classes) or not basic_classes:
@@ -330,6 +303,40 @@ def build_lore_rows(entries, base_rows, vocabulary):
                 fail(f"alias {alias} of {row['topic']} conflicts")
             owners[key] = row['topic']
     return rows, sources, bindings
+
+
+def check_vocabulary(root, rows, bindings, vocabulary):
+    """Every access tag is a vocabulary class or a person name tag, and every class an article uses is held by someone.
+
+    A class is held when a character template, a reader tag or a shipped faction (resources/factions) grants it, or
+    when it is a location class (granted while standing there). Rule classes need no holder.
+    """
+    known = set(vocabulary['knowledge_classes'])
+    people = {row['topic'] for row in rows if row['category'] == 'person'}
+    held = set(RULE_CLASSES) | set(vocabulary['location_classes'])
+    for pack in sorted((root / 'data/catalog-packs').glob('*.json')):
+        manifest = json.loads(pack.read_text(encoding='utf-8'))
+        if manifest['kind'] != 'fallout4_content':
+            continue
+        for name in manifest['files']:
+            for npc in json.loads((root / 'data' / name).read_text(encoding='utf-8'))['npcs']:
+                for tag in classes(npc['fields']['worldknowledge_tags']):
+                    if tag not in known and tag not in people:
+                        fail(f"template {npc['npc_name']}: tag {tag} is not in the vocabulary")
+                    held.add(tag)
+    held |= {tag for binding in bindings for tag in classes(binding[3])}
+    factions = json.loads((root / 'resources/factions/fallout4-curated.json').read_text(encoding='utf-8'))['factions']
+    held |= {faction['knowledge_tag'] for faction in factions if 'knowledge_tag' in faction}
+    for row in rows:
+        for field in ('knowledge_class', 'knowledge_class_basic'):
+            for tag in classes(row[field]):
+                tag = tag.lstrip('!')
+                if tag not in known and tag not in people:
+                    fail(f"{row['topic']}: access tag {tag} is not in the vocabulary")
+                if tag in known and tag not in held:
+                    fail(f"{row['topic']}: no template, reader tag, faction or place grants {tag}")
+    if held - known - people:
+        fail(f'held tags outside the vocabulary: {sorted(held - known - people)}')
 
 
 def pack_bindings(root):
@@ -372,7 +379,7 @@ def main():
     vocabulary = json.loads(paths['fallout_worldknowledge_vocabulary.json'].read_text(encoding='utf-8'))
     manifest = json.loads(paths['fallout_worldknowledge_manifest.json'].read_text(encoding='utf-8'))
 
-    rows, sources = build_rows(root, base_rows, vocabulary)
+    rows, sources = build_rows(root, base_rows, vocabulary, {entry['topic'] for entry in lore_entries})
     pack_count = len(rows)
     lore_rows, lore_sources, lore_bindings = build_lore_rows(lore_entries, base_rows + rows, vocabulary)
     rows += lore_rows
@@ -385,18 +392,17 @@ def main():
     source_text = ''.join(source_lines) + ''.join(json.dumps(record, ensure_ascii=False, separators=(',', ':')) + '\n' for record in sources)
 
     vocabulary['topics'] = [t for t in vocabulary['topics'] if t not in pack_topics] + [row['topic'] for row in rows]
-    vocabulary['knowledge_classes'] = [c for c in vocabulary['knowledge_classes'] if c not in NEW_CLASSES] + list(NEW_CLASSES)
-    vocabulary['class_descriptions'].update(NEW_CLASSES)
+    check_vocabulary(root, rows + base_rows, bindings, vocabulary)
     tags = [tag for row in rows for tag in row['tags'].split(', ')]
     vocabulary['lexical_tags'] += [tag for tag in dict.fromkeys(tags) if tag not in vocabulary['lexical_tags']]
     if 'person' not in vocabulary['categories_used']:
         vocabulary['categories_used'].append('person')
     total = len(base_rows) + len(rows)
     vocabulary['notes'] = (f'{total} reviewed topics: {len(base_rows)} topic articles kept as authored and {len(rows)} person '
-                           'articles for named Fallout 4 NPCs. Person articles open their advanced level to NPC name tags or '
-                           'small community classes, never to the NPC itself; basic levels are region, community or location '
-                           'scoped. '
-                           'Common is a public basic-tier rule, with explicit prewar chronology restrictions.')
+                           'articles for named Fallout 4 NPCs. Access tags are the closed knowledge_classes plus person name '
+                           'tags. Topic articles are basic common with a region, faction or profession advanced level; person '
+                           'articles are basic home region or community, advanced associates and their groups, never the NPC '
+                           'itself. Prewar is an era rule.')
     vocabulary_text = json.dumps(vocabulary, indent=2, ensure_ascii=False) + '\n'
 
     manifest['catalog_version'] = CATALOG_VERSION

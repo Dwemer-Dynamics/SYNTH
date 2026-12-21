@@ -14,7 +14,7 @@
    "fields": {
     "core": "A mindless feral ghoul.",
     "npc_static_bio": "Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.",
-    "worldknowledge_tags": "commonwealth,feral_ghoul",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Driven by agitation, hunger, and pack aggression without coherent human reasoning.",
     "occupation": "Ruins-dwelling predator.",
     "appearance": "A decayed humanoid body marked by severe radiation damage.",

@@ -185,9 +185,8 @@ The guards set one of three statuses:
   - Out-of-world wording appears ("player", "quest", "DLC", "FormID" and similar).
   - Gameplay detail appears: loot, scrap yields, lock levels, counts.
   - The text uses "you".
-  - Runtime-only access tags (`player_*`, `*_observed`) appear in a static row.
   - A biography carries `prewar` without a prewar identity.
-  - A basic tier is `common`, or uses only `*_lore` expertise classes.
+  - A person's basic tier is `common`.
   - Every placement of the actor starts dead.
 - **ok**: no guard fired. A person must still read the row before it ships.
 

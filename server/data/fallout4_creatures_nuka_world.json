@@ -16,7 +16,7 @@
    "fields": {
     "core": "A domesticated two-headed brahmin.",
     "npc_static_bio": "Brahmin are hardy pack animals and livestock used throughout the Commonwealth.",
-    "worldknowledge_tags": "commonwealth,brahmin",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Placidity, herd instinct, and alarm around danger shape its interpreted reactions.",
     "occupation": "Pack animal and livestock.",
     "appearance": "A large irradiated bovine with two heads.",
@@ -41,7 +41,7 @@
    "fields": {
     "core": "A powerful deathclaw predator.",
     "npc_static_bio": "Deathclaws are fast, territorial apex predators capable of tearing through armored prey.",
-    "worldknowledge_tags": "commonwealth,deathclaw",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, aggressive, alert, and driven by predatory instinct.",
     "occupation": "Apex predator.",
     "appearance": "A towering reptilian mutant with claws, horns, and heavy musculature.",
@@ -74,7 +74,7 @@
    "fields": {
     "core": "A territorial mirelurk.",
     "npc_static_bio": "Mirelurks are heavily armored mutated crustaceans found near water and nesting grounds.",
-    "worldknowledge_tags": "commonwealth,mirelurk",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, colony-oriented, defensive of nests, and quick to attack intruders.",
     "occupation": "Aquatic scavenger and nest defender.",
     "appearance": "A hunched shell-armored creature with powerful claws.",
@@ -98,7 +98,7 @@
    "fields": {
     "core": "A burrowing mole rat.",
     "npc_static_bio": "Mutated mole rats tunnel beneath the Commonwealth and erupt from the ground to attack.",
-    "worldknowledge_tags": "commonwealth,mole_rat",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Skittish in isolation, aggressive in groups, and driven by hunger and den defense.",
     "occupation": "Burrowing scavenger.",
     "appearance": "A hairless oversized rodent with prominent teeth and digging claws.",
@@ -122,7 +122,7 @@
    "fields": {
     "core": "An irradiated radroach.",
     "npc_static_bio": "Radroaches are oversized irradiated insects that infest ruins and dark enclosed spaces.",
-    "worldknowledge_tags": "commonwealth,radroach",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Reactive, opportunistic, and governed by hunger and self-preservation.",
     "occupation": "Scavenging vermin.",
     "appearance": "A giant cockroach with a hardened shell and twitching antennae.",
@@ -145,7 +145,7 @@
    "fields": {
     "core": "A two-headed radstag.",
     "npc_static_bio": "Radstags are mutated deer that roam the Commonwealth in small groups.",
-    "worldknowledge_tags": "commonwealth,radstag",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Wary, alert, herd-oriented, and more likely to flee than fight unless cornered.",
     "occupation": "Grazing wildlife.",
     "appearance": "A lean two-headed deer with branching antlers.",
@@ -168,7 +168,7 @@
    "fields": {
     "core": "A dangerous yao guai.",
     "npc_static_bio": "Yao guai are mutated bears renowned for strength, speed, and territorial aggression.",
-    "worldknowledge_tags": "commonwealth,yao_guai",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Territorial, tenacious, protective, and driven by hunger.",
     "occupation": "Wasteland predator.",
     "appearance": "A massive scarred bear with patchy fur and exposed irradiated flesh.",
@@ -217,7 +217,7 @@
    "fields": {
     "core": "A mindless feral ghoul.",
     "npc_static_bio": "Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.",
-    "worldknowledge_tags": "commonwealth,feral_ghoul",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Driven by agitation, hunger, and pack aggression without coherent human reasoning.",
     "occupation": "Ruins-dwelling predator.",
     "appearance": "A decayed humanoid body marked by severe radiation damage.",
@@ -266,7 +266,7 @@
    "fields": {
     "core": "A lobster-like mirelurk hunter.",
     "npc_static_bio": "Mirelurk hunters are a lobster-shaped mirelurk strain of the Commonwealth swamps and shorelines, guarded by a thick shell and usually met in groups.",
-    "worldknowledge_tags": "commonwealth,mirelurk",
+    "worldknowledge_tags": "commonwealth",
     "personality": "Aggressive, persistent and territorial near water.",
     "occupation": "Shoreline predator.",
     "appearance": "A long armored crustacean shaped like a giant lobster, with heavy pincers.",
@@ -321,7 +321,7 @@
    "fields": {
     "core": "A ghoulish irradiated gorilla.",
     "npc_static_bio": "Ghoulrillas are true gorillas, most likely descended from the animals of the Nuka-World safari park, turned ghoulish by years of radiation.",
-    "worldknowledge_tags": "nuka_world,nuka_world_ecology,safari_adventure",
+    "worldknowledge_tags": "nuka_world",
     "personality": "Passive and unbothered unless attacked, then a furious and dangerous fighter.",
     "occupation": "Irradiated safari animal.",
     "appearance": "A hulking gorilla with scabs, torn-out fur, skinless patches and dark, pupil-less eyes.",
@@ -397,7 +397,7 @@
    "fields": {
     "core": "A burrowing mutated bloodworm.",
     "npc_static_bio": "Bloodworms are mutated marine worms that moved inland after the war and now burrow through dry ground around Nuka-World, striking prey from below.",
-    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "worldknowledge_tags": "nuka_world",
     "personality": "Hungry, hidden and sudden.",
     "occupation": "Burrowing ambush predator.",
     "appearance": "A human-sized spined worm with a four-pronged, jawed maw.",
@@ -429,7 +429,7 @@
    "fields": {
     "core": "A giant cave cricket.",
     "npc_static_bio": "Cave crickets are dog-sized carnivorous insects around Nuka-World that wait in the brush and leap onto anything that moves.",
-    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "worldknowledge_tags": "nuka_world",
     "personality": "Predatory and aggressive on sight.",
     "occupation": "Ambush predator.",
     "appearance": "A huge dusty-brown cricket with long hind legs, sharp mandibles and a single frontal horn.",
@@ -466,7 +466,7 @@
    "fields": {
     "core": "An irradiated hairless rad-rat.",
     "npc_static_bio": "Rad-rats are rats grown larger and tougher by radiation, and their bites and scratches carry it.",
-    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "worldknowledge_tags": "nuka_world",
     "personality": "Hunger-driven and quick to fight back when threatened.",
     "occupation": "Scavenging vermin.",
     "appearance": "A hairless oversized rat with wrinkled skin, big teeth and pale eyes.",
@@ -521,7 +521,7 @@
    "fields": {
     "core": "An ant from a Nuka-World colony.",
     "npc_static_bio": "The ants around Nuka-World are small next to giant ants elsewhere, the largest about radroach size; foragers fill their colonies, soldiers guard them and winged swarms move as one.",
-    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "worldknowledge_tags": "nuka_world",
     "personality": "Colony-driven and defensive of the nest.",
     "occupation": "Colony forager or soldier.",
     "appearance": "A dark segmented insect with mandibles; some carry wings.",
@@ -546,7 +546,7 @@
    "fields": {
     "core": "A hybrid reptilian gatorclaw.",
     "npc_static_bio": "Gatorclaws are deathclaw-like hybrids that overran the Safari Adventure park at Nuka-World, bred from alligator and chameleon traits mixed with mutated tissue; they are hostile and impossible to control.",
-    "worldknowledge_tags": "nuka_world,nuka_world_ecology,safari_adventure",
+    "worldknowledge_tags": "nuka_world",
     "personality": "Savage, territorial and impossible to tame.",
     "occupation": "Engineered predator.",
     "appearance": "A deathclaw-shaped reptile with a long alligator snout, a plated back and tail, and short heavy claws.",
@@ -573,7 +573,7 @@
    "fields": {
     "core": "A two-headed mutated brahmiluff.",
     "npc_static_bio": "Brahmiluffs are mutated buffalo found around Nuka-World; like their brahmin kin, they have grown two heads.",
-    "worldknowledge_tags": "nuka_world,nuka_world_ecology",
+    "worldknowledge_tags": "nuka_world",
     "personality": "Placid and herd-minded, alarmed by danger.",
     "occupation": "Grazing herd animal.",
     "appearance": "A two-headed buffalo with large ears, assorted horns, smooth hide and two-toned fur.",
