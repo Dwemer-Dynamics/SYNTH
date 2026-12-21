@@ -1128,7 +1128,7 @@ private:
         const integration::PromptTarget* retained, bool* is_private = nullptr) const {
         if (is_private) *is_private = false;
         if (!object_route_.carried || snapshot.generation() != session_.generation() ||
-            snapshot.picked_actor().has_value() ||
+            snapshot.picked_actor_form_id().value_or(0) != 0 ||
             (controls.mode != "STANDARD" && controls.mode != "SHOUT") ||
             controls.audience != protocol_native::AudienceIntent::normal || intent != protocol_native::TextIntent::unmarked ||
             (retained && (!retained->nearby_conversation || !retained->nearest_fallback))) return std::nullopt;
