@@ -84,13 +84,32 @@ SPECS = {
         'outcomes).'),
 }
 SPECS['factions'] = SPECS['topic_lore']
+SPECS['quest_rules'] = (
+    'Write quest-stage world updates (Dynamic World Knowledge): what becomes true in the world once this quest '
+    'reaches a stage, appended to existing articles. JSON keys: rules (list of 0-3 objects; 0 with skip_reason '
+    'when the quest changes nothing others would hear about) and skip_reason (string, may be empty). Each rule: '
+    'stage (an integer from game_facts.stages only), slug (2-4 lowercase words joined by hyphens), appends (list of '
+    '1-4 objects: topic (an allowed topic only), basic_text and/or advanced_text).\n'
+    '- Pick the stage whose journal shows the event has already happened (often the finishing stage). Never use a '
+    'stage before the event. Each text states only what is true at that stage: no later events, no other branches.\n'
+    '- basic_text: news the topic\'s public audience would hear (its basic tier). advanced_text: what insiders of '
+    'the topic would know (faction members for a faction topic; the person and close associates for a person '
+    'topic). A secret operation, hidden base or identity goes only in advanced_text of a faction or person topic.\n'
+    '- Each text is 1-2 sentences, 8-55 words, past or present tense, written as world news. Name the Sole '
+    'Survivor as {{player}}. Skip personal errands, rewards, loot and player progression.\n'
+    '- Rule rules here override the general ones: outcomes, deaths and endings are allowed, because the rule only '
+    'applies once that stage is reached.')
+# Topics a quest rule may append to: the shipped World Knowledge articles, with the audience of each level.
+QUEST_TOPICS_HINT = 'Allowed topics (topic: public audience / insider audience):\n' + '\n'.join(
+    '%s: %s / %s' % (row['topic'], row['knowledge_class_basic'], row['knowledge_class'] or '-')
+    for row in guards.catalog_topics().values())
 
 
 def prompt_for(category, candidate):
     wiki = candidate.get('wiki') or {}
     payload = {'name': candidate['display_name'], 'game_facts': candidate.get('facts', {}),
                'source_infobox': wiki.get('infobox', {}), 'source_text': (wiki.get('text') or '')[:WIKI_CHARS]}
-    hint = '' if category in ('items', 'quests') else '\n' + CLASSES_HINT
+    hint = {'items': '', 'quests': '', 'quest_rules': '\n' + QUEST_TOPICS_HINT}.get(category, '\n' + CLASSES_HINT)
     return [{'role': 'system', 'content': RULES + hint},
             {'role': 'user', 'content': SPECS[category] + '\n\nSubject:\n' + json.dumps(payload, ensure_ascii=False)}]
 
@@ -120,6 +139,21 @@ def shape(category, candidate, reply):
     if category == 'items':
         return {'plugin': plugin, 'baseid': local, 'name': name.lower() if name.isupper() else name,
                 'description': str(reply.get('description', '')).strip(), 'source_url': wiki.get('source_url')}
+    if category == 'quest_rules':
+        facts = candidate['facts']
+        rules = []
+        for rule in reply.get('rules') or []:
+            if not isinstance(rule, dict):
+                continue
+            slug = re.sub(r'[^a-z0-9]+', '-', str(rule.get('slug', '')).lower()).strip('-')[:48]
+            appends = [{k: str(a[k]).strip() for k in ('topic', 'basic_text', 'advanced_text') if str(a.get(k) or '').strip()}
+                       for a in rule.get('appends') or [] if isinstance(a, dict)]
+            rules.append({'id': facts['editor_id'].lower() + '.' + slug,
+                          'trigger': {'kind': 'quest_stage', 'plugin': plugin, 'form_id': local,
+                                      'editor_id': facts['editor_id'], 'stage': rule.get('stage')},
+                          'appends': appends})
+        return {'quest_key': candidate['key'], 'quest_name': name, 'rules': rules,
+                'skip_reason': str(reply.get('skip_reason') or '').strip(), 'source_url': wiki.get('source_url')}
     return {'quest_key': (plugin.lower() + '|' + local) if local else None, 'quest_name': name,
             'safe_basic': str(reply.get('safe_basic', '')).strip(), 'participants': [],
             'sources': [wiki['source_url']] if wiki.get('source_url') else []}
@@ -191,8 +225,10 @@ def main():
     replies = cache / 'generated' / args.category
     replies.mkdir(parents=True, exist_ok=True)
     out.parent.mkdir(parents=True, exist_ok=True)
-    done = {(r['category'], r['candidate']['display_name']) for r in read_jsonl(out)}
-    pool = [c for c in read_jsonl(args.candidates) if (args.category, c['display_name']) not in done
+    # Quest rules key on the quest record: several quests share a display name (The Nuclear Option).
+    ident = (lambda c: c['key']) if args.category == 'quest_rules' else (lambda c: c['display_name'])
+    done = {(r['category'], ident(r['candidate'])) for r in read_jsonl(out)}
+    pool = [c for c in read_jsonl(args.candidates) if (args.category, ident(c)) not in done
             and (not args.only or c['display_name'] in args.only) and (c.get('wiki') or not args.require_wiki)]
     if args.dry_run:
         print(json.dumps(prompt_for(args.category, pool[0]), indent=1, ensure_ascii=False) if pool else 'no candidates')

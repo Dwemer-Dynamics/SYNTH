@@ -155,6 +155,11 @@ Each review row holds:
 
 A reply that fails its schema or copy check is retried once with the reasons.
 
+`quest_rules` candidates carry each quest's stage table: the stages that both the game dump and the Fallout Wiki
+quest-stage table list, with their objective and journal text as model input only. A reply is rejected unless every
+rule's stage is one of those stages and every append names a shipped World Knowledge article. Quest rules state
+outcomes by design, so the spoiler check does not apply; a person still checks each rule's stage and audience.
+
 Measured cost on the K01 pilot is in the PR. At the model's listed price ($0.13 per million input tokens and
 $0.59 per million output tokens) a row costs well under one cent.
 
@@ -200,6 +205,7 @@ and their `--check` modes.
 | `topic_lore`, `factions` | `data/fallout_worldknowledge_parity_v1.csv` row plus the `source` record in `fallout_worldknowledge_sources.jsonl`; update the manifest checksums | `python tools/build-fallout-npc-articles.py` (rewrites the manifest), then the SQL builder |
 | `items` | `data/fallout4_content_pack.json` `items` and `data/fallout4_common_descriptions.csv` | `python tools/build-fallout-content-sql.py` |
 | `quests` | `data/fallout_quest_knowledge_rules.json` `quests` (add participants with exact actor references by hand) | the quest rule loader's existing checks |
+| `quest_rules` | `data/fallout_quest_stage_rules.json` `rules`, plus a row in `docs/QUEST-RULE-COVERAGE.md` | `php bin/quest-stage-rules.php verify` |
 
 `build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 318 articles). A lane
 that adds rows updates those counts in the same PR. Bump the catalog and content versions the way the builders

@@ -1,0 +1,4493 @@
+{
+ "schema": "synth.quest.stage_rules.v1",
+ "package": "fallout4-vanilla-v1",
+ "content_version": "2026-12-20-k6-1",
+ "content_license": "CC-BY-SA-4.0",
+ "source_license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+ "attribution": "Original paraphrases adapted from Fallout Wiki (fallout.fandom.com) quest articles by their contributors (CC BY-SA 3.0 source pages; this adaptation CC BY-SA 4.0). Each rule lists the permanent revision link of its source page. Changes: model-assisted paraphrase, stage gating and audience tiers; every rule reviewed in SYNTH. Quest identities and stage indices were read from the official game masters; no game text or dialogue is included.",
+ "limitations": "A rule fires only once its quest reaches the named stage. Texts state what is true at that stage, not later events. Appends target shipped World Knowledge articles; who reads them is the article level audience. See docs/QUEST-RULE-COVERAGE.md.",
+ "rules": [
+  {
+   "id": "mq101.vault-111-sealed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0001ED86",
+    "editor_id": "MQ101",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "vault_111",
+     "basic_text": "Word spread through the Commonwealth that Vault 111 opened its door on the day the bombs fell, then sealed itself behind the families it admitted. No one who stayed outside ever learned what became of those inside.",
+     "advanced_text": "Vault-Tec staff issued jumpsuits to the admitted Sanctuary Hills residents and led them into pods described as decontamination chambers, which were in fact cryogenic freezers."
+    },
+    {
+     "topic": "sanctuary_hills",
+     "basic_text": "Sanctuary Hills was struck by the blast wave from a detonation outside Boston, and its streets have stood abandoned since the morning of October 23, 2077.",
+     "advanced_text": "Residents on the Vault-Tec list were admitted to Vault 111 and sealed inside, while those left outside, including the Vault-Tec representative, were turned away at the gate."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "The Commonwealth has known since the bombs fell that Vault 111 took in a group of Sanctuary Hills families and then closed. Nothing has been heard from inside the vault in the two centuries since."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/War_Never_Changes?oldid=4677925"
+   ]
+  },
+  {
+   "id": "mq102.vault-111-opened",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0001CC2A",
+    "editor_id": "MQ102",
+    "stage": 10
+   },
+   "appends": [
+    {
+     "topic": "vault_111",
+     "basic_text": "The Vault 111 door has opened for the first time since the war, and a lone figure in a vault suit has walked out into the Commonwealth.",
+     "advanced_text": "A cryogenic array malfunction triggered an emergency release of one occupant; the other frozen residents had already died when life support failed."
+    },
+    {
+     "topic": "sanctuary_hills",
+     "basic_text": "A survivor in a vault suit has emerged from the old Vault 111 and was seen heading down toward the ruined neighborhood.",
+     "advanced_text": "The survivor is a prewar resident of Sanctuary Hills who was frozen through the war and is now heading home."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Out_of_Time?oldid=4620465"
+   ]
+  },
+  {
+   "id": "mq102.codsworth-found-active",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0001CC2A",
+    "editor_id": "MQ102",
+    "stage": 20
+   },
+   "appends": [
+    {
+     "topic": "codsworth",
+     "basic_text": "A Mister Handy robot has been found still active in the ruins of Sanctuary Hills, tending the old neighborhood after two centuries.",
+     "advanced_text": "Codsworth, who served the family of {{player}} in Sanctuary Hills before the war, has been reunited with {{player}} after waiting alone for more than two centuries."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Out_of_Time?oldid=4620465"
+   ]
+  },
+  {
+   "id": "mq102.survivor-reaches-concord",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0001CC2A",
+    "editor_id": "MQ102",
+    "stage": 55
+   },
+   "appends": [
+    {
+     "topic": "concord",
+     "basic_text": "A newcomer in a vault suit has been seen entering Concord, the ruined town just southeast of the old Sanctuary neighborhood.",
+     "advanced_text": "The newcomer is a prewar survivor who woke in Vault 111 and is searching the area for signs of family."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Out_of_Time?oldid=4620465"
+   ]
+  },
+  {
+   "id": "mq103.diamond-city-search",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229E5",
+    "editor_id": "MQ103",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Word has spread through the market that a newcomer in a vault suit came looking for a missing person and was pointed toward the detective agency. The city's residents say the stranger left with a lead about the detective's last case.",
+     "advanced_text": "Diamond City locals know the newcomer asked around the market about a lost child and was sent to Valentine's Detective Agency. Ellie Perkins told the stranger that Nick Valentine vanished while working a case and asked for help finding him."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers say a vault dweller has been seen in Diamond City asking after a missing detective. The trail is said to lead toward Park Street Station.",
+     "advanced_text": "The vault dweller's search for a lost child has led to Diamond City and the Valentine Detective Agency. The detective, Nick Valentine, was last seen heading to Park Street Station on a case."
+    },
+    {
+     "topic": "nick_valentine",
+     "basic_text": "The detective Nick Valentine is missing, according to his secretary in Diamond City. He was last seen heading to Park Street Station while working a case.",
+     "advanced_text": "Ellie Perkins has told a vault-suited stranger that Nick Valentine disappeared while on a case and was last seen near Park Street Station. She hopes the stranger will help find him."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Jewel_of_the_Commonwealth?oldid=4743372"
+   ]
+  },
+  {
+   "id": "mq104.valentine-freed-from-vault",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0001F25E",
+    "editor_id": "MQ104",
+    "stage": 210
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Word has spread through Diamond City that the detective Nick Valentine was found held captive by criminals beneath a subway station and is heading back to his office. {{player}} is credited with getting him out alive."
+    },
+    {
+     "topic": "nick_valentine",
+     "advanced_text": "After being freed from captivity beneath Park Street Station, Nick Valentine is heading back to his office and free to take on cases again. He owes his release to {{player}}, who fought through the Triggermen holding him."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Unlikely_Valentine?oldid=4743373"
+   ]
+  },
+  {
+   "id": "mq105.kellogg-suspected-kidnapper",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229E6",
+    "editor_id": "MQ105",
+    "stage": 60
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Word around Diamond City is that the detective Nick Valentine is looking into the mercenary Kellogg, who once kept a house in the city and was seen there with a young boy.",
+     "advanced_text": "Kellogg, a mercenary feared across the Commonwealth, lived in Diamond City for a time with a boy of about ten before leaving, and Valentine now suspects him of a kidnapping."
+    },
+    {
+     "topic": "nick_valentine",
+     "advanced_text": "Valentine has concluded that Conrad Kellogg, a notorious mercenary once seen in Diamond City with a boy, is the likely kidnapper, and he wants Kellogg's house searched for proof."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Getting_a_Clue?oldid=4684779"
+   ]
+  },
+  {
+   "id": "mq105.cigar-scent-trail",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229E6",
+    "editor_id": "MQ105",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "A trail has been struck from Kellogg's abandoned Diamond City house: his favored San Francisco Sunlights cigars were found inside, and a dog has taken up the scent.",
+     "advanced_text": "Valentine's search of Kellogg's house turned up his favorite San Francisco Sunlights cigars, and the dog Dogmeat has been given the scent to follow."
+    },
+    {
+     "topic": "nick_valentine",
+     "advanced_text": "Valentine and {{player}} searched Kellogg's house, found his San Francisco Sunlights cigars, and set Dogmeat on the scent; Valentine has offered to accompany the hunt for Kellogg."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Getting_a_Clue?oldid=4684779"
+   ]
+  },
+  {
+   "id": "mq106.kellogg-killed-fort-hagen",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229E7",
+    "editor_id": "MQ106",
+    "stage": 902
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads through the Commonwealth that the mercenary Kellogg was killed inside Fort Hagen. Few mourn him, but many wonder who else was involved."
+    },
+    {
+     "topic": "diamond_city",
+     "basic_text": "Diamond City hears that Kellogg, the man who once walked its streets with a young boy, is dead, killed in Fort Hagen."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "Kellogg, the mercenary who carried out the Institute's work on the surface, has been killed at Fort Hagen by {{player}}."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Reunions?oldid=4749595"
+   ]
+  },
+  {
+   "id": "mq106.brotherhood-arrives-commonwealth",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229E7",
+    "editor_id": "MQ106",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "A massive airship called the Prydwen crossed the sky over the Commonwealth, escorted by vertibirds. The Brotherhood of Steel announced its arrival and claimed peaceful intentions."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "The Prydwen has arrived from the Capital Wasteland and now serves as the Brotherhood's mobile base over the Commonwealth. Elder Maxson's forces are deploying openly."
+    },
+    {
+     "topic": "diamond_city",
+     "basic_text": "Residents of Diamond City watched the Brotherhood airship pass overhead and heard its broadcast declaring peaceful intentions."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Reunions?oldid=4749595"
+   ]
+  },
+  {
+   "id": "mq202.kellogg-memory-extraction",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229E9",
+    "editor_id": "MQ202",
+    "stage": 320
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Word around Goodneighbor is that Doctor Amari pulled memories out of a dead mercenary's brain at the Memory Den, with {{player}} and Nick Valentine involved in the procedure.",
+     "advanced_text": "Doctor Amari completed a memory transfer using the cybernetic implant from Conrad Kellogg's brain, routing his recollections through Nick Valentine so {{player}} could witness them."
+    },
+    {
+     "topic": "nick_valentine",
+     "advanced_text": "Nick Valentine served as the living conduit for Conrad Kellogg's extracted memories at the Memory Den, and fragments of Kellogg's recollections lingered in his mind afterward, unsettling him."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Dangerous_Minds?oldid=4650771"
+   ]
+  },
+  {
+   "id": "mq204.virgil-found-in-sea",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0006B500",
+    "editor_id": "MQ204",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "glowing_sea",
+     "basic_text": "Travelers say {{player}} has been seen crossing the Glowing Sea and surviving its radiation storms in search of someone hiding there.",
+     "advanced_text": "The Children of Atom at the Crater of Atom watched {{player}} pass near their holy site on the way deeper into the Glowing Sea."
+    },
+    {
+     "topic": "brian_virgil",
+     "advanced_text": "Virgil, once an Institute scientist, was tracked down by {{player}} in his cave southwest of the Crater of Atom, where he now lives as a Super Mutant and has offered knowledge of the Institute in exchange for help."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Glowing_Sea?oldid=4476876"
+   ]
+  },
+  {
+   "id": "mq205.courser-killed-greenetech",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229EB",
+    "editor_id": "MQ205",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads through the Commonwealth that a Courser was tracked to Greenetech Genetics in Cambridge and destroyed there. Gunners had been fighting the machine inside the building before it fell."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "The Institute has lost contact with its Courser Z2-47, which was destroyed at Greenetech Genetics. Its chip was taken from the body, and the unit is considered lost."
+    },
+    {
+     "topic": "gunners",
+     "advanced_text": "Gunners at Greenetech Genetics engaged a Courser that cut through their ranks on the upper floors. The machine was eventually brought down by an outsider who entered the building during the fight."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hunter_Hunted_(Fallout_4)?oldid=4762971"
+   ]
+  },
+  {
+   "id": "mq206.teleporter-reaches-institute",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B1752",
+    "editor_id": "MQ206",
+    "stage": 1200
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "Institute personnel know an outsider used a signal interceptor to bypass their teleportation security and arrive inside the facility, and that the intruder is now loose within its corridors."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Molecular_Level?oldid=4753488"
+   ]
+  },
+  {
+   "id": "mq206.courser-chip-decoded",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B1752",
+    "editor_id": "MQ206",
+    "stage": 60
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Railroad agents know Tinker Tom decoded the Courser chip for {{player}}, revealing the signal data needed to tap into the Institute's teleportation."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Molecular_Level?oldid=4753488"
+   ]
+  },
+  {
+   "id": "mq207.survivor-joins-institute",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229EC",
+    "editor_id": "MQ207",
+    "stage": 150
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "{{player}} reached the Institute, met the Director and accepted an invitation to join, and is now to be introduced to the division heads. The Director is the grown son taken from Vault 111 sixty years ago."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Institutionalized?oldid=4592407"
+   ]
+  },
+  {
+   "id": "mq207.survivor-declines-institute",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229EC",
+    "editor_id": "MQ207",
+    "stage": 180
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "{{player}} found the Director, learned he is the grown son taken from Vault 111, refused the offer to join, and is being sent back to the surface."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Institutionalized?oldid=4592407"
+   ]
+  },
+  {
+   "id": "mq302min.relay-reprogrammed-minutemen",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0010C64A",
+    "editor_id": "MQ302Min",
+    "stage": 1400
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "advanced_text": "{{player}} reprogrammed the Institute relay, allowing Preston Garvey, Sturges and a Minutemen assault force to teleport inside the Institute."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "An intruder reached the relay control room and loaded a targeting sequence that pulled a Minutemen force directly into the Institute."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Nuclear_Option_(Minutemen)?oldid=4748817"
+   ]
+  },
+  {
+   "id": "mq302min.charge-planted-reactor",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0010C64A",
+    "editor_id": "MQ302Min",
+    "stage": 1600
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "advanced_text": "{{player}} planted a Fusion Pulse Charge on the Institute reactor; the assault team is withdrawing to a safe distance before detonation."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "A Fusion Pulse Charge is armed on the reactor, and the attackers are escaping through the relay before it can be detonated."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Nuclear_Option_(Minutemen)?oldid=4748817"
+   ]
+  },
+  {
+   "id": "mq302min.institute-destroyed-minutemen",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0010C64A",
+    "editor_id": "MQ302Min",
+    "stage": 1900
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "The Institute has been destroyed, and the Minutemen are being hailed as victors across the Commonwealth.",
+     "advanced_text": "The Institute is gone, destroyed by the charge the Minutemen planted; the survivors of the assault have returned and the Minutemen stand victorious."
+    },
+    {
+     "topic": "the_institute",
+     "basic_text": "The Institute has been destroyed in a massive explosion, and nothing remains of its underground facility.",
+     "advanced_text": "The Institute was annihilated when its reactor was detonated; the facility is lost and its remaining people are scattered or dead."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "A great explosion has ended the Institute, and the Commonwealth is left to reckon with what comes next.",
+     "advanced_text": "The Institute was destroyed by a Minutemen assault; its relay is silent and its underground halls are rubble."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Nuclear_Option_(Minutemen)?oldid=4748817"
+   ]
+  },
+  {
+   "id": "mq302bos.institute-destroyed-brotherhood",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0010C64B",
+    "editor_id": "MQ302BoS",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "basic_text": "The Institute is gone. A tremendous blast tore through its underground home, and nothing of the facility is believed to remain.",
+     "advanced_text": "The Institute was destroyed from within by a fusion pulse charge planted at its reactor. Its leadership and many of its synths were lost in the detonation."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "The Brotherhood of Steel has won a decisive victory in the Commonwealth, wiping out the Institute in a single strike.",
+     "advanced_text": "Elder Maxson led the assault and granted {{player}} the honor of triggering the detonation. The Brotherhood now stands as the dominant power in the region."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads across the Commonwealth that the Institute has been destroyed. Settlers and travelers speak of a great explosion beneath the ruins of the old city.",
+     "advanced_text": "The Institute's destruction removes a long-feared power from the Commonwealth. The Brotherhood of Steel is credited with the strike and is expected to press its advantage."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Nuclear_Option_(Brotherhood_of_Steel)?oldid=4743414"
+   ]
+  },
+  {
+   "id": "mq302rr.institute-destroyed-railroad",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0010C64C",
+    "editor_id": "MQ302RR",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "basic_text": "A massive explosion has torn through the ruins beneath the Commonwealth where the Institute was long believed to operate. Survivors above ground speak of a blast that shook the earth and a pillar of fire rising from the crater.",
+     "advanced_text": "The Institute's headquarters and reactor were destroyed by a Fusion Pulse Charge planted by {{player}} during the Railroad assault. Its remaining leadership and most of its research are gone."
+    },
+    {
+     "topic": "the_railroad",
+     "basic_text": "Travelers near the old CIT ruins report a great explosion and the collapse of whatever lay beneath. Some say a group long hunted by the Institute finally struck back.",
+     "advanced_text": "The Railroad's plan succeeded: Z1-14 brought agents in through the relay, the relay room was seized, and a charge in the reactor brought the Institute down."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "A tremendous blast has shattered the ruins around the old university, and the ground still trembles in the aftermath. Settlers and traders wonder what was destroyed and whether anything will come crawling out of the crater.",
+     "advanced_text": "The explosion marked the end of the Institute, whose underground base and reactor were destroyed. The Commonwealth's most feared and mysterious power is gone, though its scattered survivors may seek revenge."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Nuclear_Option_(Railroad)?oldid=4744596"
+   ]
+  },
+  {
+   "id": "mq302rr.railroad-victory-aftermath",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0010C64C",
+    "editor_id": "MQ302RR",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "basic_text": "Rumors credit the Railroad with the fall of the Institute, though its agents keep their faces and meeting places hidden as always.",
+     "advanced_text": "With the Institute destroyed, the Railroad's long fight to free synths from it has been won, though its agents remain cautious about any Institute survivors."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "The ruins beneath the old university are silent now, and the explosion that lit the night sky is fading into rumor. People along the trade routes say the Commonwealth feels different, though no one can agree on what comes next.",
+     "advanced_text": "The Institute is finished, its base and research lost in the detonation. The Commonwealth's balance of power has shifted, and the groups that remain will decide what fills the vacuum."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Nuclear_Option_(Railroad)?oldid=4744596"
+   ]
+  },
+  {
+   "id": "mq00mamamurphy.mama-murphy-death",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000EBE71",
+    "editor_id": "MQ00MamaMurphy",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "mama_murphy",
+     "basic_text": "Mama Murphy of Sanctuary Hills has died. Settlers say she passed after taking too many chems while chasing her visions.",
+     "advanced_text": "Mama Murphy overdosed on chems after a final vision and died. Those close to her know {{player}} supplied the chems she asked for."
+    },
+    {
+     "topic": "sanctuary_hills",
+     "basic_text": "Sanctuary Hills is mourning Mama Murphy, the old woman who claimed the chems let her see the future. She died in the settlement.",
+     "advanced_text": "Mama Murphy died of a chem overdose after chasing one vision too many, and word of her death has spread among the settlers."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Sight?oldid=4553387"
+   ]
+  },
+  {
+   "id": "mq00mamamurphy.mama-murphy-goes-clean",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000EBE71",
+    "editor_id": "MQ00MamaMurphy",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "mama_murphy",
+     "basic_text": "Mama Murphy of Sanctuary Hills has sworn off chems for good. She says the visions are gone and she will not read the future for anyone again.",
+     "advanced_text": "After speaking with {{player}}, Mama Murphy gave up chems entirely. She has lost the Sight, no longer offers visions, and keeps to a quiet life in Sanctuary."
+    },
+    {
+     "topic": "sanctuary_hills",
+     "basic_text": "Settlers in Sanctuary Hills say Mama Murphy has gone clean and stopped her chem use. She no longer claims to see what is coming.",
+     "advanced_text": "Mama Murphy set aside chems after a talk with {{player}} and has stayed off them. Sanctuary's residents know her visions have ended and no longer seek her readings."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Sight?oldid=4553387"
+   ]
+  },
+  {
+   "id": "min00.concord-raiders-cleared",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "001A001C",
+    "editor_id": "Min00",
+    "stage": 80
+   },
+   "appends": [
+    {
+     "topic": "concord",
+     "basic_text": "Word spreads through the northwest Commonwealth that the raider siege of Concord has broken. A stranger in prewar power armor cut down the attackers, and the road through town is quiet again."
+    },
+    {
+     "topic": "museum_of_freedom",
+     "basic_text": "The Museum of Freedom in Concord no longer echoes with gunfire. Raiders who had pinned defenders inside are dead, and the building stands quiet for the first time in days."
+    },
+    {
+     "topic": "the_minutemen",
+     "advanced_text": "Preston Garvey credits {{player}} with breaking the raider siege of Concord and clearing the town. The last Minutemen owe their lives to that intervention."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/When_Freedom_Calls?oldid=4748811"
+   ]
+  },
+  {
+   "id": "min00.sanctuary-settlers-arrive",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "001A001C",
+    "editor_id": "Min00",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "sanctuary_hills",
+     "basic_text": "New settlers have taken up residence in Sanctuary Hills, the old prewar neighborhood north of Concord. They arrived under Minutemen protection and are making the ruined houses livable again."
+    },
+    {
+     "topic": "the_minutemen",
+     "advanced_text": "Preston Garvey and the people he was sheltering have settled in Sanctuary Hills with the help of {{player}}. It is the first real home the surviving Minutemen have had since Quincy."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/When_Freedom_Calls?oldid=4748811"
+   ]
+  },
+  {
+   "id": "minrecruit00.raider-leader-eliminated",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0011B36E",
+    "editor_id": "MinRecruit00",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word is spreading that a raider gang preying on a small settlement has lost its leader, and the survivors have gone quiet."
+    },
+    {
+     "topic": "the_minutemen",
+     "advanced_text": "{{player}} broke the raider gang threatening a settlement that had asked the Minutemen for help, killing its leader and ending the threat."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_First_Step?oldid=4760738"
+   ]
+  },
+  {
+   "id": "minrecruit00.settlement-backs-minutemen",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0011B36E",
+    "editor_id": "MinRecruit00",
+    "stage": 450
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "A settlement that was being harassed by raiders is said to have thrown its support behind the Minutemen after a stranger drove the gang off."
+    },
+    {
+     "topic": "the_minutemen",
+     "advanced_text": "The settlement that {{player}} rescued has agreed to support the Minutemen, giving the cause a new foothold in the Commonwealth."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_First_Step?oldid=4760738"
+   ]
+  },
+  {
+   "id": "minrecruit00.minutemen-general-named",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0011B36E",
+    "editor_id": "MinRecruit00",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers say the Minutemen have a new General, and that the old militia is trying to rebuild itself one settlement at a time."
+    },
+    {
+     "topic": "the_minutemen",
+     "advanced_text": "After {{player}} helped a settlement and returned with the news, Preston Garvey named {{player}} General of the Minutemen and began sending out calls for more settlements to join."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_First_Step?oldid=4760738"
+   ]
+  },
+  {
+   "id": "min02.castle-retaken",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0003A457",
+    "editor_id": "Min02",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "the_castle",
+     "basic_text": "Word spreads that the Minutemen have taken the Castle back from the mirelurks, with {{player}} fighting alongside them. The old fort on the coast is once again under Minutemen control.",
+     "advanced_text": "The mirelurks that nested in the Castle courtyard and walls have been killed and their eggs destroyed. Preston Garvey has brought a Minutemen garrison to hold the fort."
+    },
+    {
+     "topic": "the_minutemen",
+     "basic_text": "The Minutemen have retaken the Castle, their old headquarters, from the mirelurks that held it. Settlements allied with the militia take the news as a sign it is rising again.",
+     "advanced_text": "With {{player}} at their side, the Minutemen have reclaimed the Castle as their headquarters, and Preston Garvey is setting up a garrison there."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Taking_Independence?oldid=4748812"
+   ]
+  },
+  {
+   "id": "min02.radio-freedom-broadcast",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0003A457",
+    "editor_id": "Min02",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "diamond_city_radio",
+     "basic_text": "A new voice has joined the Commonwealth airwaves: Radio Freedom, broadcasting from the Castle, carries Minutemen news and music to listeners across the region.",
+     "advanced_text": "The Castle's old transmitter has been powered up, letting Radio Freedom reach the whole Commonwealth. The signal is a clear sign that the Minutemen intend to organize settlements under one banner again."
+    },
+    {
+     "topic": "the_castle",
+     "basic_text": "The Castle's radio transmitter is running again, and broadcasts can be heard far beyond the fort. Travelers say the Minutemen have made the old stronghold their base once more.",
+     "advanced_text": "With the transmitter powered, Radio Freedom now covers the Commonwealth from the Castle. The fort serves as the Minutemen's headquarters and rallying point for allied settlements."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Taking_Independence?oldid=4748812"
+   ]
+  },
+  {
+   "id": "min03.castle-armory-opened",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000AA778",
+    "editor_id": "Min03",
+    "stage": 540
+   },
+   "appends": [
+    {
+     "topic": "the_castle",
+     "basic_text": "Word from the Castle says {{player}} and Ronnie Shaw forced their way into the old armory in the west bastion, finding weapons and supplies that had been sealed away for years.",
+     "advanced_text": "Ronnie Shaw and {{player}} reached the sealed west bastion armory by another route and found munitions, supplies and schematics for building artillery."
+    },
+    {
+     "topic": "the_minutemen",
+     "basic_text": "The Minutemen have recovered a cache of weapons and supplies from a sealed armory at the Castle, according to Ronnie Shaw.",
+     "advanced_text": "The Castle armory held artillery schematics as well as supplies, and Ronnie Shaw expects the guns to give the Minutemen far more firepower."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Old_Guns?oldid=4754016"
+   ]
+  },
+  {
+   "id": "min03.artillery-test-fired",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000AA778",
+    "editor_id": "Min03",
+    "stage": 920
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "The Minutemen have test-fired artillery at the Castle, and word is the militia can now call down shelling in support of its settlements.",
+     "advanced_text": "With the Castle artillery operational, {{player}} can call in strikes from nearby batteries using smoke grenades drawn from the armory."
+    },
+    {
+     "topic": "the_castle",
+     "basic_text": "A new artillery piece stands at the Castle after a successful test fire, and Ronnie Shaw says the Minutemen can now call down shelling from nearby batteries.",
+     "advanced_text": "The Castle's artillery is crewed and proven, and {{player}} can signal fire support with smoke grenades taken from the armory."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Old_Guns?oldid=4754016"
+   ]
+  },
+  {
+   "id": "mindefendcastle.castle-defense-warning",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000BDB04",
+    "editor_id": "MinDefendCastle",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "Word has spread through Minutemen-allied settlements that a major attack on the Castle is coming, and nearby members are rallying to its defense.",
+     "advanced_text": "Minutemen leadership has learned that a large hostile force is preparing to strike the Castle, and {{player}} has been asked to help ready its defenses."
+    },
+    {
+     "topic": "the_castle",
+     "basic_text": "Travelers near the Castle report that the old fort is being fortified and that Minutemen are gathering there in unusual numbers."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Defend_the_Castle?oldid=4748815"
+   ]
+  },
+  {
+   "id": "mindefendcastle.castle-attack-repelled",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000BDB04",
+    "editor_id": "MinDefendCastle",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "The Minutemen have defeated a large assault on the Castle, and the victory has given the organization new momentum across the Commonwealth.",
+     "advanced_text": "The garrison has broken a heavy assault on the Castle, and the Minutemen credit {{player}} with holding the fort."
+    },
+    {
+     "topic": "the_castle",
+     "basic_text": "The Castle has survived a heavy assault, and its walls still stand under Minutemen control."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Defend_the_Castle?oldid=4748815"
+   ]
+  },
+  {
+   "id": "min207.sturges-analyzes-network-data",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00136329",
+    "editor_id": "Min207",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "Sturges is said to be poring over a holotape {{player}} brought back, hunting for anything the Minutemen can use.",
+     "advanced_text": "Sturges is analyzing a network scanner holotape that {{player}} ran on a terminal inside the Institute, looking for intelligence the Minutemen can act on."
+    },
+    {
+     "topic": "sanctuary_hills",
+     "basic_text": "Settlers at Sanctuary Hills say {{player}} returned from a long trip with a holotape for Sturges, who has been busy studying it ever since.",
+     "advanced_text": "Sturges is analyzing a network scanner holotape {{player}} ran on the Institute's computer network, looking for useful intelligence."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Inside_Job?oldid=4748813"
+   ]
+  },
+  {
+   "id": "min301.minutemen-ranks-swollen",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000DDFDB",
+    "editor_id": "Min301",
+    "stage": 50
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "Word spreads across the Commonwealth that the Minutemen have grown strong again, with settlements from the northwest to the coast answering the call. People say the militia finally has the numbers to stand against the Institute.",
+     "advanced_text": "With enough settlements pledged to the cause, Minutemen leadership judges the militia strong enough to start thinking about a move against the Institute."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Settlers and traders report that the Minutemen are recruiting in earnest, and that more farms and homesteads have thrown in with them. Many take it as a sign that someone is finally organizing against the Institute."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Form_Ranks?oldid=4762975"
+   ]
+  },
+  {
+   "id": "mindestbos.artillery-strike-ordered",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000DFB3C",
+    "editor_id": "MinDestBoS",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "Minutemen artillery crews across the Commonwealth received the order to fire on the Brotherhood airship Prydwen. Settlers near the Castle reported the batteries firing in unison.",
+     "advanced_text": "Word passed through Minutemen ranks that {{player}} ordered the strike after enough artillery batteries were placed and manned. The guns were aimed at the Prydwen, and the militia braced for the Brotherhood response."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "The Brotherhood airship Prydwen came under artillery fire from Minutemen positions in the Commonwealth.",
+     "advanced_text": "Brotherhood personnel aboard and around the Prydwen learned that Minutemen artillery batteries had opened fire on the airship, and that the attack had been ordered by {{player}}."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/With_Our_Powers_Combined?oldid=4748818"
+   ]
+  },
+  {
+   "id": "mindestbos.prydwen-destroyed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000DFB3C",
+    "editor_id": "MinDestBoS",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "The Prydwen was destroyed by Minutemen artillery fire. The Brotherhood of Steel lost its airship over the Commonwealth.",
+     "advanced_text": "Minutemen at the Castle watched the Prydwen break apart and fall after the artillery strike. The militia expected the Brotherhood might still retaliate."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "The Brotherhood airship Prydwen was destroyed by Minutemen artillery. The Brotherhood lost its flagship in the Commonwealth.",
+     "advanced_text": "Surviving Brotherhood forces saw the Prydwen destroyed by Minutemen guns and understood that the airship and those aboard were lost."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "The Brotherhood airship Prydwen was destroyed by Minutemen artillery fire. Settlements across the Commonwealth saw the airship fall.",
+     "advanced_text": "Commonwealth residents learned that the Minutemen had brought down the Prydwen with artillery, ending the Brotherhood airship's presence over the region."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/With_Our_Powers_Combined?oldid=4748818"
+   ]
+  },
+  {
+   "id": "mindestbos.brotherhood-counterattack-defeated",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000DFB3C",
+    "editor_id": "MinDestBoS",
+    "stage": 580
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "basic_text": "The Brotherhood of Steel launched a counter-attack on the Castle after the Prydwen was destroyed, and the Minutemen defeated it. The Brotherhood's threat to the Commonwealth is over.",
+     "advanced_text": "Minutemen defenders at the Castle, led with {{player}}, turned back the Brotherhood's desperate assault. With the Prydwen gone and the attack broken, the militia considered the Brotherhood no longer a threat."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Brotherhood forces attacked the Castle after the Prydwen was destroyed, but the assault failed. The Brotherhood's campaign in the Commonwealth ended in defeat.",
+     "advanced_text": "The Brotherhood counter-attack on the Castle was repulsed by Minutemen defenders. With the Prydwen lost and the assault broken, the Brotherhood's presence in the Commonwealth was finished."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "The Minutemen defeated a Brotherhood of Steel attack on the Castle after destroying the Prydwen. The Brotherhood's threat to the Commonwealth is over.",
+     "advanced_text": "Commonwealth settlers heard that the Minutemen broke the Brotherhood's counter-attack on the Castle. With the airship destroyed and the assault defeated, the Brotherhood no longer threatened the region."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/With_Our_Powers_Combined?oldid=4748818"
+   ]
+  },
+  {
+   "id": "minvsinst.wallace-delivered-institute",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00055BE4",
+    "editor_id": "MinVsInst",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "An Institute team brought T. S. Wallace in from his home near Graygarden, and he has been safely delivered to the Institute to help with the reactor."
+    },
+    {
+     "topic": "graygarden",
+     "basic_text": "Travelers near Graygarden speak of a firefight at a lone house nearby, and of the man who lived there leaving with a band of armed strangers."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Pinned?oldid=4753725"
+   ]
+  },
+  {
+   "id": "bos302.danse-executed-brotherhood",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B9F9D",
+    "editor_id": "BoS302",
+    "stage": 110
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Paladin Danse was exposed as an Institute synth through data recovered from the Institute's network. On Elder Maxson's orders, {{player}} executed him at Listening Post Bravo and brought back his holotags as proof."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Blind_Betrayal?oldid=4674685"
+   ]
+  },
+  {
+   "id": "bos302.danse-spared-exiled",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B9F9D",
+    "editor_id": "BoS302",
+    "stage": 160
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Elder Maxson spared Paladin Danse after {{player}} spoke up for him, but Danse, revealed as a synth, has been cast out of the Brotherhood and is no longer welcome among its forces."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Blind_Betrayal?oldid=4674685"
+   ]
+  },
+  {
+   "id": "bos302.danse-matter-resolved",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B9F9D",
+    "editor_id": "BoS302",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "{{player}} has been raised to the rank of Paladin in the Brotherhood of Steel and now wears a full suit of Paladin power armor.",
+     "advanced_text": "With Danse's fate decided, Elder Maxson closed the matter and promoted {{player}} to Paladin. The Brotherhood's campaign in the Commonwealth continues without further discussion of Danse."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Blind_Betrayal?oldid=4674685"
+   ]
+  },
+  {
+   "id": "bos100.cambridge-ghoul-attack-repelled",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0005DDAB",
+    "editor_id": "BoS100",
+    "stage": 40
+   },
+   "appends": [
+    {
+     "topic": "cambridge_police_station",
+     "basic_text": "Travelers near Cambridge Police Station report that a horde of feral ghouls attacked soldiers posted outside the building and was driven off with help from a passerby.",
+     "advanced_text": "The recon team at Cambridge Police Station survived a feral ghoul assault on their position. Paladin Danse credits an unnamed wanderer who joined the fight."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Word spreads that Brotherhood soldiers holding a position in Cambridge came under attack by feral ghouls and held their ground.",
+     "advanced_text": "Paladin Danse's recon team at Cambridge Police Station repelled a feral ghoul attack with help from an outsider, {{player}}."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Fire_Support?oldid=4743350"
+   ]
+  },
+  {
+   "id": "bos100.recruit-joins-recon-team",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0005DDAB",
+    "editor_id": "BoS100",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "The Brotherhood of Steel soldiers in Cambridge have accepted help from a wanderer who aided them against the ferals.",
+     "advanced_text": "Paladin Danse has accepted {{player}} into his recon team after the fight at Cambridge Police Station, and the recruit now works alongside Scribe Haylen and Knight Rhys."
+    },
+    {
+     "topic": "cambridge_police_station",
+     "basic_text": "The soldiers at Cambridge Police Station have gained an extra hand, a wanderer who helped them against the ferals.",
+     "advanced_text": "{{player}} has joined Paladin Danse's recon team at Cambridge Police Station, easing the burden on Scribe Haylen and Knight Rhys."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Fire_Support?oldid=4743350"
+   ]
+  },
+  {
+   "id": "bos101.arcjet-transmitter-recovered",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0006F5C1",
+    "editor_id": "BoS101",
+    "stage": 555
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Word has spread that Paladin Danse and an outsider fought through synths at the old ArcJet Systems building and came away with a deep range transmitter for the Brotherhood's communications array.",
+     "advanced_text": "Paladin Danse led {{player}} through ArcJet Systems, cleared the Institute synths inside and recovered the deep range transmitter for the communications array. {{player}} then accepted Danse's offer and joined the Brotherhood of Steel."
+    },
+    {
+     "topic": "the_institute",
+     "basic_text": "Institute synths were reported operating inside the abandoned ArcJet Systems building, where a Brotherhood paladin and an outsider destroyed them.",
+     "advanced_text": "The synth unit at ArcJet Systems was wiped out by Paladin Danse and an outsider, who escaped with the deep range transmitter the synths had been there to secure."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Call_to_Arms?oldid=4731117"
+   ]
+  },
+  {
+   "id": "bos200.survivor-joins-brotherhood",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002BF20",
+    "editor_id": "BoS200",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Word around the Cambridge Police Station is that the outsider who helped the recon team has taken the oath and now wears the Brotherhood colors.",
+     "advanced_text": "Paladin Danse has accepted {{player}} into the Brotherhood of Steel as a member of the Cambridge recon team, and the new initiate has been assigned to assist Knight Rhys and Scribe Haylen."
+    },
+    {
+     "topic": "cambridge_police_station",
+     "basic_text": "The police station now counts one more soldier among the Brotherhood troops holding it, a newcomer who arrived with the recon team.",
+     "advanced_text": "{{player}} has joined the Brotherhood and is working out of the Cambridge Police Station alongside Paladin Danse, Knight Rhys and Scribe Haylen."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Semper_Invicta?oldid=4744801"
+   ]
+  },
+  {
+   "id": "bos200.initial-assignments-complete",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002BF20",
+    "editor_id": "BoS200",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "The new recruit at the Cambridge Police Station has finished the first duties handed out by the recon team, earning a place among them.",
+     "advanced_text": "{{player}} has completed the initial assignments given by Knight Rhys and Scribe Haylen, proving useful to the Cambridge recon team."
+    },
+    {
+     "topic": "cambridge_police_station",
+     "basic_text": "The Brotherhood outpost reports that its newest member has carried out the tasks set by Knight Rhys and Scribe Haylen.",
+     "advanced_text": "The assignments set for {{player}} by Knight Rhys and Scribe Haylen are done, and the recruit is now a trusted part of the station's operations."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Semper_Invicta?oldid=4744801"
+   ]
+  },
+  {
+   "id": "bos201.airship-arrival",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002BF21",
+    "editor_id": "BoS201",
+    "stage": 30
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "A huge Brotherhood of Steel airship has appeared over the Commonwealth and moored above the old Boston Airport, with vertibirds flying between it and the ground.",
+     "advanced_text": "The Brotherhood's main force has arrived aboard the Prydwen, and Paladin Danse is taking {{player}} up to the flagship to report."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Settlers and travelers report a massive airship crossing the sky, the largest sign of the Brotherhood of Steel yet seen in the region."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Shadow_of_Steel?oldid=4749598"
+   ]
+  },
+  {
+   "id": "bos201.knight-promotion",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002BF21",
+    "editor_id": "BoS201",
+    "stage": 150
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Word has it the Brotherhood of Steel has raised {{player}} to the rank of Knight.",
+     "advanced_text": "Elder Maxson promoted {{player}} to Knight and granted a full suit of power armor from the main deck, with Paladin Danse acting as sponsor."
+    },
+    {
+     "topic": "paladin_danse",
+     "advanced_text": "Paladin Danse brought {{player}} aboard the Prydwen, and Elder Maxson has since raised {{player}} to the rank of Knight under Danse's sponsorship."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Shadow_of_Steel?oldid=4749598"
+   ]
+  },
+  {
+   "id": "bos201.danse-sponsorship",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002BF21",
+    "editor_id": "BoS201",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "paladin_danse",
+     "basic_text": "Paladin Danse is said to have taken a new Knight under his wing and offered to travel the Commonwealth alongside {{player}}.",
+     "advanced_text": "Paladin Danse has formally become {{player}}'s sponsor and accompanies {{player}} as a guide through the Commonwealth."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Paladin Danse has taken on {{player}} as his sponsored Knight, and the pair are expected to operate together in the field."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Shadow_of_Steel?oldid=4749598"
+   ]
+  },
+  {
+   "id": "bos201b.prydwen-tour-complete",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000537FC",
+    "editor_id": "BoS201B",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Brotherhood personnel note that {{player}} completed the familiarization tour of the Prydwen and has been introduced to Proctor Ingram, Proctor Teagan, Proctor Quinlan and Knight Captain Cade."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Tour_of_Duty?oldid=4743328"
+   ]
+  },
+  {
+   "id": "bos202.fort-strong-cleared",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000537FF",
+    "editor_id": "BoS202",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Word spreads through the Commonwealth that the Brotherhood of Steel has struck at Fort Strong, sending a vertibird gunship against the super mutant horde dug in there. The old fort is said to be quiet now, its mutant garrison wiped out.",
+     "advanced_text": "{{player}} flew in by vertibird gunship on Elder Maxson's orders and purged Fort Strong of its super mutants, securing the fort and its armory alongside Paladin Danse."
+    },
+    {
+     "topic": "super_mutant",
+     "basic_text": "Travelers along the harbor say the super mutants at Fort Strong have been wiped out, their behemoth included. The fort no longer echoes with their war cries.",
+     "advanced_text": "The super mutant stronghold at Fort Strong fell to a Brotherhood assault. Its behemoth was slain and the rest of the garrison hunted down."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Show_No_Mercy?oldid=4743325"
+   ]
+  },
+  {
+   "id": "bos202.maxson-commends-player",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000537FF",
+    "editor_id": "BoS202",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "The Brotherhood of Steel has tightened its grip on the harbor after clearing Fort Strong of super mutants.",
+     "advanced_text": "Elder Maxson has formally recognized {{player}} for the Fort Strong operation, granting the use of vertibird signal grenades to call Brotherhood air support. The armory at Fort Strong is secured and the Brotherhood's foothold in the region is strengthened."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Show_No_Mercy?oldid=4743325"
+   ]
+  },
+  {
+   "id": "bosm01.lost-patrol-found",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B1D79",
+    "editor_id": "BoSM01",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "The Brotherhood recon team that vanished in the Commonwealth three years ago has been traced. {{player}} followed its distress signals to a remote bunker held by Paladin Brandis, its last survivor.",
+     "advanced_text": "{{player}} recovered the remains and holotags of Knight Varham, Knight Astlin and Scribe Faris before reaching Paladin Brandis, the only member of the lost recon team still alive when found."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads that a Brotherhood of Steel patrol lost in the Commonwealth years ago has been traced to a remote bunker.",
+     "advanced_text": "The lost Brotherhood recon team was wiped out except for Paladin Brandis, who holed up alone in a remote bunker after his squad fell."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Lost_Patrol?oldid=4762276"
+   ]
+  },
+  {
+   "id": "bosm02.ration-theft-investigation-closed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0004402C",
+    "editor_id": "BoSM02",
+    "stage": 430
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Captain Kells has closed the investigation into rations missing from the airport supply depot after {{player}} looked into the thefts for him."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Duty_or_Dishonor?oldid=4743345"
+   ]
+  },
+  {
+   "id": "bos302b.railroad-hq-assault-ordered",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00107A1C",
+    "editor_id": "BoS302B",
+    "stage": 30
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Lancer Captain Kells has ordered {{player}} to breach the Old North Church and eliminate Doctor Carrington, Glory, Deacon, Tinker Tom and Desdemona."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Tactical_Thinking?oldid=4756397"
+   ]
+  },
+  {
+   "id": "bos302b.railroad-destroyed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00107A1C",
+    "editor_id": "BoS302B",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "basic_text": "The Railroad has been wiped out by the Brotherhood of Steel. Its leaders are dead and its hidden headquarters lies in ruins.",
+     "advanced_text": "The Railroad's leadership fell in the assault on its headquarters, and its operations in the Commonwealth have ceased."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "The Brotherhood of Steel reports that the Railroad has been completely destroyed, its leaders slain and its headquarters breached.",
+     "advanced_text": "The Railroad's leaders, Desdemona among them, were killed in the assault on their headquarters beneath the Old North Church."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers speak of a Brotherhood assault that ended the Railroad, leaving its hidden headquarters smashed and silent."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Tactical_Thinking?oldid=4756397"
+   ]
+  },
+  {
+   "id": "bosm04.virgil-matter-closed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000ADCE5",
+    "editor_id": "BoSM04",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Lancer Captain Kells considers the matter of Virgil, the super mutant once tied to the Institute, closed after {{player}} reported that he is no longer a threat to the Brotherhood."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_Loose_End?oldid=4743341"
+   ]
+  },
+  {
+   "id": "bos303.agitator-taken-from-mass-fusion",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000FDC8C",
+    "editor_id": "BoS303",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Word spreads that Brotherhood troops stormed the old Mass Fusion building in Boston and carried off a piece of prewar machinery, and that the Institute's synths fought hard to stop them.",
+     "advanced_text": "The Beryllium Agitator is now in Brotherhood hands at Boston Airport, set aside for future use. Proctor Ingram directed the operation, and {{player}} recovered the device from the reactor level after fighting through synths."
+    },
+    {
+     "topic": "the_institute",
+     "basic_text": "Synths were seen defending the Mass Fusion building against a Brotherhood assault, and the attackers left with something valuable from inside.",
+     "advanced_text": "The Beryllium Agitator was taken from Mass Fusion's reactor by {{player}} with Brotherhood support, despite the synths sent to hold the building."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers near the old Mass Fusion building speak of a vertibird assault, a firefight with synths, and Brotherhood soldiers hauling machinery out of the ruins.",
+     "advanced_text": "The Brotherhood of Steel recovered a beryllium agitator from Mass Fusion's reactor level, beating off Institute synths sent to stop them."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Spoils_of_War?oldid=4747334"
+   ]
+  },
+  {
+   "id": "bos304.liberty-prime-marches",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00173ED9",
+    "editor_id": "BoS304",
+    "stage": 50
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Witnesses across the ruins of Boston report a giant prewar robot on the march, escorted by Brotherhood troops and a Vertibird. The machine is said to be heading toward the old university district.",
+     "advanced_text": "Liberty Prime is active and walking toward the C.I.T. ruins under Brotherhood escort. Proctor Ingram oversaw the installation of the beryllium agitator and the reactor start-up at the airport gantry."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "A towering mechanical figure has been seen striding through the ruins, drawing fire from raiders and worse. Brotherhood soldiers are moving with it in force."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Ad_Victoriam?oldid=4611567"
+   ]
+  },
+  {
+   "id": "bos304.synth-attacks-on-prime",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00173ED9",
+    "editor_id": "BoS304",
+    "stage": 60
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Synths have been appearing in flashes of light to attack Liberty Prime at the old C.I.T. ruins. Brotherhood troops are holding the line around the machine.",
+     "advanced_text": "The Institute is throwing synths at Liberty Prime at the C.I.T. ruins. Prime answers with its eye laser and Mark 28 bombs while knights guard its flanks."
+    },
+    {
+     "topic": "synths",
+     "basic_text": "Reports describe synthetic fighters appearing suddenly at the old university ruins to fight a giant Brotherhood machine."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Ad_Victoriam?oldid=4611567"
+   ]
+  },
+  {
+   "id": "bos304.institute-breach",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00173ED9",
+    "editor_id": "BoS304",
+    "stage": 70
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Liberty Prime has blasted a hole into the ground at the old C.I.T. ruins, and Brotherhood troops are pouring through it.",
+     "advanced_text": "Liberty Prime breached the Institute's defences beneath the C.I.T. ruins, and Brotherhood forces are moving into the underground complex for the final phase of the attack."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "A Brotherhood war machine has broken through the Institute's defences at the C.I.T. ruins, and Brotherhood soldiers are now fighting inside the Institute itself."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "A great explosion and gunfire have been heard from the ruins of the old university. Brotherhood soldiers are reported to be entering the ground there in numbers."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Ad_Victoriam?oldid=4611567"
+   ]
+  },
+  {
+   "id": "bos305.institute-destroyed-sentinel-named",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00182EAE",
+    "editor_id": "BoS305",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Word spreads across the Commonwealth that the Institute has been destroyed and that the Brotherhood of Steel has named {{player}} a Sentinel in recognition of the deed.",
+     "advanced_text": "Elder Maxson has completed his final debriefing and promoted {{player}} to Sentinel for the destruction of the Institute. The Brotherhood's primary mission in the Commonwealth is finished, though patrols and assignments continue."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "The Institute is gone, destroyed by the Brotherhood of Steel, and the Commonwealth is left to reckon with what comes next."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "The Institute has been totally destroyed, ending its work beneath the Commonwealth."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_New_Dawn?oldid=4743416"
+   ]
+  },
+  {
+   "id": "bosr03.squire-training-mission-complete",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000C8675",
+    "editor_id": "BoSR03",
+    "stage": 30
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Lancer Captain Kells arranged for {{player}} to take a squire into the field as part of his training. The squire returned unscathed, and the pair are expected to report the mission's success to Kells aboard the Prydwen."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Leading_by_Example?oldid=4411070"
+   ]
+  },
+  {
+   "id": "inst308.shaun-dead-director-assumed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000BAD00",
+    "editor_id": "Inst308",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "Father has died of his illness, and {{player}} has taken his place as Director of the Institute."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Nuclear_Family?oldid=4759317"
+   ]
+  },
+  {
+   "id": "inst301.courser-strikes-libertalia",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000E2058",
+    "editor_id": "Inst301",
+    "stage": 800
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "The Courser X6-88 and {{player}} fought through the raiders holding Libertalia to reach Gabriel, the rogue synth who had taken over the gang."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers along the coast report heavy fighting at Libertalia, the cluster of wrecked ships a raider crew had turned into a stronghold.",
+     "advanced_text": "The raider crew at Libertalia was broken by a pair of heavily armed outsiders who fought their way up through the wrecked ships to the gang's leader."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Synth_Retention?oldid=4743385"
+   ]
+  },
+  {
+   "id": "inst301.rogue-synth-destroyed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000E2058",
+    "editor_id": "Inst301",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "The rogue synth Gabriel was destroyed at Libertalia instead of being brought home, and {{player}} must report the failed reclamation to Father."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Synth_Retention?oldid=4743385"
+   ]
+  },
+  {
+   "id": "inst301.quarters-prepared-institute",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000E2058",
+    "editor_id": "Inst301",
+    "stage": 800
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "After the Libertalia operation ended, Father directed {{player}} to personal quarters he had prepared inside the Institute, stocked with supplies for the newcomer."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Synth_Retention?oldid=4743385"
+   ]
+  },
+  {
+   "id": "instm01.seeds-delivered-to-warwick",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000986C7",
+    "editor_id": "InstM01",
+    "stage": 1400
+   },
+   "appends": [
+    {
+     "topic": "warwick_homestead",
+     "basic_text": "Word around the southeastern Commonwealth is that the Warwick homestead's troubles with its foreman have settled down, and the family is back to working its fields.",
+     "advanced_text": "Bill Sutton's scheme to have Roger Warwick killed by hired mercenaries fell apart, and Roger is back to running the homestead with new seed stock in the ground."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "Doctor Isaac Karlin's modified seeds reached the Roger Warwick synth at Warwick Homestead, and the foreman who plotted against him was dealt with. The experiment on surface agriculture can proceed."
+    },
+    {
+     "topic": "commonwealth_farming",
+     "basic_text": "Farmers near the southeastern coast say the Warwick homestead has new seed stock in the ground, though nobody there will say where it came from."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Building_a_Better_Crop?oldid=4744804"
+   ]
+  },
+  {
+   "id": "instm02.liam-binet-exposed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000A8257",
+    "editor_id": "InstM02",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "Doctor Justin Ayo's investigation into the synth escapes concluded with {{player}} naming Liam Binet as the culprit, clearing Doctor Alan Binet of suspicion. Liam is expected to answer for his actions before the Institute."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Plugging_a_Leak?oldid=4744805"
+   ]
+  },
+  {
+   "id": "instm03.bioscience-lockdown-protest",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B2D47",
+    "editor_id": "InstM03",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "Lawrence Higgs and Max Loken have seized BioScience with synths under their control, cutting off the Institute's food production in protest at Father's choice of successor. Newton Oberly gave {{player}} a holotape to override security there if needed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_House_Divided?oldid=4684766"
+   ]
+  },
+  {
+   "id": "instm03.bioscience-standoff-resolved",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B2D47",
+    "editor_id": "InstM03",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "The BioScience takeover by Lawrence Higgs and Max Loken is over, and {{player}} decided what became of the two scientists."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_House_Divided?oldid=4684766"
+   ]
+  },
+  {
+   "id": "inst302.bunker-hill-battle",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000A8258",
+    "editor_id": "Inst302",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Fighting broke out at Bunker Hill when Institute synths moved on the settlement, and travelers say the battle there has since died down."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "A Courser and {{player}} were sent to Bunker Hill to reclaim escaped synths sheltering there, and the operation has now concluded."
+    },
+    {
+     "topic": "the_railroad",
+     "advanced_text": "The Institute moved on Bunker Hill to reclaim the escaped synths sheltered there with Railroad help, and the battle for the settlement is over."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Battle_of_Bunker_Hill?oldid=4744797"
+   ]
+  },
+  {
+   "id": "instmassfusion.agitator-taken-to-institute",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0015BD39",
+    "editor_id": "InstMassFusion",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "basic_text": "Word spreads through the Commonwealth that the Institute has secured a piece of prewar machinery from the ruins of Mass Fusion, though few outside its walls understand what the device does.",
+     "advanced_text": "With the Beryllium Agitator recovered from the Mass Fusion reactor, the Institute finally has the part it needs to bring its new reactor online."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Brotherhood soldiers fought synths in the lobby of the old Mass Fusion building but could not stop someone carrying equipment out of its reactor level.",
+     "advanced_text": "Brotherhood soldiers failed to stop {{player}} and Institute synths from carrying the Beryllium Agitator out of Mass Fusion, leaving the device in Institute hands."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers near the old Mass Fusion building report heavy fighting between armored soldiers and strange figures, and the site is now considered even more dangerous than before."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Mass_Fusion_(quest)?oldid=4746647"
+   ]
+  },
+  {
+   "id": "inst303.father-names-successor",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002B4E9",
+    "editor_id": "Inst303",
+    "stage": 350
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "{{player}} has attended a meeting of the Directorate at Father's request and is now working to bring the Institute's reactor online."
+    },
+    {
+     "topic": "father",
+     "basic_text": "Father brought {{player}} into a Directorate meeting and has given the newcomer the task of getting the Institute's reactor running.",
+     "advanced_text": "Father has privately told {{player}} that he is dying of cancer and wants {{player}} to succeed him as Director."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Mankind_-_Redefined?oldid=4753783"
+   ]
+  },
+  {
+   "id": "inst305.institute-reactor-activated",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000A274B",
+    "editor_id": "Inst305",
+    "stage": 80
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "The Beryllium Agitator has been installed and {{player}} has switched on the Institute's new reactor, giving the facility the power its biggest projects have long been waiting for."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Powering_Up_(Fallout_4)?oldid=4749614"
+   ]
+  },
+  {
+   "id": "inst305.directorate-meets-on-threats",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000A274B",
+    "editor_id": "Inst305",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "the_institute",
+     "advanced_text": "With the new reactor running, the Directorate met with {{player}} and agreed that every threat to the Institute's survival, including the Brotherhood of Steel, must now be removed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Powering_Up_(Fallout_4)?oldid=4749614"
+   ]
+  },
+  {
+   "id": "inst306.railroad-leaders-eliminated",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000AC7B3",
+    "editor_id": "Inst306",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads through the Commonwealth that the Railroad has gone quiet after a violent strike on its leadership, and its agents are said to be dead or scattered."
+    },
+    {
+     "topic": "the_railroad",
+     "advanced_text": "The Institute sent {{player}} into Railroad Headquarters to kill Desdemona and the other leaders. The attack shattered the organization, leaving survivors to flee or hide."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "Father ordered {{player}} to eliminate the Railroad's leadership, and the mission succeeded. The Institute now turns its attention to driving the Brotherhood of Steel from the Commonwealth."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/End_of_the_Line?oldid=4746909"
+   ]
+  },
+  {
+   "id": "inst307.brotherhood-annihilated",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000BACFF",
+    "editor_id": "Inst307",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Word spreads across the Commonwealth that the Brotherhood of Steel has been wiped out at Boston Airport. The great airship Prydwen fell in flames and its soldiers are said to be dead or scattered.",
+     "advanced_text": "The Brotherhood's Commonwealth campaign has collapsed. Its airport base is destroyed, the Prydwen is a burning wreck, and Elder Maxson is dead or missing after the assault."
+    },
+    {
+     "topic": "the_institute",
+     "basic_text": "Travelers speak of a huge explosion over Boston Airport and the Brotherhood airship crashing down. The Institute is widely blamed for the attack.",
+     "advanced_text": "The operation succeeded. Synths and a reprogrammed Liberty Prime annihilated the Brotherhood at the airport, and {{player}} made it out before the end."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "The Brotherhood of Steel's airship has fallen at Boston Airport after a battle there. The region's largest armed force is gone, leaving the Commonwealth to wonder who will fill the void.",
+     "advanced_text": "The Institute used Liberty Prime to destroy the Prydwen and crush the Brotherhood garrison at the airport. The victory leaves the Institute dominant in the Commonwealth."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Airship_Down?oldid=4753772"
+   ]
+  },
+  {
+   "id": "rr101.railroad-found",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000459D2",
+    "editor_id": "RR101",
+    "stage": 1100
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "{{player}} solved the trail cipher, entered the Old North Church catacombs, and spoke the passphrase at the marker to open the hidden door. Desdemona and her agents confronted the newcomer, and Deacon vouched for them."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Road_to_Freedom?oldid=4743371"
+   ]
+  },
+  {
+   "id": "rr102.switchboard-prototype-recovered",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0006FA37",
+    "editor_id": "RR102",
+    "stage": 800
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "{{player}} and Deacon recovered Doctor Carrington's prototype from the Switchboard, the Railroad's former base, fighting through Gen 1 and Gen 2 synths to reach it. Desdemona was impressed enough to invite {{player}} into the Railroad."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Tradecraft?oldid=4762389"
+   ]
+  },
+  {
+   "id": "rr201.patriot-identified-liam",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B2D48",
+    "editor_id": "RR201",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "The Railroad's anonymous contact inside the Institute, known only as Patriot, has been identified as Liam Binet, a scientist there. {{player}} met him in a maintenance room and learned he has been quietly helping synths escape for some time."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Underground_Undercover?oldid=4759269"
+   ]
+  },
+  {
+   "id": "rr201.railroad-shifts-to-uprising",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B2D48",
+    "editor_id": "RR201",
+    "stage": 550
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Desdemona has rejected a rescue of only thirteen synths and wants every synth in the Institute freed. Patriot still gets his Code Defender credentials, while the Railroad sounds out Z1-14 about leading an uprising."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Underground_Undercover?oldid=4759269"
+   ]
+  },
+  {
+   "id": "rr201.brotherhood-finds-railroad-hq",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B2D48",
+    "editor_id": "RR201",
+    "stage": 1050
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Z1-14 has warned that the Brotherhood of Steel has discovered the location of Railroad Headquarters. {{player}} is carrying that warning to Desdemona before the Brotherhood can act on it."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Underground_Undercover?oldid=4759269"
+   ]
+  },
+  {
+   "id": "rrm01.h2-22-reaches-ticonderoga",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0005FD90",
+    "editor_id": "RRM01",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "High Rise escorted H2-22 to Ticonderoga Safehouse after {{player}} cleared raiders from the rendezvous where Old Man Stockton handed the synth over."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Boston_After_Dark?oldid=4743314"
+   ]
+  },
+  {
+   "id": "rrm02.malden-center-cleared",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000A8BAF",
+    "editor_id": "RRM02",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "{{player}} and Glory destroyed the Gen 1 synths holding Malden Center, clearing the route Railroad runners need to move H2-22 out of the Memory Den."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers near Malden report the station is no longer crawling with synths, though the surrounding ruins remain dangerous."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Memory_Interrupted?oldid=4743315"
+   ]
+  },
+  {
+   "id": "rrm02.h2-22-moved-to-safety",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000A8BAF",
+    "editor_id": "RRM02",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Railroad runners have moved H2-22 out of the Memory Den and onward to freedom, and Doctor Amari's work there is safe from exposure again."
+    },
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Regulars at the Memory Den say a nervous patron who had been hiding out there has quietly moved on."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Memory_Interrupted?oldid=4743315"
+   ]
+  },
+  {
+   "id": "rr301.ticonderoga-safehouse-wiped-out",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0007CC61",
+    "editor_id": "RR301",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Coursers wiped out Ticonderoga Safehouse, killing every Railroad agent there including High Rise, and {{player}} has since killed the Coursers who remained."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Operation_Ticonderoga?oldid=4744803"
+   ]
+  },
+  {
+   "id": "rr301.railroad-race-against-institute",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0007CC61",
+    "editor_id": "RR301",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Desdemona has been told that Ticonderoga Safehouse and High Rise are gone, and that {{player}} cleared out the Coursers who remained. The Railroad now sees itself in a race to free Synths before the Institute wipes it out."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Operation_Ticonderoga?oldid=4744803"
+   ]
+  },
+  {
+   "id": "rr302.railroad-hq-survives",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002C8CB",
+    "editor_id": "RR302",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "The Brotherhood assault on Railroad Headquarters was beaten back. Desdemona now aims to destroy the Prydwen, starting with the capture of a Brotherhood vertibird at the Cambridge Police Station."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "The Brotherhood force sent against the Railroad headquarters beneath the Old North Church failed to destroy it, and the Railroad survived the assault."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Precipice_of_War?oldid=4743466"
+   ]
+  },
+  {
+   "id": "rr302.vertibird-secured",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002C8CB",
+    "editor_id": "RR302",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "cambridge_police_station",
+     "basic_text": "The Brotherhood outpost at the Cambridge Police Station has been overrun after a fierce fight.",
+     "advanced_text": "Brotherhood personnel at the Cambridge Police Station were overwhelmed by Railroad attackers, who now hold the station and the vertibird parked there."
+    },
+    {
+     "topic": "the_railroad",
+     "advanced_text": "With the Cambridge Police Station taken, Tinker Tom is working to make the captured vertibird flight worthy while Deacon and {{player}} guard him."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Precipice_of_War?oldid=4743466"
+   ]
+  },
+  {
+   "id": "rr303.prydwen-destroyed-railroad",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00043275",
+    "editor_id": "RR303",
+    "stage": 1400
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "basic_text": "Word spreads through the Commonwealth that the Brotherhood airship Prydwen was destroyed in a massive explosion over Boston Airport, and the Brotherhood's grip on the region is said to be broken.",
+     "advanced_text": "The Railroad's operation succeeded: {{player}} planted charges on the Prydwen's gas bags and escaped by vertibird before Tinker Tom detonated them. With the airship gone, the Brotherhood's presence in the Commonwealth is effectively finished, and Desdemona is awaiting {{player}}'s report."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Travelers and settlers report a huge fireball in the sky above the old city and the wreck of the Brotherhood airship falling to earth. The Brotherhood's patrols and checkpoints have gone quiet since.",
+     "advanced_text": "The Prydwen was destroyed by Railroad saboteurs who boarded the ship and rigged its gas bags with explosives. The loss of the airship has crippled Brotherhood operations across the Commonwealth, leaving surviving personnel scattered and without their command vessel."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "The Brotherhood airship that dominated the skies over Boston has been destroyed, its wreckage scattered across the ruins. People across the Commonwealth are talking about who could have brought it down."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Rockets'_Red_Glare?oldid=4743368"
+   ]
+  },
+  {
+   "id": "rract3lost.railroad-cover-blown",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0019E746",
+    "editor_id": "RRAct3Lost",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Desdemona has told {{player}} that with the Railroad cut off from the Institute, its best hope of stopping the Institute now lies with the Minutemen."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "{{player}} is now treated as an enemy of the Institute and has been cut off from the facility."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Burning_Cover?oldid=4752353"
+   ]
+  },
+  {
+   "id": "rract3lost.minutemen-asked-to-lead",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0019E746",
+    "editor_id": "RRAct3Lost",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "the_minutemen",
+     "advanced_text": "{{player}} has come to Preston Garvey seeking the Minutemen's help against the Institute, and Preston has agreed to take up that fight."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Burning_Cover?oldid=4752353"
+   ]
+  },
+  {
+   "id": "dlc01mq01.caravan-massacre-found",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCRobot.esm",
+    "form_id": "00000806",
+    "editor_id": "DLC01MQ01",
+    "stage": 2400
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads that a caravan east of Wattz Consumer Electronics was wiped out, its travelers killed by unfamiliar hostile robots."
+    },
+    {
+     "topic": "commonwealth_caravan_trade",
+     "basic_text": "Traders report a caravan lost near Wattz Consumer Electronics after an attack by strange hostile robots unlike any seen on the roads before.",
+     "advanced_text": "Caravan crews are warning each other that the machines that hit the caravan near Wattz Consumer Electronics were no raiders or rusted leftovers, and only one robot survived."
+    },
+    {
+     "topic": "ada",
+     "basic_text": "A lone robot was found standing among the dead of a destroyed caravan near Wattz Consumer Electronics, rescued after a fight with hostile machines.",
+     "advanced_text": "Ada survived the ambush that killed her caravan companions after {{player}} helped her destroy the robots that attacked them."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Mechanical_Menace?oldid=4627265"
+   ]
+  },
+  {
+   "id": "dlc01mq01.ada-speaks-of-attack",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCRobot.esm",
+    "form_id": "00000806",
+    "editor_id": "DLC01MQ01",
+    "stage": 3000
+   },
+   "appends": [
+    {
+     "topic": "ada",
+     "basic_text": "The robot that survived the caravan ambush near Wattz Consumer Electronics now travels with {{player}}, blaming the attack on the Mechanist's machines.",
+     "advanced_text": "Ada has told {{player}} that the Mechanist's robots destroyed her caravan, and she now travels with {{player}} to track the Mechanist down."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Mechanical_Menace?oldid=4627265"
+   ]
+  },
+  {
+   "id": "dlc01mq02.mechanist-signal-tracked",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCRobot.esm",
+    "form_id": "00000801",
+    "editor_id": "DLC01MQ02",
+    "stage": 3000
+   },
+   "appends": [
+    {
+     "topic": "the_mechanist",
+     "basic_text": "The Mechanist's robots were found operating out of the old General Atomics Factory, and many of them have since been destroyed there.",
+     "advanced_text": "A radar beacon was pulled from one of the Mechanist's robobrains at the General Atomics Factory and installed on Ada, whose scans now point to other robobrains sharing its signal."
+    },
+    {
+     "topic": "ada",
+     "basic_text": "The robot called Ada is said to have survived the Mechanist's attacks and to be working with {{player}} to track the source of the raids.",
+     "advanced_text": "Ada now carries a radar beacon taken from a robobrain at the General Atomics Factory. She believes two more beacons sharing its signal are needed to break the encryption and locate the Mechanist."
+    },
+    {
+     "topic": "robot_workbench",
+     "basic_text": "A robot workbench has been built in a Commonwealth settlement, and word is it can modify and repair robots.",
+     "advanced_text": "A robot workbench was built at a settlement and used to install a radar beacon on Ada. It lets robots be rebuilt, fitted with new parts and equipped with devices such as the beacon."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_New_Threat?oldid=4540320"
+   ]
+  },
+  {
+   "id": "dlc01mq04.jezebel-msat-plans",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCRobot.esm",
+    "form_id": "00002833",
+    "editor_id": "DLC01MQ04",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "the_mechanist",
+     "advanced_text": "Jezebel, a robobrain head recovered from the Fort Hagen satellite array, has provided the M-SAT modification plans after being given a new body. Those close to the effort know the device is the key to entering the Mechanist's facility."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Headhunting?oldid=4759795"
+   ]
+  },
+  {
+   "id": "dlc01mq05.mechanist-stopped",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCRobot.esm",
+    "form_id": "000010F5",
+    "editor_id": "DLC01MQ05",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads that the Mechanist has been stopped and the robot attacks on Commonwealth settlements have ended. {{player}} is credited with shutting down the hidden facility and its production of hostile machines."
+    },
+    {
+     "topic": "the_mechanist",
+     "advanced_text": "{{player}} stopped the Mechanist, revealed as Isabel Cruz, inside her hidden lair beneath the old RobCo Sales and Service building, ending her robot campaign."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Restoring_Order?oldid=4743388"
+   ]
+  },
+  {
+   "id": "dlc03mq01.nakano-boat-to-far-harbor",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B3F",
+    "editor_id": "DLC03MQ01",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word along the northern coast says {{player}} took the Nakano family boat across the water to Far Harbor, chasing the runaway daughter of Kenji and Rei Nakano.",
+     "advanced_text": "Kenji Nakano lent his boat to {{player}}, who sailed north to Far Harbor to search for Kasumi Nakano and the free synths she ran off to find."
+    },
+    {
+     "topic": "kenji_nakano",
+     "basic_text": "Kenji and Rei Nakano remain at their coastal home, having handed their boat to {{player}} for the crossing to Far Harbor in search of their missing daughter Kasumi.",
+     "advanced_text": "The Nakanos know {{player}} left aboard their boat for Far Harbor after learning Kasumi ran away to join a colony of free synths, and they wait for word of her."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Far_From_Home?oldid=4568162"
+   ]
+  },
+  {
+   "id": "dlc03mq02.harbor-hull-defended",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B40",
+    "editor_id": "DLC03MQ02",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word spreads through Far Harbor that the Hull held against creatures from the Fog, and that a newcomer fought beside the defenders before seeking out Captain Avery.",
+     "advanced_text": "After the Hull held, Captain Avery and Allen Lee spoke with the newcomer about the Fog and Allen's distrust of the Children of Atom. Avery named Acadia as the synth refuge Kasumi Nakano sought and sent the newcomer to Old Longfellow."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Walk_in_the_Park?oldid=4744807"
+   ]
+  },
+  {
+   "id": "dlc03mq02.longfellow-guides-inland",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B40",
+    "editor_id": "DLC03MQ02",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Old Longfellow has agreed to guide a newcomer through the Fog toward Acadia, paid with a bottle of whiskey from the Last Plank. Harbor folk note the old hunter is back on the trail.",
+     "advanced_text": "Longfellow took the job for whiskey and is leading the newcomer inland through the radioactive Fog to Acadia, where the runaway Kasumi Nakano was headed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Walk_in_the_Park?oldid=4744807"
+   ]
+  },
+  {
+   "id": "dlc03mq02.traveler-reaches-acadia",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B40",
+    "editor_id": "DLC03MQ02",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "A traveler guided by Old Longfellow has come up the mountain to Acadia, seeking a young woman from the mainland.",
+     "advanced_text": "The newcomer arrived at the synth settlement with Longfellow as guide, following the trail of Kasumi Nakano. Longfellow has offered the use of his cabin and his services going forward."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Walk_in_the_Park?oldid=4744807"
+   ]
+  },
+  {
+   "id": "dlc03mq03.acadia-synth-refuge",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B41",
+    "editor_id": "DLC03MQ03",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "Travelers on the island speak of Acadia, a hilltop refuge where synths are said to live in peace under the leadership of an old synth named DiMA.",
+     "advanced_text": "DiMA, aided by Faraday and Chase, runs the refuge, and he has opened the compound to {{player}} and allowed visits with Kasumi Nakano."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Where_You_Belong?oldid=4715150"
+   ]
+  },
+  {
+   "id": "dlc03mq03.dima-nucleus-secret",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B41",
+    "editor_id": "DLC03MQ03",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "Word around the island holds that Acadia's leader keeps old secrets, though few agree on what they might be.",
+     "advanced_text": "DiMA's oldest memories are stored in the Nucleus, the old submarine base he once let the Children of Atom claim. Bringing them to light could break the uneasy peace between Acadia, the Nucleus and Far Harbor."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Where_You_Belong?oldid=4715150"
+   ]
+  },
+  {
+   "id": "dlc03mq03.nucleus-atom-home",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B41",
+    "editor_id": "DLC03MQ03",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "basic_text": "The Children of Atom on the island make their home in a converted submarine bay they call the Nucleus."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Where_You_Belong?oldid=4715150"
+   ]
+  },
+  {
+   "id": "dlc03mq04.first-memory-recovered",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B42",
+    "editor_id": "DLC03MQ04",
+    "stage": 150
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "advanced_text": "Using the program from Faraday's terminal, {{player}} broke into the memory files DiMA hid in the Nucleus command center and recovered the first of them."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Best_Left_Forgotten?oldid=4744820"
+   ]
+  },
+  {
+   "id": "dlc03mq04.memories-fully-retrieved",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B42",
+    "editor_id": "DLC03MQ04",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "advanced_text": "{{player}} has recovered every one of DiMA's hidden memories that could still be reached and has followed up the secrets they pointed to around the island."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Best_Left_Forgotten?oldid=4744820"
+   ]
+  },
+  {
+   "id": "dlc03mq06.nucleus-destroyed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00001B44",
+    "editor_id": "DLC03MQ06",
+    "stage": 250
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "A nuclear blast has destroyed the Nucleus, the Children of Atom's stronghold in the old submarine base. Harbor folk say the zealots who lived there are gone.",
+     "advanced_text": "{{player}} used the old launch key to set off the warhead aboard the Nucleus submarine, wiping out the Children of Atom there. Many Harbormen see the island's gravest threat as ended."
+    },
+    {
+     "topic": "the_nucleus",
+     "basic_text": "The Nucleus, the Children of Atom's home in the old submarine base, is gone, consumed by a nuclear blast.",
+     "advanced_text": "{{player}} triggered the submarine's launch sequence, and the detonation killed the Children of Atom gathered at the Nucleus."
+    },
+    {
+     "topic": "island_children_of_atom",
+     "basic_text": "The Children of Atom who lived at the Nucleus are dead after a nuclear explosion destroyed their home.",
+     "advanced_text": "{{player}} used the launch key in the Nucleus, and the blast annihilated the congregation's main stronghold. Only scattered faithful outside its walls remain."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Cleansing_the_Land?oldid=4758188"
+   ]
+  },
+  {
+   "id": "dlc03mq06a.tektus-replaced-nucleus",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0002127F",
+    "editor_id": "DLC03MQ06a",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "basic_text": "High Confessor Tektus has begun preaching that Atom wills peace with Far Harbor, a change of heart that has surprised the faithful at the Nucleus."
+    },
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word spreads that the High Confessor of the Children of Atom has softened toward the harbor, and the hostility between the Nucleus and Far Harbor has eased."
+    },
+    {
+     "topic": "acadia",
+     "basic_text": "Acadia's synths hear that tensions between the Nucleus and Far Harbor have cooled.",
+     "advanced_text": "DiMA's plan succeeded: the old High Confessor is gone and a synth wearing Tektus's face now leads the Nucleus, keeping the peace DiMA wanted."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Reformation?oldid=4758272"
+   ]
+  },
+  {
+   "id": "dlc03mqpostquest.nakano-case-closed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00004F2C",
+    "editor_id": "DLC03MQPostQuest",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Talk around Far Harbor says word of Kasumi Nakano, the young woman from the mainland, has been carried back to her parents and the family's case is closed.",
+     "advanced_text": "Kenji and Rei Nakano's search for their daughter Kasumi has ended. {{player}} brought them word of what became of her."
+    },
+    {
+     "topic": "acadia",
+     "basic_text": "Word reaches Acadia that the parents of Kasumi Nakano, the young woman from the mainland, have finally heard what became of her.",
+     "advanced_text": "{{player}} carried word of Kasumi Nakano's fate back to her parents on the mainland, closing the case that first brought {{player}} to Acadia."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Close_to_Home?oldid=4744810"
+   ]
+  },
+  {
+   "id": "dlc03acadiam01.missing-synth-found-dead",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0001536F",
+    "editor_id": "DLC03AcadiaM01",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "Word around Acadia holds that the synth who never reached the mountain was tracked south of Far Harbor and found dead, ambushed by Trappers who prey on travelers in the Fog.",
+     "advanced_text": "Chase sent {{player}} to find the runaway synth and the trail ended at a Trapper house, where the missing synth had been captured and killed. Acadia now knows the road south of Far Harbor is no longer safe for those seeking refuge."
+    },
+    {
+     "topic": "far_harbor",
+     "basic_text": "Harbor folk say a synth bound for Acadia was killed on the southern road, taken by Trappers who ambush travelers in the Fog.",
+     "advanced_text": "Brooks pointed {{player}} south after the missing synth, and the search ended at a Trapper house where the synth was killed. Harbor residents now have fresh reason to fear the southern road and the Trappers who work it."
+    },
+    {
+     "topic": "island_trappers",
+     "basic_text": "Trappers south of Far Harbor are said to have taken another traveler off the road, a synth headed for Acadia.",
+     "advanced_text": "A Trapper band in a ruined house south of Far Harbor ambushed a wounded synth on the road and killed it. The southern road remains their hunting ground."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Arrival?oldid=4574625"
+   ]
+  },
+  {
+   "id": "dlc03acadiam02.acadia-courser-defeated",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0004049B",
+    "editor_id": "DLC03AcadiaM02",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "Word around Acadia is that a hunter from the Commonwealth was dealt with before finding the settlement. Residents are breathing easier, though nobody says much about who did it.",
+     "advanced_text": "Dejen asked {{player}} to hunt down an Institute Courser who was close to finding Acadia. The Courser is dead, and the refuge's location stays hidden for now."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hunting_the_Hunter?oldid=4746562"
+   ]
+  },
+  {
+   "id": "dlc03acadiam02.island-courser-threat-ended",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0004049B",
+    "editor_id": "DLC03AcadiaM02",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Islanders trading near the coast speak of a stranger from the mainland who was hunting someone on the island and never left. Few know what the hunt was about."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hunting_the_Hunter?oldid=4746562"
+   ]
+  },
+  {
+   "id": "dlc03acadia_institute.acadia-synths-recaptured",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00013F3A",
+    "editor_id": "DLC03Acadia_Institute",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "Word has spread that a raid struck Acadia and that the synths living there were taken away by an outside force. The settlement is said to be emptied of its synth residents.",
+     "advanced_text": "An Institute team sent to the island subdued every escaped synth at Acadia and teleported them back to the Institute for re-purposing. The operation was carried out after {{player}} informed the Institute of the settlement's existence."
+    },
+    {
+     "topic": "the_institute",
+     "advanced_text": "A team dispatched to Acadia subdued all of the escaped synths living there and teleported them back to the Institute, where they will be re-purposed and put back to work. {{player}} provided the information that made the operation possible."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Forbidden_Knowledge_(Far_Harbor)?oldid=4142259"
+   ]
+  },
+  {
+   "id": "dlc03acadia_bos.acadia-strike-complete",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00013F39",
+    "editor_id": "DLC03Acadia_BoS",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "Word has spread that a Brotherhood strike force reached the island and wiped out the synths living at Acadia. The observatory settlement is reported silent, its people gone.",
+     "advanced_text": "The Brotherhood team sent by Vertibird has finished clearing Acadia; every synth there was killed. The community that sheltered DiMA and his followers no longer exists."
+    },
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "Brotherhood soldiers carried out an operation on the northern island, destroying a settlement of synths that had been reported to them. The chapter calls the rogue machines eliminated.",
+     "advanced_text": "After the report of a synth refuge at Acadia, Elder Maxson approved a long-range Vertibird operation; Knight-Captain Larsen's team landed and killed all synths present. The strike is complete and the site is considered cleared of the threat."
+    },
+    {
+     "topic": "far_harbor",
+     "basic_text": "Islanders say a Brotherhood Vertibird strike descended on the old observatory and killed every synth inside. Many fear the mainland soldiers will turn their attention to the harbor next.",
+     "advanced_text": "A Brotherhood strike team arrived by Vertibird and destroyed Acadia's synth residents, ending the refuge that had stood apart from the harbor's factions. With the observatory silenced, the island's balance of power has shifted sharply."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Search_and_Destroy_(Far_Harbor)?oldid=4743418"
+   ]
+  },
+  {
+   "id": "dlc03atomm01.icon-recovered-from-shrine",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0000AFB1",
+    "editor_id": "DLC03AtomM01",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word travels that {{player}} followed a ghostly woman through the Fog to a hidden shrine and came back with a strange carved icon."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Visions_in_the_Fog?oldid=4479150"
+   ]
+  },
+  {
+   "id": "dlc03atomm01.survivor-admitted-to-nucleus",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0000AFB1",
+    "editor_id": "DLC03AtomM01",
+    "stage": 150
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "basic_text": "The Children of Atom have accepted {{player}} as an official member, opening the way into their sanctuary at the Nucleus.",
+     "advanced_text": "Grand Zealot Richter holds that the Mother of the Fog was a messenger from Atom, and on that sign {{player}} was granted entry to the Nucleus as a full Child of Atom."
+    },
+    {
+     "topic": "far_harbor",
+     "basic_text": "Travelers on the island say the Children of Atom have taken in a newcomer who passed their ritual and now moves freely among them."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Visions_in_the_Fog?oldid=4479150"
+   ]
+  },
+  {
+   "id": "dlc03atomm02.heretic-killed-justice",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0001B0AF",
+    "editor_id": "DLC03AtomM02",
+    "stage": 550
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "basic_text": "Word among the Children of Atom holds that the heretic who defaced their shrines has been slain, and that Atom's justice is done.",
+     "advanced_text": "Grand Zealot Richter's hunt for Sister Gwyneth ended when {{player}} killed the former sister at the ruined church east of Kawaketak Station. The Children regard the killing as Atom's justice for her vandalism of their altars."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Heretic?oldid=4743399"
+   ]
+  },
+  {
+   "id": "dlc03atomm02.richter-hunt-concluded",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0001B0AF",
+    "editor_id": "DLC03AtomM02",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "basic_text": "The Children of Atom say the heretic who vandalized their holy sites has been dealt with, and the matter is closed.",
+     "advanced_text": "Grand Zealot Richter's order to track down Sister Gwyneth has been carried out by {{player}}, and Richter now considers the matter of the heretic closed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Heretic?oldid=4743399"
+   ]
+  },
+  {
+   "id": "dlc03coa_ffnucleus01.devin-fast-ends",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0001055C",
+    "editor_id": "DLC03CoA_FFNucleus01",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "brother_devin",
+     "basic_text": "Brother Devin of the Children of Atom has ended his long fast, having received what he took to be a sign from Atom. He is said to be recovering among the faithful.",
+     "advanced_text": "Brother Devin broke his fast after {{player}} came to him as Atom's messenger. Zealot Ware, who feared the fasting would kill Devin, was relieved and grateful to {{player}}."
+    },
+    {
+     "topic": "the_nucleus",
+     "basic_text": "Word among the Children of Atom is that Brother Devin has stopped his fast and will live. The faithful credit a sign from Atom for ending his trial.",
+     "advanced_text": "Zealot Ware, who feared the fast would kill Brother Devin, is grateful to {{player}} for ending it and has promised {{player}} more of his brew."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Trial_of_Brother_Devin?oldid=4709896"
+   ]
+  },
+  {
+   "id": "dlc03farharborm01.captains-dance-completed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0000A992",
+    "editor_id": "DLC03FarHarborM01",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word has spread through Far Harbor that {{player}} performed the Captain's Dance at Emmet's Causeway, chumming the water and killing the mirelurks and the mirelurk queen that answered.",
+     "advanced_text": "The Captain's Dance, an old harbor test of nerve, has been completed by an outsider, {{player}}. Teddy Wright's scheme worked, and the harbormen now count {{player}} among those who have earned their respect."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Rite_of_Passage_(Far_Harbor)?oldid=4477530"
+   ]
+  },
+  {
+   "id": "dlc03farharbors01.visitors-center-defended",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0000A991",
+    "editor_id": "DLC03FarHarborS01",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word along the docks says trappers hit the old National Park visitor's center and were driven off. Uncle Ken, the hermit who farms out there, is said to be alive.",
+     "advanced_text": "Mitch's missing uncle was found at the National Park visitor's center just as trappers attacked. The assault was repelled and the old man survived."
+    },
+    {
+     "topic": "uncle_ken",
+     "basic_text": "Uncle Ken, the lone holdout at the National Park visitor's center, came under trapper attack and lived through it.",
+     "advanced_text": "Ken was located by {{player}} moments before trappers struck his farm at the visitor's center. The attack failed and Ken remains at his post."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Hold_Out?oldid=4481516"
+   ]
+  },
+  {
+   "id": "dlc03farharbors01.mitch-job-complete",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0000A991",
+    "editor_id": "DLC03FarHarborS01",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Mitch's worry over his uncle is settled. The old man at the National Park visitor's center is confirmed alive, and Mitch has paid for the news.",
+     "advanced_text": "The search for Uncle Ken ended with the visitor's center secured and Ken safe. Mitch considers the matter closed."
+    },
+    {
+     "topic": "mitch",
+     "basic_text": "Mitch, who tends bar at the Last Plank, has stopped asking after his uncle. Word is the old man is alive out at the visitor's center.",
+     "advanced_text": "Mitch's hired search for his uncle ended successfully. Ken survived the trapper attack, and Mitch has settled his debt over the matter."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Hold_Out?oldid=4481516"
+   ]
+  },
+  {
+   "id": "dlc03farharbors02.echo-lake-cleared",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0000AEC3",
+    "editor_id": "DLC03FarHarborS02",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word from Far Harbor says the old Echo Lake Lumber Mill has been cleared of the feral ghouls that had taken it over. Small Bertha hopes to settle some of the harbor's homeless there.",
+     "advanced_text": "Small Bertha's plan to resettle Far Harbor's derelicts at Echo Lake Lumber Mill has taken its first step: {{player}} cleared the ghouls from the site, including a glowing one, and reported the mill ready for settlers."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Turn_Back_the_Fog?oldid=4731553"
+   ]
+  },
+  {
+   "id": "dlc03farharbors02.fog-condensers-delivered",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0000AEC3",
+    "editor_id": "DLC03FarHarborS02",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Captain Avery has agreed to release fog condensers so that some of Far Harbor's homeless can settle at Echo Lake Lumber Mill. Small Bertha's plan to move people inland is going ahead.",
+     "advanced_text": "After {{player}} helped Small Bertha make her case, Captain Avery approved fog condensers for Echo Lake Lumber Mill. With the equipment secured, some of Far Harbor's derelicts can now settle at the mill."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Turn_Back_the_Fog?oldid=4731553"
+   ]
+  },
+  {
+   "id": "dlc03farharbors03.red-death-hunt-concluded",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0002399F",
+    "editor_id": "DLC03FarHarborS03",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word has spread through Far Harbor that the Mariner's hunt for the legendary Red Death is over. Townspeople gathered to welcome her and {{player}} back, though the tale they told left listeners either cheering, laughing or quietly relieved."
+    },
+    {
+     "topic": "the_mariner",
+     "advanced_text": "The Mariner returned from Red Death Island deeply disappointed; the beast of legend turned out to be nothing more than a tiny mirelurk. She let {{player}} decide how the story would be told to Far Harbor and agreed to repeat whichever version was chosen."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Great_Hunt?oldid=4744815"
+   ]
+  },
+  {
+   "id": "dlc03farharborm03.far-harbor-helped",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "0004E779",
+    "editor_id": "DLC03FarHarborM03",
+    "stage": 1100
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word along the docks holds that {{player}} earned Captain Avery's trust by aiding Far Harbor's people, and the town speaks well of the newcomer now.",
+     "advanced_text": "Captain Avery counted the harbor's debts settled once {{player}} finished helping its folk, and she saw to it the newcomer was rewarded for the trouble."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Changing_Tide?oldid=3856271"
+   ]
+  },
+  {
+   "id": "dlc03farharborff01.ghouls-cleared-campground",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00023ACB",
+    "editor_id": "DLC03FarHarborFF01",
+    "stage": 110
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word along the Far Harbor docks holds that the feral ghouls haunting the National Park campground have been put down, settling a debt for the Dalton family.",
+     "advanced_text": "Cassie Dalton's hired hand cleared the feral ghouls from the National Park campground, avenging the death of her cousin."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Blood_Tide?oldid=4512742"
+   ]
+  },
+  {
+   "id": "dlc03farharborff01.fog-crawler-slain-dalton-farm",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00023ACB",
+    "editor_id": "DLC03FarHarborFF01",
+    "stage": 210
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Islanders say the great fog crawler that prowled the old Dalton farm has been killed, and the ruined homestead is quiet again.",
+     "advanced_text": "The fog crawler at Dalton Farm was slain on Cassie Dalton's behalf, settling the death of her grandfather George Dalton."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Blood_Tide?oldid=4512742"
+   ]
+  },
+  {
+   "id": "dlc03farharborff01.trapper-leader-killed-lighthouse",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00023ACB",
+    "editor_id": "DLC03FarHarborFF01",
+    "stage": 310
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Travelers report that the trapper band at Brooke's Head Lighthouse has lost its leader.",
+     "advanced_text": "The trapper leader at Brooke's Head Lighthouse is dead, avenging Daniel, the murdered husband of Cassie Dalton."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Blood_Tide?oldid=4512742"
+   ]
+  },
+  {
+   "id": "dlc03_v118_quest.vault-118-murder-investigation",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00036763",
+    "editor_id": "DLC03_V118_Quest",
+    "stage": 390
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "Word has spread that a murder occurred inside Vault 118 beneath the Cliff's Edge Hotel. The victim is said to be Ezra Parker, the hotel's owner.",
+     "advanced_text": "The robobrain residents of Vault 118 have asked {{player}} to investigate the murder of Ezra Parker and question the suspects among them."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Brain_Dead?oldid=4725243"
+   ]
+  },
+  {
+   "id": "dlc03_v118_quest.vault-118-case-closed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "form_id": "00036763",
+    "editor_id": "DLC03_V118_Quest",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "The murder at the Cliff's Edge Hotel has been looked into, and the residents of Vault 118 consider the case closed.",
+     "advanced_text": "{{player}} uncovered the murderer in Vault 118 and closed the case. The residents can now return to their usual routines."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Brain_Dead?oldid=4725243"
+   ]
+  },
+  {
+   "id": "dlc04mq00.nuka-express-restored",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000800",
+    "editor_id": "DLC04MQ00",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads that the old Nuka-Express monorail at the Nuka-World Transit Center has power again, and that a newcomer rode it into the park.",
+     "advanced_text": "{{player}} restored power to the Nuka-Express at the transit center and rode the monorail into Nuka-World, where the raiders' Gauntlet waits for new arrivals."
+    },
+    {
+     "topic": "nuka_world_traders",
+     "basic_text": "Caravan folk hear the Nuka-Express is running again, though few are eager to ride it.",
+     "advanced_text": "Traders know the transit center is a raider lure for fresh challengers, and that {{player}} rode the restored Nuka-Express into the park."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/All_Aboard?oldid=4749754"
+   ]
+  },
+  {
+   "id": "dlc04mq01.gauntlet-survivor-named-overboss",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000801",
+    "editor_id": "DLC04MQ01",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-World that a newcomer survived the Gauntlet and defeated Overboss Colter in the Cola-Cars Arena. Porter Gage is said to have backed the challenger.",
+     "advanced_text": "The gangs know the Gauntlet was beaten and Colter is dead. Gage arranged the victory by supplying a Thirst Zapper that shorted out Colter's electrified Power Armor, and he now looks to the victor to take the Overboss seat."
+    },
+    {
+     "topic": "nuka_world_operators",
+     "basic_text": "The Operators hear that the Gauntlet has a new champion and Overboss Colter is gone.",
+     "advanced_text": "Mags and William Black know Colter fell in the Cola-Cars Arena to a challenger Gage coached through the Gauntlet. The Operators must decide how to deal with whoever claims the Overboss position."
+    },
+    {
+     "topic": "nuka_world_disciples",
+     "basic_text": "The Disciples learn that a challenger survived the Gauntlet and killed Overboss Colter.",
+     "advanced_text": "Nisha and her Disciples know Colter was brought down in the arena by a newcomer using a Thirst Zapper, with Gage's help. They watch to see what the victor does next."
+    },
+    {
+     "topic": "nuka_world_pack",
+     "basic_text": "The Pack hears that the Gauntlet has been beaten and Overboss Colter is dead.",
+     "advanced_text": "Mason and the Pack know a challenger killed Colter in the Cola-Cars Arena with a Thirst Zapper that Gage provided. The Pack waits to see who takes control of Nuka-Town USA."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Taken_for_a_Ride?oldid=4453282"
+   ]
+  },
+  {
+   "id": "dlc04mq02.gangs-back-new-overboss",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000802",
+    "editor_id": "DLC04MQ02",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-World that the three raider gangs have thrown their support behind a new Overboss, ending the standoff that followed Colter's fall.",
+     "advanced_text": "The Disciples, Operators and Pack have each agreed to follow {{player}} as Overboss, and the gangs are preparing to expand their hold across the rest of Nuka-World."
+    },
+    {
+     "topic": "nuka_world_pack",
+     "basic_text": "The Pack has joined the other two gangs in backing Nuka-World's new Overboss.",
+     "advanced_text": "Mason and the Pack have pledged themselves to {{player}} as Overboss, falling in line with the Disciples and Operators."
+    },
+    {
+     "topic": "nuka_world_operators",
+     "basic_text": "The Operators have joined the other two gangs in backing Nuka-World's new Overboss.",
+     "advanced_text": "Mags and William Black have committed the Operators to {{player}} as Overboss, alongside the Disciples and the Pack."
+    },
+    {
+     "topic": "nuka_world_disciples",
+     "basic_text": "The Disciples have joined the other two gangs in backing Nuka-World's new Overboss.",
+     "advanced_text": "Nisha and the Disciples have accepted {{player}} as Overboss, matching the Operators and the Pack."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/An_Ambitious_Plan?oldid=4650048"
+   ]
+  },
+  {
+   "id": "dlc04mq03.parks-secured-gangs-assigned",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000803",
+    "editor_id": "DLC04MQ03",
+    "stage": 655
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-Town that the parks beyond the walls have been cleared and handed over to the gangs, and that raider crews now hold the Galactic Zone, the bottling plant, Dry Rock Gulch, Safari Adventure and Kiddie Kingdom.",
+     "advanced_text": "With the parks secured, the gang bosses control the territory beyond Nuka-Town U.S.A., and Gage has begun pushing for the raiders to look outward, toward the Commonwealth."
+    },
+    {
+     "topic": "nuka_world_operators",
+     "basic_text": "The Operators are watching closely as the Overboss hands out the newly cleared parks beyond Nuka-Town U.S.A. to the gangs."
+    },
+    {
+     "topic": "nuka_world_pack",
+     "basic_text": "The Pack is watching closely as the Overboss hands out the newly cleared parks beyond Nuka-Town U.S.A. to the gangs."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Grand_Tour?oldid=4254175"
+   ]
+  },
+  {
+   "id": "dlc04mq04.raider-outposts-commonwealth",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000804",
+    "editor_id": "DLC04MQ04",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word is spreading that gangs from far-off Nuka-World have planted flags at settlements in the Commonwealth, turning them into raider outposts. Nearby farms and traders have reportedly been leaned on to hand over supplies to keep those camps running.",
+     "advanced_text": "The outposts belong to the Nuka-World gangs, each flying gang colors over a taken settlement. A local raider named Sinner tried to push back against the newcomers and was dealt with, leaving the Nuka-World crews holding the ground."
+    },
+    {
+     "topic": "commonwealth_raiders",
+     "basic_text": "Commonwealth raiders are talking about outsiders from Nuka-World who have set up their own outposts and muscled in on local turf. Some crews have already tested them and come off worse.",
+     "advanced_text": "The Nuka-World crews took settlements by force or by pressure, then demanded provisions from neighboring communities. Sinner and his gang moved against one outpost and were wiped out, which has made other raider bosses wary of challenging the newcomers."
+    },
+    {
+     "topic": "nuka_world",
+     "basic_text": "Raiders at Nuka-World have begun pushing out into the Commonwealth, claiming settlements and flying gang colors over them. Word in Nuka-Town is that the expansion is only getting started.",
+     "advanced_text": "Shank directed the takeover from Nuka-Town USA, handing outposts and tribute from cowed settlements to the Overboss's gangs. With the first outposts secured and Sinner's challenge crushed, the gangs are preparing to claim more ground."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Home_Sweet_Home?oldid=4683174"
+   ]
+  },
+  {
+   "id": "dlc04mq05.nuka-world-power-restored",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000805",
+    "editor_id": "DLC04MQ05",
+    "stage": 120
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "The lights of Nuka-World are burning again after the main power switch was thrown, and fireworks burst over the parks. Word spreads that the raider gangs now hold the place openly and mean to stay.",
+     "advanced_text": "With the traitor gang crushed and the power plant secured, the Overboss threw the main switch and brought Nuka-World fully online. The surviving gangs are firmly established and expect the caps to keep flowing."
+    },
+    {
+     "topic": "nuka_world_traders",
+     "basic_text": "Traders in Nuka-World report that the park's power is back on and the gangs run things openly now. Business goes on, though the bosses set the terms.",
+     "advanced_text": "The traitor gang was wiped out and the power plant seized; the surviving gangs now control Nuka-World outright. Traders know the Overboss keeps the bosses loyal with caps, and caps still talk loudest."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Power_Play?oldid=4102094"
+   ]
+  },
+  {
+   "id": "dlc04mq05.nuka-world-story-concluded",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000805",
+    "editor_id": "DLC04MQ05",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "The fight over Nuka-World's power plant is finished and the park is fully under raider control. Gage says the gangs will keep backing the Overboss as long as the caps keep coming.",
+     "advanced_text": "The rebellion is over, the power is on, and the surviving gangs have settled into their territories. Gage has made it clear that the Overboss's standing rests on continuing to bring in caps for the bosses."
+    },
+    {
+     "topic": "porter_gage",
+     "basic_text": "Gage has been seen at the Overboss's side since the power came back on at Nuka-World, talking business as usual.",
+     "advanced_text": "Gage considers the power struggle settled and the park profitable again. He has told the Overboss plainly that the gangs will stay loyal only while the caps keep flowing."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Power_Play?oldid=4102094"
+   ]
+  },
+  {
+   "id": "dlc04raiderkickout.gang-leaders-slain",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00027704",
+    "editor_id": "DLC04RaiderKickout",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-World that the bosses of the Disciples, the Operators and the Pack are all dead, leaving the park's raiders without leaders.",
+     "advanced_text": "{{player}} hunted down the Nuka-World gang bosses one by one, and the raiders left in the park have no one to rally behind."
+    },
+    {
+     "topic": "nuka_world_traders",
+     "basic_text": "Traders held in Nuka-World hear that the gang bosses are dead and dare to hope their captivity is finally ending.",
+     "advanced_text": "The trader captives know every gang boss is dead and that {{player}} did the killing, and they wait to hear whether they are truly free."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Open_Season?oldid=4742937"
+   ]
+  },
+  {
+   "id": "dlc04raiderkickout.traders-freed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00027704",
+    "editor_id": "DLC04RaiderKickout",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Nuka-World's raider bosses are dead, and the traders who were held there are said to be free to live as they choose.",
+     "advanced_text": "The raider gangs of Nuka-World have been broken; the trader community remains in the park as free men and women rather than prisoners."
+    },
+    {
+     "topic": "nuka_world_traders",
+     "basic_text": "The traders of Nuka-World are no longer prisoners, and word of their freedom is spreading to caravans across the Commonwealth.",
+     "advanced_text": "The trader community at Nuka-World is free of raider control and intends to keep living and trading in the park on its own terms."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Open_Season?oldid=4742937"
+   ]
+  },
+  {
+   "id": "dlc04ms01.hidden-cappy-contest-solved",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000806",
+    "editor_id": "DLC04MS01",
+    "stage": 80
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word around Nuka-World says {{player}} and Sierra Petrovita cracked the old Hidden Cappy contest, the promotion that promised a look inside John-Caleb Bradberton's private office.",
+     "advanced_text": "Sierra Petrovita and {{player}} tracked down the hidden Cappy figures scattered through the park and pieced together the clues that lead to John-Caleb Bradberton's office."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Cappy_in_a_Haystack?oldid=4731080"
+   ]
+  },
+  {
+   "id": "dlc04ms01.bradberton-head-found",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000806",
+    "editor_id": "DLC04MS01",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word around Nuka-World says Sierra Petrovita and {{player}} reached John-Caleb Bradberton's private office and found that the Nuka-Cola inventor's head had been kept alive by machinery.",
+     "advanced_text": "Behind the Hidden Cappy contest lay Bradberton's office, where his head had survived on life support since before the war. Sierra Petrovita went in hoping to find the original Nuka-Cola formula."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Cappy_in_a_Haystack?oldid=4731080"
+   ]
+  },
+  {
+   "id": "dlc04ms02.hubologists-seize-junkyard",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000807",
+    "editor_id": "DLC04MS02",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-World that the Hubologists, dressed in old spacesuits, stormed the junkyard and claimed its grounded spaceship ride as their own vessel.",
+     "advanced_text": "The Hubologists now hold the junkyard and the spaceship carnival ride, believing the ride to be a genuine spacecraft. {{player}} supplied the spacesuits they wore during the assault."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Trip_to_the_Stars?oldid=4743410"
+   ]
+  },
+  {
+   "id": "dlc04ms02.spaceship-powered-up",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "00000807",
+    "editor_id": "DLC04MS02",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "The Hubologists have powered up the old spaceship ride at the junkyard, and their leader claims the vessel is now ready to carry them away from the park.",
+     "advanced_text": "{{player}} installed fusion cores to restart the ride's systems at Dara Hubbell's request. The Hubologists believe the attraction will genuinely lift off, though it remains a carnival ride."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Trip_to_the_Stars?oldid=4743410"
+   ]
+  },
+  {
+   "id": "dlc04gzmainquest.tiana-holotape-found",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "0001E34A",
+    "editor_id": "DLC04GZMainQuest",
+    "stage": 35
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-World that a trader caravan was wiped out by robots just outside the Galactic Zone.",
+     "advanced_text": "A holotape on one of the dead traders, Tiana, names Star Control, the mainframe at the heart of the Galactic Zone, as tied to the robot attack. {{player}} recovered the tape from the battle site."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Star_Control?oldid=4720174"
+   ]
+  },
+  {
+   "id": "dlc04gzmainquest.star-control-rebooted",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "0001E34A",
+    "editor_id": "DLC04GZMainQuest",
+    "stage": 80
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "The Star Control mainframe at the center of the Galactic Zone has been restarted after a long silence, though the zone's robots remain dangerous.",
+     "advanced_text": "{{player}} installed a Star Core and brought Star Control back online. The mainframe reports that traders stripped the Star Cores it needs to keep order, so the zone stays hostile until more Cores are found or its robots destroyed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Star_Control?oldid=4720174"
+   ]
+  },
+  {
+   "id": "dlc04gzmainquest.galactic-zone-secured",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "0001E34A",
+    "editor_id": "DLC04GZMainQuest",
+    "stage": 1500
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "The Galactic Zone has been brought under control, and one of Nuka-World's raider gangs has claimed it.",
+     "advanced_text": "{{player}} ended the threat from the Galactic Zone's rogue robots and defenses, then handed the zone to one of the raider gangs."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Star_Control?oldid=4720174"
+   ]
+  },
+  {
+   "id": "dlc04_kiddiekingdommain.kiddie-kingdom-mist-shut-off",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "0003684F",
+    "editor_id": "DLC04_KiddieKingdomMain",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-World that the radioactive mist choking Kiddie Kingdom has been shut down, and that a magician called Oswald the Outrageous has been taunting intruders from the park speakers.",
+     "advanced_text": "The mist sprayers in Kiddie Kingdom were shut off by {{player}}, and the voice on the park announcement system belongs to Oswald the Outrageous, a ghoul magician who has taunted intruders all along the way."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_Magical_Kingdom?oldid=4546019"
+   ]
+  },
+  {
+   "id": "dlc04_kiddiekingdommain.oswald-restarts-sprayers",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "0003684F",
+    "editor_id": "DLC04_KiddieKingdomMain",
+    "stage": 210
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Travelers near Kiddie Kingdom report that the radioactive fog has returned, and that the magician hiding inside keeps taunting anyone who enters.",
+     "advanced_text": "After {{player}} shut down the sprayers, Oswald reactivated them, so Kiddie Kingdom remains blanketed in radioactive mist while he stays hidden somewhere in the park."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_Magical_Kingdom?oldid=4546019"
+   ]
+  },
+  {
+   "id": "dlc04_kiddiekingdommain.kiddie-kingdom-secured",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "0003684F",
+    "editor_id": "DLC04_KiddieKingdomMain",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Kiddie Kingdom is reported secured, its radioactive mist shut off and the magician who haunted it no longer a threat.",
+     "advanced_text": "With Oswald dealt with and the radiation sprayers silenced, {{player}} has secured Kiddie Kingdom, ending the threat that kept the old children's park closed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_Magical_Kingdom?oldid=4546019"
+   ]
+  },
+  {
+   "id": "dlc04_bottlingplantmain.bottling-plant-secured",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "0003684E",
+    "editor_id": "DLC04_BottlingPlantMAIN",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-World that the old Nuka-Cola bottling plant has been cleared of the creatures and machines that guarded it.",
+     "advanced_text": "{{player}} fought through the defenders of the Nuka-Cola bottling plant and secured the site."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_World_of_Refreshment?oldid=4546020"
+   ]
+  },
+  {
+   "id": "dlc04dryrockgulch.bloodworms-eradicated",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "000431AB",
+    "editor_id": "DLC04DryRockGulch",
+    "stage": 110
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Word spreads through Nuka-World that the bloodworm infestation at Dry Rock Gulch has been wiped out at its source in Mad Mulligan's Mine.",
+     "advanced_text": "{{player}} got into Mad Mulligan's Mine and destroyed the bloodworm nest that plagued Dry Rock Gulch, and the park's protectron sheriff is expecting a report."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/High_Noon_at_the_Gulch?oldid=4546021"
+   ]
+  },
+  {
+   "id": "dlc04dryrockgulch.dry-rock-gulch-claimed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "form_id": "000431AB",
+    "editor_id": "DLC04DryRockGulch",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "nuka_world",
+     "basic_text": "Dry Rock Gulch is reported secured, and the old western park is now under new control.",
+     "advanced_text": "{{player}} has brought Dry Rock Gulch and its cowboy robots under control, opening the old western park to new occupants."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/High_Noon_at_the_Gulch?oldid=4546021"
+   ]
+  },
+  {
+   "id": "comcuriequest.curie-synth-transfer",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0016454E",
+    "editor_id": "COMCurieQuest",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "curie",
+     "basic_text": "The Miss Nanny robot that once traveled with {{player}} has not been seen lately, and a curious woman with a French accent now keeps {{player}} company instead.",
+     "advanced_text": "Curie's personality and memories now reside in a generation three synth body, and her old Miss Nanny chassis sits empty. Doctor Amari performed the transfer in the Memory Den, using a vegetative synth as the host."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Emergent_Behavior?oldid=4732208"
+   ]
+  },
+  {
+   "id": "comcaitquest.cait-addiction-cured",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "001666C5",
+    "editor_id": "COMCaitQuest",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "cait",
+     "basic_text": "Cait, the former Combat Zone fighter who travels with {{player}}, is said to seem steadier and clearer-headed of late.",
+     "advanced_text": "Cait's dependence on Psycho was purged using rehabilitation equipment inside Vault 95, with {{player}} present throughout. Those close to her know the cure took hold and she has sworn off the drug."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Benign_Intervention?oldid=4732207"
+   ]
+  },
+  {
+   "id": "commaccreadyquest.gunners-winlock-barnes-killed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00027411",
+    "editor_id": "COMMacCreadyQuest",
+    "stage": 120
+   },
+   "appends": [
+    {
+     "topic": "gunners",
+     "basic_text": "Word spreads that Winlock and Barnes, two Gunners who had been leaning on a hired gun in Goodneighbor, were killed at the Mass Pike Interchange. The pair are no longer a threat to anyone.",
+     "advanced_text": "Gunners at the interchange know the two men who ran the shakedown on MacCready are dead, cut down at their own post. The pressure they applied to him has ended with them."
+    },
+    {
+     "topic": "goodneighbor",
+     "basic_text": "A hired gun who had been threatened by two Gunners in Goodneighbor is said to be free of them now; the pair were killed out at the Mass Pike Interchange.",
+     "advanced_text": "Locals who knew of the threats against MacCready hear that Winlock and Barnes are dead and the matter is settled."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Long_Road_Ahead?oldid=4743406"
+   ]
+  },
+  {
+   "id": "commaccreadyquest.cure-sent-to-daisy",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00027411",
+    "editor_id": "COMMacCreadyQuest",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Daisy in Goodneighbor has taken charge of a medical delivery recovered from Med-Tek Research, and says it will reach its destination quickly.",
+     "advanced_text": "Daisy has taken charge of the Med-Tek cure and will see it carried out to its destination; those close to her know the delivery is meant for a sick child."
+    },
+    {
+     "topic": "robert_maccready",
+     "basic_text": "MacCready, the hired gun who travels with {{player}}, has seemed in unusually good spirits since a trip to Med-Tek Research.",
+     "advanced_text": "MacCready and {{player}} recovered the cure for his son Duncan's illness from Med-Tek Research, and Daisy in Goodneighbor is seeing it delivered to the boy without delay."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Long_Road_Ahead?oldid=4743406"
+   ]
+  },
+  {
+   "id": "ms07c.eddie-winter-killed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229FE",
+    "editor_id": "MS07c",
+    "stage": 250
+   },
+   "appends": [
+    {
+     "topic": "nick_valentine",
+     "advanced_text": "Nick Valentine and {{player}} tracked Eddie Winter to a bunker beneath Andrew Station and killed him there. Nick carried the old prewar case against the ghoul gangster in his memories, and it is finally closed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Long_Time_Coming?oldid=4732213"
+   ]
+  },
+  {
+   "id": "ms07c.valentine-peace",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229FE",
+    "editor_id": "MS07c",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "nick_valentine",
+     "basic_text": "Folks who know Nick Valentine say the old detective seems lighter lately, as though he finally closed a long-running chapter from his past.",
+     "advanced_text": "With Eddie Winter dead, Nick Valentine paid his respects to the memory of Jenny Lands, the fiancee the original Nick lost to Winter's gang, and has made his peace with that past."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Long_Time_Coming?oldid=4732213"
+   ]
+  },
+  {
+   "id": "ffdiamondcity07.publick-occurrences-interview",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000456E8",
+    "editor_id": "FFDiamondCity07",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "piper_wright",
+     "basic_text": "Word around Diamond City is that Piper Wright sat down with the newcomer from Vault 111 for a full interview, and the piece is slated for the next issue of Publick Occurrences.",
+     "advanced_text": "Piper has finished her interview with {{player}} and is preparing it for print, covering the time spent inside Vault 111, how the Commonwealth compares, the search for a missing loved one, and whether the Institute is to blame."
+    },
+    {
+     "topic": "diamond_city",
+     "basic_text": "Diamond City residents are talking about an upcoming Publick Occurrences interview with the vault dweller who recently arrived in the city.",
+     "advanced_text": "The interview with {{player}} is complete and will run in the next printing of Publick Occurrences, giving Piper a prominent story on the newcomer and the Institute question."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Story_of_the_Century?oldid=4627264"
+   ]
+  },
+  {
+   "id": "ms02.submarine-repaired-departs",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000229F7",
+    "editor_id": "MS02",
+    "stage": 950
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word along the waterfront says the thing in the bay was no beast but an old submarine, and that it has finally slipped away to sea after {{player}} helped set it right.",
+     "advanced_text": "The vessel was the Yangtze, a Chinese submarine stranded since the Great War. Its captain, a ghoul calling himself Zao, departed for the coast of mainland China once {{player}} restored the reactor."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Here_There_Be_Monsters?oldid=4341134"
+   ]
+  },
+  {
+   "id": "ms04.shroud-radio-broadcasts",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00027556",
+    "editor_id": "MS04",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "A new radio station has started broadcasting in Goodneighbor, announcing that the Silver Shroud is back to fight crime in the streets.",
+     "advanced_text": "Kent Connolly of the Memory Den runs the Silver Shroud station, using it like a police scanner to point a costumed vigilante at Goodneighbor's criminals."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Silver_Shroud?oldid=4743377"
+   ]
+  },
+  {
+   "id": "ms04.hancock-meets-shroud",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00027556",
+    "editor_id": "MS04",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Mayor Hancock has reportedly met with the masked vigilante known as the Silver Shroud, though the details of their conversation remain unclear to most residents.",
+     "advanced_text": "Hancock summoned the Silver Shroud to discuss the killings on his streets and warned of a raider named Sinjin who is planning revenge against the masked figure."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Silver_Shroud?oldid=4743377"
+   ]
+  },
+  {
+   "id": "ms04.sinjin-defeated",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00027556",
+    "editor_id": "MS04",
+    "stage": 1400
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Word around Goodneighbor says the raider Sinjin and his gang have been dealt with, and the masked Silver Shroud is credited with ending the threat.",
+     "advanced_text": "Sinjin kidnapped Kent Connolly and held him at Milton General Hospital as bait for the Silver Shroud. Sinjin is dead, but Kent did not survive, and Hancock has paid the Shroud for the job."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Silver_Shroud?oldid=4743377"
+   ]
+  },
+  {
+   "id": "ms05b.egg-delivered-to-wellingham",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0014B717",
+    "editor_id": "MS05B",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Word around Diamond City is that a fresh deathclaw egg changed hands, and the buyer, the robot chef Wellingham, paid well for it.",
+     "advanced_text": "Wellingham now holds a pristine deathclaw egg brought in by {{player}}, and he has shared his recipe for Deathclaw Wellingham in return."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Devil's_Due?oldid=4744794"
+   ]
+  },
+  {
+   "id": "ms05b.egg-returned-to-nest",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0014B717",
+    "editor_id": "MS05B",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word is that a stolen deathclaw egg was carried back to its nest, and the mother deathclaw let the bearer walk away unharmed.",
+     "advanced_text": "The stolen deathclaw egg has been returned to its nest west of Parsons Creamery, and the deathclaw there tolerated {{player}} without attacking."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Devil's_Due?oldid=4744794"
+   ]
+  },
+  {
+   "id": "ms09.parsons-asylum-raid",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A00",
+    "editor_id": "MS09",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads that Parsons State Insane Asylum, a guarded Cabot family property outside the city, saw a bloody raider attack, and that the reclusive Cabots of Beacon Hill have gone quiet since.",
+     "advanced_text": "Those who trade in old-world secrets know the Cabot family kept Lorenzo Cabot locked beneath Parsons for over a century, and that raiders stormed the asylum trying to set him free."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Secret_of_Cabot_House?oldid=4743384"
+   ]
+  },
+  {
+   "id": "ms11.captain-orders-repairs",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A02",
+    "editor_id": "MS11",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travellers near Charlestown report that the old warship perched atop a bank is not abandoned after all. A robot captain aboard the vessel has enlisted {{player}} to help restore the ship's systems."
+    },
+    {
+     "topic": "commonwealth",
+     "advanced_text": "The USS Constitution, stranded on a bank in Charlestown since the bombs fell, is crewed by robots who still follow naval routine. Their captain, Ironsides, has taken on {{player}} to help make the ship ready to sail again."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Last_Voyage_of_the_U.S.S._Constitution?oldid=4761111"
+   ]
+  },
+  {
+   "id": "ms11.scavengers-attack-ship",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A02",
+    "editor_id": "MS11",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Scavengers have thrown themselves against the stranded warship in Charlestown, hoping to strip it for salvage. The ship's robot crew, with {{player}} at their side, drove the attackers off."
+    },
+    {
+     "topic": "commonwealth",
+     "advanced_text": "The scavengers who wanted the USS Constitution's salvage made their move before the ship could launch, and were repulsed. With the attack broken, the robot crew turned to the last task: feeding auxiliary power to the vessel."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Last_Voyage_of_the_U.S.S._Constitution?oldid=4761111"
+   ]
+  },
+  {
+   "id": "ms11.constitution-takes-flight",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A02",
+    "editor_id": "MS11",
+    "stage": 960
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "The USS Constitution lifted off its bank in Charlestown and flew, but fell short of the Atlantic. It came down lodged in a downtown skyscraper, where its robot captain seems pleased to be nearer the sea."
+    },
+    {
+     "topic": "commonwealth",
+     "advanced_text": "After {{player}} connected auxiliary power, the USS Constitution launched under Ironsides' command. The flight ended in a skyscraper rather than the ocean, and the crew now works to free the ship from its new perch."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Last_Voyage_of_the_U.S.S._Constitution?oldid=4761111"
+   ]
+  },
+  {
+   "id": "ms13.marowski-lab-breached",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A04",
+    "editor_id": "MS13",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Word in Diamond City holds that a chem lab tied to the gangster Marowski was cracked open at the old Four Leaf Fishpacking Plant, after a chem deal between Nelson Latimer and Marowski's men was ambushed.",
+     "advanced_text": "Those close to Diamond City's underworld know the Four Leaf Fishpacking Plant lab belonged to Marowski, and that {{player}} found it after ambushing a chem exchange between Nelson Latimer and Marowski's goons, a job that began with Paul Pembroke."
+    },
+    {
+     "topic": "commonwealth_raiders",
+     "basic_text": "Travelers say the chem operation at the old Four Leaf Fishpacking Plant has been broken into.",
+     "advanced_text": "Raider crews trading in chems hear that Marowski's lab at the Four Leaf Fishpacking Plant has been breached, soon after a Latimer chem deal was ambushed and the goods taken."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Diamond_City_Blues?oldid=4743375"
+   ]
+  },
+  {
+   "id": "ms13.pembroke-turns-on-player",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A04",
+    "editor_id": "MS13",
+    "stage": 830
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Diamond City gossip says Paul Pembroke, the man who made a public scene over his wife and the Colonial Taphouse keeper, came to blows with {{player}} over how a windfall was to be shared.",
+     "advanced_text": "Paul Pembroke, already known around Diamond City for his quarrel with Henry Cooke over Darcy Pembroke, turned his gun on {{player}} when they could not agree on how to split the chem-deal spoils."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Diamond_City_Blues?oldid=4743375"
+   ]
+  },
+  {
+   "id": "ms14.travis-confidence-rescue",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A05",
+    "editor_id": "MS14",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "travis_miles",
+     "basic_text": "Diamond City Radio listeners have noticed a change in the station's host, Travis Miles, whose broadcasts now sound steadier and more assured. Word around the market is that Vadim Bobrov of the Dugout Inn was rescued from kidnappers at the old Beantown Brewery with help from {{player}} and Travis himself.",
+     "advanced_text": "Travis Miles came through a bar fight, a kidnapping and a rescue at Beantown Brewery, and those close to him say the experience has left him with a new outlook. Vadim Bobrov is home safe, and Travis has returned to his radio station with a confidence he did not have before."
+    },
+    {
+     "topic": "vadim_bobrov",
+     "basic_text": "Vadim Bobrov is back behind the bar at the Dugout Inn after being held captive at the old Beantown Brewery. Patrons say {{player}} and Travis Miles were involved in getting him out alive.",
+     "advanced_text": "Vadim Bobrov was held by raiders at Beantown Brewery until {{player}} and Travis Miles fought their way in and freed him. He is safe and back to running the Dugout Inn."
+    },
+    {
+     "topic": "yefim_bobrov",
+     "basic_text": "Yefim Bobrov is once again working alongside his brother Vadim at the Dugout Inn after Vadim's safe return from captivity.",
+     "advanced_text": "Yefim Bobrov stayed with the Dugout Inn while Vadim was held at Beantown Brewery, and he now has his brother back thanks to {{player}} and Travis Miles."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Confidence_Man?oldid=4743374"
+   ]
+  },
+  {
+   "id": "ms16.goodneighbor-strongroom-heist",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A07",
+    "editor_id": "MS16",
+    "stage": 240
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Word around Goodneighbor says a tunnel crew led by Bobbi No-Nose broke into Mayor Hancock's private strongroom and made off with his stash.",
+     "advanced_text": "Hancock's bodyguard Fahrenheit was killed defending the strongroom, and Bobbi No-Nose paid {{player}} for the job once the stash was found. Hancock's people know who sided with the thieves."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Big_Dig?oldid=4743401"
+   ]
+  },
+  {
+   "id": "ms16.fahrenheit-thanks-survivor",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A07",
+    "editor_id": "MS16",
+    "stage": 250
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Word in Goodneighbor is that a crew tried to tunnel into Mayor Hancock's private strongroom and an outsider turned against the thieves. Hancock's bodyguard Fahrenheit is said to speak well of them.",
+     "advanced_text": "Fahrenheit credits {{player}} with stopping Bobbi No-Nose from robbing Hancock's strongroom and has asked that {{player}} see Hancock in person."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Big_Dig?oldid=4743401"
+   ]
+  },
+  {
+   "id": "ms16.fahrenheit-killed-in-strongroom",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A07",
+    "editor_id": "MS16",
+    "stage": 215
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Hancock's bodyguard Fahrenheit was killed during a break-in at his private strongroom. The mayor's people are said to be furious about it.",
+     "advanced_text": "Fahrenheit and her men confronted Bobbi No-Nose's tunnel crew inside Hancock's strongroom and were killed in the fight, and Hancock's people know {{player}} sided with the thieves."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Big_Dig?oldid=4743401"
+   ]
+  },
+  {
+   "id": "ms17.covenant-compound-exposed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A08",
+    "editor_id": "MS17",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word has spread that the walled settlement of Covenant was secretly abducting travelers to test them for synth imposters, and that its hidden Compound was broken open by {{player}} and the hired investigator Honest Dan.",
+     "advanced_text": "Covenant's residents ran a covert synth-detection program from a hidden Compound nearby, kidnapping caravan survivors such as Amelia Stockton to test them. After {{player}} and Honest Dan exposed and raided the site, the settlement's welcome for outsiders has turned cold."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Human_Error?oldid=4748806"
+   ]
+  },
+  {
+   "id": "ms17.chambers-deal-kept",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A08",
+    "editor_id": "MS17",
+    "stage": 740
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "The missing caravan case ended quietly, and Covenant's gates remain open to those who pass its entry test.",
+     "advanced_text": "Doctor Chambers paid {{player}} to leave the Compound's synth-detection work alone, and Amelia Stockton was executed rather than freed. The program continues behind Covenant's walls."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Human_Error?oldid=4748806"
+   ]
+  },
+  {
+   "id": "ms19.austin-cured-vault-81",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A0A",
+    "editor_id": "MS19",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "vault_81",
+     "basic_text": "Word from Vault 81 is that Austin Engill, a boy who fell gravely ill after a mole rat bite, has recovered thanks to a cure {{player}} brought back.",
+     "advanced_text": "Austin Engill's cure came from a sealed research wing hidden inside Vault 81, where Vault-Tec meant to study disease on the residents. Doctor Forsythe confirms the boy is recovering."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hole_in_the_Wall?oldid=4743380"
+   ]
+  },
+  {
+   "id": "ms19.curie-found",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00022A0A",
+    "editor_id": "MS19",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "curie",
+     "basic_text": "Vault 81 residents speak of a robot scientist named Curie who helped them cure a sick boy.",
+     "advanced_text": "Curie, a Miss Nanny robot left behind in Vault 81's hidden research wing, made the cure for Austin Engill and now longs to take her science to the surface."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hole_in_the_Wall?oldid=4743380"
+   ]
+  },
+  {
+   "id": "v81_00_intro.vault-81-opens-trade",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000B8464",
+    "editor_id": "V81_00_Intro",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "vault_81",
+     "basic_text": "Vault 81 has opened its door to a visitor from the surface, and residents are now trading and talking with the newcomer.",
+     "advanced_text": "Overseer Gwen McNamara agreed to let {{player}} into Vault 81, a rare exception for a vault that keeps outsiders at its door."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word is spreading that Vault 81, a sealed vault still run by its Overseer, has let a surface dweller inside.",
+     "advanced_text": "Caravans and settlers near Vault 81 say {{player}} won entry from Overseer McNamara, though the vault door stays closed to most outsiders."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Vault_81_(quest)?oldid=4743379"
+   ]
+  },
+  {
+   "id": "dn101.pickman-spared-gallery",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0004AD05",
+    "editor_id": "DN101",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word spreads that the raiders hunting the artist Pickman were wiped out in his gallery, and that {{player}} walked away with a key from the man himself."
+    },
+    {
+     "topic": "commonwealth",
+     "advanced_text": "Those who trade in dark rumors say {{player}} saved Pickman from the raiders cornering him in his own gallery, and that Pickman repaid the deed with a key to his hidden safe."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Pickman's_Gift?oldid=4627272"
+   ]
+  },
+  {
+   "id": "dn101.pickman-killed-gallery",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0004AD05",
+    "editor_id": "DN101",
+    "stage": 150
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers say the killer called Pickman is dead, found in his own gallery in the North End."
+    },
+    {
+     "topic": "commonwealth",
+     "advanced_text": "Pickman, the killer behind the gallery's grisly paintings, is dead, and the raiders who hunted him have lost their quarry."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Pickman's_Gift?oldid=4627272"
+   ]
+  },
+  {
+   "id": "dn121.saugus-shishkebab-recovered",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "00026340",
+    "editor_id": "DN121",
+    "stage": 455
+   },
+   "appends": [
+    {
+     "topic": "finch_farm",
+     "basic_text": "Word around the northeast settlements says someone fought through the Forged at Saugus Ironworks and recovered the Finch family's heirloom sword.",
+     "advanced_text": "The Shishkebab that Abraham Finch's grandfather carried has been taken back from the Forged at Saugus Ironworks by {{player}}, and the Finch family awaits its return."
+    },
+    {
+     "topic": "commonwealth_raiders",
+     "basic_text": "Travelers on the northern roads say the Forged gang at Saugus Ironworks took heavy losses when an intruder fought through the old plant.",
+     "advanced_text": "Raider crews hear that {{player}} fought through the Forged at Saugus Ironworks and walked out with the Shishkebab the gang had taken."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Out_of_the_Fire?oldid=4748821"
+   ]
+  },
+  {
+   "id": "dn079.cannery-ghoul-meat-revealed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002633E",
+    "editor_id": "DN079",
+    "stage": 510
+   },
+   "appends": [
+    {
+     "topic": "commonwealth_caravan_trade",
+     "advanced_text": "Longneck Lukowski's canned meat has been cut with ghoul meat, a practice the cannery owner, Theodore Collins, kept hidden until {{player}} found the evidence in the basement."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Mystery_Meat?oldid=4751537"
+   ]
+  },
+  {
+   "id": "dn079.theodore-deal-keeps-cannery-running",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002633E",
+    "editor_id": "DN079",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Longneck Lukowski's Cannery keeps its doors open and its cans on the shelves, though the owner's troubles with his product are quietly set aside."
+    },
+    {
+     "topic": "commonwealth_caravan_trade",
+     "advanced_text": "Theodore Collins still runs the cannery and still puts ghoul meat in the cans, and {{player}} has agreed to take a share of the profits and say nothing about it."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Mystery_Meat?oldid=4751537"
+   ]
+  },
+  {
+   "id": "dn151.graygarden-water-restored",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "000482CD",
+    "editor_id": "DN151",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "graygarden",
+     "basic_text": "Word spreads that {{player}} restarted the old Weston Water Treatment Plant, and Graygarden's water supply should soon flow again.",
+     "advanced_text": "The flooded Weston Water Treatment Plant is running again thanks to {{player}}, restoring the water that Supervisor White and the Graygarden robots depend on."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Troubled_Waters?oldid=4765670"
+   ]
+  },
+  {
+   "id": "dialoguegoodneighborrufus.buddy-serves-rexford",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0017D18C",
+    "editor_id": "DialogueGoodneighborRufus",
+    "stage": 507
+   },
+   "appends": [
+    {
+     "topic": "goodneighbor",
+     "basic_text": "Word around Goodneighbor says the Hotel Rexford has a new bartender, a modified protectron called Drinkin' Buddy that pours drinks and keeps a stock of cold beverages behind the bar.",
+     "advanced_text": "Rufus Rubins got his microbrewing protectron after {{player}} hauled it out of the Shamrock Taphouse, and Buddy now works the Rexford bar, dispensing beer and chilling stored drinks for the staff."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Trouble_Brewin'?oldid=4488175"
+   ]
+  },
+  {
+   "id": "ffdiamondcity10.mcdonough-removed-from-office",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "001764DF",
+    "editor_id": "FFDiamondCity10",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Mayor McDonough has been removed from office, and Diamond City's citizens have been told he will no longer threaten them. Word around the stands is that {{player}} was involved in his fall.",
+     "advanced_text": "Mayor McDonough is gone from Diamond City for good. Those close to the matter know {{player}} confronted him with proof of his ties to the Institute."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Diamond City has a new vacancy at the top: Mayor McDonough is out, and the city is said to be safer for it. Travelers passing through report the change came suddenly.",
+     "advanced_text": "The mayor of Diamond City was removed from power after {{player}} confronted him. The details of what he was accused of are not widely shared outside the city's walls."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/In_Sheep's_Clothing?oldid=4652141"
+   ]
+  },
+  {
+   "id": "ms07a.earl-sterling-case-closed",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0001CB51",
+    "editor_id": "MS07a",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Word around Diamond City says missing Dugout Inn bartender Earl Sterling died during a botched surgery by Doc Crocker at the Mega Surgery Center. Ellie Perkins of the Valentine Detective Agency is breaking the news to the regulars.",
+     "advanced_text": "Ellie Perkins knows the full story: Doc Crocker killed Earl Sterling in a botched surgery and is now out of the picture, and the Valentine Detective Agency considers the case closed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Disappearing_Act?oldid=4699063"
+   ]
+  },
+  {
+   "id": "cz.combat-zone-cleared",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "form_id": "0002074B",
+    "editor_id": "CZ",
+    "stage": 550
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Word travels that the Combat Zone, a raider-run fight pit in Boston, has gone quiet. Raiders who once crowded its cages are said to have been killed, and the place now stands empty of its former crowd."
+    },
+    {
+     "topic": "commonwealth_raiders",
+     "advanced_text": "The Combat Zone is no longer a raider haunt; its regulars were wiped out in a single bloody sweep. Its promoter, Tommy Lonegan, survived and is left running an empty arena."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Combat_Zone_(quest)?oldid=4002665"
+   ]
+  }
+ ]
+}
