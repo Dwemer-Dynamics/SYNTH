@@ -2289,10 +2289,6 @@ SynthUi.page('npcs', ctx => {
             more.querySelector('summary').focus();
         } else closeEditor();
     });
-    const causes = new Map([
-        ['common', 'Common Knowledge'], ['prewar', 'Prewar Access'], ['commonwealth', 'Commonwealth'],
-        ['far_harbor', 'Far Harbor'], ['nuka_world', 'Nuka-World']
-    ]);
     let closeKnowledge = () => {};
     knowledge.addEventListener('click', () => {
         const current = editor;
@@ -2304,312 +2300,63 @@ SynthUi.page('npcs', ctx => {
             return;
         }
         const back = h('button', {type: 'button', text: '← Back To Editor'});
-        const reload = h('button', {type: 'button', text: 'Reload'});
-        const body = h('div');
+        const body = h('div', {class: 'wk-map-host'});
         const name = current.record.npc_name || 'NPC ' + id;
-        const modal = h('dialog', {class: 'wk', 'aria-labelledby': 'wk-title'},
-            h('header', {}, h('div', {}, h('small', {text: 'Commonwealth  /  World Knowledge'}),
-                h('h2', {id: 'wk-title', text: name})), reload, back),
-            h('p', {}, h('strong', {text: 'Selected Basic Topics'}), ' · Factory topics only. Other turn signals may change access. Reload after switching saves. Learning history is unavailable.'), body);
+        const modal = h('dialog', {class: 'wk wk-map-dialog', 'aria-labelledby': 'wk-title'},
+            h('header', {class: 'wk-map-dialog-head'},
+                h('div', {},
+                    h('small', {text: 'Commonwealth  /  World Knowledge Map'}),
+                    h('h2', {id: 'wk-title', text: name})
+                ),
+                back
+            ),
+            body
+        );
         root.append(modal);
         const life = new AbortController();
         const options = {signal: life.signal};
-        let request;
-        const clear = () => {
-            request?.abort();
-            body.replaceChildren();
-        };
+
+        let portraitUrl = '';
+        const meta = objectOf(current.record.metadata);
+        if (typeof meta.portrait === 'string' && /^profile\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif)$/.test(meta.portrait)) {
+            portraitUrl = base + '/data/pictures/' + meta.portrait + pageVersion;
+        } else if (typeof meta.portrait_media_id === 'string' && /^media\/[a-f0-9]{64}$/.test(meta.portrait_media_id)) {
+            portraitUrl = base + '/media.php/' + meta.portrait_media_id;
+        }
+
+        let mapHandle = null;
         closeKnowledge = () => {
             life.abort();
-            clear();
+            mapHandle?.dispose?.();
+            mapHandle = null;
             modal.close();
             modal.remove();
             closeKnowledge = () => {};
         };
-        const cursorPattern = /^(?:0|[1-9][0-9]{0,18})\.[a-f0-9]{64}$/;
-        const read = async (cursor = null, history = []) => {
-            clear();
-            if (!eligible()) return closeKnowledge();
-            if (document.hidden) return;
-            const pending = new AbortController();
-            request = pending;
-            const message = h('p', {role: 'status', text: 'Reading basic topics…'});
-            body.append(message);
-            try {
-                const endpoint = url.edit('/npc/' + id + '/worldknowledge-map');
-                const data = await api.json(endpoint + (cursor ? '?cursor=' + cursor : ''), {signal: pending.signal});
-                if (pending.signal.aborted || request !== pending) return;
-                if (!eligible()) return closeKnowledge();
-                if (data.ok !== true || data.npc_id !== id || data.scope !== 'factory_basic_subset'
-                    || typeof data.cursor !== 'string' || !cursorPattern.test(data.cursor)
-                    || (cursor ? data.cursor !== cursor : !data.cursor.startsWith('0.'))
-                    || (data.next_cursor !== null && (typeof data.next_cursor !== 'string'
-                        || !cursorPattern.test(data.next_cursor) || data.next_cursor.slice(-64) !== data.cursor.slice(-64)
-                        || BigInt(data.next_cursor.split('.')[0]) <= BigInt(data.cursor.split('.')[0])))
-                    || !Array.isArray(data.items) || data.items.length > 64
-                    || !data.items.every(item => item?.access === 'basic' && causes.has(item.cause) && typeof item.topic === 'string'
-                        && item.topic.trim() && item.topic.length <= 256 && !/[\x00-\x1f\x7f]/.test(item.topic)
-                        && typeof item.category === 'string' && /^[a-z_]{1,32}$/.test(item.category))) throw new Error();
-                if (data.items.length) showTopics(body, data.items, name, current.record);
-                else message.textContent = 'No supported topics on this page.';
-                const page = h('small', {tabindex: '-1', role: 'status', text: 'Page ' + (history.length + 1)
-                    + (data.next_cursor ? ' · More candidates to check' : ' · End of catalog')});
-                const tools = h('div', {class: 'wk-tools'}, page);
-                if (history.length) {
-                    const previous = h('button', {type: 'button', text: 'Previous Page'});
-                    previous.onclick = () => read(history.at(-1), history.slice(0, -1));
-                    tools.append(previous);
-                }
-                if (data.next_cursor) {
-                    const next = h('button', {type: 'button', text: 'Next Page'});
-                    next.onclick = () => read(data.next_cursor, [...history, data.cursor]);
-                    tools.append(next);
-                }
-                body.prepend(tools);
-                if (cursor) page.focus();
-            } catch (error) {
-                if (pending.signal.aborted || request !== pending) return;
-                body.replaceChildren(message);
-                reload.focus();
-                message.textContent = error.status === 403 ? 'Management access required.'
-                    : error.status === 404 ? 'Record or save unavailable. Reload to start again.'
-                        : 'Could not verify basic topics. Try reloading.';
-            }
-        };
+
         back.onclick = closeKnowledge;
-        reload.onclick = () => read();
         modal.oncancel = event => { event.preventDefault(); closeKnowledge(); };
         dialog.addEventListener('close', closeKnowledge, options);
         signal.addEventListener('abort', closeKnowledge, options);
         form.addEventListener('submit', closeKnowledge, options);
         form.addEventListener('input', closeKnowledge, options);
-        document.addEventListener('visibilitychange', () => read(), options);
         window.addEventListener('pagehide', closeKnowledge, options);
         window.addEventListener('popstate', closeKnowledge, options);
         modal.showModal();
         back.focus();
-        read();
+
+        if (window.SynthNpcKnowledgeMap?.mount) {
+            mapHandle = window.SynthNpcKnowledgeMap.mount(body, {
+                npcId: id,
+                npcName: name,
+                portraitUrl,
+                apiBase: url.edit(''),
+                onClose: closeKnowledge,
+            });
+        } else {
+            body.replaceChildren(h('p', {role: 'alert', text: 'World Knowledge Map script failed to load.'}));
+        }
     });
-
-    // Only draw causes and topics verified on the current cursor page.
-    const showTopics = (body, items, name, record) => {
-        const label = value => value.replaceAll('_', ' ');
-        const search = h('input', {type: 'search', placeholder: 'Filter this page', 'aria-label': 'Filter this page by topic, category or access', autocomplete: 'off'});
-        const count = h('small', {role: 'status'});
-        const list = h('div', {class: 'wk-list', role: 'group', 'aria-label': 'Topics. Use arrow keys, Home or End.'});
-        const web = h('div', {class: 'wk-web', role: 'group', 'aria-label': 'Access map. Use arrows to navigate and Enter to open.'});
-        const trail = h('div', {class: 'wk-tools wk-trail'});
-        const initialsOf = value => value.trim().split(/[\s-]+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
-        const picture = portrait(record, initialsOf(name) || '?');
-        let branch, category;
-        const detail = h('div', {class: 'wk-detail', role: 'status'});
-        const layout = h('div', {}, trail, h('div', {class: 'wk-layout'},
-            h('div', {class: 'wk-stage'}, web), h('div', {class: 'wk-side'}, detail, list)));
-        body.replaceChildren(h('div', {class: 'wk-tools'}, search, count), layout);
-        const entries = items.map((item, index) => ({...item, index}));
-        let selected = 0;
-        const render = () => {
-            const query = label(search.value.trim().toLowerCase());
-            const groups = new Map();
-            for (const item of entries) {
-                if (!label(item.topic + ' ' + item.category + ' ' + causes.get(item.cause)).toLowerCase().includes(query)) continue;
-                if (!groups.has(item.cause)) groups.set(item.cause, []);
-                groups.get(item.cause).push(item);
-            }
-            const visible = [...groups.values()].flat();
-            const n = visible.length;
-            count.textContent = n ? n + ' shown' : 'No matches';
-            layout.hidden = !n;
-            list.replaceChildren();
-            detail.replaceChildren();
-            web.replaceChildren();
-            if (!n) return;
-            const rows = [];
-            const select = (i, focus) => {
-                const {item, row} = rows[i];
-                selected = item.index;
-                for (const entry of rows) {
-                    const active = entry.item === item;
-                    entry.row.tabIndex = active ? 0 : -1;
-                    entry.row.setAttribute('aria-pressed', String(active));
-                }
-                detail.replaceChildren(h('small', {text: label(item.category) + ' / Basic · ' + causes.get(item.cause)}), h('strong', {text: label(item.topic)}));
-                detail.scrollTop = 0;
-                if (branch && branch !== item.cause) {
-                    branch = item.cause;
-                    category = null;
-                }
-                if (category && item.category !== category) category = null;
-                draw(item);
-                if (focus) row.focus();
-                list.scrollTop = row.offsetTop - Math.max(0, (list.clientHeight - row.offsetHeight) / 2);
-            };
-            for (const [cause, members] of groups) {
-                list.append(h('small', {class: 'wk-' + cause}, h('abbr', {text: initialsOf(causes.get(cause)) + ' / '}), causes.get(cause)));
-                for (const item of members) {
-                    const i = rows.length;
-                    const number = String(i + 1).padStart(2, '0');
-                    const row = h('button', {type: 'button', 'aria-label': label(item.topic + ', ' + item.category) + ', basic, ' + causes.get(cause)},
-                        h('span', {text: number}), label(item.topic));
-                    rows.push({item, row});
-                    row.onclick = () => select(i, true);
-                    row.onkeydown = event => {
-                        const next = {ArrowUp: i - 1, ArrowLeft: i - 1, ArrowDown: i + 1, ArrowRight: i + 1, Home: 0, End: n - 1}[event.key];
-                        if (next === undefined) return;
-                        event.preventDefault();
-                        select((next + n) % n, true);
-                    };
-                    list.append(row);
-                }
-            }
-
-            // The active topic determines the fan window, including after list navigation.
-            const draw = active => {
-                const capacity = groups.size === 1 ? 7 : Math.floor(12 / groups.size);
-                const members = groups.get(active.cause);
-                if (members.length > capacity && members.indexOf(active) >= capacity - 1) branch = active.cause;
-                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-                svg.setAttribute('viewBox', '0 0 100 100');
-                svg.setAttribute('preserveAspectRatio', 'none');
-                svg.setAttribute('aria-hidden', 'true');
-                web.replaceChildren(svg);
-                trail.replaceChildren();
-                const nodes = new Map();
-                const centre = [50, 50];
-                const point = (angle, radius) => [50 + radius * Math.sin(angle), 50 - radius * Math.cos(angle)];
-                const move = node => {
-                    for (const entry of nodes.keys()) entry.tabIndex = entry === node ? 0 : -1;
-                    node.focus();
-                };
-                // A single tab stop with sibling, parent and child movement.
-                const node = (kind, title, text, position, parent, action) => {
-                    const button = h('button', {type: 'button', class: kind, title, 'aria-label': title, tabindex: '-1', text});
-                    button.style.left = position[0] + '%';
-                    button.style.top = position[1] + '%';
-                    button.onclick = action;
-                    button.onkeydown = event => {
-                        const siblings = [...nodes.keys()].filter(other => nodes.get(other) === parent);
-                        if (event.altKey || event.ctrlKey || event.metaKey) return;
-                        const next = {
-                            Home: face, ArrowUp: parent, ArrowDown: [...nodes.keys()].find(other => nodes.get(other) === button),
-                            ArrowLeft: siblings.at(siblings.indexOf(button) - 1),
-                            ArrowRight: siblings[(siblings.indexOf(button) + 1) % siblings.length]
-                        }[event.key];
-                        if (!next) return;
-                        event.preventDefault();
-                        move(next);
-                    };
-                    nodes.set(button, parent);
-                    web.append(button);
-                    return button;
-                };
-                const open = (cause, filter, item) => {
-                    branch = cause;
-                    category = filter;
-                    select(visible.indexOf(item), false);
-                    moveToSelection();
-                };
-                const back = () => {
-                    if (category) open(branch, null, active);
-                    else if (branch) open(null, null, members[0]);
-                    else search.focus();
-                };
-                const face = node('wk-face', branch ? 'Back One Level' : 'Filter this page', '', centre, null, back);
-                face.append(picture);
-                face.tabIndex = 0;
-                web.onkeydown = event => {
-                    if (event.key === 'Escape' && branch) {
-                        event.preventDefault();
-                        back();
-                    }
-                };
-                if (branch) {
-                    const reset = h('button', {type: 'button', text: 'All Groups'});
-                    reset.onclick = () => open(null, null, members[0]);
-                    const filter = h('select', {'aria-label': 'Category in ' + causes.get(branch)},
-                        h('option', {value: '', text: 'All Categories'}),
-                        [...new Set(members.map(item => item.category))].map(value => h('option', {value, text: label(value)})));
-                    filter.value = category || '';
-                    filter.onchange = () => {
-                        category = filter.value;
-                        select(visible.indexOf(members.find(item => !category || item.category === category)), false);
-                        trail.querySelector('select').focus();
-                    };
-                    trail.append(reset, h('small', {text: causes.get(branch)}), filter);
-                } else {
-                    trail.append(h('small', {text: 'Open a group / Arrows move / Enter selects'}));
-                }
-                const others = [...groups.keys()].filter(cause => cause !== branch);
-                for (const [cause, topics] of groups) {
-                    const expanded = branch === cause;
-                    const angle = expanded ? 0 : branch
-                        ? Math.PI + (others.indexOf(cause) - (others.length - 1) / 2) * Math.PI / (others.length === 4 ? 3.6 : 3)
-                        : others.indexOf(cause) * Math.PI * 2 / groups.size;
-                    const hub = point(angle, 20);
-                    const connect = (from, to, lit) => {
-                        const path = document.createElementNS(svg.namespaceURI, 'path');
-                        path.setAttribute('class', 'wk-' + cause + (lit ? ' active' : ''));
-                        path.setAttribute('d', 'M' + from.join(' ') + ' L' + to.join(' '));
-                        svg.append(path);
-                    };
-                    connect(centre, hub, cause === active.cause);
-                    const title = causes.get(cause);
-                    const group = node('wk-hub wk-' + cause, title + ', ' + topics.length + ' shown',
-                        title, hub, face, () => expanded ? back() : open(cause, null, topics[0]));
-                    group.replaceChildren(h('span', {text: title}), h('abbr', {title, text: initialsOf(title)}));
-                    group.setAttribute('aria-expanded', String(expanded));
-                    if (branch && !expanded) continue;
-
-                    const pool = category ? topics.filter(item => item.category === category) : topics;
-                    const limit = expanded ? 7 : capacity;
-                    const more = pool.length > limit;
-                    const size = more ? limit - 1 : limit;
-                    const start = expanded ? Math.floor(pool.indexOf(active) / size) * size : 0;
-                    const fan = pool.slice(start, start + size);
-                    if (more) fan.push(null);
-                    const step = Math.min(Math.PI / 6, 2 * Math.PI / (groups.size * capacity));
-                    fan.forEach((item, index) => {
-                        const theta = angle + (index - (fan.length - 1) / 2) * (expanded ? Math.PI / 6 : step);
-                        const end = point(theta, 35);
-                        connect(hub, end, item === active);
-                        if (!item) {
-                            const next = expanded ? start + size : 0;
-                            const first = start + size >= pool.length;
-                            const caption = first ? '1st' : '+' + (pool.length - start - size);
-                            node('wk-more wk-' + cause, expanded ? (first ? 'First Topics' : 'Next Topics') : 'Open ' + title,
-                                caption, end, group, () => open(cause, category, pool[first ? 0 : next]));
-                            return;
-                        }
-                        const i = visible.indexOf(item);
-                        const dot = node('wk-topic wk-' + cause, label(item.topic), String(i + 1).padStart(2, '0'),
-                            end, group, () => {
-                                select(i, false);
-                                moveToSelection();
-                            });
-                        // Keep the outer spoke text upright on both halves of the web.
-                        const left = end[0] < 50;
-                        dot.style.setProperty('--angle', (theta + (left ? 1 : -1) * Math.PI / 2) + 'rad');
-                        dot.append(h('span', {class: left ? 'left' : 'right', text: label(item.topic)}));
-                        dot.setAttribute('aria-pressed', String(item === active));
-                    });
-                }
-            };
-            const moveToSelection = () => {
-                const target = web.querySelector('[aria-pressed=true]');
-                web.querySelector('[tabindex="0"]').tabIndex = -1;
-                target.tabIndex = 0;
-                target.focus();
-            };
-
-
-            select(Math.max(0, visible.findIndex(item => item.index === selected)), false);
-        };
-        search.oninput = () => {
-            branch = category = null;
-            render();
-        };
-        render();
-    };
 
     // A manual selection during startup supersedes the link even if the user closes it.
     let opened = false;

@@ -1,33 +1,72 @@
 {#
-  Control Panel > Diagnostics > World Knowledge Audit (/ui/?section=control&tab=worldknowledgeaudit): recent World
-  Knowledge retrieval decisions, newest first: the topics matched, the articles each character received or was refused,
-  and the fallback's outcome. ui/assets/worldknowledge-audit.js fills it from /api/v1/control/worldknowledge-audit.
-  Read-only; article text is never shown here.
+  Control Panel > Diagnostics > World Knowledge Audit (/ui/?section=control&tab=worldknowledgeaudit):
+  Privacy-preserving 5-column retrieval audit over GET /api/v1/edit/worldknowledge-audit (bounded 1,000-slot ring).
+  Columns: Time, Request ID, Status, Routing, Topics (expandable per-topic decision breakdown).
+  Zero PII: never shows raw player input, NPC names, NPC tags, or article text.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'worldknowledge-audit', class: 'control-view worldknowledge-audit-page', title: 'World Knowledge Audit', note: 'Recent World Knowledge retrieval decisions: topics matched, articles shared or withheld, and fallbacks.'} %}
+{% set page = {
+    key: 'worldknowledge-audit',
+    class: 'control-view worldknowledge-audit-page',
+    title: 'World Knowledge Audit',
+    note: 'Privacy-preserving retrieval audit (up to 1,000 retained decisions): request correlation, status, routing outcome, and per-topic decisions.'
+} %}
 {% block page_tabs %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: 'audit'} %}{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-audit.css">{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css?v=wk-2c">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-audit.css?v=wk-2c">
+{% endblock %}
 {% block page_body %}
 <div class="synth-card worldknowledge-audit-panel">
-<div class="audit-toolbar">
-<nav class="synth-toolbar" aria-label="Decision pages" data-pager hidden>
-    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
-</nav>
-<form class="control-filters" data-filters aria-label="Filter retrieval decisions">
-    <label>Status<select name="status"><option value="">All</option></select></label>
-    <label>Find on this page<input type="search" data-find maxlength="200" placeholder="Input, NPC or topic"></label>
-    <label class="control-check"><input type="checkbox" name="matched" value="1">Matched only</label>
-    <div class="control-filter-actions"><button type="submit" class="synth-btn btn-primary">Apply</button></div>
-</form>
-</div>
-<p class="synth-status" data-status role="status">Loading decisions…</p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Retrieval decisions" data-region hidden>
-    <table class="synth-table">
-        <colgroup><col><col><col><col><col></colgroup>
-        <thead><tr><th scope="col">Time</th><th scope="col">Status</th><th scope="col">NPC</th><th scope="col">Matched topics</th><th scope="col">Request</th></tr></thead>
-    </table>
-</div>
+    <div class="audit-toolbar">
+        <nav class="synth-toolbar" aria-label="Audit pages" data-pager hidden>
+            <button type="button" class="btn-sm" data-previous>Newer</button>
+            <span class="synth-muted" data-range></span>
+            <button type="button" class="btn-sm" data-next>Older</button>
+        </nav>
+        <form class="control-filters" data-filters aria-label="Filter retrieval decisions">
+            <label>Status
+                <select name="status">
+                    <option value="">All</option>
+                </select>
+            </label>
+            <label>Routing
+                <select name="routing_outcome">
+                    <option value="">All</option>
+                </select>
+            </label>
+            <label>Request ID (UUID)
+                <input type="search" name="request_id" maxlength="64" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off">
+            </label>
+            <div class="control-filter-actions">
+                <button type="submit" class="btn-primary">Apply</button>
+                <button type="button" data-clear>Clear</button>
+            </div>
+        </form>
+    </div>
+    <p class="synth-status" data-status role="status">Loading retrieval audit…</p>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="World Knowledge retrieval audit" data-region hidden>
+        <table class="synth-table wk-audit-table">
+            <colgroup>
+                <col class="col-time">
+                <col class="col-request">
+                <col class="col-status">
+                <col class="col-routing">
+                <col class="col-topics">
+            </colgroup>
+            <thead>
+                <tr>
+                    <th scope="col">Time</th>
+                    <th scope="col">Request ID</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Routing</th>
+                    <th scope="col">Topics</th>
+                </tr>
+            </thead>
+            <tbody data-rows></tbody>
+        </table>
+    </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-audit.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-audit.js?v=wk-2c" defer></script>{% endblock %}
