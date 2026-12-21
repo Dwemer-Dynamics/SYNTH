@@ -205,7 +205,7 @@ and their `--check` modes.
 | `creature_bios` | The matching plugin file of the `fallout4-creatures` pack (`data/fallout4_creatures*.json`) and `data/fallout4_creatures_sources.jsonl` | `php bin/catalog-sync.php verify` |
 | `npc_lore` | A `P(...)` entry in `tools/fallout_npc_articles.py` (`keys`, `name`, `aliases`, classes, tags, `basic`, `advanced`; the builder adds the closing sentence) | `python tools/build-fallout-npc-articles.py`, then the SQL builder |
 | `topic_lore`, `factions` | `data/fallout_worldknowledge_parity_v1.csv` row plus the `source` record in `fallout_worldknowledge_sources.jsonl`; update the manifest checksums | `python tools/build-fallout-npc-articles.py` (rewrites the manifest), then the SQL builder |
-| `items` | `data/fallout4_content_pack.json` `items` and `data/fallout4_common_descriptions.csv` | `python tools/build-fallout-content-sql.py` |
+| `items` | `data/fallout4_content_pack.json` `items` and `data/fallout4_common_descriptions.csv`, or the `fallout4-items` pack files (`data/fallout4_items_*.json`, sources in `data/fallout4_items_sources.json`) | `python tools/build-fallout-content-sql.py`, or `php bin/catalog-sync.php verify` for the pack |
 | `quests` | `data/fallout_quest_knowledge_rules.json` `quests` (add participants with exact actor references by hand) | the quest rule loader's existing checks |
 | `quest_rules` | `data/fallout_quest_stage_rules.json` `rules`, plus a row in `docs/QUEST-RULE-COVERAGE.md` | `php bin/quest-stage-rules.php verify` |
 
