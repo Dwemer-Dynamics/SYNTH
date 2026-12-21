@@ -45,6 +45,24 @@ final class ItemDescriptionCustomDao
         );
     }
 
+    /** Which of these upper-case IDs have a custom or stock row under any plugin, in one read.
+     * @param list<string> $ids
+     * @return list<string>
+     */
+    public function describedIds(array $ids): array
+    {
+        if (!$ids || count($ids) > 128) {
+            throw new \InvalidArgumentException('Expected one to 128 item IDs.');
+        }
+        $filter = ' WHERE upper(baseid) IN ('.implode(', ', array_fill(0, count($ids), '?')).')';
+
+        return $this->connection()->fetchFirstColumn(
+            'SELECT upper(baseid) FROM public.core_item_description_custom'.$filter
+            .' UNION SELECT upper(baseid) FROM public.core_item_description'.$filter,
+            array_merge($ids, $ids)
+        );
+    }
+
     /**
      * Serialize absent keys and aliases even with ordinary, uncoordinated CSV and stock DML.
      * Both callbacks must be local, read-only and use this configured catalogue session.

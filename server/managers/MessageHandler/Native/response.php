@@ -914,6 +914,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         && in_array('context.nearby_equipment.v1', $event['capabilities'] ?? [], true)
         && function_exists('synthPromptContextOptionEnabled')
         && synthPromptContextOptionEnabled('enabled_appearance_subsections', 'nearby_equipment')) $statusPayload['nearby_equipment'] = true;
+    // Fitted mod effects (context.item_effects.v1): a flat v2 init that listed it may add mod_form_ids to equipped gear.
+    if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && in_array('context.item_effects.v1', $event['capabilities'] ?? [], true)) $statusPayload['item_effects'] = true;
     // Background place looks (vision.place_background.v1): a flat v2 init that listed it, only while VISION_BACKGROUND_PLACES is on.
     if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')

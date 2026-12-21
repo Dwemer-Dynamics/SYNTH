@@ -249,9 +249,11 @@ struct InventoryItemSnapshot final {
     double weight{};
     std::uint16_t form_type{};
     bool equipped{};
+    // Flat only: runtime FormIDs of the mods fitted to an equipped weapon or armor instance; empty means unknown.
+    std::vector<std::uint32_t> mod_form_ids;
 
     [[nodiscard]] bool valid() const noexcept {
-        return form_id != 0 && !origin_plugin.empty() && origin_plugin.size() <= 255 &&
+        return form_id != 0 && !origin_plugin.empty() && origin_plugin.size() <= 255 && mod_form_ids.size() <= 32 &&
                origin_plugin.find_first_of("/\\") == std::string::npos &&
                (origin_plugin.ends_with(".esm") || origin_plugin.ends_with(".esp") ||
                 origin_plugin.ends_with(".esl")) &&

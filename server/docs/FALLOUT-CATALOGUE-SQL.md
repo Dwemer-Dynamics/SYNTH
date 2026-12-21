@@ -58,6 +58,14 @@ contain 43 named variants alongside fixed equipment. LVLI constructors are never
 seeded as weapon/armor bases. A name or shared carrier identity cannot establish
 the current instance's legendary mods.
 
+The `fallout4-items-named` catalog pack (`fallout4_items_named.json`) ships those
+43 variants. Each row is keyed by its LVLI constructor, so it never matches an
+inventory base, and lists its `display_name` and carrier bases. The equipment
+prompt adds a variant's text beside the base description only when an equipped
+item's display name (ignoring case) and base record both match. The base row,
+stock or yours, is never replaced. A legendary effect comes only from the item's
+own fitted mods (`context.item_effects.v1`), never from the variant row.
+
 Use the four-column common descriptions CSV for the existing descriptions uploader.
 This selected catalogue is not a complete equipment census. Unresolved/cut records
 are withheld. Proposed possession/familiarity recognition controls remain separate

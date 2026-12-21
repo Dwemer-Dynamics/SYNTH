@@ -159,7 +159,8 @@ function synth_protocol_validate_action_result($value, string $field, int $versi
     return $value;
 }
 
-function synth_protocol_validate_inventory_item($value, string $field): array
+// $mods admits a v2 actor state's optional fitted mod FormIDs (context.item_effects.v1) on an equipped weapon or armor.
+function synth_protocol_validate_inventory_item($value, string $field, bool $mods = false): array
 {
     if (!synth_protocol_is_object($value)) {
         synth_protocol_fail('invalid_inventory_item', 422, [['field' => $field, 'issue' => 'object_required']]);
@@ -167,9 +168,16 @@ function synth_protocol_validate_inventory_item($value, string $field): array
     synth_protocol_expect_exact_keys(
         $value,
         ['form_id', 'origin_plugin', 'display_name', 'count', 'value', 'weight', 'form_type', 'equipped'],
-        [],
+        $mods ? ['mod_form_ids'] : [],
         $field
     );
+    $modIds = $value['mod_form_ids'] ?? [];
+    if (array_key_exists('mod_form_ids', $value) && (!is_array($modIds) || !array_is_list($modIds) || $modIds === []
+        || count($modIds) > 32 || ($value['equipped'] ?? null) !== true || !in_array($value['form_type'] ?? null, [29, 43], true)
+        || array_filter($modIds, static fn($id): bool => !is_string($id) || preg_match('/^0x[0-9A-Fa-f]{8}$/D', $id) !== 1) !== []
+        || count(array_unique(array_map('strtoupper', $modIds))) !== count($modIds))) {
+        synth_protocol_fail('invalid_inventory_item', 422, [['field' => $field . '.mod_form_ids', 'issue' => 'invalid']]);
+    }
     $valid = is_string($value['form_id'] ?? null)
         && preg_match('/^0x[0-9A-Fa-f]{8}$/D', $value['form_id']) === 1
         && is_string($value['origin_plugin'] ?? null)
@@ -389,7 +397,8 @@ function synth_protocol_validate_actor_state($value, string $field, int $version
     foreach ($value['inventory'] as $index => $item) {
         $value['inventory'][$index] = synth_protocol_validate_inventory_item(
             $item,
-            $field . '.inventory.' . $index
+            $field . '.inventory.' . $index,
+            $version === 2
         );
     }
     if (!is_array($value['factions'] ?? null) || !array_is_list($value['factions']) ||

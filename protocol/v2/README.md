@@ -390,6 +390,15 @@ addressed target keep their ordinary inventory. An NPC whose sample could not be
 actions still require `complete`, so these samples never authorize a gift, trade or equip. See
 `fixtures/valid/context-nearby-equipment.json`.
 
+## Fitted mod effects (2026-12-20)
+
+`context.item_effects.v1` is flat v2 only and is listed in the guarded capability tail. Only an init whose status carries
+`item_effects: true` grants it. A granted client may add `mod_form_ids` to an equipped weapon (form type 43) or armor
+(29) row of `actor_states` inventory: one to 32 distinct runtime FormIDs of the mods fitted to that exact instance, read
+from its own instance data. Absence means unknown, never "no mods". The server renders only catalogue text for the
+first mod it describes (the legendary effects are keyed by their OMOD form) beside the item in the equipment block, and
+keeps raw IDs out of the prompt. Other inventory rows, action results and older peers are unchanged. VR never lists it.
+
 ## Drunk NPC idle
 
 Flat v2 clients with Stumbles enabled offer `npc.drunk_stumble.v1` when the capability list has space.

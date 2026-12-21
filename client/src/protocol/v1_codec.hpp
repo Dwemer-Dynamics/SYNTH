@@ -42,6 +42,8 @@ struct InventoryItem {
     std::int64_t value{};
     double weight{};
     bool equipped{};
+    // context.item_effects.v1: fitted mod FormIDs of an equipped weapon or armor; empty means unknown.
+    std::vector<std::string> mod_form_ids;
 };
 struct FactionMembership {
     std::string form_id, origin_plugin, display_name, editor_id;
@@ -296,6 +298,8 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     std::uint16_t capabilities_max{};
     // context.nearby_equipment.v1 (flat): the init grant for equipped-only samples of nearby NPCs.
     bool nearby_equipment{};
+    // context.item_effects.v1 (flat): the init grant for fitted mod FormIDs on equipped gear.
+    bool item_effects{};
     // vision.place_background.v1 (flat): the init grant for place_describe captures of a new location.
     bool place_vision{};
     // Beside place_vision: the lowercase worldspace|location keys of places that already have a look; none when unsaid.
@@ -989,7 +993,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "manual_group", "worn_gear", "observed_deaths", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1133,6 +1137,12 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).worn_gear = boolean(payload, "worn_gear");
         if (payload.find("nearby_equipment"))
             std::get<Status>(line.payload).nearby_equipment = boolean(payload, "nearby_equipment");
+        if (payload.find("item_effects")) {
+            const auto& code = std::get<Status>(line.payload).code;
+            if (!boolean(payload, "item_effects") || !code.starts_with("init_") || !code.ends_with("_accepted"))
+                throw std::invalid_argument{"invalid item_effects"};
+            std::get<Status>(line.payload).item_effects = true;
+        }
         if (payload.find("manual_group"))
             std::get<Status>(line.payload).manual_group = boolean(payload, "manual_group");
         if (payload.find("place_vision"))
@@ -1479,12 +1489,19 @@ inline json::Value actor_state_value(const ActorState& value) {
     json::Value::Array inventory;
     inventory.reserve(value.inventory.size());
     for (const auto& item : value.inventory) {
-        inventory.emplace_back(json::Value{object({
+        auto row = object({
             {"form_id", item.form_id}, {"origin_plugin", item.origin_plugin},
             {"display_name", item.display_name}, {"count", item.count},
             {"value", item.value}, {"weight", item.weight},
             {"form_type", item.form_type}, {"equipped", item.equipped},
-        })});
+        });
+        if (!item.mod_form_ids.empty()) {
+            json::Value::Array mods;
+            mods.reserve(item.mod_form_ids.size());
+            for (const auto& mod : item.mod_form_ids) mods.emplace_back(mod);
+            row.emplace_back("mod_form_ids", json::Value{std::move(mods)});
+        }
+        inventory.emplace_back(json::Value{std::move(row)});
     }
     json::Value::Array factions;
     factions.reserve(value.factions.size());
@@ -3022,6 +3039,14 @@ inline std::string encode_context(const EventContext& context, std::string playt
                 throw std::invalid_argument{"explicit wait state capability was not negotiated"};
             if (state.inventory.size() > inventory_limit)
                 throw std::invalid_argument{"inventory exceeds context capability limit"};
+            if (std::ranges::any_of(state.inventory, [](const auto& item) { return !item.mod_form_ids.empty(); }) &&
+                (context.protocol_version != 2 || context.runtime_variant != "flat" ||
+                 std::ranges::find(context.capabilities, "context.item_effects.v1") == context.capabilities.end() ||
+                 std::ranges::any_of(state.inventory, [](const auto& item) {
+                     return !item.mod_form_ids.empty() && (!item.equipped || (item.form_type != 29 && item.form_type != 43) ||
+                         item.mod_form_ids.size() > 32);
+                 })))
+                throw std::invalid_argument{"fitted mod FormIDs require the negotiated item effects capability"};
             if (state.combat_target && (context.protocol_version != 2 ||
                 std::ranges::find(context.capabilities, "context.combat_targets") == context.capabilities.end()))
                 throw std::invalid_argument{"combat target capability was not negotiated"};

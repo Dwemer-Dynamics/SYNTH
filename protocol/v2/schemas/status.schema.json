@@ -341,6 +341,10 @@
       "$comment": "context.nearby_equipment.v1 (flat): equipped-only gear of nearby NPCs may ride later dialogue contexts",
       "type": "boolean"
     },
+    "item_effects": {
+      "$comment": "context.item_effects.v1 (flat): equipped weapon and armor rows of later actor states may carry mod_form_ids",
+      "const": true
+    },
     "place_vision": {
       "$comment": "vision.place_background.v1 (flat): the game may send place_describe captures of a new location",
       "const": true

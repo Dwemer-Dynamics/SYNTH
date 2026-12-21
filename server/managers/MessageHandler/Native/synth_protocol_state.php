@@ -2327,7 +2327,8 @@ function synth_protocol_prompt_actor_states(
         } else {
             $inventory = synth_protocol_select_inventory_items($inventory, $query);
         }
-        $state['inventory'] = $inventory;
+        // Fitted mod FormIDs only feed the equipment block's effect lookup.
+        $state['inventory'] = array_map(static function ($item) { if (is_array($item)) unset($item['mod_form_ids']); return $item; }, $inventory);
         $state['inventory_observation']=$observation==='complete' && count($inventory)<$observedCount ? 'partial' : $observation;
         // Only the catalogue-backed biography and nearby groups may present memberships.
         // The frozen wire sample includes unverified owners and has no visibility decisions.
