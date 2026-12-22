@@ -41,6 +41,10 @@
         destination = action;
         life.clear();
         command(action);
+    }, (act, slot, roster) => {
+        const ticket = ++request;
+        command('bglWrite', act === 'enrol' ? {act} : {act, slot, roster}, ticket);
+        return ticket;
     });
     const diaries = createDiaryReader(byId, (role, direction, retryOf) => {
         const ticket = ++request;
@@ -718,7 +722,7 @@
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 master.hidden = true;
-                life.open(can('lifeDashboard'));
+                life.open(can('lifeDashboard'), undefined, false, undefined, wheelNpc?.name);
             };
             byId('shortcuts').append(button);
         }
@@ -1085,7 +1089,7 @@
                     if (session !== owner || wheel.hidden || profile.hidden || destination || disconnected ||
                         pendingClose || !can('chat') || !can('profileRefresh')) return;
                     enterWheelSlot('lifeProfile');
-                });
+                }, wheelNpc?.name);
                 return;
             }
             if (action === 'menu') {
@@ -2116,6 +2120,7 @@
         if (data.type === 'hudCorners') return receiveHud(data);
         if (data.type === 'voiceProgress') return voiceProgress(data);
         if (data.type === 'bglPage') return life.receive(data);
+        if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
         if (data.type === 'menuScale') {
             if (Number.isInteger(data.percent) && data.percent >= 100 && data.percent <= 200 &&

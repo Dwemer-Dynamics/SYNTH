@@ -256,7 +256,8 @@ public:
              !request.body.starts_with(R"({"type":"settings.known.detail.v2",)"))))
             return {TransportFailure::protocol_error, {}};
         const bool reader = known || globals || request.target == "/api/v1/diary/page" ||
-            request.target == "/api/v1/context/exchange" || request.target == "/api/v1/bgl/page";
+            request.target == "/api/v1/context/exchange" || request.target == "/api/v1/bgl/page" ||
+            request.target == "/api/v1/bgl/action";
         const bool recent = request.target == "/api/v1/context/history-recent-delete";
         if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent &&
             request.target != "/api/v1/dialogue/suggestions" && request.target != "/api/v1/dialogue/scene-note") ||
@@ -309,6 +310,7 @@ private:
         if (direct && request.target == "/api/v1/bgl/page") {
             headers += L"X-SYNTH-BGL-Roster: enrollment-v1\r\n";
             headers += L"X-SYNTH-BGL-Observation: snapshot-v1\r\n";
+            headers += L"X-SYNTH-BGL-Columns: roster-v2\r\n";
         }
         if (!request.content_type.empty())
             headers += L"Content-Type: " + detail::utf8_to_wide(request.content_type) + L"\r\n";

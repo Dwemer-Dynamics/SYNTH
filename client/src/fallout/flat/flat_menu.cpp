@@ -555,6 +555,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         diary.back();
         return life.start(*owner, *event.life, target.session, previous.serial);
     }
+    if (event.life_write) {
+        if (scene->player().playthrough_id() != target.playthrough_id || frozen.empty()) return false;
+        // A stale slot or a second action while one is pending is answered as not sent; the menu stays open.
+        if (life.startWrite(*owner, *event.life_write, target.session, previous.serial, frozen.front())) return true;
+        return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
+    }
     if (event.diary) {
         life.back();
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
@@ -1519,6 +1525,10 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                 return client::MenuLife::wheelSlot(page, context, *now, frozen.front(), *recipient);
             };
             if (!life.poll(*owner, session, codec, reply, resolve)) return failure();
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+            reply.clear();
+            if (!life.pollWrite(*owner, session, codec, reply)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
         } catch (...) { return failure(); }

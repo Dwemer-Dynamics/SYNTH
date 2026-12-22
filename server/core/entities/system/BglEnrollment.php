@@ -73,6 +73,12 @@ final class BglEnrollment
     }
 
     /** @return array{id: int, form_id: string, plugin: string, name: string}|null */
+    public static function identityByForm(?object $db, string $playthroughId, string $formId, string $plugin): ?array
+    {
+        return BglEnrollmentDao::current($db)->identityByForm($playthroughId, $formId, $plugin);
+    }
+
+    /** @return array{id: int, form_id: string, plugin: string, name: string}|null */
     public static function identity(?object $db, string $playthroughId, int $identityId): ?array
     {
         return BglEnrollmentDao::current($db)->identity($playthroughId, $identityId);

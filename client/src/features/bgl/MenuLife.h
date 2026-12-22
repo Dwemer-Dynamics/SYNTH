@@ -16,10 +16,21 @@ namespace synth::client {
 class MenuLife final {
     using Clock = std::chrono::steady_clock;
     using Action = MenuBridgeCodec::BglAction;
+    using WriteAction = MenuBridgeCodec::BglWriteAction;
     struct Result {
         std::optional<BglPage> page;
         std::atomic_bool done{};
     };
+    struct WriteResult {
+        std::optional<std::string> outcome;
+        std::atomic_bool done{};
+    };
+    // One row action at a time. It survives roster refreshes so its outcome still reaches the page.
+    std::shared_ptr<WriteResult> writing;
+    std::unique_ptr<core::CancellationSource> writeChild;
+    Clock::time_point writeDeadline{};
+    WriteAction currentWrite;
+    std::uint64_t writeOpening{};
     std::shared_ptr<Result> pending;
     std::unique_ptr<core::CancellationSource> child;
     Clock::time_point deadline{};
@@ -30,6 +41,7 @@ class MenuLife final {
     bool more{};
 
     void cancel();
+    void cancelWrite();
     bool prepare(const Action& argAction, const core::CancellationToken& argSession, std::uint64_t argOpening);
 
 public:
@@ -47,6 +59,7 @@ public:
     bool start(Owner& argOwner, const Action& argAction, const core::CancellationToken& argSession, std::uint64_t argOpening) {
         if (argAction.direction == "back") {
             back();
+            cancelWrite();
             return true;
         }
         if (!receipt || argSession.is_cancelled() || !argOwner.background_life_allowed() ||
@@ -57,6 +70,53 @@ public:
                 slot->done.store(true, std::memory_order_release);
             })) pending->done.store(true, std::memory_order_release);
         return true;
+    }
+
+    // Run and Remove name a slot of the displayed roster binding; Enrol names the menu's own NPC.
+    template<class Owner>
+    bool startWrite(Owner& argOwner, const WriteAction& argAction, const core::CancellationToken& argSession,
+                    std::uint64_t argOpening, const integration::PromptTarget& argNpc) {
+        if (writing || !receipt || argSession.is_cancelled() || !argOwner.background_life_allowed() ||
+            argOwner.diary_receipt(argSession) != receipt) return false;
+        BglWrite write{argOpening, argAction.request, argAction.act, {}, {}, {}};
+        if (argAction.act == "enrol") {
+            if (!argNpc.form_id || argNpc.origin_plugin.empty()) return false;
+            write.form = core::runtime_form_text(argNpc.form_id);
+            write.plugin = argNpc.origin_plugin;
+        } else if (argOpening != currentRead.opening || argAction.roster.empty() || argAction.roster != currentAction.roster ||
+                   !argAction.slot || argAction.slot > actors.size()) {
+            return false;
+        } else {
+            write.actor = actors[argAction.slot - 1];
+        }
+        writeChild = std::make_unique<core::CancellationSource>(argSession);
+        writing = std::make_shared<WriteResult>();
+        currentWrite = argAction;
+        writeOpening = argOpening;
+        writeDeadline = Clock::now() + std::chrono::seconds{18};
+        if (!argOwner.write_life(std::move(write), receipt, writeChild->token(), [slot = writing](std::optional<std::string> argOutcome) {
+                slot->outcome = std::move(argOutcome);
+                slot->done.store(true, std::memory_order_release);
+            })) writing->done.store(true, std::memory_order_release);
+        return true;
+    }
+
+    // Publish one finished row action. A write the server may have stored is never reported as refused.
+    template<class Owner, class Codec>
+    bool pollWrite(Owner& argOwner, const core::CancellationToken& argSession, const Codec& argCodec, std::string& argReply) {
+        if (!writing) return true;
+        if (argSession.is_cancelled() || !argOwner.background_life_allowed()) return false;
+        if (argCodec.opening().serial != writeOpening) {
+            cancelWrite();
+            return true;
+        }
+        const bool expired = Clock::now() >= writeDeadline;
+        if (!expired && !writing->done.load(std::memory_order_acquire)) return true;
+        auto outcome = !expired && writing->outcome ? *writing->outcome : std::string{"unknown"};
+        const auto action = currentWrite;
+        cancelWrite();
+        argReply = argCodec.life_write(action, std::move(outcome));
+        return !argReply.empty();
     }
 
     // Only snapshot-v1 joins enrollment to a unique acknowledged actor by full form AND plugin.

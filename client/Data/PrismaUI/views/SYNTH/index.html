@@ -58,6 +58,11 @@
             <button id="life-close" aria-label="Close" title="Close (Esc)">×</button>
         </header>
         <p id="home-target" hidden></p>
+        <div id="life-bar" hidden>
+            <p id="life-target"></p>
+            <button id="life-enrol" type="button" hidden>Enrol</button>
+            <p id="life-write-status" role="status" aria-live="polite"></p>
+        </div>
         <div id="life-summary"><span></span></div>
         <div id="life-content" role="tabpanel" aria-labelledby="life-roster">
             <div id="life-heading">
@@ -66,7 +71,7 @@
                 <p id="life-status" role="status"></p>
                 <button id="life-retry" hidden>Retry</button>
             </div>
-            <div id="life-columns" hidden><span>NPC</span><span>Form ID</span><span id="life-state-heading">State</span></div>
+            <div id="life-columns" hidden><span>NPC</span><span>Routine</span><span>State</span><span>Last Seen</span><span>Last Run</span><span class="life-sr-only">Actions</span></div>
             <div id="life-body" tabindex="0" aria-label="Background Life entries">
                 <div id="life-list"></div>
                 <button id="life-older" hidden>Load More</button>

@@ -5,14 +5,25 @@ declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
+use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglHistory;
 use Synth\Core\Entities\System\BglLife;
+use Synth\Core\Entities\System\NpcSchedule;
+use Synth\Managers\ContextManager\AdventureJournal;
+use Synth\Managers\NpcTaskManager\NpcTaskActions;
 
 final class BglPage
 {
+    // What a staying NPC does, in the roster's words, for drive actions and routine activities.
+    private const STAY_WORDS = ['work' => 'Working at', 'sell' => 'Trading at', 'buy' => 'Trading at', 'socialize' => 'With others at',
+        'rest' => 'Resting at', 'sleep' => 'Sleeping at'];
+
+    // A columns roster answer may be this large; the native decoder takes the same ceiling.
+    public const COLUMNS_BYTES = 262144;
+
     // A page is relative to the exact roster selection and history revision. Names never select actors.
-    public static function read(array $input, bool $enrollment = false, bool $observations = false): array
+    public static function read(array $input, bool $enrollment = false, bool $observations = false, bool $columns = false): array
     {
         $keys = array_keys($input);
         sort($keys);
@@ -39,9 +50,12 @@ final class BglPage
             }
         }
 
-        return BglHistory::nativePage($input, static function () use ($input, $enrollment, $observations): array {
+        $columns = $columns && $observations && $enrollment;
+
+        return BglHistory::nativePage($input, static function () use ($input, $enrollment, $observations, $columns): array {
             $pt = $input['playthrough_id'];
             $roster = BglEnrollment::roster(null, $pt, false, BglRoster::MAX_LISTED + 1);
+            $live = $columns && $input['actor'] === '' ? self::liveColumns($pt, $input['session_id']) : null;
             $samples = [];
             if ($observations && $enrollment && $input['actor'] === '') {
                 foreach (BglHistory::observations($input) as $sample) {
@@ -59,8 +73,7 @@ final class BglPage
                     throw new \DomainException();
                 }
                 $names[$form] = $name;
-                $actor = hash('sha256', json_encode([$pt, $input['session_id'], $input['generation'],
-                    $input['context_request_id'], $input['opening'], $form, $row['npc_plugin'], $name], JSON_THROW_ON_ERROR));
+                $actor = self::handle($input, $form, $row['npc_plugin'], $name);
                 if ($input['actor'] === '') {
                     $display = ['actor' => $actor, 'form' => $form, 'name' => mb_strcut($name, 0, 192, 'UTF-8')];
                     // Position samples cannot prove the actor's plugin or load.
@@ -80,6 +93,9 @@ final class BglPage
                                     default => null,
                                 }] : null;
                         }
+                        if ($live !== null) {
+                            $display += self::columns($pt, $row, $live);
+                        }
                     }
                     $actors[] = $display;
                 }
@@ -91,7 +107,8 @@ final class BglPage
             if ($input['actor'] === '') {
                 $reply += ['rows' => $actors, 'revision' => '', 'more' => false];
                 // Match synthApiSend including its trailing newline and the native decoder's byte ceiling.
-                if (strlen(json_encode($reply, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) >= 131072) {
+                if (strlen(json_encode($reply, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
+                    >= ($live !== null ? self::COLUMNS_BYTES : 131072)) {
                     throw new \DomainException();
                 }
                 return $reply;
@@ -118,5 +135,83 @@ final class BglPage
 
             return $reply + ['rows' => $entries, 'revision' => $revision, 'more' => count($rows) > $offset + 10];
         });
+    }
+
+    // The opaque actor handle of one roster NPC, valid only for this opening of this context.
+    public static function handle(array $input, string $form, string $plugin, string $name): string
+    {
+        return hash('sha256', json_encode([$input['playthrough_id'], $input['session_id'], $input['generation'],
+            $input['context_request_id'], $input['opening'], $form, $plugin, $name], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * What every columns row shares: the load, its game minute, the drive rules, the newest runs, the waiting Run now
+     * requests and the journal that names game times.
+     *
+     * @return array{load: ?array, minute: ?int, rules: array, runs: array, pending: array<string, true>, journal: AdventureJournal}
+     */
+    private static function liveColumns(string $pt, string $sessionId): array
+    {
+        $load = BglLife::load(null, $sessionId, $pt);
+        $gamets = $load['gamets'] ?? BglEnrollment::newestGamets(null, null, $pt);
+        $day = (int) round(NpcTaskActions::GAMETS_PER_HOUR * 24);
+
+        return ['load' => $load, 'minute' => $gamets === null ? null : intdiv(($gamets % $day) * 1440, $day),
+            'rules' => BglActivity::rules(null, $pt), 'runs' => $load === null ? [] : BglLife::lastRuns(null, $pt, $load),
+            'pending' => array_fill_keys(BglLife::waitingRunRequests(null, $pt), true), 'journal' => new AdventureJournal()];
+    }
+
+    /**
+     * CHIM 4's roster columns for one enrolled NPC: its routine in words, what Background Life has it do now (travel, stay
+     * or its own routine), where and when it was last seen, its last run and whether a Run now waits.
+     *
+     * @param array<string, mixed> $row a BglEnrollment::roster() row
+     * @param array<string, mixed> $live liveColumns()
+     * @return array<string, mixed>
+     */
+    private static function columns(string $pt, array $row, array $live): array
+    {
+        $form = (string) $row['npc_form_id'];
+        $plugin = (string) $row['npc_plugin'];
+        $journal = $live['journal'];
+        $own = array_filter(NpcSchedule::forNpc(null, $pt, $form, $plugin),
+            static fn (array $entry): bool => $entry['activity'] !== NpcSchedule::MEET);
+        $rule = $live['rules'][$form] ?? ['drive' => 'none'];
+        $routine = ($own === [] ? 'Standard schedule' : 'Daily schedule') . ' · ' . ($rule['drive'] !== 'none' ? 'Drive' : 'Observe');
+
+        // A driven NPC's newest own activity of the last game day is what it does now; otherwise its running routine.
+        $state = 'own';
+        $doing = '';
+        if ($rule['drive'] !== 'none' && $live['load'] !== null) {
+            $since = $live['load']['gamets'] - BglInnerLife::GAMETS_PER_DAY;
+            foreach (BglActivity::recent(null, $pt, $form, $live['load'], $since, 1) as $act) {
+                if ($act['status'] === 'done' && !$act['as_other']) {
+                    $state = $act['action'] === 'travel' ? 'travel' : 'stay';
+                    $where = $act['place_name'] !== '' ? $act['place_name'] : 'an unknown place';
+                    $doing = $state === 'travel' ? 'To ' . $where : (self::STAY_WORDS[$act['action']] ?? 'At') . ' ' . $where;
+                }
+            }
+        }
+        if ($state === 'own' && $live['minute'] !== null) {
+            $running = BglRoster::runningRoutine($pt, $form, $plugin, $live['minute']);
+            if ($running !== null) {
+                $doing = (self::STAY_WORDS[$running['activity']] ?? 'At') . ' ' . $running['place'];
+            }
+        }
+        $place = $row['seen_at'] === null ? '' : trim((string) ($row['location_name'] ?? $row['cell_name'] ?? $row['worldspace_name'] ?? ''));
+        $run = $live['runs'][$form] ?? null;
+        $loaded = $row['loaded'];
+
+        return [
+            'routine' => $routine,
+            'state' => $state,
+            'doing' => mb_strcut($doing, 0, 192, 'UTF-8'),
+            'place' => $place === '' ? null : mb_strcut($place, 0, 128, 'UTF-8'),
+            'seen' => $row['seen_at'] === null ? null : ['date' => $journal->dateTimeOf($row['seen_gamets']) ?? '',
+                'near' => $loaded === true || $loaded === 't' || $loaded === 1 || $loaded === '1'],
+            'lastRun' => $run === null ? null : ['status' => $run['status'] === 'done' ? 'done' : 'failed',
+                'manual' => $run['manual'], 'date' => $journal->dateTimeOf($run['gamets']) ?? ''],
+            'runPending' => isset($live['pending'][$form]),
+        ];
     }
 }

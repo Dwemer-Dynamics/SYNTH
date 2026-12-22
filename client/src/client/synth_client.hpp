@@ -1762,7 +1762,7 @@ public:
         return result;
     }
 
-    // Network worker: settings/globals, bgl/page, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
+    // Network worker: settings/globals, bgl/page, bgl/action, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
@@ -1812,9 +1812,9 @@ private:
         if (globals && (!grant || !globalsAllowed())) return {409, {}};
         const bool suggestions = route == "dialogue/suggestions";
         if (suggestions && !suggestions_ready()) return {409, {}};
-        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "context/exchange";
+        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "bgl/action" || route == "context/exchange";
         if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
-        if (route == "bgl/page" && !background_life_allowed()) return {409, {}};
+        if ((route == "bgl/page" || route == "bgl/action") && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();

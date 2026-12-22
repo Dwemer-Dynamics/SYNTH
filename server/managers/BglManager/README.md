@@ -26,6 +26,18 @@ A null `snapshot` means the latest acknowledged context has no attributable samp
 Otherwise its only field is `inCombat`, a boolean at capture time or null if unknown.
 The sample may be old. It cannot establish current availability, last seen or last run.
 
+With both headers, also send `X-SYNTH-BGL-Columns: roster-v2` for CHIM 4's roster columns on every row: `routine`
+(schedule and control words), `state` (`travel`, `stay` or `own`), `doing` (what Background Life or the running routine
+has the NPC do, or empty), `place` and `seen` (`date`, `near`) of the newest position, `lastRun` (`status` `done` or
+`failed`, `manual`, `date`) and `runPending`. A columns answer may reach 256 KiB.
+
+`POST /api/v1/bgl/action` (`bgl.action.v1`) is the roster's only write. It carries the same receipt fields plus
+`opening`, `request_id`, `action` and either `actor` (a handle from this opening's roster, for `run` and `remove`) or
+`form_id` and `origin_plugin` (the menu's NPC, for `enrol`). The receipt must still be the active session's latest
+context. The answer echoes the request with one `outcome`: `queued`, `already_pending`, `not_on_roster`,
+`life_disabled` or `no_game_time` for a run; `removed` or `not_on_roster` for a removal; `enrolled`,
+`already_enrolled`, `full` or `unknown_npc` for an enrolment.
+
 History uses the actor handle from this opening and pages through the newest 100 eligible
 records, ten at a time. A changed history revision requires a fresh read. This route does
 not grant dashboard access or change enrollment, rules or activity.
