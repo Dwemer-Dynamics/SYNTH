@@ -3,8 +3,8 @@
 // Player-confirmed actions (contract: protocol/v2/README.md, "Player-confirmed actions and action receipts").
 //
 // The narrator's cheat actions (director_command, spawn_caps, spawn_item, teleport_actor, kill_target, bring_npc) are
-// never run on receipt. The game shows the server's one-line summary in a Yes/Cancel box and runs the action only on
-// Yes, and only while the scene the action was bound to still stands. Every way the box can end has exactly one receipt:
+// never run on receipt. The game shows the server's one-line summary in an Allow/Cancel box and runs the action only on
+// Allow, and only while the scene the action was bound to still stands. Every way the box can end has exactly one receipt:
 //
 //   Yes, and it ran                    succeeded   applied   / command_run
 //   Cancel, or the box was closed      cancelled   cancelled / player_cancel

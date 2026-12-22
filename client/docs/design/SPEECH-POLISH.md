@@ -23,7 +23,7 @@ its one-shot facing and text fallback for NPC audio ([NPC-SPEECH-OWNERSHIP.md](N
 
 Flat polls bound keys once per update while the game process has focus. Menus and framework
 input capture suppress shortcuts and recording. Release a held key before pressing it again
-after a focus change, settings reload or blocked action. Hold to Talk can finish only its own
+after a focus change, settings reload or blocked action. Push-to-Talk can finish only its own
 take. Open Mic keeps its speech and silence boundaries when it already owns the device.
 
 A skipped input pass or a gap of at least one second discards the take on the next update.
@@ -33,11 +33,11 @@ unnoticed. Only completed recordings use the existing submission path.
 ## Microphone picker
 
 - The setting holds a Windows endpoint ID (the same ID CHIM_4 stores). Empty means the Windows default.
-- One device serves both Hold to Talk and Open Mic. CHIM_4 lets open mic use a different device; SYNTH
+- One device serves both Push-to-Talk and Open Mic. CHIM_4 lets open mic use a different device; SYNTH
   has one microphone owner, so it keeps one setting.
 - The picker lists connected recording devices, Windows default first, read when the list is opened,
   not every frame. A saved device that is not connected shows as *Saved microphone (not connected)*.
-- A chosen device that is unplugged is never replaced by another device. Hold to Talk reports
+- A chosen device that is unplugged is never replaced by another device. Push-to-Talk reports
   *microphone is unavailable*; open mic retries every 5 seconds instead of every frame.
 - Both lanes log the devices once at load (`SYNTH microphone device: name=... id=...`) so the ID can be
   copied into the INI on VR.

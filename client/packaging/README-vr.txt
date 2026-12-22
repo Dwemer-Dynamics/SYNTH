@@ -30,12 +30,12 @@ controller or headset rebinding surface, and SYNTH does not check INI keys for d
 or for conflicts with the game or other mods.
 
   TalkToNPC       Sends 1-4096 characters of clipboard text
-  ToggleVoice     Hold to Talk; also needs [Input] PushToTalkEnabled=true
+  ToggleVoice     Push-to-Talk; also needs [Input] PushToTalkEnabled=true
   StopTalking     Halt AI Actions
   SYNTHControl    Opens the server dashboard in the desktop browser and retries the
                   server settings check
   OpenMicMute     Open mic mute for this session only; [OpenMic] Muted is the saved value
-  ManualActivate  Manual AI Activate for the targeted NPC
+  ManualActivate  Activate NPC for the targeted NPC
   PipVision       Tap, double-tap or hold gesture is dispatched; whether a VR capture is
                   accepted and usable is not yet verified
   WriteDiary      Requests a diary entry for the NPC your right controller points at,

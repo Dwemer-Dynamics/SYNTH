@@ -180,11 +180,12 @@ namespace synth {
     }
 
     std::string ChatPanel::statusLine(const Status& argStatus) {
-        if (!argStatus.session) return "SYNTH: no game loaded";
-        std::string line = argStatus.connected ? "SYNTH: connected" : "SYNTH: not connected";
-        if (!argStatus.speaker.empty()) line += " | " + argStatus.speaker + " is speaking";
-        if (argStatus.pending != 0) line += " | " + std::to_string(argStatus.pending) + (argStatus.pending == 1 ? " reply" : " replies") + " pending";
-        if (argStatus.queued != 0) line += " | " + std::to_string(argStatus.queued) + " queued";
+        // Short sentences instead of pipes, ASCII only so every HUD font can show it.
+        if (!argStatus.session) return "SYNTH: No game loaded.";
+        std::string line = argStatus.connected ? "SYNTH connected." : "SYNTH not connected.";
+        if (!argStatus.speaker.empty()) line += " " + argStatus.speaker + " is speaking.";
+        if (argStatus.pending != 0) line += " " + std::to_string(argStatus.pending) + (argStatus.pending == 1 ? " reply" : " replies") + " pending.";
+        if (argStatus.queued != 0) line += " " + std::to_string(argStatus.queued) + (argStatus.queued == 1 ? " request" : " requests") + " waiting.";
         return line;
     }
 
