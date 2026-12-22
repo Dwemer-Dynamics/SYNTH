@@ -107,8 +107,8 @@ final class CharacterCreationDao
     }
 
     /**
-     * Takes the placement before the game is asked: the first request stores $key, the name and the asking load, a retry
-     * keeps all three. Null when the revision changed or the character belongs to another playthrough.
+     * Takes the placement before the game is asked: the first request stores $key and the name, a retry keeps both; each
+     * request records the load that asked. Null when the revision changed or the character belongs to another playthrough.
      *
      * @return array{creation_key: string, spawn_name: string, bound_rid: ?string, requested_session: string}|null
      */
@@ -116,7 +116,7 @@ final class CharacterCreationDao
     {
         $row = $this->connection()->fetchAssociative(
             'UPDATE public.core_character_creation SET creation_key = COALESCE(creation_key, CAST(? AS uuid)),
-                spawn_name = COALESCE(spawn_name, ?), requested_session = COALESCE(requested_session, ?), revision = revision + 1
+                spawn_name = COALESCE(spawn_name, ?), requested_session = ?, revision = revision + 1
              WHERE character_id = ? AND revision = ? AND playthrough_id = ?
              RETURNING creation_key::text AS creation_key, spawn_name, bound_rid, requested_session',
             [$key, $name, $sessionId, $characterId, $revision, $playthroughId]

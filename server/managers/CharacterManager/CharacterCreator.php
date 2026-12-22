@@ -5,10 +5,11 @@
  * POST /api/v1/character/creator. A created character is an ordinary core_npc profile of the loaded playthrough plus a
  * recipe in core_character_creation (face, disposition, protection, outfit and up to 64 items).
  *
- * Operations: list, state, catalog, generate, create, save and spawn. Every request names the loaded game
+ * Operations: list, state, catalog, generate, generate_status, create, save and spawn. Every request names the loaded game
  * (playthrough_id, session_id) and a request_id the native menu minted; a request for another load is refused.
  * The catalog is resources/creator.json (client/plugin/build_creator_catalog.py, from Fallout4.esm) plus the voice types.
- * generate asks the profile connector (CORE_CONNECTOR_PROFILES) once and stores nothing. spawn reserves one placement
+ * generate queues one draft for the character-generate worker and answers its job id at once; generate_status answers the
+ * draft when it is ready. The worker asks the profile connector (CORE_CONNECTOR_PROFILES) once and stores no character. spawn reserves one placement
  * per character and asks the game to place it (game RPC character.spawn); it is refused while the game does not offer
  * that method.
  */
@@ -22,6 +23,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\CharacterCreation;
+use Synth\Core\Entities\System\CharacterGenerateJob;
 use Synth\Managers\GameRpc\AdvertisedMethods;
 use Synth\Managers\GameRpc\GameCallFailedException;
 use Synth\Managers\GameRpc\GameNotConnectedException;
@@ -31,10 +33,14 @@ use Synth\Managers\GameRpc\GameRpcException;
 use Synth\Managers\GameRpc\GameRpcMethods;
 use Synth\Managers\NpcRegistration\ObjectNpcWire;
 use Synth\Managers\TtsStudio\VoiceTypeManifest;
+use Synth\Workers\Supervisor\WorkerWake;
+use Synth\Workers\CharacterGenerate\CharacterGenerateWorker;
 
 final class CharacterCreator
 {
-    public const OPERATIONS = ['list', 'state', 'catalog', 'generate', 'create', 'save', 'spawn'];
+    public const OPERATIONS = ['list', 'state', 'catalog', 'generate', 'generate_status', 'create', 'save', 'spawn'];
+    // A draft that has not answered after this long is reported failed; the menu stops waiting at about the same time.
+    private const DRAFT_SECONDS = 110;
     public const PURPOSE = 'character_creator_generation';
     public const MAX_ITEMS = 64;
     private const UUID = '/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D';
@@ -112,7 +118,8 @@ final class CharacterCreator
             'list' => ['profiles' => CharacterCreation::listFor($load['playthrough_id'], 500)],
             'catalog' => $catalog,
             'state' => $this->state(self::id($body), $load),
-            'generate' => $this->generate($body, $catalog),
+            'generate' => $this->queueDraft($body, $catalog, $load),
+            'generate_status' => self::draftStatus($body, $load),
             'create' => $this->create($body, $catalog, $load),
             'save' => $this->save($body, $catalog, $load),
             'spawn' => $this->spawn($body, $catalog, $load, $input['request_id']),
@@ -160,7 +167,8 @@ final class CharacterCreator
         if ($row === null || $row['playthrough_id'] !== $load['playthrough_id']) {
             throw new DomainException('Character no longer exists.');
         }
-        $confirmed = $row['bound_rid'] !== null && $row['bound_session'] === $load['session_id'];
+        // The game reported the placed actor once; its reference stays in the saves made after it.
+        $confirmed = $row['bound_rid'] !== null;
 
         return ['id' => $id, 'name' => (string) $row['npc_name'], 'occupation' => (string) ($row['occupation'] ?? ''),
             'recipe' => json_decode((string) $row['recipe'], true, 8, JSON_THROW_ON_ERROR), 'revision' => (int) $row['revision'],
@@ -291,9 +299,8 @@ final class CharacterCreator
         if ($placement === null) {
             throw new DomainException('This character changed. Press Reload Saved.');
         }
-        // A new actor only in the load that first asked: after a reload an unconfirmed placement may already exist.
         $params = ['creation_key' => $placement['creation_key'], 'name' => $placement['spawn_name'],
-            'allow_new' => $placement['bound_rid'] === null && $placement['requested_session'] === $load['session_id']] + $params;
+            'allow_new' => $placement['bound_rid'] === null] + $params;
         try {
             $answer = $client->call(GameRpcMethods::CHARACTER_SPAWN, $params, self::SPAWN_TIMEOUT_MS);
         } catch (GameCallFailedException $failed) {
@@ -323,13 +330,62 @@ final class CharacterCreator
     }
 
     /**
+     * Checks a draft request and queues it for the character-generate worker. Returns its job id at once.
+     *
+     * @param array{playthrough_id: string, session_id: string} $load
+     * @return array{job: string}
+     */
+    private function queueDraft(array $body, array $catalog, array $load): array
+    {
+        if (!in_array($body['section'] ?? null, ['all', 'biography', 'appearance', 'equipment'], true)
+            || !is_array($body['locks'] ?? []) || !is_array($body['fields'] ?? [])) {
+            throw new InvalidArgumentException('Invalid draft request.');
+        }
+        if (is_array($body['creation'] ?? null)) {
+            self::recipe($body['creation'], $catalog);
+        }
+        if ((int) (\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PROFILES') ?? 0) <= 0) {
+            throw new DomainException('Set a profile connector to generate characters.');
+        }
+        $job = self::uuid();
+        CharacterGenerateJob::enqueue($job, $load['playthrough_id'], $load['session_id'], json_encode($body, JSON_THROW_ON_ERROR));
+        (new WorkerWake())->signal('character-generate');  // workers/CharacterGenerate
+
+        return ['job' => $job];
+    }
+
+    /**
+     * A queued draft of this load: {state: pending} while it runs, then the draft or the reason it failed.
+     *
+     * @param array{playthrough_id: string, session_id: string} $load
+     * @return array<string, mixed>
+     */
+    private static function draftStatus(array $body, array $load): array
+    {
+        $job = $body['job'] ?? null;
+        $row = is_string($job) && preg_match(self::UUID, $job) ? CharacterGenerateJob::status($job, $load['playthrough_id'], $load['session_id']) : null;
+        if ($row === null) {
+            throw new DomainException('That draft is gone. Generate again.');
+        }
+        if ($row['state'] === 'done' && $row['result'] !== null) {
+            return ['state' => 'done', 'draft' => json_decode($row['result'], true, 16, JSON_THROW_ON_ERROR)];
+        }
+        if ($row['state'] === 'failed' || (int) $row['age'] > self::DRAFT_SECONDS) {
+            throw new DomainException($row['error'] ?? 'No draft arrived. Check the profile connector and the server workers.');
+        }
+
+        return ['state' => 'pending'];
+    }
+
+    /**
      * One draft from the profile connector: biography text, then a face, voice, disposition and outfit from the catalog.
-     * Locked fields and sections not asked for keep the player's values. Nothing is stored.
+     * Locked fields and sections not asked for keep the player's values. Nothing is stored. The character-generate worker runs it.
      *
      * @return array{fields: array<string, string>, creation: array}
      */
-    private function generate(array $body, array $catalog): array
+    public function draft(array $body): array
     {
+        $catalog = self::catalog();
         $section = $body['section'] ?? null;
         $locks = $body['locks'] ?? [];
         $fields = $body['fields'] ?? [];

@@ -1,6 +1,7 @@
 """Author SYNTH's original owned Wait packages, saved aliases and legacy records."""
 from pathlib import Path
 import argparse
+import json
 import struct
 
 # Record version 131 uses month 0 for Any (the encoding changed at version 122).
@@ -48,6 +49,17 @@ PLAYER_REF = 0x00000014
 # Fallout4.esm 'Sit' (0x3896): Sequence of Sit, then Sit+Wait+Eat. Public inputs, read from the master:
 # 0 Sit Target (SingleRef), 1 ActualSeconds, 2 StopMovement, 4 Eat?, 6 Food Object, 8 Create Fake Food?.
 SIT_TEMPLATE = 0x00003896
+# Create Character bases: per face donor of server/resources/creator.json (sorted by key) three bases, normal,
+# protected and essential, that take only Traits (race, sex, face, body, voice) from the Fallout4.esm donor, as
+# Fallout4.esm's own POICorpseMale does (TPLT and TPTA[0] = donor, template flags 0x0001). No factions, packages,
+# inventory, outfit or scripts: the placement adds the recipe's items and disposition.
+CREATOR_FIRST = 0x01000D00
+CREATOR_FACES = Path(__file__).resolve().parents[2] / 'server/resources/creator.json'
+CREATOR_PROTECTION = (0, 0x800, 0x2)  # ACBS flags: normal, protected, essential
+CREATOR_RACES = {'Human': 0x00013746, 'Ghoul': 0x000EAFB6}  # Fallout4.esm HumanRace, GhoulRace
+CREATOR_VOICES = {('Human', 'Male'): 0x00013AD2, ('Human', 'Female'): 0x00013ADD,  # MaleEvenToned, FemaleEvenToned
+                  ('Ghoul', 'Male'): 0x00023321, ('Ghoul', 'Female'): 0x00023322}  # MaleGhoul, FemaleGhoul
+CREATOR_CLASS = 0x0001326B  # Fallout4.esm Citizen
 
 
 def sub(tag, data=b''):
@@ -277,11 +289,42 @@ def schedule_records():
     return record('QUST', SCHEDULE_QUEST, quest), record('PACK', SCHEDULE_ROUTE, route + package_events()) + work
 
 
+def creator_faces():
+    """The face donors in catalog key order: (local donor id, race, sex). The order fixes each base's FormID."""
+    faces = json.loads(CREATOR_FACES.read_text(encoding='utf-8'))['faces']
+    return [(int(key, 16), race, sex) for key, (race, sex, _) in sorted(faces.items())]
+
+
+def creator_records():
+    """Traits-only NPC bases. Field values other than identity and Traits come from Fallout4.esm's POICorpseMale."""
+    records = b''
+    for index, (donor, race, sex) in enumerate(creator_faces()):
+        if race not in CREATOR_RACES or not 0 < donor < 0x01000000:
+            raise ValueError('unexpected creator face donor')
+        for variant, protection in enumerate(CREATOR_PROTECTION):
+            form = CREATOR_FIRST + index * 3 + variant
+            flags = 0x10 | protection | (0x1 if sex == 'Female' else 0)  # auto-calc stats; female
+            acbs = struct.pack('<IhhhhhHhH', flags, 0, 6, 0, 0, 35, 0x0001, 0, 0)
+            data = sub('EDID', f'SYNTH_CreatedCharacter{form & 0xFFF:03X}\0'.encode())
+            data += sub('OBND', bytes.fromhex('eafff2ff000016000e008000'))
+            data += sub('ACBS', acbs) + sub('VTCK', struct.pack('<I', CREATOR_VOICES[(race, sex)]))
+            data += sub('TPLT', struct.pack('<I', donor)) + sub('TPTA', struct.pack('<13I', donor, *[0] * 12))
+            data += sub('RNAM', struct.pack('<I', CREATOR_RACES[race])) + sub('ATKR', struct.pack('<I', CREATOR_RACES[race]))
+            data += sub('AIDT', bytes.fromhex('0000320300010000000000000000000000000000007a943e'))
+            data += sub('CNAM', struct.pack('<I', CREATOR_CLASS)) + sub('FULL', b'Wanderer\0') + sub('DATA')
+            data += sub('DNAM', bytes.fromhex('be00320000000100'))
+            data += sub('NAM5', b'\xff\x00') + sub('NAM6', struct.pack('<f', 1.0)) + sub('NAM4', struct.pack('<f', 1.0))
+            data += sub('NAM8', struct.pack('<I', 1))
+            records += record('NPC_', form, data)
+    return records
+
+
 def build_plugin():
     """Keep original record identities while binding separate owned AI packages."""
     schedule, activities = schedule_records()
-    header = sub('HEDR', struct.pack('<fII', 1.0, 10 + 2 * WAIT_SLOTS + 2 * APPROACH_SLOTS + 1 + (3 + len(ORDER_PACES)) * ORDER_SLOTS,
-                                       (ORDER_FOLLOW_ACTOR_FIRST & 0xFFFFFF) + ORDER_SLOTS))
+    creators = 3 * len(creator_faces())
+    header = sub('HEDR', struct.pack('<fII', 1.0, 10 + 2 * WAIT_SLOTS + 2 * APPROACH_SLOTS + 1 + (3 + len(ORDER_PACES)) * ORDER_SLOTS
+                                       + creators, (CREATOR_FIRST & 0xFFFFFF) + creators))
     header += sub('CNAM', b'Dwemer Dynamics\0') + sub('SNAM', b'SYNTH owned NPC wait aliases and anchors\0')
     header += sub('MAST', b'Fallout4.esm\0') + sub('DATA', bytes(8))
     # The quest is explicitly started by the bounded script command, not a start-game quest.
@@ -321,7 +364,8 @@ def build_plugin():
     cell = record('CELL', MARKER_CELL, sub('EDID', b'SYNTH_InternalWaitAnchors\0') + sub('DATA', b'\x01\x00'))
     cell += group(MARKER_CELL, 6, group(MARKER_CELL, 8, markers))
     cells = group(b'CELL', 0, group(0, 2, group(5, 3, cell)))
-    return record('TES4', 0, header) + group(b'STAT', 0, marker_base) + group(b'PACK', 0, packages + activities + order_packages) + \
+    return record('TES4', 0, header) + group(b'STAT', 0, marker_base) + group(b'NPC_', 0, creator_records()) + \
+        group(b'PACK', 0, packages + activities + order_packages) + \
         group(b'QUST', 0, record('QUST', WAIT_QUEST, quest) + build_approach_quest() + build_approach_quest(visit=True) +
                        schedule + build_order_quest()) + cells
 
@@ -346,10 +390,14 @@ def verify_plugin(data):
     if data != build_plugin():
         raise ValueError('SYNTH.esp is not the original deterministic wait package')
     # Companion orders own exactly one quest, and per slot a follow, a sit, one package per pace and a follow-actor package.
-    orders = {form: tag for form, (tag, _) in plugin_records(data).items() if form >= ORDER_QUEST}
+    orders = {form: tag for form, (tag, _) in plugin_records(data).items() if ORDER_QUEST <= form < CREATOR_FIRST}
     expected = {ORDER_QUEST: 'QUST'} | {ORDER_FOLLOW_FIRST + slot: 'PACK' for slot in range(ORDER_SLOTS)} |         {ORDER_SIT_FIRST + slot: 'PACK' for slot in range(ORDER_SLOTS)} |         {ORDER_PACE_FIRST + index: 'PACK' for index in range(len(ORDER_PACES) * ORDER_SLOTS)} |         {ORDER_FOLLOW_ACTOR_FIRST + slot: 'PACK' for slot in range(ORDER_SLOTS)}
     if orders != expected:
         raise ValueError('SYNTH.esp companion order records are not the owned set')
+    # Create Character owns exactly three NPC_ bases per catalog face from CREATOR_FIRST.
+    creators = {form: tag for form, (tag, _) in plugin_records(data).items() if form >= CREATOR_FIRST}
+    if creators != {CREATOR_FIRST + i: 'NPC_' for i in range(3 * len(creator_faces()))}:
+        raise ValueError('SYNTH.esp Create Character bases are not the owned set')
 
 
 if __name__ == '__main__':

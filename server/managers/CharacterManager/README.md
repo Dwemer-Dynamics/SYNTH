@@ -30,7 +30,8 @@ See the CharacterManager row in
 
 Create Character in the in-game menu (CHIM 4's character creator, for Fallout 4), behind the native panel route
 `POST /api/v1/character/creator` (`{type: "character.creator", playthrough_id, session_id, request_id, operation, payload}`).
-Operations: `list`, `state`, `catalog`, `generate`, `create`, `save` and `spawn`, each for the loaded game only.
+Operations: `list`, `state`, `catalog`, `generate`, `generate_status`, `create`, `save` and `spawn`, each for the loaded
+game only.
 
 - A created character is an ordinary `core_npc` profile of the playthrough (name, occupation, backstory, personality,
   speech style, goal, voice, race, gender) plus its recipe in `core_character_creation`: face, disposition, protection,
@@ -39,11 +40,16 @@ Operations: `list`, `state`, `catalog`, `generate`, `create`, `save` and `spawn`
   character-creation face presets (Human, both sexes), the five adult ghoul faces (male; Fallout 4 has no female one),
   vanilla outfits whose pieces are playable named apparel, and playable named items. Voices are the generic vanilla voice
   types plus any generic adult voice type Initialize SYNTH recorded.
-- `generate` asks the profile connector (`CORE_CONNECTOR_PROFILES`) once for a draft and stores nothing; locked fields
-  and sections not asked for keep the player's values.
+- `generate` queues a draft in `core_character_generate_job` and answers its job id at once; the `character-generate`
+  worker (first in the general lane, woken by WorkerWake) asks the profile connector (`CORE_CONNECTOR_PROFILES`) once, and
+  `generate_status` answers the draft. Locked fields and sections not asked for keep the player's values; no character is
+  stored.
 - `spawn` reserves one `creation_key` per character before the game is asked, so an uncertain answer is retried as the
-  same actor, and calls game RPC `character.spawn`. It is refused while the game does not offer that method; no client
-  offers it yet, so the menu keeps the Create Character tile hidden.
+  same actor, and calls game RPC `character.spawn` (flat only). The flat client places a SYNTH.esp Create Character base
+  (Traits only from the Fallout4.esm face donor) with Papyrus PlaceAtMe, names it, gives its items and registers it as a
+  runtime actor; `NpcRegistration::registerRuntime` then links that actor to the created profile by its reference
+  (`NpcDao::placedCreatedCharacter`) instead of creating a new one. The menu shows the tile only while the client offers
+  the method.
 
 ## DrunkState
 

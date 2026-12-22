@@ -983,15 +983,15 @@
                 "entries": 12
             }
         },
-        "Version20270116100000": {
-            "class": "Synth\\Migrations\\Version20270116100000",
+        "Version20270121100000": {
+            "class": "Synth\\Migrations\\Version20270121100000",
             "files": {
-                "Version20270116100000.php": "edcdc1377416de1605a98786c0b229f4d06399fa9e3663c720a6900b94ced866",
-                "Version20270116100000.structure.txt": "be374002f42365bad28c4c28e5856ee6f438b6d5f6e53630511ae50f7875c07c"
+                "Version20270121100000.php": "e1ac1799e592ef5dd89358573d5fe67965415ce231cf22e8840074269f372454",
+                "Version20270121100000.structure.txt": "493763b250d662f5b6f7acfe33610c54db60dae137105056b7b484bd62689469"
             },
             "structure": {
-                "file": "Version20270116100000.structure.txt",
-                "entries": 16
+                "file": "Version20270121100000.structure.txt",
+                "entries": 31
             }
         }
     }

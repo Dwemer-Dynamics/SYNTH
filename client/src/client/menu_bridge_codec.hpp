@@ -30,6 +30,7 @@ public:
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
+        bool character_creator{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -64,6 +65,8 @@ public:
         Id retryOf{};
     };
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
+    // One Create Character request: the operation and its payload as the JSON text the page sent (the server checks it).
+    struct CreatorAction { Id request{}; std::string operation, payload; };
     struct VoiceRequest { Id ticket; bool cancel; };
     struct HudAction {
         Id request{};
@@ -83,6 +86,7 @@ public:
         std::optional<VoiceRequest> voice{};
         std::optional<BglAction> life{};
         std::optional<HudAction> hud{};
+        std::optional<CreatorAction> creator{};
         Id group_request{};
         std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
@@ -229,6 +233,8 @@ public:
 
     [[nodiscard]] Event command(const Snapshot& now, std::string_view raw) {
         auto data = parse(raw);
+        // Only a Create Character command may carry one long string: its payload, as JSON text.
+        if (!data && (data = parse(raw, true)) && field(*data, "action") != "creator") return {};
         if (!data || !opening_.serial || field(*data, "page") != page_ || field(*data, "token") != token_ ||
             field(*data, "generation") != std::to_string(opening_.generation.value())) return {};
         const auto action = field(*data, "action");
@@ -309,6 +315,18 @@ public:
                 const VoiceRequest voice{allowed_.voice_ticket, action == "voiceCancel"};
                 auto event = revoke();
                 event.voice = voice;
+                return event;
+            }
+            if (action == "creator" && count == 9 && allowed_.character_creator) {
+                static constexpr std::string_view operations[] = {"list", "state", "catalog", "generate", "generate_status",
+                                                                  "create", "save", "spawn"};
+                const auto operation = field(*data, "operation");
+                const auto* payload = data->find("payload");
+                if (!payload || !payload->is_string() || payload->as_string().size() > 30000 ||
+                    std::ranges::find(operations, std::string_view{operation}) == std::end(operations)) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.creator = CreatorAction{request, operation, payload->as_string()};
                 return event;
             }
             if (action == "settings" && count == 7 && allowed_.settings) {
@@ -769,6 +787,19 @@ public:
         return message("hudCorners", std::move(fields));
     }
 
+    // The server's answer to one Create Character request: its HTTP status and its JSON body (an object, or none).
+    [[nodiscard]] std::string creator_reply(const CreatorAction& action, int status, Value body) const {
+        Object fields{{"request", action.request}, {"status", Id(status > 0 ? status : 0)}, {"body", std::move(body)},
+                      {"version", 1}, {"type", "creatorReply"}, {"page", page_}, {"token", token_},
+                      {"generation", std::to_string(opening_.generation.value())}, {"opening", std::to_string(opening_.serial)}};
+        try {
+            // The catalog has more members than other replies; the page takes at most 128 KiB.
+            return json::write(std::move(fields), {131072, 10, 32768, 2048, 2048});
+        } catch (const json::Error&) {
+            return creator_reply(action, 0, Value{nullptr});
+        }
+    }
+
     // Expose directions only. Receipt, save identifiers and entry IDs stay native.
     [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryPage* page, bool argRetryable = false) const {
         Object fields{{"role", action.role}, {"request", action.request},
@@ -798,9 +829,9 @@ private:
         return id && *id <= core::RuntimeGeneration::maximum_wire_value ? *id : 0;
     }
 
-    static std::optional<Value> parse(std::string_view raw) {
+    static std::optional<Value> parse(std::string_view raw, bool creator = false) {
         try {
-            auto data = json::parse(raw, {32768, 2, 4096, 1, 13});
+            auto data = json::parse(raw, {32768, 2, creator ? std::size_t{32768} : std::size_t{4096}, 1, 13});
             if (number(data, "version") == 1) return data;
         } catch (const json::Error&) {}
         return {};
@@ -809,6 +840,7 @@ private:
     Array capabilities() const {
         Array result;
         if (!chat_ && allowed_.background_life) result.emplace_back("backgroundLife");
+        if (!chat_ && allowed_.character_creator) result.emplace_back("characterCreator");
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
         if (!chat_ && allowed_.voice_ticket) {

@@ -1818,20 +1818,21 @@ private:
         const bool suggestions = route == "dialogue/suggestions";
         if (suggestions && !suggestions_ready()) return {409, {}};
         const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "context/exchange";
+        const bool creator = route == "character/creator";  // Create Character (client/menu_creator.hpp)
         if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
         if (route == "bgl/page" && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if ((reader || profile || suggestions || route == "dialogue/scene-note") && !expected) return {409, {}};
+            if ((reader || profile || suggestions || creator || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U : reader ? 1024U : profile ? 20480U : 4096U) ||
-                (!reader && !profile && !suggestions && route != "dialogue/scene-note"))) return {409, {}};
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U : reader ? 1024U : profile ? 20480U : creator ? 40960U : 4096U) ||
+                (!reader && !profile && !suggestions && !creator && route != "dialogue/scene-note"))) return {409, {}};
         }
-        if (!reader && !suggestions && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
+        if (!reader && !suggestions && !creator && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
             throw std::invalid_argument{"unknown chat panel route"};
         try {
-            const bool direct = reader || profile || suggestions || route == "dialogue/scene-note";
+            const bool direct = reader || profile || suggestions || creator || route == "dialogue/scene-note";
             if (direct && (!(suggestions ? suggestions_ready() : paired_menu_routes_ready()) || !transport_.supports_direct_menu())) return {0, {}};
             if (expected && !token.generation().valid()) return {409, {}};
             HttpRequest request{
@@ -1839,9 +1840,9 @@ private:
                 .target = "/api/v1/" + std::string{route},
                 .content_type = "application/json",
                 .body = std::move(body),
-                .timeout_ms = 8'000,
+                .timeout_ms = creator ? 10'000U : 8'000U,
                 .accept = "application/json",
-                .maximum_response_bytes = inspection ? 524288U : route == "settings/globals" ? 4096U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = inspection ? 524288U : route == "settings/globals" ? 4096U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : creator ? 262144U : 16384U) : 256U * 1024U,
             };
 #if !defined(SYNTH_WITH_F4SEVR)
             request.common = common;

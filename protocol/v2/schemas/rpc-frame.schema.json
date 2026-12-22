@@ -905,7 +905,7 @@
         }
       },
       "character.spawn": {
-        "title": "Create Character placement (character.spawn): place the created character of this load once, with the Fallout4.esm face donor, race, sex, protection and disposition (character), and give it up to 64 distinct Fallout4.esm items, worn or carried. request_id is the ticket the open in-game menu minted; creation_key names the one placement, so a retry finds the same actor and allow_new false never places another. No client offers it yet.",
+        "title": "Create Character placement (character.spawn): place the created character of this load once, with the Fallout4.esm face donor, race, sex, protection and disposition (character), and give it up to 64 distinct Fallout4.esm items, worn or carried. request_id is the ticket the open in-game menu minted; creation_key names the one placement, so a retry finds the same actor and allow_new false never places another. Flat only.",
         "type": "object",
         "additionalProperties": false,
         "required": [

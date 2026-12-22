@@ -1,0 +1,118 @@
+// Create Character placements (protocol v2 game RPC character.spawn; CHIM_4's CharacterCreator, for Fallout 4), flat only.
+// The in-game menu grants a one-use spawn ticket for each spawn request it forwards; the server's character.spawn must
+// name it. The game thread checks the request and starts one owned SYNTHWait script call (PlaceAtMe of a SYNTH.esp Create
+// Character base); the script answers through finished(), then the game thread names the actor and gives the recipe's items.
+// This book keeps the menu's tickets, the one running placement and, per load, which actor each creation key placed, so a
+// retry answers the same actor instead of placing another. A load or a new game forgets every placement. Plain data only,
+// so it runs in the engine-free tests.
+
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace synth {
+
+    class CharacterPlacement {
+    public:
+        using Clock = std::chrono::steady_clock;
+
+        // A placement script that has not answered after this long no longer holds back the next one.
+        static constexpr auto STALE_AFTER = std::chrono::seconds(30);
+        // How long a menu spawn ticket waits for the server's character.spawn call.
+        static constexpr auto TICKET_WAIT = std::chrono::seconds(30);
+        // Most placements remembered per load, and most unused tickets kept.
+        static constexpr std::size_t MAX_PLACEMENTS = 512;
+        static constexpr std::size_t MAX_TICKETS = 16;
+        static constexpr std::size_t MAX_ITEMS = 64;
+
+        enum class Protection { NORMAL, PROTECTED, ESSENTIAL };
+        enum class Disposition { NEUTRAL, FRIENDLY, HOSTILE };
+
+        struct Item {
+            std::uint32_t local = 0;  // Fallout4.esm local form ID
+            std::uint32_t count = 0;
+            bool          equip = false;
+        };
+
+        // One placement the server asked for.
+        struct Request {
+            std::string        playthroughId;
+            std::string        requestId;
+            std::string        creationKey;
+            std::string        name;
+            bool               allowNew = false;
+            std::uint32_t      face = 0;  // Fallout4.esm local form ID of the appearance donor
+            bool               female = false;
+            bool               ghoul = false;
+            Protection         protection = Protection::NORMAL;
+            Disposition        disposition = Disposition::NEUTRAL;
+            std::vector<Item>  items;
+        };
+
+        // What the game thread answered: an actor this key already placed in this load, the ticket of the running script,
+        // or a refusal (`invalid_params` before anything was placed, `busy`, `failed`).
+        struct Start {
+            std::uint32_t existing = 0;
+            std::string   ticket;
+            std::string   error;
+        };
+
+        // What the second game-thread step reports: the actor, and whether naming and every item were verified.
+        struct Receipt {
+            std::uint32_t actor = 0;
+            bool          complete = false;
+        };
+
+        static CharacterPlacement& get();
+
+        // The menu forwarded a spawn request with this ticket; it may be used once, for TICKET_WAIT.
+        void grant(std::string argTicket, Clock::time_point argNow = Clock::now());
+        // Takes a granted ticket; false for an unknown, used or expired one.
+        [[nodiscard]] bool consume(std::string_view argTicket, Clock::time_point argNow = Clock::now());
+
+        // Opens the one running placement for argKey and returns its script ticket; nullopt while another has not answered.
+        [[nodiscard]] std::optional<std::string> begin(std::string argKey, Clock::time_point argNow = Clock::now());
+
+        // Script guard: true while argTicket is the running placement.
+        [[nodiscard]] bool current(std::string_view argTicket) const;
+
+        // The script's answer: the placed actor, or 0 when nothing was placed. A placed actor is remembered for its key.
+        void finished(std::string_view argTicket, std::uint32_t argActor);
+
+        // The actor a running placement placed once the script answered (0: nothing), or nullopt while it runs.
+        [[nodiscard]] std::optional<std::uint32_t> result(std::string_view argTicket) const;
+
+        // The actor this load placed for argKey, or 0.
+        [[nodiscard]] std::uint32_t placed(std::string_view argKey) const;
+
+        // Whether a placement for argKey is still running.
+        [[nodiscard]] bool running(std::string_view argKey, Clock::time_point argNow = Clock::now()) const;
+
+        // Forgets every ticket, the running placement and every placement: another game is about to load or start.
+        void reset();
+
+    private:
+        struct Job {
+            std::string       ticket;
+            std::string       key;
+            Clock::time_point started;
+            bool              done = false;
+            std::uint32_t     actor = 0;
+        };
+
+        mutable std::mutex                                          mutex;
+        std::optional<Job>                                          job;
+        std::unordered_map<std::string, std::uint32_t>              placements;
+        std::unordered_map<std::string, Clock::time_point>          tickets;
+        std::uint64_t                                               counter = 0;
+    };
+
+}

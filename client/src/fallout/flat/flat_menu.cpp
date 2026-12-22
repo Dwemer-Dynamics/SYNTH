@@ -6,9 +6,11 @@
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_fallout_runtime.hpp"
 #include "fallout/flat/ExchangeTarget.h"
+#include "fallout/flat/FlatCharacterSpawn.h"
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
+#include "client/menu_creator.hpp"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
 #include "client/connection_notice.hpp"
@@ -88,6 +90,7 @@ struct KnownSettings {
 };
 KnownSettings knownSettings;
 client::MenuDiary diary;
+client::MenuCreator creator;
 client::MenuLife life;
 using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
 Portraits portraits;
@@ -525,6 +528,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 allowed.narrator_diary = books.narrator;
             }
         }
+        // Create Character only while this session answers character.spawn and SYNTH.esp carries the bases.
+        allowed.character_creator = owner->character_creator_allowed() && synth::FlatCharacterSpawn::available();
         if (owner->connection_ready()) allowed.voice_ticket = ui::detail::voice_import.ticket();
         const bool utilities = opening_utilities;
         if (utilities && (!allowed.voice_ticket || owner->halting() ||
@@ -597,6 +602,11 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         diary.back();
         return life.start(*owner, *event.life, target.session, previous.serial);
+    }
+    if (event.creator) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        creator.start(*owner, *event.creator, previous);
+        return true;
     }
     if (event.diary) {
         life.back();
@@ -734,6 +744,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     if (previous != codec.opening()) {
         diary = {};
+        creator.back();
         life.back();
         life.receipt.reset();
         expected_echo.clear();
@@ -1068,6 +1079,7 @@ void close() noexcept {
     suggestions.reset();
     panels.close(codec);
     diary = {};
+    creator.back();
     life.back();
     life.receipt.reset();
     saved.reset();
@@ -1566,6 +1578,17 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!life.poll(*owner, session, codec, reply, resolve)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
+        } catch (...) { return failure(); }
+    }
+    if (creator.active() && focused && recipient && owner) {
+        try {
+            const auto epoch = serial;
+            std::vector<std::string> replies;
+            creator.poll(codec, replies);
+            for (const auto& reply : replies) {
+                if (!publish(epoch, reply)) return failure();
+                if (!view || serial != epoch) return {};
+            }
         } catch (...) { return failure(); }
     }
     if (diary.active() && focused && recipient && owner) {

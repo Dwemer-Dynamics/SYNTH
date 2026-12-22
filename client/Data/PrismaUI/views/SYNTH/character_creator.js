@@ -27,7 +27,7 @@ function createCharacterCreator(byId, send, back) {
         const timer = setTimeout(() => {
             requests.delete(ticket);
             reject(new Error('No reply from SYNTH. Check saved characters before retrying.'));
-        }, operation === 'generate' ? 115000 : 20000);
+        }, 20000);
         requests.set(ticket, {resolve, reject, timer});
     });
     function receive(reply) {
@@ -229,9 +229,17 @@ function createCharacterCreator(byId, send, back) {
                 status.textContent = 'Generating character...';
                 const values = {};
                 for (const [key, input] of Object.entries(inputs)) values[key] = input.value;
-                const result = await request('generate', {section, prompt: idea.value.trim(), fields: values, creation: recipe,
+                // The server queues the draft and answers at once; the model's answer is fetched by its job id.
+                const {job} = await request('generate', {section, prompt: idea.value.trim(), fields: values, creation: recipe,
                     locks: Array.from(locks.querySelectorAll(':checked'), box => box.value)});
-                if (!root.isConnected) return;
+                let result = null;
+                for (const until = Date.now() + 115000; !result && Date.now() < until;) {
+                    await new Promise(resolve => setTimeout(resolve, 1500));
+                    if (!root.isConnected) return;
+                    const answer = await request('generate_status', {job});
+                    if (answer.state === 'done') result = answer.draft;
+                }
+                if (!result) throw new Error('No draft arrived. Try again.');
                 applyDraft(result);
                 if (root.classList.contains('cc-basic')) showReview();
                 status.textContent = 'Draft ready. Review before saving.';
