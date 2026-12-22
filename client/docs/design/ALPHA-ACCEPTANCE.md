@@ -316,7 +316,7 @@ See [SPEECH-POLISH.md](SPEECH-POLISH.md).
 - [ ] Flat, interrupt recording with a skipped update, a one-second stall, cancellation, halt or
   focus loss. Confirm no submission. Hold and release Talk during Open Mic and check for one
   recording at the silence boundary. Change private narrator mid-take and confirm refusal.
-- [ ] Flat in game, picker: choose a second microphone; Hold to Talk and Open Mic record from it;
+- [ ] Flat in game, picker: choose a second microphone; Push-To-Talk and Open Mic record from it;
   unplug it and confirm nothing records from another device; Windows Default works again.
 - [ ] Flat in game, barge-in: `BargeInConfirmMs=400`, `BargeInDuckPercent=35`; a cough during an NPC line
   dips and restores its voice; sustained speech interrupts it and the words are transcribed.
@@ -434,7 +434,8 @@ See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
   Return Home sets an NPC walking to its home; Sleep puts an NPC in a nearby bed; Make Follower recruits a companion and
   refuses a settler; Pick Up Item takes the named world item. Each sends one receipt with the observed detail.
 - [ ] Model answers: Read Aloud reads the first passage of a text the NPC saw the player read; "keep reading" continues.
-- [ ] VR: builds; the capabilities are not listed.
+- [ ] VR: builds with the VR `SYNTHWait.pex` rebuilt; the seven VR actions are listed together and Sleep and Take Held
+  Item are not. In headset, repeat the flat checks for those seven, plus a missing mapping and an old script.
 
 See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
@@ -599,7 +600,7 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
 - [ ] Flat: a quest journal change with no nearby NPC gets one narrator quest comment naming the quest; an NPC reaction
   outranks it. Reading a note with Note comments on gets one comment on that note.
 - [ ] Flat, Spawn Caps / Spawn Item / Teleport Actor switched on for the narrator: asking the selected private narrator
-  for caps, an item or a trip shows one Yes/Cancel box after its reply; Yes applies it once, Cancel nothing. Fast travel
+  for caps, an item or a trip shows one Allow/Cancel box after its reply; Allow applies it once, Cancel nothing. Fast travel
   refuses an undiscovered marker, combat and any NPC; VR offers nothing.
 - [ ] Flat and VR: with a private narrator selected, inline narration uses its voice, and ambient bored exchanges never
   speak as the old Narrator.
@@ -1115,8 +1116,8 @@ the frozen origin capture.
 
 - [ ] With NPC Hypnosis off, `/hypnosis Be cheerful` answers that Hypnosis is off and makes no model call; the init carries no
   `npc_hypnosis` grant.
-- [ ] With it on and a Dynamic Profile connector set, look at a registered NPC: `/hypnosis <instruction>` opens the Yes/Cancel
-  box; Cancel changes nothing; Yes rewrites personality, speech style and goals (NPC editor history shows one change) and the
+- [ ] With it on and a Dynamic Profile connector set, look at a registered NPC: `/hypnosis <instruction>` opens the Allow/Cancel
+  box; Cancel changes nothing; Allow rewrites personality, speech style and goals (NPC editor history shows one change) and the
   NPC's next lines follow it. `/hypnosis undo` puts the old profile back; a second undo answers that nothing is left to undo.
 - [ ] Looking at nothing answers "look at the NPC first"; a locked profile answers locked; the text never appears in history.
 - [ ] VR: session capabilities never list `npc.hypnosis.v1`.

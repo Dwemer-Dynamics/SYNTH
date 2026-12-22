@@ -155,6 +155,10 @@ The Dialectic parity experience remains the target in VR, with these adaptations
   SYNTH server loss, and hard halt.
 - Haptics for accepted target, recording start/stop, response ready, and failure are optional and
   individually configurable.
+  Implemented, headset proof pending: `[VRHaptics]` pulses for talk start, send, failure, cancel,
+  open mic mute/unmute, exchange approval prompts and completed exchanges (`VrHaptics.cpp`); the
+  `[VRWrist]` controller panel (`VrWrist.cpp`, off by default) and `[VRSubtitles]` directional HUD
+  subtitles (`VrSubtitles.cpp`, off by default). See `packaging/README-vr.txt`.
 
 ### Audio and presentation
 
@@ -174,6 +178,9 @@ The Dialectic parity experience remains the target in VR, with these adaptations
 
 - No synchronous HTTP, decoding, database, or model work on the game/render thread.
 - VR periodic context scans use separate frequency and entity budgets from flat mode.
+- V07 nearby-actor discovery (implemented, headset proof pending): each VR capture reads the high process
+  tier whole, the 64 retained actors, and at most 256 rolling handles from the middle-high, middle-low and
+  low tiers. A newly loaded actor outside the high tier appears within ceil(those handles / 256) captures.
 - Measure frame-time cost at idle, during target scans, during streaming, with group dialogue, and
   in dense settlements/combat. Record p50/p95/p99 adapter time and dropped/deferred work.
 - Backpressure drops/coalesces stale low-priority snapshots before it delays a current frame.
@@ -206,6 +213,16 @@ SYNTH may use FRIK's versioned C API only through an optional adapter after lice
 capabilities include skeleton readiness, fingertip position, handedness-relative hand selection,
 Pip-Boy/config visibility, and configuration-menu integration. Missing/old FRIK falls back to
 native HMD/controller behavior. SYNTH never manipulates the FRIK skeleton directly.
+
+Status 2026-12-21, implemented, headset proof pending: FRIK is GPL-3.0 and its API header carries no
+separate license, so SYNTH does not copy it. `fallout/vr/VrFrik.cpp` resolves the exported
+`FRIKAPI_V2_GetApi` table at runtime with SYNTH's own slot declarations, checks the table size and
+version, and reads only skeleton readiness, wrist Pip-Boy state, current hand pose (as empty or
+holding) and, from table version 3, tracked hand transforms. `[VRFrik] Enabled` (default true) turns
+it off. Experimental `[VRGestures]` head nod/shake replies and wave greetings (both off by default)
+use OpenVR HMD/controller poses and FRIK hand state when present. `action.take_held_item` stays
+rejected on VR: FRIK exposes no grabbed-object query and no Fallout 4 VR grab API with a confirmed
+license is integrated.
 
 ### Profile C: Mad God's Overhaul
 
@@ -270,6 +287,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | PTT/VAD | semantic action state machine, cancellation, no raw-index persistence | Touch/Index plus one WMR/Vive or documented unavailable lane |
 | Group/spatial | HMD-relative distance/audience/audio math | several NPCs while moving/turning in room scale |
 | UI/subtitles | capability and ownership arbitration | readable VR display with Pip-Boy/dialogue/UI mods |
+| Haptics/wrist (implemented, headset proof pending) | config parsing; build only | pulses per cue and hand; wrist glance, hiding in Pip-Boy/menus; subtitle markers while turning |
 | TTS/lipsync | queue, cancellation, VR game-thread pump fake | correct speaker/audio/visemes; audio survives viseme disable |
 | Actions | same typed fake-runtime catalog as flat | per-action VR matrix with menus, combat and locomotion |
 | Lifecycle | generation cancellation on load/new game/menu/shutdown | save/load, new game, power armor, cell transitions |
@@ -288,6 +306,8 @@ The SYNTH server keeps one Fallout 4 world/memory product but receives:
 - `runtime_variant: "flat" | "vr"`;
 - exact client/runtime versions;
 - input, presentation, context, action, FRIK, and VR runtime capabilities;
+  (2026-12-21: FRIK presence and API version are logged by SYNTHVR at session start, not yet sent to
+  the server; no server feature consumes them. The active OpenVR/OpenXR runtime is not reported.)
 - optional sanitized mod-environment fingerprint for compatibility evidence.
 
 The server stores runtime variant with sessions/playthroughs and filters actions by capabilities.

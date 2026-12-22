@@ -1,24 +1,29 @@
 /* Dedicated SYNTH settings document. Keep the shell and MCM grid dimensions together. */
 html.synth-mcm {
-    --panel: rgba(9, 15, 12, .96);
-    --panel-soft: #141d19;
-    --panel-raised: #1e2a24;
-    --active-fill: #294636;
-    --hover-fill: #314439;
-    --input-bg: #181818;
-    --input-border: #494949;
-    --line: #aeb8c136;
-    --accent: #a5d8ad;
-    --accent-soft: #aab6b96b;
-    --text: #f3f0e9;
-    --muted: #b9bbbc;
-    --error: #ff9ca4;
+    /* Fallout 4 HUD skin, the same single hue as menu.css (Pip-Boy default green). */
+    --fo-rgb: 26, 255, 128;
+    --fo: rgb(var(--fo-rgb));
+    --fo-ink: #020a05;
+    --fo-font: "Roboto Condensed", "Arial Narrow", "Bahnschrift SemiCondensed", sans-serif;
+    --panel: rgba(1, 8, 4, .95);
+    --panel-soft: #020c06;
+    --panel-raised: #03120a;
+    --active-fill: rgba(var(--fo-rgb), .16);
+    --hover-fill: rgba(var(--fo-rgb), .22);
+    --input-bg: #010603;
+    --input-border: rgba(var(--fo-rgb), .45);
+    --line: rgba(var(--fo-rgb), .26);
+    --accent: var(--fo);
+    --accent-soft: rgba(var(--fo-rgb), .55);
+    --text: rgba(var(--fo-rgb), .94);
+    --muted: rgba(var(--fo-rgb), .70);
+    --error: #ff8a6a;
 }
 :where(.synth-mcm) .button.compact { padding: 5px 10px; font-size: .75rem; }
 :where(.synth-mcm) .button:disabled { opacity: .45; cursor: default; }
 :where(.synth-mcm) * { box-sizing: border-box; }
 html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-:where(.synth-mcm) body { display: grid; place-items: center; padding: 2.4vh 2vw; color: var(--text); background: transparent; font: 16px "Trebuchet MS", "Segoe UI", sans-serif; }
+:where(.synth-mcm) body { display: grid; place-items: center; padding: 2.4vh 2vw; color: var(--text); background: transparent; font: 16px var(--fo-font); }
 :where(.synth-mcm) button, :where(.synth-mcm) input, :where(.synth-mcm) select { font: inherit; }
 :where(.synth-mcm) button { color: var(--text); }
 :where(.synth-mcm) .settings-shell { width: min(1500px, 95vw); height: min(920px, 94vh); display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden; border: 1px solid var(--accent-soft); border-radius: 9px; background: var(--panel); box-shadow: 0 18px 60px rgba(0,0,0,.72); }
@@ -104,18 +109,13 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) [hidden] { display: none !important; }
 :where(.synth-mcm) .settings-shell { grid-template-rows: auto auto auto minmax(0, 1fr); }
 :where(.synth-mcm) .status-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-:where(.synth-mcm) .status-line .button { flex: 0 0 auto; }
 :where(.synth-mcm) .top-tab, :where(.synth-mcm) .sub-tab { color: var(--text); }
 :where(.synth-mcm) .sub-tabs { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 :where(.synth-mcm) .sub-tab { text-transform: capitalize; }
 :where(.synth-mcm) .mcm-column { display: grid; gap: 10px; min-width: 0; }
 :where(.synth-mcm) .mcm-voice .mcm-row { --setting-gap: 5px; margin-bottom: 0; }
 :where(.synth-mcm) .mcm-column > .settings-section h2 { color: var(--accent); font-size: .9rem; margin-bottom: 8px; }
-:where(.synth-mcm) .mcm-confirm {
-    position: relative; z-index: 700;
-    display: grid; gap: 7px; margin-bottom: 9px; padding: 9px;
-    border: 1px solid var(--accent-soft); border-radius: 6px; background: var(--panel-raised); font-size: .78rem;
-}
+:where(.synth-mcm) .mcm-confirm { display: grid; z-index: 700; border: 1px solid var(--accent-soft); }
 :where(.synth-mcm) .mcm-control { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
 :where(.synth-mcm) .mcm-control select { flex: 1 1 140px; min-width: 0; width: auto; }
 :where(.synth-mcm) .mcm-key { flex: 1 1 120px; min-width: 0; text-align: left; }
@@ -127,9 +127,6 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .mcm-value { color: var(--accent); font-size: .78rem; }
 :where(.synth-mcm) .mcm-default { flex: none; min-width: 72px; margin-left: auto; }
 :where(.synth-mcm) .mcm-toggle { flex: 0 1 180px; margin-bottom: 0; }
-@media (max-width: 560px) {
-    :where(.synth-mcm) .status-line { align-items: flex-start; flex-direction: column; }
-}
 :where(.synth-mcm) #settings-shell .mcm-row {
     display: grid;
     grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
@@ -400,3 +397,143 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     font-size: 0.85em;
     letter-spacing: 0.08em;
 }
+
+/* ---- Fallout 4 HUD skin --------------------------------------------------------------------------
+   Square lines, uppercase headings and tabs, and a solid hue fill with dark ink on hover and focus. */
+.synth-mcm * { border-radius: 0 !important; }
+.synth-mcm .npc-initial { border-radius: 11px !important; }
+.synth-mcm *, .synth-mcm { scrollbar-width: thin; scrollbar-color: rgba(var(--fo-rgb), .55) rgba(var(--fo-rgb), .06); }
+.synth-mcm ::-webkit-scrollbar { width: 8px; height: 8px; }
+.synth-mcm ::-webkit-scrollbar-track { background: rgba(var(--fo-rgb), .06); }
+.synth-mcm ::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); }
+.synth-mcm ::-webkit-scrollbar-thumb:hover { background: var(--fo); }
+.synth-mcm ::selection { background: var(--fo); color: var(--fo-ink); }
+.synth-mcm .settings-shell { border-color: var(--accent-soft); box-shadow: 0 18px 60px rgba(0, 0, 0, .72); }
+.synth-mcm .panel-header { position: relative; border-bottom: 0; background: var(--panel-raised); }
+/* The header line ends in short ticks, like the bracket under a Fallout 4 menu title. */
+.synth-mcm .panel-header::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    border: solid var(--accent-soft);
+    border-width: 0 1px 1px;
+    pointer-events: none;
+}
+.synth-mcm #settings-shell h1, .synth-mcm #settings-shell h2, .synth-mcm .filter-field {
+    font-family: var(--fo-font);
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+.synth-mcm .top-tabs, .synth-mcm .sub-tabs { background: transparent; border-color: var(--line); }
+.synth-mcm .top-tab, .synth-mcm .sub-tab {
+    background: var(--panel-raised);
+    border-color: var(--line);
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+.synth-mcm .top-tab.active, .synth-mcm .sub-tab.active { background: var(--active-fill); border-color: var(--fo); color: var(--fo); box-shadow: inset 0 -2px var(--fo); }
+.synth-mcm .button, .synth-mcm .icon-button, .synth-mcm .button.secondary { background: var(--panel-raised); border-color: var(--accent-soft); color: var(--text); }
+.synth-mcm #globals-save:enabled { background: var(--active-fill); border-color: var(--fo); }
+.synth-mcm :is(.top-tab, .sub-tab, .button, .icon-button, .star-button, .scope-button, #profile-list button, #npc-grid button,
+    #global-rows .toggle-field, .mcm-key):is(:hover, :focus):enabled {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+    outline: none;
+}
+.synth-mcm :is(#profile-list button, #npc-grid button, #global-rows .toggle-field):is(:hover, :focus):enabled :is(small, strong, span) { color: var(--fo-ink); }
+.synth-mcm .top-tab:disabled { color: rgba(var(--fo-rgb), .4); }
+.synth-mcm .settings-section { background: var(--panel-soft); border-color: var(--line); }
+.synth-mcm .mcm-column > .settings-section h2, .synth-mcm h2 { color: var(--fo); padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.synth-mcm .toggle-field { background: var(--panel-raised); }
+.synth-mcm .status-line { border-bottom-color: var(--line); }
+.synth-mcm input, .synth-mcm select { background: var(--input-bg); border-color: var(--input-border); color: var(--text); }
+.synth-mcm input:focus, .synth-mcm select:focus { border-color: var(--fo); box-shadow: inset 0 0 0 1px var(--fo); }
+.synth-mcm input::placeholder { color: rgba(var(--fo-rgb), .45); }
+.synth-mcm option { background: var(--panel-raised); color: var(--text); }
+.synth-mcm input[type="checkbox"] { accent-color: var(--fo); }
+/* Sliders: a thin line with a block thumb, as in the Fallout 4 settings menu. */
+.synth-mcm .mcm-slider { appearance: none; -webkit-appearance: none; height: 22px; background: transparent; border: 0; padding: 0; }
+.synth-mcm .mcm-slider::-webkit-slider-runnable-track { height: 2px; background: var(--accent-soft); }
+.synth-mcm .mcm-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 18px; margin-top: -8px; background: var(--fo); border: 0; }
+.synth-mcm .mcm-slider:focus::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--fo-ink), 0 0 0 3px var(--fo); }
+.synth-mcm .mcm-slider:disabled::-webkit-slider-thumb { background: var(--muted); }
+.synth-mcm .mcm-key.capturing { background: var(--active-fill); border-color: var(--fo); color: var(--fo); }
+.synth-mcm #profile-list [aria-pressed=true], .synth-mcm #npc-grid [aria-pressed=true],
+.synth-mcm #npcs-page .scope-button[aria-pressed=true] { background: var(--active-fill); border-color: var(--fo); color: var(--fo); }
+.synth-mcm #profile-list .profile-badge { background: transparent; border-color: var(--accent-soft); }
+.synth-mcm .npc-toolbar { background: var(--panel-raised); }
+.synth-mcm .npc-initial { background: #04180c; color: var(--muted); }
+.synth-mcm #known-dialog, .synth-mcm #global-review, .synth-mcm .mcm-confirm { background: var(--panel); border-color: var(--accent-soft); }
+.synth-mcm #known-dialog::backdrop, .synth-mcm #global-review::backdrop { background: rgba(0, 4, 2, .72); }
+.synth-mcm #mcm-help-tip { background: var(--panel-soft); border-color: var(--fo); color: var(--text); }
+.synth-dropdown { border-color: var(--fo); font-family: var(--fo-font); }
+.synth-dropdown .synth-dropdown-option[aria-selected="true"] { background: var(--active-fill); border-color: var(--accent-soft); color: var(--fo); }
+.synth-dropdown .synth-dropdown-option:hover:not(:disabled),
+.synth-dropdown .synth-dropdown-option:focus { background: var(--fo); border-color: var(--fo); box-shadow: none; color: var(--fo-ink); }
+.synth-dropdown .synth-dropdown-group { font-family: var(--fo-font); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
+/* Checkboxes: an empty square that fills with the hue when ticked. */
+.synth-mcm input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--accent-soft);
+    border-radius: 0;
+    background: transparent;
+    cursor: pointer;
+}
+.synth-mcm input[type="checkbox"]:checked { background: var(--fo); border-color: var(--fo); box-shadow: inset 0 0 0 3px var(--input-bg); }
+.synth-mcm input[type="checkbox"]:focus-visible { outline: 1px solid var(--fo); outline-offset: 2px; }
+/* Review pass: brighter placeholders, no text under .75rem, inset header ticks. */
+.synth-mcm .panel-header::after { left: 12px; right: 12px; }
+.synth-mcm input::placeholder { color: rgba(var(--fo-rgb), .55); }
+.synth-mcm .common-intro small, .synth-mcm #npcs-page .filter-field, .synth-mcm #profile-list .profile-badge { font-size: .75rem; }
+
+/* ---- CHIM 4 layout parity (V202) ------------------------------------------------------------------
+   Refresh sits in the header, an empty status row is hidden, the NPC count joins the paging bar and
+   the MCM question is centred over a dimmed window. */
+.synth-mcm .header-actions { display: flex; align-items: center; gap: 8px; }
+.synth-mcm .status-line:has(> #status-line:empty) { display: none; }
+.synth-mcm .settings-shell > .page { grid-row: 4; }
+.synth-mcm #npcs-page .global-pages { position: relative; }
+.synth-mcm #npcs-page .result-count { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); }
+@media (max-width: 720px) {
+    .synth-mcm #npcs-page .result-count { position: static; transform: none; }
+}
+.synth-mcm .mcm-confirm {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(460px, calc(100vw - 32px)); gap: 10px; margin: 0; padding: 16px 18px;
+    font-size: .85rem; line-height: 1.4;
+    box-shadow: 0 0 0 100vmax rgba(0, 4, 2, .66), 0 18px 50px rgba(0, 0, 0, .75);
+}
+.synth-mcm .mcm-confirm h2 { margin: 0; font-size: 1rem; }
+/* The question is modal: this layer, inside the transformed box, catches clicks on the whole window. */
+.synth-mcm .mcm-confirm::before { content: ""; position: absolute; inset: -100vmax; z-index: -1; }
+.synth-mcm .mcm-confirm .button:not(.secondary) { border-color: var(--fo); color: var(--fo); }
+.synth-mcm .mcm-confirm .mcm-control { justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.synth-mcm .mcm-confirm .button.compact { min-height: 32px; padding: 6px 11px; font-size: .85rem; }
+/* An action row has one button; it lines up with the Default column. */
+.synth-mcm .mcm-control > .button:only-child { flex: none; min-width: 72px; margin-left: auto; }
+.synth-mcm #open-utilities { justify-self: end; }
+/* Profiles: the list and the detail scroll on their own, like the CHIM 4 sidebar and editor. */
+@media (min-width: 721px) and (min-height: 501px) {
+    .synth-mcm #profiles-page:not([hidden]) { grid-template-rows: minmax(0, 1fr); align-items: stretch; overflow: hidden; }
+    .synth-mcm #profiles-page > .settings-section:first-child { display: flex; flex-direction: column; min-height: 0; }
+    .synth-mcm #profile-list.continuous { flex: 1 1 auto; min-height: 84px; max-height: none; grid-auto-rows: max-content; align-content: start; }
+    .synth-mcm #profile-detail { min-height: 0; overflow-y: auto; }
+}
+.synth-mcm #profile-summary { display: flex; flex-direction: column; }
+.synth-mcm #profile-summary [data-editor] { align-self: flex-start; margin-top: 7px; }
+.synth-mcm #settings-shell #profile-detail h3 {
+    margin: 12px 0 2px; color: var(--fo); font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+}
+.synth-mcm #profile-detail > .button { margin: 4px 8px 8px 0; }
+.synth-mcm #profile-detail > .global-pages { margin: 0 0 10px; }

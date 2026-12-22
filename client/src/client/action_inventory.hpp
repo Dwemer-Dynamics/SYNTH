@@ -13,7 +13,8 @@ namespace synth::client {
 // Freeze the exact NPC and world reference from this turn; the native adapter must revalidate before approach/transfer.
 [[nodiscard]] inline runtime::RuntimePickupRequest prepare_pickup_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& cancellation, core::SnapshotClock::time_point deadline) {
-    if (snapshot.game() != core::Game::fallout4 || snapshot.variant() != core::RuntimeVariant::flat ||
+    if (snapshot.game() != core::Game::fallout4 ||
+        (snapshot.variant() != core::RuntimeVariant::flat && snapshot.variant() != core::RuntimeVariant::vr) ||
         cancellation.is_cancelled() || cancellation.generation() != snapshot.generation() || snapshot.frame() == 0 ||
         deadline <= snapshot.captured_at() || action.name != "pickup_item" || action.capability != "action.pickup_item" ||
         action.action_id.empty() || action.action_id.size() > 128 || action.target ||

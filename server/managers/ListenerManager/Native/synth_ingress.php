@@ -1187,12 +1187,17 @@ function synth_protocol_validate_event(array $event): array
             $seen['action.inventory_observation'],$seen['dialogue.turn_ownership']))) synth_protocol_fail('invalid_gift_menu_capability',422);
     if (isset($seen['action.trade_confirmation']) && ($version!==2 || $event['runtime_variant']!=='flat'
         || !isset($seen['action.barter'],$seen['action.player_caps_inventory'],$seen['action.give_item_to'],$seen['action.transfer_inventory'],
-            $seen['action.inventory_observation'],$seen['dialogue.turn_ownership']))) synth_protocol_fail('invalid_trade_capability',422);
+            $seen['action.inventory_observation'],$seen['dialogue.turn_ownership']))
+        // VR sells over its exchange, approved once in its VR approval flow.
+        && ($event['runtime_variant']!=='vr' || !isset($seen['action.barter'])
+            || !\Synth\Managers\ActionsManager\ActionEligibility::vrExchangeAvailable($event))) synth_protocol_fail('invalid_trade_capability',422);
     // The game asks the player before a narrator cheat action and answers with a receipt (managers/ActionsManager).
-    if (isset($seen['action.player_confirm']) && ($version!==2 || $event['runtime_variant']!=='flat'
+    // VR 1.2.72 asks in its one VR approval flow.
+    $confirmRuntime = $event['runtime_variant']==='flat' || ($event['runtime_variant']==='vr' && ($event['runtime_version'] ?? '')==='1.2.72');
+    if (isset($seen['action.player_confirm']) && ($version!==2 || !$confirmRuntime
         || !isset($seen['dialogue.turn_ownership']))) synth_protocol_fail('invalid_player_confirm_capability',422);
     if ($event['type'] === 'action_result' && ($event['payload']['result']['schema'] ?? '') === 'synth.action.confirm-result.v2'
-        && ($version !== 2 || $event['runtime_variant'] !== 'flat' || intval($event['context_sequence'] ?? 0) < 1
+        && ($version !== 2 || !$confirmRuntime || intval($event['context_sequence'] ?? 0) < 1
             || !isset($seen['action.player_confirm'], $seen['dialogue.turn_ownership'])))
         synth_protocol_fail('invalid_player_confirm_capability', 422);
     if ((isset($seen['social.tasks.v1']) || in_array($event['type'],['social_task_request','social_task_progress'],true)) && !synth_social_supported($event))
@@ -1267,6 +1272,9 @@ function synth_protocol_validate_event(array $event): array
     if (isset($seen[\Synth\Managers\CharacterManager\DrunkState::STUMBLE_CAPABILITY])
         && ($event['protocol_version'] !== 2 || $event['runtime_variant'] !== 'flat'))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_drunk_stumble_required']]);
+    // Sleep needs a bed scan the VR adapter does not have, so VR never lists it; the other NPC actions run on both.
+    if (isset($seen['action.sleep']) && $event['runtime_variant'] !== 'flat')
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_sleep_capability_required']]);
     // Gesture idles are flat-only; a VR or v1 declaration is refused rather than silently ignored.
     if (isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CAPABILITY]) && !\Synth\Managers\DialogueManager\GestureCatalog::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_speech_gesture_capability_required']]);

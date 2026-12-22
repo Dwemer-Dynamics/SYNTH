@@ -53,11 +53,12 @@
                 <button id="life-history" role="tab" aria-controls="life-content" aria-selected="false" tabindex="-1" disabled>History</button>
             </div>
             <button id="life-refresh"><span aria-hidden="true">↻</span> Refresh</button>
+            <button id="life-server" type="button" hidden></button>
             <button id="life-back">Menu</button>
             <button id="life-close" aria-label="Close" title="Close (Esc)">×</button>
         </header>
         <p id="home-target" hidden></p>
-        <div id="life-summary"><span></span><button id="life-server" type="button" hidden></button></div>
+        <div id="life-summary"><span></span></div>
         <div id="life-content" role="tabpanel" aria-labelledby="life-roster">
             <div id="life-heading">
                 <label for="life-actor" hidden>NPC</label>
@@ -76,14 +77,17 @@
         <header>
             <h1 id="master-menu-title">SYNTH</h1>
             <p id="master-menu-server" role="status"></p>
-            <button data-close aria-label="Close menu" data-help="Close the menu (Esc)">×</button>
+            <!-- Player, Narrators and the Settings gear join Close here when granted, as in CHIM 4. -->
+            <div class="menu-header-actions">
+                <button data-close aria-label="Close menu" data-help="Close the menu (Esc)">×</button>
+            </div>
         </header>
         <div class="choices">
             <p id="fallback">Aim at a managed NPC and reopen the menu.</p>
             <div id="shortcuts" class="prisma-panels-layout"></div>
             <section id="hud-layout" aria-labelledby="hud-layout-title" hidden>
                 <h2 id="hud-layout-title">HUD Layout</h2>
-                <label>Context History Position<select id="contextCorner" disabled></select></label>
+                <label>Recent Context Position<select id="contextCorner" disabled></select></label>
                 <label>Info HUD Position<select id="infoHudCorner" disabled></select></label>
             </section>
             <p id="hud-layout-error" role="alert" hidden></p>
@@ -100,23 +104,20 @@
         </header>
         <div class="tools">
             <h2 id="utilities-title">Utilities</h2>
-            <div>
-                <strong>Import Game Voices</strong>
+            <!-- One card per tool, as in CHIM 4: name, status (the help line while idle), one action column, then progress and counts. -->
+            <section class="voice-card" aria-labelledby="voice-heading">
+                <h3 id="voice-heading">Import Game Voices</h3>
                 <span>Send all voice samples from active game files to your SYNTH server.</span>
+                <p id="voice-status" role="status" aria-live="polite" aria-atomic="true"></p>
                 <div class="row">
                     <button id="voice-send" aria-label="Send all voice samples">Send All</button>
-                </div>
-            </div>
-            <section class="voice-readback" aria-labelledby="voice-heading">
-                <div class="row">
-                    <h3 id="voice-heading">Import Progress</h3>
-                    <button id="voice-stop" aria-label="Stop all voice jobs">Stop</button>
+                    <button id="voice-stop" aria-label="Stop all voice jobs" hidden>Stop</button>
                 </div>
                 <progress id="voice-progress" aria-label="Voice samples processed" hidden></progress>
-                <p id="voice-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                <p id="voice-counts" aria-live="polite"></p>
             </section>
         </div>
-        <footer>Both actions close this menu. Stop keeps samples already imported.</footer>
+        <footer>Send All and Stop close this menu. Stop keeps samples already imported.</footer>
     </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
@@ -139,8 +140,6 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg><span>Other</span></button>
             <button type="button" class="npc-slot" data-slot="npcBackgroundLife" hidden>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Background Life</span></button>
-            <button type="button" class="npc-slot" data-slot="menu">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"/></svg>Menu</button>
             <button type="button" class="npc-slot" data-slot="settings" hidden>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Settings</button>
             <button type="button" class="npc-slot" data-slot="profile">
@@ -177,7 +176,7 @@
         <p class="npc-wheel-hints">
             <span><kbd>←→</kbd>Choose</span><span><kbd>Enter</kbd>Select</span>
             <button id="wheel-escape-button" type="button"><kbd>Esc</kbd><span id="wheel-escape">Close</span></button>
-            <button id="npc-wheel-menu">All SYNTH Options</button>
+            <button id="npc-wheel-menu">SYNTH Menu</button>
         </p>
     </section>
     <main id="focus-chatbox-modal" hidden>
@@ -187,22 +186,25 @@
                 <div class="scene-body">
                     <div class="row sections">
                         <button id="show-npcs" aria-controls="chat-target-list">NPCs</button>
-                        <button id="description" aria-controls="notes">Description</button>
+                        <button id="description" aria-controls="notes">Scene Note</button>
                     </div>
-                    <small id="description-unavailable" role="status" hidden>Description unavailable. Showing NPCs.</small>
+                    <small id="description-unavailable" role="status" hidden>Scene Note unavailable. Showing NPCs.</small>
+                    <!-- Contents only: each row takes its place around the NPC list, as in CHIM 4. -->
                     <div id="group-tools" hidden>
-                        <div class="row"><button id="group-auto">Auto</button><button id="group-end">End Group</button></div>
+                        <div class="row group-mode"><span>Talking To</span><button id="group-auto">Auto</button></div>
+                        <div class="row group-footer"><span class="group-count" aria-live="polite"></span><button id="group-end">End Group</button></div>
                         <small id="group-hint" role="status"></small>
                     </div>
                     <ul id="chat-target-list"></ul>
                     <section id="notes" hidden>
-                        <label for="note">Scene Description</label>
+                        <label for="note" class="visually-hidden">Scene Note</label>
                         <textarea id="note" rows="4" placeholder="Describe the scene all NPCs should know about."></textarea>
                         <div class="row">
                             <button id="save">Save</button>
                             <button id="clear">Clear</button>
                             <output id="note-status"></output>
                         </div>
+                        <small class="note-hint">All NPCs see this until you clear it.</small>
                     </section>
                 </div>
             </aside>
@@ -256,7 +258,6 @@
                     <div id="chat-suggestions" hidden>
                         <div id="reply-options"></div>
                         <button id="reply-refresh">Suggest Replies</button>
-                        <small>One player model call per request. Charges may apply.</small>
                         <output id="reply-status" role="status"></output>
                     </div>
                     <output id="send-status"></output>
@@ -267,7 +268,7 @@
                             <output id="context-status"></output>
                         </div>
                         <div id="saved-tools" hidden>
-                            <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Delete Saved Lines...</button>
+                            <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Delete Events...</button>
                             <div id="saved-options" hidden>
                                 <div class="row" id="saved-counts">
                                     <button id="last-5">Last 5</button><button id="last-10">Last 10</button>
@@ -278,7 +279,7 @@
                                 <div class="row">
                                     <button id="saved-cancel">Cancel</button>
                                     <button id="saved-offer" disabled>Delete</button>
-                                    <button id="saved-delete" hidden disabled>Confirm Deletion</button>
+                                    <button id="saved-delete" hidden disabled>Confirm</button>
                                 </div>
                             </div>
                             <output id="saved-result" aria-live="polite"></output>
@@ -297,10 +298,10 @@
                             <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>
                         </div>
                         <details class="vision-options">
-                            <summary>Soulgaze</summary>
-                            <button data-advanced="visionStore" title="Close chat. Store a visual description of the current location.">Capture Place</button>
-                            <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">New Portrait</button>
-                            <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe View</button>
+                            <summary>PipVision</summary>
+                            <button data-advanced="visionStore" title="Close chat. Store a snapshot of the current location.">Capture Snapshot</button>
+                            <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">Update Portrait</button>
+                            <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe Scene</button>
                         </details>
                         <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
                     </details>
@@ -308,22 +309,23 @@
                 <div class="drawer-footer">
                     <h3>Position</h3>
                     <div class="row" role="group" aria-label="Chat position">
-                        <button data-position="top" title="Move chat to top" aria-label="Move chat to top">↑</button>
-                        <button data-position="center" aria-pressed="true" title="Center chat" aria-label="Center chat">–</button>
-                        <button data-position="bottom" title="Move chat to bottom" aria-label="Move chat to bottom">↓</button>
+                        <button data-position="top" title="Move chat to top" aria-label="Move Chat To Top">↑</button>
+                        <button data-position="center" aria-pressed="true" title="Center chat" aria-label="Center Chat">–</button>
+                        <button data-position="bottom" title="Move chat to bottom" aria-label="Move Chat To Bottom">↓</button>
                     </div>
                 </div>
             </aside>
         </div>
     </main>
     <dialog id="interact-dialog" class="panel" aria-labelledby="interact-title">
-        <h2 id="interact-title">Supplies</h2>
+        <h2 id="interact-title">Interact</h2>
+        <p class="interact-target"></p>
         <p id="interact-status" role="status"></p>
         <div id="interact-fields" hidden>
-            <label>Item <select id="interact-item"></select></label>
-            <label>Quantity <input id="interact-amount" type="number" min="1" step="1" value="1"></label>
-            <button id="interact-compare">Resume And Compare</button>
-            <button id="interact-give" type="button" hidden>Resume And Give Selected Amount</button>
+            <label>Item<select id="interact-item"></select></label>
+            <label>Quantity<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
+            <button id="interact-compare" title="Resumes the game">Compare</button>
+            <button id="interact-give" type="button" title="Resumes the game" hidden>Give</button>
         </div>
         <button id="interact-close" autofocus>Cancel</button>
     </dialog>
@@ -345,26 +347,26 @@
         <section id="profile-panel" class="panel profile-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="profile-panel-title">
             <header>
                 <div>
-                    <h2 id="profile-panel-title">Profile &amp; LLM: <span id="profile-panel-target"></span></h2>
+                    <h2 id="profile-panel-title"><span id="profile-panel-target"></span></h2>
                     <output id="profile-problem"></output>
                     <small id="profile-access"></small>
                 </div>
-                <button id="profile-close">Back</button>
+                <button id="profile-close" aria-label="Back" title="Back (Esc)">×</button>
             </header>
             <fieldset id="settings" disabled>
                 <label for="profile-select">Assigned Profile</label>
                 <select id="profile-select" aria-describedby="profile-select-hint"></select>
-                <small id="profile-select-hint">Changing this reassigns only this NPC.</small>
+                <small id="profile-select-hint">Only affects this NPC.</small>
                 <div class="row profile-switch-row">
                     <span id="profile-random-label">Random Model<small>Picks a random model each reply.</small><small id="profile-random-hint" hidden>Read-only in this menu.</small></span>
                     <button id="profile-random" role="switch" aria-checked="false" aria-labelledby="profile-random-label"></button>
                 </div>
                 <div class="row profile-switch-row npc-option">
-                    <span id="profile-middle-term-label"><span aria-hidden="true">&#x1F4C3;</span> Recollections<small>Summarizes this NPC's recent conversations.</small><small>Changing this overrides the profile default for this NPC only.</small></span>
+                    <span id="profile-middle-term-label"><span aria-hidden="true">&#x1F4C3;</span> Recollections<small>Adds a summary of recent conversations. This NPC only.</small></span>
                     <button id="profile-middle-term" role="switch" aria-checked="false" aria-labelledby="profile-middle-term-label"></button>
                 </div>
                 <div class="row profile-switch-row npc-option" hidden>
-                    <span id="profile-bgl-label"><span aria-hidden="true">&#x1F30D;</span> Background Life<small>Keeps this NPC living off-screen: travel, letters and meetings.</small><small>For this playthrough.</small></span>
+                    <span id="profile-bgl-label"><span aria-hidden="true">&#x1F30D;</span> Background Life<small>Keeps this NPC living off-screen: travel, letters and meetings. This playthrough only.</small></span>
                     <button id="profile-bgl" role="switch" aria-checked="false" aria-labelledby="profile-bgl-label"></button>
                 </div>
                 <section id="connector-section">
@@ -387,7 +389,7 @@
                     </div>
                 </section>
             </fieldset>
-            <button id="profile-refresh">Refresh</button>
+            <button id="profile-refresh" hidden>Read Again</button>
         </section>
     </div>
     <p id="status" role="alert" hidden></p>

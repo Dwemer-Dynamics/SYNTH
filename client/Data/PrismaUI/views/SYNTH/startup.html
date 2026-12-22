@@ -20,7 +20,7 @@
         }
         #startup h1 { font-size: 1.5em; letter-spacing: .125em; line-height: 1.5; }
         #startup-body { padding: 22px 28px; }
-        #startup h2 { font-size: 1.3125em; margin-bottom: 10px; }
+        #startup h2 { font-size: 1.125em; margin-bottom: 10px; letter-spacing: .12em; text-transform: uppercase; }
         #startup .connection-strip {
             display: grid;
             grid-template-columns: minmax(0, 1fr) auto;
@@ -36,6 +36,7 @@
         #startup p { color: var(--muted); font-size: .9375em; line-height: 1.45; }
         #startup-guide { margin: 14px 0 20px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
         #startup code { color: var(--text); }
+        #startup-health[data-state=unreachable], #startup-health[data-state=unavailable] { color: var(--warn); }
         @media (max-width: 620px) {
             #startup-body, #startup header { padding: 14px; }
             #startup .connection-strip { grid-template-columns: repeat(auto-fit, minmax(min(8em, 100%), 1fr)); }
@@ -52,7 +53,7 @@
             <h2>Connection</h2>
             <div class="connection-strip">
                 <div>
-                    <span>Server Status</span>
+                    <span>Server</span>
                     <strong id="startup-health" role="status" aria-live="polite"></strong>
                 </div>
                 <button id="startup-check" disabled>Check Again</button>

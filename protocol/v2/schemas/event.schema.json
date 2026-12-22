@@ -2711,6 +2711,9 @@
       "$comment": "trade-confirmation-capability",
       "if": {
         "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
           "capabilities": {
             "contains": {
               "const": "action.trade_confirmation"
@@ -2759,6 +2762,16 @@
           }
         }
       }
+    },
+    {
+      "$comment": "trade-confirmation-capability-vr: a VR sale pays through the VR exchange, approved once in the VR approval flow",
+      "if": {"properties": {"runtime_variant": {"const": "vr"}, "capabilities": {"contains": {"const": "action.trade_confirmation"}}}},
+      "then": {"properties": {"protocol_version": {"const": 2}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"allOf": [
+        {"contains": {"const": "action.barter"}},
+        {"contains": {"const": "action.vr_exchange.v1"}},
+        {"contains": {"const": "action.inventory_observation"}},
+        {"contains": {"const": "dialogue.turn_ownership"}}
+      ]}}}
     },
     {
       "if": {
@@ -3017,7 +3030,7 @@
       "then": {
         "properties": {
           "runtime_variant": {
-            "const": "flat"
+            "enum": ["flat", "vr"]
           },
           "capabilities": {
             "contains": {
@@ -3026,6 +3039,11 @@
           }
         }
       }
+    },
+    {
+      "$comment": "player-confirm-capability-vr: VR asks in its one VR approval flow on the pinned runtime only",
+      "if": {"properties": {"runtime_variant": {"const": "vr"}, "capabilities": {"contains": {"const": "action.player_confirm"}}}},
+      "then": {"properties": {"runtime_version": {"const": "1.2.72"}}}
     },
     {
       "$comment": "player-confirm-result",
@@ -3059,7 +3077,7 @@
             "const": 2
           },
           "runtime_variant": {
-            "const": "flat"
+            "enum": ["flat", "vr"]
           },
           "context_sequence": {
             "minimum": 1

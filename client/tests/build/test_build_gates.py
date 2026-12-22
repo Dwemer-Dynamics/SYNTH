@@ -898,7 +898,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
             manual_halt = entry.split(f"hotkey_pressed({binding})", 1)[1].split("return;", 1)[0]
             self.assertIn("session->hard_halt();", manual_halt)
 
-    def test_confirmed_trade_is_advertised_only_with_a_presenter_and_never_on_vr(self) -> None:
+    def test_confirmed_trade_is_advertised_only_with_a_presenter(self) -> None:
         publication = read("src/client/context_publication.hpp")
         flat = publication.split("if (variant == core::RuntimeVariant::flat) {", 1)[1].split("if (variant == core::RuntimeVariant::vr) {", 1)[0]
         self.assertIn("if (trade_confirmation_available) {", flat)
@@ -908,7 +908,8 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("observed_dialogue_available, orders_available,", session)
         self.assertIn('action->name == "barter" && !order_replies_.claim(line, *action, cancellation)', session)
         self.assertIn('result.push_back("action.trade_confirmation");', flat)
-        self.assertEqual(publication.count('"action.barter"'), 1)
+        # Flat lists it in its own block; VR only together with the VR exchange.
+        self.assertEqual(publication.count('"action.barter"'), 2)
         framework = read("src/ui/menu_framework_ui.hpp")
         self.assertIn("trade::prompt().set_installed(true);", framework)
         self.assertIn("trade_prompt_tick();", framework)
@@ -1370,7 +1371,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         for feature in ("transfer", "caps", "player_caps", "player_item", "gift_menu"):
             self.assertIn(f"{feature}_negotiated_.store(vr_exchange || {feature}_support,", client)
 
-        self.assertIn("VrInventory::prompt(!choice.label.empty(), choice.label.empty() &&", vr)
+        self.assertIn("VrApproval::prompt(!choice.label.empty(), choice.label.empty() &&", vr)
         self.assertIn("if (reset) dashboard.reset();", vr)
         inventory = read("src/fallout/vr/VrInventory.h")
         self.assertIn("if (decline) { reset = true; cancel();", " ".join(inventory.split()))
@@ -1380,7 +1381,8 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         finish = inventory.split("static void finished(", 1)[1].split("ticket->success =", 1)[0]
         self.assertIn("if (!ticket || ticket->key != key || !ticket->claimed || ticket->done || "
                       "ticket->receipt != receipt) return;", " ".join(finish.split()))
-        self.assertIn("summary, std::move(source), std::move(target)}); return waiting();", " ".join(inventory.split()))
+        self.assertIn("summary, std::move(source), std::move(target)}); if (!preapproved.empty() && preapproved == r.action_id) "
+                      "job->shown = job->reviewed = job->approved = true; return waiting();", " ".join(inventory.split()))
         self.assertLess(inventory.index("if (job && !job->approved) return waiting();"),
                         inventory.index('DispatchStaticCall("SYNTHWait", "VrInventoryByFormIds"'))
         self.assertIn("(void)dialogue_.cancel_turn_if_owner(pending.binding.owner.generation().valid() ? pending.binding.owner : cancellation);", session)

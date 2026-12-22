@@ -1,24 +1,30 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 :root {
-    --accent: #a5d8ad;
-    --frame: #aab6b96b;
-    --line: #aeb8c136;
-    --muted: #b9bbbc;
-    --text: #f3f0e9;
-    --surface: #040507;
-    --surface-raised: #101214;
-    --surface-hover: #1e2a24;
-    --panel-bg: rgba(7, 8, 10, .91);
-    --focus: #eceeea;
-    --warn: #e0a07a;
-    --danger-bright: #d1685e;
-    --wash: #86c69920;
-    --danger-border: #a44b42;
-    --danger-fill: #351816;
-    --danger-hover: #4e221e;
+    /* Fallout 4 HUD skin. One hue, the Pip-Boy default green, drives every colour so it can follow the
+       player's HUD colour later. Everything else is that hue at a lower strength, or near-black ink. */
+    --fo-rgb: 26, 255, 128;
+    --fo: rgb(var(--fo-rgb));
+    --fo-ink: #020a05;
+    --fo-font: "Roboto Condensed", "Arial Narrow", "Bahnschrift SemiCondensed", sans-serif;
+    --accent: var(--fo);
+    --frame: rgba(var(--fo-rgb), .55);
+    --line: rgba(var(--fo-rgb), .26);
+    --muted: rgba(var(--fo-rgb), .70);
+    --text: rgba(var(--fo-rgb), .94);
+    --surface: #010603;
+    --surface-raised: #03100a;
+    --surface-hover: rgba(var(--fo-rgb), .16);
+    --panel-bg: rgba(1, 8, 4, .92);
+    --focus: var(--fo);
+    --warn: #ffc25a;
+    --danger-bright: #ff6a4d;
+    --wash: rgba(var(--fo-rgb), .12);
+    --danger-border: #c2503c;
+    --danger-fill: #2a0b06;
+    --danger-hover: #4a160c;
     color: var(--text);
-    font: 16px/1.35 "Segoe UI", sans-serif;
+    font: 16px/1.35 var(--fo-font);
 }
 body {
     margin: 0;
@@ -27,7 +33,7 @@ body {
     place-items: center;
     overflow-wrap: anywhere;
 }
-body.open { background: radial-gradient(ellipse, #171e19e6, #050706ed); }
+body.open { background: #000a04d9; }
 h1, h2, h3, p, ul, fieldset { margin: 0; padding: 0; }
 h1, h2, h3 { font-size: 1em; }
 button, select, input, textarea {
@@ -35,20 +41,34 @@ button, select, input, textarea {
     font: inherit;
     color: inherit;
     border: 1px solid var(--frame);
-    border-radius: 3px;
+    border-radius: 0;
     background: var(--surface);
     padding: 6px 10px;
 }
-button { cursor: pointer; background: linear-gradient(#292c2f, var(--surface-raised)); }
-button:hover:not(:disabled), button[aria-expanded=true], button[aria-pressed=true], #send, #save {
+button { cursor: pointer; background: var(--surface-raised); }
+/* Fallout 4 list highlight: hover and focus fill with the hue and switch to dark ink. */
+button[aria-expanded=true], button[aria-pressed=true], #send, #save {
     background: var(--wash);
     border-color: var(--accent);
 }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:hover:not(:disabled), button:focus:not(:disabled) {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+    text-shadow: none;
+}
+button:hover:not(:disabled) svg, button:focus:not(:disabled) svg { color: var(--fo-ink); }
+:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
+::selection { background: var(--fo); color: var(--fo-ink); }
+* { scrollbar-width: thin; scrollbar-color: rgba(var(--fo-rgb), .55) rgba(var(--fo-rgb), .06); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: rgba(var(--fo-rgb), .06); }
+::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: var(--fo); }
 :disabled { cursor: default; opacity: .6; }
 .panel, #status {
     border: 1px solid var(--frame);
-    border-radius: 3px;
+    border-radius: 0;
     background: var(--panel-bg);
     box-shadow: 0 10px 42px #0009;
     min-width: 0;
@@ -191,33 +211,37 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     font-size: clamp(10px, 1.3vh, 15px);
     letter-spacing: 0.06em;
 }
-#interact-dialog { color: inherit; background: #111a15; width: min(90vw, 32rem); padding: 1.4rem; }
+/* Interact: labelled fields above one right-aligned button row, Cancel first, as in the CHIM 4 Interact dialog. */
+#interact-dialog { color: inherit; width: min(90vw, 32rem); max-width: calc(94vw / var(--scale, 1)); max-height: calc(94vh / var(--scale, 1)); padding: 1.4rem; zoom: var(--scale, 1); }
 #interact-dialog:not([open]), #interact-fields[hidden] { display: none; }
-#interact-dialog::backdrop { background: #000a; }
+#interact-dialog[open] { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 10px; }
+#interact-dialog > :is(h2, p) { flex: 0 0 100%; text-align: left; }
+#interact-dialog .interact-target { margin: -4px 0 0; color: var(--muted); }
+#interact-status { margin: 4px 0 6px; }
+#interact-fields:not([hidden]) { display: contents; }
 #interact-dialog :is(button, select, input) { max-width: 100%; padding: .4rem .8rem; }
-#interact-dialog :is(label, p) { display: block; margin: 1rem 0; }
-#interact-dialog button { margin-top: .6rem; }
-#exchange-dialog { color: inherit; background: #111a15; width: min(90vw, 28rem); padding: 1.4rem; }
+#interact-dialog label { display: flex; flex-direction: column; gap: 4px; flex: 0 0 calc(100% - 7rem - 10px); margin-bottom: 8px; }
+#interact-dialog label:has(#interact-amount) { flex-basis: 7rem; }
+#interact-dialog button { min-width: 7rem; }
+#exchange-dialog { color: inherit; width: min(90vw, 28rem); max-width: calc(94vw / var(--scale, 1)); max-height: calc(94vh / var(--scale, 1)); padding: 1.4rem; zoom: var(--scale, 1); }
 #exchange-dialog:not([open]) { display: none; }
-#exchange-dialog::backdrop { background: #000a; }
 #exchange-detail { margin: 1rem 0; }
 #exchange-dialog button { padding: .4rem .8rem; }
+#exchange-dialog button + button { margin-left: 10px; }
 /* Confirmations end in one right-aligned button row, Cancel first, as in CHIM 4. */
 #exchange-dialog { text-align: right; }
 #exchange-dialog :is(h2, p) { text-align: left; }
-#discard-chat { color: inherit; background: #111a15; width: min(90vw, 28rem); padding: 1.4rem; }
+#discard-chat { width: min(90vw, 28rem); max-width: min(390px, calc(94vw / var(--scale, 1))); max-height: calc(94vh / var(--scale, 1)); padding: 1.4rem; zoom: var(--scale, 1); }
 #discard-chat:not([open]) { display: none; }
-#discard-chat::backdrop { background: #000a; }
 #discard-warning { margin: 1rem 0; }
-#discard-chat .row { justify-content: flex-end; gap: 8px; }
+#discard-chat .row { flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 #discard-chat button { padding: .4rem .8rem; }
 .npc-wheel-actions button:focus { border-color: var(--accent); color: var(--accent); }
 #chat-controls { flex-wrap: wrap; gap: 6px; padding-bottom: 8px; }
 #chat-controls .chip { position: relative; width: 28px; height: 28px; }
 .workspace .chip select {
     appearance: none;
-    border-radius: 50%;
-    font: 13px Arial, sans-serif;
+    font-size: 13px;
     width: 100%;
     height: 100%;
     padding: 0;
@@ -243,7 +267,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #chat-model { display: block; width: 100%; height: 28px; padding: 2px 8px; margin-top: 4px; }
 #advanced-ai #chat-ai { display: block; }
 .workspace details { min-width: 0; }
-.workspace summary { cursor: pointer; font: 600 14px "Bahnschrift SemiCondensed", sans-serif; }
+.workspace summary { cursor: pointer; font-size: 14px; }
 .workspace details[open] > summary { margin-bottom: 8px; }
 .advanced-body details { padding: 6px 0 8px; border-bottom: 1px solid var(--line); }
 .advanced-body .vision-options { border: 0; padding-bottom: 0; }
@@ -255,7 +279,6 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     min-width: 26px;
     padding: 1px 6px;
     border: 1px solid var(--line);
-    border-radius: 3px;
     font-size: 11px;
     font-weight: 600;
     line-height: 1.2;
@@ -273,29 +296,25 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     color: var(--muted);
 }
 #chat-advanced-drawer { width: 300px; }
-.advanced-body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 10px 12px; overflow: auto; scrollbar-width: thin; }
-.advanced-body::-webkit-scrollbar { width: 8px; }
-.advanced-body::-webkit-scrollbar-track { background: rgba(20, 20, 25, 0.5); }
-.advanced-body::-webkit-scrollbar-thumb { background: var(--frame); border-radius: 4px; }
-.advanced-body::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+.advanced-body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 10px 12px; overflow: auto; }
 .advanced-body > * { flex-shrink: 0; }
 .drawer-footer h3 {
     font-size: 12px;
     letter-spacing: .08em;
     color: var(--muted);
-    margin: 4px 0;
+    margin: 0;
 }
 .drawer-footer .row { justify-content: flex-end; gap: 6px; }
 .drawer-footer button { width: 28px; padding: 0; }
+/* Position shares one row with its label, as in CHIM 4. */
 .drawer-footer {
-    position: relative;
-    text-align: right;
-    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--frame);
     padding: 8px 12px;
-    box-shadow: 0 -10px 12px -8px rgba(0, 0, 0, 0.75);
 }
 .npc-actions button { flex: 1; padding: 4px 6px; }
-.drawer-footer [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #focus-chatbox-modal.pos-top { align-self: start; margin-top: min(1vh, 12px); }
 #focus-chatbox-modal.pos-bottom { align-self: end; margin-bottom: min(1vh, 12px); }
 .npc-wheel-caption, .npc-wheel-hints {
@@ -389,7 +408,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .npc-wheel-hints button { font: inherit; color: inherit; background: none; border: none; padding: 2px; }
 #npc-wheel-help { max-height: 7vh; padding-bottom: 2px; overflow: auto; }
 .workspace {
-    font: 16px/1.3 "Segoe UI", Roboto, Arial, sans-serif;
+    font: 16px/1.3 var(--fo-font);
     display: flex;
     gap: 10px;
     max-width: 96vw;
@@ -398,22 +417,20 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .thread, aside { display: flex; flex-direction: column; }
 .workspace header { flex-shrink: 0; font-weight: 600; }
 .workspace header button, .toolbar button, .advanced-body button, .drawer-footer button {
-    font: 600 13px Arial, sans-serif;
+    font: 600 13px var(--fo-font);
+    letter-spacing: .04em;
     height: 28px;
 }
 .workspace aside header { padding: 10px 12px; }
 .workspace aside header button { height: 24px; margin-left: auto; border-color: transparent; background: none; }
 .thread header h1 {
-    font-family: "Bahnschrift SemiCondensed", "Segoe UI", sans-serif;
     font-size: .95em;
-    letter-spacing: .09em;
     line-height: 21px;
     font-weight: 600;
-    text-transform: none;
     white-space: nowrap;
 }
-.thread header [aria-controls] { height: 24px; font: 600 12px "Segoe UI", sans-serif; }
-.thread header [data-close] { width: 28px; padding: 0; font: 600 18px Arial, sans-serif; }
+.thread header [aria-controls] { height: 24px; font: 600 12px var(--fo-font); letter-spacing: .04em; }
+.thread header [data-close] { width: 28px; padding: 0; font: 600 18px var(--fo-font); }
 #chat-continue { display: grid; place-items: center; width: 40px; }
 #chat-halt { margin-left: auto; min-width: 114px; }
 .advanced-body #chat-halt { display: block; width: 100%; margin: 0 0 6px; }
@@ -439,39 +456,35 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #saved-tools button { padding: 3px 7px; }
 /* Share the toggle row so short, enlarged previews retain a readable caption. */
 @media (max-height: 780px) {
-    .enlarged #saved-tools:has(#saved-delete:not([hidden])) { display: contents; }
-    .enlarged #saved-options:has(#saved-delete:not([hidden])) { width: 100%; padding: 0; }
+    .enlarged .toolbar #saved-tools:has(#saved-delete:not([hidden])) { display: contents; }
+    .enlarged .toolbar #saved-options:has(#saved-delete:not([hidden])) { width: 100%; padding: 0; }
 }
 #saved-counts [aria-pressed="true"] { border-color: var(--accent); background: var(--wash); }
-#saved-warning { display: block; margin: 5px 0; overflow-wrap: anywhere; }
+#saved-warning { display: block; margin: 5px 0; overflow-wrap: anywhere; color: var(--warn); }
 /* Keep the 2px confirmation hit tests inside both buttons at 200% zoom. */
 #saved-cancel, #saved-delete { border-radius: 1px; }
 #saved-delete { margin-left: auto; }
-#saved-warning { color: var(--warn); }
 #context-bar { flex-wrap: wrap; gap: 6px; }
 #context-status { color: var(--muted); }
 #lines .earlier { opacity: .72; }
 #lines.collapsed .earlier { display: none; }
 .thread { width: 700px; max-width: 96vw; overflow: auto; }
-.thread header { flex-wrap: wrap; position: sticky; top: 0; z-index: 1; background: #101614; }
+.thread header { position: sticky; top: 0; z-index: 1; background: var(--surface-raised); }
 .thread header button { flex-shrink: 0; }
 aside { width: 300px; flex-shrink: 0; font-size: 14px; }
 .workspace aside { font-size: 16px; }
-aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing: .09em; }
 #hide-scene, #chat-scene-toggle, #profile-close { margin-left: auto; }
-.scene-body { padding: 22px 12px 10px; overflow: auto; }
+.scene-body { display: flex; flex: 1; flex-direction: column; padding: 14px 12px 10px; overflow: auto; }
 .sections { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 .sections button { font-size: 13px; height: 28px; background: transparent; border-color: transparent; padding: 5px 12px; }
-.sections button[aria-pressed=true], .sections button[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
 #description.has-note::after { content: ' •'; color: var(--accent); }
-#chat-target-list { list-style: none; max-height: 22vh; overflow: auto; }
+#chat-target-list { list-style: none; }
 .scene-row {
     display: flex;
     gap: 7px;
     align-items: center;
     padding: 6px;
     border: 1px solid transparent;
-    border-radius: 4px;
     font-weight: 600;
 }
 .npc-wheel-portrait img, .scene-avatar img {
@@ -487,28 +500,21 @@ aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing:
     overflow: hidden;
     flex: 0 0 28px;
     height: 28px;
-    border-radius: 4px;
-    background: radial-gradient(circle at 50% 40%, #e4dfce 24%, transparent 26%),
-                radial-gradient(circle at 50% 101%, #e4dfce 33%, transparent 35%), #39594c;
 }
-#group-tools button[aria-pressed="true"], .scene-direct[aria-pressed="true"] { background: var(--accent); color: #171e19; }
-.scene-row:has(.scene-direct) { flex-wrap: wrap; }
 .scene-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
 .scene-row .scene-direct { padding: 3px 6px; }
-.scene-row:first-child { background: var(--wash); border: 1px dashed var(--accent); }
 #description-unavailable { margin: 0 0 8px; }
 .scene-row small { margin: 0; font-size: 13px; }
-.scene-profile { margin-left: auto; flex-shrink: 0; font-size: 12px; padding: 4px 7px; }
+.scene-profile { flex-shrink: 0; }
 #notes { margin-top: 12px; padding: 8px 12px; background: var(--wash); border-left: 2px solid var(--accent); }
 #note { width: 100%; resize: vertical; margin: 6px 0; font-size: 16px; }
 #notes .row { flex-wrap: wrap; gap: 6px; }
 #notes button { padding: 4px 10px; }
 output { color: var(--accent); font-size: 13px; }
 #recipient {
-    border: 1px solid var(--line);
-    border-radius: 14px;
+    border: 1px solid var(--frame);
     padding: 3px 11px 3px 8px;
-    background: #ffffff0c;
+    background: var(--wash);
     font-size: .86em;
     min-width: 0;
     max-width: min(260px, 100%);
@@ -523,18 +529,15 @@ output { color: var(--accent); font-size: 13px; }
     height: 7px;
     margin-right: 7px;
     vertical-align: middle;
-    border-radius: 50%;
-    background: var(--accent);
+    background: var(--fo);
 }
 #lines { flex: 1; overflow: auto; padding: 9px 14px 11px; white-space: pre-wrap; }
 #lines p { padding: 3px 0; font-size: 1.05em; line-height: 1.42; }
-#lines strong { color: #a9d5ec; margin-right: 7px; }
-#lines .player strong { color: #edc886; }
+#lines strong { margin-right: 7px; }
 .compose {
     flex: 0 0 auto;
     padding: 8px 12px 10px;
     border-top: 1px solid var(--line);
-    background: #0006;
 }
 .compose > output:not(:empty) { display: block; padding: 4px 2px; }
 #reply-options { display: flex; gap: 6px; }
@@ -543,8 +546,7 @@ output { color: var(--accent); font-size: 13px; }
 /* The message box uses the page font, as CHIM 4 does, not a monospace face. */
 #chat-input { flex: 1; height: 57px; resize: none; font-size: 14px; line-height: 1.35; padding: 10px 12px; }
 #composer button { height: 61px; min-width: 88px; font-size: 13px; font-weight: 700; }
-#composer #send { background: var(--accent); color: #101614; }
-#profile-dialog { position: fixed; z-index: 2; inset: 0; display: grid; place-items: center; background: #000a; }
+#profile-dialog { position: fixed; z-index: 2; inset: 0; display: grid; place-items: center; }
 #profile-panel { overflow: auto; padding: 16px; font-size: 14px; }
 #profile-panel header { align-items: start; padding: 0 0 12px; }
 #profile-panel-title { font-size: 16px; }
@@ -556,7 +558,7 @@ output { color: var(--accent); font-size: 13px; }
 #roleplay-section textarea { width: 100%; margin-top: 5px; resize: vertical; font-weight: 400; }
 #roleplay-section .row { margin-top: 8px; }
 #roleplay-status { font-weight: 400; color: var(--muted); }
-#profile-select { width: 100%; margin-top: 6px; border-color: var(--accent); }
+#profile-select { width: 100%; margin-top: 6px; }
 small { display: block; color: var(--muted); font-size: 12px; font-weight: normal; margin-top: 4px; }
 #settings .profile-switch-row { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
 .enlarged #settings .npc-option { margin-top: 8px; padding-top: 6px; }
@@ -570,8 +572,6 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     gap: 12px;
     width: 106px;
     padding: 6px 9px;
-    background: #1e1e28;
-    border-radius: 5px;
     font-size: 12px;
     font-weight: normal;
 }
@@ -582,16 +582,9 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     min-width: 52px;
     padding: 6px 9px;
 }
-[role=switch]::before {
-    content: "";
-    width: 34px;
-    height: 18px;
-    border-radius: 9px;
-    background: radial-gradient(circle at 9px 9px, #d6d6dc 6px, transparent 7px), #525261;
-}
-[role=switch][aria-checked=true]::before { background: radial-gradient(circle at 25px 9px, white 6px, transparent 7px), #408961; }
+[role=switch]::before { content: ""; }
 #connector-section { border-top: 1px solid var(--line); padding-top: 12px; }
-.connector { display: grid; grid-template-columns: 95px 1fr; margin-top: 7px; padding: 8px; border: 1px solid var(--line); background: #ffffff05; font-weight: normal; }
+.connector { display: grid; grid-template-columns: 95px 1fr; margin-top: 7px; padding: 8px; border: 1px solid var(--line); font-weight: normal; }
 .connector span { color: var(--muted); font-size: 12px; }
 #profile-refresh { margin-top: 12px; font-size: 13px; }
 .menu-zoom-probe {
@@ -640,7 +633,6 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     #chat-advanced-drawer { width: 100%; }
     .thread h1 { font-size: 13px; white-space: nowrap; }
     .scene-body { padding: 6px 10px; }
-    #chat-target-list { max-height: 15vh; }
     #note { height: 68px; }
     #profile-panel { padding: 12px; }
     [role=switch] { width: 88px; gap: 7px; }
@@ -732,3 +724,254 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     font-size: 0.85em;
     letter-spacing: 0.08em;
 }
+
+/* ---- Fallout 4 HUD skin --------------------------------------------------------------------------
+   Vanilla Fallout 4 menus: near-black panels, thin square lines in one HUD hue, uppercase headings and
+   a solid hue fill with dark ink on the focused or hovered row. Layout stays at CHIM 4 parity. */
+header { position: relative; border-bottom: 0; }
+/* The header line ends in short ticks, like the bracket under a Fallout 4 menu title. */
+header::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    border: solid var(--frame);
+    border-width: 0 1px 1px;
+    pointer-events: none;
+}
+header h1, header h2, aside h2, .workspace summary, #npc-wheel-title, dialog h2 {
+    font-family: var(--fo-font);
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+header [data-close], #hide-scene { color: var(--text); }
+small { color: var(--muted); }
+output { color: var(--fo); }
+input::placeholder, textarea::placeholder { color: rgba(var(--fo-rgb), .45); }
+input:focus, textarea:focus, select:focus { border-color: var(--fo); outline: none; box-shadow: inset 0 0 0 1px var(--fo); }
+option, optgroup { background: var(--surface-raised); color: var(--text); }
+
+/* NPC wheel: line-art ring, filled highlight on the focused sector. */
+#npc-wheel { background: rgba(0, 5, 2, .58); color: var(--text); font-family: var(--fo-font); }
+.npc-wheel-band { stroke: rgba(1, 8, 4, .92); stroke-opacity: 1; }
+.npc-wheel-edge { stroke: var(--fo); stroke-opacity: .75; }
+#npc-wheel-ticks { stroke: rgba(var(--fo-rgb), .45); }
+#npc-wheel-sectors .is-selected { stroke-width: 1; }
+.npc-wheel-highlight { fill: var(--fo); fill-opacity: .9; stroke: var(--fo); }
+#npc-wheel .npc-slot { color: var(--muted); font-weight: 700; text-transform: uppercase; }
+#npc-wheel .npc-slot.is-selected { color: var(--fo-ink); text-shadow: none; }
+#npc-wheel .npc-slot.is-selected svg { filter: none; }
+#npc-wheel .npc-slot[aria-disabled="true"].is-selected { color: var(--muted); }
+.npc-wheel-core {
+    background: rgba(1, 8, 4, .95);
+    border: 1px solid var(--frame);
+    box-shadow: 0 0 0 .5vh rgba(0, 0, 0, .45);
+}
+.npc-wheel-portrait { border-color: var(--frame); background: #04180c; }
+.npc-wheel-portrait svg { fill: rgba(var(--fo-rgb), .55); opacity: 1; }
+#npc-wheel-name { color: var(--fo); }
+#npc-wheel-detail { color: var(--muted); }
+#npc-wheel-chips { color: var(--muted); }
+#npc-wheel-chips .is-good { color: var(--fo); }
+.npc-wheel-caption, .npc-wheel-hints {
+    background: var(--panel-bg);
+    border: 1px solid var(--line);
+    border-radius: 0;
+    backdrop-filter: none;
+}
+#npc-wheel-title { color: var(--fo); }
+#npc-wheel-help { color: var(--text); }
+.npc-wheel-rule { background: var(--fo); opacity: .4; }
+.npc-wheel-hints { color: var(--muted); }
+.npc-wheel-hints kbd { border-color: var(--frame); border-radius: 0; color: var(--fo); }
+.npc-wheel-hints button:hover, .npc-wheel-hints button:focus { background: var(--fo); color: var(--fo-ink); }
+.npc-wheel-actions button, #npc-wheel-refresh, #npc-wheel-menu {
+    color: var(--text);
+    background: var(--surface-raised);
+    border: 1px solid var(--frame);
+    text-transform: uppercase;
+}
+.npc-wheel-actions button:is(:hover, :focus), #npc-wheel-refresh:is(:hover, :focus), #npc-wheel-menu:is(:hover, :focus) {
+    color: var(--fo-ink);
+    background: var(--fo);
+    border-color: var(--fo);
+}
+
+/* Chat workspace. */
+#lines strong { color: var(--fo); }
+#lines .player strong { color: rgba(var(--fo-rgb), .72); }
+#lines p { color: var(--text); }
+.compose { background: rgba(0, 0, 0, .35); }
+#composer #send { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); font-weight: 700; text-transform: uppercase; }
+#composer #send:disabled { background: var(--wash); color: var(--muted); }
+.drawer-footer [aria-pressed="true"], .sections button[aria-pressed=true], .sections button[aria-expanded=true] {
+    background: var(--wash);
+    border-color: var(--fo);
+    color: var(--fo);
+}
+.sections button { text-transform: uppercase; letter-spacing: .08em; }
+.sections { border-bottom-color: var(--frame); }
+.scene-row:first-child { background: var(--wash); border: 1px solid var(--frame); }
+.scene-avatar {
+    background: radial-gradient(circle at 50% 40%, rgba(var(--fo-rgb), .6) 24%, transparent 26%),
+                radial-gradient(circle at 50% 101%, rgba(var(--fo-rgb), .6) 33%, transparent 35%), #04180c;
+}
+#chat-halt, #saved-delete, #discard-close { color: #ffd8cf; }
+
+/* CHIM 4 chat layout. The thread header stays one line: the pill shrinks before the buttons wrap. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Scene drawer: Talking To above the NPC list, then the group count, End Group and the hint below it. */
+#group-tools { display: contents; }
+.group-mode { order: 1; margin-bottom: 6px; }
+.group-mode span { margin-right: auto; color: var(--muted); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+#chat-target-list { order: 2; }
+.group-footer { order: 3; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.group-count { margin-right: auto; }
+#group-hint { order: 4; }
+#notes { order: 5; }
+.scene-row > span:not(.scene-avatar) { flex: 1; min-width: 0; }
+.scene-row small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#group-tools button, .scene-row button { height: 28px; padding: 3px 10px; font-size: 13px; }
+.scene-tag { margin-left: 5px; padding: 0 5px; border: 1px solid var(--frame); background: var(--wash); color: var(--fo); font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+.note-hint { margin-top: 8px; }
+/* Advanced drawer: Delete Events sits under Halt; Position shares one row with its label. */
+.advanced-body #saved-tools { font-size: inherit; }
+.advanced-body #saved-toggle { width: 100%; }
+.advanced-body #saved-result:empty { display: none; }
+#chat-vanilla-dialogue::before { content: none; }
+#chat-vanilla-dialogue { padding: 4px 10px; }
+.vision-options > summary {
+    list-style: none;
+    height: 28px;
+    padding: 4px;
+    background: var(--surface-raised);
+    font: 600 13px var(--fo-font);
+    letter-spacing: .04em;
+    text-transform: none;
+}
+.vision-options > summary::-webkit-details-marker { display: none; }
+.vision-options > summary:is(:hover, :focus) { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); }
+.vision-options[open] > summary { background: var(--wash); border-color: var(--fo); }
+.vision-options[open] { padding: 6px; border: 1px solid var(--frame); }
+.advanced-body .vision-options { margin-top: 6px; }
+/* In group mode the ticks mark who answers, so the first row is not singled out. */
+#group-tools:not([hidden]) ~ #chat-target-list .scene-row:first-child { background: none; border-color: transparent; }
+.vision-options > button { width: 100%; text-align: left; }
+/* Discard is the destructive choice, as Close Page is in CHIM 4. */
+#discard-close { background: var(--danger-fill); border-color: var(--danger-border); }
+#discard-close:is(:hover, :focus) { background: var(--danger-bright); border-color: var(--danger-bright); color: var(--fo-ink); }
+/* The header stays in view so Saving... and Close Chat remain visible while the panel scrolls. */
+#profile-panel > header { position: sticky; top: -16px; z-index: 1; align-items: center; margin: -16px -16px 0; padding: 16px 16px 12px; background: var(--surface); }
+#profile-close { min-width: 28px; width: auto; height: 28px; padding: 0 6px; font-size: 18px; line-height: 1; }
+#profile-close.is-text { font-size: 13px; }
+.scene-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#profile-panel header::after { left: 0; right: 0; }
+/* A row without a profile button keeps Talk in the same column. */
+.scene-row .scene-profile[hidden] { display: inline-block !important; visibility: hidden; }
+/* CHIM 4 shows the scene-row profile control as a bare ellipsis. */
+.scene-row .scene-profile { background: transparent; border: 0; padding: 4px; min-width: 24px; }
+
+/* Profile dialog and switches: a square track with a block thumb. */
+#profile-panel.profile-dialog-panel { border-radius: 0; border-color: var(--frame); }
+#profile-dialog { background: rgba(0, 4, 2, .72); }
+.connector { background: rgba(var(--fo-rgb), .04); }
+[role=switch] { background: var(--surface-raised); border-radius: 0; }
+[role=switch]::before {
+    width: 34px;
+    height: 16px;
+    border-radius: 0;
+    border: 1px solid var(--frame);
+    background: linear-gradient(var(--muted), var(--muted)) 2px 50% / 12px 10px no-repeat;
+}
+[role=switch][aria-checked=true]::before {
+    border-color: var(--fo);
+    background: linear-gradient(var(--fo-ink), var(--fo-ink)) right 2px top 50% / 12px 10px no-repeat, var(--fo);
+}
+[role=switch]:hover:not(:disabled)::before, [role=switch]:focus-visible:not(:disabled)::before { border-color: var(--fo-ink); }
+
+/* Interact, exchange and discard dialogs. */
+#interact-dialog, #exchange-dialog, #discard-chat {
+    background: var(--panel-bg);
+    border: 1px solid var(--frame);
+    border-radius: 0;
+    color: var(--text);
+}
+#interact-dialog::backdrop, #exchange-dialog::backdrop, #discard-chat::backdrop { background: rgba(0, 4, 2, .72); }
+dialog h2 { color: var(--fo); padding-bottom: 8px; border-bottom: 1px solid var(--frame); }
+
+/* Themed dropdown list (dropdown.js). */
+.synth-dropdown { border-radius: 0; border-color: var(--fo); font-family: var(--fo-font); }
+.synth-dropdown::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); border-radius: 0; }
+.synth-dropdown .synth-dropdown-option { border-radius: 0; }
+.synth-dropdown .synth-dropdown-option[aria-selected="true"] { background: var(--wash); border-color: var(--frame); color: var(--fo); }
+.synth-dropdown .synth-dropdown-option:hover:not(:disabled),
+.synth-dropdown .synth-dropdown-option:focus {
+    background: var(--fo);
+    border-color: var(--fo);
+    box-shadow: none;
+    color: var(--fo-ink);
+}
+.synth-dropdown .synth-dropdown-group { font-family: var(--fo-font); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
+
+@media (prefers-reduced-motion: reduce) {
+    #npc-wheel .npc-slot.is-selected { transform: translate(-50%, -50%); }
+}
+/* Checkboxes: an empty square that fills with the hue when ticked. */
+input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--frame);
+    border-radius: 0;
+    background: transparent;
+    cursor: pointer;
+}
+input[type="checkbox"]:checked { background: var(--fo); border-color: var(--fo); box-shadow: inset 0 0 0 3px var(--surface); }
+input[type="checkbox"]:focus-visible { outline: 1px solid var(--fo); outline-offset: 2px; }
+/* Review pass: keep focus visible on every control and keep pressed or "on" states distinct from focus. */
+header::after { left: 12px; right: 12px; }
+#hide-scene:is(:hover, :focus) { background: var(--fo); color: var(--fo-ink); }
+#chat-halt:is(:hover, :focus):not(:disabled), #saved-delete:is(:hover, :focus):not(:disabled) {
+    background: var(--danger-bright);
+    border-color: var(--danger-bright);
+    color: var(--fo-ink);
+}
+/* Pressed and "on" are a tinted fill with a bright underline; only focus and hover are solid. */
+button[aria-pressed=true], .chat-state-chip.is-on, #group-tools button[aria-pressed="true"], .scene-direct[aria-pressed="true"] {
+    background: var(--wash);
+    border-color: var(--fo);
+    color: var(--fo);
+    box-shadow: inset 0 -2px var(--fo);
+}
+.sections button:is(:hover, :focus):not(:disabled), #saved-counts button:is(:hover, :focus):not(:disabled),
+#group-tools button:is(:hover, :focus):not(:disabled), .scene-direct:is(:hover, :focus):not(:disabled) {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+    box-shadow: inset 0 -2px var(--fo-ink);
+}
+#npc-wheel-chips .is-gold { background: var(--wash); color: var(--fo); border-color: var(--fo); }
+#npc-wheel-chips span { font-size: clamp(11px, 1.4vh, 14px); letter-spacing: .06em; text-transform: uppercase; }
+#npc-wheel-detail { font-size: clamp(11px, 1.4vh, 17px); }
+#npc-wheel .npc-slot[aria-disabled="true"] { opacity: .6; }
+.npc-wheel-core { box-shadow: none; }
+.npc-wheel-hints button:is(:hover, :focus) kbd { color: var(--fo-ink); border-color: var(--fo-ink); }
+input::placeholder, textarea::placeholder { color: rgba(var(--fo-rgb), .55); }
+#profile-panel-title { letter-spacing: .04em; overflow-wrap: anywhere; }
+:is(#profile-middle-term-label, #profile-bgl-label) > span[aria-hidden] { display: none; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* Switches: on focus the track turns ink so on and off both still show. */
+[role=switch]:is(:hover, :focus):not(:disabled)::before {
+    border-color: var(--fo-ink);
+    background: linear-gradient(var(--fo-ink), var(--fo-ink)) 2px 50% / 12px 10px no-repeat;
+}
+[role=switch][aria-checked=true]:is(:hover, :focus):not(:disabled)::before {
+    background: linear-gradient(var(--fo), var(--fo)) right 2px top 50% / 12px 10px no-repeat, var(--fo-ink);
+}
+#chat-halt.armed:is(:hover, :focus):not(:disabled) { background: var(--warn); border-color: var(--warn); color: var(--fo-ink); }

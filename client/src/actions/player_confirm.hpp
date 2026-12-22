@@ -3,8 +3,8 @@
 // Player-confirmed actions (contract: protocol/v2/README.md, "Player-confirmed actions and action receipts").
 //
 // The narrator's cheat actions (director_command, spawn_caps, spawn_item, teleport_actor, kill_target, bring_npc) are
-// never run on receipt. The game shows the server's one-line summary in a Yes/Cancel box and runs the action only on
-// Yes, and only while the scene the action was bound to still stands. Every way the box can end has exactly one receipt:
+// never run on receipt. The game shows the server's one-line summary in an Allow/Cancel box and runs the action only on
+// Allow, and only while the scene the action was bound to still stands. Every way the box can end has exactly one receipt:
 //
 //   Yes, and it ran                    succeeded   applied   / command_run
 //   Cancel, or the box was closed      cancelled   cancelled / player_cancel
@@ -191,8 +191,8 @@ namespace detail {
 // for an action this client cannot carry out as described; never touches the game.
 [[nodiscard]] inline Binding bind(const core::RuntimeSnapshot& snapshot, const protocol_native::Action& action) {
     if (!action.confirmation || !protocol_native::is_player_confirm_action(action.name) || action.capability != "action." + action.name ||
-        snapshot.game() != core::Game::fallout4 || snapshot.variant() != core::RuntimeVariant::flat)
-        throw std::invalid_argument{"not a player-confirmed action for this flat game"};
+        snapshot.game() != core::Game::fallout4)
+        throw std::invalid_argument{"not a player-confirmed action for this game"};
     const auto player = detail::identity(action.actor);
     if (!player || player->form_id != player_form_id || player->playthrough_id != snapshot.player().playthrough_id())
         throw std::invalid_argument{"a player-confirmed action is carried out for the captured player only"};
@@ -237,7 +237,6 @@ namespace detail {
 // Compare a fresh capture with the scene the action was bound to. Empty means it still stands.
 [[nodiscard]] inline std::optional<Outcome> stale(const Binding& binding, const core::RuntimeSnapshot& fresh) {
     if (fresh.generation() != binding.generation) return refused("superseded");
-    if (fresh.variant() != core::RuntimeVariant::flat) return refused("binding_mismatch");
     if (binding.scene.has_value() || !binding.cell.empty()) {
         if (!fresh.world()) return refused("binding_mismatch");
         if (binding.scene ? fresh.world()->scene != binding.scene : fresh.world()->cell != binding.cell) return refused("binding_mismatch");

@@ -27,6 +27,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         summary.textContent = status.textContent = selectedForm = '';
         pending = slot = page = 0;
         restoreRow = false;
+        older.textContent = 'Load More';
     }
 
     // Keep only same-roster refreshes and confirmed earlier pages visible during a read.
@@ -68,8 +69,11 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         retry.hidden = true;
         older.hidden = !append;
         older.disabled = append;
-        summary.textContent = slot ? 'Recent history · ' + actor.value + ' · Up to 100 entries' : 'Enrolled NPCs';
-        status.textContent = 'Loading...';
+        // Load More shows the wait itself, so the entry count above stays.
+        if (append) older.textContent = 'Loading...';
+        summary.textContent = slot ? 'Recent history · ' + (actor.options[actor.selectedIndex]?.text || 'This NPC') +
+            ' · Up to 100 entries' : home ? 'Enrolled NPCs' : '';
+        if (!append) status.textContent = 'Loading...';
         if (!home) {
             server.textContent = 'Open On Server';
             server.title = slot ? "Close this page and open the server's History" :
@@ -141,10 +145,12 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         list.replaceChildren();
         actor.replaceChildren();
         history.disabled = !rows.length;
-        status.textContent = rows.length ? 'Choose an NPC to see their history.' : 'No NPCs enrolled.';
+        status.textContent = rows.length ? '' : 'No NPCs enrolled yet.';
         byId('life-columns').hidden = !rows.length;
+        // Names alone, as in CHIM 4; the form ID tells apart NPCs that share a name.
+        const shared = name => rows.filter(other => other.name === name).length > 1;
         for (const [index, row] of rows.entries()) {
-            actor.add(new Option(row.name + ' · ' + row.form, row.form));
+            actor.add(new Option(shared(row.name) ? row.name + ' · ' + row.form : row.name, row.form));
             if (row.form === selectedForm) actor.selectedIndex = index;
             const line = document.createElement('div'), name = document.createElement('strong');
             const form = document.createElement('span'), button = document.createElement('button');
@@ -176,12 +182,16 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         }
     }
 
+    // CHIM 4 entry labels; other server kinds read with a capital first letter.
+    const kinds = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move',
+        conversation: 'Conversation', meeting: 'Meeting', inception: 'Start'};
+
     function appendEntry(row) {
         const item = document.createElement('article'), kind = document.createElement('span');
         const date = document.createElement('time'), title = document.createElement('strong');
         const text = document.createElement('p');
-        kind.textContent = row.kind;
-        date.textContent = row.date;
+        kind.textContent = kinds[row.kind] || row.kind.charAt(0).toUpperCase() + row.kind.slice(1);
+        date.textContent = row.date || 'Unknown time';
         title.textContent = row.title;
         text.textContent = row.text;
         item.append(kind, date, title, text);
@@ -195,6 +205,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         list.inert = false;
         older.hidden = true;
         older.disabled = false;
+        older.textContent = 'Load More';
         // An accepted page consumes the native cursor. Never infer identity from matching text.
         const size = Array.isArray(data.rows) ? data.rows.length : -1;
         const invalid = slot ? data.pageIndex !== page || page > 9 || size > 10 ||
@@ -241,8 +252,10 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         data.rows.forEach(appendEntry);
         page++;
         const count = list.childElementCount;
-        status.textContent = count ? count + (count === 1 ? ' entry' : ' entries') + ', newest first' : 'No history yet.';
+        status.textContent = count ? count + (count === 1 ? ' entry' : ' entries') + ', newest first' :
+            (actor.options[actor.selectedIndex]?.text || 'This NPC') + ' has no Background Life entries yet.';
         older.hidden = !data.more;
+        if (!older.hidden && document.activeElement === body) older.focus({preventScroll: true});
     }
 
     // Reflow after a scale change can move a focused row or Load more outside the scrollport.
