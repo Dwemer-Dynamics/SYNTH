@@ -23,7 +23,7 @@
         #startup h2 { font-size: 1.125em; margin-bottom: 10px; letter-spacing: .12em; text-transform: uppercase; }
         #startup .connection-strip {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
             align-items: center;
             gap: 12px;
             padding: 14px;
@@ -36,6 +36,12 @@
         #startup p { color: var(--muted); font-size: .9375em; line-height: 1.45; }
         #startup-guide { margin: 14px 0 20px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
         #startup code { color: var(--text); }
+        #startup-build { margin-left: auto; color: var(--muted); font-size: .875em; letter-spacing: .08em; }
+        #startup-notice { margin: 0 0 18px; color: var(--text); }
+        #startup-notice:empty { display: none; }
+        #startup label { display: block; margin: 14px 0 6px; font-size: .875em; color: var(--accent); }
+        #startup .address-row { display: flex; gap: 10px; }
+        #startup .address-row input { flex: 1; min-width: 0; padding: 8px 10px; }
         #startup-health[data-state=unreachable], #startup-health[data-state=unavailable] { color: var(--warn); }
         @media (max-width: 620px) {
             #startup-body, #startup header { padding: 14px; }
@@ -47,6 +53,7 @@
     <section class="panel" id="startup" aria-labelledby="startup-title" hidden>
         <header>
             <h1 id="startup-title">SYNTH</h1>
+            <span id="startup-build"></span>
             <button id="startup-close" aria-label="Close" title="Close (Esc)">&times;</button>
         </header>
         <div id="startup-body">
@@ -56,11 +63,21 @@
                     <span>Server</span>
                     <strong id="startup-health" role="status" aria-live="polite"></strong>
                 </div>
+                <div>
+                    <span>Server Version</span>
+                    <strong id="startup-version"></strong>
+                </div>
                 <button id="startup-check" disabled>Check Again</button>
             </div>
             <p id="startup-guide">Start the SYNTH server, then load a save to use NPC controls.</p>
+            <p id="startup-notice" role="status"></p>
             <h2>Connection Settings</h2>
-            <p>Check in-game SYNTH Settings, or set <code>BaseUrl</code> under <code>[Server]</code> in <code>Data/F4SE/Plugins/SYNTH_custom.ini</code>.</p>
+            <p>Saved to <code>SYNTH_custom.ini</code>. Changes apply right away.</p>
+            <label for="startup-api">Server Address</label>
+            <div class="address-row">
+                <input id="startup-api" maxlength="512" spellcheck="false" autocomplete="off">
+                <button id="startup-save-api">Save</button>
+            </div>
         </div>
     </section>
     <script src="startup.js"></script>
