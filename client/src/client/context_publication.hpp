@@ -148,7 +148,8 @@ public:
                                                              bool background_places = false,
                                                              std::size_t capabilities_max = 128,
                                                              bool drunk_stumbles = false,
-                                                             bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false) {
+                                                             bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
+                                                             bool vr_npc_actions = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -420,10 +421,35 @@ public:
         // Keep the entire VR Wait grant together without displacing an existing order or observation.
         if (variant==core::RuntimeVariant::vr && orders_available && vr_wait && result.size()+4<=capabilities_max)
             append_wait_capabilities(result, variant, true);
+        // The seven VR NPC actions (VrNpcAction) as one grant, only while the adapter is ready and only when all fit.
+        if (variant == core::RuntimeVariant::vr && vr_npc_actions && result.size() + 7 <= capabilities_max)
+            append_npc_action_capabilities(result, variant, true);
         if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
             result.push_back("context.vr_journal.v1");
         if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
             result.push_back("context.vr_journal.v2");
+        // VR player events (level, combat end, party changes) and the remarks on them, from the same runtime-neutral samples
+        // as flat. One atomic offer under the VR token; an older server ignores it. Listed after every existing VR entry.
+        if (variant == core::RuntimeVariant::vr && result.size() + 4 <= capabilities_max)
+            result.insert(result.end(), {"context.player_events", "context.vr_player_events.v1", "dialogue.player_reactions",
+                "dialogue.party_reactions"});
+        // Server-picked speakers and world reactions ride on the VR world event grant.
+        if (variant == core::RuntimeVariant::vr && world_events_available && result.size() < capabilities_max &&
+            std::ranges::find(result, "context.world_events.vr.v1") != result.end())
+            result.push_back("dialogue.event_comments");
+        // Advertised only for the INI opt-in, as on flat.
+        if (variant == core::RuntimeVariant::vr && companion_comments && result.size() < capabilities_max &&
+            std::ranges::find(result, "context.vr_player_events.v1") != result.end())
+            result.push_back("dialogue.companion_combat_comments");
+        // F4SEVR reports each finished save (kPostSaveGame), as on flat. session.save_rollback stays flat until the message
+        // box's VR address is verified in a headset.
+        if (variant == core::RuntimeVariant::vr && result.size() < capabilities_max)
+            result.push_back("session.save_created");
+        // Automatic sleep and wait diaries from the observer quest's rest edges (SYNTHVRObservations.esp).
+        if (variant == core::RuntimeVariant::vr && rest_events_available && result.size() + 2 <= capabilities_max) {
+            result.push_back("diary.automatic.sleep");
+            result.push_back("diary.automatic.wait");
+        }
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

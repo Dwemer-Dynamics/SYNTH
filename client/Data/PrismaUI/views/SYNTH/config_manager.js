@@ -866,6 +866,8 @@
         clearTimeout(starTimer);
         starWork = null;
         conflict = false;
+        const closing = closeAfterDiscard && work.action === 'discard';
+        closeAfterDiscard = false;
         if (performance.now() >= work.deadline || data.ok !== true || data.bits !== work.bits || Object.keys(data).length !== 7) {
             // A recovery read can confirm either the old draft or this exact edit.
             unconfirmedBits = work.bits;
@@ -877,6 +879,7 @@
         }
         snapshot.draftSequence = work.sequence;
         draft = work.values;
+        if (closing && !dirtyGlobals()) return send('close');
         if (ticket && !display) {
             globalsTab.focus();
             return requestCommon();
@@ -947,14 +950,16 @@
     }
 
     const review = byId('global-review');
+    // Set by the review's Discard And Close until the discarded draft is confirmed.
+    let closeAfterDiscard = false;
 
     // Include switches hidden by search. The modal restores focus without rebuilding the draft.
     function reviewGlobals() {
         if (review.open) return;
         const changes = allKeys.filter(key => draft[key] !== snapshot.values[key]);
         const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
-        byId('review-summary').textContent = 'You have ' + changes.length +
-            (changes.length === 1 ? ' unsaved change.' : ' unsaved changes.') + ' Settings will stay open if you discard.';
+        byId('review-summary').textContent = (changes.length === 1 ? '1 unsaved change' : changes.length + ' unsaved changes') +
+            ' will be lost.';
         first.replaceChildren();
         rest.replaceChildren();
         changes.forEach((key, index) => {
@@ -974,7 +979,12 @@
         byId('review-discard').onclick = () => {
             if (!review.open) return;
             review.close();
+            closeAfterDiscard = true;
             discardGlobals.click();
+            // A local discard finishes at once; a native draft closes once receiveDraft confirms it.
+            if (starWork) return;
+            closeAfterDiscard = false;
+            if (!dirtyGlobals()) send('close');
         };
         hideHelp();
         review.showModal();

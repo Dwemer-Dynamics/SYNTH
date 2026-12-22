@@ -54,7 +54,7 @@ scripts or archives.
 
 ## Valve OpenVR
 
-The VR dashboard uses a subset of the OpenVR IVRSystem_019 and IVROverlay_018 C interfaces.
+The VR dashboard and controller input use a subset of the OpenVR IVRSystem_019 and IVROverlay_018 C interfaces.
 The game supplies its runtime. No OpenVR binary is bundled.
 
 ```

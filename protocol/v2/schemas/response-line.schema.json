@@ -130,6 +130,7 @@
           "type": "boolean"
         },
         "observed_deaths": {"const": true},
+        "vr_player_events": {"$comment": "context.vr_player_events.v1: a VR 1.2.72 init may send player events and their reactions", "const": true},
         "actor_resurrections": {
           "$comment": "context.actor_events.resurrected.v1 (flat and VR): the server records a dead NPC seen alive again",
           "const": true
@@ -389,7 +390,10 @@
       "then": {
         "properties": {
           "runtime_variant": {
-            "const": "flat"
+            "enum": [
+              "flat",
+              "vr"
+            ]
           },
           "context_sequence": {
             "minimum": 1
