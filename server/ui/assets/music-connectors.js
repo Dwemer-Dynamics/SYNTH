@@ -20,7 +20,7 @@ SynthUi.page('music', ctx => {
     const base = url.edit('/music-connector');
     const ORDER = ['eleven', 'suno', 'minimax', 'ace'];
     const NAMES = {eleven: 'ElevenLabs Music', suno: 'Suno', minimax: 'MiniMax Music', ace: 'ACE-Step'};
-    const ICONS = {eleven: 'elevenlabs', suno: 'suno', minimax: 'minimax', ace: 'ace'};
+    const MONOS = {eleven: 'El', suno: 'Su', minimax: 'Mm', ace: 'AS'};
     const KEYS = {eleven: 'ElevenLabs', suno: 'SunoAPI.org', minimax: 'fal.ai', ace: 'ACE-Step'};
     let pending = false;
     let dirty = false;
@@ -79,7 +79,7 @@ SynthUi.page('music', ctx => {
                 return h('li', {}, h('div', {class: 'conn-card cp-card' + (on ? ' active' : '')},
                     h('div', {class: 'conn-head'},
                         h('span', {class: 'conn-badge cw-list-icon', role: 'img', 'aria-label': 'Service: ' + name.textContent},
-                            h('img', {src: url.ui('/assets/connector-icons/' + ICONS[driver] + '.png'), alt: '', width: '56', height: '56'})),
+                            h('span', {class: 'cw-mono', 'aria-hidden': 'true', text: MONOS[driver] || '?'})),
                         name)));
             }));
             if (!services.length) list.replaceChildren(h('li', {class: 'connector-list-status', role: 'alert', text: 'No music presets found. Run the server database migrations to add them.'}));

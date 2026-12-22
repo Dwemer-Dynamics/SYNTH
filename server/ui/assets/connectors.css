@@ -279,7 +279,7 @@
 /* SYNTH: the frame height under the menu rows, the list icons' monogram and local mark, and plain-button sizes. */
 .connectors-page { --connector-frame: calc(100vh - 186px); }
 .connectors-page .cw-list-icon, .connectors-page .service-icon { position: relative; }
-.connectors-page .cw-mono { display: grid; place-items: center; width: 100%; height: 100%; background: linear-gradient(hsl(206 46% 34%), hsl(206 46% 20%));
+.connectors-page .cw-mono { display: grid; place-items: center; width: 100%; height: 100%; background: linear-gradient(hsl(0 0% 34%), hsl(0 0% 20%));
     color: #fff; font: 700 19px/1 'Segoe UI', Arial, sans-serif; letter-spacing: .5px; }
 .connectors-page .cw-list-icon .cw-mono { font-size: 12px; }
 .connectors-page .cw-local-mark { position: absolute; top: 1px; right: 1px; width: 18%; height: 18%; min-width: 6px; min-height: 6px;
@@ -297,7 +297,6 @@
 .connectors-page .conn-badge.cw-list-icon { display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px; max-width: none; margin: 0; padding: 0;
     overflow: hidden; border: 1px solid rgba(138,155,182,.3); border-radius: 7px; background: rgba(26,26,26,.82); box-sizing: border-box; }
 .connectors-page .cw-list-icon :is(img, svg) { display: block; width: 100%; height: 100%; margin: 0; object-fit: cover; border-radius: 0; }
-.connectors-page .cw-list-icon[data-icon='dwemerdistro'], .connectors-page .service-icon[data-service='dwemerdistro'] { background: #a54f05 !important; }
 .connectors-page .connector-list-panel :is(.conn-name, .conn-li .title) { font-family: var(--synth-font-body); }
 .connectors-page .service-icon { display: grid; place-items: center; flex: 0 0 56px; width: 56px; min-width: 0; height: 56px; padding: 0 !important; overflow: hidden; background: transparent !important; }
 .connectors-page .service-icon img { display: block; width: 100%; height: 100%; margin: 0; object-fit: cover; }

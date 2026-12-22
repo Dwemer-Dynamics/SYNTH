@@ -65,41 +65,41 @@ SynthUi.page('connectors', ctx => {
     const STUDIO_URL = 'http://127.0.0.1:1234/v1/chat/completions';
     const SERVICES = {
         llm: [
-            {id: 'dwemerdistro', icon: 'llm-icons/dwemerdistro.webp', name: 'DwemerDistro LLM Studio', local: true, driver: 'openaijson', url: STUDIO_URL},
-            {id: 'openrouter', icon: 'llm-icons/openrouter.jpg', name: 'OpenRouter', driver: 'openrouterjson', url: 'https://openrouter.ai/api/v1/chat/completions'},
-            {id: 'openai', icon: 'llm-icons/openai.jpg', name: 'OpenAI', driver: 'openaijson', url: 'https://api.openai.com/v1/chat/completions'},
-            {id: 'groq', icon: 'llm-icons/groq.jpg', name: 'Groq', driver: 'openaijson', url: 'https://api.groq.com/openai/v1/chat/completions'},
-            {id: 'google', icon: 'llm-icons/google.jpg', name: 'Google Gemini', driver: 'google_openaijson', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'},
-            {id: 'koboldcpp', icon: 'llm-icons/koboldcpp.jpg', name: 'KoboldCpp', local: true, driver: 'koboldcppjson', url: 'http://127.0.0.1:5001/v1/chat/completions'},
+            {id: 'dwemerdistro', mono: 'DD', name: 'DwemerDistro LLM Studio', local: true, driver: 'openaijson', url: STUDIO_URL},
+            {id: 'openrouter', icon: 'images/core/icons/openrouter.jpg', name: 'OpenRouter', driver: 'openrouterjson', url: 'https://openrouter.ai/api/v1/chat/completions'},
+            {id: 'openai', icon: 'images/core/icons/openai.jpg', name: 'OpenAI', driver: 'openaijson', url: 'https://api.openai.com/v1/chat/completions'},
+            {id: 'groq', icon: 'images/core/icons/groq.jpg', name: 'Groq', driver: 'openaijson', url: 'https://api.groq.com/openai/v1/chat/completions'},
+            {id: 'google', icon: 'images/core/icons/google.jpg', name: 'Google Gemini', driver: 'google_openaijson', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'},
+            {id: 'koboldcpp', mono: 'Kc', name: 'KoboldCpp', local: true, driver: 'koboldcppjson', url: 'http://127.0.0.1:5001/v1/chat/completions'},
             {id: 'llamacpp', mono: 'Ll', name: 'llama.cpp', local: true, driver: 'openaijson', url: 'http://127.0.0.1:8080/v1/chat/completions'},
-            {id: 'nanogpt', icon: 'llm-icons/nanogpt.jpg', name: 'Nano-GPT', driver: 'openaijson', url: 'https://api.nano-gpt.com/api/v1/chat/completions'},
-            {id: 'ploofy', icon: 'key-icons/ploofy.png', name: 'Ploofy', driver: 'openaijson', url: 'https://ploofy.ai/llm/v1/chat/completions'},
-            {id: 'custom', icon: 'llm-icons/custom.jpg', name: 'Custom'},
+            {id: 'nanogpt', icon: 'images/core/icons/nanogpt.jpg', name: 'Nano-GPT', driver: 'openaijson', url: 'https://api.nano-gpt.com/api/v1/chat/completions'},
+            {id: 'ploofy', mono: 'Pf', name: 'Ploofy', driver: 'openaijson', url: 'https://ploofy.ai/llm/v1/chat/completions'},
+            {id: 'custom', icon: 'images/core/icons/custom.jpg', name: 'Custom'},
         ],
         ttscfg: [
-            {id: 'pockettts', driver: 'pockettts', name: 'PocketTTS', local: true, icon: 'connector-icons/pockettts.png'},
-            {id: 'chatterbox', driver: 'chatterbox', name: 'Chatterbox', local: true, icon: 'connector-icons/chatterbox.png'},
-            {id: 'xtts-fastapi', driver: 'xtts-fastapi', name: 'XTTS', local: true, icon: 'connector-icons/xtts.png'},
+            {id: 'pockettts', driver: 'pockettts', name: 'PocketTTS', local: true, mono: 'Pk'},
+            {id: 'chatterbox', driver: 'chatterbox', name: 'Chatterbox', local: true, mono: 'Cb'},
+            {id: 'xtts-fastapi', driver: 'xtts-fastapi', name: 'XTTS', local: true, mono: 'XT'},
             {id: 'higgs', driver: 'higgs', name: 'Higgs TTS 3', local: true, mono: 'Hg'},
-            {id: 'omnivoice', driver: 'omnivoice', name: 'OmniVoice', local: true, icon: 'connector-icons/omnivoice.png'},
-            {id: 'cartesia', driver: 'cartesia', name: 'Cartesia', icon: 'connector-icons/cartesia.png'},
-            {id: 'inworld', driver: 'inworld', name: 'Inworld', icon: 'connector-icons/inworld.png'},
+            {id: 'omnivoice', driver: 'omnivoice', name: 'OmniVoice', local: true, mono: 'Ov'},
+            {id: 'cartesia', driver: 'cartesia', name: 'Cartesia', mono: 'Ca'},
+            {id: 'inworld', driver: 'inworld', name: 'Inworld', mono: 'In'},
         ],
         sttcfg: [
-            {id: 'deepgram', driver: 'deepgram', name: 'Deepgram', icon: 'connector-icons/deepgram.png'},
-            {id: 'parakeet', driver: 'parakeet', name: 'Parakeet', local: true, icon: 'connector-icons/nvidia.png'},
-            {id: 'whisper', driver: 'whisper', name: 'OpenAI Whisper', icon: 'llm-icons/openai.jpg'},
-            {id: 'localwhisper', driver: 'localwhisper', name: 'Local Whisper', local: true, icon: 'llm-icons/openai.jpg'},
-            {id: 'inworld', driver: 'inworld', name: 'Inworld', icon: 'connector-icons/inworld.png'},
+            {id: 'deepgram', driver: 'deepgram', name: 'Deepgram', mono: 'Dg'},
+            {id: 'parakeet', driver: 'parakeet', name: 'Parakeet', local: true, mono: 'Pa'},
+            {id: 'whisper', driver: 'whisper', name: 'OpenAI Whisper', icon: 'images/core/icons/openai.jpg'},
+            {id: 'localwhisper', driver: 'localwhisper', name: 'Local Whisper', local: true, icon: 'images/core/icons/openai.jpg'},
+            {id: 'inworld', driver: 'inworld', name: 'Inworld', mono: 'In'},
         ],
         ittcfg: [
-            {id: 'openrouter', driver: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', name: 'OpenRouter', icon: 'llm-icons/openrouter.jpg'},
-            {id: 'local', driver: 'custom', url: STUDIO_URL, name: 'DwemerDistro LLM Studio', local: true, icon: 'llm-icons/dwemerdistro.webp'},
-            {id: 'openai', driver: 'openai', url: 'https://api.openai.com/v1/chat/completions', name: 'OpenAI', icon: 'llm-icons/openai.jpg'},
-            {id: 'nanogpt', driver: 'openai', url: 'https://api.nano-gpt.com/api/v1/chat/completions', name: 'Nano-GPT', icon: 'llm-icons/nanogpt.jpg'},
-            {id: 'custom', driver: 'custom', url: '', name: 'Custom', icon: 'llm-icons/custom.jpg'},
+            {id: 'openrouter', driver: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', name: 'OpenRouter', icon: 'images/core/icons/openrouter.jpg'},
+            {id: 'local', driver: 'custom', url: STUDIO_URL, name: 'DwemerDistro LLM Studio', local: true, mono: 'DD'},
+            {id: 'openai', driver: 'openai', url: 'https://api.openai.com/v1/chat/completions', name: 'OpenAI', icon: 'images/core/icons/openai.jpg'},
+            {id: 'nanogpt', driver: 'openai', url: 'https://api.nano-gpt.com/api/v1/chat/completions', name: 'Nano-GPT', icon: 'images/core/icons/nanogpt.jpg'},
+            {id: 'custom', driver: 'custom', url: '', name: 'Custom', icon: 'images/core/icons/custom.jpg'},
             {id: 'llamacpp', driver: 'llamacpp', name: 'llama.cpp', local: true, mono: 'Ll'},
-            {id: 'google', driver: 'google_openai', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', name: 'Google Gemini', icon: 'llm-icons/google.jpg'},
+            {id: 'google', driver: 'google_openai', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', name: 'Google Gemini', icon: 'images/core/icons/google.jpg'},
         ],
     }[tab] || [];
     const LLM_HOSTS = [['openai.com', 'openai'], ['openrouter.ai', 'openrouter'], ['groq.com', 'groq'], ['generativelanguage.googleapis.com', 'google'],
@@ -123,9 +123,10 @@ SynthUi.page('connectors', ctx => {
     const serviceById = id => [...SERVICES, ...extraServices].find(service => service.id === id) || null;
     const serviceOf = record => serviceById(detect(record.driver, record.url));
 
-    // Service art: the stored image, or initials on a flat tile. Local services carry a small house mark in the corner.
+    // Service art: SYNTH's own provider image (ui/images/core/icons), or initials on a neutral tile. Local services carry a
+    // small house mark in the corner.
     const art = service => {
-        const tile = service?.icon ? h('img', {src: url.ui('/assets/' + service.icon), alt: '', width: '56', height: '56', decoding: 'async'})
+        const tile = service?.icon ? h('img', {src: url.ui('/' + service.icon), alt: '', width: '56', height: '56', decoding: 'async'})
             : h('span', {class: 'cw-mono' + (service?.neutral ? ' is-neutral' : ''), 'aria-hidden': 'true', text: service?.mono || '?'});
         return service?.local ? [tile, h('span', {class: 'cw-local-mark', 'aria-hidden': 'true'})] : [tile];
     };

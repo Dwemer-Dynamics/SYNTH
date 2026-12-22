@@ -14,20 +14,21 @@
 {% block page_attrs %} data-key-test-token="{{ key_test_token }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
-{# Provider presets in chevo's order: [provider id of the shared store, label, where to get a key, used by, icon]. Ploofy has
+{# Provider presets in chevo's order: [provider id of the shared store, label, where to get a key, used by, SYNTH icon in
+   images/core/icons or '' for a letter tile]. Ploofy has
    no provider of its own in the shared store: its global key is a custom key named Ploofy for its origin. #}
 {% set presets = [
     ['openrouter', 'OpenRouter', 'https://openrouter.ai/keys', 'LLM, ITT', 'openrouter'],
     ['openai', 'OpenAI', 'https://platform.openai.com/api-keys', 'LLM, STT, TTS, ITT', 'openai'],
-    ['deepgram', 'Deepgram', 'https://console.deepgram.com/', 'STT, TTS', 'deepgram'],
+    ['deepgram', 'Deepgram', 'https://console.deepgram.com/', 'STT, TTS', ''],
     ['google', 'Google', 'https://console.cloud.google.com/apis/credentials', 'LLM, STT, ITT', 'google'],
-    ['elevenlabs', 'ElevenLabs', 'https://elevenlabs.io/app/settings/api-keys', 'TTS', 'elevenlabs'],
-    ['cartesia', 'Cartesia', 'https://play.cartesia.ai/console', 'TTS', 'cartesia'],
-    ['inworld', 'Inworld', 'https://studio.inworld.ai/', 'TTS, STT', 'inworld'],
-    ['replicate', 'Replicate', 'https://replicate.com/account/api-tokens', 'Gallery', 'replicate'],
+    ['elevenlabs', 'ElevenLabs', 'https://elevenlabs.io/app/settings/api-keys', 'TTS', ''],
+    ['cartesia', 'Cartesia', 'https://play.cartesia.ai/console', 'TTS', ''],
+    ['inworld', 'Inworld', 'https://studio.inworld.ai/', 'TTS, STT', ''],
+    ['replicate', 'Replicate', 'https://replicate.com/account/api-tokens', 'Gallery', ''],
     ['groq', 'Groq', 'https://console.groq.com/keys', 'LLM', 'groq'],
-    ['nano_gpt', 'Nano-GPT', 'https://nano-gpt.com/', 'LLM', 'nano-gpt'],
-    ['ploofy', 'Ploofy', 'https://ploofy.ai/portal#api-key-card', 'LLM', 'ploofy'],
+    ['nano_gpt', 'Nano-GPT', 'https://nano-gpt.com/', 'LLM', 'nanogpt'],
+    ['ploofy', 'Ploofy', 'https://ploofy.ai/portal#api-key-card', 'LLM', ''],
 ] %}
 <p class="synth-status" data-keys-status role="status" tabindex="-1">Loading keys…</p>
 <section class="synth-card keys-section" aria-labelledby="keys-global-title">
@@ -37,7 +38,11 @@
 {% for preset in presets %}
         <div class="keys-row" data-provider="{{ preset[0] }}" data-provider-label="{{ preset[1] }}" role="group" aria-labelledby="keys-{{ preset[0] }}-name">
             <div class="keys-row-name">
-                <img class="keys-icon" src="{{ ui_base_path }}/assets/key-icons/{{ preset[4] }}.png" width="20" height="20" alt="">
+{% if preset[4] %}
+                <img class="keys-icon" src="{{ ui_base_path }}/images/core/icons/{{ preset[4] }}.jpg" width="20" height="20" alt="">
+{% else %}
+                <span class="keys-icon keys-mono" aria-hidden="true">{{ preset[1]|first }}</span>
+{% endif %}
                 <h3 title="{{ preset[3] }}" id="keys-{{ preset[0] }}-name">{{ preset[1] }}</h3>
                 <a class="keys-link" href="{{ preset[2] }}" target="_blank" rel="noopener noreferrer" aria-label="Get a {{ preset[1] }} key (opens the provider site)">Get Key<span aria-hidden="true"> ↗</span></a>
             </div>
