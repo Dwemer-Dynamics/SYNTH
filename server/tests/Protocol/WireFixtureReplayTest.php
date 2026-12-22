@@ -50,6 +50,15 @@ final class WireFixtureReplayTest extends DatabaseTestCase
         $environment=synthTestDatabaseEnvironment(['SYNTH_DB_NAME'=>synthTestDatabaseName()]);unset($environment['PHPUNIT_TEST']);
         $environment['SYNTH_BACKGROUND_START_SCRIPT']='/nonexistent-disposable-background-script';
         $environment['SYNTH_BACKGROUND_PORT']='61999';
+        $notifyRouter=$this->llmDir.'/notify_router.php';
+        file_put_contents($notifyRouter,"<?php declare(strict_types=1);\n"
+            ."\$path=strval(parse_url(\$_SERVER['REQUEST_URI']??'',PHP_URL_PATH));\n"
+            ."if (\$path==='/rpc/session' || \$path==='/notify') { http_response_code(204); exit; }\n"
+            ."header('Content-Type: application/json');\n"
+            ."echo \$path==='/rpc/status' ? '{\"connected\":false,\"sessions\":[]}' : '{\"sessions\":[]}';\n");
+        $notify=$this->startServer($notifyRouter,$environment);
+        $environment['SYNTH_NOTIFY_PORT']='8091';
+        $environment['SYNTH_NOTIFY_INTERNAL_PORT']=explode(':',$notify)[1];
         $llm=$this->startServer(dirname(__DIR__).'/Fixtures/loopback_llm_router.php',$environment+['SYNTH_LOOPBACK_LLM_DIR'=>$this->llmDir]);
         $this->seedConnectors('http://'.$llm.'/v1/chat/completions');
         $this->address=$this->startServer(dirname(__DIR__).'/Fixtures/wire_replay_router.php',$environment);
@@ -232,7 +241,7 @@ final class WireFixtureReplayTest extends DatabaseTestCase
             }
         }
         // Both main.php paths and every native route are exercised.
-        foreach (['speech_receipt','location_catalog','save_created','narrator','conversation','runtime_actor','api/v2/pipeline.php','itt.php'] as $route)
+        foreach (['speech_receipt','location_catalog','save_created','save_rollback','narrator','note','npc_hypnosis','npc_add','place_name','conversation','runtime_actor','api/v2/pipeline.php','itt.php'] as $route)
             if (($routes[$route] ?? 0)===0) $failures[]="route $route was not exercised";
         fwrite(STDERR,"wire replay: ".count($seen)." fixtures, ".count($types)." message types, routes ".json_encode($routes)
             .", stub LLM requests ".count(@file($this->llmDir.'/requests.ndjson',FILE_SKIP_EMPTY_LINES) ?: [])."\n");

@@ -50,7 +50,8 @@
         "character_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
         "name": {"type": "string", "minLength": 1, "maxLength": 64},
         "binding": {"$ref": "narrator.schema.json#/$defs/object_identity"},
-        "private": {"type": "boolean"}
+        "private": {"type": "boolean"},
+        "talk_while_carried": {"type": "boolean"}
       }
     },
     "listed": {
@@ -61,7 +62,8 @@
       "properties": {
         "binding": {"$ref": "narrator.schema.json#/$defs/object_identity"},
         "name": {"type": "string", "minLength": 1, "maxLength": 255},
-        "private": {"type": "boolean"}
+        "private": {"type": "boolean"},
+        "talk_while_carried": {"type": "boolean"}
       }
     },
     "refusal": {
