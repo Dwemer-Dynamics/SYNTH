@@ -195,7 +195,6 @@ $sectionPages = [
     // P37: the Roleplay pages. Event Log (with delete and undo) and its Adventure view; tabs not here open their legacy page.
     'roleplay' => [
         'eventlog' => ['template' => 'roleplay-events.twig', 'menu' => 'playthrough', 'tab' => 'eventlog', 'no_store' => true],
-        'adventure' => ['template' => 'roleplay-adventure.twig', 'menu' => 'playthrough', 'tab' => 'adventure', 'no_store' => true],
         // P37b: AI Responses (ratings, review, Explain on click) and Memories (over P10's memory-edits).
         'responselog' => ['template' => 'roleplay-responses.twig', 'menu' => 'playthrough', 'tab' => 'responselog', 'no_store' => true],
         'memory' => ['template' => 'roleplay-memories.twig', 'menu' => 'playthrough', 'tab' => 'memory', 'no_store' => true],
@@ -417,6 +416,15 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
         }
         $where = is_string($section) && isset($sectionPages[$section]) ? $section : 'home';
         $pages = $sectionPages[$where];
+        // The Adventure journal is the Adventure subtab of Events (CHIM 4): ?tab=eventlog&view=adventure, with Events
+        // marked in the nav. The old ?tab=adventure address redirects there, keeping its day.
+        if ($where === 'roleplay' && $tab === 'adventure') {
+            $day = is_string($query['day'] ?? null) && preg_match('/^[0-9]{1,9}$/D', $query['day']) === 1 ? '&day=' . $query['day'] : '';
+            return $redirect($response, $synthUiBasePath . '/?section=roleplay&tab=eventlog&view=adventure' . $day);
+        }
+        if ($where === 'roleplay' && $tab === 'eventlog' && ($query['view'] ?? null) === 'adventure') {
+            return $renderPage($request, $response, ['template' => 'roleplay-adventure.twig', 'menu' => 'playthrough', 'tab' => 'eventlog', 'no_store' => true]);
+        }
     }
     if (isset($pages[$tab ?? ''])) {
         return $renderPage($request, $response, $pages[$tab ?? '']);

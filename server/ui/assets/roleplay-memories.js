@@ -1,481 +1,457 @@
 /**
- * Memories (templates/roleplay-memories.twig): one page of core_memory from the read-only edit API (GET
- * /api/v1/edit/memory), newest first, filtered by status and text; filters and page live in the address. Every change goes
- * to POST /api/v1/edit/memory-edits with X-Synth-Request: memory-admin: edit (summary, people, tags, at the row's
- * revision), forget and restore (one row or the selection), undo (from the toast bar or Change history), sync (wakes the
- * memory workers), digest.legacy (rebuilds one NPC's middle-term digest) and delete_summaries (every summary memory,
- * after the typed words). GET memory-edits gives the chain's backlog and
- * the change history.
+ * Memories (templates/roleplay-memories.twig), CHIM 4's page: what NPCs remember in one playthrough, as a book or as a list.
+ * Book (the default): the chosen NPC's memories as a handwritten journal, oldest first (journal-book.js), with Export PDF;
+ * without a chosen NPC it offers the NPCs named in recent memories. List (?layout=list): the timeline below.
+ *
+ * Reads only: memories from the read-only edit API (GET /api/v1/edit/memory, newest first), the Save picker from
+ * window.SynthRoleplaySaves (roleplay-events.js), NPC names and their stored middle-term recollections from GET
+ * /api/v1/edit/npc. The chosen NPC (?npc=) narrows the memories to those naming them. The inspector shows the stored text,
+ * its source and its recorded fields; Recollections lists the NPC's stored digest versions. Editing, forgetting, History
+ * with Undo, Sync and the recollection rebuild are added by roleplay-memory-edits.js through the synth:memory-* events.
  */
 SynthUi.page('roleplay-memories', ctx => {
     'use strict';
-    const {root, h, api, status, signal, url, toast} = ctx;
-    const ADMIN = 'memory-admin';
-    const LIMIT = 50;
-    const form = root.querySelector('[data-filters]');
-    const line = root.querySelector('[data-status]');
-    const region = root.querySelector('[data-region]');
-    const rows = root.querySelector('[data-rows]');
-    const pager = root.querySelector('[data-pager]');
-    const selectAll = root.querySelector('[data-select-all]');
-    const forgetSelected = root.querySelector('[data-forget-selected]');
-    const restoreSelected = root.querySelector('[data-restore-selected]');
-    const editDialog = root.querySelector('[data-edit-dialog]');
-    const editForm = root.querySelector('[data-edit-form]');
-    const historyDialog = root.querySelector('[data-history-dialog]');
-
+    const {root, h, api, signal, url} = ctx;
+    const content = root.querySelector('[data-content]');
     const params = new URLSearchParams(window.location.search);
-    const state = {
-        status: ['active', 'forgotten', 'all'].includes(params.get('status')) ? params.get('status') : 'active',
-        q: (params.get('q') ?? '').trim().slice(0, 200),
-        offset: /^(0|[1-9][0-9]{0,8})$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0,
+    const PAGE = 50;
+    // The book reads at most this many memories of one NPC, newest first, then lays them out oldest first.
+    const BOOK_LIMIT = 500;
+    const narrow = window.matchMedia('(max-width: 900px)');
+    const aborted = error => error?.name === 'AbortError';
+    const text = (name, max = 128) => Array.from((params.get(name) ?? '').trim()).slice(0, max).join('');
+    const validId = id => (typeof id === 'number' || typeof id === 'string') && /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
+
+    const filters = {q: text('q'), source: text('source'), status: params.get('status') ?? 'active'};
+    if (!['active', 'forgotten', 'all'].includes(filters.status)) filters.status = 'active';
+    const npcName = text('npc', 200);
+    const layout = params.get('layout') === 'list' ? 'list' : 'book';
+    let view = params.get('view') === 'digests' && npcName ? 'digests' : 'timeline';
+    const rawOffset = params.get('offset') ?? '0';
+    const offset = /^(0|[1-9][0-9]{0,8})$/.test(rawOffset) ? Number(rawOffset) - Number(rawOffset) % PAGE : 0;
+    const requestedMemory = validId(params.get('memory') ?? '') ? Number(params.get('memory')) : null;
+    const adminFilterCount = [filters.source !== '', filters.status !== 'active'].filter(Boolean).length;
+
+    const sourceLabel = type => ({context: 'Scene episode', events: 'Scene episode', individual: 'Reflection', diary: 'Diary', npc_diary: 'Diary',
+        bgl_diary: 'Diary', letter: 'Letter', bgl_letter: 'Letter', editor_event: 'Injected event'}[type] || (type ? 'Source: ' + type : 'Unknown source'));
+    const people = item => String(item.companions ?? '').split(/[,|;]/).map(name => name.trim()).filter(Boolean);
+    const scopeLabel = item => {
+        const n = people(item).length;
+        return n ? 'Shared · ' + n + (n === 1 ? ' person' : ' people') : 'Shared';
     };
-    const filtered = Boolean(state.q || state.status !== 'active');
-    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'memory', status: state.status === 'active' ? '' : state.status, q: state.q, offset: '', ...changes});
-    form.elements.status.value = state.status === 'all' ? '' : state.status;
-    form.elements.q.value = state.q;
-    const clear = root.querySelector('[data-clear]');
-    clear.href = url.ui('/', {section: 'roleplay', tab: 'memory'});
-    clear.hidden = !filtered;
+    // The memory's stored real time as a date and a time ("Dec 21, 2026" and "5:58 PM").
+    const clock = item => {
+        const stamp = Number(item.localts) > 0 ? SynthUi.formatLocalTime(Number(item.localts)) : '';
+        const split = stamp.lastIndexOf(' ');
+        return split > 0 ? {date: stamp.slice(0, split).replace(/ /g, ' '), time: stamp.slice(split + 1).replace(/ /g, ' ')} : null;
+    };
+    const dateOf = item => clock(item)?.date ?? (item.gamets !== null && item.gamets !== undefined ? 'Game time ' + item.gamets : 'Time not recorded');
+    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'memory', playthrough: params.get('playthrough') ?? '',
+        layout: layout === 'list' ? 'list' : '', npc: npcName, q: filters.q, source: filters.source,
+        status: filters.status === 'active' ? '' : filters.status, ...changes});
+    const remember = changes => {
+        const next = new URLSearchParams(window.location.search);
+        for (const [key, value] of Object.entries(changes)) { if (value === null || value === '') next.delete(key); else next.set(key, value); }
+        history.replaceState(history.state, '', window.location.pathname + '?' + next);
+    };
+    // Memory list query: the chosen NPC is matched by name in the stored text and people; a text search then narrows
+    // the page in the browser, because the edit API takes one search text.
+    const memoryQuery = values => {
+        const query = new URLSearchParams({limit: String(PAGE), order: '-rowid', ...values});
+        if (filters.status !== 'all') query.set('filter[status]', filters.status);
+        if (filters.source) query.set('filter[source_type]', filters.source);
+        const search = npcName || filters.q;
+        if (search) query.set('q', search);
+        return query;
+    };
+    const matchesText = item => !npcName || !filters.q
+        || [item.summary, item.companions, item.tags, item.location].some(value => String(value ?? '').toLowerCase().includes(filters.q.toLowerCase()));
+
+    // ---- Toolbar: Book / List, Save, the NPC scope and its search; the search and Filters row shows in List only. ----
+    const saveSelect = h('select', {name: 'playthrough', required: true}, h('option', {value: '', text: 'Choose a save'}));
+    const modeButtons = ['book', 'list'].map(name => h('button', {type: 'button', class: 'btn-secondary', 'data-layout': name, 'aria-pressed': String(layout === name), text: name === 'book' ? 'Book' : 'List'}));
+    const exportButton = h('button', {type: 'button', class: 'secondary-button', 'data-memory-export': true, hidden: true, disabled: true, title: 'Opens the print dialog; choose Save as PDF', text: 'Export PDF'});
+    const query = h('input', {type: 'search', 'data-npc-query': true, maxlength: '128', autocomplete: 'off', placeholder: 'Find an NPC by name', 'aria-label': 'Find an NPC by name', 'aria-controls': 'memory-npc-results', 'aria-describedby': 'memory-npc-hint'});
+    const results = h('ul', {class: 'memory-npc-results', id: 'memory-npc-results', 'aria-label': 'Matching NPCs', hidden: true});
+    const clearNpc = npcName ? h('button', {type: 'button', class: 'memory-npc-clear', 'data-npc-clear': true, text: 'Show all NPCs'}) : null;
+    const statusSelect = h('select', {name: 'status'}, h('option', {value: 'active', text: 'Remembered'}), h('option', {value: 'forgotten', text: 'Forgotten'}), h('option', {value: 'all', text: 'Remembered and forgotten'}));
+    statusSelect.value = filters.status;
+    const filterError = h('p', {role: 'alert', 'data-filter-error': true});
+    const form = h('form', {class: 'memory-filters', novalidate: true},
+        h('div', {class: 'memory-filter-row'},
+            h('div', {class: 'memory-modebar'}, h('div', {class: 'rd-views', role: 'group', 'aria-label': 'View'}, modeButtons), exportButton),
+            h('label', {}, 'Save', saveSelect),
+            h('div', {class: 'memory-npc', role: 'group', 'aria-labelledby': 'memory-npc-label'},
+                h('span', {class: 'memory-npc-label', id: 'memory-npc-label', text: 'Showing'}),
+                h('span', {class: 'memory-npc-current', 'data-npc-current': true},
+                    npcName ? h('span', {class: 'memory-npc-chosen', text: npcName}) : h('span', {class: 'memory-npc-chosen memory-npc-all', text: 'All NPCs'}), clearNpc),
+                h('div', {class: 'memory-npc-search'}, query, h('span', {class: 'visually-hidden', id: 'memory-npc-hint', text: 'Results appear below as you type. Press Down to move into them.'}), results))),
+        h('div', {class: 'memory-filter-row'},
+            h('label', {class: 'memory-search'}, h('input', {type: 'search', name: 'q', maxlength: '128', 'aria-label': 'Search text or tags', placeholder: 'Search text or tags', value: filters.q})),
+            h('button', {type: 'submit', text: 'Search'}),
+            h('details', {class: 'memory-more-filters', open: adminFilterCount > 0},
+                h('summary', {}, 'Filters', adminFilterCount ? h('span', {class: 'memory-filter-count', text: ` (${adminFilterCount} active)`}) : null),
+                h('div', {class: 'memory-more-body'},
+                    h('label', {}, 'Show', statusSelect),
+                    h('details', {class: 'memory-advanced-filters', open: filters.source !== ''}, h('summary', {text: 'Advanced'}),
+                        h('div', {class: 'memory-more-body'}, h('label', {}, 'Source Type', h('input', {name: 'source', maxlength: '128', placeholder: 'Any source', value: filters.source}))))))),
+        filterError);
+    const status = h('p', {class: 'memory-live', role: 'status', 'data-memory-status': true});
+    content.replaceChildren(h('div', {class: 'memory-overview' + (layout === 'book' ? ' is-book' : '')}, form), status);
+
+    const go = changes => window.location.assign(pageUrl({offset: '', memory: '', view: '', ...changes}));
     form.addEventListener('submit', event => {
         event.preventDefault();
-        const data = new FormData(form);
-        const chosenStatus = String(data.get('status') ?? '');
-        window.location.assign(pageUrl({status: chosenStatus === '' ? 'all' : chosenStatus === 'active' ? '' : chosenStatus, q: String(data.get('q') ?? '').trim()}));
+        filterError.textContent = '';
+        if (!saveSelect.value) { filterError.textContent = 'Choose a save.'; saveSelect.focus(); return; }
+        go({playthrough: saveSelect.value, q: form.elements.q.value.trim(), source: form.elements.source.value.trim(),
+            status: statusSelect.value === 'active' ? '' : statusSelect.value});
     });
+    // A save change drops the NPC chosen in the previous save.
+    saveSelect.addEventListener('change', () => { if (saveSelect.value) go({playthrough: saveSelect.value, npc: ''}); });
+    modeButtons.forEach(button => button.addEventListener('click', () => {
+        if (button.dataset.layout !== layout) go({layout: button.dataset.layout === 'list' ? 'list' : '', memory: ''});
+    }));
+    const choose = name => go({npc: name});
+    clearNpc?.addEventListener('click', () => choose(''));
 
-    const formatLocalTimeFallback = value => {
-        if (value === null || value === undefined || value === '') return '';
-        let date = null;
-        if (value instanceof Date) date = value;
-        else if (typeof value === 'number' && Number.isFinite(value)) date = new Date(value > 1e12 ? value : value * 1000);
-        else {
-            const text = String(value).trim();
-            if (!text) return '';
-            const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
-            date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
-        }
-        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
-        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
-        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
-        return `${d} ${t}`;
-    };
-    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
-    const isoOfSeconds = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString() : '';
-    const time = seconds => Number(seconds) > 0 ? formatLocalTime(isoOfSeconds(seconds)) : '';
-    // Upgrade edit and read-only Change History dialogs to shared .synth-dialog-* framing.
-    const upgradeDialog = (dlg, isReadOnly) => {
-        const head = dlg?.querySelector('.control-dialog-head');
-        if (!head) return;
-        head.classList.add('synth-dialog-head');
-        const actionsBox = head.querySelector('.control-dialog-actions');
-        const saveBtn = actionsBox?.querySelector('button[type="submit"]');
-        const oldClose = actionsBox?.querySelector('[data-close]');
-        actionsBox?.remove();
-        const closeX = h('button', {type: 'button', class: 'synth-dialog-close', 'data-close': true, 'aria-label': 'Close', text: '×'});
-        head.append(closeX);
-        const footBtn = oldClose || h('button', {type: 'button', 'data-close': true, text: 'Close'});
-        footBtn.textContent = isReadOnly ? 'Close' : 'Cancel';
-        const host = dlg.querySelector('form') || dlg;
-        host.append(h('div', {class: 'synth-dialog-foot'}, footBtn, saveBtn || null));
-    };
-    upgradeDialog(editDialog, false);
-    upgradeDialog(historyDialog, true);
-    const openTypedConfirm = ({title, description, word, okLabel}) => new Promise(resolve => {
-        const input = h('input', {type: 'text', name: 'confirm', autocomplete: 'off', spellcheck: 'false'});
-        const okBtn = h('button', {type: 'submit', class: 'danger', disabled: true, text: okLabel});
-        const cancelBtn = h('button', {type: 'button', text: 'Cancel'});
-        const closeBtn = h('button', {type: 'button', class: 'synth-dialog-close', 'aria-label': 'Close', text: '×'});
-        const confirmDialog = h('dialog', {class: 'roleplay-confirm-dialog', 'aria-labelledby': 'memories-confirm-title'},
-            h('form', {method: 'dialog'},
-                h('div', {class: 'synth-dialog-head'},
-                    h('h2', {id: 'memories-confirm-title', class: 'synth-keep-case', text: title}), closeBtn),
-                h('p', {text: description}),
-                h('label', {class: 'roleplay-confirm-label synth-keep-case'}, h('span', {}, 'Type ', h('code', {text: word}), ' to confirm'), input),
-                h('div', {class: 'synth-dialog-foot'}, cancelBtn, okBtn)));
-        let settled = false;
-        const finish = confirmed => {
-            if (settled) return;
-            settled = true;
-            confirmDialog.close();
-            confirmDialog.remove();
-            resolve(confirmed);
-        };
-        input.addEventListener('input', () => { okBtn.disabled = input.value.trim() !== word; });
-        cancelBtn.addEventListener('click', () => finish(false));
-        closeBtn.addEventListener('click', () => finish(false));
-        confirmDialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
-        confirmDialog.querySelector('form').addEventListener('submit', event => {
-            event.preventDefault();
-            if (input.value.trim() !== word) return;
-            finish(true);
-        });
-        root.append(confirmDialog);
-        confirmDialog.showModal();
-        input.focus();
-    });
-    const validId = id => (typeof id === 'number' || typeof id === 'string') && /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(Number(id));
-    const admin = body => api.json(url.edit('/memory-edits'), {method: 'POST', body, purpose: ADMIN, signal});
-    let items = [];
-
-    // A change with an audit row can be undone from the toast; the history dialog keeps every one.
-    const done = (message, result) => {
-        if (result?.audit_id) {
-            const bar = h('div', {class: 'roleplay-undo', role: 'status'}, h('span', {text: message}));
-            const undoButton = h('button', {type: 'button', class: 'btn-sm', text: 'Undo'});
-            undoButton.addEventListener('click', async () => {
-                undoButton.disabled = true;
-                if (await undo(result.audit_id)) bar.remove(); else undoButton.disabled = false;
-            });
-            bar.append(undoButton);
-            root.querySelector('[data-undo-bar]')?.remove();
-            bar.dataset.undoBar = '';
-            line.before(bar);
-        } else {
-            toast(message);
-        }
-        load();
-    };
-    const fail = (error, fallback) => {
-        if (error?.name === 'AbortError') return;
-        toast(error.status === 409 ? 'This memory changed in the meantime. The list was reloaded; try again.' : error.message || fallback, {kind: 'error'});
-        if (error.status === 409) load();
-    };
-    const undo = async auditId => {
+    // ---- NPC search: names from the NPC list, matched as typed; duplicates are one name, as memories name people. ----
+    let npcController = null, npcSequence = 0, npcTimer = 0;
+    const hideResults = () => { results.hidden = true; results.replaceChildren(); };
+    const searchNpcs = async () => {
+        const term = query.value.trim();
+        npcController?.abort();
+        const token = ++npcSequence;
+        if (!term) { hideResults(); status.textContent = ''; return; }
+        npcController = new AbortController();
+        status.textContent = 'Finding NPCs…';
         try {
-            await admin({action: 'undo', audit_id: auditId});
-            toast('Change undone.');
-            load();
-            return true;
+            const list = await api.json(url.edit('/npc?' + new URLSearchParams({q: term, limit: '200'})), {signal: npcController.signal});
+            if (token !== npcSequence) return;
+            const names = [...new Set((list.items ?? []).map(item => String(item.npc_name ?? '')).filter(name => name && name.toLowerCase().includes(term.toLowerCase())))];
+            const shown = names.slice(0, 50);
+            results.replaceChildren(...shown.map(name => {
+                const button = h('button', {type: 'button', class: 'memory-npc-option'}, h('span', {text: name}));
+                button.addEventListener('click', () => choose(name));
+                return h('li', {}, button);
+            }));
+            if (!shown.length) results.append(h('li', {class: 'memory-npc-none', text: 'No NPC in this playthrough matches.'}));
+            results.hidden = false;
+            status.textContent = shown.length ? `${shown.length}${names.length > 50 ? '+' : ''} matching NPC${shown.length === 1 ? '' : 's'}${names.length > 50 ? '; type more of the name to narrow the list' : ''}.` : 'No NPC in this playthrough matches.';
         } catch (error) {
-            fail(error, 'The change could not be undone.');
-            return false;
+            if (aborted(error) || token !== npcSequence) return;
+            hideResults();
+            status.textContent = 'NPCs could not be found: ' + (error.message || 'the server did not answer.');
         }
     };
-    const setStatus = async (action, ids) => {
-        if (!ids.length) return;
-        if (action === 'forget' && !window.confirm(`Forget ${ids.length === 1 ? 'this memory' : ids.length + ' memories'}? NPCs stop recalling ${ids.length === 1 ? 'it' : 'them'}; you can restore or undo it.`)) return;
-        try {
-            const result = await admin({action, store: 'legacy', ids});
-            done(action === 'forget' ? `Forgot ${result.changed} ${result.changed === 1 ? 'memory' : 'memories'}.` : `Restored ${result.changed} ${result.changed === 1 ? 'memory' : 'memories'}.`, result);
-        } catch (error) {
-            fail(error, 'The memories could not be changed.');
-        }
-    };
-
-    // ---- Selection ----
-    const chosen = () => [...rows.querySelectorAll('input[data-pick]:checked')].map(box => Number(box.value));
-    const refreshChoice = () => {
-        const ids = chosen();
-        const picked = items.filter(item => validId(item.rowid) && ids.includes(Number(item.rowid)));
-        forgetSelected.disabled = !picked.some(item => item.status !== 'forgotten');
-        restoreSelected.disabled = !picked.some(item => item.status === 'forgotten');
-        const boxes = rows.querySelectorAll('input[data-pick]');
-        selectAll.checked = boxes.length > 0 && ids.length === boxes.length;
-        selectAll.indeterminate = ids.length > 0 && ids.length < boxes.length;
-    };
-    selectAll.addEventListener('change', () => {
-        rows.querySelectorAll('input[data-pick]').forEach(box => { box.checked = selectAll.checked; });
-        refreshChoice();
+    query.addEventListener('input', () => { clearTimeout(npcTimer); npcTimer = setTimeout(searchNpcs, 250); });
+    query.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); clearTimeout(npcTimer); searchNpcs(); }
+        else if (event.key === 'ArrowDown') { const first = results.querySelector('button'); if (first) { event.preventDefault(); first.focus(); } }
+        else if (event.key === 'Escape' && !results.hidden) { event.preventDefault(); hideResults(); }
     });
-    const pickedWith = wanted => items.filter(item => validId(item.rowid) && chosen().includes(Number(item.rowid)) && (item.status === 'forgotten') === wanted).map(item => Number(item.rowid));
-    forgetSelected.addEventListener('click', () => setStatus('forget', pickedWith(false)));
-    restoreSelected.addEventListener('click', () => setStatus('restore', pickedWith(true)));
-
-    // ---- Edit ----
-    let editing = null;
-    const editStatus = editDialog.querySelector('[data-edit-status]');
-    const lockEdit = busy => {
-        for (const field of ['summary', 'companions', 'tags']) editForm.elements[field].readOnly = busy;
-        editForm.querySelector('[type="submit"]').disabled = busy;
-    };
-    const openEdit = item => {
-        // A reopened record starts a new edit even when its row ID is unchanged.
-        editing = {...item};
-        lockEdit(false);
-        editDialog.querySelector('[data-edit-title]').textContent = 'Edit Memory';
-        editForm.elements.summary.value = item.summary ?? '';
-        editForm.elements.companions.value = item.companions ?? '';
-        editForm.elements.tags.value = item.tags ?? '';
-        status(editStatus, '');
-        editDialog.showModal();
-    };
-    editDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => editDialog.close()));
-    editForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (!editing || !editDialog.open || editForm.querySelector('[type="submit"]').disabled) return;
-        const session = editing;
-        lockEdit(true);
-        status(editStatus, 'Saving…');
-        try {
-            const result = await admin({action: 'edit', id: Number(editing.rowid), revision: Number(editing.revision ?? 0), fields: {
-                summary: editForm.elements.summary.value, companions: editForm.elements.companions.value, tags: editForm.elements.tags.value,
-            }});
-            if (editing === session && editDialog.open) editDialog.close();
-            done('Memory saved. Its embedding is refreshed by the memory workers.', result);
-        } catch (error) {
-            // A late conflict still invalidates the list, even after the original dialog closed.
-            if (error.status === 409) load();
-            if (editing !== session || !editDialog.open) return;
-            lockEdit(false);
-            if (error?.name === 'AbortError') return;
-            status(editStatus, error.status === 409 ? 'Someone changed this memory in the meantime. Close and edit the latest version again.' : error.message || 'The memory could not be saved.', 'error');
-        }
+    results.addEventListener('keydown', event => {
+        const options = [...results.querySelectorAll('button')], index = options.indexOf(document.activeElement);
+        if (index < 0) return;
+        if (event.key === 'ArrowDown') { event.preventDefault(); options[Math.min(options.length - 1, index + 1)].focus(); }
+        else if (event.key === 'ArrowUp') { event.preventDefault(); (index === 0 ? query : options[index - 1]).focus(); }
+        else if (event.key === 'Escape') { event.preventDefault(); hideResults(); query.focus(); }
     });
 
-    // ---- Sync, backlog and digest ----
-    const chain = root.querySelector('[data-chain]');
-    const historyStatus = historyDialog.querySelector('[data-history-status]');
-    const historyList = historyDialog.querySelector('[data-history-list]');
-    const ACTIONS = {edit: 'Edited', forget: 'Forgot', restore: 'Restored', undo: 'Undid a change', 'digest.rebuild': 'Rebuilt a digest'};
-    const readAdmin = async () => {
-        const data = await api.json(url.edit('/memory-edits'), {signal});
-        const backlog = data.status ?? {};
-        chain.textContent = `Waiting: ${Number(backlog.uncopied_diaries ?? 0)} diary copies, ${Number(backlog.missing_embeddings ?? 0)} embeddings.`;
-        return data.history ?? [];
-    };
-    root.querySelector('[data-sync]').addEventListener('click', async () => {
-        try {
-            const result = await admin({action: 'sync'});
-            toast(result.woken?.length ? 'Memory workers woken. New summaries, diary copies and embeddings follow within a minute.' : 'No memory worker answered. Check System Health.', {kind: result.woken?.length ? 'status' : 'error'});
-            readAdmin().catch(() => {});
-        } catch (error) {
-            fail(error, 'The memory workers could not be woken.');
-        }
-    });
-    root.querySelector('[data-digest]').addEventListener('click', async () => {
-        const npc = root.querySelector('[data-digest-npc]').value.trim();
-        if (!npc) {
-            toast('Type the NPC whose digest to rebuild.', {kind: 'error'});
+    const errorBox = message => h('p', {class: 'error', role: 'alert', text: message});
+
+    // ---- Book view (the default): the chosen NPC's memories as a handwritten journal. ----
+    const renderBook = async () => {
+        const shelf = h('div', {class: 'memory-book'});
+        content.append(shelf);
+        if (!npcName) {
+            // Without an NPC the book offers the people named in the newest memories; the NPC search above finds anyone.
+            shelf.replaceChildren(h('p', {class: 'memory-loading', text: 'Looking for NPCs who remember…'}));
+            try {
+                const recent = await api.json(url.edit('/memory?' + memoryQuery({offset: '0'})), {signal});
+                const names = [...new Set((recent.items ?? []).flatMap(people))].slice(0, 12);
+                if (!names.length) {
+                    shelf.replaceChildren(h('p', {class: 'memory-empty', text: 'No NPC has a memory of their own yet. Find an NPC above, or switch to List to see every memory.'}));
+                    return;
+                }
+                const buttons = names.map(name => {
+                    const button = h('button', {type: 'button', class: 'btn-secondary', text: name});
+                    button.addEventListener('click', () => choose(name));
+                    return button;
+                });
+                shelf.replaceChildren(h('div', {class: 'memory-book-chooser'}, h('p', {text: 'Whose recollections?'}),
+                    h('div', {class: 'memory-book-names'}, buttons), h('p', {class: 'memory-note', text: 'Or find any NPC with the search above.'})));
+            } catch (error) {
+                if (!aborted(error)) shelf.replaceChildren(errorBox('Memories could not be read: ' + (error.message || 'the server did not answer.')));
+            }
             return;
         }
-        if (!window.confirm(`Rebuild ${npc}'s middle-term digest from their remembered memories? The old digest can be restored with Undo.`)) return;
+        exportButton.hidden = false;
+        shelf.replaceChildren(h('p', {class: 'memory-loading', text: `Reading what ${npcName} remembers…`}));
         try {
-            done(`${npc}'s digest is being written again.`, await admin({action: 'digest.legacy', npc_name: npc}));
-        } catch (error) {
-            fail(error, 'The digest could not be rebuilt.');
-        }
-    });
-    // Delete all memory summaries: typed words, checked again by the server; not audited, so no Undo.
-    root.querySelector('[data-delete-summaries]').addEventListener('click', async () => {
-        const words = 'DELETE ALL MEMORY SUMMARIES';
-        const confirmed = await openTypedConfirm({
-            title: 'Delete all memory summaries?',
-            description: 'This deletes every summary memory for every NPC and cannot be undone. Events, diaries and digests stay.',
-            word: words,
-            okLabel: 'Delete All Summaries',
-        });
-        if (!confirmed) return;
-        try {
-            const result = await admin({action: 'delete_summaries', confirm: words});
-            toast(`Deleted ${result.deleted} memory summaries.`);
-            await load();
-        } catch (error) {
-            fail(error, 'The memory summaries could not be deleted.');
-        }
-    });
-    const showHistory = async () => {
-        status(historyStatus, 'Loading changes…');
-        historyList.replaceChildren();
-        try {
-            const entries = await readAdmin();
-            status(historyStatus, entries.length ? '' : 'No memory has been changed yet.');
-            historyList.replaceChildren(...entries.map(entry => {
-                const action = entry.undone_by ? h('span', {class: 'synth-pill', text: 'Undone'})
-                    : entry.action === 'undo' ? '' : h('button', {type: 'button', class: 'btn-sm', text: 'Undo'});
-                if (action instanceof HTMLButtonElement) {
-                    action.addEventListener('click', async () => {
-                        action.disabled = true;
-                        if (await undo(entry.id)) showHistory(); else action.disabled = false;
-                    });
-                }
-                const targets = Array.isArray(entry.target_ids) ? entry.target_ids : [];
-                return h('li', {title: targets.length ? 'Memory IDs: ' + targets.slice(0, 12).join(', ') : null}, h('div', {class: 'roleplay-recent-head'},
-                    h('strong', {text: (ACTIONS[entry.action] ?? entry.action) + ' · ' + targets.length + (targets.length === 1 ? ' memory' : ' memories')}),
-                    h('span', {class: 'synth-muted'}, h('time', {class: 'control-time', datetime: String(entry.created_at ?? ''), title: String(entry.created_at ?? ''), text: formatLocalTime(entry.created_at)}), entry.channel ? ' · ' + entry.channel : ''),
-                    action));
-            }));
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(historyStatus, error.message || 'Changes could not be read.', 'error');
-        }
-    };
-    root.querySelector('[data-history-open]').addEventListener('click', () => {
-        historyDialog.showModal();
-        showHistory();
-    });
-    historyDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => historyDialog.close()));
-    historyDialog.addEventListener('click', event => { if (event.target === historyDialog) historyDialog.close(); });
-
-    // ---- List ----
-    const inspector = root.querySelector('#memory-inspector');
-    const details = inspector.querySelector('[data-details]');
-    rows.addEventListener('keydown', event => {
-        const buttons = [...rows.querySelectorAll('.memory-row')];
-        const index = buttons.indexOf(event.target);
-        if (index < 0 || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-        event.preventDefault();
-        const target = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
-            Math.max(0, Math.min(buttons.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
-        buttons[target].focus();
-    });
-    // Resolve the URL hint against fresh rows before showing actions.
-    const requested = params.getAll('memory');
-    let selectedId = requested.length === 1 && validId(requested[0]) ? Number(requested[0]) : null;
-    const remember = id => {
-        selectedId = id;
-        const address = new URL(window.location.href);
-        if (id === null) address.searchParams.delete('memory');
-        else address.searchParams.set('memory', String(id));
-        history.replaceState(history.state, '', address);
-    };
-    if (requested.length && selectedId === null) remember(null);
-    const retry = h('button', {type: 'button', class: 'btn-sm', hidden: true, text: 'Retry loading memories'});
-    line.after(retry);
-    line.tabIndex = -1;
-    let returnFocus = null;
-    // A conflict refresh can replace the opener while the user reviews their draft.
-    editDialog.addEventListener('close', () => {
-        if (signal.aborted || editDialog.open || selectedId !== Number(editing?.rowid)) return;
-        if (document.activeElement !== document.body && !editDialog.contains(document.activeElement)) return;
-        if (inspector.hidden) returnFocus = 'edit';
-        else details.querySelector('[data-memory-action="edit"]')?.focus();
-    });
-    const render = list => {
-        items = list.items;
-        const counts = new Map();
-        for (const {rowid} of items) {
-            if (!validId(rowid)) continue;
-            const id = Number(rowid);
-            counts.set(id, (counts.get(id) ?? 0) + 1);
-        }
-        const unique = id => validId(id) && counts.get(Number(id)) === 1;
-        const missing = selectedId !== null && !unique(selectedId);
-        let selectedButton;
-        rows.replaceChildren();
-        details.textContent = items.length ? 'Choose a memory to read its full text and edit it.' : '';
-        inspector.hidden = !items.length;
-        let day, group;
-        for (const item of items) {
-            const rawIso = isoOfSeconds(item.localts);
-            const stamp = time(item.localts);
-            const split = stamp.lastIndexOf(' ');
-            const date = split > 0 ? stamp.slice(0, split).replace(/\u00a0/g, ' ') : (stamp || 'Time not recorded');
-            const clock = split > 0 ? stamp.slice(split + 1) : '';
-            if (date !== day) {
-                day = date;
-                group = h('ol', {class: 'memory-rows'});
-                rows.append(h('h3', {class: 'memory-day', text: day}), group);
+            const items = [];
+            let total = Infinity;
+            while (items.length < total && items.length < BOOK_LIMIT) {
+                const page = await api.json(url.edit('/memory?' + memoryQuery({offset: String(items.length)})), {signal});
+                total = page.total;
+                if (!page.items?.length) break;
+                items.push(...page.items);
             }
-            const forgotten = item.status === 'forgotten';
-            const button = h('button', {type: 'button', class: 'memory-row', 'aria-pressed': 'false', 'aria-controls': inspector.id, title: 'Memory #' + item.rowid},
-                h('span', {class: 'memory-row-meta'}, clock ? h('strong', {class: 'control-time', title: rawIso || null, text: clock}) : null,
-                    forgotten ? h('span', {text: 'Forgotten'}) : null, item.companions || 'Memory'),
-                h('span', {class: 'memory-row-text', text: item.summary ?? ''}));
-            const id = unique(item.rowid) ? Number(item.rowid) : null;
-            const inspect = moveFocus => {
-                if (moveFocus) remember(id);
-                rows.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
-                button.setAttribute('aria-pressed', 'true');
-                const back = h('button', {type: 'button', class: 'memory-back', 'data-memory-action': 'back', text: 'Back to timeline'});
-                back.addEventListener('click', () => button.focus());
-                const edit = h('button', {type: 'button', class: 'btn-sm', 'data-memory-action': 'edit', text: 'Edit'});
-                edit.addEventListener('click', () => openEdit(item));
-                const toggle = h('button', {type: 'button', class: 'btn-sm' + (forgotten ? '' : ' danger'), 'data-memory-action': 'toggle', text: forgotten ? 'Restore' : 'Forget'});
-                toggle.addEventListener('click', () => setStatus(forgotten ? 'restore' : 'forget', [Number(item.rowid)]));
-                details.replaceChildren(back,
-                    h('div', {class: 'synth-muted', title: 'Memory #' + item.rowid + (rawIso ? ' · ' + rawIso : '')}, stamp ? h('time', {class: 'control-time', datetime: rawIso, title: rawIso, text: stamp}) : null, stamp ? ' · ' : '', forgotten ? 'Forgotten' : 'Remembered'),
-                    h('p', {class: 'memory-full', text: item.summary ?? ''}),
-                    h('div', {class: 'synth-muted', text: [item.companions, item.location, item.tags].filter(Boolean).join(' · ')}),
-                    id === null ? 'This memory has no unique ID on this page.' : h('div', {class: 'synth-toolbar'}, edit, toggle));
-                inspector.scrollTop = 0;
-                if (moveFocus && window.matchMedia('(max-width: 900px)').matches) inspector.focus();
+            if (!items.length) {
+                shelf.replaceChildren(h('p', {class: 'memory-empty', text: `${npcName} remembers nothing in this playthrough yet.`}));
+                return;
+            }
+            const book = {
+                name: npcName, kicker: 'The recollections of', noun: ['memory', 'memories'], label: `Memories of ${npcName}`,
+                announce: message => { status.textContent = message; },
+                entries: [...items].reverse().map(item => ({
+                    id: item.rowid, date: dateOf(item), time: clock(item)?.time ?? null,
+                    paragraphs: String(item.summary ?? '').split(/\n\s*\n/).map(part => part.trim()).filter(Boolean),
+                })),
             };
-            button.addEventListener('click', () => inspect(true));
-            if (id !== null && id === selectedId) {
-                selectedButton = button;
-                inspect(false);
-            }
-            group.append(h('li', {class: forgotten ? 'roleplay-forgotten' : null},
-                id !== null ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select memory ' + item.rowid}) : null,
-                button));
-        }
-        rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
-        refreshChoice();
-        region.hidden = items.length === 0;
-        if (selectedButton) {
-            // Reveal the row inside the list without scrolling the page away from the inspector.
-            const box = selectedButton.getBoundingClientRect();
-            const bounds = region.getBoundingClientRect();
-            if (box.top < bounds.top + rows.querySelector('.memory-day').offsetHeight || box.bottom > bounds.bottom) {
-                region.scrollTop += box.top - bounds.top - bounds.height / 2 + box.height / 2;
-            }
-            if (returnFocus && document.activeElement === document.body) {
-                const target = returnFocus === 'row' ? selectedButton : details.querySelector('[data-memory-action="' + returnFocus + '"]');
-                target?.focus();
-            }
-        }
-        returnFocus = null;
-        const first = items.length ? state.offset + 1 : 0;
-        const summary = items.length === 0
-            ? (state.offset > 0 ? 'No memories on this page.' : filtered ? 'No memories match these filters.' : 'No memories yet. They are written as you talk with NPCs.')
-            : `Showing ${first}–${state.offset + items.length} of ${list.total} memories.`;
-        status(line, missing ? 'The selected memory is missing or appears more than once on this page. ' + summary : summary);
-        pager.hidden = list.total <= LIMIT && state.offset === 0;
-        const previous = pager.querySelector('[data-previous]');
-        const next = pager.querySelector('[data-next]');
-        previous.hidden = state.offset === 0;
-        previous.href = pageUrl({offset: Math.max(0, state.offset - LIMIT) || ''});
-        next.hidden = state.offset + items.length >= list.total;
-        next.href = pageUrl({offset: state.offset + LIMIT});
-        pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / LIMIT) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / LIMIT));
-        selectAll.disabled = !items.length;
-        if (missing) remember(null);
-    };
-    let listVersion = 0;
-    const load = async () => {
-        if (signal.aborted) return;
-        const version = ++listVersion;
-        const active = document.activeElement;
-        const retrying = active === retry;
-        retry.hidden = true;
-        status(line, 'Loading memories…');
-        if (active !== document.body) {
-            returnFocus = details.contains(active) ? active.dataset.memoryAction :
-                active === rows.querySelector('[aria-pressed="true"]') ? 'row' : null;
-        }
-        selectAll.disabled = true;
-        region.hidden = inspector.hidden = pager.hidden = true;
-        items = [];
-        rows.replaceChildren();
-        details.replaceChildren();
-        refreshChoice();
-        const query = new URLSearchParams({limit: String(LIMIT), offset: String(state.offset), order: '-rowid'});
-        if (state.status !== 'all') query.set('filter[status]', state.status);
-        if (state.q) query.set('q', state.q);
-        try {
-            const list = await api.json(url.edit('/memory?' + query), {signal});
-            if (signal.aborted || version !== listVersion) return;
-            if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Memories could not be read.');
-            render(list);
-            if (retrying && document.activeElement === document.body) {
-                (rows.querySelector('[aria-pressed="true"]') ?? line).focus();
-            }
+            window.SynthJournalBook.mount(shelf, {...book, open: items[0].rowid});
+            status.textContent = items.length < total ? `The book holds the newest ${items.length} of ${total} memories.` : '';
+            exportButton.disabled = false;
+            exportButton.addEventListener('click', () => {
+                exportButton.disabled = true;
+                status.textContent = 'The print dialog is open; choose Save as PDF.';
+                window.SynthJournalBook.print({...book, fileName: `Memories of ${book.name}`, done: () => { exportButton.disabled = false; }});
+            });
         } catch (error) {
-            if (signal.aborted || version !== listVersion) return;
-            returnFocus = null;
-            region.hidden = inspector.hidden = pager.hidden = true;
-            items = [];
-            rows.replaceChildren();
-            refreshChoice();
-            details.replaceChildren();
-            if (error?.name === 'AbortError') return;
-            status(line, error.message || 'Memories could not be read.', 'error');
-            retry.hidden = false;
-            if (retrying && document.activeElement === document.body) retry.focus();
+            if (!aborted(error)) shelf.replaceChildren(errorBox('Memories could not be read: ' + (error.message || 'the server did not answer.')));
         }
     };
 
-    retry.addEventListener('click', load);
-    readAdmin().catch(() => {});
-    load();
+    // ---- List view: Timeline and, for a chosen NPC, Recollections (stored middle-term digests). ----
+    const renderList = async () => {
+        const tabButtons = [
+            h('button', {type: 'button', role: 'tab', id: 'memory-tab-timeline', 'aria-controls': 'memory-panel-timeline', 'data-view': 'timeline', text: 'Timeline'}),
+            h('button', {type: 'button', role: 'tab', id: 'memory-tab-digests', 'aria-controls': 'memory-panel-digests', 'data-view': 'digests', hidden: true, text: 'Recollections'}),
+        ];
+        const tabs = h('div', {class: 'memory-views', role: 'tablist', 'aria-label': 'Memory views', hidden: true}, tabButtons);
+        const timeline = h('div', {'data-timeline': true, tabindex: '-1'}, h('p', {class: 'memory-loading', text: 'Loading memories…'}));
+        const emptyInspector = () => [h('h2', {class: 'memory-inspector-title', id: 'memory-inspector-title', text: 'Memory details'}),
+            h('p', {class: 'memory-inspector-empty', text: 'Choose a memory to read its full text, source and prompt evidence.'})];
+        const inspector = h('aside', {class: 'memory-inspector', id: 'memory-inspector', 'aria-labelledby': 'memory-inspector-title', tabindex: '-1'}, emptyInspector());
+        const timelinePanel = h('div', {class: 'memory-layout', id: 'memory-panel-timeline', role: 'tabpanel', 'aria-labelledby': 'memory-tab-timeline'},
+            h('section', {class: 'memory-timeline', 'aria-labelledby': 'memory-timeline-title'},
+                h('h2', {class: 'visually-hidden', id: 'memory-timeline-title', text: 'Timeline' + (npcName ? ' of memories ' + npcName + ' knows' : '')}), timeline),
+            inspector);
+        const digestPanel = h('section', {class: 'memory-digests', id: 'memory-panel-digests', role: 'tabpanel', 'aria-labelledby': 'memory-tab-digests', hidden: true});
+        content.append(tabs, timelinePanel, digestPanel);
+
+        const selectView = (name, focus = false, persist = true) => {
+            if (persist) view = name;
+            for (const tab of tabButtons) {
+                const on = tab.dataset.view === name;
+                tab.setAttribute('aria-selected', String(on));
+                tab.tabIndex = on ? 0 : -1;
+                if (on && focus) tab.focus();
+            }
+            timelinePanel.hidden = name !== 'timeline';
+            digestPanel.hidden = name !== 'digests';
+            if (persist) remember({view: name === 'digests' ? 'digests' : null});
+        };
+        tabs.addEventListener('click', event => { const tab = event.target.closest('[role=tab]'); if (tab && !tab.hidden) selectView(tab.dataset.view); });
+        tabs.addEventListener('keydown', event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            const visible = tabButtons.filter(tab => !tab.hidden), index = visible.indexOf(document.activeElement);
+            if (index < 0) return;
+            event.preventDefault();
+            const target = event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + visible.length) % visible.length;
+            selectView(visible[target].dataset.view, true);
+        });
+
+        // Recollections: the chosen NPC's stored middle-term versions (extended_data.middle_term_memory, game time -> text).
+        const loadDigests = async () => {
+            if (!npcName) return;
+            try {
+                const list = await api.json(url.edit('/npc?' + new URLSearchParams({q: npcName, limit: '50'})), {signal});
+                const rows = (list.items ?? []).filter(item => String(item.npc_name ?? '').toLowerCase() === npcName.toLowerCase());
+                const npc = rows.find(item => item.actor_identity_id === null || item.actor_identity_id === undefined) ?? rows[0] ?? null;
+                const tab = tabButtons[1];
+                if (!npc) {
+                    digestPanel.replaceChildren();
+                    if (view === 'digests') selectView('timeline');
+                    return;
+                }
+                let extended = npc.extended_data;
+                if (typeof extended === 'string') { try { extended = JSON.parse(extended); } catch { extended = null; } }
+                const stored = extended && typeof extended.middle_term_memory === 'object' && extended.middle_term_memory !== null ? extended.middle_term_memory : {};
+                const digests = Object.entries(stored).filter(([, value]) => typeof value === 'string').map(([gamets, value]) => ({gamets, text: value}))
+                    .sort((a, b) => { try { const x = BigInt(a.gamets), y = BigInt(b.gamets); return x < y ? 1 : x > y ? -1 : 0; } catch { return 0; } });
+                tab.hidden = false;
+                tab.textContent = `Recollections (${digests.length})`;
+                digestPanel.replaceChildren(h('h2', {class: 'memory-section-title', text: `Recollections for ${npcName}`}),
+                    h('p', {class: 'memory-note', text: 'Stored rolling summaries, newest first, each labelled by the last game time it covers. A prompt uses the latest eligible version subject to memory settings; that a version is stored does not show it was used, or exactly which events it covers.'}),
+                    digests.length
+                        ? h('ol', {class: 'memory-digest-list'}, digests.map((item, index) => h('li', {class: 'memory-digest'},
+                            h('h3', {}, index === 0 ? 'Latest stored version' : 'Earlier version', ' ', h('small', {text: '· covers to game time ' + item.gamets})),
+                            h('p', {class: 'memory-full-text', text: item.text}))))
+                        : h('p', {class: 'memory-empty', text: 'No recollections are stored for this NPC in this playthrough.'}));
+                selectView(view);
+                tabs.hidden = false;
+                document.dispatchEvent(new CustomEvent('synth:memory-digests', {detail: {ctx, npcName, digests, panel: digestPanel, reload: loadDigests}}));
+            } catch (error) {
+                if (aborted(error)) return;
+                const tab = tabButtons[1];
+                tab.hidden = false;
+                tab.textContent = 'Recollections';
+                const retry = h('button', {type: 'button', 'data-digest-retry': true, text: 'Retry loading recollections'});
+                retry.addEventListener('click', () => { retry.disabled = true; retry.textContent = 'Retrying…'; loadDigests(); });
+                digestPanel.replaceChildren(h('h2', {class: 'memory-section-title', text: 'Recollections'}),
+                    h('p', {class: 'memory-error', role: 'alert', text: 'Recollections could not be loaded: ' + (error.message || 'the server did not answer.')}), retry);
+                tabs.hidden = false;
+                selectView(view);
+            }
+        };
+
+        // Inspector: the stored text, its source and its recorded fields, from the row already read.
+        let items = [], rowButtons = [];
+        const markSelected = id => {
+            for (const button of rowButtons) {
+                const on = Number(button.dataset.memoryId) === id;
+                button.setAttribute('aria-pressed', String(on));
+                button.closest('li').classList.toggle('is-selected', on);
+            }
+        };
+        const openDetail = (id, opener = null, {moveFocus = false} = {}) => {
+            const item = items.find(row => Number(row.rowid) === id);
+            if (!item) {
+                inspector.replaceChildren(h('h2', {class: 'memory-inspector-title', id: 'memory-inspector-title', text: 'Memory #' + id}),
+                    h('p', {class: 'memory-error', role: 'alert', text: 'This memory is no longer in this timeline or no longer matches the NPC and filters.'}));
+                remember({memory: null});
+                return;
+            }
+            markSelected(id);
+            remember({memory: String(id)});
+            const back = h('button', {type: 'button', class: 'memory-back', text: 'Back to results'});
+            back.addEventListener('click', () => { (opener && opener.isConnected ? opener : rowButtons[0] || timeline).focus(); });
+            const when = clock(item);
+            const meta = [when?.time, item.location].filter(Boolean).join(' · ');
+            const facts = [['Memory ID', '#' + item.rowid], ['Source type', item.source_type], ['Topic', item.topic || 'none'], ['Classifier', item.classifier || 'none'],
+                ['Game time', item.gamets ?? 'not recorded'], ['Status', item.status === 'forgotten' ? 'Forgotten' : 'Remembered'], ['Revision', item.revision ?? 0],
+                ['Stored at', when ? when.date + ' ' + when.time : 'not recorded']];
+            const {summary, tags, companions, ...record} = item;
+            const body = h('div', {'data-detail': true},
+                h('p', {class: 'memory-inspector-meta'}, h('span', {class: 'memory-scope is-shared', text: scopeLabel(item)}), ' ', h('span', {'data-when': true, text: meta ? '· ' + meta : ''})),
+                h('p', {class: 'memory-full-text', 'data-text': true, text: summary ?? ''}),
+                h('details', {class: 'memory-details'}, h('summary', {text: 'Source'}),
+                    h('div', {class: 'memory-origin', 'data-origin': true},
+                        h('p', {}, h('span', {class: 'memory-kind', text: sourceLabel(item.source_type)})),
+                        item.packed_message ? h('p', {class: 'memory-full-text', text: String(item.packed_message).slice(0, 4000)}) : h('p', {class: 'memory-missing', text: 'This memory keeps its stored text above.'}))),
+                h('details', {class: 'memory-details'}, h('summary', {text: 'Prompt evidence'}), h('div', {class: 'memory-evidence', 'data-recalls': true}, h('p', {text: 'No captured use available.'}))),
+                h('details', {class: 'memory-details'}, h('summary', {text: 'Details'}),
+                    h('dl', {class: 'memory-facts'}, facts.flatMap(([term, value]) => [h('dt', {text: term}), h('dd', {text: String(value ?? '')})])),
+                    h('h4', {text: 'Tags'}), h('pre', {'data-tags': true, text: tags || '(none)'}),
+                    h('h4', {text: 'People'}), h('pre', {'data-characters': true, text: companions || '(not recorded)'}),
+                    h('h4', {text: 'Recorded fields'}), h('pre', {'data-record': true, text: JSON.stringify(record, null, 2)})));
+            inspector.replaceChildren(back, h('h2', {class: 'memory-inspector-title', id: 'memory-inspector-title', text: `${sourceLabel(item.source_type)} · ${dateOf(item)}`}), body);
+            if (moveFocus) { inspector.focus({preventScroll: true}); inspector.scrollIntoView({block: 'start', behavior: 'smooth'}); }
+            document.dispatchEvent(new CustomEvent('synth:memory-detail', {detail: {ctx, item, body, reopen: () => openDetail(id, opener)}}));
+        };
+
+        // Timeline list: one page, grouped under day headings; each row is a focusable button.
+        let listSequence = 0;
+        const narrowed = filters.q !== '' || adminFilterCount > 0;
+        const loadList = async retry => {
+            const token = ++listSequence;
+            status.textContent = 'Loading memories…';
+            timeline.setAttribute('aria-busy', 'true');
+            try {
+                const list = await api.json(url.edit('/memory?' + memoryQuery({offset: String(offset)})), {signal});
+                if (token !== listSequence) return;
+                if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Memories could not be read.');
+                items = list.items.filter(item => validId(item.rowid) && matchesText(item));
+                const shownTotal = npcName && filters.q ? items.length : list.total;
+                const pageLink = (label, next) => h('a', {href: pageUrl({offset: next ? String(next) : ''}), text: label});
+                const pages = h('nav', {class: 'event-actions activity-pages memory-pages', 'aria-label': 'Memory pages'},
+                    offset ? pageLink('Previous', Math.max(0, offset - PAGE)) : null,
+                    offset + list.items.length < list.total ? pageLink('Next', offset + PAGE) : null,
+                    pageLink('Refresh', offset));
+                const pageCount = Math.max(1, Math.ceil(list.total / PAGE));
+                const pageNote = pageCount > 1 ? ` · Page ${Math.floor(offset / PAGE) + 1} of ${pageCount}` : '';
+                const summary = h('p', {class: 'memory-summary', role: 'status',
+                    text: `${shownTotal} memor${shownTotal === 1 ? 'y' : 'ies'}${npcName ? ' known by ' + npcName : ''}${npcName && filters.q ? ' on this page' : ''}${pageNote} · newest first`});
+                if (!items.length) {
+                    const clear = h('a', {href: pageUrl({q: '', source: '', status: ''}), text: 'Clear search and filters'});
+                    const empty = list.total > 0 && !(npcName && filters.q)
+                        ? h('p', {class: 'memory-empty'}, 'This page is past the last record. ', h('a', {href: pageUrl({offset: ''}), text: 'Go to the first page'}))
+                        : narrowed ? h('p', {class: 'memory-empty'}, `No records match these filters${npcName ? ' for ' + npcName : ''}. `, clear)
+                        : h('p', {class: 'memory-empty', text: npcName ? npcName + ' knows no stored memories in this playthrough yet.' : 'No memories are stored in this playthrough yet.'});
+                    timeline.replaceChildren(summary, empty, pages);
+                    status.textContent = 'No memories to show.';
+                } else {
+                    const box = h('div', {class: 'memory-timeline-list', role: 'region', 'aria-label': 'Memory timeline', tabindex: '-1'});
+                    let day = null, rowsList = null;
+                    for (const item of items) {
+                        const date = dateOf(item);
+                        if (date !== day) {
+                            day = date;
+                            rowsList = h('ol', {class: 'memory-rows'});
+                            box.append(h('h3', {class: 'memory-day', text: day}), rowsList);
+                        }
+                        const forgotten = item.status === 'forgotten';
+                        rowsList.append(h('li', {class: forgotten ? 'is-forgotten' : null},
+                            h('input', {type: 'checkbox', class: 'memory-select', 'data-select': String(item.rowid), 'aria-label': 'Select memory #' + item.rowid}),
+                            h('button', {type: 'button', class: 'memory-row', 'data-memory-id': String(item.rowid), 'aria-pressed': 'false', 'aria-controls': 'memory-inspector'},
+                                h('span', {class: 'memory-row-meta'}, h('span', {class: 'memory-row-time', text: clock(item)?.time ?? ''}),
+                                    forgotten ? h('span', {class: 'memory-forgotten', text: 'Forgotten'}) : null, item.companions || scopeLabel(item)),
+                                h('span', {class: 'memory-row-text', text: item.summary ?? ''}))));
+                    }
+                    timeline.replaceChildren(summary, box, pages);
+                    status.textContent = '';
+                }
+                if (retry) timeline.focus();
+                rowButtons = [...timeline.querySelectorAll('.memory-row')];
+                document.dispatchEvent(new CustomEvent('synth:memory-list', {detail: {ctx, npcName, timeline, items, total: list.total, reload: () => loadList(true)}}));
+                for (const button of rowButtons) button.addEventListener('click', () => openDetail(Number(button.dataset.memoryId), button, {moveFocus: narrow.matches}));
+                timeline.querySelector('.memory-timeline-list')?.addEventListener('keydown', event => {
+                    const index = rowButtons.indexOf(document.activeElement);
+                    if (index < 0 || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+                    event.preventDefault();
+                    const target = event.key === 'Home' ? 0 : event.key === 'End' ? rowButtons.length - 1 : Math.max(0, Math.min(rowButtons.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+                    rowButtons[target].focus();
+                });
+                const wanted = Number(new URLSearchParams(window.location.search).get('memory')) || requestedMemory;
+                if (wanted && validId(wanted)) {
+                    const row = rowButtons.find(button => Number(button.dataset.memoryId) === wanted);
+                    openDetail(wanted, row || null);
+                    row?.scrollIntoView({block: 'nearest'});
+                } else {
+                    inspector.replaceChildren(...emptyInspector());
+                }
+            } catch (error) {
+                if (aborted(error) || token !== listSequence) return;
+                const retryButton = h('button', {type: 'button', 'data-list-retry': true, text: 'Retry'});
+                retryButton.addEventListener('click', () => { retryButton.disabled = true; retryButton.textContent = 'Retrying…'; loadList(true); });
+                timeline.replaceChildren(h('div', {class: 'memory-error-box'}, h('p', {class: 'memory-error', role: 'alert', text: 'Memories could not be loaded: ' + (error.message || 'the server did not answer.')}), retryButton));
+                status.textContent = '';
+                if (retry) retryButton.focus();
+            } finally {
+                if (token === listSequence) timeline.removeAttribute('aria-busy');
+            }
+        };
+
+        selectView('timeline', false, false);
+        await Promise.all([loadList(false), loadDigests()]);
+    };
+
+    // The save comes first: the memories are the save playing now, so another save (or none) gets CHIM's notice.
+    (async () => {
+        let saves = null;
+        try {
+            saves = await window.SynthRoleplaySaves(ctx, saveSelect);
+        } catch (error) {
+            if (aborted(error)) return;
+        }
+        if (signal.aborted) return;
+        if (!saves?.chosen || saves.blocked) {
+            const notice = h('p', {class: 'memory-notice', text: saves?.blocked || 'No save is playing now. Choose a save.'});
+            if (saves?.blocked) notice.setAttribute('role', 'alert');
+            content.append(notice);
+            return;
+        }
+        if (layout === 'book') await renderBook(); else await renderList();
+    })();
 });
