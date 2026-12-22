@@ -47,6 +47,10 @@
         const ticket = ++request;
         command('bglWrite', act === 'enrol' ? {act} : {act, slot, roster}, ticket);
         return ticket;
+    }, () => {
+        const ticket = ++request;
+        command('bglMap', {}, ticket);
+        return ticket;
     });
     const diaries = createDiaryReader(byId, (role, direction, retryOf) => {
         const ticket = ++request;
@@ -2231,6 +2235,7 @@
         if (data.type === 'questStopState') return questStopState(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'bglWrite') return life.receiveWrite(data);
+        if (data.type === 'bglMap') return life.receiveMap(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
         if (data.type === 'menuScale') {
             if (Number.isInteger(data.percent) && data.percent >= 100 && data.percent <= 200 &&

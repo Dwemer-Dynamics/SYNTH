@@ -560,6 +560,26 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
+    // The Map tab's read: 200 with this request's answer, anything else nothing to draw.
+    bool read_life_map(BglMapRead read, const std::shared_ptr<const void>& opening, core::CancellationToken child,
+                       std::function<void(std::optional<BglMapAnswer>)> publish) {
+        const auto receipt = diary_receipt(child).value_or(SynthClient::ContextReceipt{});
+        if (!receipt || receipt != opening || !background_life_allowed() || !child.child_of(cancellation_.token()))
+            return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, child,
+            [this, read, receipt, child, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<BglMapAnswer> answer;
+                try {
+                    const auto request = read.request(*receipt);
+                    const auto [status, body] = client_.post_chat_panel("bgl/map", json::write(request), receipt, child);
+                    if (status == 200 && !child.is_cancelled()) answer = BglMapAnswer::decode(body, request);
+                } catch (const std::exception&) {}
+                if (diary_receipt(child) != receipt) answer.reset();
+                publish(std::move(answer));
+            }) == tasks::SubmitResult::accepted;
+    }
+
     [[nodiscard]] DiaryOpening diary_opening() const {
         return poll_diary().value_or(DiaryOpening{});
     }

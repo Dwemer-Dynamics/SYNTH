@@ -1,5 +1,6 @@
-// The host owns actor slots and the revision cursor for each opening. act posts one row action and returns its ticket.
-function createLifeReader(byId, send, menu, close, dashboard, act) {
+// The host owns actor slots and the revision cursor for each opening. act posts one row action and returns its ticket;
+// readMap asks for the Map tab's places and NPC points and returns its ticket.
+function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
     'use strict';
     const panel = byId('life-panel'), body = byId('life-body'), list = byId('life-list');
     const roster = byId('life-roster'), history = byId('life-history'), actor = byId('life-actor');
@@ -17,6 +18,23 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
     // proven: the server answered that the menu's NPC is enrolled, for hosts that cannot mark its row.
     let confirming = '', refocus = null, proven = false;
     const notes = new Map();
+    // The Map tab (CHIM 4's Background Life map): shown instead of the roster or History, with its own pending read. A pin
+    // or list entry opens its NPC's roster row (mapRow) or History.
+    const mapTab = byId('life-map-tab'), mapPanel = byId('life-map'), mapStatus = byId('life-map-status');
+    // readSlot: the slot of the last native read, which the server button opens on the dashboard.
+    let onMap = false, mapPending = 0, mapRow = '', lifeGranted = false, readSlot = 0;
+    const mapView = window.SynthLifeMap && mapTab && mapPanel ? window.SynthLifeMap.create(byId('life-map-view'), {
+        onOpen: form => {
+            if (!onMap || pending) return;
+            mapRow = form;
+            showRoster();
+        },
+        onHistory: form => {
+            const index = shown.findIndex(row => row.form === form);
+            if (!onMap || pending || index < 0 || !displayed || index >= actor.length) return;
+            selectActor(index);
+        }
+    }) : null;
 
     function clear() {
         window.synthDropdown?.close(false);
@@ -43,11 +61,84 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
         pending = slot = page = 0;
         restoreRow = false;
         older.textContent = 'Load More';
+        leaveMap();
+        mapRow = '';
+        mapView?.clear();
+        if (mapTab) mapTab.hidden = mapTab.disabled = true;
+    }
+
+    // Puts the roster or History panel back in place of the map; a map answer still on its way is dropped.
+    function leaveMap() {
+        onMap = false;
+        mapPending = 0;
+        if (!mapPanel) return;
+        mapPanel.hidden = true;
+        content.hidden = false;
+        mapStatus.textContent = '';
+    }
+
+    // The Map tab: the roster rows already read, with the server's places and NPC points read again each time it opens
+    // or Refresh is pressed there.
+    function showMap() {
+        if (!mapView || panel.hidden || home || pending || !displayed || writing) return;
+        window.synthDropdown?.close(false);
+        if (!onMap) {
+            onMap = true;
+            mapRow = '';
+            slot = 0;
+            confirming = '';
+            content.hidden = true;
+            mapPanel.hidden = false;
+            // The dashboard button opens what the last native read showed, so it stays only after a roster read.
+            server.hidden = !lifeGranted || readSlot !== 0;
+            server.title = "Close this page and open the server's Background Life page";
+            for (const tab of [roster, mapTab, history]) {
+                const active = tab === mapTab;
+                tab.setAttribute('aria-selected', String(active));
+                tab.tabIndex = active ? 0 : -1;
+            }
+            history.disabled = !shown.length || actor.selectedIndex < 0;
+            // As in CHIM 4, the map has no summary line; the list beside it counts the NPCs not drawn.
+            summary.textContent = '';
+            mapView.show();
+        }
+        mapStatus.textContent = 'Loading map...';
+        const ticket = readMap();
+        if (onMap && !panel.hidden) mapPending = ticket || 0;
+        if (!mapPending) mapStatus.textContent = 'Could not load the map. Press Refresh to try again.';
+    }
+
+    // Back to the roster from the map, reading it again; a row the map opened is marked and focused.
+    function showRoster() {
+        leaveMap();
+        server.hidden = !lifeGranted;
+        slot = 0;
+        actor.replaceChildren();
+        roster.focus();
+        latest();
+    }
+
+    // Draws the map from one answer, against the roster rows shown. Only the answer to the pending read counts.
+    function receiveMap(data) {
+        if (!onMap || panel.hidden || !mapPending || data.request !== mapPending) return;
+        mapPending = 0;
+        const valid = data.ok === true && Array.isArray(data.maps) && Array.isArray(data.places) && Array.isArray(data.npcs);
+        if (!valid) {
+            mapStatus.textContent = 'Could not load the map. Load the save again, then press Refresh.';
+            return;
+        }
+        mapStatus.textContent = data.maps.length ? '' : 'No map yet. The server has no maps for this game.';
+        mapView.set(data, shown.map(row => ({id: row.form, name: row.name, state: ['travel', 'stay', 'own'].includes(row.state) ? row.state : 'own',
+            doing: typeof row.doing === 'string' ? row.doing : '', place: row.place || null, seen: row.seen || null})));
     }
 
     // Keep only same-roster refreshes and confirmed earlier pages visible during a read.
     function read(direction) {
         if (panel.hidden || (home && !home.read)) return;
+        if (onMap) {
+            leaveMap();
+            server.hidden = !lifeGranted;
+        }
         if (fromWheel) {
             target.hidden = true;
             target.textContent = '';
@@ -72,7 +163,8 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
         byId('life-columns').hidden = !keepRoster;
         history.disabled = !slot;
         actor.hidden = actor.labels[0].hidden = !slot;
-        for (const tab of [roster, history]) {
+        if (mapTab) mapTab.disabled = true;
+        for (const tab of [roster, mapTab, history].filter(Boolean)) {
             const active = tab === (slot ? history : roster);
             tab.setAttribute('aria-selected', String(active));
             tab.tabIndex = active ? 0 : -1;
@@ -95,6 +187,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
                 "Close this page and open the server's Background Life page";
         }
         // Posting can synchronously clear the reader on disconnect.
+        readSlot = slot;
         const ticket = send(direction, slot, displayed?.roster);
         if (!panel.hidden) pending = ticket;
     }
@@ -111,6 +204,10 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
     }
 
     roster.onclick = () => {
+        if (onMap) {
+            showRoster();
+            return;
+        }
         if (!slot) return;
         slot = 0;
         actor.replaceChildren();
@@ -139,7 +236,11 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
     enrol.onclick = () => {
         if (!enrol.hidden && !enrol.disabled && !slot) startWrite('enrol', 0, null);
     };
-    refresh.onclick = retry.onclick = latest;
+    refresh.onclick = () => onMap ? showMap() : latest();
+    retry.onclick = latest;
+    if (mapTab) mapTab.onclick = () => {
+        if (!onMap) showMap();
+    };
     older.onclick = () => {
         if (!pending && !older.hidden) read('older');
     };
@@ -258,6 +359,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
 
     function renderRoster(rows, binding) {
         displayed = binding;
+        if (mapTab) mapTab.disabled = false;
         shown = rows;
         if (home) summary.textContent = 'Background Life · ' + rows.length + (rows.length === 1 ? ' NPC' : ' NPCs');
         history.onclick = () => {
@@ -284,7 +386,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
         const binding = displayed;
         list.replaceChildren();
         for (const [index, row] of shown.entries()) {
-            const line = element('div', index === wheelIndex ? 'wheel-match' : '');
+            const line = element('div', index === wheelIndex ? 'wheel-match' : row.form === mapRow ? 'map-match' : '');
             line.dataset.form = row.form;
             const name = element('strong', '', row.name);
             if (row.membership === 'enrolled' && (row.enrollmentReason === null || reasons.has(row.enrollmentReason)))
@@ -378,6 +480,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
         const ticket = pending;
         pending = 0;
         list.inert = false;
+        if (mapTab) mapTab.disabled = !displayed;
         older.hidden = true;
         older.disabled = false;
         older.textContent = 'Load More';
@@ -419,6 +522,12 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
                 else (list.querySelector('.life-open') || (enrol.hidden ? roster : enrol)).focus({preventScroll: true});
             }
             refocus = null;
+            // The row a map pin opened: marked until the map opens again, its History button focused once.
+            const fromMap = mapRow ? [...list.children].find(item => item.dataset.form === mapRow) : null;
+            if (fromMap && document.activeElement === roster) {
+                fromMap.querySelector('.life-open')?.focus({preventScroll: true});
+                fromMap.scrollIntoView({block: 'nearest'});
+            }
             if (restoreRow && document.activeElement === roster && actor.value === selectedForm)
                 list.children[actor.selectedIndex]?.querySelector('.life-open').focus();
             if (fromWheel && matched) {
@@ -464,12 +573,19 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
                 focusRow(form, '.life-remove');
             } else if (!event.repeat) {
                 restoreRow = !!slot;
-                (slot ? roster : back).click();
+                (slot || onMap ? roster : back).click();
             }
-        } else if ((event.target === roster || event.target === history) &&
+        } else if ([roster, history, mapTab].includes(event.target) && event.target &&
             ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
             event.preventDefault();
-            (slot ? roster : history).click();
+            // Roster, Map and History in order, skipping a tab that is hidden or disabled.
+            const order = [roster, mapTab, history].filter(tab => tab && !tab.hidden && !tab.disabled);
+            const at = order.indexOf(slot ? history : onMap ? mapTab : roster);
+            const next = order[(at + order.length + (event.key === 'ArrowLeft' ? -1 : 1)) % order.length];
+            if (next && next !== order[at]) {
+                next.click();
+                if (next !== history) next.focus();
+            }
         } else if (event.key === 'Tab') {
             event.preventDefault();
             const items = [...panel.querySelectorAll('button, select, [tabindex]')].filter(item =>
@@ -500,6 +616,8 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
         }
         panel.hidden = false;
         server.hidden = !granted;
+        lifeGranted = !!granted;
+        if (mapTab) mapTab.hidden = !mapView || !!home;
         byId('life-title').textContent = home ? 'Server Home' : 'Background Life';
         const closeBtn = byId('life-close');
         closeBtn.textContent = '×';
@@ -525,5 +643,5 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
 
     // Drop local observations if focus is lost before native retirement.
     window.addEventListener('blur', () => { if (home || fromWheel) back.click(); });
-    return {open, clear, receive, receiveWrite, key, active: () => !panel.hidden};
+    return {open, clear, receive, receiveWrite, receiveMap, key, active: () => !panel.hidden};
 }

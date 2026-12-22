@@ -38,6 +38,14 @@ context. The answer echoes the request with one `outcome`: `queued`, `already_pe
 `life_disabled` or `no_game_time` for a run; `removed` or `not_on_roster` for a removal; `enrolled`,
 `already_enrolled`, `full` or `unknown_npc` for an enrolment.
 
+`POST /api/v1/bgl/map` (`bgl.map.v1`) is the in-game Map tab's read. It carries the same receipt fields plus `opening`
+and `request_id`, and answers inside the same pinned read as the roster with `BglMap::view` cut to what the tab draws:
+`maps` (`id`, `name`, bounds `x0`, `y0`, `x1`, `y1`), `places` (`id`, `map`, `name`, `x`, `y`, `kind`, `found`, `parent`,
+`own`) and `npcs` (`form`, `map`, `x`, `y`, `exact`, `place`, `placeId`, `dead`) for enrolled NPCs with a map point.
+Coordinates are whole game units. `kind` is the place's most telling catalog tag (`city`, `vault`, `workshop`,
+`settlement`, `military`, `raider`, `inn`, `shop`, `dungeon`) or `place`; `own` is false when the point is its parent's.
+The answer stays under 256 KiB: places whose point is inherited are dropped first when the catalog is larger.
+
 History uses the actor handle from this opening and pages through the newest 100 eligible
 records, ten at a time. A changed history revision requires a fresh read. This route does
 not grant dashboard access or change enrollment, rules or activity.

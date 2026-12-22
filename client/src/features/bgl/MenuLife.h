@@ -17,6 +17,7 @@ class MenuLife final {
     using Clock = std::chrono::steady_clock;
     using Action = MenuBridgeCodec::BglAction;
     using WriteAction = MenuBridgeCodec::BglWriteAction;
+    using MapAction = MenuBridgeCodec::BglMapAction;
     struct Result {
         std::optional<BglPage> page;
         std::atomic_bool done{};
@@ -25,6 +26,16 @@ class MenuLife final {
         std::optional<std::string> outcome;
         std::atomic_bool done{};
     };
+    struct MapResult {
+        std::optional<BglMapAnswer> answer;
+        std::atomic_bool done{};
+    };
+    // The Map tab's one read. It does not touch the roster binding, so roster and History reads keep their own slot.
+    std::shared_ptr<MapResult> mapping;
+    std::unique_ptr<core::CancellationSource> mapChild;
+    Clock::time_point mapDeadline{};
+    MapAction currentMap;
+    std::uint64_t mapOpening{};
     // One row action at a time. It survives roster refreshes so its outcome still reaches the page.
     std::shared_ptr<WriteResult> writing;
     std::unique_ptr<core::CancellationSource> writeChild;
@@ -49,6 +60,8 @@ public:
     void back();
     // Drop a pending row action's outcome when the menu closes; a sent request cannot be recalled.
     void cancelWrite();
+    // Drop a pending map read; its late answer is never published.
+    void cancelMap();
 
     // A dashboard command must belong to the currently displayed tab, even during a read.
     bool ownsTab(std::uint64_t argOpening, bool argHistory) const {
@@ -103,6 +116,47 @@ public:
             writing->done.store(true, std::memory_order_release);
         }
         return true;
+    }
+
+    // A newer map read replaces an older one of the same opening.
+    template<class Owner>
+    bool startMap(Owner& argOwner, const MapAction& argAction, const core::CancellationToken& argSession, std::uint64_t argOpening) {
+        if (!receipt || argSession.is_cancelled() || !argOwner.background_life_allowed() ||
+            argOwner.diary_receipt(argSession) != receipt) return false;
+        cancelMap();
+        mapChild = std::make_unique<core::CancellationSource>(argSession);
+        mapping = std::make_shared<MapResult>();
+        currentMap = argAction;
+        mapOpening = argOpening;
+        mapDeadline = Clock::now() + std::chrono::seconds{18};
+        if (!argOwner.read_life_map(BglMapRead{argOpening, argAction.request}, receipt, mapChild->token(),
+                [slot = mapping](std::optional<BglMapAnswer> argAnswer) {
+                    slot->answer = std::move(argAnswer);
+                    slot->done.store(true, std::memory_order_release);
+                })) mapping->done.store(true, std::memory_order_release);
+        return true;
+    }
+
+    // Publish one finished map read. An answer read under a receipt that has since changed is published as failed.
+    template<class Owner, class Codec>
+    bool pollMap(Owner& argOwner, const core::CancellationToken& argSession, const Codec& argCodec, std::string& argReply) {
+        if (!mapping) return true;
+        if (argSession.is_cancelled() || !argOwner.background_life_allowed()) return false;
+        if (argCodec.opening().serial != mapOpening) {
+            cancelMap();
+            return true;
+        }
+        const bool expired = Clock::now() >= mapDeadline;
+        if (!expired && !mapping->done.load(std::memory_order_acquire)) return true;
+        const auto current = argOwner.diary_receipt(argSession);
+        if (!current && !expired) return true;
+        auto answer = !expired && current && *current == receipt ? std::move(mapping->answer) : std::nullopt;
+        const auto action = currentMap;
+        cancelMap();
+        if (answer)
+            argReply = argCodec.life_map(action, true, std::move(answer->maps), std::move(answer->places), std::move(answer->npcs));
+        if (argReply.empty()) argReply = argCodec.life_map(action, false, {}, {}, {});
+        return !argReply.empty();
     }
 
     // Publish one finished row action. A write the server may have stored is never reported as refused.
