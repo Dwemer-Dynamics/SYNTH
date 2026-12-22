@@ -28,6 +28,10 @@ declare(strict_types=1);
  *        that enrolled NPC first, whatever the slot and the player's presence, within the hourly budget. 202 {queued, created};
  *        a second request while one waits answers it with created false. 409 no_playthrough, not_on_roster, no_game_time or
  *        life_disabled (Background Life or its inner life off). The GET lists the waiting ones as run_pending.
+ * - POST edit/bgl/{pt}/refresh  body {}: Refresh Positions. Asks the running flat game bound to the channel for that
+ *        playthrough where its roster NPCs are now (BglTracker::read: one actors.positions call for at most 20 NPCs, oldest
+ *        read first) and stores the answer. 200 {asked, stored}; 409 game_unavailable when no such game answers, stale when a
+ *        save or load happened during the read.
  *
  * Gates (the P09a edit API conventions): every request passes the dashboard's management guard (allowed host,
  * same-origin); POST also needs LocalAccess::allows(), the header "X-Synth-Request: edit-api" and an application/json
@@ -43,6 +47,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglLife;
+use Synth\Core\Entities\System\BglPosition;
 use Synth\Managers\BglManager\BglConversation;
 use Synth\Managers\BglManager\BglDrive;
 use Synth\Managers\BglManager\BglEconomy;
@@ -52,6 +57,12 @@ use Synth\Managers\BglManager\BglJournal;
 use Synth\Managers\BglManager\BglLetters;
 use Synth\Managers\BglManager\BglMap;
 use Synth\Managers\BglManager\BglRoster;
+use Synth\Managers\BglManager\BglTracker;
+use Synth\Managers\GameRpc\GameRpcException;
+use Synth\Managers\GameRpc\GameRpcMethods;
+use Synth\Managers\GameRpc\NotifyGameRpcClient;
+use Synth\Managers\GameRpc\RpcBridge;
+use Synth\Managers\GameRpc\RpcLoopback;
 
 if (!isset($route, $method)) {
     // Run on its own (not through api/index.php): there is nothing here.
@@ -74,7 +85,7 @@ if (!isset($route, $method)) {
     $image = $count === 4 && $pt === 'map-image' ? $parts[3] : null;
     $view = $image === null && $count === 4 && in_array($parts[3], ['map', 'player', 'history'], true) ? $parts[3] : null;
     $read = $count === 3 || $view !== null || $image !== null;
-    $operation = $image === null && $view === null && $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules', 'run'], true)
+    $operation = $image === null && $view === null && $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules', 'run', 'refresh'], true)
         ? $parts[3] : null;
     if ((!$read && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1
         || ($image !== null && preg_match(BglMap::ID, $image) !== 1)) {
@@ -133,6 +144,7 @@ if (!isset($route, $method)) {
             'rules' => count($body) === 4 && $formId && is_string($body['drive'] ?? null) && is_string($body['job'] ?? null)
                 && is_string($body['merchant'] ?? null),
             'run' => count($body) === 1 && $formId,
+            'refresh' => $body === [],
         };
         if (!$valid) {
             synthApiRefuse(400, match ($operation) {
@@ -141,6 +153,7 @@ if (!isset($route, $method)) {
                 'letter' => 'The body must be {"form_id": "0x........", "body": "..."}.',
                 'rules' => 'The body must be {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}.',
                 'run' => 'The body must be {"form_id": "0x........"}.',
+                'refresh' => 'The body must be {}.',
             }, 'bad_body');
             return;
         }
@@ -226,6 +239,34 @@ if (!isset($route, $method)) {
                 return;
             }
             synthApiSend(202, ['ok' => true, 'queued' => $outcome['request_id'], 'created' => $outcome['created']]);
+            return;
+        }
+        if ($operation === 'refresh') {
+            // The game bound to the channel for this playthrough, found as BglTracker::livePlayer finds it.
+            $session = null;
+            foreach (array_slice(RpcLoopback::boundSessions(), 0, RpcBridge::MAX_SESSIONS) as $bound) {
+                if (BglEnrollment::playthroughOfSession(null, $bound) === $pt) {
+                    $session = $bound;
+                    break;
+                }
+            }
+            $client = $session === null ? null : new NotifyGameRpcClient($session);
+            $guard = $session === null ? null : BglPosition::trackGuard(null, $session, $pt);
+            if ($client === null || $guard === null || !BglTracker::supported($client)) {
+                synthApiRefuse(409, 'The game is not answering. Load the save and try again.', 'game_unavailable');
+                return;
+            }
+            $due = BglEnrollment::due(null, $pt, 0, GameRpcMethods::MAX_POSITION_ACTORS);
+            try {
+                $stored = BglTracker::read($client, $session, $pt, $due, $guard);
+            } catch (\DomainException) {
+                synthApiRefuse(409, 'A save or load happened during the read. Refresh again.', 'stale');
+                return;
+            } catch (GameRpcException) {
+                synthApiRefuse(409, 'The game is not answering. Load the save and try again.', 'game_unavailable');
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'asked' => count($due), 'stored' => $stored]);
             return;
         }
         if ($operation === 'enroll') {

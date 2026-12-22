@@ -53,7 +53,7 @@ if (!function_exists('synth_nav')) {
                     continue 2;
                 }
             }
-            // A fragment (#player-quests) stays at the end, after any carried arguments.
+            // A fragment (#active-quests) stays at the end, after any carried arguments.
             [$to, $fragment] = array_pad(explode('#', (string) $rule['to'], 2), 2, null);
             parse_str((string) parse_url($to, PHP_URL_QUERY), $fixed);
             $carried = array_diff_key($query, array_flip($rule['drop'] ?? ['tab', 'embed']), $fixed);

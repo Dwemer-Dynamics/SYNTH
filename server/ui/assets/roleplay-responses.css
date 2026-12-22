@@ -1,6 +1,4 @@
 /* Response list and review only. */
-[data-page="roleplay-responses"] .response-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
-[data-page="roleplay-responses"] .response-pager > * { margin: 4px 0; }
 [data-page="roleplay-responses"] [data-region] {
     box-sizing: border-box; width: 100%; max-height: max(160px, 100vh - 310px); overflow: auto; margin-top: 8px;
     padding: 8px; background: linear-gradient(var(--synth-surface-2), var(--synth-surface-1)); border: 1px solid var(--synth-border); border-radius: 10px;
