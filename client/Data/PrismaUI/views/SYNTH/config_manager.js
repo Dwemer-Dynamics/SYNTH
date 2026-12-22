@@ -272,6 +272,9 @@
             message('Save or discard your profile changes before closing.', true);
             return;
         }
+        // A typed number commits on change. Commit it before the close check so Escape cannot drop it.
+        const typing = document.activeElement;
+        if (op === 'close' && !globalPanel.hidden && typing?.dataset?.control && globalRows.contains(typing)) typing.onchange?.();
         if (op === 'close' && !globalPanel.hidden && (starWork || saving || dirtyGlobals())) {
             if (uncertain) return globalActions();
             if (!starWork && !saving && !waiting && !expired && !recovery && !conflict &&
@@ -762,25 +765,82 @@
     const globalsTab = byId('tab-globals'), localTab = byId('tab-mcm');
     const globalPanel = byId('globals-page'), globalRows = byId('global-rows');
     const search = byId('global-search'), lifeTab = byId('global-life');
-    const commonTab = byId('global-common');
-    let common = false;
+    const commonTab = byId('global-common'), chatTab = byId('global-chat'), contextTab = byId('global-context');
+    // The group tabs in CHIM 4 order. Common holds starred switches only.
+    const groupTabs = [chatTab, contextTab, lifeTab];
+    let common = false, groupTab = chatTab;
     const switches = {
         BGL_ENABLED: 'Background Life', BGL_AUTO_ENROLL: 'Automatic Roster',
         BGL_ENCOUNTERS: 'Encounters', BGL_LIFE_ENABLED: 'Inner Life',
         BGL_LIFE_LETTERS: 'Companion Letters', BGL_CONVERSATIONS: 'Conversations',
         BGL_DRIVE: 'Drive Mode', BGL_ECONOMY: 'Caps Economy'
     };
+    // Chat and Context settings after the switches, in the host's fixed order (NativeGlobals.h globalSettings).
+    // Same keys and ranges as the web Settings page. Cards keep the order of their first setting.
+    const flagSetting = (key, tab, card, label) => ({ key, tab, card, label, kind: 'flag' });
+    const numberSetting = (key, tab, card, label, min, max) => ({ key, tab, card, label, kind: 'number', min, max });
+    const globalSettings = [
+        { key: 'RECHAT_MODE', tab: chatTab, card: 'Rechat', label: 'Rechat Mode', kind: 'choice',
+            options: [['tight', 'Tight'], ['conversational', 'Conversational'], ['group', 'Group'], ['random', 'Random']] },
+        flagSetting('ENFORCE_STRICT_RECHAT_RESPONSE', chatTab, 'Rechat', 'Strict Rechat Targeting'),
+        flagSetting('COMPACT_NPC_CONTEXT_HISTORY', chatTab, 'Prompt', 'Compact NPC Context History'),
+        flagSetting('SHORT_TERM_MEMORY_IN_COMPACT_CHAT', chatTab, 'Prompt', 'Short-Term Memory (Compact)'),
+        flagSetting('PROMPT_HEAD_MARKDOWN_ENABLED', chatTab, 'Prompt', 'Markdown Prompt Headings'),
+        numberSetting('RPG_COMMENTS_PARTY_CHANCE', chatTab, 'Unprompted Speech', 'Party Comment Chance (%)', 0, 100),
+        flagSetting('GROUND_ITEMS_DESCRIPTIONS_ONLY', contextTab, 'Surroundings', 'Ground Items With Descriptions Only'),
+        flagSetting('INVENTORY_ITEMS_DESCRIPTIONS_ONLY', contextTab, 'Surroundings', 'Inventory Items With Descriptions Only'),
+        flagSetting('ITEM_AUTO_DESCRIPTIONS_ENABLED', contextTab, 'Surroundings', 'Automatic Item Descriptions'),
+        numberSetting('ITEM_AUTO_DESCRIPTIONS_PER_HOUR', contextTab, 'Surroundings', 'Item Descriptions Per Hour', 1, 120),
+        flagSetting('HIDE_AMBIENT_COMBAT', contextTab, 'Surroundings', 'Hide Ambient Combat'),
+        flagSetting('POWER_AWARENESS_ENABLED', contextTab, 'Awareness', 'Power Awareness'),
+        flagSetting('CONDITION_CONTEXT_ENABLED', contextTab, 'Awareness', 'Condition Awareness'),
+        flagSetting('NPC_PERCEPTION_ENABLED', contextTab, 'Awareness', 'NPC Perception'),
+        flagSetting('PROMPT_TIMESTAMP', contextTab, 'Awareness', 'Rough Timestamps'),
+        flagSetting('NPC_DRUNK_ENABLED', contextTab, 'Drunk NPCs', 'Drunk NPCs'),
+        numberSetting('NPC_DRUNK_DRINKS', contextTab, 'Drunk NPCs', 'Drinks To Get Drunk', 1, 20),
+        numberSetting('NPC_DRUNK_WINDOW_HOURS', contextTab, 'Drunk NPCs', 'Drinking Window (Game Hours)', 1, 24),
+        numberSetting('NPC_DRUNK_DURATION_HOURS', contextTab, 'Drunk NPCs', 'Drunk Duration (Game Hours)', 1, 24),
+        flagSetting('NPC_DRUNK_VOICE', contextTab, 'Drunk NPCs', 'Drunk Voice'),
+        flagSetting('NPC_DRUNK_STUMBLE', contextTab, 'Drunk NPCs', 'Drunk Stumble'),
+        flagSetting('SHORTER_NEARBY_ITEM_LIST', contextTab, 'Surroundings', 'Shorter Nearby Item List')
+    ];
+    const labels = { ...switches, ...Object.fromEntries(globalSettings.map(setting => [setting.key, setting.label])) };
     let restoreRefresh = false;
     let snapshot, globalTimer, localMessage, waiting = 0, globalRequest = 0;
 
     const saveGlobals = byId('globals-save'), discardGlobals = byId('globals-discard');
     const keys = Object.keys(switches);
+    const allKeys = keys.concat(globalSettings.map(setting => setting.key));
     let draft, saving = false, uncertain = false;
 
     // Use the existing Settings listener only after the host acknowledges draft support.
     let port, unconfirmedBits, starWork, starTimer, starFocus, ticket, display = 0, lastDisplay = 0;
     let recovery = false, conflict = false, discardOnRead = false;
-    const bits = values => keys.map(key => values[key] ? '1' : '0').join('');
+    // The host draft code: eight switch digits, then ":" and one token per setting (0 or 1, the number or the option index).
+    const bits = values => keys.map(key => values[key] ? '1' : '0').join('') + globalSettings.map(setting => ':' +
+        (setting.kind === 'flag' ? (values[setting.key] ? 1 : 0) : setting.kind === 'number' ? values[setting.key]
+            : setting.options.findIndex(([value]) => value === values[setting.key]))).join('');
+    const validValue = (setting, value) => setting.kind === 'flag' ? typeof value === 'boolean'
+        : setting.kind === 'number' ? Number.isSafeInteger(value) && value >= setting.min && value <= setting.max
+            : setting.options.some(([option]) => option === value);
+    const shownValue = (key, value) => typeof value === 'boolean' ? (value ? 'On' : 'Off')
+        : globalSettings.find(setting => setting.key === key).options?.find(([option]) => option === value)?.[1] ?? String(value);
+
+    // The values of a host draft code, or null when it is malformed or out of range.
+    function fromCode(code) {
+        const parts = typeof code === 'string' ? code.split(':') : [];
+        if (parts.length !== globalSettings.length + 1 || !/^[01]{8}$/.test(parts[0])) return null;
+        const values = Object.fromEntries(keys.map((key, index) => [key, parts[0][index] === '1']));
+        for (const [index, setting] of globalSettings.entries()) {
+            if (!/^(0|[1-9][0-9]{0,2})$/.test(parts[index + 1])) return null;
+            const token = Number(parts[index + 1]);
+            const value = setting.kind === 'flag' ? (token < 2 ? token === 1 : null)
+                : setting.kind === 'number' ? token : setting.options[token]?.[0];
+            if (!validValue(setting, value)) return null;
+            values[setting.key] = value;
+        }
+        return values;
+    }
     const positive = value => Number.isSafeInteger(value) && value > 0;
 
     function resetCommon() {
@@ -830,8 +890,8 @@
         }
         showGlobals();
         if (document.activeElement === document.body) {
-            const target = [...globalRows.querySelectorAll('[role=switch]')].find(button =>
-                button.getClientRects().length && (!work.focusKey || button.getAttribute('aria-label') === switches[work.focusKey]));
+            const target = [...globalRows.querySelectorAll('[data-control]')].find(control =>
+                control.getClientRects().length && (!work.focusKey || control.dataset.control === work.focusKey));
             (target || search).focus({ preventScroll: true });
         }
     }
@@ -890,7 +950,7 @@
     }
 
     function dirtyGlobals() {
-        return snapshot && keys.some(key => draft[key] !== snapshot.values[key]);
+        return snapshot && allKeys.some(key => draft[key] !== snapshot.values[key]);
     }
 
     const review = byId('global-review');
@@ -900,14 +960,14 @@
     // Include switches hidden by search. The modal restores focus without rebuilding the draft.
     function reviewGlobals() {
         if (review.open) return;
-        const changes = keys.filter(key => draft[key] !== snapshot.values[key]);
+        const changes = allKeys.filter(key => draft[key] !== snapshot.values[key]);
         const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
         byId('review-summary').textContent = (changes.length === 1 ? '1 unsaved change' : changes.length + ' unsaved changes') +
             ' will be lost.';
         first.replaceChildren();
         rest.replaceChildren();
         changes.forEach((key, index) => {
-            const item = element('li', '', switches[key]);
+            const item = element('li', '', labels[key]);
             item.append(element('span', '', ' · Global Settings'));
             (index < 3 ? first : rest).append(item);
         });
@@ -948,9 +1008,9 @@
         npcTab.disabled = profilesTab.disabled = localTab.disabled = !!dirty || saving || recovery || uncertain || !!starWork || (!!port && busy);
         close.disabled = saving || !!starWork;
         if (waiting && !saving && port) message('Reading global settings...');
-        else if (starWork?.type === 'settings.draft.v1') message('Confirming switch draft...');
+        else if (starWork?.type === 'settings.draft.v1') message('Confirming draft...');
         else if (starWork) message(starWork.position ? 'Saving favorite...' : 'Reading favorites...');
-        else if (conflict) message('Stored switches changed. Review your draft or discard it.', true);
+        else if (conflict) message('Stored settings changed. Review your draft or discard it.', true);
         else if (recovery) message('Settings unconfirmed. Refresh before editing.', true);
         else if (uncertain) message('Save unconfirmed. Discard to reload server settings.', true);
         else if (saving) message('Saving global settings...');
@@ -961,53 +1021,85 @@
     // Filtering changes only the visible cards. Saves always use the full ordered draft.
     function filterGlobals() {
         const query = search.value.trim().toLowerCase();
-        let count = 0;
+        let count = 0, total = 0;
         for (const card of globalRows.children) {
             if (card.classList.contains('draft-review')) continue;
             let matches = 0;
-            for (const toggle of card.querySelectorAll('[role="switch"]')) {
-                toggle.hidden = !toggle.getAttribute('aria-label').toLowerCase().includes(query);
-                if (toggle.parentElement.classList.contains('starred-line')) toggle.parentElement.hidden = toggle.hidden;
-                if (!toggle.hidden) matches++;
+            for (const row of card.querySelectorAll('[data-label]')) {
+                row.hidden = !row.dataset.label.toLowerCase().includes(query);
+                if (row.parentElement.classList.contains('starred-line')) row.parentElement.hidden = row.hidden;
+                total++;
+                if (!row.hidden) matches++;
             }
             card.hidden = !matches;
             count += matches;
         }
-        byId('global-count').textContent = !snapshot ? '' : count ? count + ' of ' + keys.length : 'No matching settings';
+        byId('global-count').textContent = !snapshot ? '' : count ? count + ' of ' + total : 'No matching settings';
     }
 
     // Search the entire draft, including switches outside Common.
     search.oninput = () => {
-        if (!common) return filterGlobals();
-        if (search.value.trim()) {
-            common = false;
-            showGlobals();
-        }
+        if (common && !search.value.trim()) return;
+        common = false;
+        showGlobals();
     };
-    for (const tab of [commonTab, lifeTab]) {
+    for (const tab of [commonTab, ...groupTabs]) {
         tab.onclick = () => {
             search.value = '';
             common = tab === commonTab;
+            if (!common) groupTab = tab;
             showGlobals();
-            if (commonTab.hidden) (globalRows.querySelector('button:enabled') || globalRows).focus();
         };
         tab.onkeydown = event => {
-            if (commonTab.hidden || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+            if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
             event.preventDefault();
-            const next = tab === commonTab ? lifeTab : commonTab;
+            const shown = [commonTab, ...groupTabs].filter(item => !item.hidden);
+            const next = shown[(shown.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length];
             next.click();
             next.focus();
         };
     }
 
+    // A number or choice row. Like a switch press, a change is one draft edit.
+    function fieldRow(setting, locked) {
+        const row = element('label', 'field');
+        const control = element(setting.kind === 'number' ? 'input' : 'select', '');
+        if (setting.kind === 'number') Object.assign(control, { type: 'number', min: setting.min, max: setting.max, step: 1 });
+        else for (const [value, text] of setting.options) control.append(new Option(text, value));
+        control.value = String(draft[setting.key]);
+        control.disabled = locked;
+        control.dataset.control = setting.key;
+        row.dataset.label = setting.label;
+        row.classList.toggle('edited', draft[setting.key] !== snapshot.values[setting.key]);
+        row.append(element('span', '', setting.label), control);
+        control.onchange = () => {
+            if (!control.isConnected || control.disabled) return;
+            const value = setting.kind === 'number' ? (/^[0-9]{1,3}$/.test(control.value) ? Number(control.value) : NaN) : control.value;
+            if (!validValue(setting, value)) {
+                control.value = String(draft[setting.key]);
+                return message(setting.label + ' must be a whole number from ' + setting.min + ' to ' + setting.max + '.', true);
+            }
+            if (value === draft[setting.key]) return;
+            const next = { ...draft, [setting.key]: value };
+            if (port) return queueDraft(next, 'edit', setting.key);
+            draft = next;
+            row.classList.toggle('edited', value !== snapshot.values[setting.key]);
+            globalActions();
+        };
+        return row;
+    }
+
     function showGlobals() {
         globalRows.replaceChildren();
         commonTab.hidden = !Array.isArray(snapshot?.favorites);
-        search.disabled = lifeTab.disabled = commonTab.disabled = !snapshot || saving || !!starWork || !!waiting;
-        const selected = common && !commonTab.hidden ? commonTab : lifeTab;
-        for (const tab of [commonTab, lifeTab]) {
-            tab.classList.toggle('active', tab === selected);
-            tab.setAttribute('aria-selected', String(tab === selected));
+        search.disabled = !snapshot || saving || !!starWork || !!waiting;
+        for (const tab of [commonTab, ...groupTabs]) tab.disabled = search.disabled;
+        const selected = common && !commonTab.hidden ? commonTab : groupTab;
+        for (const tab of [commonTab, ...groupTabs]) {
+            // A search shows every group, so no group tab is marked.
+            const active = tab === selected && !search.value.trim();
+            tab.classList.toggle('active', active);
+            tab.setAttribute('aria-selected', String(active));
         }
         globalRows.setAttribute('aria-labelledby', selected.id);
         globalRows.tabIndex = snapshot && snapshot.editable !== true ? 0 : -1;
@@ -1015,10 +1107,11 @@
         if (snapshot) {
             if (conflict) {
                 const review = element('section', 'settings-section draft-review');
-                review.append(element('h2', '', 'Review Switches'));
-                for (const key of keys) {
-                    review.append(element('div', '', switches[key] + ' · Stored ' + (snapshot.values[key] ? 'On' : 'Off') +
-                        ' · Draft ' + (draft[key] ? 'On' : 'Off')));
+                review.append(element('h2', '', 'Review Settings'));
+                for (const key of allKeys) {
+                    if (draft[key] === snapshot.values[key]) continue;
+                    review.append(element('div', '', labels[key] + ' · Stored ' + shownValue(key, snapshot.values[key]) +
+                        ' · Draft ' + shownValue(key, draft[key])));
                 }
                 const keep = element('button', 'button', 'Keep Draft For Review');
                 keep.type = 'button';
@@ -1029,7 +1122,11 @@
                 review.append(keep);
                 globalRows.append(review);
             }
-            let groups = [['Life And Roster', keys.slice(0, 4)], ['Activities', keys.slice(4)]];
+            const cardsOf = tab => tab === lifeTab ? [['Life And Roster', keys.slice(0, 4)], ['Activities', keys.slice(4)]]
+                : [...new Set(globalSettings.filter(setting => setting.tab === tab).map(setting => setting.card))].map(card =>
+                    [card, globalSettings.filter(setting => setting.tab === tab && setting.card === card).map(setting => setting.key)]);
+            let groups = search.value.trim() ? groupTabs.flatMap(cardsOf) : cardsOf(groupTab);
+            const locked = snapshot.editable !== true || !!waiting || !!starWork || recovery || conflict || uncertain;
             if (selected === commonTab) {
                 const intro = element('div', 'settings-section common-intro');
                 intro.append(element('span', '', 'Starred Settings'), element('small', '', ticket
@@ -1046,13 +1143,20 @@
                 if (ticket) card.classList.add('starred-card');
                 card.append(element('h2', '', title));
                 for (const key of group) {
+                    const setting = globalSettings.find(item => item.key === key);
+                    if (setting && setting.kind !== 'flag') {
+                        card.append(fieldRow(setting, locked));
+                        continue;
+                    }
                     const toggle = element('button', 'toggle-field');
                     const state = element('strong', '');
                     toggle.type = 'button';
-                    toggle.disabled = snapshot.editable !== true || !!waiting || !!starWork || recovery || conflict || uncertain;
+                    toggle.disabled = locked;
                     toggle.setAttribute('role', 'switch');
-                    toggle.setAttribute('aria-label', switches[key]);
-                    toggle.append(state, element('span', '', switches[key]));
+                    toggle.setAttribute('aria-label', labels[key]);
+                    toggle.dataset.control = key;
+                    toggle.dataset.label = labels[key];
+                    toggle.append(state, element('span', '', labels[key]));
                     const update = () => {
                         state.textContent = draft[key] ? 'On' : 'Off';
                         toggle.setAttribute('aria-checked', String(draft[key]));
@@ -1068,7 +1172,7 @@
                         update();
                         globalActions();
                     };
-                    if (!ticket) {
+                    if (!ticket || setting) {
                         card.append(toggle);
                         continue;
                     }
@@ -1112,9 +1216,10 @@
         const focusAfterSave = saved && (document.activeElement === document.body || document.activeElement === saveGlobals);
         saving = false;
         if (data.ok !== true || typeof data.revision !== 'string' || !/^[a-f0-9]{64}$/.test(data.revision) ||
-            !data.values || Object.keys(data.values).length !== keys.length ||
+            !data.values || Object.keys(data.values).length !== allKeys.length ||
             !keys.every(key => typeof data.values[key] === 'boolean') ||
-            (saved && (data.editable !== true || keys.some(key => draft[key] !== data.values[key])))) {
+            !globalSettings.every(setting => validValue(setting, data.values[setting.key])) ||
+            (saved && (data.editable !== true || allKeys.some(key => draft[key] !== data.values[key])))) {
             uncertain = saved;
             recovery = !saved && !!port;
             showGlobals();
@@ -1144,7 +1249,7 @@
             (data.draft === bits(draft) || data.draft === unconfirmedBits);
         if (((sessionDirty || data.reconcile || ((retained || unconfirmedBits) && !confirmedClean)) && !negotiated) ||
             (data.reconcile && (!favorites || !positive(data.commonTicket))) || (negotiated && (data.draftSequence !== 0 ||
-            typeof data.draft !== 'string' || !/^[01]{8}$/.test(data.draft) ||
+            !fromCode(data.draft) ||
             typeof data.conflict !== 'boolean' || (data.conflict && data.draft === bits(data.values)) ||
             (!discard && (retained || unconfirmedBits) && data.draft !== bits(draft) &&
                 data.draft !== unconfirmedBits)))) {
@@ -1161,7 +1266,7 @@
         }
         snapshot = { ...data, favorites };
         if (port) {
-            draft = Object.fromEntries(keys.map((key, i) => [key, data.draft[i] === '1']));
+            draft = fromCode(data.draft);
             if (discard && dirtyGlobals()) {
                 if (!data.reconcile) return queueDraft(snapshot.values, 'discard');
                 discardOnRead = true;
@@ -1190,7 +1295,7 @@
         if (save) {
             saving = true;
             command.base = snapshot.request;
-            command.switches = keys.map(key => draft[key] ? '1' : '0').join('');
+            command.switches = bits(draft);
         } else {
             if (!port) snapshot = null;
             message('Reading global settings...');
@@ -1214,7 +1319,7 @@
             requestGlobals();
         } else {
             showGlobals();
-            ([...globalRows.querySelectorAll('button:enabled')].find(button => button.getClientRects().length) || search).focus();
+            ([...globalRows.querySelectorAll('[data-control]:enabled')].find(control => control.getClientRects().length) || search).focus();
         }
     };
 

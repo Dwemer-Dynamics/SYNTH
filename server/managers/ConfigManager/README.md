@@ -120,11 +120,12 @@ Native settings routes accept direct local POST requests from the flat v2 menu. 
 `control.menu`, `menu.profile_scene.v1`, an idle session and the latest completed player context.
 The server checks ownership before and after reading. These routes reject arbitrary keys.
 
-- `settings/globals` reads eight Background Life switches. The display revision covers their values.
+- `settings/globals` reads eight Background Life switches and the fixed Chat and Context settings in
+  `NativeGlobals::SETTINGS` (web Settings page keys and ranges). The display revision covers their values.
   Globals negotiates edits with `X-Synth-Request: edit-api`, management and same-origin
   checks, editable definitions and the latest completed init. The separate edit revision binds
   the opening, publication and stored state. A save compares it under lock and writes changed
-  switches together. On success the server returns the resulting values and a new edit revision.
+  values together through `ConfigManager::setEditable`. On success the server returns the resulting values and a new edit revision.
   Each successful editable read or save replaces the session nonce in `core_native_globals_edit`.
   This invalidates older edits, including requests still in transit. A display-only read leaves the
   nonce unchanged. After an uncertain save, obtain a new editable snapshot before editing again.
