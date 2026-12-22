@@ -2,6 +2,7 @@
 #include "fallout/vr/VrWrist.h"
 
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/vr/VrFrik.h"
 #include "fallout/vr/VrOpenVr.h"
 #include "fallout/vr/WristFace.h"
 
@@ -48,9 +49,10 @@ bool glancing(const float (&argHead)[3][4], const float (&argHand)[3][4]) {
     return length > 0.12F && length < 0.95F && gaze > 0.87F * length && facing > 0.45F * length;
 }
 
-// The game's own Pip-Boy and loading screens cover the wrist. Keep the last answer under lock contention.
-// VR6 hook: also return true here while a body mod reports its wrist Pip-Boy open.
+// The game's own Pip-Boy, the optional body mod's wrist Pip-Boy and loading screens cover the wrist.
+// Keep the last menu answer under lock contention.
 bool gameMenuOpen() {
+    if (vrFrik.wristPipboyOpen()) return true;
     if (!menusReady) return false;
     auto* ui = RE::UI::GetSingleton();
     if (!ui) return true;
