@@ -241,7 +241,7 @@ struct ActionTransferContinuation final {
         return item.count<=2147483647 && item.value>=0 &&
             item.display_name.find_first_not_of(" \t\r\n\v\f")!=std::string::npos;
     })) {items.clear();quality="unavailable";}
-    const std::size_t limit=extended && snapshot->variant()==core::RuntimeVariant::flat ? 512 : 32;
+    const std::size_t limit=extended ? 512 : 32;
     if (items.size()>limit) {items.resize(limit);quality="partial";}
     ActionInventoryContinuation result{std::make_shared<const core::RuntimeSnapshot>(snapshot->with_actor_inventory(
         form_id,action.actor.origin_plugin,action.actor.playthrough_id,items,quality)),{action.actor,{},quality}};
