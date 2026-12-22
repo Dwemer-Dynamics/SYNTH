@@ -10,6 +10,7 @@
 #include "fallout/flat/ExchangeTarget.h"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_menu.hpp"
+#include "fallout/flat/flat_server_page.hpp"
 #include "fallout/flat/flat_dialogue_subtitles.hpp"
 #include "fallout/flat/flat_rest_events.hpp"
 #include "fallout/flat/flat_radio_probe.hpp"
@@ -115,6 +116,7 @@ std::uint64_t pending_session_request{};
 synth::client::PendingNoteReads pending_note_reads;
 bool runtime_disabled{};
 namespace flat_menu = synth::adapters::flat_menu;
+namespace flat_server_page = synth::adapters::flat_server_page;
 synth::input::DesktopInput desktop_input;
 #if defined(SYNTH_PRISMA_F4)
 synth::input::DesktopInput title_input;
@@ -454,6 +456,7 @@ void retire_session(bool discard_speech = false) noexcept {
 #endif
     desktop_input.reset();
     flat_menu::close();
+    flat_server_page::close();
     cancel_control_wait();
     drop_pip_vision_capture();
     synth::ui::Chatbox::set_voice_session_available(false);
@@ -512,6 +515,7 @@ void pump_head_tracking(synth::HeadTracking::Clock::time_point now,
 
 void invalidate_sessions(bool discard_speech = false) noexcept {
     flat_menu::close();
+    flat_server_page::close();
     auto& tracking = synth::HeadTracking::get();
     if (discard_speech) tracking.forgetAll();
     else {
@@ -870,6 +874,7 @@ void pump_runtime_impl(bool& dub_checked) {
         if (session) session->invalidate_schedule_handoffs();
         runtime->restore_music_safely();
         flat_menu::close();
+        flat_server_page::close();
         dialogue_subtitles.present({});
         synth::adapters::FlatInventoryChanges::invalidate();
         synth::adapters::FlatActorEvents::invalidate();actor_event_binder.reset();actor_event_epoch=0;
@@ -885,6 +890,8 @@ void pump_runtime_impl(bool& dub_checked) {
         REX::INFO("SYNTH radio probe: {}", report);
     trace_pump_phase("menu and combat query");
     const auto menu_mode = synth::adapters::commonlib::menu_mode_active();
+    // The in-game server page closes with the game it was opened in and when a game menu opens.
+    if (const auto notice = flat_server_page::pump(runtime->generation(), menu_mode || !session)) present_notification(notice);
     if(menu_mode)synth::adapters::commonlib::FlatWaitPackage::note_menu_pause(now);
     else synth::adapters::FlatRestEvents::note_menu_free(); // Smart Wait: read the calendar as the Wait menu closes.
     if (!session || menu_mode) dialogue_subtitles.present({});
@@ -1717,11 +1724,15 @@ void pump_runtime_impl(bool& dub_checked) {
                     !synth::ui::ControlMenu::is_open() && session->connection_ready()) {
                     using Page = synth::client::PluginSession::DashboardPage;
                     if (lifeDashboard && !session->background_life_allowed()) return;
-                    session->open_control_panel(request->kind == Kind::server_life ? Page::life :
+                    const auto page = request->kind == Kind::server_life ? Page::life :
                         request->kind == Kind::server_life_history ? Page::life_history :
                         request->kind == Kind::server_player ? Page::player :
                         request->kind == Kind::server_narrators ? Page::narrators :
-                        request->kind == Kind::server_plugins ? Page::plugins : Page::home);
+                        request->kind == Kind::server_plugins ? Page::plugins : Page::home;
+                    // As in CHIM 4, the full dashboard (Server Home) opens in the web browser; the other pages open
+                    // in the in-game server page, or in the web browser when PrismaUI can't show it.
+                    if (page == Page::home || !flat_server_page::request(session->dashboard_url(page), menu_generation))
+                        session->open_control_panel(page);
                 }
                 return;
             }

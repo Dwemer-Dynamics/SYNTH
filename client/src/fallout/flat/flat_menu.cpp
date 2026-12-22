@@ -5,6 +5,7 @@
 #include "fallout/flat/prisma_settings_host.hpp"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_fallout_runtime.hpp"
+#include "fallout/flat/flat_server_page.hpp"
 #include "fallout/flat/ExchangeTarget.h"
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
@@ -1136,7 +1137,7 @@ void publish_controls(Codec::Controls state) {
 std::optional<Codec::ControlChange> take_control() noexcept { return std::exchange(control_change, std::nullopt); }
 
 bool captures_input() noexcept {
-    return active() || !foreground() || (available() && provider.HasAnyActiveFocus());
+    return active() || flat_server_page::active() || !foreground() || (available() && provider.HasAnyActiveFocus());
 }
 
 void close() noexcept {
@@ -1436,16 +1437,22 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                 std::to_string(settings_revision) + R"(","destination":")";
             if (!event.command.starts_with(prefix)) return true;
             const auto destination = std::string_view{event.command}.substr(prefix.size());
+            // The page opens in the in-game server page once Settings has closed, else in the web browser.
+            const auto openPage = [&](const std::string& argUrl, auto argBrowser) {
+                return !argUrl.empty() && (flat_server_page::request(argUrl, settings_session->generation()) || argBrowser());
+            };
             for (const auto& [name, route] : {std::pair{"models", Page::models}, {"profiles", Page::profiles},
                     {"narrators", Page::narrators}, {"prompts", Page::prompts}, {"settings", Page::settings},
                     {"npcs", Page::npcs}}) {
-                if (destination == std::string{name} + R"("})") return !argOwner.open_control_panel(route);
+                if (destination == std::string{name} + R"("})")
+                    return !openPage(argOwner.dashboard_url(route), [&] { return argOwner.open_control_panel(route); });
             }
             if (destination.starts_with("profile:") && profileBase && profileBaseOwner &&
                 argOwner.globalsReceipt(*settings_session) == profileBaseOwner) {
                 for (const auto id : profileBase->editorIds) {
                     if (destination == "profile:" + std::to_string(profileBase->request) + ":" + std::to_string(id) + R"("})")
-                        return !argOwner.open_control_panel(Page::profiles, id);
+                        return !openPage(argOwner.dashboard_url(Page::profiles, id),
+                                         [&] { return argOwner.open_control_panel(Page::profiles, id); });
                 }
             }
             if (destination.starts_with("group:")) {
@@ -1454,15 +1461,18 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                     if (destination != "group:" + std::to_string(npcDirectory.displayedRequest()) + ":" +
                         std::to_string(i) + R"("})") continue;
                     const auto& actor = group[i];
-                    return !argOwner.open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin);
+                    return !openPage(argOwner.placed_editor_url(actor.form_id, actor.playthrough_id, actor.origin_plugin),
+                        [&] { return argOwner.open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin); });
                 }
             }
             if (knownSettings.receipt && knownSettings.bridge && knownBound.value_or(false)) {
                 const auto request = knownSettings.bridge->displayedRequest();
                 if (destination == "known:" + std::to_string(request) + R"("})") {
                     if (const auto item = knownSettings.bridge->editor()) {
-                        return !argOwner.open_placed_editor("local-" + item->local,
-                                                            knownSettings.receipt->playthrough_id, item->plugin);
+                        const auto form = "local-" + item->local;
+                        const auto& playthrough = knownSettings.receipt->playthrough_id;
+                        return !openPage(argOwner.placed_editor_url(form, playthrough, item->plugin),
+                            [&] { return argOwner.open_placed_editor(form, playthrough, item->plugin); });
                     }
                 }
             }
