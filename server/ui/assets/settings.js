@@ -48,11 +48,15 @@ const synthSettingsLayout = (() => {
                 ['', '', [['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'BORED_EVENT']],
                 ['Rechat Follow-Ups', 'These settings apply to NPC follow-ups after a reply to your line.', ['RECHAT_H', 'RECHAT_P',
                     'ENFORCE_STRICT_RECHAT_RESPONSE', ['RECHAT_ALLOW_ACTIONS', {more: true}]]]]],
-            ['How NPCs Reply', '🗨️', [['', '', ['PRIVATE_THOUGHTS_ENABLED', 'FOLLOWER_PROFILE_ID', ['EMOTEMOODS', {more: true}]]]]],
+            ['How NPCs Reply', '🗨️', [
+                ['', '', ['PRIVATE_THOUGHTS_ENABLED', 'FOLLOWER_PROFILE_ID', ['EMOTEMOODS', {more: true}]]],
+                ['Stage Directions', 'Stage directions in NPC replies. Your own speech is under Player Voice.', ['narrator:inline_narration_mode',
+                    'narrator:remove_asterisks_from_npc_output', ['narrator:preserve_asterisks_in_context', {more: true}]]]]],
             ['Unprompted Speech', '📢', [
                 ['', 'Lines NPCs say without being spoken to: after fights, while idle and about quests.', [...chances.keys(),
                     'RPG_COMMENTS_PARTY_CHANCE', 'RPG_COMMENTS_OVERHEARD_CHANCE', 'QUEST_COMMENT', 'QUEST_COMMENT_CHANCE', ['QUEST_COMMENT_COOLDOWN', {more: true}]]],
                 ['Books', 'What companions say while a book is read aloud.', ['READING_COMMENTS', ['READING_COMMENT_EVERY', {more: true}]]]]],
+            ['Player Voice', '🎙️', [['Player Speech', '', ['narrator:remove_asterisks_from_player_input', 'narrator:remove_player_autochat_asterisks']]]],
         ],
         'context-knowledge': [
             ['Prompt Sections', '🧩', [
@@ -129,8 +133,19 @@ const synthSettingsLayout = (() => {
     // Format display labels only. Keep raw keys intact when no label is available.
     const labelFor = (key, labels) => {
         if (key === 'BGL_MAP_REVEAL_ALL') return 'Reveal All Map Locations';
+        // Curated labels for the settings placed in CHIM's sections, where the catalog label is a raw key.
+        const curated = {RPG_COMMENTS_PARTY_CHANCE: 'Party Change Comments', RPG_COMMENTS_OVERHEARD_CHANCE: 'Overheard Conversation Remarks',
+            PRIVATE_THOUGHTS_ENABLED: 'Private NPC Thoughts', BORED_EVENT: 'Bored Chatter Chance', QUEST_COMMENT: 'NPC Quest Comments',
+            QUEST_COMMENT_CHANCE: 'Quest Comment Chance', QUEST_COMMENT_COOLDOWN: 'Quest Comment Wait', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
+            VISION_BACKGROUND_PLACES: 'Background Place Pictures', RELATIONSHIPS_UPDATE_CHANCE: 'Relationship Update Chance',
+            ACTION_USE_PIPVISION: 'NPCs Look Through PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'Learn From Play',
+            WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Rumor Judge',
+            WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable Rumor Days',
+            WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary Rumor Days'};
+        if (curated[key]) return curated[key];
         const label = chances.get(key) || labels[key];
-        return typeof label === 'string' && label && label !== key ? label.replace(/(^|[\s(/-])(?!ms\b)[a-z]/g, word => word.toUpperCase()) : key;
+        return typeof label === 'string' && label && label !== key ? label.replace(/(^|[\s(/-])(?!ms\b)[a-z]/g, word => word.toUpperCase())
+            .replace(/\bNpc(s?)\b/g, 'NPC$1').replace(/^Bgl /, '').replace(/\bWorldknowledge\b/g, 'World Knowledge') : key;
     };
 
     // Older templates supply no metadata. Keep the editor and the existing catalog link independent.
@@ -282,7 +297,7 @@ SynthUi.page('settings', ctx => {
             const empty = row.node.querySelector('select option[value="0"]');
             if (empty) empty.textContent = single ? 'Use Standard if available' : '— None —';
         }
-        const missingRevision = dirty.some(row => !revisions.has(row.key));
+        const missingRevision = dirty.some(row => !row.narration && !revisions.has(row.key));
         if (importButton && exportButton && review) {
             importButton.disabled = busy || choosing || !portable.size;
             exportButton.disabled = busy || !portable.size;
@@ -542,12 +557,12 @@ SynthUi.page('settings', ctx => {
                 ? [['0', '— None —'], ...profiles.map(item => [String(item.id), item.label || 'Profile #' + item.id])]
                 : type.startsWith('foreign:')
                 ? [['0', '— None —'], ...connectors.map(item => [String(item.id), item.label || item.model || 'LLM #' + item.id])]
-                : values.map(value => [value, value]);
+                : values.map(value => [value, value.charAt(0).toUpperCase() + value.slice(1)]);
             const select = h('select', {id, disabled}, ...choices.map(([value, text]) => h('option', {value, text})));
             const numeric = type.startsWith('foreign:') || type === 'integer';
             return {control: select, field: type.startsWith('foreign:') ? null : select, connector: type.startsWith('foreign:core_llm_connector:'), read: () => (numeric ? Number(select.value) : select.value), write: value => {
                 const text = value === null || value === undefined || value === '' ? (numeric ? '0' : '') : String(value);
-                if (![...select.options].some(option => option.value === text)) select.append(h('option', {value: text, text: text + ' (not listed)'}));
+                if (![...select.options].some(option => option.value === text)) select.append(h('option', {value: text, text: text === '' ? 'Not set' : text + ' (not listed)'}));
                 select.value = text;
             }};
         }
@@ -680,8 +695,8 @@ SynthUi.page('settings', ctx => {
             }
         };
         for (const row of catalog) {
-            // Optional comment rows are outside the server's favorites catalog.
-            if (chances.has(row.key) || byKey[row.key].readonly !== false) continue;
+            // Optional comment rows and narration rows are outside the server's favorites catalog.
+            if (row.narration || chances.has(row.key) || byKey[row.key].readonly !== false) continue;
             const marker = document.createComment('home');
             row.node.before(marker);
             const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
@@ -986,6 +1001,51 @@ SynthUi.page('settings', ctx => {
         return box;
     };
 
+    // Narration fields CHIM keeps in Global Settings: [label, description]. They save with one PATCH /narrator/settings.
+    const NARRATION = {
+        inline_narration_mode: ['NPC Stage Directions', 'Hide a short action before an NPC\'s words, show it in subtitles, or speak it.'],
+        remove_asterisks_from_npc_output: ['Remove Actions From NPC Speech', 'Removes *actions* from what NPCs say aloud.'],
+        preserve_asterisks_in_context: ['Keep Stage Directions In History', 'Keeps stage directions in dialogue history so NPCs can recall them.'],
+        remove_asterisks_from_player_input: ['Remove Actions From Your Lines', 'Removes text between asterisks from what you type or say.'],
+        remove_player_autochat_asterisks: ['Remove Actions From Auto Chat', 'Removes text between asterisks from the lines Auto Chat writes for you.'],
+    };
+    const INLINE_MODES = [['disabled', 'Off'], ['text_only', 'Subtitles Only'], ['npc', 'NPC Voice'], ['narrator', 'Narrator Voice']];
+    let narration = null;
+    const narrationRow = (key, extra, category, sectionTitle, tab) => {
+        const field = key.slice('narrator:'.length);
+        if (!narration || !Object.hasOwn(narration.settings, field) || !NARRATION[field]) return null;
+        const {id} = destinations.get(key);
+        const [label, help] = NARRATION[field];
+        const value = narration.settings[field];
+        let field_, read, write;
+        if (field === 'inline_narration_mode') {
+            const modes = INLINE_MODES.filter(([mode]) => narration.modes.includes(mode));
+            field_ = h('select', {id}, modes.map(([mode, text]) => h('option', {value: mode, text})));
+            read = () => field_.value;
+            write = next => {
+                if (![...field_.options].some(option => option.value === next)) field_.append(h('option', {value: next, text: next}));
+                field_.value = next;
+            };
+        } else if (typeof value === 'boolean') {
+            field_ = h('input', {type: 'checkbox', id});
+            read = () => field_.checked;
+            write = next => { field_.checked = next === true; };
+        } else {
+            return null;
+        }
+        const node = h('div', {class: 'st-row' + (extra.more ? ' is-advanced' : ''), 'data-key': key},
+            h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})), field_,
+            h('p', {class: 'st-help', text: help}), h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
+        const repaint = window.SynthSettingControls?.enhance(field_, {key, label, choice: field_.tagName === 'SELECT'}) || (() => {});
+        write(value);
+        repaint();
+        const row = {key, category, node, narration: field, read, write: next => { write(next); repaint(); }, check: () => '', saved: read()};
+        rows.push(row);
+        const where = tab.querySelector('.tab-label').textContent + ' › ' + sectionTitle;
+        catalog.push(Object.assign(row, {id, label, where, text: [label, where, help].join(' ').toLowerCase()}));
+        return row;
+    };
+
     const render = (definitions, values, connectors, favorites, profiles, vrOff) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         llmConnectors = connectors;
@@ -997,6 +1057,7 @@ SynthUi.page('settings', ctx => {
         panelsBox.append(common);
         // One editor row: the label (with Common's star), CHIM's control and the description.
         const settingRow = (key, extra, category, sectionTitle, tab) => {
+            if (key.startsWith('narrator:')) return narrationRow(key, extra, category, sectionTitle, tab);
             const definition = byKey[key];
             if (!definition) return null;
             const {id, aliases} = destinations.get(key);
@@ -1014,6 +1075,7 @@ SynthUi.page('settings', ctx => {
             let repaint = () => {};
             if (made.field && window.SynthSettingControls) {
                 repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT'});
+                if (made.field.parentElement?.classList.contains('sc-slider')) node.classList.add('is-wide');
             } else if (made.connector) {
                 repaint = connectorChooser(made.control, label);
             }
@@ -1078,8 +1140,11 @@ SynthUi.page('settings', ctx => {
                         if (extra.more) advanced.push(row);
                     }
                     if (!list.children.length) continue;
-                    card.append(h('div', {class: 'st-group'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '',
-                        note ? h('p', {class: 'st-note', text: note}) : '', list));
+                    // Models notes follow their rows, as CHIM's connector notes do.
+                    const noteNode = note ? h('p', {class: 'st-note', text: note}) : '';
+                    card.append(category === 'global-connectors'
+                        ? h('div', {class: 'st-group'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', list, noteNode)
+                        : h('div', {class: 'st-group'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
                 }
                 if (category === 'global-connectors' && title === 'Chat') card.insertBefore(chatModesBox(), heading.nextSibling);
                 if (card.children.length === 1) continue;
@@ -1184,8 +1249,10 @@ SynthUi.page('settings', ctx => {
     };
 
     saveAll.addEventListener('click', async () => {
-        const dirty = dirtyRows();
-        if (busy || !dirty.length || dirty.some(row => !revisions.has(row.key))) return;
+        const all = dirtyRows();
+        const dirty = all.filter(row => !row.narration);
+        const narrationDirty = all.filter(row => row.narration);
+        if (busy || !all.length || dirty.some(row => !revisions.has(row.key))) return;
         const invalid = dirty.filter(row => {
             const problem = row.check();
             const error = row.node.querySelector('.st-row-error');
@@ -1200,11 +1267,11 @@ SynthUi.page('settings', ctx => {
             return;
         }
         // Keep the validated batch stable while earlier requests are in flight.
-        const submitted = new Map(dirty.map(row => [row, row.read()]));
+        const submitted = new Map(all.map(row => [row, row.read()]));
         busy = true;
         updatePreview?.invalidate?.();
         refresh();
-        status(statusLine, `Saving ${dirty.length} setting${dirty.length === 1 ? '' : 's'}…`);
+        status(statusLine, `Saving ${all.length} setting${all.length === 1 ? '' : 's'}…`);
         let failed = 0;
         for (const row of dirty) {
             const error = row.node.querySelector('.st-row-error');
@@ -1251,6 +1318,26 @@ SynthUi.page('settings', ctx => {
                 error.hidden = false;
             }
         }
+        if (narrationDirty.length) {
+            const error = narrationDirty[0].node.querySelector('.st-row-error');
+            try {
+                const answer = await api.json(url.root('/narrator/settings'), {method: 'PATCH', purpose: api.EDIT, signal,
+                    body: Object.fromEntries(narrationDirty.map(row => [row.narration, submitted.get(row)]))});
+                if (signal.aborted) return;
+                if (!answer?.settings || typeof answer.settings !== 'object') throw Object.assign(new Error(), {unknown: true});
+                narration.settings = answer.settings;
+                for (const row of narrationDirty) {
+                    row.saved = answer.settings[row.narration];
+                    if (same(row.read(), submitted.get(row))) row.write(row.saved);
+                }
+                error.hidden = true;
+            } catch (problem) {
+                if (signal.aborted || problem?.name === 'AbortError') return;
+                failed += 1;
+                error.textContent = problem.unknown ? 'Save unconfirmed. Reload to see whether it was saved.' : problem.message;
+                error.hidden = false;
+            }
+        }
         busy = false;
         refresh();
         if (failed) {
@@ -1263,9 +1350,9 @@ SynthUi.page('settings', ctx => {
         }
     });
     (async () => {
-        let schema, values, connectors, favorites, profiles;
+        let schema, values, connectors, favorites, profiles, narrator;
         try {
-            [schema, values, connectors, favorites, profiles] = await Promise.all([
+            [schema, values, connectors, favorites, profiles, narrator] = await Promise.all([
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
                 api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}).catch(error => {
@@ -1277,12 +1364,19 @@ SynthUi.page('settings', ctx => {
                     if (error?.name === 'AbortError') throw error;
                     return {items: []};
                 }),
+                api.json(url.root('/narrator/settings'), {signal}).catch(error => {
+                    if (error?.name === 'AbortError') throw error;
+                    return null;
+                }),
             ]);
         } catch (error) {
             if (error?.name !== 'AbortError') status(statusLine, error.message || 'The settings could not be read.', 'error');
             return;
         }
         status(statusLine, '');
+        if (narrator?.settings && typeof narrator.settings === 'object') {
+            narration = {settings: narrator.settings, modes: Array.isArray(narrator.inline_modes) ? narrator.inline_modes : []};
+        }
         configVersioned = values.revision_version === 1;
         const vr = values.runtime_lane === 'vr' && Array.isArray(values.vr_unavailable);
         if (vr) panelsBox.before(h('p', {class: 'synth-status', role: 'status',

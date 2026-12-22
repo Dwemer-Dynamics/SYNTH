@@ -216,14 +216,16 @@ body .settings-page button.st-more-toggle[aria-expanded="true"] { color: var(--s
 .settings-page .st-row :is(.sc-control, .st-context, .st-chance) { grid-area: control; }
 @media (min-width: 761px) {
     .settings-page .st-panel .st-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: stretch; }
-    .settings-page .st-row:not(.is-wide) {
-        display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-areas: "title control" "help control" "error error";
+    .settings-page .st-row {
+        display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-areas: "title control" "help help" "error error";
         gap: 3px 16px; padding: 8px 12px; align-items: center;
     }
-    .settings-page .st-row:not(.is-wide) > .st-row-head { grid-area: title; align-self: end; }
-    .settings-page .st-row:not(.is-wide) > .st-help { grid-area: help; align-self: start; }
-    .settings-page .st-row:not(.is-wide) > .st-row-error { grid-area: error; }
-    .settings-page .st-row:not(.is-wide) > :is(select, input, textarea, .st-pick-field) { grid-area: control; }
+    .settings-page .st-row.is-wide { grid-template-areas: "title control" "help control" "error error"; }
+    .settings-page .st-row.is-wide:has(> textarea, > .st-context, > .st-pick-field) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "control" "help" "error"; }
+    .settings-page .st-row > .st-row-head { grid-area: title; }
+    .settings-page .st-row > .st-help { grid-area: help; align-self: start; }
+    .settings-page .st-row > .st-row-error { grid-area: error; }
+    .settings-page .st-row > :is(select, input, textarea, .st-pick-field, .st-cx-current) { grid-area: control; }
 }
 .settings-page .st-row .sc-control { width: auto; }
 .settings-page .st-row :is(select, input[type=text], input[type=url]) { min-height: 32px; padding: 4px 8px; font-size: 13px; }
@@ -274,3 +276,8 @@ body .settings-page .st-jumps button[aria-current] { border-color: var(--synth-a
 @media (max-width: 760px) {
     .settings-page :is([data-category="global-connectors"] .st-row, .st-row:has(> .st-cx-current), .st-mode) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "control" "action" "error"; }
 }
+.settings-page [data-transfer-status]:empty { display: none; }
+.settings-page .st-row:has(> .st-cx-current) { grid-template-areas: "title control action" "help help help" "error error error"; }
+body .settings-page .st-mode-controls select, body .settings-page .st-mode-name { width: auto; min-height: 30px; height: 30px; padding: 3px 8px; font-size: 13px; }
+body .settings-page .st-mode-controls .st-mode-connector { flex: 1 1 12rem; width: auto; max-width: 26rem; }
+body .settings-page .st-mode-controls input[type=checkbox] { width: auto; min-height: 0; margin: 0; }
