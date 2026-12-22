@@ -119,7 +119,7 @@ SynthUi.page('worldknowledge', ctx => {
                 type: 'button',
                 class: 'btn-sm' + (state.category === cat ? ' btn-primary' : ''),
                 'aria-pressed': String(state.category === cat),
-                text: cat === '' ? 'All' : cat,
+                text: cat === '' ? 'All Categories' : cat,
             });
             btn.addEventListener('click', () => {
                 state.category = cat;
@@ -152,7 +152,7 @@ SynthUi.page('worldknowledge', ctx => {
             return btn;
         }));
 
-        const sortOptions = [['asc', 'A → Z'], ['desc', 'Z → A']];
+        const sortOptions = [['asc', 'Ascending'], ['desc', 'Descending']];
         sortBox.replaceChildren(...sortOptions.map(([val, label]) => {
             const btn = h('button', {
                 type: 'button',
@@ -198,17 +198,22 @@ SynthUi.page('worldknowledge', ctx => {
 
         if (total === 0) {
             status(statusLine, allRows.length ? 'No articles match these filters.' : 'No World Knowledge articles found.');
-            tbody.replaceChildren(h('tr', {}, h('td', {colspan: 8, class: 'synth-muted', text: 'No matching entries.'})));
+            tbody.replaceChildren(h('tr', {}, h('td', {colspan: 10, class: 'synth-muted', text: 'No matching entries.'})));
             pager.hidden = true;
             return;
         }
 
-        status(statusLine, `Showing ${start + 1}–${start + slice.length} of ${total.toLocaleString()} entries (${allRows.length.toLocaleString()} total).`);
+        // CHIM's count bar: highlighted range and total on the left, the page on the right.
+        status(statusLine, '');
+        statusLine.classList.add('library-count');
+        statusLine.replaceChildren(
+            h('span', {}, 'Showing ', h('strong', {text: `${(start + 1).toLocaleString()}–${(start + slice.length).toLocaleString()}`}), ' of ', h('strong', {text: total.toLocaleString()}), ' entries'),
+            h('span', {}, 'Page ', h('strong', {text: String(state.page + 1)}), ' of ', h('strong', {text: String(pages)})));
 
         tbody.replaceChildren(...slice.map(row => {
             const editLabel = row.source === 'stock'
-                ? (row.hasOverlay ? 'Edit Addition' : 'Add to Stock')
-                : (row.kind === 'addition' ? 'Edit Addition' : 'Edit Entry');
+                ? 'Edit'
+                : 'Edit';
             const editBtn = h('button', {
                 type: 'button',
                 class: 'btn-sm',
@@ -230,13 +235,16 @@ SynthUi.page('worldknowledge', ctx => {
             }
 
             return h('tr', {'data-topic': row.topic, 'data-source': row.source},
-                h('td', {class: 'synth-mono'}, row.topic, row.aliases ? h('div', {class: 'wk-sub-meta', text: row.aliases}) : null),
-                h('td', {}, sourceBadge(row)),
-                h('td', {text: row.category || '—'}),
-                h('td', {text: truncate(row.basic_text)}),
-                h('td', {}, renderAccessChips(row.basic_tags)),
+                // CHIM's Oghma columns: advanced before basic, then tags, category and source.
+                h('td', {class: 'synth-mono'}, row.topic),
+                h('td', {class: 'library-small', text: row.aliases || '—'}),
                 h('td', {text: truncate(row.advanced_text)}),
                 h('td', {}, renderAccessChips(row.advanced_tags)),
+                h('td', {text: truncate(row.basic_text)}),
+                h('td', {}, renderAccessChips(row.basic_tags)),
+                h('td', {class: 'library-small', text: String(row.tags || '').split(',').map(tag => tag.trim()).filter(Boolean).join(', ') || '—'}),
+                h('td', {text: row.category || '—'}),
+                h('td', {}, sourceBadge(row)),
                 h('td', {class: 'library-actions'}, ...actions)
             );
         }));

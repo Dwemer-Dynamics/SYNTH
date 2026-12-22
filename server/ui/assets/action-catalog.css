@@ -200,3 +200,8 @@
 }
 .action-catalog-page [data-enabled="1"] .ac-toggle { background: var(--synth-accent) !important; }
 .action-catalog-page [data-enabled="1"] .ac-toggle::after { margin-left: auto; margin-right: 1px; background: var(--synth-surface-3); }
+
+/* WP3: CHIM's group head switch ("All" and one toggle on the right). */
+.action-catalog-page .ac-group-all { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: .85rem; color: var(--synth-text-muted); }
+.action-catalog-page .ac-group-toggle[aria-checked="true"] { background: var(--synth-accent) !important; }
+.action-catalog-page .ac-group-toggle[aria-checked="true"]::after { margin-left: auto; margin-right: 1px; background: var(--synth-surface-3); }

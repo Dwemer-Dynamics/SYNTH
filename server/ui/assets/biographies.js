@@ -28,6 +28,8 @@ SynthUi.page('biographies', ctx => {
         {name: 'refid', label: 'Ref ID'},
     ];
     const NAMES = FIELDS.map(field => field.name);
+    // The profile fields CHIM's Details column counts.
+    const PROFILE = ['npc_static_bio', 'personality', 'appearance', 'relationships', 'occupation', 'skills', 'speechstyle', 'goals'];
     // Older CSV imports encoded an empty Relationships object as an empty array.
     const pick = item => {
         const record = Object.fromEntries(NAMES.map(name => [name, item[name]]));
@@ -53,7 +55,7 @@ SynthUi.page('biographies', ctx => {
     const library = SynthUi.library.mount(ctx, {
         collection: CUSTOM, keys: ['npc_name'],
         noun: 'biographies',
-        sources: ['stock', 'custom'],
+        sources: ['stock', 'custom', 'manual'],
         load: async ({listAll}) => {
             const [stock, custom] = await Promise.all([listAll('/npc-biography-template'), listAll(CUSTOM)]);
             // The combined database view replaces stock only on an exact spelling match.
@@ -76,13 +78,24 @@ SynthUi.page('biographies', ctx => {
                 .sort((a, b) => a.name.localeCompare(b.name));
         },
         columns: [
-            {label: 'Name', class: 'library-key', cell: row => row.item.npc_name + (row.alias ? ' (different stock spelling)' : '')},
-            {label: 'Summary bio', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.core || ''})},
-            {label: 'Voice', class: 'library-small', cell: row => [row.item.voiceid, row.item.gender, row.item.race].filter(Boolean).join(' · ') || '—'},
-            {label: 'Knowledge tags', class: 'library-small', cell: row => row.item.worldknowledge_tags || '—'},
+            {label: 'Name', class: 'library-name', cell: row => row.item.npc_name + (row.alias ? ' (different stock spelling)' : '')},
+            {label: 'Summary', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.core || ''})},
+            // CHIM's Details box: how many of the eight profile fields are filled, opening the template.
+            {label: 'Details', class: 'library-small', cell: row => {
+                const filled = PROFILE.filter(name => String(row.item[name] ?? '').trim() !== '').length;
+                const button = h('button', {type: 'button', class: 'bio-details', 'aria-label': 'View biography of ' + row.item.npc_name},
+                    h('span', {text: filled + ' of ' + PROFILE.length + ' fields completed'}), h('small', {text: 'View'}));
+                button.addEventListener('click', () => (row.source === 'stock'
+                    ? save('Edit a copy of ' + row.item.npc_name, row.item, true) : save('Edit ' + row.item.npc_name, row.item, false)));
+                return button;
+            }},
+            {label: 'World Knowledge Tags', class: 'library-small', cell: row => {
+                const tags = String(row.item.worldknowledge_tags || '').split(',').map(tag => tag.trim()).filter(Boolean);
+                return tags.length ? h('span', {class: 'library-chips'}, tags.map(tag => h('span', {class: 'library-chip', text: tag}))) : '—';
+            }},
         ],
         actions: row => (row.source === 'stock'
-            ? [{label: 'Edit copy', title: 'Save your own copy of this stock template', run: () => save('Edit a copy of ' + row.item.npc_name, row.item, true)}]
+            ? [{label: 'Edit Copy', title: 'Save your own copy of this stock template', run: () => save('Edit a copy of ' + row.item.npc_name, row.item, true)}]
             : [{label: 'Edit', run: () => save('Edit ' + row.item.npc_name, row.item, false)},
                 {label: 'Delete', danger: true, run: () => remove(row)}]),
     });

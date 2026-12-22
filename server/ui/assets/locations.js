@@ -7,9 +7,10 @@
  * The dialog's Edit button reads GET /api/v1/edit/locations/overrides/{id} and PATCHes it with the revision it read: the shown
  * name, description and Hidden NPC prompts use instead of the game's values; "Use game values" clears all three.
  *
- * The Custom places view (?view=places) lists the places the player named in one playthrough from
- * GET /api/v1/edit/locations/places/{pt}. "Name the spot where I stand" POSTs .../{pt}/here (the server asks the running game
- * where the player is); Edit PATCHes .../{pt}/{id} with the updated_at it read, and Delete removes one after a confirm.
+ * Custom locations (CHIM's Source chips: All, Game, Custom (This Save); ?view=places opens the last) are the places the
+ * player named in the current save, from GET /api/v1/edit/locations/places/{pt}, listed above the game rows. Add Custom
+ * Location POSTs .../{pt}/here (the server asks the running game where the player is); a name opens Edit, which PATCHes
+ * .../{pt}/{id} with the updated_at it read, and Delete removes one after a confirm.
  */
 SynthUi.page('locations', ctx => {
     'use strict';
@@ -38,27 +39,26 @@ SynthUi.page('locations', ctx => {
         state: STATES.includes(params.get('state')) ? params.get('state') : '',
         playthrough: /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(params.get('playthrough') ?? '') ? params.get('playthrough') : '',
         offset: offset <= MAX_OFFSET ? offset : 0,
+        // CHIM's Source filter: '' all, game (the catalog) or playthrough (this save's custom locations). The old
+        // Custom places link (?view=places) opens the custom locations.
+        source: ['game', 'playthrough'].includes(params.get('source')) ? params.get('source') : params.get('view') === 'places' ? 'playthrough' : '',
     };
-    const view = params.get('view') === 'places' ? 'places' : 'catalog';
     const filtered = Boolean(state.q || state.worldspace || state.region || state.tag || state.state);
     const pageUrl = (changes = {}) => url.ui('/configuration', {tab: 'locations', ...state, offset: state.offset || '', ...changes});
-
-    for (const link of root.querySelectorAll('[data-view-link]')) {
-        link.href = url.ui('/configuration', {tab: 'locations', playthrough: state.playthrough, view: link.dataset.viewLink === 'places' ? 'places' : ''});
-        if (link.dataset.viewLink === view) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+    for (const button of root.querySelectorAll('[data-source]')) {
+        button.setAttribute('aria-pressed', button.dataset.source === state.source ? 'true' : 'false');
+        button.addEventListener('click', () => window.location.assign(pageUrl({source: button.dataset.source, offset: '', location: ''})));
     }
-    for (const panel of root.querySelectorAll('[data-view]')) panel.hidden = panel.dataset.view !== view;
 
     for (const name of ['q', 'state']) form.elements[name].value = state[name];
     const clear = root.querySelector('[data-clear]');
     clear.href = url.ui('/configuration', {tab: 'locations', playthrough: state.playthrough});
-    clear.hidden = !filtered;
     form.addEventListener('submit', event => {
         event.preventDefault();
         const data = new FormData(form);
         const value = name => String(data.get(name) ?? '').trim();
-        window.location.assign(pageUrl({q: value('q'), worldspace: value('worldspace'), region: value('region'), tag: value('tag'),
-            state: value('state'), playthrough: value('playthrough'), offset: '', location: ''}));
+        window.location.assign(pageUrl({q: value('q'), region: value('region'), tag: value('tag'),
+            state: value('state'), offset: '', location: ''}));
     });
 
     const time = value => SynthUi.formatLocalTime(value) || String(value ?? '');
@@ -74,7 +74,7 @@ SynthUi.page('locations', ctx => {
     };
 
     // Seed applied choices before the first read so edits made while waiting survive it too.
-    for (const name of ['worldspace', 'region', 'tag', 'playthrough']) fill(form.elements[name], [], state[name]);
+    for (const name of ['region', 'tag']) fill(form.elements[name], [], state[name]);
 
     const paintSync = sync => {
         if (!sync) return;
@@ -83,25 +83,19 @@ SynthUi.page('locations', ctx => {
         if (sync.sync_requested_at) parts.push('SYNTH last asked the game to resync ' + time(sync.sync_requested_at));
         root.querySelector('[data-sync-summary]').textContent = parts.join(' · ') + '.';
         const warning = {
-            empty: 'No locations yet.',
+            empty: 'No game locations yet.',
             never_exported: 'No full sync has finished yet, so some locations may be missing.',
             load_order_changed: 'Your plugins changed since the last full sync.',
         }[sync.reason];
         const box = root.querySelector('[data-sync-warning]');
         box.hidden = !warning;
-        box.textContent = warning ? warning + ' In flat Fallout 4, SYNTH syncs automatically after a save loads. '
-            + 'If available, choose SYNTH Control → Send Locations in game to send them manually. Refresh only reads the catalog.' : '';
+        // As CHIM: the banner replaces the summary line while the catalog needs a sync.
+        root.querySelector('[data-sync-summary]').hidden = Boolean(warning);
+        box.textContent = warning ? warning + ' SYNTH syncs them automatically after a save loads in flat Fallout 4; you can also choose SYNTH Control → Send Locations in game.' : '';
     };
     const paintFilters = data => {
-        fill(form.elements.worldspace, (data.worldspaces ?? []).map(w => [String(w.worldspace_id), (w.name || 'Worldspace ' + w.worldspace_id) + ' (' + w.locations + ')']), form.elements.worldspace.value);
         fill(form.elements.region, (data.regions ?? []).map(r => [String(r.location_id), r.name + ' (' + r.locations + ')']), form.elements.region.value);
         fill(form.elements.tag, (data.tags ?? []).map(t => [t.tag, t.tag + ' (' + t.locations + ')']), form.elements.tag.value);
-        const playthroughs = (data.playthroughs ?? []).map(p => [p.playthrough_id, p.playthrough_id + ' (' + p.discovered + ' discovered, ' + p.cleared + ' cleared)']);
-        fill(form.elements.playthrough, playthroughs, form.elements.playthrough.value);
-        // "Latest" names the playthrough it stands for, so the state columns say whose they are.
-        form.elements.playthrough.options[0].textContent = !state.playthrough && data.playthrough_id
-            ? 'Latest (' + data.playthrough_id + ')' : 'Latest';
-        form.elements.playthrough.disabled = playthroughs.length === 0;
     };
 
     // ---- Details dialog ----
@@ -282,7 +276,6 @@ SynthUi.page('locations', ctx => {
         root.querySelector('[data-pager]').hidden = true;
         root.querySelector('[data-sync-warning]').hidden = true;
         root.querySelector('[data-sync-summary]').textContent = 'Reading the sync state…';
-        form.elements.playthrough.options[0].textContent = 'Latest';
         status(line, 'Loading locations…');
         try {
             const query = {limit: String(LIMIT), offset: String(state.offset)};
@@ -294,18 +287,19 @@ SynthUi.page('locations', ctx => {
             const total = Number(data.total ?? 0);
             paintSync(data.sync);
             paintFilters(data);
-            root.querySelector('[data-rows]').replaceChildren(...items.map(item => h('tr', {},
+            const games = state.source === 'playthrough' ? [] : items;
+            root.querySelector('[data-rows]').replaceChildren(...games.map(item => h('tr', {},
                 h('td', {}, h('button', {type: 'button', 'data-details': item.location_id,
                     'aria-label': 'Details of ' + locationName(item) + ', ' + ref(item.plugin, item.baseid), text: locationName(item)}),
                     h('div', {class: 'synth-mono synth-muted', text: item.editor_id?.trim() || ref(item.plugin, item.baseid)})),
-                h('td', {text: item.worldspace || '—'}),
+                h('td', {}, h('span', {class: 'synth-pill', text: 'Game'})),
                 h('td', {text: item.region || '—'}),
                 h('td', {}, tags(item.tags)),
-                h('td', {}, yesNo(item.discovered)),
                 h('td', {}, yesNo(item.cleared)))));
-            root.querySelector('[data-region]').hidden = items.length === 0;
+            const placeCount = await customRows(listedSave);
+            root.querySelector('[data-region]').hidden = games.length + placeCount === 0;
             const pager = root.querySelector('[data-pager]');
-            pager.hidden = state.offset === 0 && total <= LIMIT;
+            pager.hidden = state.source === 'playthrough' || (state.offset === 0 && total <= LIMIT);
             const previous = pager.querySelector('[data-previous]');
             const next = pager.querySelector('[data-next]');
             previous.hidden = state.offset === 0;
@@ -315,8 +309,11 @@ SynthUi.page('locations', ctx => {
             const range = items.length
                 ? (state.offset + 1) + '–' + (state.offset + items.length) + ' of ' + total.toLocaleString() : '';
             pager.querySelector('[data-range]').textContent = range;
-            const message = range ? 'Showing ' + range + ' locations.' : filtered && !state.offset ? 'No locations match these filters.' : emptyText(data);
-            status(line, message + (listedSave ? ' Playthrough: ' + listedSave : ' No playthrough state recorded.'));
+            const message = state.source === 'playthrough'
+                ? (placeCount ? 'Showing ' + placeCount + ' custom locations.' : 'No custom locations in this save. Use Add Custom Location to add one.')
+                : range ? 'Showing ' + range + ' locations.' : filtered && !state.offset ? 'No locations match these filters.' : emptyText(data);
+            status(line, message);
+            root.querySelector('[data-scope]').textContent = listedSave ? '' : 'No save is active: custom locations of a save cannot be changed until one is.';
             // A direct link waits for this list, including a retry after a failed read.
             if (asked) {
                 open(asked, null);
@@ -333,7 +330,7 @@ SynthUi.page('locations', ctx => {
     };
     // The empty-list line: past the end of the list, or a catalog the game has not filled yet.
     const emptyText = data => (state.offset > 0 ? 'No locations on this page.' : Number(data.sync?.game_locations ?? 0) === 0
-        ? 'No locations have been synced yet.' : 'No locations to show.');
+        ? 'No game locations synced yet. Use Add Custom Location to add one.' : 'No locations to show.');
     root.querySelector('[data-rows]').addEventListener('click', event => {
         const button = event.target.closest('[data-details]');
         if (button) open(button.dataset.details, button);
@@ -344,156 +341,157 @@ SynthUi.page('locations', ctx => {
         refresh.addEventListener('click', load);
     }
 
-    // ---- Custom places ----
-    const places = () => {
-        const placeForm = root.querySelector('[data-place-form]');
-        const placeLine = root.querySelector('[data-place-status]');
-        const region = root.querySelector('[data-place-region]');
-        const rows = root.querySelector('[data-place-rows]');
-        const editDialog = root.querySelector('[data-place-dialog]');
-        const editForm = editDialog.querySelector('[data-place-edit]');
-        const editLine = editDialog.querySelector('[data-place-edit-status]');
-        const select = placeForm.elements.playthrough;
-        const submit = placeForm.querySelector('button[type="submit"]');
-        let chosen = state.playthrough || 'current';
-        let byId = new Map();
-        let editing = null;
-        let busy = false;
-        const base = pt => url.edit('/locations/places/' + encodeURIComponent(pt));
-        const failure = (reply, fallback) => (typeof reply?.data?.error === 'string' ? reply.data.error : fallback);
-        const metres = units => Math.round(Number(units) / 70).toLocaleString() + ' m';
-
-        const paint = (list, data) => {
+    // ---- Custom locations (this save's named places, /api/v1/edit/locations/places/{pt}) ----
+    // Listed above the game rows on the first page of All and on Custom (This Save). The Hold, Type and Cleared filters
+    // keep game locations only; search matches a custom location's name.
+    const placeRows = root.querySelector('[data-place-rows]');
+    const addDialog = root.querySelector('[data-place-add-dialog]');
+    const placeForm = addDialog.querySelector('[data-place-form]');
+    const placeLine = addDialog.querySelector('[data-place-status]');
+    const editDialog = root.querySelector('[data-place-dialog]');
+    const editForm = editDialog.querySelector('[data-place-edit]');
+    const editLine = editDialog.querySelector('[data-place-edit-status]');
+    const addButton = root.querySelector('[data-place-add]');
+    let placeSave = '';
+    let byId = new Map();
+    let editing = null;
+    let busy = false;
+    const base = pt => url.edit('/locations/places/' + encodeURIComponent(pt));
+    const failure = (reply, fallback) => (typeof reply?.data?.error === 'string' ? reply.data.error : fallback);
+    const customRows = async save => {
+        placeRows.replaceChildren();
+        if (state.source === 'game' || state.offset > 0 || state.region || state.tag || state.state) return 0;
+        try {
+            const data = await api.json(base(save || 'current'), {signal});
+            if (signal.aborted) return 0;
+            placeSave = data.playthrough_id ?? '';
+            addButton.disabled = !placeSave;
+            const needle = state.q.toLowerCase();
+            const list = (Array.isArray(data.places) ? data.places : []).filter(place => !needle || String(place.name).toLowerCase().includes(needle));
             byId = new Map(list.map(place => [String(place.place_id), place]));
-            rows.replaceChildren(...list.map(place => h('tr', {},
-                h('td', {text: place.name}),
-                h('td', {text: place.worldspace || 'Map ' + place.map_worldspace_id}),
-                h('td', {class: 'synth-mono control-nowrap', text: coordinate(place.x) + ', ' + coordinate(place.y)}),
-                h('td', {class: 'control-nowrap', text: coordinate(place.radius) + ' (about ' + metres(place.radius) + ')'}),
-                h('td', {text: place.description || '—'}),
-                h('td', {},
-                    h('button', {type: 'button', 'data-place-change': place.place_id, 'aria-label': 'Edit ' + place.name, text: 'Edit'}),
-                    h('button', {type: 'button', 'data-place-delete': place.place_id, 'aria-label': 'Delete ' + place.name, text: 'Delete'})))));
-            region.hidden = list.length === 0;
-            const limit = Number(data.limit ?? 64);
-            status(placeLine, !data.playthrough_id ? 'No playthrough yet. Play with SYNTH first.'
-                : list.length ? list.length + ' of ' + limit + ' places in ' + data.playthrough_id + '.' : 'No custom places in ' + data.playthrough_id + ' yet.');
-        };
-        const read = async () => {
-            try {
-                const data = await api.json(base(chosen), {signal});
-                if (signal.aborted) return;
-                const pairs = (data.playthroughs ?? []).map(p => [p.playthrough_id,
-                    p.playthrough_id + (p.playthrough_id === data.loaded_playthrough_id ? ' (loaded)' : '')]);
-                select.replaceChildren(...pairs.map(([value, label]) => h('option', {value, text: label})));
-                chosen = data.playthrough_id ?? 'current';
-                select.value = data.playthrough_id ?? '';
-                select.disabled = pairs.length === 0;
-                submit.disabled = !data.playthrough_id;
-                paint(Array.isArray(data.places) ? data.places : [], data);
-            } catch (error) {
-                if (signal.aborted || error?.name === 'AbortError') return;
-                status(placeLine, error.message || 'The custom places could not be read.', 'error');
-            }
-        };
-
-        select.addEventListener('change', () => { chosen = select.value || 'current'; status(placeLine, 'Loading custom places…'); read(); });
-        placeForm.addEventListener('submit', async event => {
-            event.preventDefault();
-            if (busy || !select.value) return;
-            const name = placeForm.elements.name.value.trim();
-            const radius = Number(placeForm.elements.radius.value);
-            const description = placeForm.elements.description.value.trim();
-            if (!name) { status(placeLine, 'Give the place a name.', 'error'); placeForm.elements.name.focus(); return; }
-            const body = {name, ...(Number.isFinite(radius) && placeForm.elements.radius.value !== '' ? {radius} : {}), ...(description ? {description} : {})};
-            busy = true;
-            submit.disabled = true;
-            status(placeLine, 'Asking the game where the player stands…');
-            try {
-                const reply = await api.send(base(select.value) + '/here', {method: 'POST', body, purpose: api.EDIT, signal});
-                if (signal.aborted) return;
-                if (!reply.ok) { status(placeLine, failure(reply, 'The place could not be saved.'), 'error'); return; }
-                placeForm.elements.name.value = '';
-                placeForm.elements.description.value = '';
-                await read();
-                status(placeLine, 'Named "' + (reply.data?.place?.name ?? name) + '".', 'ok');
-            } catch (error) {
-                if (signal.aborted || error?.name === 'AbortError') return;
-                status(placeLine, error.message || 'The place could not be saved.', 'error');
-            } finally {
-                busy = false;
-                submit.disabled = !select.value;
-            }
-        });
-
-        rows.addEventListener('click', async event => {
-            const change = event.target.closest('[data-place-change]');
-            const remove = event.target.closest('[data-place-delete]');
-            const place = byId.get((change ?? remove)?.dataset.placeChange ?? (change ?? remove)?.dataset.placeDelete ?? '');
-            if (!place || busy) return;
-            if (change) {
-                editing = {place, opener: change};
-                editForm.elements.name.value = place.name;
-                editForm.elements.radius.value = String(Math.round(place.radius));
-                editForm.elements.description.value = place.description ?? '';
-                status(editLine, '');
-                editDialog.showModal();
-                editForm.elements.name.focus();
-                return;
-            }
-            if (!window.confirm('Delete "' + place.name + '"? NPCs will no longer know it.')) return;
-            busy = true;
-            try {
-                const reply = await api.send(base(select.value) + '/' + place.place_id, {method: 'DELETE', purpose: api.EDIT, signal});
-                if (signal.aborted) return;
-                if (!reply.ok && reply.status !== 404) { status(placeLine, failure(reply, 'The place could not be deleted.'), 'error'); return; }
-                await read();
-                status(placeLine, 'Deleted "' + place.name + '".', 'ok');
-            } catch (error) {
-                if (signal.aborted || error?.name === 'AbortError') return;
-                status(placeLine, error.message || 'The place could not be deleted.', 'error');
-            } finally {
-                busy = false;
-            }
-        });
-
-        const closeEdit = () => {
-            editDialog.close();
-            (editing?.opener?.isConnected ? editing.opener : select).focus();
-            editing = null;
-        };
-        upgradeDialog(editDialog, '[data-place-cancel]', closeEdit);
-        editDialog.addEventListener('cancel', event => { event.preventDefault(); closeEdit(); });
-        editForm.addEventListener('submit', async event => {
-            event.preventDefault();
-            if (!editing || busy) return;
-            const {place} = editing;
-            const body = {expected_updated_at: place.updated_at};
-            const name = editForm.elements.name.value.trim();
-            const radius = Number(editForm.elements.radius.value);
-            const description = editForm.elements.description.value.trim();
-            if (name !== place.name) body.name = name;
-            if (radius !== Math.round(place.radius)) body.radius = radius;
-            if (description !== (place.description ?? '')) body.description = description || null;
-            if (Object.keys(body).length === 1) { closeEdit(); return; }
-            busy = true;
-            status(editLine, 'Saving…');
-            try {
-                const reply = await api.send(base(select.value) + '/' + place.place_id, {method: 'PATCH', body, purpose: api.EDIT, signal});
-                if (signal.aborted) return;
-                if (!reply.ok) { status(editLine, failure(reply, 'The place could not be saved.'), 'error'); return; }
-                closeEdit();
-                await read();
-                status(placeLine, 'Saved "' + (reply.data?.place?.name ?? name) + '".', 'ok');
-            } catch (error) {
-                if (signal.aborted || error?.name === 'AbortError') return;
-                status(editLine, error.message || 'The place could not be saved.', 'error');
-            } finally {
-                busy = false;
-            }
-        });
-        read();
+            placeRows.replaceChildren(...list.map(place => h('tr', {},
+                h('td', {}, h('button', {type: 'button', 'data-place-change': place.place_id, 'aria-label': 'Edit ' + place.name, text: place.name}),
+                    place.description ? h('div', {class: 'synth-muted', text: place.description}) : null),
+                h('td', {}, h('span', {class: 'synth-pill', text: 'Custom (This Save)'})),
+                h('td', {text: place.worldspace || '—'}),
+                h('td', {}, h('span', {class: 'synth-muted', text: '—'})),
+                h('td', {}, h('button', {type: 'button', class: 'btn-sm danger', 'data-place-delete': place.place_id, 'aria-label': 'Delete ' + place.name, text: 'Delete'})))));
+            return list.length;
+        } catch (error) {
+            if (!signal.aborted && error?.name !== 'AbortError') root.querySelector('[data-scope]').textContent = error.message || 'The custom locations could not be read.';
+            return 0;
+        }
     };
 
-    if (view === 'places') places(); else load();
+    addButton.addEventListener('click', async () => {
+        // The save is read on demand when the list did not need custom rows (a filter or a later page).
+        if (!placeSave) {
+            try { placeSave = (await api.json(base('current'), {signal})).playthrough_id ?? ''; } catch { placeSave = ''; }
+        }
+        if (!placeSave) { status(line, 'No save is active: custom locations of a save cannot be changed until one is.', 'error'); return; }
+        status(placeLine, '');
+        addDialog.showModal();
+        placeForm.elements.name.focus();
+    });
+    const closeAdd = () => { addDialog.close(); addButton.focus(); };
+    upgradeDialog(addDialog, '[data-place-add-cancel]', closeAdd);
+    addDialog.addEventListener('cancel', event => { event.preventDefault(); closeAdd(); });
+    placeForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (busy || !placeSave) return;
+        const name = placeForm.elements.name.value.trim();
+        const radius = Number(placeForm.elements.radius.value);
+        const description = placeForm.elements.description.value.trim();
+        if (!name) { status(placeLine, 'Give the place a name.', 'error'); placeForm.elements.name.focus(); return; }
+        const body = {name, ...(Number.isFinite(radius) && placeForm.elements.radius.value !== '' ? {radius} : {}), ...(description ? {description} : {})};
+        busy = true;
+        status(placeLine, 'Asking the game where the player stands…');
+        try {
+            const reply = await api.send(base(placeSave) + '/here', {method: 'POST', body, purpose: api.EDIT, signal});
+            if (signal.aborted) return;
+            if (!reply.ok) { status(placeLine, failure(reply, 'The place could not be saved.'), 'error'); return; }
+            placeForm.elements.name.value = '';
+            placeForm.elements.description.value = '';
+            closeAdd();
+            busy = false;
+            await load();
+            status(line, 'Named "' + (reply.data?.place?.name ?? name) + '".', 'ok');
+        } catch (error) {
+            if (signal.aborted || error?.name === 'AbortError') return;
+            status(placeLine, error.message || 'The place could not be saved.', 'error');
+        } finally {
+            busy = false;
+        }
+    });
+
+    placeRows.addEventListener('click', async event => {
+        const change = event.target.closest('[data-place-change]');
+        const remove = event.target.closest('[data-place-delete]');
+        const place = byId.get((change ?? remove)?.dataset.placeChange ?? (change ?? remove)?.dataset.placeDelete ?? '');
+        if (!place || busy) return;
+        if (change) {
+            editing = {place, opener: change};
+            editForm.elements.name.value = place.name;
+            editForm.elements.radius.value = String(Math.round(place.radius));
+            editForm.elements.description.value = place.description ?? '';
+            status(editLine, '');
+            editDialog.showModal();
+            editForm.elements.name.focus();
+            return;
+        }
+        if (!window.confirm('Delete "' + place.name + '"? NPCs will no longer know it.')) return;
+        busy = true;
+        try {
+            const reply = await api.send(base(placeSave) + '/' + place.place_id, {method: 'DELETE', purpose: api.EDIT, signal});
+            if (signal.aborted) return;
+            if (!reply.ok && reply.status !== 404) { status(line, failure(reply, 'The place could not be deleted.'), 'error'); return; }
+            busy = false;
+            await load();
+            status(line, 'Deleted "' + place.name + '".', 'ok');
+        } catch (error) {
+            if (signal.aborted || error?.name === 'AbortError') return;
+            status(line, error.message || 'The place could not be deleted.', 'error');
+        } finally {
+            busy = false;
+        }
+    });
+
+    const closeEdit = () => {
+        editDialog.close();
+        (editing?.opener?.isConnected ? editing.opener : form.elements.q).focus();
+        editing = null;
+    };
+    upgradeDialog(editDialog, '[data-place-cancel]', closeEdit);
+    editDialog.addEventListener('cancel', event => { event.preventDefault(); closeEdit(); });
+    editForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!editing || busy) return;
+        const {place} = editing;
+        const body = {expected_updated_at: place.updated_at};
+        const name = editForm.elements.name.value.trim();
+        const radius = Number(editForm.elements.radius.value);
+        const description = editForm.elements.description.value.trim();
+        if (name !== place.name) body.name = name;
+        if (radius !== Math.round(place.radius)) body.radius = radius;
+        if (description !== (place.description ?? '')) body.description = description || null;
+        if (Object.keys(body).length === 1) { closeEdit(); return; }
+        busy = true;
+        status(editLine, 'Saving…');
+        try {
+            const reply = await api.send(base(placeSave) + '/' + place.place_id, {method: 'PATCH', body, purpose: api.EDIT, signal});
+            if (signal.aborted) return;
+            if (!reply.ok) { status(editLine, failure(reply, 'The place could not be saved.'), 'error'); return; }
+            closeEdit();
+            busy = false;
+            await load();
+            status(line, 'Saved "' + (reply.data?.place?.name ?? name) + '".', 'ok');
+        } catch (error) {
+            if (signal.aborted || error?.name === 'AbortError') return;
+            status(editLine, error.message || 'The place could not be saved.', 'error');
+        } finally {
+            busy = false;
+        }
+    });
+
+    load();
 });
