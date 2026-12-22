@@ -33,6 +33,8 @@ public:
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
+        // The Item NPC tile and panel (flat object NPCs negotiated).
+        bool item_npc{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -79,6 +81,8 @@ public:
     // A Custom Location card press, as the page sent it; the host checks the values (features/utilities/CustomLocation.h).
     // types is the comma-joined list of the ticked types; radius 0 keeps the size on update.
     struct PlaceAction { std::string action, name, description, types; Id place{}, radius{}; };
+    // The Item NPC panel's Create NPC: item is the position in the list sent at opening; the host checks the texts.
+    struct ItemNpcAction { Id request{}, item{}; std::string name, bio, voice; bool is_private{}; };
     struct HudAction {
         Id request{};
         std::optional<ui::HudPanel> panel;
@@ -97,6 +101,7 @@ public:
         std::optional<VoiceRequest> voice{};
         UtilityAction utility{};
         std::optional<PlaceAction> place{};
+        std::optional<ItemNpcAction> item_npc{};
         std::optional<BglAction> life{};
         std::optional<BglWriteAction> life_write{};
         std::optional<BglMapAction> life_map{};
@@ -214,9 +219,15 @@ public:
         name_ = rows.front().name;
         group_ = std::move(targets);
         // The footer shows this as "Mod {version}".
-        auto result = message("masterMenuSetState", {{"server", server}, {"modVersion", std::move(mod_version)}, {"capabilities", capabilities()},
+        Object state{{"server", server}, {"modVersion", std::move(mod_version)}, {"capabilities", capabilities()},
             {"npc", Object{{"name", name_}, {"location", location}, {"managed", true},
-                           {"active", active}, {"dead", dead}, {"follower", follower}}}});
+                           {"active", active}, {"dead", dead}, {"follower", follower}}}};
+        if (allowed_.item_npc) {
+            Array items;
+            for (const auto& item : item_npc_items_) items.emplace_back(item);
+            state.emplace_back("itemNpc", Object{{"items", std::move(items)}});
+        }
+        auto result = message("masterMenuSetState", std::move(state));
         if (result.empty()) close();
         return result;
     }
@@ -233,6 +244,7 @@ public:
         initialize_sent_.reset();
         quest_stop_sent_.reset();
         place_sent_.reset();
+        item_npc_items_.clear();
         token_.clear();
         chat_parent_.clear();
         name_.clear();
@@ -361,6 +373,21 @@ public:
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 Event event;
                 event.place = std::move(place);
+                return event;
+            }
+            // Item NPC keeps the menu open: the host closes it once the NPC is queued, or answers with itemNpcState.
+            if (action == "itemNpcCreate" && count == 12 && allowed_.item_npc) {
+                const auto* item = data->find("item");
+                const auto* is_private = data->find("private");
+                const auto text = [&](const char* key) { const auto* value = data->find(key); return value && value->is_string(); };
+                if (!item || !std::get_if<Id>(&item->storage()) || !is_private || !is_private->is_bool() ||
+                    !text("name") || !text("bio") || !text("voice")) return {};
+                ItemNpcAction create{request, std::get<Id>(item->storage()), field(*data, "name"), field(*data, "bio"),
+                                     field(*data, "voice"), is_private->as_bool()};
+                if (create.item >= item_npc_items_.size()) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.item_npc = std::move(create);
                 return event;
             }
             if (action == "settings" && count == 7 && allowed_.settings) {
@@ -879,6 +906,14 @@ public:
     // The next place_state is sent even when unchanged, so a refused press still settles the page.
     void place_resend() noexcept { place_sent_.reset(); }
 
+    // The Item NPC panel's list for the next open(): the names the page shows, in the order the host keeps its choices.
+    void item_npc_items(std::vector<std::string> items) { item_npc_items_ = std::move(items); }
+
+    // Why the Item NPC panel's Create NPC was refused; the menu stays open.
+    [[nodiscard]] std::string item_npc_state(Id request, std::string refusal) const {
+        return message("itemNpcState", {{"request", request}, {"message", std::move(refusal)}});
+    }
+
     [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
         return message("menuScale", {{"percent", Id(percent)}});
     }
@@ -996,6 +1031,7 @@ private:
             if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
             if (allowed_.custom_location) result.emplace_back("placeUtilities");
         }
+        if (!chat_ && allowed_.item_npc) result.emplace_back("itemNpc");
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");
             result.emplace_back("infoHudCorner");
@@ -1130,6 +1166,7 @@ private:
     std::optional<utilities::InitializeReadback> initialize_sent_;
     std::optional<utilities::QuestStopReadback> quest_stop_sent_;
     std::optional<utilities::PlaceReadback> place_sent_;
+    std::vector<std::string> item_npc_items_;
     Id voice_revision_{}, hud_request_{};
     std::optional<config::HudCorners> hud_displayed_;
     Array group_;

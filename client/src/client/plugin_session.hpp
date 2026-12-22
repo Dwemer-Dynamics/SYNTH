@@ -1512,6 +1512,19 @@ public:
                                const core::RuntimeSnapshot* snapshot = nullptr) {
         return object_npcs_.on_dropped(base_form_id, plugins, candidates, snapshot);
     }
+    // The launcher's Item NPC panel, game thread: the items it offers, and its Create NPC for one of them.
+    [[nodiscard]] std::vector<core::TalkingObjectCandidate> item_npc_choices(const core::RuntimeSnapshot& snapshot) const {
+        return object_npcs_.menu_items(snapshot, talking_object_bindings());
+    }
+    [[nodiscard]] std::string make_item_npc(const Snapshot& snapshot, ObjectNpcs::Command command,
+                                            const core::TalkingObjectIdentity& chosen) {
+        return object_npcs_.make_chosen(snapshot, std::move(command), chosen, talking_object_bindings());
+    }
+    [[nodiscard]] std::vector<protocol_native::NarratorObjectRef> talking_object_bindings() const {
+        std::vector<protocol_native::NarratorObjectRef> talking;
+        for (const auto& bound : narrator_.view().state.objects) talking.push_back(bound.object);
+        return talking;
+    }
 
     // identity.runtime_actors, game thread: when names, retirements or a post-load sync are queued, one network task sends
     // them (at most one submission a second). A failed send puts registrations and the sync back; nothing blocks the frame.

@@ -21,7 +21,8 @@ Stores the actors a client names and handles the `actor_profile` game-data recor
     vanilla voice or playable local voice sample (or one random game voice chosen once when omitted), the locked name and the
     player's bio. `core_npc_actor` links its plugin and local id while no other character holds that link. Refused: runtime (`0xFF`)
     items, an identity that does not match the binding, an item that is a talking object of the playthrough or already an NPC,
-    and a 33rd object NPC. Nothing is stored on a refusal.
+    and a 33rd object NPC. Nothing is stored on a refusal. The game sends the same `register` from `/npc make` and from the
+    flat launcher's Item NPC panel (the aimed or held item, then up to 24 named single items within 1024 units).
 - `ObjectNpcWire`: the `npc_add` ingress contract and handler (route `npc_add`): `register` (with optional `bio`, `private`,
   and `voice_id`) and `list` (emitting `private: true` on private object NPCs and `talk_while_carried: false` only when disabled,
   omitting it when `true`, matching `NpcDao::objectSettingsOf()`), checked against the session like the runtime actor messages,

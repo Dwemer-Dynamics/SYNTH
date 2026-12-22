@@ -651,6 +651,8 @@
         }
         byId('quests-stop').disabled = false;
         clearPlace();
+        hideItemNpc();
+        itemNpc.pending = 0;
         life.clear();
         diaries.clear();
         endSaved('', false);
@@ -795,8 +797,88 @@
         if (post(pendingClose)) reset();
     }
 
+    // Item NPC (CHIM 4 screen 03): the panel replaces the menu's buttons until Back. The plugin sends the item list at
+    // opening; Create NPC sends the chosen position, a queued NPC closes the menu, and a refusal comes back as itemNpcState.
+    const itemNpc = {
+        panel: byId('object-npc-panel'), item: byId('object-npc-item'), itemField: byId('object-npc-item-field'),
+        missing: byId('object-npc-missing'), name: byId('object-npc-name'), bio: byId('object-npc-bio'),
+        voice: byId('object-npc-voice'), private: byId('object-npc-private'), create: byId('object-npc-create'),
+        status: byId('object-npc-status'), items: [], pending: 0
+    };
+    const MAX_ITEM_NPC_ITEMS = 24;
+
+    function itemNpcStatus(text) {
+        itemNpc.status.textContent = text;
+        itemNpc.status.hidden = !text;
+    }
+
+    function hideItemNpc() {
+        master.classList.remove('item-npc-open');
+        itemNpc.panel.hidden = true;
+    }
+
+    function showItemNpc() {
+        window.synthDropdown?.close(false);
+        master.classList.add('item-npc-open');
+        itemNpc.panel.hidden = false;
+        const any = itemNpc.items.length > 0;
+        itemNpc.itemField.hidden = !any;
+        itemNpc.missing.hidden = any;
+        itemNpc.create.disabled = !any || itemNpc.pending !== 0;
+        (any ? itemNpc.name : byId('object-npc-back')).focus();
+    }
+
+    function fillItemNpc(state) {
+        const items = state?.items;
+        itemNpc.items = Array.isArray(items) && items.length <= MAX_ITEM_NPC_ITEMS && items.every(name => typeof name === 'string')
+            ? items.map(name => name.slice(0, 160)) : [];
+        itemNpc.item.replaceChildren(...itemNpc.items.map((name, index) => {
+            const option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = name;
+            return option;
+        }));
+        itemNpc.name.value = itemNpc.bio.value = itemNpc.voice.value = '';
+        itemNpc.private.checked = false;
+        itemNpc.pending = 0;
+        itemNpcStatus('');
+    }
+
+    function itemNpcState(data) {
+        if (!itemNpc.pending || data.request !== itemNpc.pending || typeof data.message !== 'string') return;
+        itemNpc.pending = 0;
+        itemNpc.create.disabled = itemNpc.items.length === 0;
+        itemNpcStatus(data.message.slice(0, 300));
+    }
+
+    byId('object-npc-back').onclick = () => {
+        hideItemNpc();
+        byId('object-npc-button')?.focus();
+    };
+    itemNpc.name.oninput = () => itemNpcStatus('');
+    itemNpc.create.onclick = () => {
+        if (!session || session.type !== 'masterMenuSetState' || itemNpc.panel.hidden || destination || disconnected ||
+            pendingClose || itemNpc.pending || !can('itemNpc')) return;
+        const index = Number(itemNpc.item.value);
+        if (!Number.isInteger(index) || index < 0 || index >= itemNpc.items.length) return;
+        const name = itemNpc.name.value.trim();
+        if (!name) {
+            itemNpcStatus('Type a name first.');
+            itemNpc.name.focus();
+            return;
+        }
+        const ticket = ++request;
+        itemNpc.pending = ticket;
+        itemNpc.create.disabled = true;
+        itemNpcStatus('');
+        command('itemNpcCreate', {item: index, name, bio: itemNpc.bio.value.trim(), voice: itemNpc.voice.value,
+            private: itemNpc.private.checked}, ticket);
+    };
+
     function showMenu(data) {
         if (hasLayout && corners.every(select => can(select.id))) requestHud();
+        hideItemNpc();
+        fillItemNpc(can('itemNpc') ? data.itemNpc : null);
         const npc = data.npc;
         wheelNpc = npc || null;
         const wheelReady = npc?.managed === true;
@@ -883,6 +965,24 @@
             };
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
+        }
+        if (wheelReady && can('itemNpc')) {
+            const button = document.createElement('button');
+            button.id = 'object-npc-button';
+            button.className = 'setting-btn';
+            const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            icon.setAttribute('viewBox', '0 0 24 24');
+            icon.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(icon.namespaceURI, 'path');
+            path.setAttribute('d', 'M12 2 2 7v10l10 5 10-5V7z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5');
+            icon.append(path);
+            button.append(icon, 'Item NPC');
+            button.dataset.help = 'Turn a nearby item into an NPC you can talk to';
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                showItemNpc();
+            };
+            byId('shortcuts').append(button);
         }
         const books = {player: can('diary.player'), narrator: can('diary.narrator'), npc: can('diary.npc')};
         if (wheelReady && (books.player || books.narrator || books.npc)) {
@@ -2560,6 +2660,7 @@
         if (data.type === 'locationProgress') return locationProgress(data);
         if (data.type === 'questStopState') return questStopState(data);
         if (data.type === 'placeState') return placeState(data);
+        if (data.type === 'itemNpcState') return itemNpcState(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'bglMap') return life.receiveMap(data);
