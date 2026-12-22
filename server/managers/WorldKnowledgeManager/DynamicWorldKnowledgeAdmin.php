@@ -627,6 +627,45 @@ final class DynamicWorldKnowledgeAdmin
     }
 
     /**
+     * Lists the quest milestones a playthrough reached (core_quest_milestone), newest first, each with the number of
+     * World Knowledge appends it caused. The active playthrough is used when none is named. has_more says whether an
+     * older page exists.
+     *
+     * @return array{playthrough_id: ?string, limit: int, offset: int, has_more: bool, items: list<array<string, mixed>>}
+     */
+    public static function listMilestones(?string $playthroughId = null, int $limit = 50, int $offset = 0, ?object $db = null): array
+    {
+        $resolved = $playthroughId ?? WorldKnowledgeWorldState::activePlaythroughId($db);
+        if ($resolved === null || $resolved === '') {
+            return ['playthrough_id' => null, 'limit' => $limit, 'offset' => $offset, 'has_more' => false, 'items' => []];
+        }
+        $rows = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeUpdateRules::connection($db)->fetchAllAssociative(
+            'SELECT m.id, m.quest_plugin, m.quest_form_id, m.quest_name, m.kind, m.stage, m.failed, m.source, m.gamets,
+                    (SELECT COUNT(*) FROM public.core_worldknowledge_update u WHERE u.milestone_id = m.id) AS appends
+             FROM public.core_quest_milestone m
+             WHERE m.playthrough_id = :playthrough
+             ORDER BY m.gamets DESC, m.id DESC
+             LIMIT ' . ($limit + 1) . ' OFFSET ' . $offset,
+            ['playthrough' => $resolved]
+        );
+        $more = count($rows) > $limit;
+        $items = array_map(static fn (array $row): array => [
+            'milestone_id' => (int) $row['id'],
+            'plugin' => (string) $row['quest_plugin'],
+            'form_id' => (string) $row['quest_form_id'],
+            'quest_name' => $row['quest_name'] === null ? null : (string) $row['quest_name'],
+            'kind' => (string) $row['kind'],
+            'stage' => $row['stage'] === null ? null : (int) $row['stage'],
+            'failed' => (bool) $row['failed'],
+            'source' => (string) $row['source'],
+            'gamets' => (int) $row['gamets'],
+            'appends' => (int) $row['appends'],
+        ], array_slice($rows, 0, $limit));
+
+        return ['playthrough_id' => $resolved, 'limit' => $limit, 'offset' => $offset, 'has_more' => $more, 'items' => $items];
+    }
+
+    /**
      * Adds one manual playthrough fact onto an existing article topic in core_worldknowledge_update.
      *
      * @return array{update_id: int, playthrough_id: string, topic: string, source: string, status: string}

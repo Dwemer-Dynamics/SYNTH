@@ -93,6 +93,8 @@ SynthUi.page('profiles', ctx => {
     let definitions = {};
     let globals = {}; // setting key => current global value, the starting value of a new override
     let current = null; // {profile, read(), saved, dirty()}
+    const PAGE = 10;
+    let page = 0;
     let busy = false;
     // Profile writes can replace the editor, including writes started from the picker.
     const setBusy = locked => {
@@ -135,6 +137,12 @@ SynthUi.page('profiles', ctx => {
         listBox.removeAttribute('aria-busy');
         const term = $('#pf-search').value.trim().toLowerCase();
         const matches = profiles.filter(profile => (profile.label || 'Profile #' + profile.id).toLowerCase().includes(term));
+        // CHIM's list pages: Previous and Next move through the matches, keeping the open profile's page on a redraw.
+        const pages = Math.max(1, Math.ceil(matches.length / PAGE));
+        page = Math.min(page, pages - 1);
+        $('[data-pf-prev]').disabled = page === 0;
+        $('[data-pf-next]').disabled = page >= pages - 1;
+        for (const name of ['export', 'clone', 'delete']) $('[data-pf-' + name + ']').hidden = !current;
         const count = $('[data-pf-count]');
         if (!profiles.length) {
             count.textContent = 'No profiles yet. Choose New to create one or Import to load a file.';
@@ -149,14 +157,13 @@ SynthUi.page('profiles', ctx => {
         }
         $('[data-pf-summary]').textContent = current ? 'Profile: ' + (current.profile.label || '#' + current.profile.id)
             : profiles.length ? 'Choose a profile' : 'Profiles';
-        $('[data-pf-clone]').disabled = !current;
         $('[data-pf-slots]').replaceChildren(...[1, 2, 3, 4].map(slot => {
             const assigned = profiles.find(profile => Number(profile.slot) === slot);
-            const target = assigned ? h('button', {type: 'button', text: assigned.label || '#' + assigned.id}) : h('span', {text: '— Empty —'});
+            const target = assigned ? h('button', {type: 'button', text: assigned.label || '#' + assigned.id}) : h('span', {text: 'Empty'});
             if (assigned) target.addEventListener('click', () => selectProfile(assigned.id));
             return h('div', {}, h('span', {text: 'Slot ' + slot}), target);
         }));
-        listBox.replaceChildren(...matches.map(profile => {
+        listBox.replaceChildren(...matches.slice(page * PAGE, page * PAGE + PAGE).map(profile => {
             const button = h('button', {type: 'button', class: 'pf-item' + (current?.profile.id === profile.id ? ' is-current' : '')
                 + (current?.profile.id === profile.id && current.dirty() ? ' is-dirty' : ''), 'aria-current': current?.profile.id === profile.id ? 'true' : null},
                 h('span', {class: 'pf-item-name', text: profile.label || 'Profile #' + profile.id}),
@@ -170,8 +177,14 @@ SynthUi.page('profiles', ctx => {
             return h('li', {}, button);
         }));
     };
-    $('[data-pf-search]').addEventListener('submit', event => { event.preventDefault(); drawList(); });
-    $('#pf-search').addEventListener('input', drawList);
+    $('[data-pf-search]').addEventListener('submit', event => { event.preventDefault(); page = 0; drawList(); });
+    $('#pf-search').addEventListener('input', () => { page = 0; drawList(); });
+    $('[data-pf-prev]').addEventListener('click', () => { page = Math.max(0, page - 1); drawList(); });
+    $('[data-pf-next]').addEventListener('click', () => { page += 1; drawList(); });
+    $('[data-pf-refresh]').addEventListener('click', async () => {
+        if (busy) return;
+        try { await refreshProfiles(); } catch (error) { if (error?.name !== 'AbortError') toast(error.message, {kind: 'error'}); }
+    });
     $('[data-pf-clone]').addEventListener('click', () => {
         if (!busy && current && leaveCurrent()) cloneProfile(current.profile);
     });

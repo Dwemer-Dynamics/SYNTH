@@ -1,5 +1,5 @@
 {#
-  World > Characters > Narration (/ui/configuration?tab=narrator): the narrator's settings, chevo's narrator page in SYNTH
+  World > Characters > Narrators (/ui/configuration?tab=narration): the narrator's settings, chevo's narrator page in SYNTH
   form (R13b). ui/assets/narrator.js reads GET /api/v1/narrator/settings and saves the changed fields with one
   PATCH /api/v1/narrator/settings (edit API write gate); the server checks every field and mirrors the narration switches
   into the general settings, as the classic page did. Narration prompts open in the Prompts Manager. Narrator actions

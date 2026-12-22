@@ -2,14 +2,14 @@
  * TTS Studio (templates/tts-studio.twig), chevo's tts-studio.js and tts-studio-providers.js in SYNTH form. The open tab
  * is data-studio-tab:
  *   samples    the Voice Library from POST /voice/samples.php (metadata only), the chosen voice's facts, Play sample
- *              (POST /tts/voice-sample-audio), Audition, and the NPC voice preview (POST /voice/preview.php with npc_id);
+ *              (POST /tts/voice-sample-audio), Replace Sample and Audition;
  *   <provider> the saved connectors whose driver is data-driver (GET /edit/tts-connector) and Audition through them,
  *              and voice cloning: GET /tts/cloning/<tab> (local samples, cached clones, no provider call) and
  *              POST /tts/cloning/<tab>/<check|speakers|sync|resync|delete|forget>, one voice per request; the batch
  *              sends voices one by one (Cartesia 2 s and Inworld 3 s apart) and stops at a rate limit;
  *   fallbacks  each TTS connector's fallback_male and fallback_female metadata, saved with PATCH /edit/tts-connector/{id}.
  * Both the samples and provider tabs upload samples (multipart POST /tts/voice-samples/upload) into data/voices.
- * Reading the page contacts no provider. Play sample reads the stored file; Audition and Preview are one provider call
+ * Reading the page contacts no provider. Play sample reads the stored file; Audition is one provider call
  * each (POST /voice/preview.php), only when pressed, one at a time; cloning calls the provider only from its buttons.
  * The voice and cloning routes take the session token data-csrf; cloning and upload also send X-Synth-Request: edit-api.
  */
@@ -134,46 +134,68 @@ SynthUi.page('tts-studio', ctx => {
         return ready;
     };
 
-    // The upload form (the template's copy) in a slot. onStored(voices, send) runs after an upload stored samples; send is
+    // Sends files to the upload route (replace: overwrite samples with the same voice ID). Answers the voice IDs stored
+    // and lists what happened in `result`; refusals reach the status line.
+    const uploadFiles = async (files, replace, result) => {
+        const form = new FormData();
+        form.append('csrf_token', data.csrf);
+        form.append('replace', replace ? '1' : '0');
+        files.forEach(file => form.append('file[]', file, file.name));
+        report('Uploading…');
+        try {
+            const response = await fetch(url.root('/tts/voice-samples/upload'), {method: 'POST', body: form, cache: 'no-store',
+                credentials: 'same-origin', signal, headers: {Accept: 'application/json', 'X-Synth-Request': api.EDIT}});
+            const answer = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(typeof answer.error === 'string' ? answer.error : 'The server answered HTTP ' + response.status + '.');
+            result?.replaceChildren(
+                ...(answer.stored?.length ? [h('li', {text: 'Stored: ' + answer.stored.join(', ')})] : []),
+                ...(answer.replaced?.length ? [h('li', {text: 'Replaced: ' + answer.replaced.join(', ')})] : []),
+                ...(answer.errors || []).map(error => h('li', {class: 'is-error', text: error})));
+            report(!result && answer.errors?.length ? answer.errors.join(' ') : '', !result && answer.errors?.length ? 'error' : 'status');
+            return [...(answer.stored || []), ...(answer.replaced || [])];
+        } catch (error) {
+            if (!quiet(error)) report(error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error');
+            return [];
+        }
+    };
+
+    // The upload forms (the template's copy) in a slot: one sample under a typed voice ID, and several new voices named by
+    // their files. Neither replaces a stored sample. onStored(voices, send) runs after an upload stored samples; send is
     // the "then send them" box, shown on a provider tab ('checked' or 'unchecked' at first).
     const mountUpload = (slot, onStored, sendDefault) => {
         if (!slot) return;
         slot.replaceChildren(root.querySelector('[data-upload-template]').content.cloneNode(true));
-        const files = slot.querySelector('[data-upload-files]');
-        const replace = slot.querySelector('[data-upload-replace]');
-        const send = slot.querySelector('[data-upload-send]');
-        const button = slot.querySelector('[data-upload]');
         const result = slot.querySelector('[data-upload-result]');
+        const send = slot.querySelector('[data-upload-send]');
         if (sendDefault) {
             slot.querySelector('[data-upload-send-label]').hidden = false;
             send.checked = sendDefault === 'checked';
         }
+        const singleId = slot.querySelector('[data-single-id]');
+        const singleFile = slot.querySelector('[data-single-file]');
+        const singleButton = slot.querySelector('[data-single-upload]');
+        const singleReady = () => { singleButton.disabled = !singleFile.files.length || !VOICE_ID.test(singleId.value.trim()); };
+        [singleId, singleFile].forEach(input => input.addEventListener('input', singleReady));
+        singleFile.addEventListener('change', singleReady);
+        slot.querySelector('[data-single-form]').addEventListener('submit', async event => {
+            event.preventDefault();
+            if (singleButton.disabled) return;
+            singleButton.disabled = true;
+            // The server names a sample by its file, so the file travels under the typed voice ID.
+            const stored = await uploadFiles([new File([singleFile.files[0]], singleId.value.trim() + '.wav', {type: 'audio/wav'})], false, result);
+            if (stored.length) { singleFile.value = ''; singleId.value = ''; await onStored(stored, sendDefault ? send.checked : false); }
+            singleReady();
+        });
+        const files = slot.querySelector('[data-upload-files]');
+        const button = slot.querySelector('[data-upload]');
         files.addEventListener('change', () => { button.disabled = !files.files.length; });
-        button.addEventListener('click', async () => {
-            const form = new FormData();
-            form.append('csrf_token', data.csrf);
-            form.append('replace', replace.checked ? '1' : '0');
-            [...files.files].forEach(file => form.append('file[]', file, file.name));
+        slot.querySelector('[data-batch-form]').addEventListener('submit', async event => {
+            event.preventDefault();
+            if (button.disabled) return;
             button.disabled = true;
-            report('Uploading…');
-            try {
-                const response = await fetch(url.root('/tts/voice-samples/upload'), {method: 'POST', body: form, cache: 'no-store',
-                    credentials: 'same-origin', signal, headers: {Accept: 'application/json', 'X-Synth-Request': api.EDIT}});
-                const answer = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(typeof answer.error === 'string' ? answer.error : 'The server answered HTTP ' + response.status + '.');
-                const stored = [...(answer.stored || []), ...(answer.replaced || [])];
-                result.replaceChildren(
-                    ...(answer.stored?.length ? [h('li', {text: 'Stored: ' + answer.stored.join(', ')})] : []),
-                    ...(answer.replaced?.length ? [h('li', {text: 'Replaced: ' + answer.replaced.join(', ')})] : []),
-                    ...(answer.errors || []).map(error => h('li', {class: 'is-error', text: error})));
-                report('');
-                files.value = '';
-                if (stored.length) await onStored(stored, sendDefault ? send.checked : false);
-            } catch (error) {
-                if (!quiet(error)) report(error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error');
-            } finally {
-                button.disabled = !files.files.length;
-            }
+            const stored = await uploadFiles([...files.files], false, result);
+            if (stored.length) { files.value = ''; await onStored(stored, sendDefault ? send.checked : false); }
+            button.disabled = !files.files.length;
         });
     };
 
@@ -237,7 +259,7 @@ SynthUi.page('tts-studio', ctx => {
                 grid.children[index]?.firstElementChild.focus({preventScroll: true});
             }
             count.textContent = samples.length ? (shown.length === samples.length ? samples.length + ' voices' : shown.length + ' of ' + samples.length + ' voices')
-                : 'No voice samples are stored yet. The game\'s voice export and the provider tabs add them.';
+                : 'No voice samples yet. Export voices from the game, or upload one above.';
         };
         // Re-resolve even an unchanged ID after replacement. Retire only local sample playback.
         const choose = () => {
@@ -259,12 +281,12 @@ SynthUi.page('tts-studio', ctx => {
             chosen = sample;
             play.disabled = !sample?.playable;
             copy.disabled = !sample;
-            title.textContent = sample?.voice_id || 'No voice chosen';
+            title.textContent = sample?.voice_id || 'No Voice Chosen';
             empty.hidden = !!sample;
             body.hidden = !sample;
             empty.textContent = selected && loaded && !sample
                 ? (matches.length ? 'Multiple samples have this voice ID.' : 'This voice is no longer in the library.')
-                : 'Choose a voice in the Voice Library.';
+                : 'Choose a voice in the Voice Library to play, replace or audition it.';
             if (loaded) {
                 selected = sample?.voice_id || '';
                 remember(selected);
@@ -295,6 +317,26 @@ SynthUi.page('tts-studio', ctx => {
             const id = selected;
             try { await navigator.clipboard.writeText(id); toast('Copied ' + id + '.'); } catch { toast('Copy failed: select the voice ID instead.'); }
         });
+        // Replace Sample: the chosen voice's stored sample, overwritten by the file sent under its voice ID.
+        const replaceForm = root.querySelector('[data-replace-form]');
+        const replaceFile = replaceForm.querySelector('[data-replace-file]');
+        const replaceButton = replaceForm.querySelector('[data-replace-upload]');
+        replaceFile.addEventListener('change', () => { replaceButton.disabled = !replaceFile.files.length; });
+        replaceForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const id = chosen?.voice_id;
+            if (!id || !replaceFile.files.length || !window.confirm('Replace the stored sample of ' + id + '? Its saved transcript is removed with it.')) return;
+            replaceButton.disabled = true;
+            const stored = await uploadFiles([new File([replaceFile.files[0]], id + '.wav', {type: 'audio/wav'})], true, null);
+            replaceFile.value = '';
+            if (stored.length) {
+                toast('Replaced ' + id + '.');
+                loaded = false;
+                samples = [];
+                choose();
+                await refresh();
+            }
+        });
         filter.addEventListener('input', render);
         const refresh = async () => {
             const run = ++revision;
@@ -309,7 +351,7 @@ SynthUi.page('tts-studio', ctx => {
                 }
                 samples = rows.sort((a, b) => a.voice_id.localeCompare(b.voice_id));
                 loaded = true;
-                reload.textContent = 'Refresh';
+                reload.textContent = 'Refresh Voice Library';
                 choose();
             } catch (error) {
                 if (run !== revision || signal.aborted) return;
@@ -341,45 +383,6 @@ SynthUi.page('tts-studio', ctx => {
             count.textContent = 'Loading voices…';
             return refresh();
         }, null);
-
-        // NPC voice preview: the NPC is found through the edit API's npc search (name), then spoken as dialogue would.
-        const search = root.querySelector('[data-npc-search]');
-        const npcSelect = root.querySelector('[data-npc]');
-        const npcText = root.querySelector('[data-npc-text]');
-        const npcButton = root.querySelector('[data-npc-preview]');
-        npcText.value = DEFAULT_LINE;
-        let searchTimer = 0;
-        let searchRun = 0;
-        let previewPending = false;
-        const npcReady = () => { npcButton.disabled = previewPending || !npcSelect.value || !npcText.value.trim(); };
-        search.addEventListener('input', () => {
-            // Retire the old lookup as soon as the query changes, including the debounce interval.
-            const run = ++searchRun;
-            clearTimeout(searchTimer);
-            searchTimer = setTimeout(async () => {
-                const q = search.value.trim();
-                if (q.length < 2) { npcSelect.replaceChildren(h('option', {value: '', text: 'Type two letters or more'})); npcReady(); return; }
-                try {
-                    const found = await api.json(url.edit('/npc') + '?' + new URLSearchParams({q: q.slice(0, 128), limit: '20', order: 'npc_name'}).toString(), {signal});
-                    if (signal.aborted || run !== searchRun) return;
-                    const items = found.items || [];
-                    npcSelect.replaceChildren(...(items.length ? items.map(npc => h('option', {value: String(npc.id),
-                        text: npc.npc_name + ' · ' + (npc.voiceid || 'no saved voice')})) : [h('option', {value: '', text: 'No NPC matches'})]));
-                } catch (error) {
-                    if (signal.aborted || run !== searchRun) return;
-                    if (!quiet(error)) report('NPCs could not be searched: ' + error.message, 'error');
-                }
-                npcReady();
-            }, 250);
-        });
-        [npcSelect, npcText].forEach(input => input.addEventListener('input', npcReady));
-        npcButton.addEventListener('click', async () => {
-            const option = npcSelect.selectedOptions[0];
-            previewPending = true;
-            await playFrom('/voice/preview.php', {npc_id: Number(npcSelect.value), text: npcText.value.trim()}, 'Preview: ' + (option?.textContent || 'NPC'), npcButton);
-            previewPending = false;
-            if (!signal.aborted) npcReady();
-        });
 
         await refresh();
         try {
@@ -708,6 +711,14 @@ SynthUi.page('tts-studio', ctx => {
             : [h('p', {class: 'synth-muted', text: 'No TTS connector is saved yet. Add one under TTS.'})]));
         return unguard;
     };
+
+    // A provider tab that no saved connector uses says so in the tab row; the others stay Not checked until Check.
+    loadConnectors().then(connectors => {
+        const drivers = new Set(connectors.map(connector => connector.driver));
+        root.querySelectorAll('.tts-studio-tabs a[data-driver] [data-provider-status]').forEach(badge => {
+            if (!drivers.has(badge.closest('a').dataset.driver)) badge.textContent = 'No Connector';
+        });
+    }).catch(() => {});
 
     let unguard = null;
     (async () => {

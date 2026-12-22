@@ -60,7 +60,7 @@ SynthUi.page('roleplay-events', ctx => {
     const state = {playthrough: text('playthrough'), type: text('type').slice(0, 128), q: text('q'), offset: whole('offset', 0)};
     state.offset -= state.offset % LIMIT;
     const filtered = Boolean(state.type || state.q);
-    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'eventlog', ...state, offset: '', ...changes});
+    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'events', ...state, offset: '', ...changes});
 
     form.elements.q.value = state.q;
     form.addEventListener('submit', event => {
