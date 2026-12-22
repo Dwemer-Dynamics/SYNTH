@@ -1272,6 +1272,9 @@ function synth_protocol_validate_event(array $event): array
     if (isset($seen[\Synth\Managers\CharacterManager\DrunkState::STUMBLE_CAPABILITY])
         && ($event['protocol_version'] !== 2 || $event['runtime_variant'] !== 'flat'))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_drunk_stumble_required']]);
+    // Sleep needs a bed scan the VR adapter does not have, so VR never lists it; the other NPC actions run on both.
+    if (isset($seen['action.sleep']) && $event['runtime_variant'] !== 'flat')
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_sleep_capability_required']]);
     // Gesture idles are flat-only; a VR or v1 declaration is refused rather than silently ignored.
     if (isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CAPABILITY]) && !\Synth\Managers\DialogueManager\GestureCatalog::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_speech_gesture_capability_required']]);
@@ -1375,12 +1378,12 @@ function synth_protocol_validate_event(array $event): array
         }
     }
     if ($event['type']==='trigger' && $event['payload']['kind']==='player_reaction'
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
+        && ($event['protocol_version']!==2 || ($event['runtime_variant']!=='flat' && !\Synth\Managers\ContextManager\VrPlayerEvents::admits($event))
             || !in_array('context.player_events',$event['capabilities'],true)
             || !in_array('dialogue.player_reactions',$event['capabilities'],true)))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'owned_flat_player_reaction_required']]);
     if ($event['type']==='trigger' && $event['payload']['kind']==='companion_combat_comment'
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
+        && ($event['protocol_version']!==2 || ($event['runtime_variant']!=='flat' && !\Synth\Managers\ContextManager\VrPlayerEvents::admits($event))
             || count(array_diff(['context.player_events','dialogue.player_reactions','dialogue.companion_combat_comments'],
                 $event['capabilities']))!==0))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'owned_flat_companion_comment_required']]);
@@ -1389,7 +1392,8 @@ function synth_protocol_validate_event(array $event): array
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'))
         synth_protocol_fail('invalid_payload',422,[['field'=>'runtime_variant','issue'=>'flat_reading_continue_required']]);
     if ($event['type']==='trigger' && (in_array($event['payload']['kind'],['world_reaction','overheard_reaction'],true) || array_key_exists('candidates',$event['payload']))
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
+        && ($event['protocol_version']!==2 || ($event['runtime_variant']!=='flat'
+            && ($event['payload']['kind']==='overheard_reaction' || !\Synth\Managers\ContextManager\VrPlayerEvents::eventCommentsAdmitted($event)))
             || !in_array('dialogue.event_comments',$event['capabilities'],true)
             || ($event['payload']['kind']==='world_reaction' && !in_array('context.world_events',$event['capabilities'],true))
             || ($event['payload']['kind']==='overheard_reaction' && !in_array('dialogue.overheard_reactions',$event['capabilities'],true))))
@@ -1484,7 +1488,7 @@ function synth_protocol_validate_event(array $event): array
         && !\Synth\Managers\ActionsManager\PluginActions::isAllowedOn($event))
         synth_protocol_fail('invalid_plugin_actions',422,[['field'=>'capabilities','issue'=>'plugin_actions_capability_required']]);
     if ($event['type']==='context' && array_key_exists('player_event',$event['payload'])
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
+        && ($event['protocol_version']!==2 || ($event['runtime_variant']!=='flat' && !\Synth\Managers\ContextManager\VrPlayerEvents::admits($event))
             || !in_array('context.player_events',$event['capabilities'],true)))
         synth_protocol_fail('invalid_player_event',422,[['field'=>'capabilities','issue'=>'flat_player_events_required']]);
     if ($event['type']==='context' && array_key_exists('quest_events',$event['payload'])

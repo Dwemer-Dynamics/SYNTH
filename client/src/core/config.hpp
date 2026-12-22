@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -50,6 +51,26 @@ struct InputConfig {
     bool push_to_talk_enabled{true};
     bool open_microphone{false};
     std::uint32_t vr_dashboard_button{};
+};
+
+// [VRInput] VoiceTarget: which pointer picks the listener first on Fallout 4 VR.
+enum class VrVoiceTarget : unsigned char { automatic, headset, right, left };
+
+// [VRInput] Fallout 4 VR controller bindings. The flat client accepts and ignores the section.
+// Buttons are encoded by detail::parse_vr_button: 0 is unbound.
+struct VrInputConfig {
+    bool operator==(const VrInputConfig&) const = default;
+    static constexpr std::uint32_t chord_bit = 0x10000;  // Grip+: the same hand's grip must be held.
+    std::uint32_t push_to_talk{};
+    std::uint32_t cancel{};
+    std::uint32_t halt{};
+    std::uint32_t continue_speaking{};
+    std::uint32_t confirm{};
+    std::uint32_t decline{};
+    VrVoiceTarget voice_target{VrVoiceTarget::automatic};
+    bool show_target{true};
+    // Only acts with [Input] OpenMicrophone=true.
+    bool pause_open_mic_when_headset_off{true};
 };
 
 struct HotkeysConfig {
@@ -228,6 +249,7 @@ struct Config {
     LimitsConfig limits{};
     InputConfig input{};
     HotkeysConfig hotkeys{};
+    VrInputConfig vr_input{};
     ActivationConfig activation{};
     BehaviorConfig behavior{};
     AudioConfig audio{};
@@ -298,6 +320,31 @@ inline std::uint32_t parse_range(std::string_view value,
         throw ConfigError{"value out of range for " + std::string{key}};
     }
     return result;
+}
+
+// "None", or [Grip+]{Left|Right}{A|B|Grip|Trigger|Stick}, case-insensitive: hand << 8 | button (1-5).
+inline std::uint32_t parse_vr_button(std::string_view value, std::string_view key) {
+    auto text = lower(trim(value));
+    if (text.empty() || text == "none" || text == "0") return 0;
+    std::uint32_t chord{};
+    if (text.starts_with("grip+")) {
+        chord = VrInputConfig::chord_bit;
+        text.erase(0, 5);
+    }
+    std::uint32_t hand{};
+    if (text.starts_with("left")) {
+        hand = 1;
+        text.erase(0, 4);
+    } else if (text.starts_with("right")) {
+        hand = 2;
+        text.erase(0, 5);
+    }
+    constexpr std::array<std::string_view, 5> buttons{"a", "b", "grip", "trigger", "stick"};
+    const auto found = std::ranges::find(buttons, text);
+    if (!hand || found == buttons.end() || (chord && *found == "grip")) {
+        throw ConfigError{"invalid VR button for " + std::string{key}};
+    }
+    return chord | hand << 8 | static_cast<std::uint32_t>(found - buttons.begin() + 1);
 }
 
 inline double parse_decimal(std::string_view value,
@@ -471,6 +518,30 @@ inline void apply(Config& config,
         config.hotkeys.continue_speaking = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "ChatStatus")
         config.hotkeys.chat_status = parse_range(value, 0, 255, qualified);
+    else if (section == "VRInput" && key == "PushToTalk")
+        config.vr_input.push_to_talk = parse_vr_button(value, qualified);
+    else if (section == "VRInput" && key == "Cancel")
+        config.vr_input.cancel = parse_vr_button(value, qualified);
+    else if (section == "VRInput" && key == "Halt")
+        config.vr_input.halt = parse_vr_button(value, qualified);
+    else if (section == "VRInput" && key == "ContinueSpeaking")
+        config.vr_input.continue_speaking = parse_vr_button(value, qualified);
+    else if (section == "VRInput" && key == "Confirm")
+        config.vr_input.confirm = parse_vr_button(value, qualified);
+    else if (section == "VRInput" && key == "Decline")
+        config.vr_input.decline = parse_vr_button(value, qualified);
+    else if (section == "VRInput" && key == "VoiceTarget") {
+        const auto target = lower(trim(value));
+        if (target == "automatic") config.vr_input.voice_target = VrVoiceTarget::automatic;
+        else if (target == "headset") config.vr_input.voice_target = VrVoiceTarget::headset;
+        else if (target == "right") config.vr_input.voice_target = VrVoiceTarget::right;
+        else if (target == "left") config.vr_input.voice_target = VrVoiceTarget::left;
+        else throw ConfigError{"invalid value for " + qualified};
+    }
+    else if (section == "VRInput" && key == "ShowTarget")
+        config.vr_input.show_target = parse_bool(value, qualified);
+    else if (section == "VRInput" && key == "PauseOpenMicWhenHeadsetOff")
+        config.vr_input.pause_open_mic_when_headset_off = parse_bool(value, qualified);
     else if (section == "AutoActivate" && key == "Enabled")
         config.activation.enabled = parse_bool(value, qualified);
     else if (section == "AutoActivate" && key == "AutoAddHostile")
@@ -686,7 +757,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
         if (cleaned.front() == '[' && cleaned.back() == ']') {
             section = trim(std::string_view{cleaned}.substr(1, cleaned.size() - 2));
             if (section != "Server" && section != "Runtime" && section != "Limits" &&
-                section != "Input" && section != "Hotkeys" && section != "AutoActivate" &&
+                section != "Input" && section != "Hotkeys" && section != "VRInput" && section != "AutoActivate" &&
                 section != "Distance" && section != "SpatialAudio" && section != "Behavior" &&
                 section != "PipVision" && section != "Quests" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&

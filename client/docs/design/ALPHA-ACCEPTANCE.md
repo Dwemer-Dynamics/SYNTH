@@ -437,7 +437,8 @@ See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
   Return Home sets an NPC walking to its home; Sleep puts an NPC in a nearby bed; Make Follower recruits a companion and
   refuses a settler; Pick Up Item takes the named world item. Each sends one receipt with the observed detail.
 - [ ] Model answers: Read Aloud reads the first passage of a text the NPC saw the player read; "keep reading" continues.
-- [ ] VR: builds; the capabilities are not listed.
+- [ ] VR: builds with the VR `SYNTHWait.pex` rebuilt; the seven VR actions are listed together and Sleep and Take Held
+  Item are not. In headset, repeat the flat checks for those seven, plus a missing mapping and an old script.
 
 See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 

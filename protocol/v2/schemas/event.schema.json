@@ -564,10 +564,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.vr_player_events.v1"}}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "allOf": [
               {
@@ -604,10 +602,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.vr_player_events.v1"}}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "allOf": [
               {
@@ -649,10 +645,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.world_events.vr.v1"}}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "allOf": [
               {
@@ -724,10 +718,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.world_events.vr.v1"}}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "contains": {
               "const": "dialogue.event_comments"
@@ -780,10 +772,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.vr_player_events.v1"}}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "contains": {
               "const": "context.player_events"
