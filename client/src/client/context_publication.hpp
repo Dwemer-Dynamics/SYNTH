@@ -495,6 +495,9 @@ public:
             // The world snapshot is unconditional. Its descriptive label gates no grants.
             else std::ranges::replace(result, "context.world", "synth.isolated_render.v1");
         }
+        // Stop AI Quests from the flat Utilities; the row appears only once a control_state confirms it.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("control.ai_quests");
         return result;
     }
 

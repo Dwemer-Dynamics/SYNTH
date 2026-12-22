@@ -530,7 +530,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 allowed.narrator_diary = books.narrator;
             }
         }
-        if (owner->connection_ready()) allowed.voice_ticket = ui::detail::voice_import.ticket();
+        if (owner->connection_ready()) {
+            allowed.voice_ticket = ui::detail::voice_import.ticket();
+            allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
+            allowed.initialize = true;
+            allowed.quest_stop = owner->quest_stop_readback().phase != utilities::QuestStopReadback::Phase::unavailable;
+        }
         const bool utilities = opening_utilities;
         if (utilities && (!allowed.voice_ticket || owner->halting() ||
             scene->player().playthrough_id() != target.playthrough_id)) return false;
@@ -613,6 +618,21 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (owner->connection_ready() && !target.session.is_cancelled())
             (void)ui::detail::voice_import.request(
                 event.voice->cancel ? ui::VoiceAction::cancel : ui::VoiceAction::import_all, event.voice->ticket);
+        close();
+        return true;
+    }
+    if (event.utility != Codec::UtilityAction::none) {
+        // Like the voice import: the menu closes and the session runs the card's action on this thread.
+        if (owner->connection_ready() && !target.session.is_cancelled()) {
+            switch (event.utility) {
+            case Codec::UtilityAction::locations_start: (void)owner->start_location_export(); break;
+            case Codec::UtilityAction::locations_stop: (void)owner->stop_location_export(); break;
+            case Codec::UtilityAction::initialize_start: (void)owner->start_initialize(); break;
+            case Codec::UtilityAction::initialize_stop: (void)owner->stop_initialize(); break;
+            case Codec::UtilityAction::quests_stop: (void)owner->stop_ai_quests(); break;
+            case Codec::UtilityAction::none: break;
+            }
+        }
         close();
         return true;
     }
@@ -1687,6 +1707,12 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                                                      owner->voice_progress(recipient->session));
             if (!update.empty() && !publish(epoch, update)) return failure();
             if (!view || serial != epoch) return {};
+            for (const auto& card : {codec.initialize_progress(owner->initialize_readback()),
+                                     codec.location_progress(owner->location_readback()),
+                                     codec.quest_stop_state(owner->quest_stop_readback())}) {
+                if (!card.empty() && !publish(epoch, card)) return failure();
+                if (!view || serial != epoch) return {};
+            }
         }
         // Drain Cancel, close and document replacement before consuming either response.
         if (idle && exchange && owner && focused && recipient) {

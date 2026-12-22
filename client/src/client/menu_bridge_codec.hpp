@@ -3,6 +3,7 @@
 #include "core/menu_bridge.hpp"
 #include "ui/hud_layout.hpp"
 #include "voice/VoiceProgress.h"
+#include "features/utilities/UtilitiesReadback.h"
 #include "protocol/json.hpp"
 #include "features/diary/DiaryPage.h"
 
@@ -30,6 +31,8 @@ public:
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
+        // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
+        bool locations{}, initialize{}, quest_stop{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -65,6 +68,7 @@ public:
     };
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
     struct VoiceRequest { Id ticket; bool cancel; };
+    enum class UtilityAction { none, locations_start, locations_stop, initialize_start, initialize_stop, quests_stop };
     struct HudAction {
         Id request{};
         std::optional<ui::HudPanel> panel;
@@ -81,6 +85,7 @@ public:
         std::optional<DiaryAction> diary{};
         bool settings{};
         std::optional<VoiceRequest> voice{};
+        UtilityAction utility{};
         std::optional<BglAction> life{};
         std::optional<HudAction> hud{};
         Id group_request{};
@@ -211,6 +216,9 @@ public:
         hud_displayed_.reset();
         hud_request_ = 0;
         voice_sent_.reset();
+        location_sent_.reset();
+        initialize_sent_.reset();
+        quest_stop_sent_.reset();
         token_.clear();
         chat_parent_.clear();
         name_.clear();
@@ -310,6 +318,21 @@ public:
                 auto event = revoke();
                 event.voice = voice;
                 return event;
+            }
+            // The other Utilities cards close the menu like the voice import; the host runs them on the game thread.
+            if (allowed_.voice_ticket && count == 7) {
+                auto utility = UtilityAction::none;
+                if (allowed_.locations && action == "locationsExport") utility = UtilityAction::locations_start;
+                else if (allowed_.locations && action == "locationsStop") utility = UtilityAction::locations_stop;
+                else if (allowed_.initialize && action == "initializeStart") utility = UtilityAction::initialize_start;
+                else if (allowed_.initialize && action == "initializeStop") utility = UtilityAction::initialize_stop;
+                else if (allowed_.quest_stop && action == "questsStopAll") utility = UtilityAction::quests_stop;
+                if (utility != UtilityAction::none) {
+                    if (!bridge_.wheel(now, opening_)) return revoke();
+                    auto event = revoke();
+                    event.utility = utility;
+                    return event;
+                }
             }
             if (action == "settings" && count == 7 && allowed_.settings) {
                 if (!bridge_.wheel(now, opening_)) return revoke();
@@ -765,6 +788,29 @@ public:
             {"ready", state.ready}, {"failed", state.failed}, {"total", state.total}});
     }
 
+    // The other Utilities cards, suppressed like voice_progress while unchanged within this opening.
+    [[nodiscard]] std::string location_progress(utilities::LocationReadback state) {
+        if (!voice_ticket() || !allowed_.locations || location_sent_ == state) return {};
+        location_sent_ = state;
+        return message("locationProgress", {{"revision", ++voice_revision_}, {"phase", Id(state.phase)},
+            {"total", state.total}, {"sent", state.sent}, {"stored", state.stored}, {"refused", state.refused}});
+    }
+
+    [[nodiscard]] std::string initialize_progress(utilities::InitializeReadback state) {
+        if (!voice_ticket() || !allowed_.initialize || initialize_sent_ == state) return {};
+        initialize_sent_ = state;
+        return message("initializeProgress", {{"revision", ++voice_revision_}, {"available", state.available},
+            {"running", state.running}, {"stopping", state.stopping}, {"current", Id(state.current)},
+            {"step", state.step}, {"steps", state.steps}, {"outcome", Id(state.outcome)}, {"seconds", state.seconds}});
+    }
+
+    [[nodiscard]] std::string quest_stop_state(utilities::QuestStopReadback state) {
+        if (!voice_ticket() || !allowed_.quest_stop || quest_stop_sent_ == state) return {};
+        quest_stop_sent_ = state;
+        return message("questStopState", {{"revision", ++voice_revision_}, {"phase", Id(state.phase)},
+            {"stopped", state.stopped}});
+    }
+
     [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
         return message("menuScale", {{"percent", Id(percent)}});
     }
@@ -843,6 +889,9 @@ private:
         if (!chat_ && allowed_.voice_ticket) {
             result.emplace_back("voiceUtilities");
             if (allowed_.initial_utilities) result.emplace_back("initialUtilities");
+            if (allowed_.initialize) result.emplace_back("initializeUtilities");
+            if (allowed_.locations) result.emplace_back("locationUtilities");
+            if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
         }
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");
@@ -974,6 +1023,9 @@ private:
     Bridge::Opening opening_{};
     Permissions allowed_{};
     std::optional<voice::Progress> voice_sent_;
+    std::optional<utilities::LocationReadback> location_sent_;
+    std::optional<utilities::InitializeReadback> initialize_sent_;
+    std::optional<utilities::QuestStopReadback> quest_stop_sent_;
     Id voice_revision_{}, hud_request_{};
     std::optional<config::HudCorners> hud_displayed_;
     Array group_;

@@ -40,7 +40,9 @@ The design, the Fallout 4 data mapping and the server storage are in the paired 
 
 - **Manual**: the SYNTH Control menu's **Send Locations** row starts an export; while one runs, the row reads **Stop Sending
   Locations** and stops it after the batch on its way. A progress line under the row shows sent, stored and refused counts, and
-  a notification reports the end. A manual start is never held back by the automatic cooldown.
+  a notification reports the end. A manual start is never held back by the automatic cooldown. The flat Utilities window's
+  **Send Locations** card starts and stops the same export (Start and Stop are separate there), and **Initialize SYNTH** runs
+  it as its first step, before the missing voice samples.
 - **Automatic**: an init acknowledgement with `location_sync.needs_sync: true`, or the `location_catalog.sync_requested` hint,
   starts an export when the catalog is ready and no run is in progress. At most one run is in flight, and automatic runs start at
   most once per five minutes in a session; a request inside the cooldown waits for it, and a burst of hints asks for one export.
