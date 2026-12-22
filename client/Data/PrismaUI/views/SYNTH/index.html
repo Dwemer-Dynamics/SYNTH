@@ -10,6 +10,9 @@
     <link rel="stylesheet" href="diaries.css">
     <script defer src="diaries.js"></script>
     <link rel="stylesheet" href="life.css">
+    <link rel="stylesheet" href="life_map.css">
+    <script defer src="place_icons.js"></script>
+    <script defer src="life_map.js"></script>
     <script defer src="life.js"></script>
     <script defer src="dropdown.js"></script>
     <script defer src="menu.js?group=1&web=1"></script>
@@ -50,6 +53,7 @@
             <h2 id="life-title">Background Life</h2>
             <div role="tablist" aria-label="Background Life">
                 <button id="life-roster" role="tab" aria-controls="life-content" aria-selected="true">Roster</button>
+                <button id="life-map-tab" role="tab" aria-controls="life-map" aria-selected="false" tabindex="-1" disabled hidden>Map</button>
                 <button id="life-history" role="tab" aria-controls="life-content" aria-selected="false" tabindex="-1" disabled>History</button>
             </div>
             <button id="life-refresh"><span aria-hidden="true">↻</span> Refresh</button>
@@ -76,6 +80,10 @@
                 <div id="life-list"></div>
                 <button id="life-older" hidden>Load More</button>
             </div>
+        </div>
+        <div id="life-map" role="tabpanel" aria-labelledby="life-map-tab" hidden>
+            <p id="life-map-status" role="status"></p>
+            <div id="life-map-view"></div>
         </div>
     </section>
     <main id="master-modal" class="panel" aria-labelledby="master-menu-title" hidden>

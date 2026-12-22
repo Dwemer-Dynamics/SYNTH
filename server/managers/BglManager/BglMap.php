@@ -80,7 +80,8 @@ final class BglMap
             $visible[strtolower($place['plugin'])][$place['baseid']] = $place['location_id'];
             $visibleNames[mb_strtolower($place['name'], 'UTF-8')] ??= $place;
             $places[] = ['id' => $place['location_id'], 'map' => $byWorldspace[$place['map_worldspace_id']], 'name' => $place['name'], 'x' => $place['x'],
-                'y' => $place['y'], 'tags' => $place['tags'], 'discovered' => $place['discovered']];
+                'y' => $place['y'], 'tags' => $place['tags'], 'discovered' => $place['discovered'], 'parent' => $place['parent_id'],
+                'own' => $place['own_point']];
         }
 
         // Only link to a visible dot by exact identity. A nickname never establishes a map or a position.

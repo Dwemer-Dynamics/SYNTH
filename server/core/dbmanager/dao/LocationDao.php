@@ -495,7 +495,8 @@ final class LocationDao
      * @param list<array{plugin: string, baseid: int}>|null $visits null leaves visits unrestricted.
      *
      * @param list<int> $mapIds
-     * @return list<array{location_id: int, plugin: string, baseid: int, name: string, tags: list<string>, map_worldspace_id: int, x: float, y: float, discovered: bool}>
+     * @return list<array{location_id: int, plugin: string, baseid: int, name: string, tags: list<string>, map_worldspace_id: int, x: float, y: float,
+     *     discovered: bool, parent_id: ?int, own_point: bool}> own_point is false when the point is the parent's.
      */
     public function mapPlaces(array $mapIds, string $playthroughId, int $limit, ?array $visits = null, bool $revealAll = false): array
     {
@@ -533,9 +534,12 @@ final class LocationDao
         return array_map(static fn(array $row): array => ['location_id' => (int) $row['location_id'], 'name' => (string) $row['name'],
             'plugin' => (string) $row['plugin'], 'baseid' => (int) $row['baseid'],
             'tags' => self::jsonList($row['tags']), 'map_worldspace_id' => (int) $row['map_worldspace_id'],
-            'x' => (float) $row['map_x'], 'y' => (float) $row['map_y'], 'discovered' => self::bool($row['discovered'])],
+            'x' => (float) $row['map_x'], 'y' => (float) $row['map_y'], 'discovered' => self::bool($row['discovered']),
+            'parent_id' => $row['parent_location_id'] === null ? null : (int) $row['parent_location_id'],
+            'own_point' => $row['position_source'] !== 'parent'],
             $this->connection()->fetchAllAssociative(
-                "SELECT l.location_id, l.plugin, l.baseid, l.name, l.tags, l.map_worldspace_id, l.map_x, l.map_y, COALESCE(s.discovered, false) AS discovered
+                "SELECT l.location_id, l.plugin, l.baseid, l.name, l.tags, l.map_worldspace_id, l.map_x, l.map_y, COALESCE(s.discovered, false) AS discovered,
+                        l.parent_location_id, l.position_source
                    FROM public.core_location l
                    LEFT JOIN public.core_location_state s ON s.location_id = l.location_id AND s.playthrough_id = :playthrough
                   WHERE l.kind = 'game' AND l.map_worldspace_id IN (:maps)

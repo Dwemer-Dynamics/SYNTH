@@ -1,6 +1,7 @@
 // Validate echoed request identity and bound the roster or history data before display.
 #include "features/bgl/BglPage.h"
 
+#include <cmath>
 #include <set>
 #include <stdexcept>
 
@@ -111,6 +112,87 @@ BglPage BglPage::decode(std::string_view argBody, const json::Value& argExpected
             (void)text(row, "text", 2400);
             result.rows.push_back(row);
         }
+    }
+    return result;
+}
+
+// Accept only an echo of this exact map read, then keep only the fields the Map tab draws, each checked. Coordinates are
+// whole game units inside the range of any Fallout 4 worldspace; an NPC or place must name one of the answer's maps.
+BglMapAnswer BglMapAnswer::decode(std::string_view argBody, const json::Value& argExpected) {
+    const auto reply = json::parse(argBody, {262144, 4, 192, 1600, 10});
+    const auto field = [](const json::Value& argObj, std::string_view argKey) -> const json::Value& {
+        const auto* value = argObj.find(argKey);
+        if (!value) throw std::invalid_argument{"missing Background Life map field"};
+        return *value;
+    };
+    const auto text = [&](const json::Value& argObj, std::string_view argKey, std::size_t argLimit) {
+        const auto& value = field(argObj, argKey).as_string();
+        if (value.empty() || value.size() > argLimit || value.find('\0') != std::string::npos)
+            throw std::invalid_argument{"invalid Background Life map text"};
+        return value;
+    };
+    const auto unit = [&](const json::Value& argObj, std::string_view argKey) {
+        const auto& value = field(argObj, argKey);
+        const auto number = value.is_number() ? value.as_double() : 1e9;
+        if (number != std::floor(number) || number < -1'000'000.0 || number > 1'000'000.0)
+            throw std::invalid_argument{"invalid Background Life map coordinate"};
+        return static_cast<std::int64_t>(number);
+    };
+    const auto id = [&](const json::Value& argValue) {
+        const auto number = argValue.is_number() ? argValue.as_double() : 0.0;
+        if (number != std::floor(number) || number < 1 || number > 9007199254740991.0)
+            throw std::invalid_argument{"invalid Background Life map place id"};
+        return static_cast<std::int64_t>(number);
+    };
+    const auto& request = field(reply, "request");
+    if (reply.as_object().size() != 6 || !field(reply, "ok").as_bool() || field(reply, "type").as_string() != "bgl.map.v1.result" ||
+        request.as_object().size() != argExpected.as_object().size())
+        throw std::invalid_argument{"invalid Background Life map reply"};
+    for (const auto& [key, value] : argExpected.as_object())
+        if (field(request, key) != value) throw std::invalid_argument{"wrong Background Life map owner"};
+
+    BglMapAnswer result;
+    std::set<std::string> maps;
+    const auto& mapRows = field(reply, "maps").as_array();
+    if (mapRows.size() > 16) throw std::invalid_argument{"too many Background Life maps"};
+    for (const auto& row : mapRows) {
+        const auto& key = text(row, "id", 64);
+        const auto x0 = unit(row, "x0"), y0 = unit(row, "y0"), x1 = unit(row, "x1"), y1 = unit(row, "y1");
+        if (row.as_object().size() != 6 || key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos ||
+            x1 <= x0 || y1 <= y0 || !maps.insert(key).second)
+            throw std::invalid_argument{"invalid Background Life map"};
+        result.maps.emplace_back(json::Value::Object{{"id", key}, {"name", text(row, "name", 128)},
+            {"x0", x0}, {"y0", y0}, {"x1", x1}, {"y1", y1}});
+    }
+    static const std::set<std::string> kinds{"city", "vault", "workshop", "settlement", "military", "raider", "inn", "shop", "dungeon", "place"};
+    std::set<std::int64_t> places;
+    const auto& placeRows = field(reply, "places").as_array();
+    if (placeRows.size() > 1500) throw std::invalid_argument{"too many Background Life map places"};
+    for (const auto& row : placeRows) {
+        const auto place = id(field(row, "id"));
+        const auto& map = text(row, "map", 64);
+        const auto& kind = text(row, "kind", 16);
+        const auto& parent = field(row, "parent");
+        if (row.as_object().size() != 9 || !maps.contains(map) || !kinds.contains(kind) || !places.insert(place).second)
+            throw std::invalid_argument{"invalid Background Life map place"};
+        result.places.emplace_back(json::Value::Object{{"id", place}, {"map", map}, {"name", text(row, "name", 128)},
+            {"x", unit(row, "x")}, {"y", unit(row, "y")}, {"kind", kind}, {"found", field(row, "found").as_bool()},
+            {"parent", parent.is_null() ? json::Value{} : json::Value{id(parent)}}, {"own", field(row, "own").as_bool()}});
+    }
+    std::set<std::string> forms;
+    const auto& npcRows = field(reply, "npcs").as_array();
+    if (npcRows.size() > 200) throw std::invalid_argument{"too many Background Life map NPCs"};
+    for (const auto& row : npcRows) {
+        const auto& form = text(row, "form", 10);
+        const auto& map = text(row, "map", 64);
+        const auto& place = field(row, "place");
+        const auto& placeId = field(row, "placeId");
+        if (row.as_object().size() != 8 || !form.starts_with("0x") || form.size() != 10 || form == "0x00000000" ||
+            form.find_first_not_of("0123456789ABCDEF", 2) != std::string::npos || !forms.insert(form).second || !maps.contains(map))
+            throw std::invalid_argument{"invalid Background Life map NPC"};
+        result.npcs.emplace_back(json::Value::Object{{"form", form}, {"map", map}, {"x", unit(row, "x")}, {"y", unit(row, "y")},
+            {"exact", field(row, "exact").as_bool()}, {"place", place.is_null() ? json::Value{} : json::Value{text(row, "place", 128)}},
+            {"placeId", placeId.is_null() ? json::Value{} : json::Value{id(placeId)}}, {"dead", field(row, "dead").as_bool()}});
     }
     return result;
 }

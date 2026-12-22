@@ -42,6 +42,26 @@ struct BglWrite {
     static std::string decode(std::string_view argBody, const json::Value& argExpected);
 };
 
+// The Map tab's read: the maps, catalog places and NPC points of the playthrough of the same acknowledged context.
+struct BglMapRead {
+    std::uint64_t opening{}, ticket{};
+
+    template<class Receipt>
+    json::Value request(const Receipt& argReceipt) const {
+        return json::Value::Object{{"type", "bgl.map.v1"}, {"session_id", argReceipt.session_id},
+            {"playthrough_id", argReceipt.playthrough_id}, {"context_request_id", argReceipt.context_request_id},
+            {"generation", argReceipt.generation.value()}, {"context_sequence", argReceipt.sequence},
+            {"opening", opening}, {"request_id", ticket}};
+    }
+};
+
+// One checked map answer, as the page draws it.
+struct BglMapAnswer {
+    json::Value::Array maps, places, npcs;
+
+    static BglMapAnswer decode(std::string_view argBody, const json::Value& argExpected);
+};
+
 struct BglPage {
     json::Value::Array rows;
     std::vector<std::string> actors;

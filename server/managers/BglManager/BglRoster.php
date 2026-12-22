@@ -125,9 +125,11 @@ final class BglRoster
      * (BglEncounters; `with` null is the player) and its drive mode's activity, purse and newest trip (BglDrive, BglEconomy) as
      * the playthrough's newest load sees them; every NPC has its `rules`.
      *
+     * Without $lifeEntries (the in-game map) `life`, `player_letters` and `encounters` stay empty.
+     *
      * @return array{playthrough_id: string, gamets: ?int, enrolled: int, max: int, npcs: list<array<string, mixed>>}
      */
-    public static function overview(string $playthroughId, bool $withRemoved): array
+    public static function overview(string $playthroughId, bool $withRemoved, bool $lifeEntries = true): array
     {
         $gamets = BglEnrollment::newestGamets(null, null, $playthroughId);
         $day = (int) round(NpcTaskActions::GAMETS_PER_HOUR * 24);
@@ -152,6 +154,7 @@ final class BglRoster
                 (string) $row['npc_plugin'], $minute);
             $rule = $rules[(string) $row['npc_form_id']] ?? ['drive' => 'none', 'job' => 'none', 'merchant' => 'none'];
             $live = $load !== null && $row['state'] === 'enrolled';
+            $entries = $lifeEntries && $live;
             $npcs[] = [
                 'form_id' => (string) $row['npc_form_id'],
                 'plugin' => (string) $row['npc_plugin'],
@@ -161,14 +164,14 @@ final class BglRoster
                 'track_misses' => (int) $row['track_misses'],
                 'seen' => $seen,
                 'routine' => $routine,
-                'life' => $load === null || $row['state'] !== 'enrolled' ? [] : self::life($playthroughId, (string) $row['npc_form_id'],
+                'life' => !$entries ? [] : self::life($playthroughId, (string) $row['npc_form_id'],
                     $load, $journal),
-                'player_letters' => $load === null || $row['state'] !== 'enrolled' ? [] : array_map(static fn (array $letter): array => [
+                'player_letters' => !$entries ? [] : array_map(static fn (array $letter): array => [
                     'id' => $letter['id'], 'date' => $journal->dateTimeOf($letter['gamets']),
                     'state' => $letter['read'] ? 'read' : ($load['gamets'] >= $letter['arrives_gamets'] ? 'arrived' : 'travelling'),
                     'text' => mb_substr($letter['body'], 0, self::LIFE_TEXT, 'UTF-8'),
                 ], BglLife::playerLetters(null, $playthroughId, (string) $row['npc_form_id'], $load, self::LIFE_LISTED)),
-                'encounters' => $load === null || $row['state'] !== 'enrolled' ? [] : array_map(static fn (array $met): array => [
+                'encounters' => !$entries ? [] : array_map(static fn (array $met): array => [
                     'with' => $met['with_form_id'] === null ? null : $met['with'], 'date' => $journal->dateTimeOf($met['gamets']),
                     'place' => $met['place_name'], 'conversation' => $met['conversation'], 'summary' => $met['summary'],
                     'lines' => $met['lines'],

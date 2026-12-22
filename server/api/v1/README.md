@@ -16,6 +16,7 @@ unchanged and the client does not call these routes yet.
 | `settings/known` | POST | `ConfigManager\NativeKnown` (direct local game read) | `settings.known.page.v1` or `settings.known.detail.v1` and their v2 forms with an explicit profile selector, current context receipt, 1 KiB request, 32 KiB canonical JSON reply. Detail confirms a placement from the same page and pick. It grants no edits and does not establish current presence. |
 | `bgl/page` | POST | `BglManager\BglPage` (read-only flat roster and history) | `bgl.page.v1`, direct local game request with a current context receipt, 1 KiB limit |
 | `bgl/action` | POST | `BglManager\BglPageAction` (flat roster Run now, Remove and Enrol) | `bgl.action.v1`, direct local game request with a current context receipt, 1 KiB limit |
+| `bgl/map` | POST | `BglManager\BglPageMap` (read-only flat Map tab) | `bgl.map.v1`, direct local game request with a current context receipt, 1 KiB limit, reply under 256 KiB |
 | `context/event` | POST | `main.php` | `context` |
 | `context/history` | POST | `SaveState\HistoryRead` (read-only) | `history.read`; each line has its `id`, `speaker` and `deletable`, and the answer the target's `mood`; body limit 1 KiB; 409 when the session is not the active load |
 | `context/history-delete` | POST | `SaveState\HistoryDelete` | `history.delete` with 1 to 50 `event_ids`; only lines of the active load no other row references; body limit 1 KiB; 409 when the session is not the active load |

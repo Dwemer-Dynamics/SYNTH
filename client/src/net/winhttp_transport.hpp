@@ -257,7 +257,7 @@ public:
             return {TransportFailure::protocol_error, {}};
         const bool reader = known || globals || request.target == "/api/v1/diary/page" ||
             request.target == "/api/v1/context/exchange" || request.target == "/api/v1/bgl/page" ||
-            request.target == "/api/v1/bgl/action";
+            request.target == "/api/v1/bgl/action" || request.target == "/api/v1/bgl/map";
         const bool recent = request.target == "/api/v1/context/history-recent-delete";
         if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent &&
             request.target != "/api/v1/dialogue/suggestions" && request.target != "/api/v1/dialogue/scene-note") ||

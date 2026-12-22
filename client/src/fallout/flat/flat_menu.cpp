@@ -610,6 +610,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         diary.back();
         return life.start(*owner, *event.life, target.session, previous.serial);
     }
+    if (event.life_map) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        // A map read that cannot start is answered as failed; the menu stays open.
+        if (life.startMap(*owner, *event.life_map, target.session, previous.serial)) return true;
+        return publish(epoch, codec.life_map(*event.life_map, false, {}, {}, {}));
+    }
     if (event.life_write) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         if (frozen.empty()) return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
@@ -793,6 +799,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         diary = {};
         life.back();
         life.cancelWrite();
+        life.cancelMap();
         life.receipt.reset();
         expected_echo.clear();
         next_probe = Clock::now();
@@ -1177,6 +1184,7 @@ void close() noexcept {
     diary = {};
     life.back();
     life.cancelWrite();
+    life.cancelMap();
     life.receipt.reset();
     saved.reset();
     recipient.reset();
@@ -1676,6 +1684,10 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!view || serial != epoch) return {};
             reply.clear();
             if (!life.pollWrite(*owner, session, codec, reply)) return failure();
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+            reply.clear();
+            if (!life.pollMap(*owner, session, codec, reply)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
         } catch (...) { return failure(); }
