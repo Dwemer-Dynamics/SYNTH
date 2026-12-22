@@ -34,7 +34,6 @@ use Synth\Managers\GameRpc\GameRpcMethods;
 use Synth\Managers\NpcRegistration\ObjectNpcWire;
 use Synth\Managers\TtsStudio\VoiceTypeManifest;
 use Synth\Workers\Supervisor\WorkerWake;
-use Synth\Workers\CharacterGenerate\CharacterGenerateWorker;
 
 final class CharacterCreator
 {
@@ -300,7 +299,8 @@ final class CharacterCreator
             throw new DomainException('This character changed. Press Reload Saved.');
         }
         $params = ['creation_key' => $placement['creation_key'], 'name' => $placement['spawn_name'],
-            'allow_new' => $placement['bound_rid'] === null] + $params;
+            // A new actor only from the load that first asked: after a reload an unconfirmed placement may be in the save.
+            'allow_new' => $placement['bound_rid'] === null && $placement['requested_session'] === $load['session_id']] + $params;
         try {
             $answer = $client->call(GameRpcMethods::CHARACTER_SPAWN, $params, self::SPAWN_TIMEOUT_MS);
         } catch (GameCallFailedException $failed) {
@@ -367,6 +367,7 @@ final class CharacterCreator
         if ($row === null) {
             throw new DomainException('That draft is gone. Generate again.');
         }
+        // The worker no longer claims a job this old, so the menu stops waiting at the same age.
         if ($row['state'] === 'done' && $row['result'] !== null) {
             return ['state' => 'done', 'draft' => json_decode($row['result'], true, 16, JSON_THROW_ON_ERROR)];
         }

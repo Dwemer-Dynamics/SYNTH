@@ -93,6 +93,10 @@ namespace synth {
         // The actor this load placed for argKey, or 0.
         [[nodiscard]] std::uint32_t placed(std::string_view argKey) const;
 
+        // Whether the name and items were given to the actor placed for argKey; a late placement gets them on its retry.
+        [[nodiscard]] bool applied(std::string_view argKey) const;
+        void markApplied(std::string_view argKey);
+
         // Whether a placement for argKey is still running.
         [[nodiscard]] bool running(std::string_view argKey, Clock::time_point argNow = Clock::now()) const;
 
@@ -111,6 +115,7 @@ namespace synth {
         mutable std::mutex                                          mutex;
         std::optional<Job>                                          job;
         std::unordered_map<std::string, std::uint32_t>              placements;
+        std::unordered_map<std::string, bool>                       given;
         std::unordered_map<std::string, Clock::time_point>          tickets;
         std::uint64_t                                               counter = 0;
     };

@@ -593,11 +593,11 @@ public:
         if (!receipt || !character_creator_allowed()) return false;
         std::string body;
         try {
-            auto parsed = json::parse(payload, {32768, 8, 8192, 128, 64});
+            auto parsed = json::parse(payload, {32768, 8, 16384, 128, 64});
             if (!parsed.is_object()) return false;
             body = json::write(json::Value{json::Value::Object{{"type", "character.creator"}, {"playthrough_id", receipt->playthrough_id},
                 {"session_id", receipt->session_id}, {"request_id", std::move(ticket)}, {"operation", operation},
-                {"payload", std::move(parsed)}}}, {40960, 10, 8192, 128, 64});
+                {"payload", std::move(parsed)}}}, {40960, 10, 16384, 128, 64});
         } catch (const std::exception&) {
             return false;
         }

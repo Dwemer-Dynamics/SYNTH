@@ -245,8 +245,11 @@ struct CharacterSpawner final {
                                                                  std::function<bool()> stopping) {
     CharacterSpawner spawner;
     spawner.start = [&dispatcher, generation, stopping](CharacterPlacement::Request request, std::chrono::milliseconds deadline) {
+        // A start the game thread reaches after this thread stopped waiting places no one: the server was told busy.
+        const auto until = std::chrono::steady_clock::now() + deadline - std::min(std::chrono::milliseconds{50}, deadline / 10);
         auto [status, start] = game_rpc_detail::run_on_game_thread<std::optional<CharacterPlacement::Start>>(
-            dispatcher, generation(), stopping, deadline, [request = std::move(request)](runtime::IFalloutRuntime& fallout) {
+            dispatcher, generation(), stopping, deadline, [request = std::move(request), until](runtime::IFalloutRuntime& fallout) {
+                if (std::chrono::steady_clock::now() >= until) return std::optional<CharacterPlacement::Start>{};
                 return std::optional<CharacterPlacement::Start>{fallout.start_character_spawn(request)};
             });
         return std::pair{status, start.value_or(CharacterPlacement::Start{0, {}, "failed"})};
@@ -655,7 +658,7 @@ namespace game_rpc_detail {
     const auto* session_id = text("session_id", 128);
     const auto* request = text("request_id", 36);
     const auto* key = text("creation_key", 36);
-    const auto* name = text("name", 240);
+    const auto* name = text("name", 960);  // 240 characters of UTF-8
     const auto* allow = params.find("allow_new");
     const auto* character = params.find("character");
     const auto* items = params.find("items");

@@ -2,8 +2,9 @@
 
 /**
  * Answers Create Character AI drafts (managers/CharacterManager/CharacterCreator): one queued job per unit, one model call on the
- * profile connector, with no transaction open while the model is asked. The in-game menu polls the job by id. A job older than two
- * minutes is no longer pending: the menu has stopped waiting for it.
+ * profile connector, with no transaction open while the model is asked. The in-game menu polls the job by id. A job older than 80
+ * seconds is no longer claimed: the menu has stopped waiting for it. A busy model (a player turn on a single-model setup)
+ * puts the job back and skips the run, as the other model workers do.
  */
 declare(strict_types=1);
 
@@ -41,6 +42,9 @@ final class CharacterGenerateWorker extends RuntimeWorker
         try {
             $draft = CharacterCreator::createDefault()->draft(json_decode($job['request'], true, 16, JSON_THROW_ON_ERROR));
             CharacterGenerateJob::finish($job['job_id'], json_encode($draft, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), null);
+        } catch (\Synth\Drivers\Llm\ModelBusy $busy) {
+            CharacterGenerateJob::requeue($job['job_id']);
+            throw $busy;
         } catch (\DomainException $refused) {
             CharacterGenerateJob::finish($job['job_id'], null, $refused->getMessage());
         } catch (\Throwable $failed) {

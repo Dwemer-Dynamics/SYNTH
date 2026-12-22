@@ -107,8 +107,8 @@ final class CharacterCreationDao
     }
 
     /**
-     * Takes the placement before the game is asked: the first request stores $key and the name, a retry keeps both; each
-     * request records the load that asked. Null when the revision changed or the character belongs to another playthrough.
+     * Takes the placement before the game is asked: the first request stores $key, the name and the load that asked; a retry
+     * keeps all three. Null when the revision changed or the character belongs to another playthrough.
      *
      * @return array{creation_key: string, spawn_name: string, bound_rid: ?string, requested_session: string}|null
      */
@@ -116,7 +116,7 @@ final class CharacterCreationDao
     {
         $row = $this->connection()->fetchAssociative(
             'UPDATE public.core_character_creation SET creation_key = COALESCE(creation_key, CAST(? AS uuid)),
-                spawn_name = COALESCE(spawn_name, ?), requested_session = ?, revision = revision + 1
+                spawn_name = COALESCE(spawn_name, ?), requested_session = COALESCE(requested_session, ?), revision = revision + 1
              WHERE character_id = ? AND revision = ? AND playthrough_id = ?
              RETURNING creation_key::text AS creation_key, spawn_name, bound_rid, requested_session',
             [$key, $name, $sessionId, $characterId, $revision, $playthroughId]
@@ -135,13 +135,33 @@ final class CharacterCreationDao
         );
     }
 
-    /** Records the placed reference the game reported for this placement in this load. */
+    /**
+     * Records the placed reference the game reported for this placement in this load. When the actor's runtime registration
+     * arrived first and gave it a new blank scoped character, that runtime actor is moved to the created character.
+     */
     public function bind(string $key, string $rid, string $sessionId): bool
     {
-        return $this->connection()->executeStatement(
+        $row = $this->connection()->fetchAssociative(
             'UPDATE public.core_character_creation SET bound_rid = ?, bound_session = ?
-             WHERE creation_key = CAST(? AS uuid) AND (bound_rid IS NULL OR bound_rid = ?)',
+             WHERE creation_key = CAST(? AS uuid) AND (bound_rid IS NULL OR bound_rid = ?)
+             RETURNING character_id, playthrough_id',
             [$rid, $sessionId, $key, $rid]
-        ) === 1;
+        );
+        if ($row === false) {
+            return false;
+        }
+        $this->connection()->executeStatement(
+            "UPDATE public.core_npc_runtime_actor r SET character_id = ?
+             WHERE r.playthrough_id = ? AND upper(r.last_form_id) = ? AND r.status = 'active' AND r.character_id <> ?
+               AND NOT EXISTS (SELECT 1 FROM public.core_npc_runtime_actor o WHERE o.playthrough_id = r.playthrough_id
+                               AND o.character_id = ? AND o.runtime_actor_id <> r.runtime_actor_id)
+               AND NOT EXISTS (SELECT 1 FROM public.core_character_creation c WHERE c.character_id = r.character_id)
+               AND EXISTS (SELECT 1 FROM public.core_npc n WHERE n.id = r.character_id AND n.scope_playthrough_id = r.playthrough_id
+                           AND n.npc_static_bio IS NULL AND n.personality IS NULL AND n.actor_identity_id IS NULL)",
+            [(int) $row['character_id'], $row['playthrough_id'], strtoupper(substr($rid, 2)), (int) $row['character_id'],
+                (int) $row['character_id']]
+        );
+
+        return true;
     }
 }

@@ -79,6 +79,17 @@ namespace synth {
         return found == placements.end() ? 0 : found->second;
     }
 
+    bool CharacterPlacement::applied(std::string_view argKey) const {
+        std::scoped_lock lock{mutex};
+        const auto found = given.find(std::string{argKey});
+        return found != given.end() && found->second;
+    }
+
+    void CharacterPlacement::markApplied(std::string_view argKey) {
+        std::scoped_lock lock{mutex};
+        if (placements.contains(std::string{argKey})) given.insert_or_assign(std::string{argKey}, true);
+    }
+
     bool CharacterPlacement::running(std::string_view argKey, Clock::time_point argNow) const {
         std::scoped_lock lock{mutex};
         return job && !job->done && job->key == argKey && argNow - job->started < STALE_AFTER;
@@ -88,6 +99,7 @@ namespace synth {
         std::scoped_lock lock{mutex};
         job.reset();
         placements.clear();
+        given.clear();
         tickets.clear();
     }
 

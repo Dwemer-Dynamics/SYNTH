@@ -721,6 +721,7 @@ Function CreateCharacterByFormIds(String ticket, Int baseId, Int disposition) Gl
         created.SetRelationshipRank(player, 1)
     ElseIf disposition == 2
         created.SetRelationshipRank(player, -4)
+        created.SetValue(Game.GetAggressionAV(), 1)
         created.StartCombat(player, False)
     EndIf
     FinishedCreation(ticket, created.GetFormID())

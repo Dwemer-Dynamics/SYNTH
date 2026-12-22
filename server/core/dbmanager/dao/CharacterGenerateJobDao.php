@@ -39,16 +39,26 @@ final class CharacterGenerateJobDao
         );
     }
 
-    /** Pending jobs queued in the last two minutes; older ones are past the menu's wait. */
+    /** Pending jobs young enough to answer before the menu stops waiting (CharacterCreator::DRAFT_SECONDS). */
     public function pendingCount(): int
     {
         return (int) $this->connection()->fetchOne(
-            "SELECT count(*) FROM public.core_character_generate_job WHERE state = 'pending' AND created_at > now() - interval '2 minutes'"
+            "SELECT count(*) FROM public.core_character_generate_job WHERE state = 'pending' AND created_at > now() - interval '80 seconds'"
+        );
+    }
+
+    /** Puts a claimed job back in the queue: the model was busy with a player turn. */
+    public function requeue(string $jobId): void
+    {
+        $this->connection()->executeStatement(
+            "UPDATE public.core_character_generate_job SET state = 'pending', updated_at = now()
+             WHERE job_id = CAST(? AS uuid) AND state = 'running'",
+            [$jobId]
         );
     }
 
     /**
-     * Takes the oldest recent pending job, or null.
+     * Takes the oldest pending job that can still answer in time, or null.
      *
      * @return array{job_id: string, request: string}|null
      */
@@ -57,7 +67,7 @@ final class CharacterGenerateJobDao
         $row = $this->connection()->fetchAssociative(
             "UPDATE public.core_character_generate_job SET state = 'running', updated_at = now()
              WHERE job_id = (SELECT job_id FROM public.core_character_generate_job
-                             WHERE state = 'pending' AND created_at > now() - interval '2 minutes'
+                             WHERE state = 'pending' AND created_at > now() - interval '80 seconds'
                              ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
              RETURNING job_id::text AS job_id, request::text AS request"
         );

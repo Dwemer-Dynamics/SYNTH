@@ -310,7 +310,8 @@ def creator_records():
             data += sub('ACBS', acbs) + sub('VTCK', struct.pack('<I', CREATOR_VOICES[(race, sex)]))
             data += sub('TPLT', struct.pack('<I', donor)) + sub('TPTA', struct.pack('<13I', donor, *[0] * 12))
             data += sub('RNAM', struct.pack('<I', CREATOR_RACES[race])) + sub('ATKR', struct.pack('<I', CREATOR_RACES[race]))
-            data += sub('AIDT', bytes.fromhex('0000320300010000000000000000000000000000007a943e'))
+            # POICorpseMale's AI data with confidence Average (2) instead of Cowardly, so a created character stands its ground.
+            data += sub('AIDT', bytes.fromhex('0002320300010000000000000000000000000000007a943e'))
             data += sub('CNAM', struct.pack('<I', CREATOR_CLASS)) + sub('FULL', b'Wanderer\0') + sub('DATA')
             data += sub('DNAM', bytes.fromhex('be00320000000100'))
             data += sub('NAM5', b'\xff\x00') + sub('NAM6', struct.pack('<f', 1.0)) + sub('NAM4', struct.pack('<f', 1.0))

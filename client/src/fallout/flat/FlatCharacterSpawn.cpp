@@ -118,7 +118,9 @@ namespace synth {
         auto* data = RE::TESDataHandler::GetSingleton();
         if (!actor || !data) return std::nullopt;
         bool complete = true;
-        if (!argRepeated) {
+        (void)argRepeated;
+        auto& book = CharacterPlacement::get();
+        if (!book.applied(argRequest.creationKey)) {
             try {
                 if (!actor->extraList) actor->extraList = RE::make_smart<RE::ExtraDataList>();
                 if (actor->extraList) actor->extraList->SetOverrideName(argRequest.name.c_str());
@@ -146,6 +148,7 @@ namespace synth {
                     complete = false;
                 }
             }
+            book.markApplied(argRequest.creationKey);
         }
         // Runtime actor registration names it next frame; the server links it to the created profile by its reference.
         (void)core::runtime_actor_store().want(actor->GetFormID());

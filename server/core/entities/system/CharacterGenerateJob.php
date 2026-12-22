@@ -37,6 +37,11 @@ final class CharacterGenerateJob extends AbstractCharacterGenerateJob
         return CharacterGenerateJobDao::current()->claim();
     }
 
+    public static function requeue(string $jobId): void
+    {
+        CharacterGenerateJobDao::current()->requeue($jobId);
+    }
+
     public static function finish(string $jobId, ?string $resultJson, ?string $error): void
     {
         CharacterGenerateJobDao::current()->finish($jobId, $resultJson, $error);

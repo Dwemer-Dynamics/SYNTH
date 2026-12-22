@@ -29,8 +29,9 @@ namespace synth {
         // the creation key, or queues the script call and answers its ticket, or refuses.
         static CharacterPlacement::Start start(const CharacterPlacement::Request& argRequest);
 
-        // Game thread, after the script placed argActor: names it, gives the items (not for a repeated placement) and asks SYNTH
-        // to register it. Nothing when the actor is gone.
+        // Game thread, after the script placed argActor: names it and gives the items once per placement (a placement whose
+        // answer came after the server stopped waiting gets them on its retry), and asks SYNTH to register it. Nothing when the
+        // actor is gone.
         static std::optional<CharacterPlacement::Receipt> finish(const CharacterPlacement::Request& argRequest, std::uint32_t argActor,
                                                                  bool argRepeated);
     };
