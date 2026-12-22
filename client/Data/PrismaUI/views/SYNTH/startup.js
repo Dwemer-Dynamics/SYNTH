@@ -5,9 +5,13 @@
     const check = document.getElementById('startup-check');
     const close = document.getElementById('startup-close');
     const health = document.getElementById('startup-health');
+    const guide = document.getElementById('startup-guide');
+    // Short state word plus one next step, as in the CHIM 4 connection strip.
     const labels = new Map([
-        ['checking', 'Checking the SYNTH server...'], ['reachable', 'Server reachable.'],
-        ['unreachable', "Can't reach the SYNTH server."], ['unavailable', 'Server health check unavailable.']
+        ['checking', ['Checking...', 'Contacting the SYNTH server.']],
+        ['reachable', ['Connected', 'Ready to load a save.']],
+        ['unreachable', ['Offline', 'Start the SYNTH server and check BaseUrl below.']],
+        ['unavailable', ['Unavailable', "The health check couldn't start. Press Check Again."]]
     ]);
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
     let token = '', request = 0, failed = false;
@@ -20,6 +24,8 @@
         failed = true;
         check.disabled = true;
         health.textContent = 'Menu disconnected. Closing...';
+        health.dataset.state = 'unavailable';
+        guide.textContent = '';
     }
 
     window.synthReceive = raw => {
@@ -39,7 +45,8 @@
         const first = !token;
         token = data.token;
         panel.style.fontSize = data.scale + '%';
-        health.textContent = labels.get(data.status);
+        [health.textContent, guide.textContent] = labels.get(data.status);
+        health.dataset.state = data.status;
         check.disabled = data.status === 'checking';
         document.body.classList.add('open');
         panel.hidden = false;

@@ -86,7 +86,7 @@ failure on an older or newer entry. Timeouts retain Load latest entry only.
 The menu limits enlargement to fit the available screen. On small screens the reader
 can stay at its default size. Scroll within the book to reach longer entries.
 
-Open **SYNTH > Hotkeys** and bind **Chat** or **Push-to-Talk**, plus **SYNTH Control**. All nine keys remain unbound by default. Push-to-Talk also needs its toggle enabled on Sound. Without the flat Menu Framework, configure keys in `SYNTH_custom.ini`; VR keeps the limits below.
+Open **SYNTH > Hotkeys** and bind **Chat** or **Push-To-Talk**, plus **SYNTH Control**. All nine keys remain unbound by default. Push-To-Talk also needs its toggle enabled on Sound. Without the flat Menu Framework, configure keys in `SYNTH_custom.ini`; VR keeps the limits below.
 
 Chat Mode groups the same nine choices under Conversation, Narration, Direction and Context Injection. These headings do not create independent switches: exactly one mode remains selected, with unchanged wire values and acknowledgement behavior. Model Slot selects a server-configured slot; provider/model setup stays in the server dashboard and availability depends on the NPC profile. Dynamic Profiles rebuilds profile details after Control closes.
 

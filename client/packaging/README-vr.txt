@@ -30,7 +30,7 @@ controller or headset rebinding surface, and SYNTH does not check INI keys for d
 or for conflicts with the game or other mods.
 
   TalkToNPC       Sends 1-4096 characters of clipboard text
-  ToggleVoice     Push-to-Talk; also needs [Input] PushToTalkEnabled=true
+  ToggleVoice     Push-To-Talk; also needs [Input] PushToTalkEnabled=true
   StopTalking     Halt AI Actions
   SYNTHControl    Opens the server dashboard in the desktop browser and retries the
                   server settings check

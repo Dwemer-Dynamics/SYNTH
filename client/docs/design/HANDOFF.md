@@ -735,7 +735,7 @@ Source and off-game tests only; nothing here has been checked in game. The flat
 Hotkeys page lists all eight keyboard bindings once each, all shipping as 0
 (unbound), and states that SYNTH reads only its INI chain: generic framework
 Hotkeys edits do not change SYNTH keys, and the framework conflict check covers
-its own registry only. Push-to-Talk has its own enable toggle on the Sound page,
+its own registry only. Push-To-Talk has its own enable toggle on the Sound page,
 and the Mute Open Mic help separates the saved preference from the session-only
 hotkey. Chatbox and help text no longer promise an NPC in untargeted chat modes.
 Per-lane availability, including VR's keyboard WriteDiary dispatch to the

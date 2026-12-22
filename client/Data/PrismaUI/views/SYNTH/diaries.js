@@ -13,7 +13,7 @@ function createDiaryReader(byId, read, back, options) {
     const labels = {player: 'My Diary', narrator: 'Narrator Diary'};
     // Older menu scripts cannot forward the failed ticket. Keep their latest-entry fallback.
     const exact = options?.exactRetry ? byId('diaries-exact') : null;
-    let role, ticket, timer, failed;
+    let role, ticket, timer, failed, lastDirection = 'latest';
 
     function state(id) {
         clearTimeout(timer);
@@ -44,6 +44,9 @@ function createDiaryReader(byId, read, back, options) {
     function request(direction = 'latest', retryOf) {
         if (panel.hidden || ticket) return;
         state('loading-indicator');
+        lastDirection = direction;
+        // A failed latest read retries itself; a failed page step offers the latest entry instead.
+        byId('diaries-retry').textContent = direction === 'latest' ? 'Retry' : 'Load Latest Entry';
         if (!authors.contains(document.activeElement)) book.focus();
         timer = setTimeout(() => state('error-message'), 20000);
         const id = read(role, direction, retryOf);
@@ -85,7 +88,8 @@ function createDiaryReader(byId, read, back, options) {
         if (data.status === 'error' && data.retryable === true && exact) {
             state('error-message');
             failed = data.request;
-            exact.hidden = false;
+            // A failed latest read already has Retry; only a page step needs the exact retry too.
+            exact.hidden = lastDirection === 'latest';
             return;
         }
         if (data.status === 'empty') return state('empty-message');
@@ -108,7 +112,7 @@ function createDiaryReader(byId, read, back, options) {
         topic.textContent = data.topic;
         const reason = document.createElement('span');
         reason.className = 'entry-timestamp';
-        reason.textContent = {manual: 'On Request', sleep: 'After Sleep', wait: 'After Waiting'}[data.reason] || '';
+        reason.textContent = {manual: 'On Request', sleep: 'After Sleeping', wait: 'After Waiting'}[data.reason] || '';
         header.append(topic, reason);
         const text = document.createElement('div');
         text.className = 'entry-text';

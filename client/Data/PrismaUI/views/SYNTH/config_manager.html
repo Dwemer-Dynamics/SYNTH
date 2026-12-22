@@ -22,7 +22,10 @@
                 <button type="button" class="button secondary compact" data-web="settings">Settings</button>
                 <button type="button" class="button secondary compact" data-web="npcs">NPCs</button>
             </div>
-            <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
+            <div class="header-actions">
+                <button id="reload-button" disabled class="button secondary compact" type="button">↻ Refresh</button>
+                <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
+            </div>
         </header>
         <nav class="top-tabs" role="tablist" aria-label="Settings pages">
             <button id="tab-globals" class="top-tab" data-page="globals" type="button" role="tab" aria-selected="false" disabled aria-controls="globals-page" tabindex="-1">Global Settings</button>
@@ -30,9 +33,9 @@
             <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" disabled aria-controls="npcs-page" tabindex="-1">SYNTH NPCs</button>
             <button id="tab-mcm" class="top-tab active" data-page="mcm" type="button" role="tab" aria-selected="true" aria-controls="mcm-page">SYNTH MCM</button>
         </nav>
+        <!-- Shown only while it has something to say, as in CHIM 4. -->
         <div class="status-line">
             <span id="status-line" role="status" aria-live="polite">Loading settings...</span>
-            <button id="reload-button" disabled class="button secondary compact" type="button">↻ Refresh</button>
         </div>
 
         <section id="globals-page" class="page" role="tabpanel" aria-labelledby="tab-globals" hidden>
@@ -49,7 +52,7 @@
             <div id="global-rows" class="settings-section settings-grid" role="tabpanel" aria-labelledby="global-life"></div>
             <footer class="global-actions" hidden>
                 <button class="button" type="button" id="globals-discard" disabled>Discard</button>
-                <button class="button" type="button" id="globals-save" disabled>Save Global Settings</button>
+                <button class="button" type="button" id="globals-save" disabled>Save</button>
             </footer>
         </section>
         <section id="profiles-page" class="page" role="tabpanel" aria-labelledby="tab-profiles" hidden>
@@ -83,13 +86,13 @@
             </section>
             <div class="npc-summary">
                 <span>NPCs from this control menu only. Reopen the menu to update the group.</span>
-                <span id="npc-count" role="status"></span>
             </div>
             <div id="npc-grid" role="group" aria-label="NPCs"></div>
             <div class="global-pages">
                 <button id="npc-back" class="button secondary compact" type="button" disabled>Previous</button>
                 <span id="npc-position"></span>
                 <button id="npc-next" class="button secondary compact" type="button" disabled>Next</button>
+                <span id="npc-count" class="result-count" role="status"></span>
             </div>
             <p id="npc-detail" role="status"></p>
         </section>
