@@ -60,7 +60,8 @@ bool gameMenuOpen() {
     if (!lock.owns_lock()) return menuOpen;
     const auto open = [&](const RE::BSFixedString& argName) {
         const auto it = ui->menuMap.find(argName);
-        return it != ui->menuMap.end() && it->second.menu && it->second.menu->OnStack();
+        const auto* menu = it != ui->menuMap.end() ? it->second.menu.get() : nullptr;
+        return menu && menu->OnStack();
     };
     menuOpen = open(pipboy) || open(loading);
     return menuOpen;
