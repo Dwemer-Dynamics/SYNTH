@@ -70,12 +70,12 @@ class VrNpcAction final {
         const auto marker = location->worldLocMarker.get();
         return marker && !marker->IsDeleted() ? marker.get() : nullptr;
     }
-    static bool near(const RE::TESObjectREFR& actor, const RE::TESObjectREFR& marker, double radius) {
+    static bool within(const RE::TESObjectREFR& actor, const RE::TESObjectREFR& marker, double radius) {
         return same_area(actor, marker) && distance(actor, marker) <= radius;
     }
     static bool arrived(const RE::Actor& actor, const runtime::RuntimeActionRequest& request) {
         auto* marker = request.name == Name::go_to_place ? place_marker(request) : nullptr;
-        return marker && near(actor, *marker, kPlaceRadius);
+        return marker && within(actor, *marker, kPlaceRadius);
     }
     // Hands the action to its SYNTHWait function under a fresh ticket; apply() reads the script's answer later.
     static runtime::RuntimeActionResult dispatch(RE::Actor& actor, const runtime::RuntimeActionRequest& request,
@@ -221,7 +221,7 @@ public:
         case Name::go_to_place: {
             auto* marker = place_marker(request);
             if (!marker) return {Status::rejected, "the place has no marker the game can walk to"};
-            if (near(actor, *marker, kPlaceRadius)) {
+            if (within(actor, *marker, kPlaceRadius)) {
                 runtime::RuntimeActionResult result{Status::succeeded, "the NPC is already at the place"};
                 result.at_place = true;
                 return result;
