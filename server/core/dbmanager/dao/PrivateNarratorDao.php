@@ -9,8 +9,9 @@ require_once dirname(__DIR__, 2).'/contracts/narrator.php';
 // Private narrator persistence. Definitions are a shared library of immutable revisions; everything a save restores
 // (applied revisions, selection, transcript head) is an immutable state node reached from the lane head of one
 // runtime session generation. Every write runs under the explicit claimed owner's session lock and transaction, the
-// same lock the context claim takes, so a publication captures either all or none of each private change. Nothing
-// here writes eventlog, history_events or any diary/memory source.
+// same lock the context claim takes, so a publication captures either all or none of each private change. Ordinary
+// narrator turns never touch eventlog, history_events or any diary/memory source; Smart Wait replies alone atomically
+// record the narrator's generated account (never the player's wait text) as one targeted infoaction for nearby NPCs.
 class PrivateNarratorDao
 {
     public const LIBRARY_LIMIT = 16;
@@ -373,10 +374,12 @@ class PrivateNarratorDao
             if ($preferences !== null && !$this->canShare($connection, $event, $head, $preferences, null))
                 throw new NarratorRejected('narrator_state_changed');
             self::retireLane($connection, $event, $head);
+            // Automatic/Smart Wait triggers store their transcript cue under 'scene' to satisfy narrator_transcript_entries_kind_check.
+            $entryKind = $kind === 'trigger' ? 'scene' : $kind;
             $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
                 (parent_entry_id,playthrough_id,role,kind,definition_id,revision_id,speaker_name,text,session_id,generation,request_id,parent_persona_entry_id)
                 VALUES($1,$2,'player',$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING entry_id",
-                [$state['transcript_head'], $head['playthrough_id'], $kind, $definitionId, $revisionId, $speaker, $text,
+                [$state['transcript_head'], $head['playthrough_id'], $entryKind, $definitionId, $revisionId, $speaker, $text,
                     $event['session_id'], $event['generation'], $event['request_id'], $state['persona_heads'][$definitionId] ?? null]);
             if ($entry === null) throw new \RuntimeException('Unable to record private narrator input');
             $stateId = $this->insertState($connection, $event, $head, $state['applied'], $group ? $state['selected'] : $definitionId,
@@ -476,10 +479,22 @@ class PrivateNarratorDao
         });
     }
 
-    // The generated reply text is stored before its line is sent. A reply retired meanwhile is a cancellation.
-    public function recordGenerated(string $text, ?array $invitation): void
+    /** The fo4 actor identity ID for this form ID, origin plugin and playthrough, or null when unknown. */
+    public function actorIdentityId(string $formId, string $originPlugin, string $playthroughId): ?int
     {
-        $this->locked(static function ($connection, array $event) use ($text, $invitation): void {
+        $row = $this->one("SELECT id FROM public.core_actor_identity WHERE game='fo4'
+            AND upper(full_form_id)=upper($1) AND lower(origin_plugin)=lower($2) AND playthrough_id=$3",
+            [$formId, $originPlugin, $playthroughId]);
+        return $row === null ? null : intval($row['id']);
+    }
+
+    // The generated reply text is stored before its line is sent. A reply retired meanwhile is a cancellation.
+    // For Smart Wait turns with nearby NPCs ($smartWaitMemory), the narrator's generated account is also recorded
+    // atomically as one targeted infoaction history event inside the same locked transaction.
+    /** @param array{hearer_ids: list<int>, recipient_names: list<string>, gamets?: int, location?: string}|null $smartWaitMemory */
+    public function recordGenerated(string $text, ?array $invitation, ?array $smartWaitMemory = null): void
+    {
+        $this->locked(static function ($connection, array $event, array $head) use ($text, $invitation, $smartWaitMemory): void {
             $result = @pg_query_params($connection, "UPDATE public.core_narrator_pending_output SET state='generated',text=$3,updated_at=NOW()
                 WHERE session_id=$1 AND request_id=$2 AND state='pending'
                     AND definition_edit_generation=(SELECT edit_generation FROM public.core_narrator_definition d
@@ -494,7 +509,73 @@ class PrivateNarratorDao
                     [$event['session_id'], $event['generation'], json_encode($invitation, JSON_THROW_ON_ERROR), $invitation['revision']]))
                     throw new \RuntimeException('Unable to queue narrator invitation');
             }
+            if ($smartWaitMemory !== null) {
+                self::recordSmartWaitMemory($connection, $event, $head, $text, $smartWaitMemory);
+            }
         });
+    }
+
+    /**
+     * Inserts one emitted infoaction context event and paired core_history_event for the narrator's Smart Wait account,
+     * scoped to the nearby NPC hearer identities. Idempotently guarded per (session_id, generation, request_id).
+     *
+     * @param array<string, mixed> $event
+     * @param array<string, mixed> $head
+     * @param array{hearer_ids?: list<int>, recipient_names?: list<string>, gamets?: int, location?: string} $smartWaitMemory
+     */
+    private static function recordSmartWaitMemory($connection, array $event, array $head, string $text, array $smartWaitMemory): void
+    {
+        $account = trim($text);
+        if ($account === '') return;
+        $hearerIds = [];
+        foreach (is_array($smartWaitMemory['hearer_ids'] ?? null) ? $smartWaitMemory['hearer_ids'] : [] as $rawId) {
+            $id = intval($rawId);
+            if ($id > 0 && !in_array($id, $hearerIds, true)) {
+                $hearerIds[] = $id;
+                if (count($hearerIds) >= 12) break;
+            }
+        }
+        $recipientNames = [];
+        foreach (is_array($smartWaitMemory['recipient_names'] ?? null) ? $smartWaitMemory['recipient_names'] : [] as $rawName) {
+            $name = trim(str_replace('|', ' ', strval($rawName)));
+            if ($name !== '' && strcasecmp($name, 'The Narrator') !== 0 && !in_array($name, $recipientNames, true)) {
+                $recipientNames[] = $name;
+                if (count($recipientNames) >= 12) break;
+            }
+        }
+        if ($hearerIds === [] || $recipientNames === []) return;
+        $requestId = strval($event['request_id']);
+        $playthroughId = strval($head['playthrough_id']);
+        $gamets = max(0, intval($smartWaitMemory['gamets'] ?? 0));
+        $location = trim(strval($smartWaitMemory['location'] ?? ''));
+        $now = time();
+        $people = '|'.implode('|', $recipientNames).'|';
+        $partyJson = json_encode(['source' => 'smart_wait', 'request_id' => $requestId], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $hearerIdsJson = json_encode($hearerIds, JSON_THROW_ON_ERROR);
+        $recorded = @pg_query_params($connection, "WITH guard AS (
+                SELECT 1 WHERE NOT EXISTS (
+                    SELECT 1 FROM public.core_history_event
+                    WHERE session_id=$1 AND generation=$2 AND request_id=$3
+                        AND event_payload->>'synth_smart_wait_source'='smart_wait'
+                )
+            ), publication AS (
+                INSERT INTO public.core_context_event
+                    (type,data,sess,gamets,localts,ts,people,location,party,delivery_state,
+                     synth_session_id,synth_generation,synth_context_sequence,synth_request_id)
+                SELECT 'infoaction',$4,$5,$6,$7,$7,$8,$9,$10,'emitted',$1,$2,$11,$3
+                FROM guard RETURNING *
+            )
+            INSERT INTO public.core_history_event
+                (session_id,generation,context_sequence,request_id,playthrough_id,eventlog_rowid,event_payload)
+            SELECT synth_session_id,synth_generation,synth_context_sequence,synth_request_id,sess,rowid,
+                to_jsonb(publication)||jsonb_build_object(
+                    'synth_dialogue_hearer_ids',CAST($12 AS jsonb),
+                    'synth_smart_wait_source',to_jsonb('smart_wait'::text)
+                )
+            FROM publication",
+            [$event['session_id'], intval($event['generation']), $requestId, $account, $playthroughId, $gamets, $now,
+                $people, $location, $partyJson, intval($event['context_sequence']), $hearerIdsJson]);
+        if (!$recorded) throw new \RuntimeException('Unable to record smart wait narrator memory');
     }
 
     public function failPending(): void

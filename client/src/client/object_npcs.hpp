@@ -3,6 +3,7 @@
 #include "client/synth_client.hpp"
 #include "context/context.hpp"
 #include "core/cancellation.hpp"
+#include "core/object_npc_store.hpp"
 #include "core/snapshot.hpp"
 #include "core/talking_object.hpp"
 #include "core/task_lanes.hpp"
@@ -29,19 +30,30 @@
 namespace synth::client {
 
 // Object NPCs for one flat runtime session (npc.object.v1, server NpcRegistration\ObjectNpcWire): `/npc make <name> | <bio>`
-// turns the one item the player aims at or holds into a public NPC, and lines go to it while that exact item is aimed at or
-// held (PlayerDialogue asks aimed() before its actor fallback). The playthrough's object NPCs are listed once per session, so
-// they keep answering after a load. The command is never player speech or history.
+// turns the one item the player aims at or holds into an NPC. Lines go to it while that item is aimed at, grabbed, or carried
+// in the player's inventory (when talk_while_carried is on; aimed world items always take priority over carried items).
 //
-// Threads: parse, make, pump, aimed and locate run on the game thread with copied values; requests run on the session's
-// network lane, which the session joins before this object is destroyed. A new runtime generation is a new object.
+// Server identity is always the original binding (ref_plugin + ref_id resolved through loaded_plugins); a dropped item's 0xFF
+// reference is stored only as `moved` (guarded by custom display name against recycled 0xFF FormIDs) and supplies only the
+// world location. The playthrough's object NPCs are listed once per session and refreshed live on wake hints.
+//
+// Threads: parse, make, pump, aimed, locate, on_dropped and request_refresh run on the game thread with copied values;
+// requests run on the session's network lane, which the session joins before this object is destroyed. Creation hooks
+// (rename + glow) are queued by the worker and drained on the game thread in pump().
 class ObjectNpcs final {
 public:
     using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
     using Notify = std::function<void(std::string)>;
+    using CreatedHook = std::function<void(std::uint32_t ref_form_id, const std::string& name)>;
 
     static constexpr std::size_t max_name_characters = 64;
     static constexpr std::size_t max_bio_characters = 1000;
+
+    struct DroppedItemCandidate final {
+        std::uint32_t reference_form_id{};
+        std::uint32_t base_form_id{};
+        std::string display_name;
+    };
 
     struct Dependencies final {
         SynthClient& client;
@@ -49,6 +61,8 @@ public:
         const std::atomic_bool& terminal;
         core::CancellationToken session;
         Notify notify;
+        core::ObjectNpcStore* store{nullptr};
+        CreatedHook on_created{};
     };
 
     struct Command final {
@@ -60,12 +74,19 @@ public:
 
     explicit ObjectNpcs(Dependencies dependencies)
         : client_{dependencies.client}, network_{dependencies.network}, terminal_{dependencies.terminal},
-          session_{std::move(dependencies.session)}, notify_{std::move(dependencies.notify)} {
+          session_{std::move(dependencies.session)}, notify_{std::move(dependencies.notify)},
+          store_{dependencies.store}, on_created_{std::move(dependencies.on_created)} {
         if (!notify_) throw std::invalid_argument{"object npcs require a notification sink"};
     }
 
     ObjectNpcs(const ObjectNpcs&) = delete;
     ObjectNpcs& operator=(const ObjectNpcs&) = delete;
+
+    // Game thread: install or replace the flat creation hook (rename + glow) invoked after registration succeeds.
+    void set_created_hook(CreatedHook hook) {
+        std::scoped_lock lock{mutex_};
+        on_created_ = std::move(hook);
+    }
 
     // `/npc make [--private] [--voice <voice_id>] <name>` or `... <name> | <bio>`: a name of 1 to 64 and a bio of up to
     // 1000 characters of UTF-8 text without control characters. Optional leading flags are case-insensitive; voice_id is
@@ -154,21 +175,48 @@ public:
         std::snprintf(form_id, sizeof(form_id), "0x%08X", item->form_id);
         const auto playthrough = snapshot->player().playthrough_id();
         protocol_native::Identity actor{form_id, *item->identity.ref_plugin, playthrough, command.name};
+        const auto ref_form_id = item->form_id;
         const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
             tasks::TaskLanes::Clock::now() + std::chrono::seconds{30}, session_,
             [this, release = std::make_shared<Release>(busy_), actor = std::move(actor), binding, playthrough,
-             bio = std::move(command.bio), is_private = command.is_private, voice_id = std::move(command.voice_id)](
-                const core::CancellationToken& cancellation) {
-                if (!stopped(cancellation)) register_item(actor, binding, playthrough, bio, is_private, voice_id, cancellation);
+             bio = std::move(command.bio), is_private = command.is_private, voice_id = std::move(command.voice_id),
+             ref_form_id](const core::CancellationToken& cancellation) {
+                if (!stopped(cancellation))
+                    register_item(actor, binding, playthrough, bio, is_private, voice_id, ref_form_id, cancellation);
             });
         if (accepted != tasks::SubmitResult::accepted) notify_("SYNTH network queue is full; the NPC was not made");
     }
 
-    // Game thread, once per frame: list the playthrough's object NPCs once per session (retried every 15 seconds until the
-    // session is active in the playthrough).
+    // Any thread: schedule an immediate refresh from the server on the next game-thread pump (e.g. after a wake hint).
+    void request_refresh() noexcept {
+        refresh_requested_.store(true, std::memory_order_release);
+        listed_.store(false, std::memory_order_release);
+    }
+
+    // Game thread: invoke the creation rename + glow hook for any registrations completed on the network lane.
+    void drain_created() {
+        std::vector<CreatedItem> pending;
+        CreatedHook hook;
+        {
+            std::scoped_lock lock{mutex_};
+            if (pending_created_.empty()) return;
+            pending.swap(pending_created_);
+            hook = on_created_;
+        }
+        if (!hook) return;
+        for (const auto& item : pending) hook(item.ref_form_id, item.name);
+    }
+
+    // Game thread, once per frame: drain creation hooks and list the playthrough's object NPCs once per session
+    // (retried every 15 seconds until listed, or immediately when request_refresh() fired).
     void pump(const std::string& playthrough) {
-        if (playthrough.empty() || !client_.object_npcs_ready() || terminal_.load(std::memory_order_acquire) || listed_.load() ||
-            listing_.load(std::memory_order_acquire) || tasks::TaskLanes::Clock::now() < next_listing_) return;
+        drain_created();
+        if (playthrough.empty() || !client_.object_npcs_ready() || terminal_.load(std::memory_order_acquire) ||
+            listing_.load(std::memory_order_acquire))
+            return;
+        const bool refresh = refresh_requested_.load(std::memory_order_acquire);
+        if (!refresh && (listed_.load(std::memory_order_acquire) || tasks::TaskLanes::Clock::now() < next_listing_)) return;
+        refresh_requested_.store(false, std::memory_order_release);
         listing_.store(true, std::memory_order_release);
         next_listing_ = tasks::TaskLanes::Clock::now() + std::chrono::seconds{15};
         const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
@@ -176,39 +224,157 @@ public:
             [this, release = std::make_shared<Release>(listing_), playthrough](const core::CancellationToken& cancellation) {
                 if (!stopped(cancellation)) list(playthrough);
             });
-        (void)accepted;
+        if (accepted != tasks::SubmitResult::accepted && refresh) {
+            refresh_requested_.store(true, std::memory_order_release);
+        }
     }
 
-    // Game thread: the object NPC the player aims at or holds now, as the target of a typed or push-to-talk line.
+    [[nodiscard]] bool has_entries() const {
+        std::scoped_lock lock{mutex_};
+        return !entries_.empty();
+    }
+
+    // Game thread: names of registered object NPCs whose base form matches base_form_id in this load.
+    [[nodiscard]] std::vector<std::string> candidate_names_for_base(std::uint32_t base_form_id,
+                                                                    const std::vector<core::LoadedPlugin>& plugins) const {
+        std::vector<std::string> names;
+        if (base_form_id == 0) return names;
+        std::scoped_lock lock{mutex_};
+        for (const auto& entry : entries_) {
+            const auto base_id = resolve_base_form_id(entry.binding, plugins);
+            if (base_id && *base_id == base_form_id &&
+                std::ranges::find(names, entry.name) == names.end())
+                names.push_back(entry.name);
+        }
+        return names;
+    }
+
+    // Game thread: the current moved 0xFF world reference FormID for a binding, if any.
+    [[nodiscard]] std::optional<std::uint32_t> moved_for(const protocol_native::NarratorObjectRef& binding) const {
+        std::scoped_lock lock{mutex_};
+        const auto* entry = find_entry(binding);
+        return entry ? entry->moved : std::nullopt;
+    }
+
+    // Game thread: the player dropped an item of base_form_id, producing world candidates resolved from the event's
+    // reference or nearby cell scan. Matches a registered object NPC by base + custom name and updates its `moved`
+    // 0xFF location (or clears `moved` when dropped back onto the original reference). Never alters server identity.
+    bool on_dropped(std::uint32_t base_form_id, const std::vector<core::LoadedPlugin>& plugins,
+                    const std::vector<DroppedItemCandidate>& candidates,
+                    const core::RuntimeSnapshot* snapshot = nullptr) {
+        if (base_form_id == 0 || candidates.empty()) return false;
+        std::optional<core::ObjectNpcBinding> store_binding;
+        std::optional<std::uint32_t> store_moved;
+        std::string store_name;
+        {
+            std::scoped_lock lock{mutex_};
+            for (auto& entry : entries_) {
+                const auto resolved_base = resolve_base_form_id(entry.binding, plugins);
+                const auto original_ref = resolve_ref_form_id(entry.binding, plugins);
+                if (!resolved_base || *resolved_base != base_form_id || !original_ref) continue;
+                // An entry still carried in fresh inventory or still placed in fresh world items was not the one dropped.
+                const bool fresh_inventory = snapshot && snapshot->player().inventory_observation() != "unavailable";
+                const bool fresh_world = snapshot && snapshot->nearby_items_observation() != "cached" &&
+                                         snapshot->nearby_items_observation() != "unavailable";
+                if ((fresh_inventory && carried_in_inventory(*snapshot, entry)) ||
+                    (fresh_world && find_world_item(*snapshot, entry, false).has_value()))
+                    continue;
+                const auto dropped = std::ranges::find_if(candidates, [&](const DroppedItemCandidate& candidate) {
+                    return candidate.reference_form_id != 0 && candidate.base_form_id == base_form_id &&
+                           candidate.display_name == entry.name;
+                });
+                if (dropped == candidates.end()) continue;
+                if (dropped->reference_form_id == *original_ref) {
+                    entry.moved.reset();
+                } else if (core::valid_object_npc_moved_id(dropped->reference_form_id)) {
+                    entry.moved = dropped->reference_form_id;
+                } else {
+                    continue;
+                }
+                store_binding = to_store_binding(entry.binding);
+                store_moved = entry.moved;
+                store_name = entry.name;
+                break;
+            }
+        }
+        if (!store_binding) return false;
+        if (store_) (void)store_->set_moved(*store_binding, store_moved, store_name);
+        return true;
+    }
+
+    // Game thread: the world object NPC the player actively aims at or holds now, as the target of a typed or
+    // push-to-talk line. Never returns carried inventory items so human NPC targeting is never preempted.
     [[nodiscard]] std::optional<context::TargetContext> aimed(const core::RuntimeSnapshot& snapshot,
                                                               bool* is_private = nullptr) const {
         if (is_private) *is_private = false;
         std::scoped_lock lock{mutex_};
         if (entries_.empty()) return std::nullopt;
-        const auto item = core::aimed_bound_item(snapshot, [&](const core::TalkingObjectIdentity& identity) {
-            return find_entry(wire(identity)) != nullptr;
-        });
-        if (!item) return std::nullopt;
-        const auto* entry = find_entry(wire(item->identity));
-        if (!entry) return std::nullopt;
-        if (is_private) *is_private = entry->is_private;
-        return target(snapshot, *item, entry->name);
+
+        struct WorldMatch final {
+            const Entry* entry{};
+            core::Vec3 position{};
+            double distance{};
+            bool held{};
+        };
+        std::optional<WorldMatch> best_world;
+        for (const auto& entry : entries_) {
+            const auto found = find_world_item(snapshot, entry, true);
+            if (!found) continue;
+            if (!best_world || (found->held && !best_world->held) ||
+                (found->held == best_world->held && found->distance < best_world->distance)) {
+                best_world = WorldMatch{&entry, found->position, found->distance, found->held};
+            }
+        }
+        if (best_world) {
+            auto result = target_for_entry(snapshot, *best_world->entry, best_world->position, best_world->distance);
+            if (result) {
+                if (is_private) *is_private = best_world->entry->is_private;
+                return result;
+            }
+        }
+        return std::nullopt;
     }
 
-    // Game thread: the same object NPC reference, still held or within talking-object reach (a push-to-talk line may end
-    // after the player looks away). Never adopts another reference.
+    // Game thread: a carried inventory object NPC with talk_while_carried enabled, used only as a fallback when
+    // no aimed world object NPC and no human actor target is available.
+    [[nodiscard]] std::optional<context::TargetContext> carried(const core::RuntimeSnapshot& snapshot,
+                                                                bool* is_private = nullptr) const {
+        if (is_private) *is_private = false;
+        std::scoped_lock lock{mutex_};
+        for (const auto& entry : entries_) {
+            if (!entry.talk_while_carried || !carried_in_inventory(snapshot, entry)) continue;
+            if (auto result = target_for_entry(snapshot, entry, snapshot.player().position(), 0.0)) {
+                if (is_private) *is_private = entry.is_private;
+                return result;
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Game thread: the same object NPC (matched by original server identity), still within world address range or
+    // carried in inventory (when talk_while_carried is true). Never adopts another reference or recycled 0xFF FormID.
     [[nodiscard]] std::optional<context::TargetContext> locate(const core::RuntimeSnapshot& snapshot,
                                                                const context::ActorIdentity& identity,
                                                                bool* is_private = nullptr) const {
         if (is_private) *is_private = false;
         std::scoped_lock lock{mutex_};
-        for (const auto& candidate : core::talking_object_candidates(snapshot)) {
-            if (candidate.kind != core::TalkingObjectKind::item || candidate.form_id != identity.form().form_id() ||
-                !candidate.identity.ref_plugin || *candidate.identity.ref_plugin != identity.form().plugin() ||
-                (!candidate.held && candidate.distance > core::talking_object_address_range)) continue;
-            if (const auto* entry = find_entry(wire(candidate.identity))) {
-                if (is_private) *is_private = entry->is_private;
-                return target(snapshot, candidate, entry->name);
+        for (const auto& entry : entries_) {
+            if (!entry.binding.ref_plugin || !equal_ci(*entry.binding.ref_plugin, identity.form().plugin())) continue;
+            const auto server_id = resolve_ref_form_id(entry.binding, snapshot.loaded_plugins());
+            if (!server_id || *server_id != identity.form().form_id()) continue;
+            if (const auto world = find_world_item(snapshot, entry, false)) {
+                if (world->held || world->distance <= core::talking_object_address_range) {
+                    if (auto result = target_for_entry(snapshot, entry, world->position, world->distance)) {
+                        if (is_private) *is_private = entry.is_private;
+                        return result;
+                    }
+                }
+            }
+            if (entry.talk_while_carried && carried_in_inventory(snapshot, entry)) {
+                if (auto result = target_for_entry(snapshot, entry, snapshot.player().position(), 0.0)) {
+                    if (is_private) *is_private = entry.is_private;
+                    return result;
+                }
             }
         }
         return std::nullopt;
@@ -222,9 +388,6 @@ public:
         if (parsed.ec != std::errc{} || parsed.ptr != actor.form_id.data() + actor.form_id.size() || (form >> 24) == 0xFF) return false;
         const auto local = (form >> 24) == 0xFE ? (form & 0x00000FFFu) : (form & 0x00FFFFFFu);
         const auto wire_local = core::talking_object_wire_id(local);
-        const auto equal_ci = [](std::string_view a, std::string_view b) {
-            return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
-        };
         std::scoped_lock lock{mutex_};
         return std::ranges::any_of(entries_, [&](const Entry& entry) {
             return entry.is_private && entry.binding.ref_plugin && equal_ci(*entry.binding.ref_plugin, actor.origin_plugin) &&
@@ -246,7 +409,27 @@ private:
         protocol_native::NarratorObjectRef binding;
         std::string name;
         bool is_private{};
+        bool talk_while_carried{true};
+        // Non-persistent 0xFF world ref created when a carried item NPC is dropped; empty when still on original ref.
+        std::optional<std::uint32_t> moved;
     };
+
+    struct CreatedItem final {
+        std::uint32_t ref_form_id{};
+        std::string name;
+    };
+
+    struct WorldItemMatch final {
+        core::Vec3 position{};
+        double distance{};
+        bool held{};
+    };
+
+    [[nodiscard]] static bool equal_ci(std::string_view a, std::string_view b) noexcept {
+        return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+            return std::tolower(x) == std::tolower(y);
+        });
+    }
 
     [[nodiscard]] static bool clean(std::string_view value, std::size_t maximum) {
         if (!json::detail::valid_utf8(value)) return false;
@@ -257,6 +440,71 @@ private:
             if ((byte & 0xC0) != 0x80) ++characters;
         }
         return characters <= maximum;
+    }
+
+    [[nodiscard]] static std::optional<std::uint32_t> parse_wire_id(std::string_view text) noexcept {
+        if (text.size() != 10 || !text.starts_with("0x")) return std::nullopt;
+        std::uint32_t value{};
+        const auto [end, ec] = std::from_chars(text.data() + 2, text.data() + text.size(), value, 16);
+        if (ec != std::errc{} || end != text.data() + text.size()) return std::nullopt;
+        return value;
+    }
+
+    [[nodiscard]] static std::optional<std::uint32_t> plugin_local_ci(
+        std::uint32_t runtime_form_id, std::string_view origin_plugin, const std::vector<core::LoadedPlugin>& plugins) noexcept {
+        if (origin_plugin.empty()) return std::nullopt;
+        const auto plugin = std::ranges::find_if(plugins, [&](const core::LoadedPlugin& value) {
+            return equal_ci(value.name, origin_plugin);
+        });
+        if (plugin == plugins.end()) return std::nullopt;
+        std::uint32_t local{};
+        if (plugin->light) {
+            if (plugin->partial_index > 0x0FFFU || (runtime_form_id >> 12) != (0xFE000U | plugin->partial_index))
+                return std::nullopt;
+            local = runtime_form_id & 0x0FFFU;
+        } else {
+            if (plugin->compile_index >= 0xFEU || (runtime_form_id >> 24) != plugin->compile_index) return std::nullopt;
+            local = runtime_form_id & 0x00FFFFFFU;
+        }
+        return local == 0 ? std::nullopt : std::optional{local};
+    }
+
+    [[nodiscard]] static std::optional<std::uint32_t> resolve_plugin_form_id(
+        std::string_view plugin_name, std::uint32_t local_id, const std::vector<core::LoadedPlugin>& plugins) noexcept {
+        if (plugin_name.empty() || local_id == 0) return std::nullopt;
+        const auto plugin = std::ranges::find_if(plugins, [&](const core::LoadedPlugin& value) {
+            return equal_ci(value.name, plugin_name);
+        });
+        if (plugin == plugins.end()) return std::nullopt;
+        if (plugin->light) {
+            if (plugin->partial_index > 0x0FFFU || local_id > 0x0FFFU) return std::nullopt;
+            return ((0xFE000U | static_cast<std::uint32_t>(plugin->partial_index)) << 12) | local_id;
+        }
+        if (plugin->compile_index >= 0xFEU || local_id > 0x00FFFFFFU) return std::nullopt;
+        return (static_cast<std::uint32_t>(plugin->compile_index) << 24) | local_id;
+    }
+
+    [[nodiscard]] static std::optional<std::uint32_t> resolve_ref_form_id(
+        const protocol_native::NarratorObjectRef& binding, const std::vector<core::LoadedPlugin>& plugins) noexcept {
+        if (!binding.ref_plugin) return std::nullopt;
+        const auto local = parse_wire_id(binding.ref_id);
+        return local ? resolve_plugin_form_id(*binding.ref_plugin, *local, plugins) : std::nullopt;
+    }
+
+    [[nodiscard]] static std::optional<std::uint32_t> resolve_base_form_id(
+        const protocol_native::NarratorObjectRef& binding, const std::vector<core::LoadedPlugin>& plugins) noexcept {
+        const auto local = parse_wire_id(binding.base_id);
+        return local ? resolve_plugin_form_id(binding.base_plugin, *local, plugins) : std::nullopt;
+    }
+
+    [[nodiscard]] static std::optional<core::ObjectNpcBinding> to_store_binding(
+        const protocol_native::NarratorObjectRef& binding) {
+        if (!binding.ref_plugin) return std::nullopt;
+        const auto ref_local = parse_wire_id(binding.ref_id);
+        const auto base_local = parse_wire_id(binding.base_id);
+        if (!ref_local || !base_local) return std::nullopt;
+        core::ObjectNpcBinding value{*binding.ref_plugin, *ref_local, binding.base_plugin, *base_local};
+        return core::valid_object_npc_binding(value) ? std::optional{std::move(value)} : std::nullopt;
     }
 
     [[nodiscard]] static protocol_native::NarratorObjectRef wire(const core::TalkingObjectIdentity& identity) {
@@ -270,12 +518,75 @@ private:
         return found == entries_.end() ? nullptr : &*found;
     }
 
-    [[nodiscard]] static std::optional<context::TargetContext> target(const core::RuntimeSnapshot& snapshot,
-                                                                      const core::TalkingObjectCandidate& item, const std::string& name) {
+    // Matches the entry's current world placement in snapshot.nearby_items():
+    // - when `moved` is set: exact 0xFF runtime ref, count == 1, matching base, AND display_name == entry.name
+    //   (preventing a recycled 0xFF FormID from adopting another object);
+    // - otherwise: exact original plugin binding, count == 1.
+    [[nodiscard]] static std::optional<WorldItemMatch> find_world_item(const core::RuntimeSnapshot& snapshot,
+                                                                       const Entry& entry, bool require_aim_or_hold) {
+        const auto& plugins = snapshot.loaded_plugins();
+        const auto base_local = parse_wire_id(entry.binding.base_id);
+        const auto ref_local = parse_wire_id(entry.binding.ref_id);
+        if (!base_local || !ref_local || !entry.binding.ref_plugin) return std::nullopt;
+
+        std::optional<WorldItemMatch> best;
+        for (const auto& item : snapshot.nearby_items()) {
+            if (item.count != 1 || !item.valid()) continue;
+            if (require_aim_or_hold && !item.held && !(item.looking_at && item.distance <= core::talking_object_look_range))
+                continue;
+            if (!equal_ci(item.base_origin_plugin, entry.binding.base_plugin)) continue;
+            const auto item_base = plugin_local_ci(item.base_form_id, item.base_origin_plugin, plugins);
+            if (!item_base || *item_base != *base_local) continue;
+
+            bool matched = false;
+            if (entry.moved) {
+                matched = !item.reference_origin_plugin.has_value() && item.reference_id == *entry.moved &&
+                          !entry.name.empty() && item.display_name == entry.name;
+            } else {
+                if (item.reference_origin_plugin && equal_ci(*item.reference_origin_plugin, *entry.binding.ref_plugin)) {
+                    const auto item_ref = plugin_local_ci(item.reference_id, *item.reference_origin_plugin, plugins);
+                    matched = item_ref && *item_ref == *ref_local;
+                }
+            }
+            if (!matched) continue;
+            if (!best || (item.held && !best->held) || (item.held == best->held && item.distance < best->distance))
+                best = WorldItemMatch{item.position, item.distance, item.held};
+        }
+        return best;
+    }
+
+    // True when player inventory holds exactly one count-1 item matching the bound base and custom display name.
+    [[nodiscard]] static bool carried_in_inventory(const core::RuntimeSnapshot& snapshot, const Entry& entry) {
+        const auto base_local = parse_wire_id(entry.binding.base_id);
+        if (!base_local || entry.name.empty()) return false;
+        const auto& plugins = snapshot.loaded_plugins();
+        std::size_t matches{};
+        bool single{};
+        for (const auto& item : snapshot.player().inventory()) {
+            if (!item.valid()) continue;
+            if (!equal_ci(item.origin_plugin, entry.binding.base_plugin)) continue;
+            const auto local = plugin_local_ci(item.form_id, item.origin_plugin, plugins);
+            if (!local || *local != *base_local) continue;
+            if (item.display_name != entry.name) continue;
+            ++matches;
+            single = (item.count == 1);
+            if (matches > 1) return false;
+        }
+        return matches == 1 && single;
+    }
+
+    // Always identifies the NPC by its original binding's resolved runtime FormID (never a moved 0xFF FormID),
+    // while carrying the item's current world position/distance (or player position at distance 0 while carried).
+    [[nodiscard]] static std::optional<context::TargetContext> target_for_entry(
+        const core::RuntimeSnapshot& snapshot, const Entry& entry, core::Vec3 position, double distance) {
+        if (!entry.binding.ref_plugin) return std::nullopt;
+        const auto server_form_id = resolve_ref_form_id(entry.binding, snapshot.loaded_plugins());
+        if (!server_form_id) return std::nullopt;
         try {
-            return context::TargetContext{context::ActorIdentity{context::FormIdentity{item.form_id, *item.identity.ref_plugin},
-                context::PlaythroughIdentity{snapshot.player().playthrough_id()}}, name, item.position, item.distance,
-                snapshot.generation(), snapshot.frame()};
+            return context::TargetContext{
+                context::ActorIdentity{context::FormIdentity{*server_form_id, *entry.binding.ref_plugin},
+                                       context::PlaythroughIdentity{snapshot.player().playthrough_id()}},
+                entry.name, position, distance, snapshot.generation(), snapshot.frame()};
         } catch (const std::exception&) {
             return std::nullopt;
         }
@@ -288,7 +599,7 @@ private:
     // Network worker, the only registration in flight.
     void register_item(const protocol_native::Identity& actor, const protocol_native::NarratorObjectRef& binding,
                        const std::string& playthrough, const std::string& bio, bool is_private, const std::string& voice_id,
-                       const core::CancellationToken& cancellation) {
+                       std::uint32_t ref_form_id, const core::CancellationToken& cancellation) {
         RequestOutcome outcome;
         try {
             outcome = client_.send_npc_add([&](const protocol_native::EventContext& event) {
@@ -306,7 +617,21 @@ private:
             if (auto entry = protocol_native::object_npc_entry(*status); entry && entry->binding == binding) {
                 {
                     std::scoped_lock lock{mutex_};
-                    entries_.push_back({entry->binding, entry->name, entry->is_private});
+                    const auto existing = std::ranges::find_if(entries_, [&](const Entry& value) {
+                        return value.binding == entry->binding;
+                    });
+                    if (existing != entries_.end()) {
+                        existing->name = entry->name;
+                        existing->is_private = entry->is_private;
+                        existing->talk_while_carried = entry->talk_while_carried;
+                    } else {
+                        entries_.push_back({entry->binding, entry->name, entry->is_private, entry->talk_while_carried, std::nullopt});
+                    }
+                    if (ref_form_id != 0) pending_created_.push_back({ref_form_id, entry->name});
+                }
+                if (store_) {
+                    if (const auto sb = to_store_binding(entry->binding))
+                        (void)store_->upsert(core::ObjectNpcRecord{*sb, std::nullopt, entry->name});
                 }
                 notify_(entry->name + (entry->is_private ? " is now a private NPC. Look at it or hold it to talk"
                                                          : " is now an NPC. Look at it or hold it to talk"));
@@ -324,7 +649,7 @@ private:
         else notify_("SYNTH could not confirm the new NPC " + name + "; check the server's NPC list");
     }
 
-    // Network worker: replaces the known object NPCs with the playthrough's listing.
+    // Network worker: replaces the known object NPCs with the playthrough's listing while preserving moved 0xFF refs.
     void list(const std::string& playthrough) {
         try {
             const auto outcome = client_.send_npc_add([&](const protocol_native::EventContext& event) {
@@ -335,9 +660,16 @@ private:
             for (const auto& line : outcome.lines)
                 if (const auto* status = std::get_if<protocol_native::Status>(&line.payload))
                     if (auto entry = protocol_native::object_npc_entry(*status))
-                        listed.push_back({entry->binding, entry->name, entry->is_private});
+                        listed.push_back({entry->binding, entry->name, entry->is_private, entry->talk_while_carried, std::nullopt});
             {
                 std::scoped_lock lock{mutex_};
+                for (auto& item : listed) {
+                    if (const auto* prev = find_entry(item.binding); prev && prev->moved) {
+                        item.moved = prev->moved;
+                    } else if (store_) {
+                        if (const auto sb = to_store_binding(item.binding)) item.moved = store_->moved_for(*sb);
+                    }
+                }
                 // A registration that finished meanwhile is already in the listing or is kept.
                 for (auto& entry : entries_)
                     if (std::ranges::none_of(listed, [&](const auto& seen) { return seen.binding == entry.binding; }))
@@ -354,9 +686,12 @@ private:
     const std::atomic_bool& terminal_;
     const core::CancellationToken session_;
     const Notify notify_;
-    std::atomic_bool busy_{}, listing_{}, listed_{};
+    core::ObjectNpcStore* store_{};
+    std::atomic_bool busy_{}, listing_{}, listed_{}, refresh_requested_{};
     tasks::TaskLanes::Clock::time_point next_listing_{};  // Game thread only.
     mutable std::mutex mutex_;
+    CreatedHook on_created_;
+    std::vector<CreatedItem> pending_created_;
     std::vector<Entry> entries_;
 };
 

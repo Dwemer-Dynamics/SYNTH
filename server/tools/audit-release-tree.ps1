@@ -46,6 +46,8 @@ try {
         '^logs/',
         '^log/(?!\.gitkeep$)',
         '^conf/conf\.php$',
+        '^\.phpunit\.result\.cache$',
+        '^cache/.*\.lock$',
         '\.(?:bak|orig|swp|swo|tmp|log)$'
     )
 

@@ -39,7 +39,8 @@
                     },
                     "rpc_game": {
                         "token": "<string>"
-                    }
+                    },
+                    "place_names": true
                 },
                 "context_sequence": 0
             },

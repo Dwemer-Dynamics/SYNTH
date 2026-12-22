@@ -25,6 +25,7 @@
 #include "fallout/flat/flat_quest_choices.hpp"
 #include "fallout/flat/flat_reading_events.hpp"
 #include "fallout/flat/flat_world_events.hpp"
+#include "fallout/flat/flat_object_npc_hooks.hpp"
 #include "fallout/flat/flat_detail_events.hpp"
 #include "fallout/flat/flat_activation_events.hpp"
 #include "fallout/flat/flat_perk_events.hpp"
@@ -617,6 +618,9 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
                 synth::adapters::commonlib::with_nearby_equipment(*enriched, form_id));
         return enriched;
     });
+    session->set_object_npc_created_hook([](std::uint32_t ref_form_id, const std::string& name) {
+        (void)synth::adapters::flat_object_npc_hooks::apply_creation_name_and_glow(ref_form_id, name);
+    });
     next_profile_refresh = now +
         std::chrono::minutes{session->configuration().behavior.dynamic_profile_minutes};
     next_context_publish = now + std::chrono::seconds{2};
@@ -756,6 +760,32 @@ void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFac
 // Re-read after native capture or Send, which can leave a different draft pending.
 bool chat_composing() noexcept {
     return flat_menu::active() || synth::ui::Chatbox::is_open() || synth::ui::Chatbox::has_submission();
+}
+
+// Game thread: resolve player-dropped items against registered Object NPCs and update their moved 0xFF reference.
+void process_object_npc_drops(const std::vector<synth::adapters::FlatWorldEvents::DroppedItem>& dropped,
+                              synth::core::SnapshotClock::time_point now) {
+    if (dropped.empty() || !session || !runtime || !session->object_npcs_ready() || !session->has_object_npcs()) return;
+    const auto* owner_session = session.get();
+    const auto generation = runtime->generation();
+    auto scene = runtime->capture_snapshot(now, synth::runtime::RuntimeCapturePurpose::actor_events);
+    if (session.get() != owner_session || runtime->generation() != generation || !scene || scene->generation() != generation)
+        return;
+    for (const auto& drop : dropped) {
+        const auto names = session->object_npc_names_for_base(drop.base_form_id, scene->loaded_plugins());
+        if (names.empty()) continue;
+        std::vector<synth::client::ObjectNpcs::DroppedItemCandidate> candidates;
+        for (const auto& expected_name : names) {
+            if (auto resolved = synth::adapters::flat_object_npc_hooks::resolve_dropped_item(
+                    drop.reference_form_id, drop.base_form_id, expected_name)) {
+                candidates.push_back(std::move(*resolved));
+            }
+        }
+        if (!candidates.empty() &&
+            session->on_object_npc_dropped(drop.base_form_id, scene->loaded_plugins(), candidates, scene.get())) {
+            REX::INFO("SYNTH object_npc_moved base={:08X} from_event={}", drop.base_form_id, drop.reference_form_id != 0);
+        }
+    }
 }
 
 void pump_runtime_impl(bool& dub_checked) {
@@ -1343,6 +1373,7 @@ void pump_runtime_impl(bool& dub_checked) {
             session->pump_reading_events();
         }
         if (!session->world_events_ready()) {
+            const auto dropped = synth::adapters::FlatWorldEvents::take_dropped_items();
             synth::adapters::FlatWorldEvents::reset();
             synth::adapters::FlatDetailEvents::reset();
             synth::adapters::FlatActivationEvents::reset();
@@ -1350,11 +1381,13 @@ void pump_runtime_impl(bool& dub_checked) {
             synth::adapters::FlatMagazineEvents::reset();
             synth::adapters::FlatSpeechChallengeEvents::reset();
             synth::ModEvents::get().open(0);
+            if (!dropped.empty()) process_object_npc_drops(dropped, now);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
             auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes,session->configuration().behavior.pickup_min_value);
+            if (!polled.dropped_items.empty()) process_object_npc_drops(polled.dropped_items, now);
             // Small deeds only after the server's detail_events grant (settlement work and gathering after detail_events_v2,
             // addiction after detail_events_v3, survival illness after illness_events): an older server refuses the whole
             // list over them.
@@ -2500,6 +2533,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         drop_pip_vision_capture();
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
+        synth::core::object_npc_store().clear();
         synth::adapters::commonlib::save_context_store.begin_load();
         // A load moves time and the player; the fast-travel sample must not compare across it.
         synth::adapters::FlatWorldEvents::reset();
@@ -2533,6 +2567,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         return;
     case F4SE::MessagingInterface::kNewGame: {
         drop_pip_vision_capture();
+        synth::core::object_npc_store().clear();
         synth::adapters::FlatWorldEvents::reset();
         synth::adapters::FlatDetailEvents::reset();
         synth::adapters::FlatActivationEvents::reset();
