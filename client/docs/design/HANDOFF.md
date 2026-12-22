@@ -126,7 +126,8 @@ calendar advance, player update and another live inspection precede the result. 
 
 The dialog is CHIM 4's Interact chooser adapted to Fallout (V205). Describe What You Do takes up to 1000 bytes;
 the item dropdown lists the frozen rows under Weapons, Apparel, Aid and Ammo, plus unequipped Misc items for a
-described action only. Compare and Give appear only for a transfer row. Send resumes the game and submits the text
+described action only. Compare and Give appear only for a transfer row. With no movable item the server still
+grants `interact.offer.v1` and the chooser opens with No Item, as in CHIM 4. Send resumes the game and submits the text
 to the wheel recipient as an `input_text` action turn (`payload.player_action`) in a spoken mode; the server keeps it
 as `*text* (using item)` and never voices it. Any other mode, Everyone or a busy pipeline shows Not sent. Send
 itself moves no item.

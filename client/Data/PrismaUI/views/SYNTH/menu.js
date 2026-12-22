@@ -443,8 +443,8 @@
         }
         if (!picker.open) return;
         const name = byId('npc-wheel-name').textContent;
-        if (data.state === 'choose' && Array.isArray(data.items) && data.items.length && data.items.length <= 512 &&
-            data.items.every(validItem)) {
+        // An empty list still opens the chooser: the player can describe an action with no item, as in CHIM 4.
+        if (data.state === 'choose' && Array.isArray(data.items) && data.items.length <= 512 && data.items.every(validItem)) {
             if (!fields.hidden) return;
             offered = data.items;
             chosen = -1;

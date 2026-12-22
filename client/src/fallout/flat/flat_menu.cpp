@@ -887,7 +887,8 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             if (!clear()) return fail();
             if (!rows) {
                 picker->step = Step::result;
-                return publish(epoch, codec.interactState("empty")) || fail();
+                // No movable item still yields an empty list; a null offer means the wheel is no longer current.
+                return publish(epoch, codec.interactState("unavailable")) || fail();
             }
             // Bind the recipient side before pausing. Zero means absent from a complete inventory.
             const auto& actor = *std::ranges::find(scene->actors(), target.form_id, &core::ActorSnapshot::form_id);
