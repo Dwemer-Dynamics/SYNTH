@@ -49,7 +49,7 @@ reader and the flag; see [LOCATION-CATALOG.md](LOCATION-CATALOG.md).
 | In-game chat (history, drawers, mood, Continue Speaking, delete) | Flat ImGui chatbox and Control menu; nothing in VR | partial | P48 |
 | In-game NPC editor and embedded server pages | Web UI only | missing | P48 |
 | Hypnosis, Cheat console execution, Smart Wait, Director | Chat mode names only | missing | P18, P06 |
-| Interact chooser | — | missing | P19 |
+| Interact chooser | Flat wheel: describe what you do with an optional item (no magic), or compare and give; the NPC reacts in an ordinary turn. No planned effects or compositions | partial (not in-game verified) | P19 |
 | Open mic (picker, ducking, calibration) | Picker (flat page; VR INI), barge-in duck and calibration; see [SPEECH-POLISH.md](SPEECH-POLISH.md) | parity (not in-game verified) | P49 |
 | Lip sync, facial animation, head tracking, gestures | Jaw from the audio envelope, one-shot facing; flat exchange-long head tracking and vanilla voice hold (P49); flat player attention: the addressed NPC looks at the player from Send until its reply (A86-4). Flat speech.gesture.v1 covers eight reviewed idles with optional lower-face accents | partial | P49 |
 | end_conversation really ends the conversation (CHIM_4 #617) | After its closing line the NPC's hold and player-attention head turn end, it leaves a group conversation (others go on), and on flat its own AI re-evaluates its package unless a scene, combat or quest package has it; the outcome word rides in the receipt detail (A87-1). VR releases hold and attention only | parity (not in-game verified) | A87-1 |

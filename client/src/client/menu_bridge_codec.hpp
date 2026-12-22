@@ -616,12 +616,41 @@ public:
         return last_ = request;
     }
 
+    // One described Interact action while paused: the text, an offered row (zero for none) and its amount.
+    struct Describe final {
+        Id request{}, row{}, amount{};
+        std::string text;
+    };
+    [[nodiscard]] std::optional<Describe> selectDescribe(std::string_view raw) {
+        const auto data = parse(raw);
+        if (!data || chat_ || data->as_object().size() != 10 || field(*data, "action") != "describe" ||
+            field(*data, "page") != page_ || field(*data, "token") != token_ ||
+            field(*data, "generation") != std::to_string(opening_.generation.value()) ||
+            field(*data, "opening") != std::to_string(opening_.serial)) return {};
+        const auto* row = data->find("row");
+        Describe describe{number(*data, "request"), number(*data, "row"), number(*data, "amount"), field(*data, "text")};
+        // Row zero is a valid "No Item"; never coerce a missing or malformed row to it.
+        if (!row || !std::holds_alternative<Id>(row->storage()) || describe.request <= last_ || describe.row > 512 ||
+            !describe.amount || describe.amount > 1000000 || !text(describe.text, 1000)) return {};
+        last_ = describe.request;
+        return describe;
+    }
+
     Bridge& interactBridge() { return bridge_; }
-    std::string interactState(const char* state, const Bridge::InteractRows& rows = {}, Id count = 0) const {
+    // Transfer rows come first and alone can be compared or given; extra rows are offered for a described action only.
+    std::string interactState(const char* state, const Bridge::InteractRows& rows = {}, Id count = 0,
+                              const Bridge::InteractRows& extras = {}) const {
+        const auto kind = [](std::uint16_t type) {
+            return type == 0x2B ? "weapon" : type == 0x1D ? "apparel" : type == 0x30 ? "aid" : type == 0x2C ? "ammo" : "misc";
+        };
         Array items;
-        for (const auto& item : rows) {
-            if (items.size() == 256) break;
-            items.emplace_back(Object{{"name", item.display_name}, {"count", Id{item.count}}});
+        // At most 256 transfer rows, as before, so an extra row's ordinal is always the shown transfer count plus its index.
+        for (const auto* list : {&rows, &extras}) {
+            for (const auto& item : *list) {
+                if (items.size() == (list == &rows ? 256U : 512U)) break;
+                items.emplace_back(Object{{"name", item.display_name}, {"count", Id{item.count}}, {"kind", kind(item.form_type)},
+                    {"value", Id{static_cast<std::uint32_t>(std::max(item.value, 0))}}, {"transfer", list == &rows}});
+            }
         }
         return message("interactState", {{"state", state}, {"items", std::move(items)}, {"count", count}});
     }

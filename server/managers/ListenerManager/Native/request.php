@@ -496,7 +496,8 @@ function synth_adapt_json_input_payload_for_pipeline(array &$gameRequest): array
     }
 
     $player = synth_sanitize_pipeline_input_fragment($player);
-    $text = synth_sanitize_pipeline_input_fragment($text);
+    $text = synth_sanitize_pipeline_input_fragment(
+        \Synth\Managers\InteractManager\PlayerAction::historyText(\Synth\Bootstrap::requestEvent()["json"] ?? [], $text));
     $target = synth_sanitize_pipeline_input_fragment(str_replace(["(", ")"], " ", $target));
 
     $display = $player !== "" ? "{$player}: {$text}" : $text;

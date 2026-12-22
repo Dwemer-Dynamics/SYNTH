@@ -324,10 +324,23 @@
         <p class="interact-target"></p>
         <p id="interact-status" role="status"></p>
         <div id="interact-fields" hidden>
-            <label>Item<select id="interact-item"></select></label>
-            <label>Quantity<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
-            <button id="interact-compare" title="Resumes the game">Compare</button>
+            <label for="interact-intent" class="interact-describe-label">Describe What You Do</label>
+            <textarea id="interact-intent" rows="3" spellcheck="false"
+                      placeholder="Hand over the Stimpak and help patch the wound."></textarea>
+            <div class="interact-describe-row">
+                <button id="interact-item" class="interact-chip" type="button" aria-haspopup="listbox"
+                        aria-expanded="false" aria-controls="interact-picker">No Item</button>
+                <label id="interact-amount-wrap" hidden>Quantity<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
+                <span id="interact-bytes" aria-hidden="true"></span>
+            </div>
+            <div id="interact-picker" hidden>
+                <input id="interact-picker-search" type="search" placeholder="Search" aria-label="Search items">
+                <ul id="interact-picker-list" role="listbox" aria-label="Items"></ul>
+            </div>
+            <p class="interact-hint" aria-hidden="true">Shift+Enter for a new line</p>
+            <button id="interact-compare" type="button" title="Resumes the game" hidden>Compare</button>
             <button id="interact-give" type="button" title="Resumes the game" hidden>Give</button>
+            <button id="interact-send" type="button" title="Resumes the game">Send</button>
         </div>
         <button id="interact-close" autofocus>Cancel</button>
     </dialog>

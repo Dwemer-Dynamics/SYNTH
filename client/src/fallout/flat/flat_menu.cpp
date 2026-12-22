@@ -282,9 +282,14 @@ struct Picker {
     enum class Step { prepare, acquiring, choosing, releasing, resume, recording, result };
     Step step{Step::prepare};
     std::shared_ptr<const core::MenuBridge::InteractRows> rows;
+    // Misc items offered only for a described action; they never reach the transfer path.
+    std::shared_ptr<const core::MenuBridge::InteractRows> extras;
     std::uint64_t ticks{}, request{};
     bool verified{};
     std::map<std::uint32_t, std::uint64_t> recipientCounts;
+    // A described action waits for the resume, then goes to the recipient as an action turn.
+    std::optional<protocol_native::PlayerAction> action;
+    std::string text;
 };
 std::optional<Picker> picker;
 std::shared_ptr<Exchange::Read> compareOffer;
@@ -824,6 +829,14 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             // Bind the recipient side before pausing. Zero means absent from a complete inventory.
             const auto& actor = *std::ranges::find(scene->actors(), target.form_id, &core::ActorSnapshot::form_id);
             for (const auto& item : actor.inventory()) picker->recipientCounts[item.form_id] += item.count;
+            core::MenuBridge::InteractRows extras;
+            std::map<std::uint32_t, unsigned> bases;
+            for (const auto& item : scene->player().inventory()) ++bases[item.form_id];
+            for (const auto& item : scene->player().inventory()) {
+                if (item.valid() && item.form_type == 0x23 && item.form_id != 0xF && !item.equipped && bases[item.form_id] == 1)
+                    extras.push_back(item);
+            }
+            picker->extras = std::make_shared<const core::MenuBridge::InteractRows>(std::move(extras));
             picker->rows = std::move(rows);
             picker->step = Step::acquiring;
             exchange->expires = Clock::now() + std::chrono::seconds{2};
@@ -843,11 +856,29 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             if (pause != Pause::held) return fail();
             picker->step = Step::choosing;
             exchange->expires = Clock::now() + std::chrono::seconds{30};
-            return publish(epoch, codec.interactState("choose", *picker->rows)) || fail();
+            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras)) || fail();
         }
         if (picker->step == Step::choosing) {
             if (pause != Pause::held) return fail();
             if (input.command.empty()) return true;
+            if (auto describe = codec.selectDescribe(input.command)) {
+                // Resolve the ordinal against the rows the page was shown: transfer rows first, then the extras.
+                const auto shown = std::min<std::size_t>(picker->rows->size(), 256);
+                const core::InventoryItemSnapshot* item{};
+                if (describe->row && describe->row <= shown) item = &(*picker->rows)[describe->row - 1];
+                else if (describe->row > shown && describe->row - shown <= std::min(picker->extras->size(), 512 - shown))
+                    item = &(*picker->extras)[describe->row - shown - 1];
+                if ((describe->row && !item) || (item && describe->amount > item->count) || !current() ||
+                    Inspection::observe(page.serial) != Pause::held) return fail();
+                picker->action = protocol_native::PlayerAction{item ? item->display_name : std::string{},
+                                                               item ? static_cast<std::uint32_t>(describe->amount) : 0U};
+                picker->text = std::move(describe->text);
+                picker->request = describe->request;
+                picker->step = Step::releasing;
+                exchange->expires = Clock::now() + std::chrono::seconds{5};
+                Inspection::release(page.serial);
+                return true;
+            }
             picker->request = codec.selectInteract(input.command, target.session);
             if (!picker->request || !current() || Inspection::observe(page.serial) != Pause::held) return fail();
             picker->step = Step::releasing;
@@ -862,6 +893,26 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             picker->ticks = Inspection::resumedTicks(target.playthrough_id, true);
             if (!picker->ticks) return true;
             if (!expected_echo.empty()) return true;
+            if (picker->action) {
+                // Only a spoken mode carries an action; the page shows Not sent for anything else.
+                picker->step = Step::result;
+                exchange->expires = Clock::now() + std::chrono::seconds{15};
+                Inspection::release(0);
+                const auto controls = owner.control_state();
+                auto draft = target;
+                draft.conversation_mode = controls.selection.mode;
+                draft.conversation_model_slot = controls.selection.model_slot;
+                const auto scene = capture();
+                const bool sent = scene && !controls.pending && !controls.everyone &&
+                    protocol_native::player_mood_mode(controls.selection.mode) &&
+                    owner.submit_text(scene, std::move(picker->text), &draft, nullptr, false, &*picker->action);
+                if (!view || epoch != serial) return true;
+                if (sent) {
+                    close();
+                    return true;
+                }
+                return publish(epoch, codec.interactState("refused")) || fail();
+            }
             picker->step = Step::resume;
             // Require a document echo sent after the menu close, including on a fast server.
             next_probe = Clock::now();

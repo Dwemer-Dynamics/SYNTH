@@ -1434,7 +1434,8 @@ public:
 
     [[nodiscard]] RequestOutcome send_text(std::string text, LineCallback callback = {},
                                             ContextBinding binding = {}, const protocol_native::ControlSelection& selection = {},
-                                            protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked) {
+                                            protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
+                                            const protocol_native::PlayerAction* action = nullptr) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1457,7 +1458,7 @@ public:
             generation = generation_;
             bind_player_route(turn_id, selection);
             body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent,
-                                                      text_origin_negotiated_.load(std::memory_order_acquire));
+                                                      text_origin_negotiated_.load(std::memory_order_acquire), action);
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
     }

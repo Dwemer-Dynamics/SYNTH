@@ -390,6 +390,12 @@ connections. After the same init acknowledgment, the headset sends `runtime_vari
 hold after the cost notice. Only an unchanged choice for the same placed target uses `selected_reply`.
 Clipboard replacements follow ordinary Auto Chat rewriting. This grant gives no desktop profile access.
 
+The flat wheel's Interact dialog sends a described action as one bound `input_text` with `payload.player_action`:
+`{}` with no item, or `{"item": "<display name>", "count": <1-1000000>}`. It needs `menu.profile_scene.v1` and
+`action.inventory_observation` (no capability of its own: the manifest is full), a spoken `control.mode` (STANDARD,
+WHISPER, CLOSE or SHOUT) and no `intent`, `selected_reply` or `audience_intent`. The server keeps the line as
+`*<text>* (using <item> x<count>)` and asks the NPC to react to an action, not speech. Nothing moves an item.
+
 Flat v2 clients listing `speech.name_targeting.v1` may also list `speech.text_origin.v1`. Only after an
 init status grants `text_origin: true` do they include `payload.text_origin` on every `input_text`.
 Use `voice` for a resent transcript (including fallback) and `typed` for ordinary text. The grant is independent

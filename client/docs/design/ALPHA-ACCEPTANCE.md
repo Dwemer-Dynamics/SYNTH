@@ -130,6 +130,9 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
   menu creation, Escape, focus loss, another menu, save, load, Stop, disconnect, frozen calendar,
   stale authorization and same-count stack replacement. Require no result after interruption.
 - Verify inventory conservation, focus restoration, older peers and unchanged Exchange.
+- Describe What You Do (V205): send with no item, a transfer row and a Misc row; check the NPC reacts to an action,
+  history keeps `*text* (using item)`, Not sent in Auto Chat or Narrator mode, Escape closes the item list first,
+  and an unsent description returns at the next opening.
 
 ## Compact chat drawer
 

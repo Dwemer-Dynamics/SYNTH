@@ -2169,8 +2169,13 @@ public:
 
     [[nodiscard]] bool submit_text(Snapshot snapshot, std::string text,
                                   const integration::PromptTarget* retained = nullptr,
-                                  bool (*chat_composing)() noexcept = nullptr, bool suggested = false) {
+                                  bool (*chat_composing)() noexcept = nullptr, bool suggested = false,
+                                  const protocol_native::PlayerAction* action = nullptr) {
         if (suggested && (!retained || narrator_.talking() || text.empty() || text.front() == '/')) return false;
+        // A described Interact action is never a slash command or private narrator line.
+        if (action && (suggested || !retained || narrator_.talking() ||
+            text.find_first_not_of(" \t\r\n\v\f") == std::string::npos || text[text.find_first_not_of(" \t\r\n\v\f")] == '/'))
+            return false;
         if (!snapshot || !PlayerDialogue::text_within_bounds(text) ||
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) {
             return false;
@@ -2209,6 +2214,22 @@ public:
         auto turn = dialogue_.admit_text(*snapshot, std::move(text), retained, client_.native_turn_ready(),
                                          current_controls());
         if (!turn) return false;
+        // A described action goes only to its exact wheel recipient, in a spoken mode, as an action turn.
+        if (action) {
+            if (turn->command != PlayerDialogue::TextCommand::text || turn->object_npc || !turn->target ||
+                turn->intent != protocol_native::TextIntent::unmarked || !protocol_native::player_mood_mode(turn->controls.mode) ||
+                turn->controls.audience != protocol_native::AudienceIntent::normal ||
+                turn->target->identity().form().form_id() != retained->form_id) return false;
+            const auto player = snapshot->player();
+            const auto target = identity(*turn->target);
+            if (client_.player_mood_ready()) turn->controls.mood = player_mood_;
+            if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent, nullptr,
+                                      false, *action))
+                return false;
+            attend_player(target, player, turn->controls, current_turn_token());
+            last_addressed_ = editor_identity(*turn->target);
+            return true;
+        }
         // A suggested line must still resolve to its exact direct recipient after ordinary admission.
         if (suggested && (!suggestions_allowed() || turn->object_npc || !turn->target ||
             turn->controls.mode != "AUTOCHAT" || turn->intent != protocol_native::TextIntent::unmarked ||
@@ -2368,7 +2389,8 @@ private:
     [[nodiscard]] bool queue_text_for_actor(Snapshot snapshot, std::string text, protocol_native::Identity target,
                                           std::optional<protocol_native::ControlSelection> retained_controls = {},
                                           protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
-                                          bool (*chat_composing)() noexcept = nullptr, bool object_npc = false) {
+                                          bool (*chat_composing)() noexcept = nullptr, bool object_npc = false,
+                                          std::optional<protocol_native::PlayerAction> action = {}) {
         const auto controls = retained_controls.value_or(server_control_.state().selection);
         const bool private_object = controls.private_object || (object_npc && object_npcs_.is_private_actor(target));
         // Auto Chat watches only typed and voice turns; external Ask and prompts are refused, never rerouted.
@@ -2395,7 +2417,7 @@ private:
                 }
             } catch (...) { /* Optional admission cannot discard player input. */ }
         }
-        if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner)) {
+        if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner, std::move(action))) {
             if (current_turn_token().same_owner(owner)) speech_.cancel_filler();
             return false;
         }

@@ -116,6 +116,14 @@
     }
   },
   "$defs": {
+    "player_action": {
+      "$comment": "A described Interact action: empty, or the chosen inventory item's display name and amount",
+      "type": "object", "additionalProperties": false, "properties": {
+        "item": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^.*\\S.*$"},
+        "count": {"type": "integer", "minimum": 1, "maximum": 1000000}
+      },
+      "if": {"required": ["item"]}, "then": {"required": ["count"]}, "else": {"not": {"required": ["count"]}}
+    },
     "name_candidates": {
       "type": "array",
       "minItems": 2,
@@ -3272,6 +3280,19 @@
           "capabilities": {"allOf": [{"contains": {"const": "dialogue.vr_suggestions.v1"}}, {"contains": {"const": "control.menu"}}]}
         }}
       ]}
+    },
+    {
+      "$comment": "player-action: a described Interact action from the flat wheel rides on the wheel's grants (the v2 manifest is full)",
+      "if": {"properties": {"payload": {"required": ["player_action"]}}, "required": ["payload"]},
+      "then": {"required": ["context_sequence"], "properties": {
+        "type": {"const": "input_text"}, "protocol_version": {"const": 2}, "runtime_variant": {"const": "flat"},
+        "context_sequence": {"minimum": 1},
+        "capabilities": {"allOf": [{"contains": {"const": "menu.profile_scene.v1"}}, {"contains": {"const": "action.inventory_observation"}}]},
+        "payload": {"not": {"anyOf": [{"required": ["intent"]}, {"required": ["selected_reply"]}, {"required": ["audience_intent"]}]}, "properties": {
+          "control": {"properties": {"mode": {"enum": ["STANDARD", "WHISPER", "CLOSE", "SHOUT"]}}},
+          "player_action": {"$ref": "#/$defs/player_action"}
+        }}
+      }}
     },
     {
       "if": {"properties": {"capabilities": {"contains": {"const": "speech.text_origin.v1"}}}},
