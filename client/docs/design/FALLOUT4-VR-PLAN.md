@@ -178,6 +178,9 @@ The Dialectic parity experience remains the target in VR, with these adaptations
 
 - No synchronous HTTP, decoding, database, or model work on the game/render thread.
 - VR periodic context scans use separate frequency and entity budgets from flat mode.
+- V07 nearby-actor discovery (implemented, headset proof pending): each VR capture reads the high process
+  tier whole, the 64 retained actors, and at most 256 rolling handles from the middle-high, middle-low and
+  low tiers. A newly loaded actor outside the high tier appears within ceil(those handles / 256) captures.
 - Measure frame-time cost at idle, during target scans, during streaming, with group dialogue, and
   in dense settlements/combat. Record p50/p95/p99 adapter time and dropped/deferred work.
 - Backpressure drops/coalesces stale low-priority snapshots before it delays a current frame.
