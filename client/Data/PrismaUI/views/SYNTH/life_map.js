@@ -164,6 +164,8 @@
         let palette = {};
 
         readPalette();
+        // theme.js announces a new hue; the canvas reads its colours again.
+        document.addEventListener('synththeme', () => { readPalette(); draw(); });
         renderChrome();
 
         function readPalette() {

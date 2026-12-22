@@ -428,7 +428,10 @@ void save_calibrated_sensitivity() {
 void publish_ui_configuration() {
     if (!local_configuration && session)
         local_configuration = std::make_shared<const synth::config::Config>(session->configuration());
-    if (local_configuration) flat_menu::set_scale(local_configuration->menu_scale);
+    if (local_configuration) {
+        flat_menu::set_scale(local_configuration->menu_scale);
+        synth::ui::theme::set(local_configuration->theme_colour);
+    }
     synth::ui::MenuFramework::publish(local_configuration);
 }
 
@@ -604,6 +607,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     if (local_configuration) {
         auto effective = session->configuration();
         effective.menu_scale = local_configuration->menu_scale;
+        effective.theme_colour = local_configuration->theme_colour;
         effective.hud_corners = local_configuration->hud_corners;
         effective.hotkeys = local_configuration->hotkeys;
         effective.server.connection_notice = local_configuration->server.connection_notice;
@@ -656,6 +660,7 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
             auto session_settings = session->configuration();
             // Hotkeys are game-thread-owned; active workers retain their immutable session config.
             session_settings.menu_scale = local_configuration->menu_scale;
+            session_settings.theme_colour = local_configuration->theme_colour;
             session_settings.hud_corners = local_configuration->hud_corners;
             session_settings.hotkeys = local_configuration->hotkeys;
             session_settings.behavior.auto_portraits = local_configuration->behavior.auto_portraits;

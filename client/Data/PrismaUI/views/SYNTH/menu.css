@@ -1,28 +1,27 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 :root {
-    /* Fallout 4 HUD skin. One hue, the Pip-Boy default green, drives every colour so it can follow the
-       player's HUD colour later. Everything else is that hue at a lower strength, or near-black ink. */
-    --fo-rgb: 26, 255, 128;
-    --fo: rgb(var(--fo-rgb));
-    --fo-ink: #020a05;
-    --fo-font: "Roboto Condensed", "Arial Narrow", "Bahnschrift SemiCondensed", sans-serif;
+    /* Fallout 4 HUD skin: page aliases of the theme/default.css tokens. One hue drives every colour. */
+    --fo-rgb: var(--synth-hue);
+    --fo: var(--synth-fo);
+    --fo-ink: var(--synth-ink);
+    --fo-font: var(--synth-font);
     --accent: var(--fo);
-    --frame: rgba(var(--fo-rgb), .55);
-    --line: rgba(var(--fo-rgb), .26);
-    --muted: rgba(var(--fo-rgb), .70);
-    --text: rgba(var(--fo-rgb), .94);
-    --surface: #010603;
-    --surface-raised: #03100a;
-    --surface-hover: rgba(var(--fo-rgb), .16);
-    --panel-bg: rgba(1, 8, 4, .92);
-    --focus: var(--fo);
-    --warn: #ffc25a;
-    --danger-bright: #ff6a4d;
-    --wash: rgba(var(--fo-rgb), .12);
-    --danger-border: #c2503c;
-    --danger-fill: #2a0b06;
-    --danger-hover: #4a160c;
+    --frame: var(--synth-frame);
+    --line: var(--synth-line);
+    --muted: var(--synth-muted);
+    --text: var(--synth-text);
+    --surface: var(--synth-surface);
+    --surface-raised: var(--synth-surface-raised);
+    --surface-hover: var(--synth-surface-hover);
+    --panel-bg: var(--synth-panel);
+    --focus: var(--synth-focus);
+    --warn: var(--synth-warn);
+    --danger-bright: var(--synth-danger-bright);
+    --wash: var(--synth-wash);
+    --danger-border: var(--synth-danger-border);
+    --danger-fill: var(--synth-danger-fill);
+    --danger-hover: var(--synth-danger-hover);
     color: var(--text);
     font: 16px/1.35 var(--fo-font);
 }
@@ -33,7 +32,7 @@ body {
     place-items: center;
     overflow-wrap: anywhere;
 }
-body.open { background: #000a04d9; }
+body.open { background: var(--synth-backdrop); }
 h1, h2, h3, p, ul, fieldset { margin: 0; padding: 0; }
 h1, h2, h3 { font-size: 1em; }
 button, select, input, textarea {
@@ -61,7 +60,7 @@ button:hover:not(:disabled) svg, button:focus:not(:disabled) svg { color: var(--
 :focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
 ::selection { background: var(--fo); color: var(--fo-ink); }
 * { scrollbar-width: thin; scrollbar-color: rgba(var(--fo-rgb), .55) rgba(var(--fo-rgb), .06); }
-::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar { width: var(--synth-scrollbar); height: var(--synth-scrollbar); }
 ::-webkit-scrollbar-track { background: rgba(var(--fo-rgb), .06); }
 ::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); border-radius: 0; }
 ::-webkit-scrollbar-thumb:hover { background: var(--fo); }
@@ -70,7 +69,7 @@ button:hover:not(:disabled) svg, button:focus:not(:disabled) svg { color: var(--
     border: 1px solid var(--frame);
     border-radius: 0;
     background: var(--panel-bg);
-    box-shadow: 0 10px 42px #0009;
+    box-shadow: 0 10px 42px rgba(var(--synth-shade), .6);
     min-width: 0;
     min-height: 0;
 }
@@ -85,8 +84,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     right: 0;
     bottom: 0;
     left: 0;
-    background: radial-gradient(ellipse at 50% 46%, rgba(0, 0, 0, 0.18) 20%, rgba(0, 0, 0, 0.72) 75%);
-    color: #e9e5dc;
+    background: radial-gradient(ellipse at 50% 46%, rgba(var(--synth-shade), 0.18) 20%, rgba(var(--synth-shade), 0.72) 75%);
+    color: var(--text);
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     user-select: none;
 }
@@ -106,8 +105,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     height: 100%;
     overflow: visible;
 }
-.npc-wheel-band { fill: none; stroke: rgba(6, 7, 9, 0.95); stroke-opacity: 0.85; stroke-width: 66; }
-.npc-wheel-edge { fill: none; stroke: #acb0b6; stroke-opacity: 0.7; stroke-width: 1; }
+.npc-wheel-band { fill: none; stroke: var(--panel-bg); stroke-opacity: 0.85; stroke-width: 66; }
+.npc-wheel-edge { fill: none; stroke: var(--frame); stroke-opacity: 0.7; stroke-width: 1; }
 #npc-wheel .npc-slot {
     position: absolute;
     width: 17%;
@@ -117,7 +116,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     transform: translate(-50%, -50%);
     background: none;
     border: 0;
-    color: #a9a7a0;
+    color: var(--muted);
     font-family: 'Bahnschrift SemiCondensed', 'Segoe UI', sans-serif;
     font-size: clamp(11px, 1.75vh, 22px);
     letter-spacing: 0.14em;
@@ -151,9 +150,9 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     height: 58.5%;
     transform: translate(-50%, -50%);
     border-radius: 50%;
-    background: rgba(6, 7, 9, 0.95);
-    border: 1px solid #d4d7db;
-    box-shadow: 0 0 0 0.5vh rgba(0, 0, 0, 0.45), inset 0 0 4vh rgba(0, 0, 0, 0.5);
+    background: var(--panel-bg);
+    border: 1px solid var(--frame);
+    box-shadow: 0 0 0 0.5vh rgba(var(--synth-shade), 0.45), inset 0 0 4vh rgba(var(--synth-shade), 0.5);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -168,8 +167,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     height: min(10.5vh, 14vw);
     border-radius: min(1.5vh, 2vw, 24px);
     overflow: hidden;
-    border: 1px solid #acb0b6;
-    background: rgba(30, 32, 35, 0.88);
+    border: 1px solid var(--frame);
+    background: var(--surface-raised);
     margin-bottom: 0.6vh;
     flex: none;
 }
@@ -179,7 +178,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     font-size: clamp(15px, 2.6vh, 32px);
     font-weight: 600;
     letter-spacing: 0.06em;
-    color: #f6f2e9;
+    color: var(--fo);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -189,7 +188,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     margin: 0.2vh 0 0;
     font-size: clamp(10px, 1.4vh, 17px);
     letter-spacing: 0.08em;
-    color: #a9a7a0;
+    color: var(--muted);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -363,8 +362,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     box-sizing: border-box;
     margin: 0 auto;
     text-align: center;
-    background: rgba(7, 8, 10, 0.86);
-    border: 1px solid rgba(150, 154, 160, 0.28);
+    background: var(--panel-bg);
+    border: 1px solid var(--line);
     border-radius: 3px;
     backdrop-filter: blur(4px);
 }
@@ -382,7 +381,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     letter-spacing: 0.16em;
     color: var(--accent);
 }
-#npc-wheel-help { max-width: 60em; margin: 0.4vh 0 0; font-size: clamp(13px, 1.8vh, 21px); color: #e9e5dc; }
+#npc-wheel-help { max-width: 60em; margin: 0.4vh 0 0; font-size: clamp(13px, 1.8vh, 21px); color: var(--text); }
 .npc-wheel-rule {
     position: absolute;
     left: 50%;
@@ -390,7 +389,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     width: min(60vw, 560px);
     height: 1px;
     transform: translateX(-50%);
-    background: #acb0b6;
+    background: var(--frame);
     opacity: 0.5;
 }
 .npc-wheel-hints {
@@ -398,7 +397,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     padding: 0.6vh 0;
     font-size: clamp(11px, 1.5vh, 18px);
     letter-spacing: 0.06em;
-    color: #a9a7a0;
+    color: var(--muted);
 }
 .npc-wheel-hints > span, .npc-wheel-hints > button { margin: 0 1.1em; }
 .npc-wheel-hints kbd {
@@ -406,9 +405,9 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     min-width: 1.4em;
     margin-right: 0.4em;
     padding: 0 0.35em;
-    border: 1px solid #75746f;
+    border: 1px solid var(--frame);
     border-radius: 3px;
-    color: #e9e5dc;
+    color: var(--text);
     font-family: inherit;
     text-align: center;
 }
@@ -421,7 +420,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     border: 1px solid var(--frame);
     border-radius: 6px;
     background: var(--panel-bg);
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+    box-shadow: 0 12px 36px rgba(var(--synth-shade), 0.7);
 }
 
 .row.profile-switch-row {
@@ -431,17 +430,17 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     gap: 12px;
 }
 
-#npc-wheel-ticks { fill: none; stroke: #aab3b64d; }
+#npc-wheel-ticks { fill: none; stroke: var(--line); }
 #npc-wheel-sectors { cursor: pointer; fill: transparent; stroke: transparent; }
 #npc-wheel-sectors .is-selected { stroke-width: 1.2; }
 .npc-wheel-highlight { display: none; pointer-events: none; fill: var(--wash); stroke: var(--accent); }
 .is-selected .npc-wheel-highlight { display: inline; }
-.npc-wheel-portrait { background: #39594c; }
-.npc-wheel-portrait svg { width: 100%; fill: #e4dfce; }
+.npc-wheel-portrait { background: var(--synth-portrait); }
+.npc-wheel-portrait svg { width: 100%; fill: var(--muted); }
 #npc-wheel-chips { color: var(--muted); }
 #npc-wheel-chips:empty { display: none; }
 #npc-wheel-chips .is-good { color: var(--accent); }
-#npc-wheel-chips .is-gold { color: #e2c48d; }
+#npc-wheel-chips .is-gold { color: var(--synth-caps); }
 .npc-wheel-hints button { font: inherit; color: inherit; background: none; border: none; padding: 2px; }
 #npc-wheel-help { max-height: 7vh; padding-bottom: 2px; overflow: auto; }
 .workspace {
@@ -694,13 +693,13 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     border: 1px solid var(--accent);
     border-radius: 3px;
     background: var(--surface-raised);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
+    box-shadow: 0 6px 18px rgba(var(--synth-shade), 0.72);
     color: var(--text);
     font-family: "Segoe UI", sans-serif;
     scrollbar-width: thin;
 }
 
-.synth-dropdown::-webkit-scrollbar { width: 6px; }
+.synth-dropdown::-webkit-scrollbar { width: var(--synth-scrollbar-thin); }
 .synth-dropdown::-webkit-scrollbar-track { background: var(--surface); }
 .synth-dropdown::-webkit-scrollbar-thumb { background: var(--frame); border-radius: 3px; }
 .synth-dropdown::-webkit-scrollbar-thumb:hover { background: var(--accent); }
@@ -792,8 +791,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--fo); outline: no
 option, optgroup { background: var(--surface-raised); color: var(--text); }
 
 /* NPC wheel: line-art ring, filled highlight on the focused sector. */
-#npc-wheel { background: rgba(0, 5, 2, .58); color: var(--text); font-family: var(--fo-font); }
-.npc-wheel-band { stroke: rgba(1, 8, 4, .92); stroke-opacity: 1; }
+#npc-wheel { background: var(--synth-wheel-backdrop); color: var(--text); font-family: var(--fo-font); }
+.npc-wheel-band { stroke: var(--synth-panel); stroke-opacity: 1; }
 .npc-wheel-edge { stroke: var(--fo); stroke-opacity: .75; }
 #npc-wheel-ticks { stroke: rgba(var(--fo-rgb), .45); }
 #npc-wheel-sectors .is-selected { stroke-width: 1; }
@@ -803,11 +802,11 @@ option, optgroup { background: var(--surface-raised); color: var(--text); }
 #npc-wheel .npc-slot.is-selected svg { filter: none; }
 #npc-wheel .npc-slot[aria-disabled="true"].is-selected { color: var(--muted); }
 .npc-wheel-core {
-    background: rgba(1, 8, 4, .95);
+    background: var(--synth-panel-strong);
     border: 1px solid var(--frame);
-    box-shadow: 0 0 0 .5vh rgba(0, 0, 0, .45);
+    box-shadow: 0 0 0 .5vh rgba(var(--synth-shade), .45);
 }
-.npc-wheel-portrait { border-color: var(--frame); background: #04180c; }
+.npc-wheel-portrait { border-color: var(--frame); background: var(--synth-portrait); }
 .npc-wheel-portrait svg { fill: rgba(var(--fo-rgb), .55); opacity: 1; }
 #npc-wheel-name { color: var(--fo); }
 #npc-wheel-detail { color: var(--muted); }
@@ -841,7 +840,7 @@ option, optgroup { background: var(--surface-raised); color: var(--text); }
 #lines strong { color: var(--fo); }
 #lines .player strong { color: rgba(var(--fo-rgb), .72); }
 #lines p { color: var(--text); }
-.compose { background: rgba(0, 0, 0, .35); }
+.compose { background: rgba(var(--synth-shade), .35); }
 #composer #send { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); font-weight: 700; text-transform: uppercase; }
 #composer #send:disabled { background: var(--wash); color: var(--muted); }
 .drawer-footer [aria-pressed="true"], .sections button[aria-pressed=true], .sections button[aria-expanded=true] {
@@ -854,9 +853,9 @@ option, optgroup { background: var(--surface-raised); color: var(--text); }
 .scene-row:first-child { background: var(--wash); border: 1px solid var(--frame); }
 .scene-avatar {
     background: radial-gradient(circle at 50% 40%, rgba(var(--fo-rgb), .6) 24%, transparent 26%),
-                radial-gradient(circle at 50% 101%, rgba(var(--fo-rgb), .6) 33%, transparent 35%), #04180c;
+                radial-gradient(circle at 50% 101%, rgba(var(--fo-rgb), .6) 33%, transparent 35%), var(--synth-portrait);
 }
-#chat-halt, #saved-delete, #discard-close { color: #ffd8cf; }
+#chat-halt, #saved-delete, #discard-close { color: var(--synth-danger-text); }
 
 /* CHIM 4 chat layout. The thread header stays one line: the pill shrinks before the buttons wrap. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -913,7 +912,7 @@ option, optgroup { background: var(--surface-raised); color: var(--text); }
 
 /* Profile dialog and switches: a square track with a block thumb. */
 #profile-panel.profile-dialog-panel { border-radius: 0; border-color: var(--frame); }
-#profile-dialog { background: rgba(0, 4, 2, .72); }
+#profile-dialog { background: var(--synth-dialog-backdrop); }
 .connector { background: rgba(var(--fo-rgb), .04); }
 [role=switch] { background: var(--surface-raised); border-radius: 0; }
 [role=switch]::before {
@@ -936,7 +935,7 @@ option, optgroup { background: var(--surface-raised); color: var(--text); }
     border-radius: 0;
     color: var(--text);
 }
-#interact-dialog::backdrop, #exchange-dialog::backdrop, #discard-chat::backdrop { background: rgba(0, 4, 2, .72); }
+#interact-dialog::backdrop, #exchange-dialog::backdrop, #discard-chat::backdrop { background: var(--synth-dialog-backdrop); }
 dialog h2 { color: var(--fo); padding-bottom: 8px; border-bottom: 1px solid var(--frame); }
 
 /* Themed dropdown list (dropdown.js). */

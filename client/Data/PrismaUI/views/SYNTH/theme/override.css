@@ -1,0 +1,7 @@
+/*
+ * SYNTH theme override: loaded after theme/default.css on every SYNTH page, and shipped with no rules.
+ * A theme pack replaces this file to restyle the views, for example `:root { --synth-hue: 255, 182, 66; }`
+ * or other --synth-* tokens of theme/default.css, or page rules scoped by the root IDs listed in
+ * client/docs/design/prisma-themes.md. It wins over the in-game Theme Colour setting. Image paths here are
+ * relative to this folder. Keep controls, input, visibility and navigation with SYNTH.
+ */

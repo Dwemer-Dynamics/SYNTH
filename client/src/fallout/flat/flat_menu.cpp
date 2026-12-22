@@ -36,6 +36,8 @@ HMODULE module{};
 PrismaView view{};
 Codec codec;
 std::uint32_t requested_scale{100}, published_scale{100};
+// The Theme Colour last handed to this page's theme.js ("r,g,b"); empty until the page is ready.
+std::string published_theme;
 using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
 Panels panels;
 client::SynthClient::ContextReceipt wheelDirectoryOwner;
@@ -1199,6 +1201,7 @@ void close() noexcept {
     startup_nonce.clear();
     token.clear();
     published_scale = 100;
+    published_theme.clear();
     listening = focused = companion_orders_ready = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
         if (views.HasFocus(old)) views.Unfocus(old);
@@ -1222,6 +1225,8 @@ static bool create_view() {
         receiving = true;
         overflow = false;
     }
+    // Match Game HUD Colour follows a HUD colour changed since the last page.
+    ui::theme::refresh();
     const auto path = settings_session ? "SYNTH/config_manager.html" :
         startup_generation ? "SYNTH/startup.html" : "SYNTH/index.html";
     view = views.CreateView(path, [](PrismaView id) { enqueue(id, nullptr); });
@@ -1590,6 +1595,13 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     const auto health = views.GetViewHealth(view);
     if (health >= api::ViewHealth::kLoadFailed || (!focused && Clock::now() >= deadline) ||
         (focused && health < api::ViewHealth::kDomReady)) return failure();
+    // Every SYNTH page loads theme.js; its shared setter applies the Theme Colour before the page is shown.
+    if (health >= api::ViewHealth::kDomReady) {
+        if (auto hue = ui::theme::css(); hue != published_theme) {
+            interop.InteropCall(view, "synthTheme", hue.c_str());
+            published_theme = std::move(hue);
+        }
+    }
     if (settings_session) {
         const auto epoch = serial;
         try {
