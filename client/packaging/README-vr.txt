@@ -49,5 +49,27 @@ is busy, a notification appears; press SYNTHControl to retry.
 
 No controller, HMD or in-headset behavior of these keys has been verified.
 
+Gestures (experimental)
+
+Both [VRGestures] keys default to false. They read headset and controller poses from the
+game's own OpenVR runtime and send one silent line to the NPC you are looking at.
+
+  HeadNodShake  Nod or shake your head within 20 seconds of an NPC's line to you to
+                reply without speaking. 5 second cooldown.
+  Wave          Raise a controller in front of you and wave it twice to greet the NPC
+                you are looking at. 30 second cooldown.
+
+No gesture is read while a menu, combat, a drawn weapon, Hold to Talk, NPC speech or a
+FRIK wrist Pip-Boy is active.
+
+FRIK (optional)
+
+[VRFrik] Enabled defaults to true. When FRIK is installed, SYNTH reads its Pip-Boy and
+hand state at runtime: a hand FRIK shows holding something cannot wave. SYNTH never
+changes the FRIK body or its settings. Without FRIK, or with Enabled=false, only the
+headset and controller poses are used. The SYNTHVR log records the FRIK version found.
+
+None of this has been verified in a headset.
+
 Do not put secrets in SYNTH.ini. Use a local SYNTH_custom.ini user override and keep it
 outside source control and release archives.
