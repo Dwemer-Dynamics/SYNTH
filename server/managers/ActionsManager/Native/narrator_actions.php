@@ -334,7 +334,7 @@ function synthPostProcessNarratorActions(array $actions): array
         }
         if ($declared !== null && $declared->needsPlayerConfirm()) {
             // Cheat actions run only after the player's Yes (owner decision, 2026-12-08). A game that cannot ask the
-            // player (v1, VR, no action.player_confirm) gets nothing, and the refusal is kept for the next turn.
+            // player (v1, no action.player_confirm) gets nothing, and the refusal is kept for the next turn.
             $admission = \Synth\Managers\ActionsManager\ActionResolver::admit($action,
                 function_exists('synthGetNarratorRoleplayName') ? synthGetNarratorRoleplayName() : 'The Narrator');
             if (!$admission['admitted']) {

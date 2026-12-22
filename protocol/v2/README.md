@@ -951,10 +951,12 @@ It is never written to an NPC profile or history.
 
 An NPC may offer to sell the player one stack of one item it carries for caps. The offer is a
 `barter` action (`action.barter`); the player answers in a Yes/Cancel box; only Yes moves anything.
-It is flat only. `action.trade_confirmation` requires `action.barter`, `action.player_caps_inventory`
+On flat, `action.trade_confirmation` requires `action.barter`, `action.player_caps_inventory`
 (and so the caps/paired-transfer contracts), `action.give_item_to`, `action.transfer_inventory`,
-`action.inventory_observation` and `dialogue.turn_ownership`. Only an init whose status carries
-`trade_confirmation: true` grants it; older acknowledgements and VR never do.
+`action.inventory_observation` and `dialogue.turn_ownership`. On VR `1.2.72` it requires `action.barter` and
+`action.vr_exchange.v1` (with its whole exchange contract): the player approves the sale once in the VR approval flow,
+and its paired steps are VR exchange steps. Only an init whose status carries `trade_confirmation: true` grants it;
+older acknowledgements never do.
 
 **Offer.** An `action` line whose `payload.action` is `barter-action.schema.json`. It carries `reply_line_id`, the NPC's
 own first dialogue line of the same response, and at most one offer is issued per response; the client shows no box unless it accepted
@@ -1751,7 +1753,7 @@ answer carries a `narrator_state` with `reading` (`title` up to 120 characters, 
 receipt follows. `stop` answers `reading` with `status` `stopped`. `next` and `stop` with nothing being read answer
 `reading_none`; a companion reading aloud on this load answers `reading_busy`.
 
-`narrator.actions.v1` (flat only, with `action.player_confirm`) lets a `narrator_turn` response to a typed or voice
+`narrator.actions.v1` (with `action.player_confirm`) lets a `narrator_turn` response to a typed or voice
 turn carry one player-confirmed `action` line after its `narrator_reply`: `spawn_caps`, `spawn_item`,
 `teleport_actor` or `bring_npc`, exactly as in "Player-confirmed actions" below. The client queues it for the confirm box once the
 reply has played; its `action_result` binds to that narrator turn's `turn_id` and `context_sequence`, records the
@@ -1773,8 +1775,9 @@ The narrator's cheat actions run only after the player says Yes: `director_comma
 KillTarget, BringNpc).
 The server's action registry (`managers/ActionsManager`) declares which actions need this; the client never decides.
 
-**Capability.** `action.player_confirm` is flat only and requires `dialogue.turn_ownership`. Only an init whose status
-carries `player_confirm: true` grants it; older acknowledgements and VR never do. Each action still needs its own
+**Capability.** `action.player_confirm` is flat, or VR `1.2.72` (asked in the VR approval flow), and requires
+`dialogue.turn_ownership`. Only an init whose status carries `player_confirm: true` grants it; older acknowledgements
+never do. VR does not list `action.bring_npc`. Each action still needs its own
 capability (`action.spawn_caps` and so on). A game without the grant is never sent one of these actions: the server
 refuses it before sending and keeps a `refused` / `confirm_unavailable` receipt for the narrator's next turn. On v1
 the six actions are never sent.

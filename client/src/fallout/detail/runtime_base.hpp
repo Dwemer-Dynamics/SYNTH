@@ -120,8 +120,10 @@ public:
         assert_game_thread();
         const auto isolated = purpose == runtime::RuntimeCapturePurpose::actor_events ||
                               purpose == runtime::RuntimeCapturePurpose::player_inventory;
-        if (isolated && variant() != core::RuntimeVariant::flat)
-            throw std::invalid_argument{"isolated native capture requires flat runtime"};
+        // VR quest, reading and world-event captures are ordinary uncached VR captures; only the
+        // isolated player inventory read is flat-only.
+        if (purpose == runtime::RuntimeCapturePurpose::player_inventory && variant() != core::RuntimeVariant::flat)
+            throw std::invalid_argument{"isolated player inventory capture requires flat runtime"};
         if (capture_batch_active_ && cached_snapshot_ &&
             capture_epoch_current() &&
             cached_snapshot_->generation() == generation() && cached_snapshot_->frame() == frame_ &&

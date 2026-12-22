@@ -100,7 +100,7 @@ inline int player_confirm_checks() {
         Scene absent; absent.npc_present = false;
         refused_bind(absent, action("kill_target", R"({})", preston), "an absent target was bound");
         Scene vr; vr.lane = core::RuntimeVariant::vr;
-        refused_bind(vr, action("spawn_caps", R"({"amount":1})"), "VR bound a confirm action");
+        check(confirm::bind(*vr.snapshot(), action("spawn_caps", R"({"amount":1})")).name == "spawn_caps", "VR refused a confirm action");
     }
 
     // Yes runs the action once, on the bound subject, and is the only applied outcome.

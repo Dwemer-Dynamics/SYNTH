@@ -1913,7 +1913,7 @@ struct NearbyActorSnapshots final {
     std::string observation{"unavailable"};
 };
 
-// Flat-only rolling discovery retains numeric aged handles, never engine references.
+// Rolling discovery retains numeric aged handles, never engine references.
 struct NearbyActorDiscovery final {
     core::ActorDiscoveryScan scan;
     std::array<std::uint32_t, maximum_nearby_actors> handles{};
@@ -1923,9 +1923,9 @@ struct NearbyActorDiscovery final {
 [[nodiscard]] inline NearbyActorSnapshots nearby_actors(
     const RE::PlayerCharacter& player,
     const std::string& playthrough,
-    NearbyActorDiscovery* discovery = nullptr) {
+    NearbyActorDiscovery* discovery) {
     const auto* lists = RE::ProcessLists::GetSingleton();
-    if (lists == nullptr) {
+    if (lists == nullptr || discovery == nullptr) {
         if (discovery) *discovery = {};
         return {};
     }
@@ -1983,44 +1983,43 @@ struct NearbyActorDiscovery final {
         candidates.push_back(std::move(candidate));
         std::push_heap(candidates.begin(), candidates.end(), nearer);
     };
-    const auto append = [&](const auto& handles) { for (const auto& handle : handles) consider(handle); };
-#if !defined(SYNTH_WITH_F4SEVR)
-    if (discovery) {
-        const std::array<std::size_t, 4> sizes{lists->highActorHandles.size(), lists->middleHighActorHandles.size(),
-                                             lists->middleLowActorHandles.size(), lists->lowActorHandles.size()};
-        const auto slices = discovery->scan.next(sizes);
-        bool complete = true;
-        for (std::size_t tier = 0; tier < 4; ++tier) if (slices[tier].count != sizes[tier]) complete = false;
-        if (!complete) {
-            captured.observation = "partial";
-            for (std::size_t i = 0; i < discovery->count; ++i) {
-                RE::ActorHandle handle;
-                static_assert(sizeof(handle) == sizeof(std::uint32_t));
-                std::memcpy(static_cast<void*>(&handle), &discovery->handles[i], sizeof(handle));
-                consider(handle);
-            }
-        }
-        discovery->count = 0;
-        const auto scan = [&](const auto& handles, const core::ActorDiscoverySlice slice) {
-            auto index = slice.begin;
-            for (std::size_t i = 0; i < slice.count; ++i) {
-                consider(handles[static_cast<decltype(handles.size())>(index)]);
-                if (++index == handles.size()) index = 0;
-            }
-        };
-        scan(lists->highActorHandles, slices[0]);
-        scan(lists->middleHighActorHandles, slices[1]);
-        scan(lists->middleLowActorHandles, slices[2]);
-        scan(lists->lowActorHandles, slices[3]);
-    } else
+#if defined(SYNTH_WITH_F4SEVR)
+    // VR pointing selects among current actors, so the engine-bounded high tier is read whole on every
+    // capture; only the three farther tiers share the rolling budget.
+    const std::array<std::size_t, 4> sizes{0, lists->middleHighActorHandles.size(),
+                                         lists->middleLowActorHandles.size(), lists->lowActorHandles.size()};
+#else
+    const std::array<std::size_t, 4> sizes{lists->highActorHandles.size(), lists->middleHighActorHandles.size(),
+                                         lists->middleLowActorHandles.size(), lists->lowActorHandles.size()};
 #endif
-    {
-        // VR pointing still depends on exhaustive current discovery; do not truncate it.
-        append(lists->highActorHandles);
-        append(lists->middleHighActorHandles);
-        append(lists->middleLowActorHandles);
-        append(lists->lowActorHandles);
+    const auto slices = discovery->scan.next(sizes);
+    bool complete = true;
+    for (std::size_t tier = 0; tier < 4; ++tier) if (slices[tier].count != sizes[tier]) complete = false;
+    if (!complete) {
+        captured.observation = "partial";
+        for (std::size_t i = 0; i < discovery->count; ++i) {
+            RE::ActorHandle handle;
+            static_assert(sizeof(handle) == sizeof(std::uint32_t));
+            std::memcpy(static_cast<void*>(&handle), &discovery->handles[i], sizeof(handle));
+            consider(handle);
+        }
     }
+    discovery->count = 0;
+    const auto scan = [&](const auto& handles, const core::ActorDiscoverySlice slice) {
+        auto index = slice.begin;
+        for (std::size_t i = 0; i < slice.count; ++i) {
+            consider(handles[static_cast<decltype(handles.size())>(index)]);
+            if (++index == handles.size()) index = 0;
+        }
+    };
+#if defined(SYNTH_WITH_F4SEVR)
+    for (const auto& handle : lists->highActorHandles) consider(handle);
+#else
+    scan(lists->highActorHandles, slices[0]);
+#endif
+    scan(lists->middleHighActorHandles, slices[1]);
+    scan(lists->middleLowActorHandles, slices[2]);
+    scan(lists->lowActorHandles, slices[3]);
 
     std::sort_heap(candidates.begin(), candidates.end(), nearer);
     auto& result = captured.actors;
@@ -2032,9 +2031,7 @@ struct NearbyActorDiscovery final {
             result.push_back(actor_snapshot(*candidate.reference, playthrough,
                                             const_cast<RE::PlayerCharacter*>(&player),
                                             false, false, candidate.handle));
-#if !defined(SYNTH_WITH_F4SEVR)
-            if (discovery) discovery->handles[discovery->count++] = candidate.handle;
-#endif
+            discovery->handles[discovery->count++] = candidate.handle;
         } catch (const std::invalid_argument&) {
             // Dynamic references without a safe canonical plugin identity are not exposed.
             captured.observation = "partial";
@@ -2297,6 +2294,16 @@ inline void reset_flat_capture_cache() noexcept {
 }
 #endif
 
+// VR rolling actor discovery, game pump only. A save lifetime, playthrough or cell change drops its handles.
+struct VrCaptureCache final {
+    std::uint64_t lifetime{};
+    std::string playthrough;
+    std::uint32_t cell_form_id{};
+    NearbyActorDiscovery actor_discovery;
+};
+
+inline VrCaptureCache vr_capture_cache;
+
 [[nodiscard]] inline detail::CapturedRuntimeValues capture_vr(
     core::SnapshotClock::time_point,
     runtime::RuntimeCapturePurpose purpose = runtime::RuntimeCapturePurpose::dialogue) {
@@ -2312,10 +2319,15 @@ inline void reset_flat_capture_cache() noexcept {
     auto* right = named_node(root, {"PrimaryWandNode", "PrimaryWand"});
     const auto hmd_pose = pose(camera->cameraRoot->world);
     const auto bootstrap = purpose == runtime::RuntimeCapturePurpose::bootstrap;
+    const auto lifetime = save_context_store.lifetime();
+    const auto* cell = player->GetParentCell();
+    const auto cell_form_id = cell == nullptr ? 0 : cell->GetFormID();
+    if (vr_capture_cache.lifetime != lifetime || vr_capture_cache.playthrough != playthrough ||
+        vr_capture_cache.cell_form_id != cell_form_id) vr_capture_cache = {lifetime, playthrough, cell_form_id, {}};
     auto references = bootstrap ? NearbyReferenceSnapshots{}
                                 : nearby_reference_snapshots(*player, hmd_pose);
     auto quests = bootstrap ? QuestCapture{} : active_quest_snapshot(*player);
-    auto actors = bootstrap ? NearbyActorSnapshots{} : nearby_actors(*player, playthrough);
+    auto actors = bootstrap ? NearbyActorSnapshots{} : nearby_actors(*player, playthrough, &vr_capture_cache.actor_discovery);
     auto plugins = loaded_plugins();
     auto world = world_state(*player, ticks, plugins);
     return {actor_pose(*player), hmd_pose,

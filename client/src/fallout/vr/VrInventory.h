@@ -26,6 +26,8 @@ class VrInventory final {
         bool shown{}, reviewed{}, approved{}, sent{}, opened{}, closed{}, stopped{};
     };
     inline static std::optional<Job> job;
+    // Game thread. A confirmed sale the player approved once; its paired steps need no second approval.
+    inline static std::string preapproved;
     inline static bool sampled{};
     inline static std::atomic_bool bound{}, script{};
     inline static std::mutex guard;
@@ -118,6 +120,7 @@ public:
     }
     static void resetSession() {
         script = false;
+        preapproved.clear();
         retire();
     }
     static void retire() {
@@ -154,6 +157,14 @@ public:
         j.approved = true;
         return "SYNTH | Approved";
     }
+    // One deliberate semantic answer (VrApproval::answer) instead of the two dashboard holds.
+    static void answer(bool yes) {
+        if (!prompting()) return;
+        if (!yes) cancel();
+        else job->shown = job->reviewed = job->approved = true;
+    }
+    // The steps of the sale carry its action id and are still checked like any other exchange.
+    static void preapprove(std::string actionId) { preapproved = std::move(actionId); }
     // The menu observer supplies only window identity and a balanced close. It cannot create an action.
     static void frame(bool menu, std::uint32_t open, bool balancedClose) {
         sampled = true;
@@ -313,6 +324,7 @@ public:
             ticket.reset();
             job.emplace(Job{r, lifetime, cell->GetFormID(), sourceBase, targetBase,
                 summary, std::move(source), std::move(target)});
+            if (!preapproved.empty() && preapproved == r.action_id) job->shown = job->reviewed = job->approved = true;
             return waiting();
         }
         if (summary != job->summary || !same(source, job->source) || !same(target, job->target) ||

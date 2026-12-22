@@ -155,6 +155,10 @@ The Dialectic parity experience remains the target in VR, with these adaptations
   SYNTH server loss, and hard halt.
 - Haptics for accepted target, recording start/stop, response ready, and failure are optional and
   individually configurable.
+  Implemented, headset proof pending: `[VRHaptics]` pulses for talk start, send, failure, cancel,
+  open mic mute/unmute, exchange approval prompts and completed exchanges (`VrHaptics.cpp`); the
+  `[VRWrist]` controller panel (`VrWrist.cpp`, off by default) and `[VRSubtitles]` directional HUD
+  subtitles (`VrSubtitles.cpp`, off by default). See `packaging/README-vr.txt`.
 
 ### Audio and presentation
 
@@ -174,6 +178,9 @@ The Dialectic parity experience remains the target in VR, with these adaptations
 
 - No synchronous HTTP, decoding, database, or model work on the game/render thread.
 - VR periodic context scans use separate frequency and entity budgets from flat mode.
+- V07 nearby-actor discovery (implemented, headset proof pending): each VR capture reads the high process
+  tier whole, the 64 retained actors, and at most 256 rolling handles from the middle-high, middle-low and
+  low tiers. A newly loaded actor outside the high tier appears within ceil(those handles / 256) captures.
 - Measure frame-time cost at idle, during target scans, during streaming, with group dialogue, and
   in dense settlements/combat. Record p50/p95/p99 adapter time and dropped/deferred work.
 - Backpressure drops/coalesces stale low-priority snapshots before it delays a current frame.
@@ -280,6 +287,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | PTT/VAD | semantic action state machine, cancellation, no raw-index persistence | Touch/Index plus one WMR/Vive or documented unavailable lane |
 | Group/spatial | HMD-relative distance/audience/audio math | several NPCs while moving/turning in room scale |
 | UI/subtitles | capability and ownership arbitration | readable VR display with Pip-Boy/dialogue/UI mods |
+| Haptics/wrist (implemented, headset proof pending) | config parsing; build only | pulses per cue and hand; wrist glance, hiding in Pip-Boy/menus; subtitle markers while turning |
 | TTS/lipsync | queue, cancellation, VR game-thread pump fake | correct speaker/audio/visemes; audio survives viseme disable |
 | Actions | same typed fake-runtime catalog as flat | per-action VR matrix with menus, combat and locomotion |
 | Lifecycle | generation cancellation on load/new game/menu/shutdown | save/load, new game, power armor, cell transitions |
