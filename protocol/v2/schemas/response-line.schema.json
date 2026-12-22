@@ -481,7 +481,7 @@
       "then": {
         "properties": {
           "runtime_variant": {
-            "const": "flat"
+            "enum": ["flat", "vr"]
           },
           "context_sequence": {
             "minimum": 1
@@ -607,7 +607,7 @@
       "then": {
         "properties": {
           "runtime_variant": {
-            "const": "flat"
+            "enum": ["flat", "vr"]
           },
           "context_sequence": {
             "minimum": 1

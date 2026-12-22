@@ -1,7 +1,7 @@
 # Confirmed NPC trade (client)
 
 An NPC may offer to sell the player one stack of one item it carries for caps. The server validates
-the offer and the player answers in a Yes/Cancel box; only Yes moves anything. Flat only: VR never
+the offer and the player answers in a Buy/Cancel box; only Buy moves anything. Flat only: VR never
 advertises or executes it. The wire contract is in [protocol/v2/README.md](../../../protocol/v2/README.md)
 ("Confirmed NPC trade"); the server half is in `server/docs/CONFIRMED-TRADE.md`. Neither half has
 been exercised in the game: see [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#confirmed-npc-trade).

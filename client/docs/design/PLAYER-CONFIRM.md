@@ -1,7 +1,7 @@
 # Player-confirmed actions (client)
 
 The narrator's cheat actions (`director_command`, `spawn_caps`, `spawn_item`, `teleport_actor`, `kill_target`,
-`bring_npc`) never run when they arrive. The game shows the server's one-line summary in a Yes/Cancel box and runs the action only on
+`bring_npc`) never run when they arrive. The game shows the server's one-line summary in an Allow/Cancel box and runs the action only on
 Yes. Every way the box can end sends exactly one `synth.action.confirm-result.v2` with a receipt. The wire contract is
 in [protocol/v2/README.md](../../../protocol/v2/README.md) ("Player-confirmed actions and action receipts"); the server
 half is `server/managers/ActionsManager`. Not yet exercised in the game: see

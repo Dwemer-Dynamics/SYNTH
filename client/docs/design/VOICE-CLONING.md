@@ -9,8 +9,8 @@ The flat client's existing **SYNTH > Tools** page also has **Send All Voice Samp
 not every recorded line. Existing server samples are kept. Use the SYNTH server's existing
 TTS Studio to listen, replace a poor candidate, or assign a manually chosen voice.
 
-In flat **Utilities**, use **Send All** beside Voice Import or **Stop** beside Voice import
-progress. Both actions close the menu. Reopen it to see the latest counts and status. Send All
+In flat **Utilities**, use **Send All** beside Import Game Voices or **Stop** beside Import
+Progress. Both actions close the menu. Reopen it to see the latest counts and status. Send All
 queues once behind any automatic sample. Stop cancels both kinds of work, including queued
 jobs, and keeps saved samples. A ready count includes samples already available on the server.
 A failure can end a job before every sample is processed.

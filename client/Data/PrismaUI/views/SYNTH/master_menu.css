@@ -4,8 +4,8 @@
     max-height: 90vh;
     display: flex;
     flex-direction: column;
-    border-width: 2px;
-    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    border-width: 1px;
+    font-family: var(--fo-font);
     line-height: normal;
 }
 #master-modal header {
@@ -13,16 +13,16 @@
     grid-template-columns: 1fr auto 1fr;
     gap: 0;
     padding: 16px 24px;
-    border-bottom: 2px solid var(--line);
-    background: #141818cc;
+    background: var(--surface-raised);
     flex: none;
 }
 #master-menu-title {
     grid-column: 2;
     text-align: center;
-    font: 600 24px "Bahnschrift SemiCondensed", "Segoe UI", sans-serif;
+    font: 700 24px var(--fo-font);
     letter-spacing: .18em;
     line-height: 32px;
+    text-transform: uppercase;
 }
 #master-menu-server {
     grid-column: 2;
@@ -44,19 +44,34 @@
 }
 #hud-layout-title {
     color: var(--accent);
-    font: 600 1.2em "Futura PT Cond", "Futura Condensed", "Bahnschrift SemiCondensed", Bahnschrift,
-        "Arial Narrow", "Segoe UI", sans-serif;
-    letter-spacing: .04em;
+    font: 700 1.1em var(--fo-font);
+    letter-spacing: .12em;
+    text-transform: uppercase;
 }
 #hud-layout label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #hud-layout select { padding: 6px 8px; }
 #hud-layout select:focus { outline: 2px solid var(--accent); }
 #hud-layout-error { margin-top: 8px; color: var(--warn); }
 #master-menu-server.offline { color: var(--warn); }
+/* Player, Narrators, the Settings gear and Close share the header's right column, as in CHIM 4. */
+#master-modal .menu-header-actions { grid-column: 3; grid-row: 1; justify-self: end; display: flex; align-items: center; gap: 8px; }
+#master-modal .menu-gear {
+    width: 28px;
+    height: 28px;
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    background: var(--surface-raised);
+    border: 1px solid var(--frame);
+    font-size: 13px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+#master-modal #player-button, #master-modal #narrators-button { width: auto; padding: 0 10px; }
+#master-modal .menu-gear svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 #master-modal [data-close] {
-    grid-column: 3;
-    grid-row: 1;
-    justify-self: end;
     width: 28px;
     height: 28px;
     padding: 0;
@@ -65,7 +80,7 @@
 }
 /* Reserve the donor grid footprint without inserting unavailable commands or scroll targets. */
 #master-modal .choices {
-    --rows: 5;
+    --rows: 4;
     --inset: 24px;
     flex: 0 1 calc(var(--rows) * 64px - 10px + 2 * var(--inset) + 24px + var(--hud-height, 0px));
     min-height: 0;
@@ -93,11 +108,10 @@
     flex: none;
     gap: 0;
     padding: 16px 24px;
-    border-bottom: 2px solid var(--line);
 }
-#utilities-back { height: 32px; padding-block: 0; grid-column: 2; font-size: 1.25em; letter-spacing: .16em; }
+#utilities-back { height: 32px; padding-block: 0; grid-column: 2; font-size: 1.25em; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
 #utilities [data-close] { justify-self: end; width: 28px; height: 28px; padding: 0; line-height: 1; }
-#utilities h2 { color: var(--accent); font-size: 1.2em; line-height: 23px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
+#utilities h2 { color: var(--accent); font-size: 1.1em; line-height: 23px; padding-bottom: 8px; border-bottom: 1px solid var(--frame); letter-spacing: .12em; text-transform: uppercase; }
 #utilities .tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
 #utilities .tools > div {
     display: grid;
@@ -106,8 +120,7 @@
     gap: 14px;
     padding: 10px;
     border: 1px solid var(--line);
-    border-radius: 7px;
-    background: #28282ca6;
+    background: var(--surface-raised);
 }
 #utilities .voice-readback {
     display: grid;
@@ -122,7 +135,18 @@
     .enlarged #utilities .tools button { padding-block: 6px; }
 }
 #voice-status { white-space: pre-line; overflow-wrap: anywhere; margin: 0; }
-#voice-progress { width: 100%; min-width: 0; accent-color: var(--accent); }
+#voice-progress {
+    width: 100%;
+    min-width: 0;
+    height: 10px;
+    appearance: none;
+    border: 1px solid var(--frame);
+    background: transparent;
+    accent-color: var(--accent);
+}
+#voice-progress::-webkit-progress-bar { background: rgba(var(--fo-rgb), .08); }
+#voice-progress::-webkit-progress-value { background: var(--fo); }
+#voice-progress::-moz-progress-bar { background: var(--fo); }
 #utilities .tools button:disabled { opacity: .55; }
 #utilities .tools .row { gap: 6px; min-width: 106px; }
 #utilities .tools button { flex: auto; padding: 12px 3px; font-size: 14px; line-height: 22px; white-space: nowrap; }
@@ -133,7 +157,7 @@
     align-items: center;
     min-height: 50px;
     padding: 4px 24px;
-    border-top: 2px solid var(--line);
+    border-top: 1px solid var(--frame);
     text-align: center;
     font-size: 14px;
     line-height: 20px;
@@ -155,18 +179,12 @@
 #utilities-button { grid-area: 3 / 2; }
 #browser-home-button { grid-area: 3 / 3; }
 #server-plugins-button { grid-area: 4 / 1; }
-#narrators-button { grid-area: 4 / 2; }
-#player-button { grid-area: 4 / 3; }
-#master-settings-button { grid-area: 5 / 1; }
 /* At enlarged scale, pack only if a granted slot falls below the viewport.
    Each row adds 54px plus a 10px gap. Allow half a pixel for rounding.
    One-column windows are below the minimum width for zoom. */
 .enlarged #master-modal .choices { container: launcher / size; }
 @media (max-width: 840px) {
     .enlarged #master-modal .choices { container-name: narrow-launcher; }
-}
-@container launcher (height < 309.5px) {
-    #shortcuts:has(#master-settings-button) > .setting-btn { grid-area: auto; }
 }
 @container launcher (height < 245.5px) {
     #shortcuts:has(#server-plugins-button) > .setting-btn { grid-area: auto; }
@@ -176,12 +194,6 @@
 }
 @container launcher (height < 117.5px) {
     #shortcuts > .setting-btn { grid-area: auto; }
-}
-@container narrow-launcher (height < 437.5px) {
-    #shortcuts:has(#master-settings-button) > .setting-btn { grid-area: auto; }
-}
-@container narrow-launcher (height < 373.5px) {
-    #shortcuts:has(#player-button) > .setting-btn { grid-area: auto; }
 }
 @container narrow-launcher (height < 309.5px) {
     #shortcuts:has(#browser-home-button, #server-plugins-button) > .setting-btn { grid-area: auto; }
@@ -199,8 +211,11 @@
     min-height: 54px;
     padding: 8px 14px;
     text-align: left;
-    font-family: Arial, sans-serif;
-    font-weight: 500;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
 }
 #master-modal .setting-btn svg {
     flex: none;
@@ -218,11 +233,11 @@
     height: 50px;
     overflow-y: auto;
     padding: 4px 24px 2px;
-    border-top: 2px solid var(--line);
-    background: #141818cc;
+    border-top: 1px solid var(--frame);
+    background: var(--surface-raised);
     text-align: center;
 }
-#hover-description { font-style: italic; font-size: .95em; line-height: 20px; }
+#hover-description { font-size: .95em; line-height: 20px; color: var(--muted); }
 #target {
     max-width: 100%;
     padding: 0 4px;
@@ -237,10 +252,7 @@
     color: var(--accent);
 }
 #npc-wheel { line-height: normal; }
-#npc-wheel-name, #npc-wheel-title, #npc-wheel .npc-slot, #master-menu-title {
-    font-family: "Futura PT Cond", "Futura Condensed", "Bahnschrift SemiCondensed", "Bahnschrift",
-        "Arial Narrow", "Segoe UI", sans-serif;
-}
+#npc-wheel-name, #npc-wheel-title, #npc-wheel .npc-slot, #master-menu-title { font-family: var(--fo-font); }
 .npc-wheel-actions { margin-top: .6vh; }
 #npc-wheel-refresh {
     padding: .25em 1em;
@@ -289,7 +301,7 @@
 #npc-wheel .npc-slot[aria-disabled="true"].is-selected svg { filter: none; }
 #npc-wheel-sectors .is-disabled { cursor: not-allowed; }
 #npc-wheel-sectors .is-disabled.is-selected .npc-wheel-highlight {
-    fill: #aeb8c11c;
+    fill: rgba(var(--fo-rgb), .14);
     stroke: var(--muted);
 }
 .npc-wheel-portrait svg { display: block; height: 100%; opacity: .6; }
@@ -328,10 +340,7 @@
     #utilities-button { grid-area: 4 / 2; }
     #browser-home-button { grid-area: 5 / 1; }
     #server-plugins-button { grid-area: 5 / 2; }
-    #narrators-button { grid-area: 6 / 1; }
-    #player-button { grid-area: 6 / 2; }
-    #master-settings-button { grid-area: 7 / 1; }
-    #master-modal .choices { --rows: 7; }
+    #master-modal .choices { --rows: 5; }
     #master-modal .prisma-panels-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 500px) {
@@ -340,10 +349,7 @@
     #utilities-button { grid-area: 8 / 1; }
     #browser-home-button { grid-area: 9 / 1; }
     #server-plugins-button { grid-area: 10 / 1; }
-    #narrators-button { grid-area: 11 / 1; }
-    #player-button { grid-area: 12 / 1; }
-    #master-settings-button { grid-area: 13 / 1; }
-    #master-modal .choices { --rows: 13; }
+    #master-modal .choices { --rows: 10; }
     #master-modal .prisma-panels-layout { grid-template-columns: 1fr; }
 }
 @media (max-height: 560px) {
@@ -358,4 +364,40 @@
     zoom: var(--scale);
     max-width: calc(94vw / var(--scale));
     max-height: calc(90vh / var(--scale));
+}
+
+/* ---- Fallout 4 HUD skin (launcher, Utilities, wheel extras). Hover and focus fill with the hue. ---- */
+#master-modal .setting-btn { color: var(--text); background: var(--surface-raised); border-color: var(--line); }
+#master-modal .setting-btn:is(:hover, :focus):not(:disabled),
+#master-modal .menu-gear:is(:hover, :focus):not(:disabled) {
+    color: var(--fo-ink);
+    background: var(--fo);
+    border-color: var(--fo);
+    outline: none;
+}
+#master-modal .setting-btn:is(:hover, :focus):not(:disabled) svg { color: var(--fo-ink); }
+#master-modal header [data-close] { border: 1px solid var(--frame); background: var(--surface-raised); }
+#master-menu-server { color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+#master-menu-server.offline { color: var(--warn); }
+#target { color: var(--fo); text-transform: uppercase; letter-spacing: .08em; }
+#hud-layout { border-top-color: var(--frame); }
+#utilities .tools strong { color: var(--fo); letter-spacing: .04em; }
+#utilities .tools span { color: var(--muted); }
+#utilities .voice-readback h3 { color: var(--fo); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+#utilities footer { color: var(--muted); }
+#npc-wheel-refresh, #npc-wheel-menu { color: var(--text); background: var(--surface-raised); border: 1px solid var(--frame); text-transform: uppercase; }
+#npc-wheel-refresh:is(:hover, :focus), #npc-wheel-menu:is(:hover, :focus) { color: var(--fo-ink); background: var(--fo); border-color: var(--fo); }
+/* Review pass: Close and the footer target fill on focus like every other launcher control. */
+#master-modal header [data-close]:is(:hover, :focus):not(:disabled),
+#target:is(:hover, :focus) {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+}
+#target:is(:hover, :focus) strong { color: var(--fo-ink); }
+#utilities { border-width: 1px; }
+#utilities [data-close] { border: 1px solid var(--frame); }
+/* Narrow windows: let the header buttons wrap rather than push the title off centre. */
+@media (max-width: 840px) {
+    #master-modal .menu-header-actions { flex-wrap: wrap; justify-content: flex-end; }
 }
