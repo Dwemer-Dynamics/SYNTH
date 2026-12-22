@@ -174,7 +174,6 @@ struct ToolsConfig {
     bool initialize_requested{};
 };
 
-// Flat passive overlays. Invalid display preferences fall back independently.
 // Fallout 4 VR only. Experimental gestures ship off; FRIK is read only when it is installed.
 struct VrGesturesConfig {
     bool operator==(const VrGesturesConfig&) const = default;
@@ -187,6 +186,7 @@ struct VrFrikConfig {
     bool enabled{true};
 };
 
+// Flat passive overlays. Invalid display preferences fall back independently.
 struct HudCorners {
     bool operator==(const HudCorners&) const = default;
     unsigned context{1};
