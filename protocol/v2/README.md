@@ -1975,6 +1975,21 @@ integer, number or select), `present`, the stored `value`, the `global` value, o
 and an optional range. The host keeps the revision and fills `expected`; the view never sends it.
 A lost reply never confirms a write. Limit replies to 512 KiB.
 
+### Flat chat narrator library
+
+POST `narrator/native`. The [schema](schemas/narrator-library.schema.json) reuses the eight flat publication
+fields plus `definition_id`. `narrator.library.v1` reads the private narrator library and the full text of
+`definition_id` (null for none). `narrator.library.save.v1` names the narrator it edits in `definition_id` and adds
+`expected_revision` (both null for a new narrator), `name` (1–64 characters),
+`personality` and `background` (up to 4000), `style` (up to 2000), `voice` (up to 128) and `profile_id`
+(null for the server default). Only a save carries `X-Synth-Request: edit-api`. Bodies are limited to 48 KiB.
+
+Success echoes the owner and includes `ok`, `outcome` (read, saved, created, conflict or refused), `message`
+for a conflict or refusal, `definition_id` for a save, `narrators` (each live narrator's id, revision and
+name), `shown` (the saved or asked narrator's id, revision, fields and profile, or null), `profiles` (id and
+label) and `max`. Only one narrator's text travels, so a library of long narrators still fits. The host keeps each revision and fills `expected_revision`; the
+view never sends one. A lost reply never confirms a save. Limit replies to 256 KiB.
+
 ### Flat profile inspection and assigned memory flag
 
 Direct POST /api/v1/settings/profiles uses the Globals owner, direct transport, 1024-byte request,
