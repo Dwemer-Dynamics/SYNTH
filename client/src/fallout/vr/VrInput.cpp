@@ -165,7 +165,7 @@ TalkChannel& talk_channel() {
 }
 }  // namespace
 
-VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now) noexcept {
+VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now) {
     using namespace std::chrono_literals;
     constexpr auto PTT = static_cast<std::size_t>(VrAction::push_to_talk);
     Frame frame;
@@ -220,7 +220,7 @@ VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_
             const auto hand = (wanted[i] >> 8 & 0xFFU) == 1 ? 0U : 1U;
             int error = -1;
             const auto supported = devices[hand] ? system->GetUint64TrackedDeviceProperty(devices[hand], SUPPORTED_BUTTONS, &error) : 0;
-            const auto mask = BUTTON_MASKS[wanted[i] & 0xFFU] | (wanted[i] & config::VrInputConfig::chord_bit ? GRIP : 0);
+            const auto mask = BUTTON_MASKS[(wanted[i] & 0xFFU) < 6 ? wanted[i] & 0xFFU : 0] | (wanted[i] & config::VrInputConfig::chord_bit ? GRIP : 0);
             spdlog::info("SYNTHVR input: {} = {} ({}){}", ACTION_NAMES[i], binding_text(wanted[i]),
                 button_name(families[hand], wanted[i] & 0xFFU),
                 !devices[hand] ? ", controller absent" : error || (supported & mask) != mask ? ", not reported by this controller" : "");

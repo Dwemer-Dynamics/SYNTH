@@ -41,7 +41,7 @@ public:
     };
 
     // One poll per game frame. Every binding must read released once before it can press again.
-    [[nodiscard]] Frame sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now) noexcept;
+    [[nodiscard]] Frame sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now);
     void reset() noexcept;
     [[nodiscard]] VrHand talk_hand() const noexcept;
 
