@@ -174,7 +174,8 @@ inline int trade_contract_checks() {
         Scene twin; twin.npc.push_back(item(0x22F76, "Nuka-Cola", 1)); refused(twin, offer_action(), "duplicate name accepted");
         Scene poor; poor.player = {caps(11)}; refused(poor, offer_action(), "player could not pay");
         Scene no_caps; no_caps.player = {item(0x22F75, "Nuka-Cola", 1)}; refused(no_caps, offer_action(), "player without caps");
-        Scene vr; vr.lane = core::RuntimeVariant::vr; refused(vr, offer_action(), "VR accepted");
+        Scene vr; vr.lane = core::RuntimeVariant::vr;
+        check(trade::prepare_trade_offer(*vr.snapshot(), offer_action(), token).price == 12, "VR refused a sale");
         core::CancellationSource other{core::RuntimeGeneration::from_value(7)};
         bool threw{};
         try { (void)trade::prepare_trade_offer(*Scene{}.snapshot(), offer_action(), other.token()); } catch (const std::invalid_argument&) { threw = true; }

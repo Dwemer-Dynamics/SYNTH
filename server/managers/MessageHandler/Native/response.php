@@ -947,7 +947,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($status === 'init_accepted' && \Synth\Managers\Conversation\ConversationManager::initGranted($event)) $statusPayload['conversation'] = true;
     if ($actorStats) $statusPayload['actor_stats'] = true;
     if ($actorCondition) $statusPayload['actor_condition'] = true;
-    // Confirmed NPC sales: granted only to a flat init that negotiated the whole contract.
+    // Confirmed NPC sales: granted only to a flat or VR init that negotiated the whole contract.
     if (($event['type'] ?? '')==='init' && \Synth\Managers\ActionsManager\TradeOffer::supported($event)) $statusPayload['trade_confirmation'] = true;
     if ($status === 'init_accepted' && ($event['type'] ?? '')==='init'
         && \Synth\Managers\ActionsManager\ActionEligibility::confirmAvailable($event, $event['capabilities'] ?? [])) $statusPayload['player_confirm'] = true;

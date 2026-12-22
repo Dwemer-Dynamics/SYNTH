@@ -928,11 +928,11 @@ inline Line decode_line(std::string_view wire) {
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
-        // A player-confirmed action (action.player_confirm) is only ever the captured player's, flat, bound, with its box
-        // text and the 60 s confirm deadline; the confirmation block on any other action is malformed.
+        // A player-confirmed action (action.player_confirm) is only ever the captured player's, flat or VR, bound, with its
+        // box text and the 60 s confirm deadline; the confirmation block on any other action is malformed.
         const auto* confirmation = a.find("confirmation");
         if (is_player_confirm_action(decoded.name)) {
-            if (!confirmation || line.runtime_variant != "flat" || line.context_sequence == 0 || line.protocol_version != 2 ||
+            if (!confirmation || (line.runtime_variant != "flat" && line.runtime_variant != "vr") || line.context_sequence == 0 || line.protocol_version != 2 ||
                 decoded.capability != "action." + decoded.name || decoded.deadline_ms != 60000 ||
                 !is_player_form_id(decoded.actor.form_id) || !decoded.reply_line_id.empty())
                 throw std::invalid_argument{"invalid player-confirmed action"};
@@ -3431,7 +3431,8 @@ inline std::string encode_action_result(const ActionResultEvent& e) {
     const auto supports = [&](std::string_view capability) { return std::ranges::find(e.capabilities, capability) != e.capabilities.end(); };
     if (e.confirm) {
         // A confirm result carries no inventories and always carries its receipt; only Yes-and-run is a success.
-        if (e.inventory || e.transfer || !e.receipt || e.protocol_version != 2 || e.runtime_variant != "flat" || e.context_sequence == 0 ||
+        if (e.inventory || e.transfer || !e.receipt || e.protocol_version != 2 || e.context_sequence == 0 ||
+            (e.runtime_variant != "flat" && (e.runtime_variant != "vr" || e.runtime_version != "1.2.72")) ||
             !supports("action.player_confirm") || !supports("dialogue.turn_ownership"))
             throw std::invalid_argument{"invalid player confirm result"};
         const bool applied = e.receipt->outcome == "applied";

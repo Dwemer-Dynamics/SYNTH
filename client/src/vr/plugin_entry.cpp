@@ -8,6 +8,7 @@
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/vr_fallout_runtime.hpp"
 #include "fallout/vr/VrJournal.h"
+#include "fallout/vr/VrApproval.h"
 #include "fallout/vr/VrDashboard.h"
 #include "fallout/vr/VrExchange.h"
 #include "fallout/vr/vr_resurrections.hpp"
@@ -42,6 +43,7 @@
 namespace {
 
 using synth::adapters::LifecycleAction;
+using synth::adapters::commonlib::VrApproval;
 using synth::adapters::commonlib::VrInventory;
 
 synth::adapters::VrResurrections returns;
@@ -713,14 +715,14 @@ void pump_runtime_impl() {
             const bool dashboardDown = keyboard && (GetAsyncKeyState(static_cast<int>(dashboardKey)) & 0x8000) != 0;
             const auto sample = synth::core::SnapshotClock::now();
             const auto binding = keyboard ? keys.synth_control | (dashboardKey << 8) : 0U;
-            auto choice = dashboard.sample(binding, dashboardDown, button, sample, VrInventory::prompting() ? nullptr : session.get());
+            auto choice = dashboard.sample(binding, dashboardDown, button, sample, VrApproval::pending() ? nullptr : session.get());
             using Local = synth::adapters::VrDashboard::Local;
             if (choice.local == Local::capture) {
                 const auto* owner = session.get();
                 const auto generation = runtime->generation();
                 const auto current = [&] {
                     return session.get() == owner && runtime->generation() == generation &&
-                        GetForegroundWindow() == window && !VrInventory::prompting();
+                        GetForegroundWindow() == window && !VrApproval::pending();
                 };
                 if (regular_dialogue_blocked || !current()) {
                     dashboard.reset();
@@ -732,9 +734,9 @@ void pump_runtime_impl() {
                 if (!current()) { dashboard.reset(); return; }
                 choice = dashboard.captured(*session, std::move(scene), std::move(paste));
             }
-            if (VrInventory::prompting()) {
+            if (VrApproval::pending()) {
                 bool reset{};
-                const auto notice = VrInventory::prompt(!choice.label.empty(), choice.label.empty() &&
+                const auto notice = VrApproval::prompt(!choice.label.empty(), choice.label.empty() &&
                     (dashboard.pendingTap() || choice.open.has_value() || choice.local != Local::none), reset);
                 if (reset) dashboard.reset();
                 if (!notice.empty()) present_notification(notice);
@@ -762,8 +764,8 @@ void pump_runtime_impl() {
                 present_notification(session->request_control() ? "SYNTHVR: checking server settings"
                                                                 : "SYNTHVR: status unavailable or busy");
             }
-        } else if (VrInventory::prompting()) {
-            VrInventory::restartReview();
+        } else if (VrApproval::pending()) {
+            VrApproval::restartReview();
             dashboard.reset();
         }
         if (session && cancel) session->cancel_conversation();
@@ -1085,6 +1087,10 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
     runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);
     exchange_receipt.check_support();
+    synth::adapters::commonlib::VrConfirm::checkSupport();
+    // Player-confirmed actions and confirmed sales ask in the VR approval flow (fallout/vr/VrApproval.h).
+    synth::actions::confirm::prompt().set_installed(true);
+    synth::trade::prompt().set_installed(true);
     if (synth::adapters::commonlib::vr_speech_categories)
         runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
     // Register separate stateful copies for the primary and overlapping speakers.
