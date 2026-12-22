@@ -1171,7 +1171,7 @@ private:
                 const auto member = joining(actor);
                 std::scoped_lock lock{group_mutex_};
                 return members_.empty() || member != 0;
-            }, nearby);
+            }, nearby, configuration_.vr_input.voice_target);
         return std::move(selected.target);
     }
 

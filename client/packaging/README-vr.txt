@@ -25,8 +25,8 @@ and hotkey is set only in SYNTH_custom.ini.
 Hotkeys
 
 All eight keys are DirectInput (DIK) scan codes in the [Hotkeys] section and ship as 0,
-which means unbound. The VR client polls the desktop keyboard for them. There is no
-controller or headset rebinding surface, and SYNTH does not check INI keys for duplicates
+which means unbound. The VR client polls the desktop keyboard for them. For motion
+controllers, see Controller buttons below. SYNTH does not check INI keys for duplicates
 or for conflicts with the game or other mods.
 
   TalkToNPC       Sends 1-4096 characters of clipboard text
@@ -48,6 +48,59 @@ the server confirms your saved chat mode and model slot. If the check fails or t
 is busy, a notification appears; press SYNTHControl to retry.
 
 No controller, HMD or in-headset behavior of these keys has been verified.
+
+Controller buttons
+
+The [VRInput] section binds SYNTH actions to motion-controller buttons. Every action ships
+unbound. Keyboard hotkeys keep working alongside them. Example:
+
+  [VRInput]
+  PushToTalk=Grip+RightB
+  Cancel=Grip+LeftB
+  Halt=None
+  ContinueSpeaking=Grip+RightA
+  Confirm=Grip+RightTrigger
+  Decline=Grip+LeftTrigger
+
+  PushToTalk        Hold to talk; release to send. Also needs [Input] PushToTalkEnabled=true.
+                    If the game stops updating for a second, the VR runtime takes input focus or the
+                    controller changes, the take is discarded, not sent. Release and press again.
+  Cancel            Cancels the live conversation, like CancelConversation
+  Halt              Halt AI Actions, like StopTalking
+  ContinueSpeaking  Asks the NPC you point at to keep talking, like ContinueSpeaking
+  Confirm           Inventory review: the first press shows the details, the second approves
+  Decline           Inventory review: declines the request
+
+A button is None, or LeftX or RightX where X is A, B, Grip, Trigger or Stick. Add Grip+ in
+front (Grip+RightA) to require that hand's grip to be held too, so SYNTH does not fight the
+game's own use of the button. A plain binding on a hand is ignored while that hand's grip is
+held if any Grip+ binding uses the same hand. If two actions name the same button, only the
+first one in the list above uses it. Do not reuse your VRDashboardButton button. SYNTH does
+not consume the press, so the game still sees it.
+
+Buttons are OpenVR legacy buttons and their names depend on the controller:
+
+  Button   Index      Touch            Vive / WMR
+  A        A          A or X           not available
+  B        B          B or Y           Menu
+  Grip     Grip       Grip             Grip
+  Trigger  Trigger    Trigger          Trigger
+  Stick    Stick or   Thumbstick click Trackpad or
+           trackpad click              touchpad click
+
+SYNTHVR.log names the controllers it found and each binding's button, and warns when a
+controller does not report a bound button.
+
+  VoiceTarget                 Automatic (default), Headset, Right or Left. Picks which pointer
+                              chooses the NPC for voice and text lines. Automatic uses the right
+                              controller ray, then your gaze. Headset uses gaze, then the right
+                              and left rays. Right or Left uses that hand, then gaze, then the
+                              other hand. With no pointed NPC the nearest listener still answers.
+  ShowTarget                  true (default) shows "SYNTH: <name>" when a take starts
+  PauseOpenMicWhenHeadsetOff  true (default). With [Input] OpenMicrophone=true, taking the
+                              headset off discards open mic speech and pauses listening until the
+                              headset's proximity sensor reads it worn again. Headsets without
+                              that sensor are not paused.
 
 Do not put secrets in SYNTH.ini. Use a local SYNTH_custom.ini user override and keep it
 outside source control and release archives.

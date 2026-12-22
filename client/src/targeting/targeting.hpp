@@ -1,6 +1,7 @@
 #pragma once
 
 #include "context/context.hpp"
+#include "core/config.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -312,6 +313,21 @@ private:
                                     ControllerRay{hand, *pose, true}, now, bounds, eligible);
 }
 
+// VR direct intent. Automatic keeps the right ray, then gaze. A chosen pointer goes first, then gaze, then the
+// other hand; Headset tries gaze, then the right and left rays.
+[[nodiscard]] inline TargetingResult select_vr_pointed(
+    const core::RuntimeSnapshot& snapshot, const context::PlaythroughIdentity& playthrough,
+    core::SnapshotClock::time_point now, SelectionBounds bounds,
+    const std::function<bool(const core::ActorSnapshot&)>& eligible, config::VrVoiceTarget aim) {
+    using Aim = config::VrVoiceTarget;
+    const auto ray = [&](Hand hand) { return select_vr_controller_ray(snapshot, playthrough, hand, now, bounds, eligible); };
+    const auto gaze = [&] { return select_vr_hmd_gaze(snapshot, playthrough, now, bounds, eligible); };
+    auto selected = aim == Aim::headset ? gaze() : ray(aim == Aim::left ? Hand::left : Hand::right);
+    if (!selected.target) selected = aim == Aim::headset ? ray(Hand::right) : gaze();
+    if (!selected.target && aim != Aim::automatic) selected = ray(aim == Aim::left ? Hand::right : Hand::left);
+    return selected;
+}
+
 // Exact opening address ("Nick, wait"): the line starts with the full name, or its first word of at least three
 // letters, ASCII case-insensitive, followed by , : ! ? or the end. A non-ASCII name never matches.
 [[nodiscard]] inline bool opens_with_address(std::string_view line, std::string_view name) noexcept {
@@ -342,7 +358,8 @@ private:
     const core::RuntimeSnapshot& snapshot, const context::PlaythroughIdentity& playthrough,
     core::SnapshotClock::time_point now, SelectionBounds bounds,
     const std::function<bool(const core::ActorSnapshot&)>& direct_eligible,
-    const std::function<bool(const core::ActorSnapshot&)>& nearby_eligible, bool* nearby = nullptr) {
+    const std::function<bool(const core::ActorSnapshot&)>& nearby_eligible, bool* nearby = nullptr,
+    config::VrVoiceTarget aim = config::VrVoiceTarget::automatic) {
     if (nearby) *nearby = false;
     auto origin = snapshot.player_pose().position();
     TargetingResult selected;
@@ -353,8 +370,7 @@ private:
         if (!snapshot.hmd_pose()->fresh_at(now) || snapshot.hmd_pose()->frame() != snapshot.frame())
             return {.status = TargetingStatus::stale_pose, .target = std::nullopt};
         origin = snapshot.hmd_pose()->pose().position();
-        selected = select_vr_controller_ray(snapshot, playthrough, Hand::right, now, bounds, direct_eligible);
-        if (!selected.target) selected = select_vr_hmd_gaze(snapshot, playthrough, now, bounds, direct_eligible);
+        selected = select_vr_pointed(snapshot, playthrough, now, bounds, direct_eligible, aim);
     }
     if (selected.target || selected.status == TargetingStatus::identity_mismatch) return selected;
     selected = select_nearest(snapshot, playthrough, origin, bounds.maximum_distance, nearby_eligible);
