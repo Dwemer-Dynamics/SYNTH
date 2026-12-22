@@ -1,62 +1,56 @@
 {#
-  Playthrough > Events (/ui/?section=roleplay&tab=events): every line core_context_event holds, newest first, from the
-  read-only edit API (/api/v1/edit/context-event) and the type list (/api/v1/roleplay/event-types). Lines can be deleted
-  (one row, chosen rows or the newest 5 to 100) through /api/v1/edit/event-edits; each delete can be undone for 30 days, from the
-  bar that follows it or from Recently deleted. Delete all events (typed confirmation, not undoable) and the saved hidden
-  types go through the same route. ui/assets/roleplay-events.js fills it.
+  Playthrough > Events (/ui/?section=roleplay&tab=events), CHIM 4's Events page: the Events | Adventure subtabs first, then
+  the Save / Type / Hide Type / Search toolbar, the prompt note and one page of core_context_event, newest first, from the
+  read-only edit API (/api/v1/edit/context-event) and the type list (/api/v1/roleplay/event-types). The Save picker lists
+  /api/v1/edit/playthrough-profile. Lines can be deleted (one row, chosen rows or the newest 5 to 100) through
+  /api/v1/edit/event-edits; each delete can be undone for 30 days, from the bar that follows it or from Recently Deleted.
+  Hidden types are saved through the same route and show as "Show <type>" chips. ui/assets/roleplay-events.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'roleplay-events', class: 'control-view roleplay-view', title: 'Event Log', note: 'Recorded events including dialogue, combat, quests, places and finds.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% set page = {key: 'roleplay-events', class: 'control-view roleplay-view roleplay-activity', title: 'Events', note: 'What happened in the selected playthrough, event by event or day by day'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=activity-1">{% endblock %}
+{% block page_tabs %}{% include 'components/roleplay-views.twig' with {view: 'events'} %}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
-<form class="control-filters roleplay-event-filters" data-filters role="search" aria-label="Filter events">
+<form id="activity-filters" class="event-log-toolbar" data-filters role="search" aria-label="Event filters">
+    <label>Save<select name="playthrough" data-save><option value="">Choose a save</option></select></label>
     <label>Type<select name="type" data-type><option value="">All types</option></select></label>
+    <label data-hide-label hidden>Hide Type<select data-hide-type><option value="">None</option></select></label>
+    <span class="event-hidden-chips" data-hidden-chips></span>
     <label>Search<input type="search" name="q" maxlength="200"></label>
-    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
+    <button type="submit">Apply</button>
 </form>
-<div class="synth-toolbar roleplay-event-tools">
-    <div class="synth-toolbar roleplay-edit-bar">
-        <button type="button" class="danger" data-delete-selected disabled>Delete selected</button>
-        <span class="control-inline">Delete the newest<select data-latest aria-label="How many of the newest events"><option value="5">5</option><option value="10">10</option><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option></select><button type="button" data-delete-latest>Delete</button></span>
-        <button type="button" data-hidden-open>Hidden types</button>
-        <button type="button" data-recent>Recently deleted</button>
-        <button type="button" class="danger" data-delete-all>Delete all events</button>
+<div class="event-log-note">Not every event reaches the AI. Prompt status shows what the current settings would send.</div>
+<div id="roleplay-content">
+    <div class="activity-pager" data-pager hidden>
+        <div class="event-actions event-edit-bar" data-edit-bar>
+            <button type="button" data-delete-selected disabled>Delete Selected</button>
+            <label class="event-edit-latest">Newest <select data-latest aria-label="How many of the newest events"><option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label>
+            <button type="button" data-delete-latest>Delete Newest…</button>
+            <button type="button" data-recent>Recently Deleted</button>
+        </div>
+        <nav class="event-actions activity-pages" aria-label="Event pages" data-pages></nav>
     </div>
-    <nav class="synth-toolbar" aria-label="Event pages" data-pager hidden>
-        <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
-        <label class="control-inline">Rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
-    </nav>
-</div>
-<div class="roleplay-undo" data-undo-bar role="status" hidden><span data-undo-text></span><button type="button" class="btn-sm" data-undo>Undo</button></div>
-<p class="synth-status" data-status role="status">Loading events…</p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Recorded events" data-region hidden>
-    <table class="synth-table control-table roleplay-events-table">
-        <thead><tr><th scope="col"><input type="checkbox" autocomplete="off" data-select-all aria-label="Select every event on this page"></th><th scope="col">Type</th><th scope="col">Text</th><th scope="col">People</th><th scope="col">Game day</th><th scope="col">Time (UTC)</th><th scope="col">Location</th><th scope="col">ID</th></tr></thead>
-        <tbody data-rows></tbody>
-    </table>
+    <div class="roleplay-undo" data-undo-bar role="status" hidden><span data-undo-text></span><button type="button" class="btn-sm" data-undo>Undo</button></div>
+    <p class="activity-summary" data-status role="status">Loading events…</p>
+    <div class="table-container synth-table-scroll" tabindex="0" role="region" aria-label="Events" data-region hidden>
+        <table class="synth-table control-table activity-table roleplay-events-table">
+            <thead><tr><th scope="col" class="event-select"><input type="checkbox" autocomplete="off" data-select-all aria-label="Select every event on this page"></th><th scope="col">Type</th><th scope="col">Text</th><th scope="col">People Present</th><th scope="col">Game Time</th><th scope="col">Time</th><th scope="col">Location</th><th scope="col">Record</th></tr></thead>
+            <tbody data-rows></tbody>
+        </table>
+    </div>
+    <p class="muted" data-hidden-note hidden>Hidden types apply to every save on this server.</p>
 </div>
 <dialog class="control-dialog" data-recent-dialog aria-labelledby="recent-deletes-title">
-    <div class="control-dialog-head">
-        <h2 id="recent-deletes-title" class="control-dialog-title">Recently deleted</h2>
-        <div class="control-dialog-actions"><button type="button" data-close>Close</button></div>
+    <div class="synth-dialog-head">
+        <h2 id="recent-deletes-title" class="control-dialog-title">Recently Deleted</h2>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close">×</button>
     </div>
-    <p class="synth-muted">Undo restores deleted lines for up to 30 days. In-game deletions restore as a group while the original scene is current. Loading a save or rolling back history can prevent restoration. Memories and diaries stay unchanged.</p>
     <p class="synth-status" data-recent-status role="status"></p>
     <ul class="roleplay-recent" data-recent-list></ul>
-</dialog>
-<dialog class="control-dialog" data-hidden-dialog aria-labelledby="hidden-types-title">
-    <form method="dialog" data-hidden-form>
-        <div class="control-dialog-head">
-            <h2 id="hidden-types-title" class="control-dialog-title">Hidden types</h2>
-            <div class="control-dialog-actions"><button type="submit" class="btn-primary" value="save">Save</button><button type="button" data-close>Close</button></div>
-        </div>
-        <p class="synth-muted">Ticked types are left out of the list until you untick them. Choosing a type in the filter still shows it. Nothing is deleted.</p>
-        <button type="button" data-show-all>Show all types</button>
-        <p class="synth-status" data-hidden-status role="status"></p>
-        <div class="roleplay-type-picks" data-hidden-list></div>
-    </form>
+    <p class="muted">Deletes are kept for 30 days. In-game deletions restore as a group while the original scene is current. Memories and diaries stay unchanged.</p>
+    <div class="synth-dialog-foot"><button type="button" data-close>Close</button></div>
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=events-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=activity-1" defer></script>{% endblock %}

@@ -409,6 +409,15 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
         }
         $where = is_string($section) && isset($sectionPages[$section]) ? $section : 'home';
         $pages = $sectionPages[$where];
+        // The Adventure journal is the Adventure subtab of Events (CHIM 4): ?tab=events&view=adventure, with Events
+        // marked in the nav. The old ?tab=adventure address redirects there, keeping its day.
+        if ($where === 'roleplay' && $tab === 'adventure') {
+            $day = is_string($query['day'] ?? null) && preg_match('/^[0-9]{1,9}$/D', $query['day']) === 1 ? '&day=' . $query['day'] : '';
+            return $redirect($response, $synthUiBasePath . '/?section=roleplay&tab=events&view=adventure' . $day);
+        }
+        if ($where === 'roleplay' && $tab === 'events' && ($query['view'] ?? null) === 'adventure') {
+            return $renderPage($request, $response, ['template' => 'roleplay-adventure.twig', 'menu' => 'playthrough', 'tab' => 'events', 'no_store' => true]);
+        }
     }
     if (isset($pages[$tab ?? ''])) {
         return $renderPage($request, $response, $pages[$tab ?? '']);
