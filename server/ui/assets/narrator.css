@@ -68,3 +68,17 @@
 @media (max-height: 560px) {
     .nr-editor-bar { position: static; }
 }
+
+/* WP3: CHIM's narrator directory. The built-in card opens the shared settings window; chips sit under the fields. */
+.narrator-page .nr-directory { display: grid; }
+.narrator-page [data-builtin-rows] { margin-bottom: 14px; }
+.narrator-page .nr-directory article { position: relative; border: 1px solid var(--synth-border); }
+.narrator-page .nr-card-open { position: absolute; inset: 0; opacity: 0; min-height: 0 !important; margin: 0 !important; cursor: pointer; }
+.narrator-page .nr-chips { display: flex; gap: 6px; }
+.narrator-page .nr-chip-builtin { border-color: var(--synth-accent); color: var(--synth-accent); }
+.narrator-page .nr-private-note { margin-top: 0; }
+.nr-builtin-editor .nr-builtin-body { padding: 0 16px 16px; }
+.nr-builtin-editor .nr-editor-bar { margin: 0; }
+.narrator-page .nr-chips .synth-pill { display: inline-block; width: auto; padding: 1px 8px; font-size: .75rem; }
+.narrator-page [data-builtin-rows] article { min-height: 0; }
+.narrator-page .nr-chips .synth-pill { background: transparent !important; border: 1px solid var(--synth-accent) !important; color: var(--synth-accent) !important; }
