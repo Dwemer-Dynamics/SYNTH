@@ -25,7 +25,8 @@
   ],
   "supported_runtime_candidate": "Fallout 4 VR 1.2.72",
   "optional_runtime_integrations": [
-    "None. F4SE Menu Framework does not support Fallout 4 VR, so the VR lane is configured through SYNTH_custom.ini"
+    "None required. F4SE Menu Framework does not support Fallout 4 VR, so the VR lane is configured through SYNTH_custom.ini",
+    "MCM VR (optional): SYNTH ships Data/MCM/Config/SYNTH config.json and settings.ini pages; MCM's saved Data/MCM/Settings/SYNTH.ini is read below SYNTH_custom.ini"
   ],
   "package_does_not_include": [
     "Fallout 4 VR binaries",

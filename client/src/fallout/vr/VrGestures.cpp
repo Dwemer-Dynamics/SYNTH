@@ -1,58 +1,32 @@
 // Experimental VR gestures, ported from CHIM 4's VR motion detector. Completed motions become one silent line.
 #include "fallout/vr/VrGestures.h"
 
+#include "fallout/vr/VrOpenVr.h"
 #include "targeting/targeting.hpp"
-
-#include <Windows.h>
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 
 namespace synth::adapters {
 
 namespace {
-using Unused = void (*)();
-struct Tracked {
-    float transform[3][4], velocity[3], angularVelocity[3];
-    int tracking;
-    bool valid, connected;
-};
-static_assert(sizeof(Tracked) == 80 && sizeof(void*) == 8);
-// Windows x64 openvr_capi.h VR_IVRSystem_FnTable prefix for IVRSystem_019 through
-// GetTrackedDeviceIndexForControllerRole. VrDashboard.cpp names every entry; see THIRD_PARTY_NOTICES.md.
-struct System019 {
-    Unused before[11];
-    void (*GetDeviceToAbsoluteTrackingPose)(int, float, Tracked*, std::uint32_t);
-    Unused between[6];
-    std::uint32_t (*GetTrackedDeviceIndexForControllerRole)(int);
-};
-static_assert(offsetof(System019, GetDeviceToAbsoluteTrackingPose) == 11 * sizeof(void*) &&
-              offsetof(System019, GetTrackedDeviceIndexForControllerRole) == 18 * sizeof(void*));
-
-constexpr int STANDING = 1;
+using Tracked = openvr::Pose;
+using openvr::System019;
+using openvr::LEFT_HAND;
+using openvr::RIGHT_HAND;
+using openvr::STANDING;
 constexpr int RUNNING_OK = 200;
-constexpr int LEFT_HAND = 1;
-constexpr int RIGHT_HAND = 2;
-constexpr std::uint32_t DEVICES = 64;
+constexpr std::uint32_t DEVICES = openvr::MAX_DEVICES;
 constexpr float DEGREES = 57.29578F;
 constexpr double GREETING_RANGE = 350.0;  // Game units, as CHIM 4.
 
 // Borrow only the game's initialized runtime, as VrDashboard does. Re-resolve on each sample.
 const System019* systemApi(std::uint32_t& argToken) noexcept {
-    argToken = 0;
-    const auto module = GetModuleHandleW(L"openvr_api.dll");
-    if (!module) return nullptr;
-    using Query = const System019* (__cdecl*)(const char*, int*);
-    using Token = std::uint32_t (__cdecl*)();
-    const auto query = std::bit_cast<Query>(GetProcAddress(module, "VR_GetGenericInterface"));
-    const auto token = std::bit_cast<Token>(GetProcAddress(module, "VR_GetInitToken"));
-    if (!query || !token || !(argToken = token())) return nullptr;
-    int error = -1;
-    const auto* api = query("FnTable:IVRSystem_019", &error);
-    if (error || !api || !api->GetDeviceToAbsoluteTrackingPose || !api->GetTrackedDeviceIndexForControllerRole) return nullptr;
+    argToken = openvr::token();
+    const auto* api = openvr::borrow<System019>("FnTable:IVRSystem_019", argToken);
+    if (!api || !api->GetDeviceToAbsoluteTrackingPose || !api->GetTrackedDeviceIndexForControllerRole) return nullptr;
     return api;
 }
 

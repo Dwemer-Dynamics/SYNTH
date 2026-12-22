@@ -59,9 +59,10 @@
 #life-actor option { background: var(--surface-raised); color: var(--text); }
 #life-status { flex: 1 1 140px; }
 #life-heading:has(#life-actor[hidden]):has(#life-status:empty) { padding: 0; }
+/* CHIM 4's roster columns: NPC, Routine, State, Last Seen, Last Run and the row's actions. */
 #life-columns {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 90px 78px;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, .8fr) 236px;
     gap: 10px;
     padding: 8px 10px;
     background: var(--surface);
@@ -78,33 +79,66 @@
 #life-list[inert] { opacity: .45; }
 #life-list > div {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 90px 78px;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, .8fr) 236px;
     align-items: center;
     gap: 10px;
     border-top: 1px solid var(--line);
     padding: 8px 10px;
     min-height: 59px;
 }
-#life-state-heading { display: none; }
-#life-list .life-state {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: start;
-    border: 1px solid var(--frame);
-    border-radius: 10px;
-    padding: 2px 8px;
+/* Home only reads, so its rows keep a single History button. */
+.home :is(#life-columns, #life-list > div) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, .8fr) 86px;
 }
-@container (min-width: 540px) {
-    #life-content:has(.life-state) #life-state-heading { display: block; }
-    #life-content:has(.life-state) :is(#life-columns, #life-list > div) {
-        grid-template-columns: minmax(0, 1fr) 90px 180px 78px;
-    }
-    #life-list .life-state { grid-column: 3; grid-row: 1; }
-    #life-list > div > button { grid-column: -2; }
+#life-list > div > strong { overflow-wrap: anywhere; }
+#life-list .life-cell { min-width: 0; overflow-wrap: anywhere; color: var(--text); font-size: 13px; }
+#life-list .life-cell > span:not(.life-badge) { display: block; color: var(--text); font-size: 13px; }
+#life-list .life-badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border: 1px solid var(--frame);
+    font-size: 12px;
+    white-space: nowrap;
+}
+#life-list .life-badge.life-travel { border-color: var(--fo); color: var(--fo); }
+#life-list .life-badge.life-stay { background: var(--wash); }
+#life-list .life-badge.life-own { color: var(--muted); }
+#life-list .life-state { color: var(--warn); }
+.life-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
+.life-action-buttons { display: flex; gap: 6px; }
+.life-actions.is-confirming { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+#life-list .life-confirm { flex-basis: 100%; text-align: right; color: var(--text); font-size: 13px; }
+#life-list .life-note { max-width: 236px; text-align: right; }
+#life-list .life-note.is-refused { color: var(--warn); }
+/* Only the confirming Remove inside the row is red, as in CHIM 4. */
+#life-panel #life-list button.life-danger { background: var(--danger-fill); border-color: var(--danger-border); color: var(--danger-bright); }
+#life-panel #life-list button.life-danger:is(:hover, :focus) { background: var(--danger-bright); border-color: var(--danger-bright); color: var(--fo-ink); }
+.life-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The Enrol bar for the menu's NPC, under the header as in CHIM 4. */
+#life-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--frame);
+    font-size: 13px;
+}
+#life-bar[hidden] { display: none; }
+#life-target { flex: 0 1 auto; color: var(--muted); }
+#life-target strong { color: var(--text); }
+#life-write-status { flex: 1 1 200px; text-align: right; color: var(--muted); }
+#life-write-status:empty { display: none; }
+@container (max-width: 960px) {
+    #life-columns { display: none !important; }
+    #life-list > div, .home #life-list > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+    #life-list > div > strong { grid-column: 1 / -1; }
+    .life-actions { grid-column: 1 / -1; align-items: flex-start; }
+    #life-list .life-note { text-align: left; }
 }
 #life-list small { display: block; color: var(--accent); font-size: 12px; font-weight: 400; }
 /* Action buttons keep one fixed width so Run, Queued and History never shift columns. */
-#life-list button { min-width: 74px; padding: 4px 8px; font-size: 13px; text-align: center; white-space: nowrap; }
+#life-list button { min-width: 70px; padding: 4px 8px; font-size: 13px; text-align: center; white-space: nowrap; }
 #life-list span, #life-list time { color: var(--muted); font-size: 12px; }
 #life-list article { padding: 10px 2px; }
 #life-list article + article { border-top: 1px solid var(--line); }

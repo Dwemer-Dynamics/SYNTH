@@ -4,13 +4,13 @@
 #include <Windows.h>
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 
 namespace synth::adapters::openvr {
 
-// Windows x64 prefix of Valve openvr_capi.h, VR_IVRSystem_FnTable for IVRSystem_019. Same layout
-// as VrDashboard.cpp, with TriggerHapticPulse and the VrInput reads typed. Preserve named entries in
-// SDK order. Never call an untyped member or a different interface version. See THIRD_PARTY_NOTICES.md
+// Windows x64 prefix of Valve openvr_capi.h, VR_IVRSystem_FnTable for IVRSystem_019, shared by every
+// SYNTHVR OpenVR reader. Only the entries they call are typed. Preserve named entries in SDK order. Never call an untyped member or a different interface version. See THIRD_PARTY_NOTICES.md
 // for the Valve license.
 using Index = std::uint32_t;
 using Unused = void (*)();
@@ -61,7 +61,7 @@ struct System019 {
     Unused GetEventTypeNameFromEnum;
     Unused GetHiddenAreaMesh;
     bool (*GetControllerState)(Index, State*, std::uint32_t);
-    Unused GetControllerStateWithPose;
+    bool (*GetControllerStateWithPose)(int, Index, State*, std::uint32_t, Pose*);
     void (*TriggerHapticPulse)(Index, std::uint32_t, unsigned short);
     Unused GetButtonIdNameFromEnum;
     Unused GetControllerAxisTypeNameFromEnum;
@@ -69,6 +69,8 @@ struct System019 {
     bool (*IsSteamVRDrawingControllers)();
     bool (*ShouldApplicationPause)();
 };
+static_assert(offsetof(System019, GetDeviceToAbsoluteTrackingPose) == 11 * sizeof(void*) &&
+              offsetof(System019, GetTrackedDeviceIndexForControllerRole) == 18 * sizeof(void*));
 
 // Windows x64 openvr_capi.h IVROverlay_018 prefix through SetOverlayRaw, with SetOverlayAlpha typed.
 using Handle = std::uint64_t;

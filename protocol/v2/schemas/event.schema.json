@@ -144,6 +144,11 @@
       "then": {"properties": {"capabilities": {"contains": {"const": "control.chat_modes"}}}}
     },
     {
+      "$comment": "Stop AI Quests from the game's Utilities: the control needs capability control.ai_quests",
+      "if": {"properties": {"type": {"const": "control"}, "payload": {"properties": {"setting": {"const": "ai_quests"}}, "required": ["setting"]}}},
+      "then": {"properties": {"capabilities": {"contains": {"const": "control.ai_quests"}}}}
+    },
+    {
       "if": {
         "properties": {
           "type": {

@@ -20,6 +20,7 @@
 #include "fallout/vr/VrHaptics.h"
 #include "fallout/vr/VrSubtitles.h"
 #include "fallout/vr/VrWrist.h"
+#include "fallout/vr/VrStatus.h"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/commonlib_item_text.hpp"
@@ -93,6 +94,10 @@ auto profile_timer_paused_at = synth::core::SnapshotClock::time_point{};
 auto runtime_ready_after = synth::core::SnapshotClock::time_point::max();
 synth::config::FileRevision settings_revision{};
 bool settings_revision_initialized{};
+synth::config::FileRevision mcm_revision{};  // Data/MCM/Settings/SYNTH.ini, written by the MCM VR pages.
+// The VR status rows: versions from F4SEVR at load, the last configuration or server settings failure.
+std::string vr_runtime_versions;
+std::string last_vr_error;
 synth::input::PressGesture pip_vision_gesture;
 synth::adapters::VrDashboard dashboard;
 VrInput vr_input;
@@ -316,6 +321,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     runtime_disabled = result->runtime_disabled;
     if (!result->error.empty()) {
         present_notification("SYNTHVR configuration: " + result->error);
+        last_vr_error = "configuration: " + result->error;
         runtime_ready_after = now + std::chrono::seconds{2};
     }
     session = std::move(result->session);
@@ -352,6 +358,7 @@ void track_control_status() {
             control_status_confirmed = true;
         } else if (controls.revision != control_failure_revision) {
             control_failure_revision = controls.revision;
+            last_vr_error = "server settings: " + controls.status;
             present_notification("SYNTHVR server settings: " + controls.status +
                                  "; press SYNTH Control to retry");
         }
@@ -370,19 +377,22 @@ void track_control_status() {
 
 // Recreates only SYNTHVR's in-memory session when the authoritative settings
 // override changes. Fallout 4 VR has no F4SE Menu Framework, so a hand-edited
-// SYNTH_custom.ini or external tooling is the VR editing surface.
+// SYNTH_custom.ini, the MCM VR pages or external tooling is the VR editing surface.
 void reload_settings_if_changed(synth::core::SnapshotClock::time_point now) {
     if (!session_host) return;
     const auto observed = session_host->take_settings_revision();
     if (!observed) return;
     const auto revision = *observed;
+    const auto mcm = session_host->take_mcm_revision().value_or(mcm_revision);
     if (!settings_revision_initialized) {
         settings_revision = revision;
+        mcm_revision = mcm;
         settings_revision_initialized = true;
         return;
     }
-    if (revision == settings_revision) return;
+    if (revision == settings_revision && mcm == mcm_revision) return;
     settings_revision = revision;
+    mcm_revision = mcm;
     // The notice follows the edited INI even while no session can start (the server may be what is down).
     try { watched_server = synth::client::PluginSession::load_configuration().server; } catch (const std::exception&) {}
     invalidate_sessions();
@@ -998,6 +1008,10 @@ void pump_runtime_impl() {
                 present_notification("SYNTHVR: settings busy or unsupported. Check mode and server.");
             } else if (choice.local == Local::chat) {
                 present_notification(synth::ChatPanel::statusLine(session->chat_status()));
+            } else if (choice.local == Local::vr_status) {
+                const synth::adapters::VrStatus status{vr_runtime_versions, vr_input.controllers(),
+                    session->chat_status().connected, control_status_confirmed, last_vr_error};
+                for (const auto& line : synth::adapters::vr_status_lines(configuration, status)) present_notification(line);
             } else if (choice.local == Local::refresh) {
                 present_notification(session->request_control() ? "SYNTHVR: checking server settings"
                                                                 : "SYNTHVR: status unavailable or busy");
@@ -1340,6 +1354,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     }
 
     F4SE::Init(load);
+    vr_runtime_versions = "Fallout 4 VR " + load->RuntimeVersion().string() + ", F4SEVR " + load->F4SEVersion().string();
     if (!synth::adapters::commonlib::register_save_context({on_identity_revoked, on_save_write_failed})) return false;
     if (!synth::adapters::commonlib::register_papyrus_api())
         spdlog::warn("SYNTH Papyrus registration unavailable; native dialogue remains enabled");

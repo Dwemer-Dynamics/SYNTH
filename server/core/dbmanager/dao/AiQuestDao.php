@@ -248,6 +248,30 @@ final class AiQuestDao
         });
     }
 
+    /**
+     * The game's own Stop AI Quests (Utilities, control ai_quests/stop_all): stops every activation of the playthrough
+     * only while the asking session and generation are still the loaded game. The number stopped, or null when they are not.
+     */
+    public function stopAllForGame(string $sessionId, int $generation): ?int
+    {
+        $session = $this->loadedSession();
+        if ($session === null || $session['session_id'] !== $sessionId || (int) $session['active_generation'] !== $generation) {
+            return null;
+        }
+
+        return TimelineStateDao::using($this->entityManager)->editWorld($session['playthrough_id'], function () use ($session): ?int {
+            $this->lockPlaythrough($session['playthrough_id']);
+            if ($this->loadedSession(true) !== $session) {
+                return null;
+            }
+
+            return $this->connection()->executeStatement(
+                'DELETE FROM public.core_ai_quest_activation WHERE playthrough_id = ?',
+                [$session['playthrough_id']]
+            );
+        });
+    }
+
     /** Deletes a quest of the playthrough with its revisions, activation and progress. Whether it existed. */
     public function delete(string $playthroughId, string $questId): bool
     {

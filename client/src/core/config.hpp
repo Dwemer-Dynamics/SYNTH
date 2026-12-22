@@ -843,7 +843,8 @@ inline std::string read_file(const std::filesystem::path& path) {
 
 // The shipped defaults plus one user override are the whole persisted settings
 // chain. The in-game pages, hand edits, and external tools may edit that
-// override, so no other file can hold SYNTH settings state.
+// override, so no other file can hold SYNTH settings state. Fallout 4 VR adds
+// one more layer between them, MCM VR's saved pages (features/settings/McmSettings.h).
 [[nodiscard]] inline Config load(const std::filesystem::path& shipped_defaults,
                                  const std::optional<std::filesystem::path>& custom_override =
                                      std::nullopt) {

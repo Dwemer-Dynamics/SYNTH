@@ -106,6 +106,15 @@ final class BglLife
         return BglLifeDao::current($db)->requestRun($playthroughId, $npcFormId, $npcPlugin);
     }
 
+    /**
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return array<string, array{status: string, gamets: int, manual: bool}> each NPC's newest run, by form id
+     */
+    public static function lastRuns(?object $db, string $playthroughId, array $load): array
+    {
+        return BglLifeDao::current($db)->lastRuns($playthroughId, $load);
+    }
+
     /** @return list<string> form ids with a Run now request waiting */
     public static function waitingRunRequests(?object $db, string $playthroughId): array
     {

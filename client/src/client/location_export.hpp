@@ -98,6 +98,9 @@ public:
     // Stops after the batch on its way; locations already stored stay on the server.
     void stop() noexcept { stop_requested_ = true; }
 
+    // A run that was asked to stop and still waits for the batch on its way.
+    [[nodiscard]] bool stopping() const noexcept { return progress_.running && stop_requested_; }
+
     [[nodiscard]] const Progress& progress() const noexcept { return progress_; }
 
     // Builds the next batch, or nothing when the run is over or a batch is still unanswered. The last batch

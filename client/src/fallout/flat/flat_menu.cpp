@@ -525,7 +525,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 allowed.narrator_diary = books.narrator;
             }
         }
-        if (owner->connection_ready()) allowed.voice_ticket = ui::detail::voice_import.ticket();
+        if (owner->connection_ready()) {
+            allowed.voice_ticket = ui::detail::voice_import.ticket();
+            allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
+            allowed.initialize = true;
+            allowed.quest_stop = owner->quest_stop_readback().phase != utilities::QuestStopReadback::Phase::unavailable;
+        }
         const bool utilities = opening_utilities;
         if (utilities && (!allowed.voice_ticket || owner->halting() ||
             scene->player().playthrough_id() != target.playthrough_id)) return false;
@@ -598,6 +603,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         diary.back();
         return life.start(*owner, *event.life, target.session, previous.serial);
     }
+    if (event.life_write) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        if (frozen.empty()) return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
+        // A stale slot or a second action while one is pending is answered as not sent; the menu stays open.
+        if (life.startWrite(*owner, *event.life_write, target.session, previous.serial, frozen.front())) return true;
+        return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
+    }
     if (event.diary) {
         life.back();
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
@@ -608,6 +620,21 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (owner->connection_ready() && !target.session.is_cancelled())
             (void)ui::detail::voice_import.request(
                 event.voice->cancel ? ui::VoiceAction::cancel : ui::VoiceAction::import_all, event.voice->ticket);
+        close();
+        return true;
+    }
+    if (event.utility != Codec::UtilityAction::none) {
+        // Like the voice import: the menu closes and the session runs the card's action on this thread.
+        if (owner->connection_ready() && !target.session.is_cancelled()) {
+            switch (event.utility) {
+            case Codec::UtilityAction::locations_start: (void)owner->start_location_export(); break;
+            case Codec::UtilityAction::locations_stop: (void)owner->stop_location_export(); break;
+            case Codec::UtilityAction::initialize_start: (void)owner->start_initialize(); break;
+            case Codec::UtilityAction::initialize_stop: (void)owner->stop_initialize(); break;
+            case Codec::UtilityAction::quests_stop: (void)owner->stop_ai_quests(); break;
+            case Codec::UtilityAction::none: break;
+            }
+        }
         close();
         return true;
     }
@@ -735,6 +762,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (previous != codec.opening()) {
         diary = {};
         life.back();
+        life.cancelWrite();
         life.receipt.reset();
         expected_echo.clear();
         next_probe = Clock::now();
@@ -1069,6 +1097,7 @@ void close() noexcept {
     panels.close(codec);
     diary = {};
     life.back();
+    life.cancelWrite();
     life.receipt.reset();
     saved.reset();
     recipient.reset();
@@ -1566,6 +1595,10 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!life.poll(*owner, session, codec, reply, resolve)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
+            reply.clear();
+            if (!life.pollWrite(*owner, session, codec, reply)) return failure();
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
         } catch (...) { return failure(); }
     }
     if (diary.active() && focused && recipient && owner) {
@@ -1634,6 +1667,12 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                                                      owner->voice_progress(recipient->session));
             if (!update.empty() && !publish(epoch, update)) return failure();
             if (!view || serial != epoch) return {};
+            for (const auto& card : {codec.initialize_progress(owner->initialize_readback()),
+                                     codec.location_progress(owner->location_readback()),
+                                     codec.quest_stop_state(owner->quest_stop_readback())}) {
+                if (!card.empty() && !publish(epoch, card)) return failure();
+                if (!view || serial != epoch) return {};
+            }
         }
         // Drain Cancel, close and document replacement before consuming either response.
         if (idle && exchange && owner && focused && recipient) {
