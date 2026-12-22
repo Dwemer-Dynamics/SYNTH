@@ -812,7 +812,7 @@ All other runtime builds fail closed.
 | Lane | DLL | Game | Script extender | Also required | Engine library pin |
 |---|---|---|---|---|---|
 | Flat | `SYNTH.dll` | Fallout 4 `1.11.240` | F4SE `0.7.9` | Address Library for F4SE Plugins (1.11.240) | `libxse/CommonLibF4` `6266ecc9` |
-| VR | `SYNTHVR.dll` | Fallout 4 VR `1.2.72` | F4SEVR `0.6.21` | VR Address Library `v1.13.1` | `ArthurHub/CommonLibF4VR` `1c7b4fc8` |
+| VR | `SYNTHVR.dll` | Fallout 4 VR `1.2.72` | F4SEVR `0.6.21` | VR Address Library `v1.14.0` | `ArthurHub/CommonLibF4VR` `1c7b4fc8` |
 
 F4SE Menu Framework is optional and works on the flat lane only. The VR lane is configured
 through `SYNTH_custom.ini` alone.
