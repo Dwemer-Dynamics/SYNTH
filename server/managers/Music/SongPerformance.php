@@ -33,17 +33,21 @@ final class SongPerformance
     private static ?Closure $npcVoiceResolverOverride = null;
     /** @var (Closure(): int)|null Test seam for UTC clock seconds. */
     private static ?Closure $clockOverride = null;
+    /** @var (Closure(string, resource): object)|null Test seam for PlayerRewriteDriver stream opening. */
+    private static ?Closure $llmStreamOpener = null;
 
     public static function setTestSeams(
         ?string $storageDir = null,
         ?Closure $verseWriter = null,
         ?Closure $npcVoiceResolver = null,
-        ?Closure $clock = null
+        ?Closure $clock = null,
+        ?Closure $llmStreamOpener = null
     ): void {
         self::$storageDirOverride = $storageDir;
         self::$verseWriterOverride = $verseWriter;
         self::$npcVoiceResolverOverride = $npcVoiceResolver;
         self::$clockOverride = $clock;
+        self::$llmStreamOpener = $llmStreamOpener;
     }
 
     public static function resetTestSeams(): void
@@ -52,6 +56,7 @@ final class SongPerformance
         self::$verseWriterOverride = null;
         self::$npcVoiceResolverOverride = null;
         self::$clockOverride = null;
+        self::$llmStreamOpener = null;
     }
 
     /** Base directory for music.lock, music-usage.json, and playback WAV cache. */
@@ -463,28 +468,59 @@ final class SongPerformance
                 \synth_protocol_assert_request_active();
             }
         };
-        // Preserve reasoning budget with max_tokens=null; pass null recorder so payload logs are omitted.
-        $driver = new \Synth\Drivers\Llm\LlmWrapper([new \Synth\Drivers\Llm\PlayerRewriteDriver(
-            $assertActive,
-            static fn (array $connectorRow): array => ['max_tokens' => null, 'omit_payload_logs' => true]
-                + \Synth\Drivers\Llm\PlayerRewriteDriver::transport($connectorRow),
-            65536,
-            null,
-            90.0
-        )], null, 'music_song');
-        if (!$driver->supports($row)) {
-            throw new RuntimeException('Dialogue LLM connector does not support song verse generation.');
-        }
-        $result = '';
-        $driver->stream($row, [
+        $messages = [
             ['role' => 'system', 'content' => $systemPrompt],
             ['role' => 'user', 'content' => $userPayload],
-        ], static function (string $chunk) use (&$result, $cancelled): void {
-            if ($cancelled()) {
-                throw new RuntimeException('Song cancelled.');
+        ];
+        $routes = new \Synth\Core\DbManager\Connectors\LLMConnector();
+        // Use NullLlmRequestRecorder so verse prompts/lyrics are never written to core_llm_request_log.
+        $driver = new \Synth\Drivers\Llm\LlmWrapper([new \Synth\Drivers\Llm\PlayerRewriteDriver(
+            $assertActive,
+            static function (array $connectorRow) use ($routes): array {
+                $config = $routes->dialogueProviderConfig($connectorRow);
+                // Omit max_tokens on openrouterjson (<1 omits it) and preserve a generous non-16 budget on openaijson.
+                $config['max_tokens'] = ($connectorRow['driver'] ?? '') === 'openrouterjson'
+                    ? 0
+                    : max(512, min(2048, (int) ($config['max_tokens'] ?? 1024)));
+
+                return $config;
+            },
+            65536,
+            self::$llmStreamOpener,
+            90.0
+        )], new \Synth\Drivers\Llm\Logging\NullLlmRequestRecorder(), 'music_song');
+
+        $result = '';
+        if ($driver->supports($row)) {
+            $driver->stream($row, $messages, static function (string $chunk) use (&$result, $cancelled): void {
+                if ($cancelled()) {
+                    throw new RuntimeException('Song cancelled.');
+                }
+                $result .= $chunk;
+            });
+        } else {
+            // Reasoning models and non-OpenAI/OpenRouter drivers run via unlogged legacyConnector (zero core_llm_request_log writes).
+            $driverName = (string) ($row['driver'] ?? '');
+            if (!\Synth\Drivers\Llm\LlmWrapper::hasLegacyConnector($driverName)) {
+                throw new RuntimeException('Dialogue LLM connector does not support song verse generation.');
             }
-            $result .= $chunk;
-        });
+            $assertActive();
+            $legacy = \Synth\Drivers\Llm\LlmWrapper::legacyConnector($driverName, $row, logged: false);
+            $prevConnector = \Synth\Bootstrap::config('CONNECTOR');
+            $hadConnector = \Synth\Bootstrap::exists('CONNECTOR');
+            try {
+                $account = null;
+                $routes->project($row, $account);
+                $raw = $legacy->fast_request($messages, ['max_tokens' => null], 'music_song');
+                $result = is_string($raw) ? $raw : '';
+            } finally {
+                if ($hadConnector) {
+                    \Synth\Bootstrap::set('CONNECTOR', $prevConnector);
+                } else {
+                    \Synth\Bootstrap::forget('CONNECTOR');
+                }
+            }
+        }
 
         if (!is_string($result) || trim($result) === '') {
             throw new RuntimeException('Verse writer returned empty response.');

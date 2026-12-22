@@ -283,6 +283,219 @@ final class SongPerformanceTest extends DatabaseTestCase
         self::assertSame(4, MusicConnectorDao::shared()->dashboardCount(), 'Music presets must survive playthrough deletion.');
     }
 
+    public function testSynthActionCodeIsNegotiatedUsesBootstrapNpcProfileDataWithoutActionCapability(): void
+    {
+        if (!is_array(\Synth\Bootstrap::config('FUNCTIONS'))) {
+            \Synth\Bootstrap::set('FUNCTIONS', []);
+        }
+        require_once dirname(__DIR__, 2) . '/managers/ActionsManager/Native/functions.php';
+
+        $event = [
+            'protocol_version' => 2,
+            'type' => 'input_text',
+            'capabilities' => ['dialogue.audio', 'music.performance.v1'],
+            'payload' => ['performer_role' => 'other', 'text' => 'Play something'],
+        ];
+        \Synth\Bootstrap::set('SYNTH_CLIENT_CAPABILITIES', $event['capabilities']);
+        \Synth\Bootstrap::set('SYNTH_REQUEST_EVENT', ['json' => $event]);
+        // NPC is non-musician by role, but Profile sets MUSIC_PERFORMER=allow via SYNTH_CORE_CURRENT_PROFILE_DATA!
+        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', [
+            'id' => 42,
+            'npc_name' => 'Piper Wright',
+            'metadata' => json_encode([]),
+        ]);
+        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', [
+            'id' => 7,
+            'metadata' => json_encode(['MUSIC_PERFORMER' => 'allow']),
+        ]);
+        $this->config->setEditable('MUSIC_RESTRICT', true);
+
+        try {
+            // Must negotiate via music.performance.v1 directly (NOT fall through to action.perform_song!).
+            self::assertTrue(\synthActionCodeIsNegotiated('PerformSong'));
+
+            // NPC deny override beats Profile allow!
+            \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', [
+                'id' => 42,
+                'npc_name' => 'Piper Wright',
+                'metadata' => json_encode(['MUSIC_PERFORMER' => 'deny']),
+            ]);
+            self::assertFalse(\synthActionCodeIsNegotiated('PerformSong'));
+
+            // Rechat requires BOTH RECHAT_ALLOW_ACTIONS and MUSIC_AUTONOMOUS.
+            $rechatEvent = $event;
+            $rechatEvent['type'] = 'trigger';
+            $rechatEvent['payload']['kind'] = 'rechat';
+            $rechatEvent['payload']['performer_role'] = 'musician';
+            \Synth\Bootstrap::set('SYNTH_REQUEST_EVENT', ['json' => $rechatEvent]);
+            \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', ['id' => 42, 'npc_name' => 'Magnolia', 'metadata' => '{}']);
+            \Synth\Bootstrap::set('RECHAT_ALLOW_ACTIONS', true);
+            $this->config->setEditable('MUSIC_AUTONOMOUS', false);
+            self::assertFalse(\synthActionCodeIsNegotiated('PerformSong'));
+            $this->config->setEditable('MUSIC_AUTONOMOUS', true);
+            self::assertTrue(\synthActionCodeIsNegotiated('PerformSong'));
+        } finally {
+            \Synth\Bootstrap::forget('SYNTH_CLIENT_CAPABILITIES');
+            \Synth\Bootstrap::forget('SYNTH_CORE_CURRENT_NPC_DATA');
+            \Synth\Bootstrap::forget('SYNTH_CORE_CURRENT_PROFILE_DATA');
+            \Synth\Bootstrap::forget('RECHAT_ALLOW_ACTIONS');
+            \Synth\Bootstrap::forget('SYNTH_REQUEST_EVENT');
+        }
+    }
+
+    public function testFulfillBufferedTurnSavesSongWithBootstrapNpcDataAndRefusesUnauthorizedRechat(): void
+    {
+        $providerCalls = 0;
+        $this->installOfflineAceSeams($providerCalls);
+        PerformSongAction::setDecisionChooserFactory(
+            static fn (): TypedChoice => new TypedChoice(complete: static fn (): string => '{"o1": 100, "none": 0}', enabled: true)
+        );
+
+        $npcRow = [
+            'id' => 301,
+            'npc_name' => 'Magnolia',
+            'metadata' => json_encode(['MUSIC_PERFORMER' => 'auto']),
+            'core' => 'Jazz singer at the Third Rail',
+        ];
+        $profileRow = ['id' => 9, 'metadata' => json_encode(['MUSIC_PERFORMER' => 'auto'])];
+
+        // 1. Unauthorized Rechat (MUSIC_AUTONOMOUS = false) MUST refuse fail-closed with zero provider calls.
+        $this->config->setEditable('MUSIC_AUTONOMOUS', false);
+        \Synth\Bootstrap::set('RECHAT_ALLOW_ACTIONS', true);
+        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $npcRow);
+        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $profileRow);
+        \Synth\Bootstrap::set('SYNTH_PENDING_PERFORM_SONG', true);
+        \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_LINES', []);
+
+        $rechatEvent = [
+            'protocol_version' => 2,
+            'request_id' => 'req-unauth-rechat',
+            'playthrough_id' => 'pt-turn',
+            'type' => 'trigger',
+            'capabilities' => ['dialogue.audio', 'music.performance.v1'],
+            'payload' => [
+                'kind' => 'rechat',
+                'performer_role' => 'musician',
+                'text' => 'Sing a song',
+                'world' => ['location' => 'Goodneighbor'],
+            ],
+        ];
+        $rechatGameRequest = ['inputtext', 0, 5000, 'Sing a song'];
+        $rechatInventoryPrompt = '';
+        $turn = new \Synth\Managers\DialogueManager\TurnContext($this->db, $rechatGameRequest, $rechatEvent, null, false, $rechatInventoryPrompt, microtime(true));
+        $talked = [];
+        PerformSongAction::fulfillBufferedTurn($turn, $talked);
+        self::assertSame(0, $providerCalls, 'Unauthorized Rechat must not invoke music provider.');
+
+        // 2. Authorized player turn reads SYNTH_CORE_CURRENT_NPC_DATA + payload.world.location, marks intro, saves to core_song.
+        \Synth\Bootstrap::set('SYNTH_PENDING_PERFORM_SONG', true);
+        \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_LINES', [[
+            'schema' => 'synth.response.line.v1',
+            'action' => 'say',
+            'speaker' => 'Magnolia',
+            'text' => 'This one is for Goodneighbor.',
+        ]]);
+        $playerEvent = [
+            'protocol_version' => 2,
+            'request_id' => 'req-auth-turn',
+            'playthrough_id' => 'pt-turn',
+            'type' => 'input_text',
+            'capabilities' => ['dialogue.audio', 'music.performance.v1'],
+            'payload' => [
+                'performer_role' => 'musician',
+                'text' => 'Play us a tune about Goodneighbor',
+                'world' => ['location' => 'Goodneighbor'],
+            ],
+        ];
+        $playerGameRequest = ['inputtext', 0, 5123, 'Play us a tune about Goodneighbor'];
+        $playerInventoryPrompt = '';
+        $turn2 = new \Synth\Managers\DialogueManager\TurnContext($this->db, $playerGameRequest, $playerEvent, null, false, $playerInventoryPrompt, microtime(true));
+        $talked2 = ['This one is for Goodneighbor.'];
+        try {
+            PerformSongAction::fulfillBufferedTurn($turn2, $talked2);
+            self::assertSame(1, $providerCalls);
+            $lines = \Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_LINES');
+            self::assertIsArray($lines);
+            self::assertCount(2, $lines);
+            self::assertTrue((bool) ($lines[0]['metadata']['music_song_intro'] ?? false));
+            self::assertTrue((bool) ($lines[1]['metadata']['music_song'] ?? false));
+            self::assertIsArray($lines[1]['metadata']['prebuilt_speech'] ?? null);
+
+            $saved = SongDao::shared()->listPage(['playthrough_id' => 'pt-turn']);
+            self::assertSame(1, $saved['total']);
+            self::assertSame('Goodneighbor', $saved['items'][0]['location']);
+            self::assertSame(301, (int) $saved['items'][0]['character_id']);
+        } finally {
+            \Synth\Bootstrap::forget('RECHAT_ALLOW_ACTIONS');
+            \Synth\Bootstrap::forget('SYNTH_CORE_CURRENT_NPC_DATA');
+            \Synth\Bootstrap::forget('SYNTH_CORE_CURRENT_PROFILE_DATA');
+            \Synth\Bootstrap::forget('SYNTH_JSON_RESPONSE_LINES');
+            \Synth\Bootstrap::forget('SYNTH_PENDING_PERFORM_SONG');
+        }
+    }
+
+    public function testCallDialogueLlmUsesDialogueProviderConfigNon16BudgetAndLogsZeroRows(): void
+    {
+        $providerCalls = 0;
+        $this->installOfflineAceSeams($providerCalls);
+        $capturedRequest = null;
+
+        // Disable verseWriterOverride so the real SongPerformance::callDialogueLlm() runs through PlayerRewriteDriver + NullLlmRequestRecorder!
+        SongPerformance::setTestSeams(
+            storageDir: $this->storageDir,
+            verseWriter: null,
+            clock: fn (): int => $this->now,
+            llmStreamOpener: static function (string $url, $context) use (&$capturedRequest): object {
+                $opts = stream_context_get_options($context);
+                $capturedRequest = [
+                    'url' => $url,
+                    'body' => json_decode((string) ($opts['http']['content'] ?? '{}'), true),
+                ];
+                $sse = [
+                    'data: ' . json_encode(['choices' => [['delta' => ['content' => "Third Rail Midnight\nNeon rain falls on the iron street\nA brass horn plays with a steady beat\nRaise a glass to the friends we know\nWarm lights shine in the midnight glow"], 'finish_reason' => 'stop']]]),
+                    'data: [DONE]',
+                ];
+                return new class ($sse) {
+                    private int $i = 0;
+                    /** @param list<string> $lines */
+                    public function __construct(private readonly array $lines) {}
+                    public function status(): int { return 200; }
+                    public function failed(): bool { return false; }
+                    public function eof(): bool { return $this->i >= count($this->lines); }
+                    public function readLine(): string|false { return $this->lines[$this->i++] ?? false; }
+                    public function close(): void {}
+                };
+            }
+        );
+
+        $beforeLogCount = (int) $this->db->fetchOne('SELECT count(*) AS c FROM public.core_llm_request_log')['c'];
+        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', [
+            'id' => 999,
+            'driver' => 'openaijson',
+            'url' => 'http://127.0.0.1:18080/v1/chat/completions',
+            'model' => 'local-test-model',
+            'max_tokens' => 64,
+            'temperature' => 0.7,
+            'reasoning_model' => false,
+            'metadata' => '{}',
+        ]);
+        try {
+            $song = SongPerformance::prepare(
+                $this->aceId, 'Sing about Goodneighbor', 'pt-llm-real', 88, 'Magnolia', null, 'req-llm-real',
+                static fn (): bool => false, '', 'The Third Rail', 5555, $this->config
+            );
+            self::assertSame('Third Rail Midnight', $song['title']);
+            self::assertIsArray($capturedRequest);
+            self::assertSame('http://127.0.0.1:18080/v1/chat/completions', $capturedRequest['url']);
+            self::assertSame('local-test-model', $capturedRequest['body']['model'] ?? null);
+            self::assertGreaterThanOrEqual(512, (int) ($capturedRequest['body']['max_tokens'] ?? 0), 'Verse LLM max_tokens must never clamp to 16.');
+            $afterLogCount = (int) $this->db->fetchOne('SELECT count(*) AS c FROM public.core_llm_request_log')['c'];
+            self::assertSame($beforeLogCount, $afterLogCount, 'Verse LLM call must NOT log prompts/lyrics to core_llm_request_log.');
+        } finally {
+            \Synth\Bootstrap::forget('SYNTH_CORE_CURRENT_CONNECTOR_DATA');
+        }
+    }
+
     private function removeDir(string $dir): void
     {
         if (!is_dir($dir)) {

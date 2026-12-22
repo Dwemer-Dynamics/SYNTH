@@ -175,6 +175,9 @@ final class PerformSongAction
     /** True when PerformSong is currently in Bootstrap's ENABLED_FUNCTIONS and offered for this turn. */
     public static function isOfferedInBootstrap(): bool
     {
+        if (!filter_var(\Synth\Bootstrap::config('FUNCTIONS_ARE_ENABLED') ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            return false;
+        }
         $enabled = \Synth\Bootstrap::config('ENABLED_FUNCTIONS');
         if (!is_array($enabled) || !in_array(self::ACTION, $enabled, true)) {
             return false;
@@ -201,16 +204,30 @@ final class PerformSongAction
         }
         \Synth\Bootstrap::set('SYNTH_PENDING_PERFORM_SONG', false);
 
+        if (function_exists('synth_protocol_response_is_narrator') && \synth_protocol_response_is_narrator()) {
+            return;
+        }
+
         $event = is_array($turn->wireEvent) ? $turn->wireEvent : (\Synth\Bootstrap::requestEvent()['json'] ?? []);
         $role = self::eventPerformerRole($event);
         if ($role === null) {
             return;
         }
 
+        $config = ConfigManager::shared();
+        $musicId = (int) $config->effective('MUSIC_CONNECTOR_ID');
+        if ($musicId <= 0) {
+            return;
+        }
+
         $isRechat = (($event['type'] ?? '') === 'trigger' && ($event['payload']['kind'] ?? '') === 'rechat');
-        $rawTopic = $isRechat
-            ? trim((string) ($event['payload']['text'] ?? $turn->gameRequest[3] ?? ''))
-            : trim((string) ($event['payload']['text'] ?? $turn->gameRequest[3] ?? ''));
+        if ($isRechat) {
+            $rechatActions = filter_var(\Synth\Bootstrap::config('RECHAT_ALLOW_ACTIONS') ?? false, FILTER_VALIDATE_BOOLEAN);
+            if (!$rechatActions || !(bool) $config->effective('MUSIC_AUTONOMOUS')) {
+                return;
+            }
+        }
+        $rawTopic = trim((string) ($event['payload']['text'] ?? $turn->gameRequest[3] ?? ''));
         $topic = mb_substr(trim((string) preg_replace('/\s+/u', ' ', $rawTopic)), 0, 300);
 
         $cancelled = static function (): bool {
@@ -228,13 +245,7 @@ final class PerformSongAction
             return;
         }
 
-        $config = ConfigManager::shared();
-        $musicId = (int) $config->effective('MUSIC_CONNECTOR_ID');
-        if ($musicId <= 0) {
-            return;
-        }
-
-        $npcData = \Synth\Bootstrap::config('CURRENT_NPC_DATA');
+        $npcData = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA');
         $npcData = is_array($npcData) ? $npcData : null;
         [$profileSettings, $npcSettings, $identity, $profile] = self::extractNpcContext($event, $npcData);
         if (!self::allowed($config, $role, $profileSettings, $npcSettings, $identity, $profile)) {
@@ -244,7 +255,15 @@ final class PerformSongAction
         $playthrough = (string) ($event['playthrough_id'] ?? $identity['playthrough_id'] ?? 'default');
         $npcId = (int) ($npcData['id'] ?? 0);
         $performerName = trim((string) ($npcData['npc_name'] ?? \Synth\Bootstrap::config('SYNTH_NAME') ?? 'Musician'));
-        $location = (string) ($event['payload']['location']['name'] ?? $event['payload']['location'] ?? '');
+        $worldLoc = $event['payload']['world']['location'] ?? null;
+        $legacyLoc = $event['payload']['location'] ?? null;
+        $location = is_string($worldLoc) && trim($worldLoc) !== ''
+            ? trim($worldLoc)
+            : (is_array($legacyLoc) && is_string($legacyLoc['name'] ?? null)
+                ? trim($legacyLoc['name'])
+                : (is_string($legacyLoc) && trim($legacyLoc) !== ''
+                    ? trim($legacyLoc)
+                    : trim((string) (\Synth\Bootstrap::config('SYNTH_LOCATION') ?? ''))));
         $gamets = isset($turn->gameRequest[2]) && is_numeric($turn->gameRequest[2]) ? (int) $turn->gameRequest[2] : null;
         $requestId = (string) ($event['request_id'] ?? ('music-' . bin2hex(random_bytes(8))));
         $connectorData = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_CONNECTOR_DATA');
@@ -293,8 +312,8 @@ final class PerformSongAction
                 }
             );
 
-            // Append sung WAV line and end Rechat after the performance.
-            \Synth\Bootstrap::set('SYNTH_RECHAT_STOP', true);
+            // Append sung WAV line and terminate any active Rechat chain after the performance.
+            self::terminateRechatChain($turn->db, $event);
             $buffered = \Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_LINES');
             $buffered = is_array($buffered) ? $buffered : [];
             $buffered[] = [
@@ -318,7 +337,7 @@ final class PerformSongAction
             // Never log provider bodies, credentials, or lyrics.
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'Music', "Song request {$requestId} failed (" . $failure::class . ').');
             self::markBufferedIntroLines(false);
-            if ($talkedSoFar === [] && function_exists('synth_buffer_speech_response_line')) {
+            if (function_exists('synth_buffer_speech_response_line')) {
                 \synth_buffer_speech_response_line(
                     $performerName,
                     self::APOLOGY_LINE,
@@ -368,7 +387,7 @@ final class PerformSongAction
                 return false;
             }
 
-            $npcData = \Synth\Bootstrap::config('CURRENT_NPC_DATA');
+            $npcData = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA');
             [$profileSettings, $npcSettings, $identity, $profile] = self::extractNpcContext($event, is_array($npcData) ? $npcData : null);
             if (!self::allowed($config, $role, $profileSettings, $npcSettings, $identity !== [] ? $identity : $speaker, $profile)) {
                 return false;
@@ -440,6 +459,38 @@ final class PerformSongAction
         \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_LINES', $buffered);
     }
 
+    /** Mark any active Rechat chain terminal after a performed song so follow-up rounds do not run. */
+    private static function terminateRechatChain(object $db, array $event): void
+    {
+        if (!function_exists('synth_protocol_owns_rechat') || !\synth_protocol_owns_rechat($event)) {
+            return;
+        }
+        if (empty(\Synth\Bootstrap::claimedRequest()) || !method_exists($db, 'withNativeRequestLock')) {
+            return;
+        }
+        $requestId = (string) ($event['request_id'] ?? '');
+        if ($requestId === '') {
+            return;
+        }
+        try {
+            $db->withNativeRequestLock(static function ($connection, array $owner) use ($event, $requestId): void {
+                if ($owner !== $event) {
+                    return;
+                }
+                $chains = \Synth\Core\DbManager\Dao\RechatChainDao::current()->forRoot((string) ($event['session_id'] ?? ''), $requestId);
+                if (!is_array($chains) || count($chains) !== 1) {
+                    return;
+                }
+                $chain = $chains[0];
+                if (($chain['terminal_reason'] ?? null) === null && isset($chain['id'])) {
+                    \Synth\Core\DbManager\Dao\RechatChainDao::current()->setTerminal($chain['id'], 'budget_exhausted');
+                }
+            });
+        } catch (Throwable) {
+            // Admission also refuses continuing off any music_song parent line as defense-in-depth.
+        }
+    }
+
     /**
      * Extract profile/NPC settings, actor identity, and biography fields for Option B MusicianResolver.
      *
@@ -449,8 +500,18 @@ final class PerformSongAction
      */
     private static function extractNpcContext(array $event, ?array $npcData): array
     {
-        $profileMeta = \Synth\Bootstrap::config('CURRENT_PROFILE_METADATA');
-        $profileSettings = is_array($profileMeta) ? $profileMeta : null;
+        $profileRow = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_PROFILE_DATA');
+        $profileSettings = null;
+        if (is_array($profileRow)) {
+            $rawProfileMeta = $profileRow['metadata'] ?? null;
+            if (is_string($rawProfileMeta) && $rawProfileMeta !== '') {
+                $decoded = json_decode($rawProfileMeta, true);
+                $rawProfileMeta = is_array($decoded) ? $decoded : null;
+            }
+            if (is_array($rawProfileMeta)) {
+                $profileSettings = $rawProfileMeta;
+            }
+        }
         $npcSettings = null;
         $profile = [];
         if (is_array($npcData)) {
