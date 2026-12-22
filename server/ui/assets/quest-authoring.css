@@ -1,41 +1,54 @@
-/* AI Quest Manager only. Keep the editor before the saved list in reading and tab order. */
-.questgen-page .questgen-layout:not([hidden]) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
-    align-items: start;
-    gap: 20px;
-    padding: 20px 16px;
-    border: 1px solid var(--synth-border);
-    border-radius: 10px;
-    background: var(--synth-surface-3);
+/* AI Quests only: CHIM's quest rules from roleplay.css (framed quest-layout, quest-main card, quest-aside panels),
+   in the SYNTH palette. The editor stays before the aside in reading and tab order. */
+.questgen-page [hidden] { display: none !important; }
+.questgen-page .quest-layout {
+    display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; align-items: start; padding: 20px 16px;
+    border: 1px solid var(--synth-border); border-radius: 10px; background: rgba(26, 26, 26, .4);
 }
-.questgen-page .synth-card { padding: 16px 18px; border-radius: 10px; overflow-wrap: anywhere; }
-.questgen-page .pf-editor { padding: 24px 28px; }
-.questgen-page .questgen-notice {
-    margin: 0 0 16px;
-    padding: 12px 14px;
-    border: 1px solid var(--synth-accent-dark);
-    border-radius: 8px;
-    background: rgba(var(--synth-accent-rgb), .08);
+.questgen-page .quest-main {
+    min-width: 0; padding: 24px 28px; border: 1px solid var(--synth-border); border-radius: 10px;
+    background: linear-gradient(180deg, rgba(42, 42, 42, .95), rgba(34, 34, 34, .98)); overflow-wrap: anywhere;
 }
-.questgen-page h2 { margin: 0 0 10px; font-size: 1.1rem; }
-.questgen-page .questgen-draft { margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--synth-border); }
-.questgen-page .questgen-draft h3 { margin-top: 0; }
-.questgen-page .pf-item[aria-current="true"] { box-shadow: inset 4px 0 var(--synth-accent) !important; }
-.questgen-page .pf-item { box-sizing: border-box; grid-template-columns: minmax(0, 1fr); text-align: left; }
-.questgen-page .pf-item-name { color: var(--synth-accent); }
-.questgen-page .pf-rule-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.questgen-page .pf-rule-grid label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.questgen-page :is(input, textarea, select) { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
-.questgen-page ol { padding: 0; }
-.questgen-page ol > li { margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--synth-border); border-radius: 8px; }
+.questgen-page .quest-main p { margin: 0 0 10px; font-size: .9rem; line-height: 1.45; }
+.questgen-page .quest-muted, .questgen-page .quest-muted strong { color: var(--synth-text-muted); }
+.questgen-page .quest-main h2 { margin: 10px 0 8px; color: var(--synth-text); font-family: var(--synth-font-display, inherit); font-size: 1.8rem; letter-spacing: 1px; }
+.questgen-page .quest-main h3 { margin: 16px 0 6px; }
+.questgen-page .quest-main label { display: block; margin: 6px 0 2px; font-weight: 600; }
+.questgen-page .quest-main label small { font-weight: 400; }
+.questgen-page .quest-main :is(input:not([type=checkbox]):not([type=radio]), select, textarea) { box-sizing: border-box; width: 100%; max-width: 100%; }
+.questgen-page .quest-main label.checkbox { display: inline-flex; align-items: center; margin: 2px 12px 2px 0; font-weight: 400; }
+.questgen-page .quest-main fieldset { margin: 10px 0; padding: 8px 14px 10px; }
+.questgen-page .quest-main ol { margin: 0; padding: 0; list-style: none; }
+.questgen-page .quest-main .synth-toolbar { gap: 8px; margin: 8px 0; }
+.questgen-page .quest-main .form-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.questgen-page .quest-main .form-actions button { min-width: 140px; }
+.questgen-page .quest-panel { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-1); }
+.questgen-page .quest-panel summary { font-weight: 700; cursor: pointer; }
+.questgen-page .quest-panel[open] summary { margin-bottom: 8px; }
+.questgen-page .quest-reward { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
+.questgen-page .error-text { display: block; color: #ffb0b0; font-weight: 400; }
+.questgen-page .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #3b3b3b; color: var(--synth-text); font-size: .8rem; font-weight: 700; }
+.questgen-page .badge.quest-badge-active { background: #176529; color: #d7f1df; }
+.questgen-page [data-kind="error"] { color: #ffb0b0; }
+.questgen-page .quest-aside { min-width: 0; }
+.questgen-page .quest-aside > div:not([hidden]) { display: flex; flex-direction: column; gap: 14px; }
+.questgen-page .quest-aside-panel { padding: 16px 18px; border: 1px solid var(--synth-border); border-radius: 10px; background: #262626; }
+.questgen-page .quest-aside-panel header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.questgen-page .quest-aside-panel h2 { margin: 0; color: var(--synth-text); font-family: var(--synth-font-display, inherit); font-size: 1.1rem; letter-spacing: 1px; }
+.questgen-page .quest-aside-panel h2::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #42a36d; vertical-align: middle; }
+.questgen-page .quest-aside-panel p { margin: 0 0 8px; font-size: .88rem; }
+.questgen-page :is(.quest-saved, .quest-progress-list) { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.questgen-page button.quest-card { display: grid; justify-content: stretch; justify-items: start; gap: 2px; width: 100%; padding: 8px 10px; text-align: left; font-weight: 400; }
+.questgen-page .quest-card strong { color: var(--synth-accent); }
+.questgen-page .quest-card small { color: var(--synth-text-muted); }
+.questgen-page button.quest-card[aria-current] { box-shadow: inset 4px 0 0 #42a36d; }
+.questgen-page .quest-progress-list li { padding: 6px 8px; border-left: 3px solid #666; border-radius: 4px; background: #1f1f1f; font-size: .88em; overflow-wrap: anywhere; }
+.questgen-page .quest-progress-list .quest-progress-current { border-left-color: var(--synth-accent); }
+.questgen-page .quest-progress-list .quest-progress-complete { border-left-color: #42a36d; }
 @media (max-width: 1100px) {
-    .questgen-page .questgen-layout:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+    .questgen-page .quest-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-    .questgen-page .pf-rule-grid { grid-template-columns: minmax(0, 1fr); }
+    .questgen-page .quest-reward { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 400px) {
-    .questgen-page .questgen-layout:not([hidden]), .questgen-page .pf-editor,
-    .questgen-page ol > li { padding-inline: 6px; }
-}
+.questgen-page button.danger { color: #fff; background: var(--synth-danger-dark); border-color: #bd5858; }

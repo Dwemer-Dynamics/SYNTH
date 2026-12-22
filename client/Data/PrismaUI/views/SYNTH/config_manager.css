@@ -247,6 +247,23 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm .npc-copy strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .synth-mcm .npc-copy small { display: block; color: var(--muted); margin-top: 5px; font-size: .72rem; }
 .synth-mcm #npc-grid [aria-pressed=true] { color: var(--accent); background: var(--active-fill); border-color: var(--accent); }
+/* Known NPC cards (settings.known.page.v3), as CHIM 4: portrait, name, role, profile and flags. */
+.synth-mcm #npc-grid { --known-cards-ready: 1; }
+.synth-mcm .npc-card .npc-initial { position: relative; }
+.synth-mcm .npc-card .npc-initial img {
+    position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; object-position: center 20%;
+}
+.synth-mcm .npc-card small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.synth-mcm .npc-card-profile {
+    display: block; margin-top: 8px; color: var(--accent); font-size: .7rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.synth-mcm .npc-card-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.synth-mcm .npc-card-flag {
+    padding: 1px 6px; border: 1px solid var(--line); border-radius: 3px; color: var(--muted); font-size: .62rem;
+}
+.synth-mcm .npc-card-flag.good { color: var(--accent); border-color: var(--accent-soft); background: var(--active-fill); }
+.synth-mcm #npc-grid .npc-card:is(:hover, :focus):enabled .npc-card-flag { border-color: var(--fo-ink); background: transparent; }
 .synth-mcm #npcs-page :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .synth-mcm #npcs-page .global-pages { justify-content: center; margin: 0; padding: 7px 14px; border-top: 1px solid var(--line); }
 .synth-mcm #known-dialog {

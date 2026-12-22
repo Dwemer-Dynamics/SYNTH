@@ -85,7 +85,7 @@ final class ServerLogReader
 
     /**
      * Checks the filters shared by every read. levels is a comma list, q up to 80 printable characters, request an
-     * exact request id, since a UTC instant (Y-m-d\TH:i:s\Z), limit 1-500.
+     * exact request id, component an exact component name, since a UTC instant (Y-m-d\TH:i:s\Z), limit 1-500.
      *
      * @param array<string, mixed> $query
      * @return array{levels: list<string>, q: string, request: string, since: string, limit: int}
@@ -105,6 +105,10 @@ final class ServerLogReader
         if ($request !== '' && preg_match('/\A[A-Za-z0-9_.:-]{1,80}\z/', $request) !== 1) {
             throw new InvalidArgumentException('Invalid request id.');
         }
+        $component = strtolower($text('component'));
+        if ($component !== '' && preg_match('/\A[a-z][a-z0-9_-]{0,31}\z/', $component) !== 1) {
+            throw new InvalidArgumentException('Component must start with a letter and use letters, digits, dashes or underscores.');
+        }
         $since = $text('since');
         if ($since !== '' && (preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/', $since) !== 1
             || DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $since, new DateTimeZone('UTC')) === false)) {
@@ -116,7 +120,7 @@ final class ServerLogReader
         }
 
         return ['levels' => array_values(array_unique($levels)), 'q' => mb_strtolower($q, 'UTF-8'), 'request' => strtolower($request),
-            'since' => $since === '' ? '' : substr($since, 0, 19) . '.000Z', 'limit' => (int) $limit];
+            'component' => $component, 'since' => $since === '' ? '' : substr($since, 0, 19) . '.000Z', 'limit' => (int) $limit];
     }
 
     /**
@@ -164,12 +168,13 @@ final class ServerLogReader
             $reads[$source] = $this->readSource($source, $filters, $positions[$source] ?? null, $budget);
         }
 
-        // The newest "oldest entry read" among sources with more to read: nothing older than it is certain yet.
+        // The newest "oldest entry read" among sources with more to read: nothing older than it is certain yet. A source
+        // whose budget ran out before it found any entry (a large file of untimed lines) sets no bound: it would
+        // otherwise hold back every other source and answer an empty page; its cursor still moves past the read block.
         $cutoff = '';
         foreach ($reads as $read) {
-            if (!$read['finished']) {
-                $oldest = $read['rows'] === [] ? '9999' : end($read['rows'])['ts'];
-                $cutoff = max($cutoff, $oldest);
+            if (!$read['finished'] && $read['rows'] !== []) {
+                $cutoff = max($cutoff, end($read['rows'])['ts']);
             }
         }
         $all = [];
@@ -481,6 +486,10 @@ final class ServerLogReader
                 default => 'debug',
             };
             $row = ['time' => "{$m[2]} {$m[1]} {$m[4]} {$m[3]}", 'severity' => $severity, 'component' => 'apache', 'message' => $m[6]];
+        } elseif (preg_match('/\A\[([A-Z][A-Z0-9_-]{1,40})\] (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))\s+(.*)\z/s', $line, $m) === 1) {
+            // A tagged service line: "[WORKER-SUPERVISOR] 2026-12-20T17:43:13Z {…}".
+            $severity = preg_match('/"status"\s*:\s*"(?:failed|error)"|"units_failed"\s*:\s*[1-9]/', $m[3]) === 1 ? 'warn' : 'info';
+            $row = ['time' => $m[2], 'severity' => $severity, 'component' => strtolower($m[1]), 'message' => $m[3]];
         } elseif (preg_match('/\A(?:==+ )?(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)(?:\s+(.*))?\z/s', $line, $m) === 1) {
             $message = trim($m[2] ?? '');
             $severity = preg_match('/\A\[?(error|fatal|critical)\b/i', $message) === 1 ? 'error'
@@ -552,6 +561,9 @@ final class ServerLogReader
     private function matches(array $row, array $filters): bool
     {
         if ($filters['levels'] !== [] && !in_array($row['severity'], $filters['levels'], true)) {
+            return false;
+        }
+        if (($filters['component'] ?? '') !== '' && strtolower($row['component'] ?? '') !== $filters['component']) {
             return false;
         }
         if ($filters['request'] !== '' && strtolower($row['request_id'] ?? '') !== $filters['request']

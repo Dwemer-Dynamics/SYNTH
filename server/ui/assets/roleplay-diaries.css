@@ -1,40 +1,45 @@
-/* Diary reader only. The page uses the dashboard palette and a CSS paper surface. */
-[data-requested-diary] .rd-toolbar, .roleplay-view .rd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-[data-requested-diary] .rd-toolbar { margin-bottom: 14px; }
-[data-requested-diary] .rd-toolbar select { width: 180px; min-width: 0; max-width: 100%; margin: 0; }
-[data-requested-diary] .rd-toolbar :is(select, button) { min-height: 38px; }
-[data-requested-diary] .rd-views button[aria-pressed="true"] { color: var(--synth-accent) !important; border-color: var(--synth-accent) !important; }
-[data-requested-diary] [data-book-status]:empty, .roleplay-view .rd-tools[hidden] { display: none; }
-.roleplay-view .rd-tools { margin-top: 12px; }
-[data-requested-diary] [data-target], .rd-page-body { overflow-wrap: anywhere; }
+/* Diaries (roleplay-diaries.twig / roleplay-diaries.js), as CHIM's roleplay-diaries.css with the roleplay.css rules the tab
+   uses (.roleplay-gap, .bgl-history-toolbar, .activity-empty), scoped to the page root and in the SYNTH palette. */
+
+/* ---- Page states: the centred gap panels and the empty box ---- */
+.roleplay-diaries-page .roleplay-gap { max-width: 60rem; margin: 0 auto; color: var(--synth-text-muted); text-align: center; }
+.roleplay-diaries-page .roleplay-gap h2 { margin: 0 0 6px; color: var(--synth-text); font-family: var(--synth-font-title, "Monofonto", Arial, sans-serif); font-size: 1.15rem; font-weight: normal; letter-spacing: 1.5px; text-transform: capitalize; }
+.roleplay-diaries-page .roleplay-gap p { margin: 6px 0; }
+.roleplay-diaries-page .activity-empty { margin: 8px 0 0; padding: 30px 12px; border: 1px solid var(--synth-border); border-radius: 10px; background: var(--synth-surface-1); color: var(--synth-text-muted); text-align: center; }
+.roleplay-diaries-page > .activity-empty[data-rd-loading] { border: 0; background: none; }
+
 /* ---- Toolbar ---- */
-[data-requested-diary] .rd-toolbar .rd-spacer { flex: 1 1 auto; }
-[data-requested-diary] .rd-views { display: inline-flex; gap: 4px; }
-[data-requested-diary] .rd-count { margin: 0; color: var(--synth-text-muted); font-size: 0.88rem; }
+.roleplay-diaries-page .bgl-history-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.roleplay-diaries-page .bgl-history-toolbar select { width: auto; min-width: 180px; max-width: 100%; min-height: 38px; margin: 0; }
+.roleplay-diaries-page .rd-toolbar button { min-height: 38px; }
+.roleplay-diaries-page .rd-toolbar .rd-spacer { flex: 1 1 auto; }
+.roleplay-diaries-page .rd-views { display: inline-flex; gap: 4px; }
+.roleplay-diaries-page .rd-views button[aria-pressed="true"] { color: var(--synth-accent) !important; border-color: var(--synth-accent) !important; }
+.roleplay-diaries-page .rd-count { margin: 0; color: var(--synth-text-muted); font-size: 0.88rem; }
+.roleplay-diaries-page .rd-foot { margin: 12px 0 0; color: var(--synth-text-muted); font-size: 0.82rem; }
 
 /* ---- Entry meta in the list ---- */
-[data-requested-diary] .rd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--synth-text-muted); font-size: 0.8rem; }
-[data-requested-diary] .rd-time { min-width: 0; overflow-wrap: anywhere; color: var(--synth-text); font-weight: 600; }
-[data-requested-diary] .rd-src { min-height: 0 !important; padding: 0 7px !important; border: 1px solid currentColor; border-radius: 4px; font-size: 0.72rem !important; line-height: 1.5 !important; }
+.roleplay-diaries-page .rd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--synth-text-muted); font-size: 0.8rem; }
+.roleplay-diaries-page .rd-time { color: var(--synth-text); font-weight: 600; }
 
-/* Newest entries first, grouped by day. */
-[data-requested-diary] .rd-list { border: 1px solid var(--synth-border); border-radius: 7px; background: var(--synth-surface-1); overflow: hidden; }
-[data-requested-diary] .rd-day + .rd-day { border-top: 1px solid var(--synth-border-soft); }
-[data-requested-diary] .rd-day > h3 { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--synth-accent-border); background: var(--synth-surface-2); color: var(--synth-accent); font-size: 0.85rem; font-weight: 600; letter-spacing: normal; text-transform: none; }
-[data-requested-diary] .rd-entry { padding: 10px 12px; }
-[data-requested-diary] .rd-entry:hover { background: var(--synth-surface-2); }
-[data-requested-diary] .rd-day .rd-entry + .rd-entry { border-top: 1px solid var(--synth-border-soft); }
-[data-requested-diary] .rd-text { max-width: 90ch; padding: 8px 12px; border-left: 3px solid var(--synth-accent-border); border-radius: 4px; background: var(--synth-surface-2); }
-[data-requested-diary] .rd-text p { margin: 0 0 0.6em; color: var(--synth-text); font-weight: 500; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
-[data-requested-diary] .rd-text p:last-child { margin-bottom: 0; }
-
+/* ---- List view: a bordered list, newest first under date header rows ---- */
+.roleplay-diaries-page .rd-list { border: 1px solid var(--synth-border); border-radius: 7px; background: var(--synth-surface-1); overflow: hidden; }
+.roleplay-diaries-page .rd-day + .rd-day { border-top: 1px solid var(--synth-border-soft); }
+.roleplay-diaries-page .rd-day > h3 { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--synth-accent-border); background: var(--synth-surface-2); color: var(--synth-accent); font: 600 0.8rem/1.3 Arial, sans-serif !important; letter-spacing: normal !important; text-transform: none !important; }
+.roleplay-diaries-page .rd-entry { padding: 10px 12px; }
+.roleplay-diaries-page .rd-entry:hover { background: var(--synth-surface-2); }
+.roleplay-diaries-page .rd-day .rd-entry + .rd-entry { border-top: 1px solid var(--synth-border-soft); }
+.roleplay-diaries-page .rd-text { max-width: 90ch; }
+.roleplay-diaries-page .rd-text p { margin: 0 0 0.6em; color: var(--synth-text); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
+.roleplay-diaries-page .rd-text p:last-child { margin-bottom: 0; }
+.rd-page-body { overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
-    [data-requested-diary] .rd-toolbar { gap: 8px; }
-    [data-requested-diary] .rd-toolbar .rd-spacer { display: none; }
-    [data-requested-diary] .rd-toolbar > select { flex: 1 1 100%; min-height: 41px; }
-    [data-requested-diary] .rd-toolbar > .rd-views, [data-requested-diary] .rd-toolbar > button { flex: 1 1 auto; }
-    [data-requested-diary] .rd-count { flex: 1 1 100%; order: -1; }
+    .roleplay-diaries-page .rd-toolbar { gap: 8px; }
+    .roleplay-diaries-page .rd-toolbar .rd-spacer { display: none; }
+    .roleplay-diaries-page .rd-toolbar > select { flex: 1 1 100%; }
+    .roleplay-diaries-page .rd-toolbar > .rd-views, .roleplay-diaries-page .rd-toolbar > button { flex: 1 1 auto; }
+    .roleplay-diaries-page .rd-count { flex: 1 1 100%; order: -1; }
 }
 
 /* ---- The book: a handwritten journal on parchment in a leather binding; two pages side by side when wide ---- */

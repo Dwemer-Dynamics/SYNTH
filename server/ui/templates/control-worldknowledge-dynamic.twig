@@ -1,0 +1,17 @@
+{#
+  Control Panel > Diagnostics > Playthrough World Knowledge (/ui/?section=control&tab=worldknowledgedynamic): CHIM 4's
+  Playthrough Oghma on SYNTH's dynamic World Knowledge. Appends lists what this save added to World Knowledge articles
+  (quest rules, manual facts and gameplay facts, core_worldknowledge_update) with Suppress and Restore; Quest Milestones
+  lists the quest steps that caused them (core_quest_milestone). ui/assets/worldknowledge-playthrough.js fills it from
+  /api/v1/edit/worldknowledge-updates and .../milestones.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'worldknowledge-playthrough', class: 'control-view worldknowledge-playthrough-page', title: 'Playthrough World Knowledge', note: 'What this save has learned from quest milestones and from play'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/control-records.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-playthrough.css?v=wp7">{% endblock %}
+{% block page_body %}
+<div class="record-card">
+<p class="control-meta">Loading an earlier save removes everything learned in play after it, quest milestones included. Facts you added by hand stay. <a href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=dynamic" class="synth-keep-case">Browse and edit the rules</a></p>
+<div id="control-content"><p role="status">Loading Playthrough World Knowledge…</p></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-playthrough.js?v=wp7" defer></script>{% endblock %}

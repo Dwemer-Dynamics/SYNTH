@@ -253,7 +253,9 @@ public:
             (!request.body.starts_with(R"({"type":"settings.known.page.v1",)") &&
              !request.body.starts_with(R"({"type":"settings.known.detail.v1",)") &&
              !request.body.starts_with(R"({"type":"settings.known.page.v2",)") &&
-             !request.body.starts_with(R"({"type":"settings.known.detail.v2",)"))))
+             !request.body.starts_with(R"({"type":"settings.known.detail.v2",)") &&
+             !request.body.starts_with(R"({"type":"settings.known.page.v3",)") &&
+             !request.body.starts_with(R"({"type":"settings.known.detail.v3",)"))))
             return {TransportFailure::protocol_error, {}};
         const bool reader = known || globals || request.target == "/api/v1/diary/page" ||
             request.target == "/api/v1/context/exchange" || request.target == "/api/v1/bgl/page" ||
@@ -265,7 +267,7 @@ public:
             request.accept != "application/json" || request.body.empty() || request.body.size() > (inspection && profileEditorBody(request.body) ? 8192U :
                 reader ? 1024U : recent ? 2048U : profile ? 20480U : 4096U) ||
             request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
-            !request.maximum_response_bytes || request.maximum_response_bytes > (known ? 32768U : inspection ? 524288U :
+            !request.maximum_response_bytes || request.maximum_response_bytes > (known ? 655360U : inspection ? 524288U :
                 request.target == "/api/v1/settings/globals" ? 4096U : recent || globals ? 2048U : reader ? 512U * 1024U : profile ? 131072U : 16384U) ||
             !supports_direct_menu()) return {TransportFailure::protocol_error, {}};
         return send_impl(request, cancelled, true);

@@ -42,3 +42,16 @@
 .playthroughs-page [data-timeline] .synth-toolbar { flex-wrap: wrap; margin-top: 12px; }
 .playthroughs-page [data-timeline] :is(label, input, select) { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .playthroughs-page [data-lines] li { padding: 6px 0; border-bottom: 1px solid var(--synth-border); }
+
+/* CHIM 4's Manage Saves sections: bold body-face headings over a divider, muted intros and plain empty lines. */
+.playthroughs-page h2.pt-copy-heading { margin: 0 0 8px; padding-top: 0; border-top: 0; color: var(--synth-text); font-family: var(--synth-font-body) !important; font-size: 1.05em; font-weight: 700; letter-spacing: normal; text-transform: none; }
+.playthroughs-page .pt-copy-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--synth-border-soft); }
+.playthroughs-page .pt-copy-section:first-of-type { border-top: 0; padding-top: 4px; }
+.playthroughs-page .pt-copy-intro { max-width: 80ch; margin: 0 0 8px; color: var(--synth-text-muted); font-size: .95em; }
+.playthroughs-page .pt-copy-empty { margin: 8px 0 0; padding: 4px 3px; font-size: .95em; }
+.playthroughs-page .pt-copy-refresh-row, .playthroughs-page .pt-copy-actions, .playthroughs-page .pt-copy-pager { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.playthroughs-page .pt-copy-more { margin-top: 8px; }
+.playthroughs-page .pt-copy-more summary { cursor: pointer; color: var(--synth-accent); }
+.playthroughs-page .pt-copy-more p { max-width: 80ch; color: var(--synth-text-muted); font-size: .9em; }
+.playthroughs-page .impact-picker label { display: grid; gap: 2px; margin: 0; color: var(--synth-accent); font-size: 11px; font-weight: 700; }
+.playthroughs-page .impact-picker :is(select, input) { margin-top: 0; min-height: 30px; padding: 4px 8px; font-size: 12px; }

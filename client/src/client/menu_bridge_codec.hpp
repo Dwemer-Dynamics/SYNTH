@@ -157,23 +157,27 @@ public:
     }
 
     // The title page never opens a MenuBridge actor session.
-    enum class Connection { checking, reachable, unreachable, unavailable };
+    // mismatch: the server answers but its event protocol range excludes this mod's (CHIM 4's Incompatible state).
+    enum class Connection { checking, reachable, unreachable, unavailable, mismatch };
     enum class StartupAction { ignore, check, close, save_address };
     struct StartupCommand { StartupAction action{}; std::string address; };
-    // What the startup page shows besides the health state. The notice answers the last address save.
-    struct StartupInfo { std::string build, address, server_version, notice; };
+    // What the startup page shows besides the health state. The notice answers the last address save; advice names
+    // which side to update when the state is mismatch.
+    struct StartupInfo { std::string build, address, server_version, notice, advice; };
 
-    // Version 2 adds the mod build, server version, server address and save notice.
+    // Version 2 adds the mod build, server version, server address and save notice. Version 3 adds the mismatch state
+    // and its advice.
     std::string startup_state(std::string_view token, Connection state, std::uint32_t scale, const StartupInfo& info = {}) const {
         if (page_.empty() || opening_.serial || token.empty()) return {};
         const char* status = state == Connection::reachable ? "reachable" :
             state == Connection::unreachable ? "unreachable" :
-            state == Connection::checking ? "checking" : "unavailable";
+            state == Connection::checking ? "checking" :
+            state == Connection::mismatch ? "mismatch" : "unavailable";
         try {
-            return json::write(Object{{"version", 2}, {"type", "startup"}, {"page", page_},
+            return json::write(Object{{"version", 3}, {"type", "startup"}, {"page", page_},
                 {"token", std::string{token}}, {"status", status}, {"scale", static_cast<Id>(scale)},
                 {"build", info.build}, {"serverVersion", info.server_version}, {"address", info.address},
-                {"notice", info.notice}}, {16384, 2, 4096, 1, 16});
+                {"notice", info.notice}, {"advice", info.advice}}, {16384, 2, 4096, 1, 16});
         } catch (const json::Error&) { return {}; }
     }
 

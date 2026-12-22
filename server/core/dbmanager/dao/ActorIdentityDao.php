@@ -16,31 +16,32 @@ class ActorIdentityDao
     /** One snapshot for eligibility, total and page. Detail repeats every exclusion before comparing the offered row. */
     public function knownPlaced(string $playthrough, int $player, string $query, int $offset, int $limit,
         ?string $actor = null): array {
-        return $this->placedRows($playthrough, $player, $query, $offset, $limit, $actor, false, null);
+        return $this->placedRows($playthrough, $player, $query, $offset, $limit, $actor, false, null, false);
     }
 
     // Only null requests All. Reject malformed selectors before they can become SQL parameters.
     // A valid assignment may have no matches for this search or offset.
     public function assignedPage(string $playthrough, int $player, string $query, int $offset, int $limit,
-        mixed $profile): array {
+        mixed $profile, bool $cards = false): array {
         if ($offset < 0 || $offset > 100000 || $limit < 1 || $limit > 32 || strlen($query) > 64
             || preg_match('/\p{Cc}/u', $query) !== 0
             || ($profile !== null && (!is_int($profile) || $profile < 1 || $profile > 2147483647))) {
             throw new \InvalidArgumentException();
         }
 
-        return $this->placedRows($playthrough, $player, $query, $offset, $limit, null, true, $profile);
+        return $this->placedRows($playthrough, $player, $query, $offset, $limit, null, true, $profile, $cards);
     }
 
     // Recheck the exact private row after the caller has revalidated its filtered page.
     // The single-actor lookup cannot establish the playthrough-wide choice set on its own.
-    public function assignedDetail(string $playthrough, int $player, array $offered, mixed $profile): ?array {
+    public function assignedDetail(string $playthrough, int $player, array $offered, mixed $profile,
+        bool $cards = false): ?array {
         $actor = $offered['actor_id'] ?? null;
         if (!is_string($actor) || !ctype_digit($actor) || strlen($actor) > 19
             || ($profile !== null && (!is_int($profile) || $profile < 1 || $profile > 2147483647))) {
             return null;
         }
-        $result = $this->placedRows($playthrough, $player, '', 0, 1, $actor, true, $profile);
+        $result = $this->placedRows($playthrough, $player, '', 0, 1, $actor, true, $profile, $cards);
         $row = $result['rows'][0] ?? null;
 
         return $row === $offered ? $row : null;
@@ -48,8 +49,9 @@ class ActorIdentityDao
 
     // Share all placement exclusions. Only private pages need the complete list of assignments.
     // Keep v1 rows byte-compatible because their exact field order participates in the pick digest.
+    // Cards append the stored occupation, flags and portrait reference after the v2 fields.
     private function placedRows(string $playthrough, int $player, string $query, int $offset, int $limit,
-        ?string $actor, bool $assigned, ?int $profile): array {
+        ?string $actor, bool $assigned, ?int $profile, bool $cards): array {
         if ($player < 1 || $playthrough === 'unknown' || str_starts_with($playthrough, 'unbound:')
             || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $playthrough)) {
             throw new \InvalidArgumentException();
@@ -90,7 +92,13 @@ class ActorIdentityDao
                     btrim(a.display_name) AS name, a.full_form_id, a.origin_plugin, a.local_id,
                     n.scope_playthrough_id, n.refid AS profile_refid, n.base AS profile_base,
                     a.observed_base, a.observed_plugin, p.refid AS registration_refid, p.base_plugin, p.base_formid,
-                    n.profile_id AS assigned_id
+                    n.profile_id AS assigned_id, coalesce(n.occupation, '') AS role,
+                    CASE WHEN coalesce(n.npc_favorite, 0) <> 0 THEN 1 ELSE 0 END AS favourite,
+                    CASE WHEN coalesce(n.lock_profile, 0) <> 0 THEN 1 ELSE 0 END AS locked,
+                    CASE WHEN jsonb_typeof(n.metadata->'portrait') = 'string'
+                        THEN left(n.metadata->>'portrait', 264) END AS picture,
+                    CASE WHEN jsonb_typeof(n.metadata->'portrait_media_id') = 'string'
+                        THEN left(n.metadata->>'portrait_media_id', 71) END AS media
                 FROM unique_bindings a
                 JOIN public.core_npc n ON n.actor_identity_id = a.id
                 LEFT JOIN public.core_npc_actor p ON p.plugin = a.plugin AND p.refid = a.local_id
@@ -171,6 +179,12 @@ class ActorIdentityDao
         }
         foreach ($rows as &$row) {
             unset($row['total'], $row['sort_id'], $row['profiles']);
+            if ($cards) {
+                $row['favourite'] = (int) $row['favourite'] === 1;
+                $row['locked'] = (int) $row['locked'] === 1;
+            } else {
+                unset($row['role'], $row['favourite'], $row['locked'], $row['picture'], $row['media']);
+            }
             if (!$assigned) {
                 unset($row['assigned_id']);
             } elseif ($row['assigned_id'] !== null) {

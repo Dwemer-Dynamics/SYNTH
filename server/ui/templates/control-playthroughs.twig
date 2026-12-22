@@ -1,85 +1,101 @@
 {#
-  Control Panel > Playthrough Manager (/ui/?section=control&tab=playthrough): the saved playthrough profiles and which one
-  is active, read-only from the edit API entity playthrough-profile. Legacy profile snapshots and switching stay paused
-  by the owner. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
+  Control Panel > Data & Tools > Manage Saves (/ui/?section=control&tab=storage), in CHIM 4's sections: Make A Copy, Saves,
+  Copies, Recovery, Other Timelines and Delete A Save. Saves are the playthrough profiles (edit API playthrough-profile);
+  copies are SYNTH's inactive timeline archives (/api/v1/control/timeline). SYNTH has no recovery list or kept rollback
+  timelines, and those sections say so. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
   backup (POST api/v1/control/playthrough-delete with the session token data-csrf). ui/assets/playthroughs.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'playthroughs', class: 'control-view playthroughs-page', title: 'Manage Saves', note: 'Saved profiles, timelines and inactive save records.'} %}
+{% set page = {key: 'playthroughs', class: 'control-view playthroughs-page', title: 'Manage Saves', note: 'Copy and restore saves, manage kept timelines and delete old saves'} %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css?v=timeline-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css?v=wp7">{% endblock %}
 {% block page_body %}
-<div class="synth-card playthroughs-panel">
-<p class="snapshot-note">Switch Save remains paused for legacy profile snapshots. The active marker belongs to the saved profile.</p>
-<div class="synth-card-grid control-stats" data-stats></div>
-<h2>Saved Profiles</h2>
-<p class="synth-status" data-saves-status role="status">Loading saves…</p>
-<div class="synth-toolbar" role="group" aria-label="Saved playthrough pages">
-    <button type="button" class="btn-sm" data-saves-prev>Previous</button>
-    <button type="button" class="btn-sm" data-saves-next>Next</button>
-    <button type="button" class="btn-sm" data-saves-refresh>Refresh</button>
-</div>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-saves-region hidden>
-    <table class="synth-table control-table">
-        <thead><tr><th scope="col">Save</th><th scope="col">Saved</th><th scope="col">Contents</th><th scope="col">Notes</th></tr></thead>
-        <tbody data-rows></tbody>
-    </table>
-</div>
-<section data-impact aria-labelledby="impact-title">
-    <h2 id="impact-title">Delete A Save</h2>
-    <p class="snapshot-note">Runtime IDs are separate from saved profiles. Only IDs with halted or expired sessions and no active session appear here. Counts combine flat and VR.</p>
-    <details>
-        <summary>Deletable Saves</summary>
-        <p class="snapshot-note">Counts cover rows tagged with the playthrough. Deleting also removes the rows that depend on them, such as history, memories and diaries.</p>
-        <div class="impact-picker">
-            <label>Runtime ID <select data-impact-id disabled></select></label>
-            <button type="button" class="btn-sm" data-impact-more hidden>Load more</button>
-            <button type="button" class="btn-sm" data-impact-refresh>Refresh</button>
-        </div>
-        <p class="synth-status" role="status" data-impact-status></p>
-        <dl data-impact-counts></dl>
-        <button type="button" class="btn-danger" data-delete hidden>Delete This Save…</button>
-    </details>
-</section>
-<section data-timeline aria-labelledby="timeline-title">
-    <h2 id="timeline-title">Timeline transcripts and server state</h2>
-    <p class="snapshot-note">Select an inactive runtime ID above to capture delivered NPC replies from standard conversations across all branches and both game modes. Private and pending lines stay out. Limit 10,000 replies and 16 MiB per snapshot.</p>
-    <p>Each copy keeps its own transcript even if the original runtime data is deleted. These archives cannot start a session, restore a profile or change a Fallout 4 save.</p>
-    <div class="synth-toolbar">
-        <label>Name <input data-name maxlength="64" autocomplete="off"></label>
-        <button type="button" data-snapshot disabled>Review transcript</button>
-    </div>
-    <h3>Server state copies</h3>
-    <p>Copy discovered and cleared location flags and Background Life NPC rules for the selected inactive runtime ID. Wait for requests and workers to finish. This excludes conversations, memories, quests and game saves.</p>
-    <p>To restore, select the same runtime ID and a state copy below. Enter a name above for the undo copy. Restore replaces both sets, including any rows added since the copy.</p>
-    <p>A server branch also copies remembered NPC places, including names. These copies survive runtime deletion. Restoring requires the same saved context on reload.
-        Restore replaces all three sets. It never changes history, schedules or game saves.</p>
-    <h3>Saved history and worlds</h3>
-    <p>Load a stamped save, wait for an acknowledged context and halt. A new bookmark copies current location flags, named map places,
-        Background Life rules, remembered NPC places, schedules, commitments, errand scripts, quest progress, native memory batches, runtime actors, sampled positions, faction observations, acquaintances, facts, rumors and death tallies. Its dialogue history ends at the acknowledged context.</p>
-    <p>Restore a bookmark, then load that same save. Switching preserves edits and interrupts active errands. Start them again manually.
-        A new save made after an acknowledgement inherits its world. Undo restores the previous selection on load.
-        Some older bookmarks contain only history. Older worlds share NPC observations and world knowledge with the original save. Keep the original history. Deleting it can break bookmarks.
-        NPC profiles, authored relationships, authored quest definitions and memory removal controls stay shared. Game files are unchanged.</p>
-    <button type="button" data-history disabled>Review history bookmark</button>
-    <button type="button" data-branch disabled>Review server branch</button>
-    <button type="button" data-state disabled>Review state copy</button>
-    <button type="button" data-restore disabled>Review restore</button>
-    <h3>Inactive archives</h3>
+<div class="synth-card playthroughs-panel" data-timeline>
+<p class="pt-copy-intro">Make a named copy of a save and restore it later, while you are not playing that save. Copies are kept as inactive archives on this server.</p>
+<div class="synth-card-grid control-stats" data-stats hidden></div>
+<div class="pt-copy-refresh-row"><button type="button" data-saves-refresh>Refresh</button></div>
+
+<section class="pt-copy-section" aria-labelledby="pt-make-title">
+    <h2 id="pt-make-title" class="pt-copy-heading">Make A Copy</h2>
+    <p class="pt-copy-intro">Choose a save you are not playing (only saves with halted or expired sessions are listed), name the copy, then review it before it is saved.</p>
     <div class="impact-picker">
-        <label>Archive <select data-archive></select></label>
-        <button type="button" data-refresh>Refresh archives</button>
-        <button type="button" data-more hidden>Load more archives</button>
-        <button type="button" data-copy disabled>Review transcript copy</button>
+        <label>Save<select data-impact-id disabled></select></label>
+        <label>Name<input data-name maxlength="64" autocomplete="off"></label>
+        <button type="button" data-impact-more hidden>Load more</button>
+        <button type="button" data-impact-refresh>Refresh</button>
     </div>
-    <p role="status" class="synth-status" data-status></p>
+    <p class="synth-status" role="status" data-impact-status></p>
+    <div class="pt-copy-actions">
+        <button type="button" data-snapshot disabled>Review transcript</button>
+        <button type="button" data-history disabled>Review history bookmark</button>
+        <button type="button" data-branch disabled>Review server branch</button>
+        <button type="button" data-state disabled>Review state copy</button>
+    </div>
+    <details class="pt-copy-more">
+        <summary>What each copy keeps</summary>
+        <p>Transcript: delivered NPC replies from standard conversations across all branches and both game modes. Private and pending lines stay out. Limit 10,000 replies and 16 MiB per snapshot. Each copy keeps its own transcript even if the original save data is deleted.</p>
+        <p>State copy: discovered and cleared location flags and Background Life NPC rules. Wait for requests and workers to finish. It excludes conversations, memories, quests and game saves. A server branch also copies remembered NPC places, including names.</p>
+        <p>History bookmark: load a stamped save, wait for an acknowledged context and halt. A bookmark copies location flags, named map places, Background Life rules, remembered NPC places, schedules, commitments, errand scripts, quest progress, native memory batches, runtime actors, sampled positions, faction observations, acquaintances, facts, rumors and death tallies. Its dialogue history ends at the acknowledged context.</p>
+        <p>NPC profiles, authored relationships, authored quest definitions and memory removal controls stay shared. Copies cannot start a session or change a Fallout 4 save.</p>
+    </details>
     <div class="synth-toolbar" data-review hidden>
         <label data-verify hidden>Type RESTORE to confirm this change <input data-word autocomplete="off"></label>
         <button type="button" data-save>Save to new inactive archive</button>
         <button type="button" data-cancel>Cancel</button>
     </div>
+    <p role="status" class="synth-status" data-status></p>
     <ol data-lines></ol>
     <button type="button" data-next hidden>Load more replies</button>
+</section>
+
+<section class="pt-copy-section" aria-labelledby="pt-saves-title">
+    <h2 id="pt-saves-title" class="pt-copy-heading">Saves</h2>
+    <p class="synth-status" data-saves-status role="status">Loading saves…</p>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saves" data-saves-region hidden>
+        <table class="synth-table control-table">
+            <thead><tr><th scope="col">Save</th><th scope="col">Saved</th><th scope="col">Contents</th><th scope="col">Notes</th></tr></thead>
+            <tbody data-rows></tbody>
+        </table>
+    </div>
+    <div class="pt-copy-pager" role="group" aria-label="Save pages">
+        <button type="button" data-saves-prev>Previous</button>
+        <button type="button" data-saves-next>Next</button>
+    </div>
+</section>
+
+<section class="pt-copy-section" aria-labelledby="pt-copies-title">
+    <h2 id="pt-copies-title" class="pt-copy-heading">Copies</h2>
+    <p class="pt-copy-intro">To restore, choose the same save under Make A Copy and a copy here. Enter a name there for the undo copy. Restore replaces the copied sets, including rows added since the copy; it never changes history, schedules or game saves. Restore a bookmark, then load that same save.</p>
+    <div class="impact-picker">
+        <label>Copy<select data-archive></select></label>
+        <button type="button" data-refresh>Refresh</button>
+        <button type="button" data-more hidden>Load more</button>
+        <button type="button" data-copy disabled>Review transcript copy</button>
+        <button type="button" data-restore disabled>Review restore</button>
+    </div>
+</section>
+
+<section class="pt-copy-section" aria-labelledby="pt-recovery-title">
+    <h2 id="pt-recovery-title" class="pt-copy-heading">Recovery</h2>
+    <p class="pt-copy-intro">SYNTH does not move deleted copies to a recovery list yet.</p>
+    <p class="pt-copy-empty">No deleted copies.</p>
+</section>
+
+<section class="pt-copy-section" aria-labelledby="pt-timelines-title">
+    <h2 id="pt-timelines-title" class="pt-copy-heading">Other Timelines</h2>
+    <p class="pt-copy-intro">SYNTH does not keep rollbacks as other timelines yet. Use Make A Copy to keep a save's history before loading an older save.</p>
+    <p class="pt-copy-empty">No other timelines.</p>
+</section>
+
+<section class="pt-copy-section" data-impact aria-labelledby="impact-title">
+    <h2 id="impact-title" class="pt-copy-heading">Delete A Save</h2>
+    <p class="pt-copy-intro">Deletes a save you are not playing and everything that belongs to it: its events, memories, diaries, facts and Background Life. A verified safety backup is made first, which you can restore from Control Panel › Database. The game save files stay on disk.</p>
+    <details>
+        <summary>Deletable Saves</summary>
+        <p class="pt-copy-intro">Uses the save chosen under Make A Copy. Counts cover rows tagged with the save and combine flat and VR; deleting also removes the rows that depend on them.</p>
+        <dl data-impact-counts></dl>
+        <button type="button" class="btn-danger" data-delete hidden>Delete This Save…</button>
+    </details>
 </section>
 </div>
 <dialog class="playthrough-dialog" data-delete-dialog aria-labelledby="playthrough-dialog-title">

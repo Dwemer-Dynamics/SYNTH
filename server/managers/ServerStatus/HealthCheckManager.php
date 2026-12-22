@@ -19,6 +19,11 @@ final class HealthCheckManager
     // Most distinct endpoints probed per request, so a large connector list cannot stretch the check.
     private const MAX_ENDPOINTS = 5;
 
+    // The newest and the oldest synth.event.vN protocol synth_ingress.php accepts. The live answer reports them so the
+    // client's startup page can tell a mod that this server cannot serve before a save is loaded.
+    public const PROTOCOL = 2;
+    public const MIN_CLIENT_PROTOCOL = 1;
+
     /** Checks health.php serves through ?check=. "live" needs no configuration; "all" runs the others. */
     public static function checkNames(): array
     {
@@ -29,7 +34,7 @@ final class HealthCheckManager
     public static function live(string $service, string $version): array
     {
         return [200, ['check' => 'live', 'status' => 'ok', 'service' => $service, 'version' => $version,
-            'timestamp' => gmdate('c')]];
+            'protocol' => self::PROTOCOL, 'min_client_protocol' => self::MIN_CLIENT_PROTOCOL, 'timestamp' => gmdate('c')]];
     }
 
     /** Database check: connects, runs SELECT 1 and verifies the encoding. @return array{0:int,1:array} */

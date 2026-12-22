@@ -1,6 +1,6 @@
 {#
   Control Panel > Diagnostics > World Knowledge Audit (/ui/?section=control&tab=worldknowledgeaudit):
-  Privacy-preserving 5-column retrieval audit over GET /api/v1/edit/worldknowledge-audit (bounded 1,000-slot ring).
+  CHIM 4's Oghma Audit layout (Routing, Request ID, Apply, Refresh; no World Knowledge view row). Privacy-preserving retrieval audit over GET /api/v1/edit/worldknowledge-audit (bounded 1,000-slot ring).
   Columns: Time, Request ID, Status, Routing, Topics (expandable per-topic decision breakdown).
   Zero PII: never shows raw player input, NPC names, NPC tags, or article text.
 #}
@@ -9,12 +9,10 @@
     key: 'worldknowledge-audit',
     class: 'control-view worldknowledge-audit-page',
     title: 'World Knowledge Audit',
-    note: 'Privacy-preserving retrieval audit (up to 1,000 retained decisions): request correlation, status, routing outcome, and per-topic decisions.'
+    note: 'Which World Knowledge topics each request looked up, and why'
 } %}
-{% block page_tabs %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: 'audit'} %}{% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
-<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css?v=wk-2c">
 <link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-audit.css?v=wk-2c">
 {% endblock %}
 {% block page_body %}
@@ -26,22 +24,16 @@
             <button type="button" class="btn-sm" data-next>Older</button>
         </nav>
         <form class="control-filters" data-filters aria-label="Filter retrieval decisions">
-            <label>Status
-                <select name="status">
-                    <option value="">All</option>
-                </select>
-            </label>
             <label>Routing
                 <select name="routing_outcome">
                     <option value="">All</option>
                 </select>
             </label>
             <label>Request ID
-                <input type="search" name="request_id" maxlength="64" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off">
+                <input type="search" name="request_id" maxlength="64" spellcheck="false" autocomplete="off">
             </label>
             <div class="control-filter-actions">
-                <button type="submit" class="btn-primary">Apply</button>
-                <button type="button" data-clear>Clear Filters</button>
+                <button type="submit">Apply</button>
                 <button type="button" data-refresh>Refresh</button>
             </div>
         </form>

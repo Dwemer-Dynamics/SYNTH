@@ -369,6 +369,8 @@
             scope.hidden = data.knownNpcs !== true;
             knownProfiles = !scope.hidden && data.knownProfiles === true && !!profileField?.contains(profileFilter) &&
                 getComputedStyle(profileFilter).getPropertyValue('--known-profiles-ready').trim() === '1';
+            knownCards = knownProfiles && data.knownCards === true &&
+                getComputedStyle(npcGrid).getPropertyValue('--known-cards-ready').trim() === '1';
         }
         confirmed = data;
         // Only an acknowledged explicit Unbind returns to the target. Never replay the captured key.
@@ -1409,6 +1411,25 @@
 
     const profileField = byId('known-profile-field'), profileFilter = byId('known-profile');
     let knownProfiles = false, assignedProfile = null;
+    // Known NPC cards (settings.known.page.v3): sixteen per page with portrait, role, profile and flags.
+    let knownCards = false, knownChoices = [];
+    const knownPage = () => knownCards ? 16 : 6;
+
+    // One card row from the host: role text, assignment, flags and an optional base64 JPEG.
+    function validCard(row) {
+        return typeof row.role === 'string' && row.role.length <= 128 && !/[\x00-\x1f\x7f-\x9f]/u.test(row.role) &&
+            (row.profile === null || (Number.isInteger(row.profile) && row.profile > 0 && row.profile <= 2147483647)) &&
+            typeof row.favourite === 'boolean' && typeof row.locked === 'boolean' &&
+            (row.portrait === null || (typeof row.portrait === 'string' && row.portrait.length <= 32768 &&
+                /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$/.test(row.portrait)));
+    }
+
+    // The profile line of a card, as CHIM 4: no assignment uses Global Settings.
+    function cardProfile(id) {
+        if (id === null) return 'Global Settings';
+        const choice = knownChoices.find(item => item.id === id);
+        return choice?.label.trim() || 'Profile #' + id;
+    }
 
     // Only offer assignments from a complete, ordered response for this exact page request.
     function validAssignments({ profile, choices, overflow }, requested) {
@@ -1495,6 +1516,7 @@
         message('Searching known NPCs...');
         const fields = { query, offset };
         if (knownProfiles) fields.profile = assignedProfile;
+        if (knownCards) fields.cards = true;
         const read = () => requestKnown('page', fields, moveFocus);
         if (pause) knownTimer = setTimeout(read, pause);
         else read();
@@ -1524,8 +1546,10 @@
         }
         if (data.state !== 'page' || command.action !== 'page' || !Number.isSafeInteger(total) || total < 0 ||
             (knownProfiles && !validAssignments(data, command.profile)) ||
-            !Array.isArray(rows) || rows.length !== Math.min(6, Math.max(0, total - knownOffset)) ||
-            !rows.every(row => label(row?.label) && typeof row.handle === 'string' && /^[a-f0-9]{32}$/.test(row.handle)) ||
+            (knownCards && data.cards !== true) ||
+            !Array.isArray(rows) || rows.length !== Math.min(knownPage(), Math.max(0, total - knownOffset)) ||
+            !rows.every(row => label(row?.label) && typeof row.handle === 'string' && /^[a-f0-9]{32}$/.test(row.handle) &&
+                (!knownCards || validCard(row))) ||
             new Set(rows.map(row => row.handle)).size !== rows.length) {
             const refocus = knownDialog?.open || npcGrid.contains(document.activeElement) || [npcBack, npcNext].includes(document.activeElement);
             clearKnown();
@@ -1540,23 +1564,47 @@
             return;
         }
         if (knownProfiles) showAssignments(data.choices, data.overflow);
+        knownChoices = knownCards ? data.choices : [];
         message('Read-only · Select a result to see its full name and origin.');
+        const size = knownPage();
         byId('npc-count').textContent = total ? total + (total === 1 ? ' NPC' : ' NPCs') : 'No NPCs match.';
-        byId('npc-position').textContent = total ? 'Page ' + (1 + knownOffset / 6) + ' of ' + Math.ceil(total / 6) : '';
+        byId('npc-position').textContent = total ? 'Page ' + (1 + Math.floor(knownOffset / size)) + ' of ' + Math.ceil(total / size) : '';
         npcBack.disabled = !knownOffset;
-        npcNext.disabled = knownOffset + 6 >= total || knownOffset + 6 > 100000;
+        npcNext.disabled = knownOffset + size >= total || knownOffset + size > 100000;
         npcGrid.scrollTop = 0;
         if (!rows.length) {
             npcGrid.append(element('span', 'empty-state', total ? 'No results on this page. Go back.' : 'No NPCs match.'));
         }
-        rows.forEach(({ label, handle }, index) => {
+        rows.forEach((row, index) => {
+            const { label, handle } = row;
             const card = element('button', 'button secondary');
             card.type = 'button';
             card.setAttribute('aria-pressed', 'false');
             const initial = element('span', 'npc-initial', String.fromCodePoint(label.codePointAt(0)).toUpperCase());
             initial.setAttribute('aria-hidden', 'true');
             const copy = element('span', 'npc-copy');
-            copy.append(element('strong', '', label), element('small', '', 'Result ' + (knownOffset + index + 1)));
+            copy.append(element('strong', '', label));
+            if (knownCards) {
+                card.classList.add('npc-card');
+                if (row.portrait) {
+                    // Keep the initial if the thumbnail cannot be decoded.
+                    const picture = document.createElement('img');
+                    picture.alt = '';
+                    picture.onerror = () => picture.remove();
+                    picture.src = 'data:image/jpeg;base64,' + row.portrait;
+                    initial.append(picture);
+                }
+                copy.append(element('small', '', row.role || 'No role set'),
+                    element('span', 'npc-card-profile', cardProfile(row.profile)));
+                if (row.favourite || row.locked) {
+                    const flags = element('span', 'npc-card-flags');
+                    if (row.favourite) flags.append(element('span', 'npc-card-flag good', 'Favourite'));
+                    if (row.locked) flags.append(element('span', 'npc-card-flag', 'Locked'));
+                    copy.append(flags);
+                }
+            } else {
+                copy.append(element('small', '', 'Result ' + (knownOffset + index + 1)));
+            }
             card.append(initial, copy);
             card.onclick = () => {
                 if (card.parentNode !== npcGrid || !knownActive || expired || retired || pending || npcPanel.hidden) return;
@@ -1650,7 +1698,7 @@
         drawNpcs();
     };
     for (const button of [npcBack, npcNext]) button.onclick = () => {
-        if (knownActive) return lookup(knownOffset + (button === npcNext ? 6 : -6), 0, true);
+        if (knownActive) return lookup(knownOffset + (button === npcNext ? knownPage() : -knownPage()), 0, true);
         npcStart += button === npcNext ? 6 : -6;
         drawNpcs();
         npcGrid.firstElementChild?.focus();

@@ -86,6 +86,7 @@ $navigation['control'] = [
         ['key' => 'requests', 'icon' => '🔍', 'label' => 'Request Logs', 'href' => '/?section=control&tab=requests', 'route' => true],
         ['key' => 'health', 'icon' => '❤️', 'label' => 'System Health', 'href' => '/?section=control&tab=health', 'route' => true],
         ['key' => 'worldknowledgeaudit', 'icon' => '📖', 'label' => 'World Knowledge Audit', 'href' => '/?section=control&tab=worldknowledgeaudit', 'route' => true],
+        ['key' => 'worldknowledgedynamic', 'icon' => '🌍', 'label' => 'Playthrough World Knowledge', 'href' => '/?section=control&tab=worldknowledgedynamic', 'route' => true],
         ['key' => 'rellogs', 'icon' => '🔗', 'label' => 'Relationship Logs', 'href' => '/?section=control&tab=rellogs', 'route' => true],
         ['key' => 'relationships', 'icon' => '🤝', 'label' => 'Relationships', 'href' => '/?section=control&tab=relationships', 'route' => true],
     ]],
@@ -94,9 +95,9 @@ $navigation['control'] = [
         ['key' => 'responses', 'icon' => '💬', 'label' => 'Response Queue', 'href' => '/?section=control&tab=responses', 'route' => true],
     ]],
     ['key' => 'data-tools', 'label' => 'Data & Tools', 'aria' => 'Data and tools pages', 'items' => [
-        ['key' => 'cache', 'icon' => '🎼', 'label' => 'Audio & Image Cache', 'href' => '/?section=control&tab=cache', 'route' => true],
+        ['key' => 'storage', 'icon' => '🗄️', 'label' => 'Manage Saves', 'href' => '/?section=control&tab=storage', 'route' => true],
+        ['key' => 'cache', 'icon' => '🎼', 'label' => 'Audio Cache', 'href' => '/?section=control&tab=cache', 'route' => true],
         ['key' => 'gallery', 'icon' => '🖼️', 'label' => 'Image Gallery', 'href' => '/?section=control&tab=gallery', 'route' => true],
-        ['key' => 'playthrough', 'icon' => '🎮', 'label' => 'Playthrough Manager', 'href' => '/?section=control&tab=playthrough', 'route' => true],
         ['key' => 'database', 'icon' => '💾', 'label' => 'Database', 'href' => '/?section=control&tab=database', 'route' => true],
     ]],
 ];
@@ -111,26 +112,17 @@ $navigation['roleplay'] = [
     ]],
     ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
         ['key' => 'memory', 'icon' => '🧠', 'label' => 'Memories', 'href' => '/?section=roleplay&tab=memory', 'route' => true],
-        ['key' => 'diaries', 'icon' => '📔', 'label' => 'SYNTH Diaries', 'href' => '/?section=roleplay&tab=diaries', 'menu' => 'diaries', 'route' => true],
-        ['key' => 'pipvision', 'icon' => '👁️', 'label' => 'PipVision Gallery', 'href' => '/?section=roleplay&tab=pipvision', 'route' => true],
+        ['key' => 'diaries', 'icon' => '📔', 'label' => 'Diaries', 'href' => '/?section=roleplay&tab=diaries', 'route' => true],
+        ['key' => 'bardsongs', 'icon' => '🎵', 'label' => 'Songs', 'href' => '/?section=roleplay&tab=bardsongs', 'route' => true],
+        ['key' => 'pipvision', 'icon' => '👁️', 'label' => 'PipVision', 'href' => '/?section=roleplay&tab=pipvision', 'route' => true],
     ]],
     ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
         ['key' => 'quests', 'icon' => '🎯', 'label' => 'Active Quests', 'href' => '/configuration?tab=player#player-quests'],
-        ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quest Manager', 'href' => '/?section=roleplay&tab=questgen', 'route' => true],
+        ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quests', 'href' => '/?section=roleplay&tab=questgen', 'route' => true],
         ['key' => 'bgl', 'icon' => '🌆', 'label' => 'Background Life', 'href' => '/?section=roleplay&tab=bgl', 'route' => true],
-        ['key' => 'bglhistory', 'icon' => '📖', 'label' => 'Background Life History', 'href' => '/?section=roleplay&tab=bglhistory', 'route' => true],
-        ['key' => 'bglmap', 'icon' => '🗺️', 'label' => 'Background Life Map', 'href' => '/?section=roleplay&tab=bglmap', 'route' => true],
     ]],
 ];
 
-// Diary routes keep their own keys. The dashboard presents them together under Playthrough.
-$navigation['diaries'] = [
-    ['key' => 'diaries', 'label' => 'Diaries', 'items' => [
-        ['key' => 'diaries', 'icon' => '📔', 'label' => 'SYNTH Diaries', 'href' => '/?section=roleplay&tab=diaries', 'default' => true, 'route' => true],
-        ['key' => 'diaryarchive', 'icon' => '🗄️', 'label' => 'Diary Archive', 'href' => '/?section=roleplay&tab=diaryarchive', 'route' => true],
-        ['key' => 'diarycalendar', 'icon' => '🗓️', 'label' => 'Diary Calendar', 'href' => '/?section=roleplay&tab=diarycalendar', 'route' => true],
-    ]],
-];
 
 // Roleplay, Settings and Control Panel reuse the existing route lists.
 // Keep the internal world key for Roleplay so saved links and route selection stay aligned.
@@ -157,9 +149,7 @@ $navigation['synth'] = [
     // The dashboard groups Home and the diary destinations with the other Playthrough pages.
     ['key' => 'playthrough', 'menu' => 'world', 'label' => 'Playthrough', 'items' => array_merge(
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
-        $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory']),
-        $pick('diaries', ['diaries', 'diaryarchive', 'diarycalendar']),
-        $pick('roleplay', ['pipvision', 'quests', 'questgen', 'bgl', 'bglmap', 'bglhistory'])
+        $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory', 'diaries', 'bardsongs', 'bgl', 'pipvision', 'quests', 'questgen'])
     )],
     ['key' => 'player', 'menu' => 'world', 'label' => 'Player', 'items' => [
         ['key' => 'player', 'icon' => '👤', 'label' => 'Character', 'href' => '/configuration?tab=player#player-character'],
