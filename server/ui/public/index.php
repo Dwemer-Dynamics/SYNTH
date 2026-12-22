@@ -219,7 +219,8 @@ $sectionPages = [
         'cache' => ['template' => 'control-cache.twig', 'menu' => 'control', 'tab' => 'cache', 'no_store' => true],
         'rellogs' => ['template' => 'control-relationship-logs.twig', 'menu' => 'control', 'tab' => 'rellogs', 'no_store' => true],
         'worldknowledgeaudit' => ['template' => 'control-worldknowledge-audit.twig', 'menu' => 'control', 'tab' => 'worldknowledgeaudit', 'no_store' => true],
-        'worldknowledgedynamic' => $placeholderPage('control', 'worldknowledgedynamic', 'Playthrough World Knowledge', 'What this save has learned from quest milestones and from play'),
+        // CHIM 4's Playthrough Oghma: what this save learned in play, over the dynamic World Knowledge rules.
+        'worldknowledgedynamic' => ['template' => 'control-worldknowledge-dynamic.twig', 'menu' => 'control', 'tab' => 'worldknowledgedynamic', 'no_store' => true],
         // P34: Server Logs and Diagnose, from /api/v1/control/server-logs.
         'srvlogs' => ['template' => 'control-server-logs.twig', 'menu' => 'control', 'tab' => 'srvlogs', 'no_store' => true],
         // R13b: Manage Saves, the read-only playthrough list (snapshots stay paused).

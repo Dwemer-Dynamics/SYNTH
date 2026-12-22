@@ -1,28 +1,23 @@
 {#
   Control Panel > Diagnostics > Relationship Logs (/ui/?section=control&tab=rellogs): how NPC relationships changed,
   newest first, with the state each change replaced and the evaluator's reason. ui/assets/relationship-logs.js fills it
-  from /api/v1/control/relationship-logs (core_relationship_revision). Clean up requests (R13d; formerly ui/relationship_logs.php)
-  deletes the evaluator's request audit rows, all or older than an age (POST /api/v1/control/request-audit/clear-relationship).
+  from /api/v1/control/relationship-logs (core_relationship_revision), in CHIM 4's layout: the Type and Change filters
+  apply at once, and Refresh reads the list again.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'relationship-logs', class: 'control-view relationship-logs-page', title: 'Relationship Logs', note: 'How NPC relationships changed, step by step, and why.'} %}
+{% set page = {key: 'relationship-logs', class: 'control-view relationship-logs-page', title: 'Relationship Logs', note: 'How NPC relationships changed, step by step, and why'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/relationship-logs.css">{% endblock %}
-{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 <div class="synth-card rel-history">
-<p class="synth-muted">Relationship changes, newest first. Expand a change or open Details to see the evaluator’s notes when available.</p>
-<p class="synth-muted">Cleaning up evaluation requests keeps the relationship history below.</p>
+<p class="synth-muted">Changes SYNTH learned from dialogue in this save. Loading an older save shows the history up to that save, unless <a href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=context-knowledge">Never Clear Relationship Data</a> keeps the newer changes.</p>
 <div class="rel-toolbar">
-<form class="control-filters" data-filters aria-label="Filter relationship changes">
+<form class="control-filters" data-filters role="search" aria-label="Filter relationship changes">
     <label>Type<select name="kind"><option value="">All types</option><option value="dialogue">Evaluations</option><option value="npc">NPC-to-NPC</option></select></label>
-    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button></div>
+    <label>Change<select name="change"><option value="">All changes</option><option value="up">Affinity increased</option><option value="down">Affinity decreased</option><option value="type">Relationship type changed</option></select></label>
 </form>
-<div class="rel-cleanup"><label class="control-inline">Requests<select data-cleanup-age aria-label="Which evaluation requests to delete"><option value="">All</option><option value="1 hour">Older than 1 hour</option><option value="6 hours">Older than 6 hours</option><option value="1 day">Older than 1 day</option><option value="3 days">Older than 3 days</option><option value="1 week" selected>Older than 1 week</option><option value="2 weeks">Older than 2 weeks</option><option value="1 month">Older than 1 month</option></select></label><button type="button" class="danger" data-cleanup>Clean Up Requests</button></div>
+<a class="button" data-refresh>Refresh</a>
 </div>
-<div class="control-stats" role="group" aria-label="Relationship change counts" data-stats hidden></div>
-<p class="synth-muted" data-scope hidden></p>
 <p class="synth-status" data-status role="status">Loading relationship history…</p>
-<p class="synth-muted rel-hint">Scroll the table sideways to see every column.</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Relationship changes" data-region hidden>
     <table class="synth-table control-table">
         <thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">NPC</th><th scope="col">Changes &amp; Context</th></tr></thead>

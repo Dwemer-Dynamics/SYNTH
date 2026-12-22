@@ -53,7 +53,7 @@
             {key: 'llm', icon: '🧠', name: 'AI model', href: '/configuration?tab=llm'},
             {key: 'tts', icon: '🔊', name: 'Voices', href: '/configuration?tab=ttscfg'},
             {key: 'stt', icon: '🎤', name: 'Microphone', href: '/configuration?tab=sttcfg'},
-            {key: 'bgl', icon: '🗺️', name: 'Background Life', href: '/?section=roleplay&tab=bgl'},
+            {key: 'bgl', icon: '🗺️', name: 'Background Life', href: '/?section=roleplay&tab=backgroundlife'},
         ] %}
         {% for tile in tiles %}
         <li class="hd-tile" data-health="{{ tile.key }}" data-state="pending"><a href="{{ ui_base_path }}{{ tile.href }}"><span class="hd-tile-icon" aria-hidden="true">{{ tile.icon }}</span><span class="hd-tile-name">{{ tile.name }}</span><span class="hd-tile-value" data-value>Checking…</span><span class="hd-tile-sub" data-sub></span></a></li>

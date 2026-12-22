@@ -1,6 +1,7 @@
 #pragma once
 
-// SYNTH's Allow/Cancel box for a player-confirmed action (action.player_confirm), drawn by the F4SE Menu Framework.
+// SYNTH's Allow/Cancel box for a player-confirmed action (action.player_confirm), and its Give Caps/Cancel form for an NPC's
+// request for caps (take_caps_from_player), drawn by the F4SE Menu Framework.
 //
 // The same pattern as the confirmed-sale box (ui/trade_prompt.hpp). The box is only a view of
 // `actions::confirm::prompt()`: the worker that owns the action opens it and waits; this window copies
@@ -67,8 +68,9 @@ inline void __stdcall render_confirm_prompt() {
     std::optional<bool> yes;
     bool keep_open = true;
     push_prompt_theme();
-    // CHIM 4 wording: the title asks, and the button names the answer.
-    if (begin_prompt_window("Allow Action?##SYNTH.Confirm", &keep_open, *viewport, scale)) {
+    // CHIM 4 wording: the title asks, and the button names the answer. The window ID stays one across kinds.
+    const bool payment = view->kind == actions::confirm::Prompt::Kind::payment;
+    if (begin_prompt_window(payment ? "Give Caps###SYNTH.Confirm" : "Allow Action?###SYNTH.Confirm", &keep_open, *viewport, scale)) {
         static unsigned message_slot = 0;  // render thread only
         const bool opening = view->token != confirm_drawn_token;
         const auto footer = draw_prompt_body(view->body.c_str(), opening, message_slot,
@@ -79,7 +81,8 @@ inline void __stdcall render_confirm_prompt() {
         if (opening) { ImGuiMCP::SetKeyboardFocusHere(); confirm_drawn_token = view->token; }
         if (ImGuiMCP::Button("Cancel##SYNTH.Confirm.Cancel", footer.button)) yes = false;
         if (!footer.stacked) ImGuiMCP::SameLine(0.0f, 10.0f * scale);
-        if (ImGuiMCP::Button("Allow##SYNTH.Confirm.Yes", footer.button) && !yes.has_value()) yes = true;
+        if (ImGuiMCP::Button(payment ? "Give Caps##SYNTH.Confirm.Yes" : "Allow##SYNTH.Confirm.Yes", footer.button) &&
+            !yes.has_value()) yes = true;
         ImGuiMCP::PopID();
         if (ImGuiMCP::IsWindowFocused(ImGuiMCP::ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGuiMCP::IsKeyPressed(ImGuiMCP::ImGuiKey_Escape, false)) yes = false;

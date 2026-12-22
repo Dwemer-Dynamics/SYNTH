@@ -1,5 +1,5 @@
-/* Dashboard bar and compact section rows adapted from the owned top-nav.css.
-   Keep the native details panels discoverable to authorized Menu Help when closed. */
+/* The top bar (components/top-nav.twig: Assistant title, logo, menus) and the row of the current menu's pages under it
+   (components/synth-nav.twig), as CHIM 4's top-nav.css in the SYNTH skin. */
 :root { --synth-bar-height: 64px; }
 .synth-top-nav, .synth-top-nav *, .synth-subnav * { box-sizing: border-box; }
 .synth-brand-wordmark { color: var(--synth-accent); font-size: 1.15rem; letter-spacing: 2px; white-space: nowrap; }
