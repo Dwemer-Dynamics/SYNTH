@@ -439,7 +439,8 @@
       "then": {
         "properties": {
           "runtime_variant": {
-            "const": "flat"
+            "$comment": "VR sends Attack only to a session granted context.vr_combat_awareness.v1 with enemy awareness",
+            "enum": ["flat", "vr"]
           },
           "context_sequence": {
             "minimum": 1

@@ -235,6 +235,12 @@ struct VrFrikConfig {
     bool enabled{true};
 };
 
+// Fallout 4 VR context that reads native addresses not yet run in a headset. Off until the player opts in.
+struct VrContextConfig {
+    bool operator==(const VrContextConfig&) const = default;
+    bool combat_awareness{false};
+};
+
 // Flat passive overlays. Invalid display preferences fall back independently.
 struct HudCorners {
     bool operator==(const HudCorners&) const = default;
@@ -261,6 +267,7 @@ struct Config {
     VrSubtitlesConfig vr_subtitles{};
     VrGesturesConfig vr_gestures{};
     VrFrikConfig vr_frik{};
+    VrContextConfig vr_context{};
 };
 
 struct FileRevision {
@@ -737,6 +744,8 @@ inline void apply(Config& config,
         config.vr_gestures.wave = parse_bool(value, qualified);
     else if (section == "VRFrik" && key == "Enabled")
         config.vr_frik.enabled = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "CombatAwareness")
+        config.vr_context.combat_awareness = parse_bool(value, qualified);
     else
         throw ConfigError{"unknown configuration key: " + qualified};
 }
@@ -763,6 +772,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
                 section != "VRGestures" && section != "VRFrik" &&
+                section != "VRContext" &&
                 section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools" &&
                 section != "VRHaptics" && section != "VRWrist" && section != "VRSubtitles" &&
                 section != "Actions" && section != "Dialogue") {

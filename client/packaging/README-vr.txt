@@ -160,9 +160,16 @@ companions joining or leaving, and may remark on them or on furniture and activa
 use. Saves are reported to the server. With SYNTHVRObservations.esp enabled, finishing or
 interrupting sleep or a wait can queue an automatic diary. Post-combat companion remarks
 stay off until [RpgEvents] CompanionCombatComments=true, as on flat. Book and note text,
-tracked quests, quest reactions, overheard dialogue, combat contacts and the detailed world
-events (locks, terminals, perks, illness, speech checks) remain flat only.
+tracked quests, quest reactions, overheard dialogue and the detailed world events (locks,
+terminals, perks, illness, speech checks) remain flat only.
 None of this has been verified in a headset.
+
+[VRContext]
+  CombatAwareness  false (default). true lets NPCs know which enemies they can see and who is
+                   attacking them, and lets a follower attack a hostile you name, as on flat.
+                   It reads the game's own detection check, which has not run in a headset.
+                   Needs a server that grants it; the SYNTHVR log says if the game's address
+                   data lacks one of its entries, and then nothing is offered.
 
 Do not put secrets in SYNTH.ini. Use a local SYNTH_custom.ini user override and keep it
 outside source control and release archives.

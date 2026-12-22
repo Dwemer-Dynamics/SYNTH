@@ -3102,12 +3102,16 @@ inline std::string encode_context(const EventContext& context, std::string playt
             if (state.actor_stats && (context.protocol_version!=2 ||
                 std::ranges::find(context.capabilities,"context.actor_stats")==context.capabilities.end()))
                 throw std::invalid_argument{"actor stats require negotiated v2 capability"};
-            if (state.combat_contacts && (context.protocol_version!=2 || context.runtime_variant!="flat" ||
+            // VR 1.2.72 lists its own token with the flat ones ([VRContext] CombatAwareness).
+            const bool combat_lane=context.runtime_variant=="flat" || (context.runtime_variant=="vr" &&
+                context.runtime_version=="1.2.72" &&
+                std::ranges::find(context.capabilities,"context.vr_combat_awareness.v1")!=context.capabilities.end());
+            if (state.combat_contacts && (context.protocol_version!=2 || !combat_lane ||
                 std::ranges::find(context.capabilities,"context.combat_contacts")==context.capabilities.end() ||
                 std::ranges::find(context.capabilities,"context.combat_targets")==context.capabilities.end() ||
                 std::ranges::find(context.capabilities,"dialogue.turn_ownership")==context.capabilities.end()))
                 throw std::invalid_argument{"combat contacts capability was not negotiated"};
-            if (state.enemy_awareness && (context.protocol_version!=2 || context.runtime_variant!="flat" ||
+            if (state.enemy_awareness && (context.protocol_version!=2 || !combat_lane ||
                 std::ranges::find(context.capabilities,"context.enemy_awareness")==context.capabilities.end() ||
                 std::ranges::find(context.capabilities,"context.combat_targets")==context.capabilities.end() ||
                 std::ranges::find(context.capabilities,"dialogue.turn_ownership")==context.capabilities.end()))

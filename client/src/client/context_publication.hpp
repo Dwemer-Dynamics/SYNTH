@@ -149,7 +149,8 @@ public:
                                                              std::size_t capabilities_max = 128,
                                                              bool drunk_stumbles = false,
                                                              bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
-                                                             bool vr_npc_actions = false) {
+                                                             bool vr_npc_actions = false,
+                                                             bool vr_combat_awareness = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -441,6 +442,11 @@ public:
         if (variant == core::RuntimeVariant::vr && companion_comments && result.size() < capabilities_max &&
             std::ranges::find(result, "context.vr_player_events.v1") != result.end())
             result.push_back("dialogue.companion_combat_comments");
+        // VR combat contacts, enemy awareness and Attack ([VRContext] CombatAwareness, off by default, and only while its
+        // native IDs are mapped): one atomic offer under the VR token, so an older server never sees it.
+        if (variant == core::RuntimeVariant::vr && vr_combat_awareness && result.size() + 4 <= capabilities_max)
+            result.insert(result.end(), {"context.combat_contacts", "context.enemy_awareness", "context.vr_combat_awareness.v1",
+                "action.attack"});
         // F4SEVR reports each finished save (kPostSaveGame), as on flat. session.save_rollback stays flat until the message
         // box's VR address is verified in a headset.
         if (variant == core::RuntimeVariant::vr && result.size() < capabilities_max)
