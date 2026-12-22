@@ -195,6 +195,18 @@ struct ToolsConfig {
     bool initialize_requested{};
 };
 
+// Fallout 4 VR only. Experimental gestures ship off; FRIK is read only when it is installed.
+struct VrGesturesConfig {
+    bool operator==(const VrGesturesConfig&) const = default;
+    bool head_nod_shake{false};
+    bool wave{false};
+};
+
+struct VrFrikConfig {
+    bool operator==(const VrFrikConfig&) const = default;
+    bool enabled{true};
+};
+
 // Flat passive overlays. Invalid display preferences fall back independently.
 struct HudCorners {
     bool operator==(const HudCorners&) const = default;
@@ -216,6 +228,8 @@ struct Config {
     ToolsConfig tools{};
     std::uint32_t menu_scale{100};
     HudCorners hud_corners{};
+    VrGesturesConfig vr_gestures{};
+    VrFrikConfig vr_frik{};
 };
 
 struct FileRevision {
@@ -647,6 +661,12 @@ inline void apply(Config& config,
     }
     else if (section == "Tools" && key == "InitializeSYNTH")
         config.tools.initialize_requested = parse_bool(value, qualified);
+    else if (section == "VRGestures" && key == "HeadNodShake")
+        config.vr_gestures.head_nod_shake = parse_bool(value, qualified);
+    else if (section == "VRGestures" && key == "Wave")
+        config.vr_gestures.wave = parse_bool(value, qualified);
+    else if (section == "VRFrik" && key == "Enabled")
+        config.vr_frik.enabled = parse_bool(value, qualified);
     else
         throw ConfigError{"unknown configuration key: " + qualified};
 }
@@ -672,6 +692,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "PipVision" && section != "Quests" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
+                section != "VRGestures" && section != "VRFrik" &&
                 section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools" &&
                 section != "Actions" && section != "Dialogue") {
                 throw ConfigError{"unknown configuration section at " + std::string{source} + ":" +

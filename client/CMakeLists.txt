@@ -231,6 +231,9 @@ if(SYNTH_BUILD_VR)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrEquipment.h src/fallout/vr/VrEquipment.cpp
     src/fallout/vr/VrExchange.h src/fallout/vr/VrExchange.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrInput.h src/fallout/vr/VrInput.cpp)
+
+  target_sources(SYNTHVR PRIVATE src/fallout/vr/VrFrik.h src/fallout/vr/VrFrik.cpp
+    src/fallout/vr/VrGestures.h src/fallout/vr/VrGestures.cpp)
   target_link_libraries(SYNTHVR PRIVATE synth_core CommonLibF4::CommonLibF4 winhttp xaudio2 winmm
     shell32 windowscodecs ole32 oleaut32 gdi32 bcrypt)
   target_compile_definitions(SYNTHVR PRIVATE SYNTH_WITH_F4SEVR=1 WIN32_LEAN_AND_MEAN NOMINMAX
