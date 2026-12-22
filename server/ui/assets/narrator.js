@@ -16,6 +16,7 @@ SynthUi.page('narrator', ctx => {
     const discard = $('[data-discard]');
 
     // [card title, note, [[field, label, extra]]]; extra: {min, max} for numbers, {long: true} for text areas.
+    // Stage directions and asterisk handling are edited in Settings > Conversations, as in CHIM 4.
     const LAYOUT = [
         ['Narrator', 'Whether the narrator speaks, under which name and voice, and with which profile’s connectors.', [
             ['enabled', 'Narrator talks'], ['roleplay_name', 'Roleplay name'], ['voiceid', 'Voice ID'], ['profile_id', 'Profile'],
@@ -28,11 +29,6 @@ SynthUi.page('narrator', ctx => {
             ['quest_comment_cooldown', 'Quest comment cooldown', {min: 1, max: 60}],
             ['readable_enabled', 'Note comments'], ['readable_cooldown', 'Note comment cooldown', {min: 1, max: 60}],
             ['smart_wait_enabled', 'Smart Wait (tells a described wait; one model call per wait)']]],
-        ['Narration text', 'Inline narration and how *asterisk* text is handled.', [
-            ['inline_narration_mode', 'Inline narration'], ['preserve_asterisks_in_context', 'Keep asterisk text in context'],
-            ['remove_asterisks_from_player_input', 'Remove asterisk text from player input'],
-            ['remove_asterisks_from_npc_output', 'Remove asterisk text from NPC output'],
-            ['remove_player_autochat_asterisks', 'Remove asterisk text from player autochat']]],
         ['Diary', 'The narrator’s own diary.', [['diary_enabled', 'Diary'], ['auto_diary_enabled', 'Auto diary'], ['only_diary_access', 'Only diary access']]],
         ['Character', 'Who the narrator is. Dynamic profile lets play update the ticked fields.', [
             ['core', 'Core', {long: true}], ['background', 'Background', {long: true}], ['personality', 'Personality', {long: true}],

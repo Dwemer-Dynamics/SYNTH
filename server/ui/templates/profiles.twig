@@ -10,10 +10,12 @@
   rules (edit API entity npc-profile-rule) and the profile's whole metadata as JSON. The rules show as a ladder in check
   order with live counts, Up/Down, a preview and Apply to existing NPCs with Undo (/api/v1/edit/npc-profile-rule/*).
   Starter profiles previews, creates and removes the shipped Followers profile (/api/v1/edit/profile-starters/*).
+  WP4 matched the side panel to CHIM 4: Export, Clone and Delete show once a profile is open, and the list pages with
+  Previous, Next and Refresh List.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'profiles', class: 'profiles-page', title: 'Profiles'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/profiles.css">
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/profiles.css?v=wp4-1">
 <style>
 @media (max-width: 900px) { .profiles-page [data-pf-rules-dialog] { box-sizing: border-box; } }
 .profiles-page [data-pf-rules-dialog] .synth-table-scroll { position: relative; }
@@ -58,7 +60,7 @@
 {% block page_attrs %} data-labels="{{ setting_labels|json_encode }}"{% endblock %}
 {% block page_head %}
 {% import 'components/ui.twig' as ui %}
-{{ ui.page_head(page.title, 'Manage NPC profiles with LLM and TTS connectors') }}
+{{ ui.page_head(page.title, 'Group NPCs under shared behaviour settings, a profile prompt and a diary connector') }}
 {% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -67,13 +69,13 @@
         <summary data-pf-summary>Choose a profile</summary>
         <div class="pf-tools">
             <button type="button" class="btn-save" data-pf-create aria-expanded="false" aria-controls="pf-create">New</button>
-            <button type="button" data-pf-rules>Assignment rules</button>
-            <button type="button" data-pf-starters>Starter profiles</button>
-            <button type="button" data-pf-export>Export</button>
+            <button type="button" data-pf-rules>Assignment Rules</button>
+            <button type="button" data-pf-starters>Starter Profiles</button>
+            <button type="button" data-pf-export hidden>Export</button>
             <button type="button" data-pf-import>Import</button>
             <input type="file" accept=".json,application/json" hidden data-pf-import-file>
-            <button type="button" data-pf-clone disabled>Clone</button>
-            <button type="button" data-pf-delete disabled>Delete</button>
+            <button type="button" data-pf-clone hidden>Clone</button>
+            <button type="button" class="danger" data-pf-delete hidden>Delete</button>
         </div>
         <form class="pf-add" data-pf-new id="pf-create" hidden>
             <label class="visually-hidden" for="pf-new-name">New profile name</label>
@@ -81,13 +83,14 @@
             <button type="submit" class="btn-save">Create</button>
         </form>
         <form data-pf-search>
-            <label for="pf-search">Find a profile</label>
+            <label class="pf-find-label" for="pf-search">Find A Profile</label>
             <div class="pf-add"><input type="search" id="pf-search" placeholder="Name"><button type="submit">Search</button></div>
         </form>
         <section class="pf-slots"><h2>Profile Slots</h2><div data-pf-slots></div></section>
         <p class="st-help" data-pf-count role="status"></p>
         <p class="synth-status" data-pf-side-status role="status"></p>
         <ul class="pf-list" data-pf-list aria-busy="true"></ul>
+        <nav class="pf-pager" aria-label="Profile pages"><button type="button" data-pf-prev disabled>Previous</button><button type="button" data-pf-next disabled>Next</button><button type="button" data-pf-refresh>Refresh List</button></nav>
     </details>
     <section class="pf-editor" data-pf-editor aria-live="polite">
         <button type="button" data-pf-metadata hidden>Metadata JSON</button>
@@ -140,4 +143,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=profile-connectors-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=wp4-1" defer></script>{% endblock %}
