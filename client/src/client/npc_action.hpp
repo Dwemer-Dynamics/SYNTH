@@ -1,8 +1,8 @@
 #pragma once
 
 // Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place. The server only names the action; the
-// flat game applies it through one owned Papyrus call and reports what it observed. Nothing here touches an actor:
-// validation is engine-free, the adapter (FlatNpcAction) owns the physical action.
+// game applies it through one owned Papyrus call and reports what it observed. Nothing here touches an actor:
+// validation is engine-free, the adapter (FlatNpcAction, or VrNpcAction on VR) owns the physical action.
 
 #include "protocol/v1_codec.hpp"
 #include "client/action_inventory.hpp"
@@ -21,12 +21,19 @@ namespace synth::client {
         name == "make_follower" || name == "pickup_item" || name == "go_to_place" || name == "take_held_item";
 }
 
-// Flat only: VR has no audited adapter for these yet, so it never lists them and the server never sends them. Take Held
-// Item is listed on its own at the end of the manifest (ContextPublication::capabilities).
-inline void append_npc_action_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant) {
-    if (variant != core::RuntimeVariant::flat) return;
+// VR runs every NPC action but Sleep (no VR bed scan) and Take Held Item (no VR held item) through VrNpcAction.
+[[nodiscard]] inline bool is_vr_npc_action(std::string_view name) noexcept {
+    return is_npc_action(name) && name != "sleep" && name != "take_held_item";
+}
+
+// Flat always lists these; VR lists its subset only once its adapter is ready (vr_adapter_ready), so the server never
+// sends VR an action it cannot run. Take Held Item is listed on its own at the end of the manifest
+// (ContextPublication::capabilities).
+inline void append_npc_action_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant,
+                                           bool vr_adapter_ready = false) {
+    if (variant != core::RuntimeVariant::flat && (variant != core::RuntimeVariant::vr || !vr_adapter_ready)) return;
     for (const auto* name : {"come_closer", "move_to", "surrender", "return_home", "sleep", "make_follower", "pickup_item", "go_to_place"})
-        capabilities.push_back(std::string{"action."} + name);
+        if (variant == core::RuntimeVariant::flat || is_vr_npc_action(name)) capabilities.push_back(std::string{"action."} + name);
 }
 
 // Use PipVision: the exact capability, empty arguments and no target. The session freezes the frame for the action's
@@ -67,7 +74,9 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         request.form = pickup.item.reference_id;
         return request;
     }
-    if (snapshot.game() != core::Game::fallout4 || snapshot.variant() != core::RuntimeVariant::flat ||
+    if (snapshot.game() != core::Game::fallout4 ||
+        (snapshot.variant() != core::RuntimeVariant::flat &&
+         (snapshot.variant() != core::RuntimeVariant::vr || !is_vr_npc_action(action.name))) ||
         turn.is_cancelled() || snapshot.generation() != turn.generation() || snapshot.frame() == 0 ||
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||
         !is_npc_action(action.name) || action.capability != "action." + action.name ||

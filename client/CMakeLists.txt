@@ -230,6 +230,7 @@ if(SYNTH_BUILD_VR)
     src/fallout/vr/VrWorldEvents.h src/fallout/vr/VrWorldEvents.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrEquipment.h src/fallout/vr/VrEquipment.cpp
     src/fallout/vr/VrExchange.h src/fallout/vr/VrExchange.cpp)
+  target_sources(SYNTHVR PRIVATE src/fallout/vr/VrInput.h src/fallout/vr/VrInput.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrOpenVr.h src/fallout/vr/VrHaptics.h src/fallout/vr/VrHaptics.cpp
     src/fallout/vr/VrWrist.h src/fallout/vr/VrWrist.cpp src/fallout/vr/WristFace.h
     src/fallout/vr/VrSubtitles.h src/fallout/vr/VrSubtitles.cpp)

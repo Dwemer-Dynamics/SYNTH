@@ -9,8 +9,9 @@
 namespace synth::adapters::openvr {
 
 // Windows x64 prefix of Valve openvr_capi.h, VR_IVRSystem_FnTable for IVRSystem_019. Same layout
-// as VrDashboard.cpp, with TriggerHapticPulse typed. Preserve named entries in SDK order. Never call
-// an untyped member or a different interface version. See THIRD_PARTY_NOTICES.md for the Valve license.
+// as VrDashboard.cpp, with TriggerHapticPulse and the VrInput reads typed. Preserve named entries in
+// SDK order. Never call an untyped member or a different interface version. See THIRD_PARTY_NOTICES.md
+// for the Valve license.
 using Index = std::uint32_t;
 using Unused = void (*)();
 struct Pose {
@@ -18,7 +19,12 @@ struct Pose {
     int tracking;
     bool valid, connected;
 };
-static_assert(sizeof(Pose) == 80 && sizeof(void*) == 8);
+struct State {
+    std::uint32_t packet;
+    std::uint64_t pressed, touched;
+    float axes[5][2];
+};
+static_assert(sizeof(Pose) == 80 && sizeof(State) == 64 && sizeof(void*) == 8);
 struct System019 {
     Unused GetRecommendedRenderTargetSize;
     Unused GetProjectionMatrix;
@@ -42,19 +48,19 @@ struct System019 {
     int (*GetControllerRoleForTrackedDeviceIndex)(Index);
     int (*GetTrackedDeviceClass)(Index);
     bool (*IsTrackedDeviceConnected)(Index);
-    Unused GetBoolTrackedDeviceProperty;
+    bool (*GetBoolTrackedDeviceProperty)(Index, int, int*);
     Unused GetFloatTrackedDeviceProperty;
     Unused GetInt32TrackedDeviceProperty;
-    Unused GetUint64TrackedDeviceProperty;
+    std::uint64_t (*GetUint64TrackedDeviceProperty)(Index, int, int*);
     Unused GetMatrix34TrackedDeviceProperty;
     Unused GetArrayTrackedDeviceProperty;
-    Unused GetStringTrackedDeviceProperty;
+    std::uint32_t (*GetStringTrackedDeviceProperty)(Index, int, char*, std::uint32_t, int*);
     Unused GetPropErrorNameFromEnum;
     Unused PollNextEvent;
     Unused PollNextEventWithPose;
     Unused GetEventTypeNameFromEnum;
     Unused GetHiddenAreaMesh;
-    Unused GetControllerState;
+    bool (*GetControllerState)(Index, State*, std::uint32_t);
     Unused GetControllerStateWithPose;
     void (*TriggerHapticPulse)(Index, std::uint32_t, unsigned short);
     Unused GetButtonIdNameFromEnum;

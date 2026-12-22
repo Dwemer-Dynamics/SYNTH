@@ -6,11 +6,16 @@
     const close = document.getElementById('startup-close');
     const health = document.getElementById('startup-health');
     const guide = document.getElementById('startup-guide');
+    const build = document.getElementById('startup-build');
+    const version = document.getElementById('startup-version');
+    const notice = document.getElementById('startup-notice');
+    const address = document.getElementById('startup-api');
+    const save = document.getElementById('startup-save-api');
     // Short state word plus one next step, as in the CHIM 4 connection strip.
     const labels = new Map([
         ['checking', ['Checking...', 'Contacting the SYNTH server.']],
         ['reachable', ['Connected', 'Ready to load a save.']],
-        ['unreachable', ['Offline', 'Start the SYNTH server and check BaseUrl below.']],
+        ['unreachable', ['Offline', 'Start the SYNTH server and check the Server Address.']],
         ['unavailable', ['Unavailable', "The health check couldn't start. Press Check Again."]]
     ]);
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
@@ -29,25 +34,31 @@
     }
 
     window.synthReceive = raw => {
-        if (failed || typeof raw !== 'string' || raw.length > 1024) return;
+        if (failed || typeof raw !== 'string' || raw.length > 16384) return;
         let data;
         try { data = JSON.parse(raw); } catch { return; }
-        if (data?.version !== 1) return;
-        if (!token && data.type === 'probe' && serial(data.nonce)) return post({action: 'ready', nonce: data.nonce});
-        if (data.type === 'focusProbe' && token && data.token === token && data.opening === token && serial(data.nonce)) {
+        if (data?.version === 1 && !token && data.type === 'probe' && serial(data.nonce)) return post({action: 'ready', nonce: data.nonce});
+        if (data?.version === 1 && data.type === 'focusProbe' && token && data.token === token && data.opening === token && serial(data.nonce)) {
             try { if (window.synthCommand(raw) !== false) return; } catch {}
             failed = true;
             return;
         }
-        if (data.type !== 'startup' || data.page !== page || !serial(data.token) ||
+        // Startup state version 2 adds the mod build, server version, server address and save notice.
+        if (data?.version !== 2 || data.type !== 'startup' || data.page !== page || !serial(data.token) ||
             (token && data.token !== token) || !labels.has(data.status) ||
-            !Number.isInteger(data.scale) || data.scale < 100 || data.scale > 200 || data.scale % 10) return;
+            !Number.isInteger(data.scale) || data.scale < 100 || data.scale > 200 || data.scale % 10 ||
+            !['build', 'serverVersion', 'address', 'notice'].every(key => typeof data[key] === 'string')) return;
         const first = !token;
         token = data.token;
         panel.style.fontSize = data.scale + '%';
         [health.textContent, guide.textContent] = labels.get(data.status);
         health.dataset.state = data.status;
         check.disabled = data.status === 'checking';
+        build.textContent = data.build && data.build.length <= 64 ? 'Mod ' + data.build : '';
+        version.textContent = data.status === 'reachable' && data.serverVersion && data.serverVersion.length <= 64 ? data.serverVersion : '—';
+        notice.textContent = data.notice || (data.status === 'reachable' ? 'Load a save to manage characters.' : '');
+        // Refreshing health must never overwrite an address the player is editing.
+        if (first) address.value = data.address;
         document.body.classList.add('open');
         panel.hidden = false;
         if (first) close.focus();
@@ -62,6 +73,11 @@
         if (!token || check.disabled) return;
         check.disabled = true;
         post({action: 'check', token, request: ++request});
+    };
+    save.onclick = () => {
+        if (!token || failed) return;
+        notice.textContent = 'Saving...';
+        post({action: 'saveAddress', token, request: ++request, address: address.value});
     };
     document.addEventListener('keydown', event => {
         if ((event.key !== 'Escape' && event.keyCode !== 27) || !token) return;

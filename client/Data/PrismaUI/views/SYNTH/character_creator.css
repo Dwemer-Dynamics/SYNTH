@@ -1,7 +1,8 @@
 /* Create Character shares the launcher frame and the Fallout 4 skin (menu.css tokens). Square lines, inverted highlight. */
 #master-modal.creating-character { width: min(1160px, 95vw); max-height: 94vh; }
 .enlarged #master-modal.creating-character { width: min(1160px, calc(95vw / var(--scale))); max-height: calc(92vh / var(--scale)); }
-#master-modal.creating-character > .choices, #master-modal.creating-character > .menu-footer { display: none; }
+/* As in CHIM 4 the footer keeps only the version line. */
+#master-modal.creating-character > .choices, #master-modal.creating-character :is(#hover-description, #target) { display: none; }
 #creator-panel { min-height: 0; overflow-y: auto; padding: 20px 24px; text-align: left; color: var(--text); }
 #creator-panel .cc-toolbar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 #creator-panel .cc-toolbar h2 {

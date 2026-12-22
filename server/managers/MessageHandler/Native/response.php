@@ -701,9 +701,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         $privateNarrator=synth_private_narrator_supported($event) && \Synth\Bootstrap::has('db')
             && synth_private_narrator_schema_ready(\Synth\Bootstrap::db());
     }
-    // Participant-bound postcombat remarks are granted only to a flat init that asked for every prerequisite.
+    // Participant-bound postcombat remarks are granted only to a flat init, or a VR init with its player event token, that
+    // asked for every prerequisite.
     $companionComments=$status==='init_accepted' && ($event['type'] ?? '')==='init' && ($event['protocol_version'] ?? 1)===2
-        && ($event['runtime_variant'] ?? '')==='flat'
+        && (($event['runtime_variant'] ?? '')==='flat' || \Synth\Managers\ContextManager\VrPlayerEvents::offered($event))
         && count(array_diff(['context.player_events','dialogue.player_reactions','dialogue.companion_combat_comments'],
             $event['capabilities'] ?? []))===0;
     $socialTasks=$status==='init_accepted' && ($event['type'] ?? '')==='init'
@@ -907,6 +908,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($actorResurrections && $event['runtime_variant'] === 'vr'
         && in_array('context.actor_events.observed_death.v1', $event['capabilities'], true)) {
         $statusPayload['observed_deaths'] = true;
+    }
+    // VR player events (context.vr_player_events.v1): level, combat end and party changes, and the reactions on them.
+    if ($status === 'init_accepted' && \Synth\Managers\ContextManager\VrPlayerEvents::offered($event)) {
+        $statusPayload['vr_player_events'] = true;
     }
     // Nearby equipment (context.nearby_equipment.v1): a flat v2 init that listed it, only while its prompt subsection is on.
     if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
