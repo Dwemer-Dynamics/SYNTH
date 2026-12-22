@@ -1,28 +1,42 @@
+{#
+  Settings > Automations (/ui/configuration?tab=automations), in chevo's automations.twig layout: Refresh and
+  New Automation in the head, a "No game is loaded" note, a live Running now strip, search and filter chips, then the
+  Triggers and Saved scripts card grids, or the No automations yet card. ui/assets/automations.js fills it from
+  GET /api/v1/edit/automations for the loaded playthrough: social visits under way run in Running now, daily routines are
+  the triggers (Every day at …), and open commitments with their errand scripts are the saved scripts. Edits and
+  withdrawals go through POST /api/v1/edit/automations. Stored plans do not confirm in-game activity.
+#}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'automations', class: 'control-view automations', title: 'Automations', note: 'Daily routines, open commitments and social visits for the loaded playthrough. Stored plans do not confirm in-game activity.'} %}
-{% block styles %}
-<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
-<link rel="stylesheet" href="{{ ui_base_path }}/assets/automations.css?v=errands-1">
-{% endblock %}
+{% set page = {key: 'automations', class: 'automations-page', title: 'Automations'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/automations.css?v=chim-1">{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" class="btn-base btn-secondary" data-refresh title="Read the lists again now">Refresh</button><button type="button" class="btn-base btn-save" data-new title="Give an open commitment an errand script">New Automation</button>{% endset %}{{ ui.page_head(page.title, 'Things your game does by itself: when something happens, an NPC follows a saved script', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
-<noscript>Enable JavaScript to read automations.</noscript>
-<div class="control-filters" role="search" aria-label="Filter automations">
-    <label class="control-grow"><span class="visually-hidden">Search automations</span><input data-search type="search" maxlength="128" placeholder="NPC, plugin, place or task"></label>
-    <label>Show<select data-group>
-        <option value="">All work</option>
-        <option value="routines">Daily routines</option>
-        <option value="commitments">Open commitments</option>
-        <option value="visits">Social visits</option>
-    </select></label>
-    <div class="work-actions">
-        <button type="button" data-clear>Clear filters</button>
-        <button type="button" data-refresh>Refresh</button>
-    </div>
+<noscript><p class="error">Automations needs JavaScript.</p></noscript>
+<p class="auto-note" data-note hidden><b>No game is loaded.</b> Load a save in Fallout 4 to see its routines, commitments and what is running.</p>
+<section class="auto-running is-idle" data-running hidden aria-labelledby="auto-running-title">
+    <h2 id="auto-running-title"><span class="auto-live" aria-hidden="true"></span>Running now <span class="auto-dim auto-live-note">updates by itself</span></h2>
+    <ul class="auto-running-list" data-running-list></ul>
+</section>
+<div class="auto-toolbar" data-toolbar hidden>
+    <label class="auto-search"><span class="visually-hidden">Search automations</span><input type="search" data-search maxlength="128" placeholder="Search places, NPCs, scripts…" autocomplete="off"></label>
+    <div class="auto-filters" role="group" aria-label="Show" data-filters></div>
 </div>
-<p class="synth-status" role="status" data-status></p>
-<p class="synth-status" role="status" data-result hidden></p>
-<p class="synth-muted" data-context></p>
-<div data-errands></div>
-<div data-work></div>
+<p class="synth-status auto-status" role="status" data-status></p>
+<p class="synth-status auto-status" role="status" data-result hidden></p>
+<p class="auto-dim auto-context" data-context></p>
+<section class="auto-section" data-triggers hidden aria-labelledby="auto-triggers-title">
+    <div class="auto-section-head"><h2 id="auto-triggers-title">Triggers</h2><p class="auto-lead">Each daily routine starts by itself at its hour, then the NPC works or sleeps at its place.</p></div>
+    <ul class="auto-grid" data-trigger-list></ul>
+</section>
+<section class="auto-section" data-scripts hidden aria-labelledby="auto-scripts-title">
+    <div class="auto-section-head"><h2 id="auto-scripts-title">Saved scripts</h2><p class="auto-lead">Open commitments NPCs made to you, with the errand steps you saved for them.</p></div>
+    <div class="auto-grid" data-errands></div>
+    <ul class="auto-grid" data-script-list></ul>
+</section>
+<p class="auto-nomatch" data-nomatch hidden>Nothing matches. <button type="button" class="btn-linklike" data-clear>Show everything</button></p>
+<section class="auto-empty" data-empty hidden aria-labelledby="auto-empty-title">
+    <h2 id="auto-empty-title">No automations yet</h2>
+    <p>NPCs add daily routines, commitments and visits as you play. Choose New Automation to give an open commitment an errand script.</p>
+</section>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/automations.js?v=errands-3" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/automations.js?v=chim-1" defer></script>{% endblock %}
