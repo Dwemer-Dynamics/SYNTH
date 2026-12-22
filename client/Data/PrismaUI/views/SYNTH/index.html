@@ -60,6 +60,11 @@
             <button id="life-close" aria-label="Close" title="Close (Esc)">×</button>
         </header>
         <p id="home-target" hidden></p>
+        <div id="life-bar" hidden>
+            <p id="life-target"></p>
+            <button id="life-enrol" type="button" hidden>Enrol</button>
+            <p id="life-write-status" role="status" aria-live="polite"></p>
+        </div>
         <div id="life-summary"><span></span></div>
         <div id="life-content" role="tabpanel" aria-labelledby="life-roster">
             <div id="life-heading">
@@ -68,7 +73,7 @@
                 <p id="life-status" role="status"></p>
                 <button id="life-retry" hidden>Retry</button>
             </div>
-            <div id="life-columns" hidden><span>NPC</span><span>Form ID</span><span id="life-state-heading">State</span></div>
+            <div id="life-columns" hidden><span>NPC</span><span>Routine</span><span>State</span><span>Last Seen</span><span>Last Run</span><span class="life-sr-only">Actions</span></div>
             <div id="life-body" tabindex="0" aria-label="Background Life entries">
                 <div id="life-list"></div>
                 <button id="life-older" hidden>Load More</button>
@@ -366,10 +371,23 @@
         <p class="interact-target"></p>
         <p id="interact-status" role="status"></p>
         <div id="interact-fields" hidden>
-            <label>Item<select id="interact-item"></select></label>
-            <label>Quantity<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
-            <button id="interact-compare" title="Resumes the game">Compare</button>
+            <label for="interact-intent" class="interact-describe-label">Describe What You Do</label>
+            <textarea id="interact-intent" rows="3" spellcheck="false"
+                      placeholder="Kneel beside them and check the wound."></textarea>
+            <div class="interact-describe-row">
+                <button id="interact-item" class="interact-chip" type="button" aria-haspopup="listbox"
+                        aria-expanded="false" aria-controls="interact-picker">No Item</button>
+                <label id="interact-amount-wrap" hidden>Quantity<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
+                <span id="interact-bytes" aria-hidden="true"></span>
+            </div>
+            <div id="interact-picker" hidden>
+                <input id="interact-picker-search" type="search" placeholder="Search" aria-label="Search items">
+                <ul id="interact-picker-list" role="listbox" aria-label="Items"></ul>
+            </div>
+            <p class="interact-hint" aria-hidden="true">Shift+Enter for a new line</p>
+            <button id="interact-compare" type="button" title="Resumes the game" hidden>Compare</button>
             <button id="interact-give" type="button" title="Resumes the game" hidden>Give</button>
+            <button id="interact-send" type="button" title="Resumes the game">Send</button>
         </div>
         <button id="interact-close" autofocus>Cancel</button>
     </dialog>

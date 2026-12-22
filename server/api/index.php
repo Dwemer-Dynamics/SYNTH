@@ -83,6 +83,7 @@ $synthApiBodyLimits = [
     'diary/page' => 1024,
     'character/creator' => 65536,           // a character.creator request: one creator form or recipe
     'bgl/page' => 1024,
+    'bgl/action' => 1024,
     'settings/favorites' => 512,
     'settings/globals' => 1024,
     'settings/star' => 1024,
@@ -141,7 +142,7 @@ if (in_array($route, ['settings/star', 'player/portrait'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }
-if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'character/creator', 'bgl/page', 'settings/globals', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
+if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'character/creator', 'bgl/page', 'bgl/action', 'settings/globals', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

@@ -43,6 +43,10 @@
         destination = action;
         life.clear();
         command(action);
+    }, (act, slot, roster) => {
+        const ticket = ++request;
+        command('bglWrite', act === 'enrol' ? {act} : {act, slot, roster}, ticket);
+        return ticket;
     });
     const diaries = createDiaryReader(byId, (role, direction, retryOf) => {
         const ticket = ++request;
@@ -345,17 +349,114 @@
         img.src = 'data:image/jpeg;base64,' + bytes;
     }
 
-    // The host owns the item list, target and pause. Send only the displayed ordinal and amount.
+    // Interact chooser, as CHIM 4 adapted to Fallout: describe an action with an optional item, or compare and give
+    // an item. The host owns the item list, target and pause; the page sends only the text, displayed ordinal and amount.
     const interact = byId('npc-wheel-interact'), picker = byId('interact-dialog');
-    const items = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
+    const itemChip = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
     const fields = byId('interact-fields'), progress = byId('interact-status'), leave = byId('interact-close');
-    const give = byId('interact-give');
-    const canPick = interact && picker && items && quantity && compare && fields && progress && leave &&
-        typeof picker.showModal === 'function';
+    const give = byId('interact-give'), describe = byId('interact-send'), intent = byId('interact-intent');
+    const amountWrap = byId('interact-amount-wrap'), bytes = byId('interact-bytes');
+    const itemBox = byId('interact-picker'), itemSearch = byId('interact-picker-search'), itemList = byId('interact-picker-list');
+    const canPick = interact && picker && itemChip && quantity && compare && fields && progress && leave && describe &&
+        intent && amountWrap && bytes && itemBox && itemSearch && itemList && typeof picker.showModal === 'function';
+    const ITEM_KINDS = [['weapon', 'Weapons'], ['apparel', 'Apparel'], ['aid', 'Aid'], ['ammo', 'Ammo'], ['misc', 'Misc']];
+    const MAX_INTENT_BYTES = 1000;
+    // The rows of this opening, the chosen row (-1 for none), a description not yet carried out and one in flight.
+    let offered = [], chosen = -1, keptDraft = '', sentDraft = '';
+    const utf8Bytes = text => new TextEncoder().encode(text).length;
+    const validItem = item => item && typeof item.name === 'string' && item.name.trim() && item.name.length <= 255 &&
+        Number.isSafeInteger(item.count) && item.count >= 1 && ITEM_KINDS.some(([kind]) => kind === item.kind) &&
+        typeof item.transfer === 'boolean' && Number.isSafeInteger(item.value);
     function retirePicker() {
         if (!canPick) return;
         interact.hidden = true;
+        closeItems();
         if (picker.open) picker.close();
+    }
+    function closeItems() {
+        itemBox.hidden = true;
+        itemChip.setAttribute('aria-expanded', 'false');
+        itemList.replaceChildren();
+        itemSearch.value = '';
+    }
+    // The chip names the choice; Compare and Give appear only for an item the game can move.
+    function updateChoice() {
+        const item = offered[chosen];
+        itemChip.textContent = item ? 'Item: ' + item.name : 'No Item';
+        amountWrap.hidden = !item || item.count <= 1;
+        compare.hidden = !item?.transfer;
+        if (give) give.hidden = !item?.transfer;
+        quantity.max = String(Math.min(1000000, item?.count || 1));
+        quantity.value = '1';
+    }
+    function updateBytes() {
+        const used = utf8Bytes(intent.value);
+        bytes.textContent = used > MAX_INTENT_BYTES * 0.8 ? used + ' of ' + MAX_INTENT_BYTES : '';
+        bytes.dataset.over = String(used > MAX_INTENT_BYTES);
+    }
+    // Draws the rows matching the search under Fallout's inventory headings, with None first. Text nodes only.
+    function renderItems() {
+        const filter = itemSearch.value.trim().toLowerCase();
+        const row = (index, name, detail) => {
+            const li = document.createElement('li');
+            li.className = 'interact-picker-row';
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', String(index === chosen));
+            li.dataset.row = String(index);
+            li.tabIndex = -1;
+            const label = document.createElement('span');
+            label.className = 'interact-picker-name';
+            label.textContent = name;
+            li.append(label);
+            if (detail) {
+                const note = document.createElement('span');
+                note.className = 'interact-picker-detail';
+                note.textContent = detail;
+                li.append(note);
+            }
+            return li;
+        };
+        const rows = [row(-1, 'None')];
+        for (const [kind, heading] of ITEM_KINDS) {
+            const matches = offered.map((item, index) => [item, index])
+                .filter(([item]) => item.kind === kind && (!filter || item.name.toLowerCase().includes(filter)));
+            if (!matches.length) continue;
+            const title = document.createElement('li');
+            title.className = 'interact-picker-heading';
+            title.setAttribute('role', 'presentation');
+            title.textContent = heading;
+            rows.push(title, ...matches.map(([item, index]) => row(index, item.count > 1 ? item.name + ' (' + item.count + ')' : item.name,
+                [item.value > 0 ? item.value + ' caps' : '', item.transfer ? '' : 'Describe only'].filter(Boolean).join(' · '))));
+        }
+        itemList.replaceChildren(...rows);
+    }
+    function openItems() {
+        if (!picker.open || fields.hidden) return;
+        if (!itemBox.hidden) {
+            closeItems();
+            itemChip.focus();
+            return;
+        }
+        itemBox.hidden = false;
+        itemChip.setAttribute('aria-expanded', 'true');
+        renderItems();
+        itemSearch.focus();
+    }
+    function pickItem(index) {
+        chosen = index >= 0 && index < offered.length ? index : -1;
+        closeItems();
+        updateChoice();
+        intent.focus();
+    }
+    // Ends the choosing state; Cancel moves after the fields so it is the only button left. Compare and Give keep
+    // an unsent description for the next opening.
+    function busy(text) {
+        if (intent.value.trim()) keptDraft = intent.value;
+        closeItems();
+        fields.hidden = true;
+        fields.after(leave);
+        leave.focus();
+        progress.textContent = text;
     }
     function showPicker(data) {
         if (!canPick || destination || session.type !== 'masterMenuSetState' || wheelNpc?.active !== true || wheelNpc.dead) return;
@@ -365,38 +466,50 @@
         }
         if (!picker.open) return;
         const name = byId('npc-wheel-name').textContent;
-        if (data.state === 'choose' && Array.isArray(data.items) && data.items.length) {
-            if (give) give.hidden = false;
-            progress.textContent = give ?
-                'Paused. Compare without moving items, or give the selected amount to ' + name + '.' :
-                'Paused. Compare without moving items.';
-            items.replaceChildren(...data.items.map((item, index) =>
-                new Option(item.name + ' × ' + item.count, String(index + 1))));
-            items.onchange = () => {
-                quantity.max = String(Math.min(1000000, data.items[items.selectedIndex].count));
-                quantity.value = '1';
-            };
-            items.onchange();
+        // An empty list still opens the chooser: the player can describe an action with no item, as in CHIM 4.
+        if (data.state === 'choose' && Array.isArray(data.items) && data.items.length <= 512 && data.items.every(validItem)) {
+            if (!fields.hidden) return;
+            offered = data.items;
+            chosen = -1;
+            updateChoice();
+            progress.textContent = 'Paused.';
+            intent.value = keptDraft;
+            keptDraft = '';
+            updateBytes();
             fields.hidden = false;
-            // Cancel joins the field row first so focus order matches the Cancel, Compare, Give row.
+            // Cancel joins the button row before Compare, Give and Send, as in the CHIM 4 footer.
             compare.before(leave);
-            items.focus();
+            leave.textContent = 'Cancel';
+            intent.focus();
             return;
         }
+        if (data.state === 'refused' && sentDraft) keptDraft = sentDraft;
+        sentDraft = '';
+        closeItems();
         fields.hidden = true;
         fields.after(leave);
-        progress.textContent = data.state === 'compared' ?
-            'Done. ' + items.selectedOptions[0].text.replace(/ × \d+$/, '') + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
+        const item = offered[chosen];
+        progress.textContent = data.state === 'compared' && item ?
+            'Done. ' + item.name + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
             (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
             data.state === 'given' ? 'Done. Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
             data.state === 'uncertain' ? 'Transfer unconfirmed. Check both inventories before trying again.' :
+            data.state === 'refused' ? 'Not sent. Use a spoken chat mode, wait for the current reply, then reopen the wheel.' :
             data.state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
         leave.textContent = 'Close';
         leave.focus();
     }
+    // Both transfer choices need an item the game can move and a whole amount within its count.
+    function amountReady() {
+        return picker.open && !fields.hidden && offered[chosen]?.transfer === true && quantity.reportValidity() &&
+            Number.isSafeInteger(quantity.valueAsNumber) && quantity.valueAsNumber <= offered[chosen].count;
+    }
     if (canPick) {
         interact.onclick = () => {
             if (interact.hidden || destination || picker.open || disconnected || pendingClose) return;
+            offered = [];
+            chosen = -1;
+            closeItems();
             fields.hidden = true;
             fields.after(leave);
             picker.querySelector('.interact-target').textContent = byId('npc-wheel-name').textContent;
@@ -407,23 +520,86 @@
             command('interact');
         };
         if (give) give.onclick = () => {
-            if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
-            fields.hidden = true;
-            fields.after(leave);
-            leave.focus();
-            progress.textContent = 'Resuming and checking permission to give...';
-            command('give', {row: Number(items.value), amount: quantity.valueAsNumber});
+            if (!amountReady()) return;
+            busy('Resuming and checking permission to give...');
+            command('give', {row: chosen + 1, amount: quantity.valueAsNumber});
         };
         compare.onclick = () => {
-            if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
-            fields.hidden = true;
-            fields.after(leave);
-            leave.focus();
-            progress.textContent = 'Resuming and checking inventories...';
-            command('compare', {row: Number(items.value), amount: quantity.valueAsNumber});
+            if (!amountReady()) return;
+            busy('Resuming and checking inventories...');
+            command('compare', {row: chosen + 1, amount: quantity.valueAsNumber});
         };
-        leave.onclick = () => command('close');
-        picker.oncancel = event => { event.preventDefault(); leave.onclick(); };
+        // The description goes to the NPC as an action, not speech, with the chosen item and amount when there is one.
+        describe.onclick = () => {
+            if (!picker.open || fields.hidden) return;
+            const text = intent.value.replace(/\r/g, '').trim();
+            if (!text) {
+                progress.textContent = 'Describe what you do first.';
+                intent.focus();
+                return;
+            }
+            if (utf8Bytes(text) > MAX_INTENT_BYTES || text.includes('\0')) {
+                progress.textContent = 'Too long. Shorten your description.';
+                intent.focus();
+                return;
+            }
+            const item = offered[chosen];
+            if (item && (!quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber) ||
+                quantity.valueAsNumber > item.count)) return;
+            sentDraft = intent.value;
+            intent.value = '';
+            busy('Resuming and sending...');
+            command('describe', {text, row: item ? chosen + 1 : 0, amount: item ? quantity.valueAsNumber : 1});
+        };
+        leave.onclick = () => {
+            // A description that was not sent is offered again at the next opening.
+            if (!fields.hidden && intent.value.trim()) keptDraft = intent.value;
+            command('close');
+        };
+        picker.oncancel = event => {
+            event.preventDefault();
+            if (!itemBox.hidden) {
+                closeItems();
+                itemChip.focus();
+                return;
+            }
+            leave.onclick();
+        };
+        itemChip.onclick = openItems;
+        intent.addEventListener('input', updateBytes);
+        itemSearch.addEventListener('input', renderItems);
+        itemList.addEventListener('click', event => {
+            const row = event.target.closest?.('.interact-picker-row');
+            if (row) pickItem(Number(row.dataset.row));
+        });
+        // The pointer moves focus, so only one row is ever highlighted.
+        itemList.addEventListener('mousemove', event => {
+            const row = event.target.closest?.('.interact-picker-row');
+            if (row && document.activeElement !== row) row.focus();
+        });
+        // Enter sends from the description and Shift+Enter adds a line; arrows and Enter work the item list.
+        picker.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            const active = document.activeElement;
+            if (active === intent && event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                if (!event.repeat) describe.onclick();
+                return;
+            }
+            if (itemBox.hidden || (active !== itemSearch && !itemList.contains(active))) return;
+            const rows = [...itemList.querySelectorAll('.interact-picker-row')];
+            const at = rows.indexOf(active);
+            if (event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
+                event.preventDefault();
+                rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : Math.min(rows.length - 1, at + 1)]?.focus();
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                (at > 0 ? rows[at - 1] : itemSearch).focus();
+            } else if ((event.key === 'Enter' || (event.key === ' ' && active !== itemSearch)) && at >= 0) {
+                event.preventDefault();
+                if (!event.repeat) pickItem(Number(rows[at].dataset.row));
+            }
+        });
         window.addEventListener('blur', () => { if (picker.open) leave.onclick(); });
         document.addEventListener('visibilitychange', () => { if (picker.open && document.hidden) leave.onclick(); });
     }
@@ -773,7 +949,7 @@
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 master.hidden = true;
-                life.open(can('lifeDashboard'));
+                life.open(can('lifeDashboard'), undefined, false, undefined, wheelNpc?.name);
             };
             byId('shortcuts').append(button);
         }
@@ -1235,7 +1411,7 @@
                     if (session !== owner || wheel.hidden || profile.hidden || destination || disconnected ||
                         pendingClose || !can('chat') || !can('profileRefresh')) return;
                     enterWheelSlot('lifeProfile');
-                });
+                }, wheelNpc?.name);
                 return;
             }
             if (action === 'settings') {
@@ -1256,7 +1432,7 @@
     });
 
     // Caption help for the wheel's non-slot buttons, as for New Portrait below.
-    for (const [id, help] of [['npc-wheel-interact', 'Pause and compare or give items to {name}.'],
+    for (const [id, help] of [['npc-wheel-interact', 'Pause and describe what you do with {name}, or compare and give items.'],
         ['npc-wheel-exchange', 'Open the trade screen with {name}.'], ['npc-wheel-menu', 'Return to the SYNTH menu.'],
         ['wheel-escape-button', 'Close the wheel.']]) {
         const button = byId(id);
@@ -2264,6 +2440,7 @@
         if (data.type === 'locationProgress') return locationProgress(data);
         if (data.type === 'questStopState') return questStopState(data);
         if (data.type === 'bglPage') return life.receive(data);
+        if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
         if (data.type === 'creatorReply') return creator.receive(data);
         if (data.type === 'menuScale') {
@@ -2471,7 +2648,8 @@
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
         if (canPick && picker.open) {
-            if (event.repeat && ['Enter', ' ', 'Escape'].includes(event.key)) event.preventDefault();
+            const typing = event.target === intent || event.target === itemSearch;
+            if (event.repeat && (typing ? event.key === 'Escape' : ['Enter', ' ', 'Escape'].includes(event.key))) event.preventDefault();
             return;
         }
         if (exchangeReady && exchangeDialog.open) {

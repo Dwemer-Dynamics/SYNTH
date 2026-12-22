@@ -154,6 +154,8 @@ VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_
         }
         spdlog::info("SYNTHVR input: left controller {}, right controller {}",
             devices[0] ? family_name(families[0]) : "absent", devices[1] ? family_name(families[1]) : "absent");
+        controllers_ = std::string{"left "} + (devices[0] ? family_name(families[0]) : "absent") + ", right " +
+            (devices[1] ? family_name(families[1]) : "absent");
         for (std::size_t i = 0; i < action_count; ++i) {
             if (!wanted[i]) continue;
             const auto hand = (wanted[i] >> 8 & 0xFFU) == 1 ? 0U : 1U;

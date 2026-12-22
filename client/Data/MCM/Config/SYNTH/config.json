@@ -1,0 +1,63 @@
+{
+  "modName": "SYNTH",
+  "displayName": "SYNTH",
+  "minMcmVersion": 2,
+  "content": [
+    {"text": "SYNTH settings for Fallout 4 VR. Server settings are in the SYNTH web dashboard.", "type": "text"}
+  ],
+  "pages": [
+    {
+      "pageDisplayName": "VR Controls",
+      "content": [
+        {"text": "Controller Buttons", "type": "section"},
+        {"text": "SYNTH applies changes within a second. A key set in SYNTH_custom.ini wins over this page.", "type": "text"},
+        {"id": "iPushToTalk:VRInput", "text": "Push-To-Talk", "type": "dropdown", "help": "Hold to talk, release to send. Also needs Push-To-Talk on below. Grip + needs that hand's grip held too, so SYNTH does not fight the game's own use of the button.", "valueOptions": {"options": ["None", "Left A", "Left B", "Left Grip", "Left Trigger", "Left Stick", "Right A", "Right B", "Right Grip", "Right Trigger", "Right Stick", "Grip + Left A", "Grip + Left B", "Grip + Left Trigger", "Grip + Left Stick", "Grip + Right A", "Grip + Right B", "Grip + Right Trigger", "Grip + Right Stick"], "sourceType": "ModSettingInt"}},
+        {"id": "iCancel:VRInput", "text": "Cancel", "type": "dropdown", "help": "Cancels the live conversation. Grip + needs that hand's grip held too, so SYNTH does not fight the game's own use of the button.", "valueOptions": {"options": ["None", "Left A", "Left B", "Left Grip", "Left Trigger", "Left Stick", "Right A", "Right B", "Right Grip", "Right Trigger", "Right Stick", "Grip + Left A", "Grip + Left B", "Grip + Left Trigger", "Grip + Left Stick", "Grip + Right A", "Grip + Right B", "Grip + Right Trigger", "Grip + Right Stick"], "sourceType": "ModSettingInt"}},
+        {"id": "iHalt:VRInput", "text": "Halt AI Actions", "type": "dropdown", "help": "Stops NPC speech and AI actions. Grip + needs that hand's grip held too, so SYNTH does not fight the game's own use of the button.", "valueOptions": {"options": ["None", "Left A", "Left B", "Left Grip", "Left Trigger", "Left Stick", "Right A", "Right B", "Right Grip", "Right Trigger", "Right Stick", "Grip + Left A", "Grip + Left B", "Grip + Left Trigger", "Grip + Left Stick", "Grip + Right A", "Grip + Right B", "Grip + Right Trigger", "Grip + Right Stick"], "sourceType": "ModSettingInt"}},
+        {"id": "iContinueSpeaking:VRInput", "text": "Continue Speaking", "type": "dropdown", "help": "Asks the NPC you point at to keep talking. Grip + needs that hand's grip held too, so SYNTH does not fight the game's own use of the button.", "valueOptions": {"options": ["None", "Left A", "Left B", "Left Grip", "Left Trigger", "Left Stick", "Right A", "Right B", "Right Grip", "Right Trigger", "Right Stick", "Grip + Left A", "Grip + Left B", "Grip + Left Trigger", "Grip + Left Stick", "Grip + Right A", "Grip + Right B", "Grip + Right Trigger", "Grip + Right Stick"], "sourceType": "ModSettingInt"}},
+        {"id": "iConfirm:VRInput", "text": "Confirm", "type": "dropdown", "help": "Approval prompts: the first press shows the details, the second approves. Grip + needs that hand's grip held too, so SYNTH does not fight the game's own use of the button.", "valueOptions": {"options": ["None", "Left A", "Left B", "Left Grip", "Left Trigger", "Left Stick", "Right A", "Right B", "Right Grip", "Right Trigger", "Right Stick", "Grip + Left A", "Grip + Left B", "Grip + Left Trigger", "Grip + Left Stick", "Grip + Right A", "Grip + Right B", "Grip + Right Trigger", "Grip + Right Stick"], "sourceType": "ModSettingInt"}},
+        {"id": "iDecline:VRInput", "text": "Decline", "type": "dropdown", "help": "Approval prompts: declines the request. Grip + needs that hand's grip held too, so SYNTH does not fight the game's own use of the button.", "valueOptions": {"options": ["None", "Left A", "Left B", "Left Grip", "Left Trigger", "Left Stick", "Right A", "Right B", "Right Grip", "Right Trigger", "Right Stick", "Grip + Left A", "Grip + Left B", "Grip + Left Trigger", "Grip + Left Stick", "Grip + Right A", "Grip + Right B", "Grip + Right Trigger", "Grip + Right Stick"], "sourceType": "ModSettingInt"}},
+        {"id": "iVRDashboardButton:Input", "text": "Dashboard Button", "type": "dropdown", "help": "Opens the SYNTH dashboard: tap for the next entry, hold to open it. Do not reuse a button bound above.", "valueOptions": {"options": ["None", "Left A", "Right A", "Left Grip", "Right Grip"], "sourceType": "ModSettingInt"}},
+        {"text": "Talking", "type": "section"},
+        {"id": "bPushToTalkEnabled:Input", "text": "Push-To-Talk", "type": "switcher", "help": "Lets the Push-To-Talk button and the ToggleVoice key record.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"id": "bOpenMicrophone:Input", "text": "Open Mic", "type": "switcher", "help": "Listens all the time instead of only while Push-To-Talk is held.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"id": "bPauseOpenMicWhenHeadsetOff:VRInput", "text": "Pause Open Mic When Headset Is Off", "type": "switcher", "help": "Uses the headset's proximity sensor. Headsets without one are not paused.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"id": "iVoiceTarget:VRInput", "text": "Voice Target", "type": "dropdown", "help": "Which pointer picks the NPC you talk to. Automatic uses the right controller, then your gaze.", "valueOptions": {"options": ["Automatic", "Headset", "Right Hand", "Left Hand"], "sourceType": "ModSettingInt"}},
+        {"id": "bShowTarget:VRInput", "text": "Show Target", "type": "switcher", "help": "Shows the NPC's name when a take starts.", "valueOptions": {"sourceType": "ModSettingBool"}}
+      ]
+    },
+    {
+      "pageDisplayName": "VR Interface",
+      "content": [
+        {"text": "Wrist Panel", "type": "section"},
+        {"id": "iMode:VRWrist", "text": "Mode", "type": "dropdown", "help": "Glance shows the panel while you look at your turned wrist. Always keeps it on.", "valueOptions": {"options": ["Off", "Glance", "Always"], "sourceType": "ModSettingInt"}},
+        {"id": "iHand:VRWrist", "text": "Hand", "type": "dropdown", "help": "Non-dominant follows Left-Handed below.", "valueOptions": {"options": ["Non-Dominant", "Left", "Right"], "sourceType": "ModSettingInt"}},
+        {"text": "Haptics", "type": "section"},
+        {"id": "bEnabled:VRHaptics", "text": "Controller Pulses", "type": "switcher", "help": "Short pulses for talk, send, cancel, mute, prompts and handovers.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"id": "iStrength:VRHaptics", "text": "Strength", "type": "slider", "help": "0 turns pulses off.", "valueOptions": {"min": 0, "max": 100, "step": 5, "sourceType": "ModSettingInt"}},
+        {"id": "iHand:VRHaptics", "text": "Hand", "type": "dropdown", "help": "Dominant is the right hand unless Left-Handed is on.", "valueOptions": {"options": ["Dominant", "Left", "Right", "Both"], "sourceType": "ModSettingInt"}},
+        {"id": "bLeftHanded:VRHaptics", "text": "Left-Handed", "type": "switcher", "help": "Makes the left hand dominant for pulses and the wrist panel.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"text": "Subtitles", "type": "section"},
+        {"id": "bDirectional:VRSubtitles", "text": "Directional", "type": "switcher", "help": "Marks subtitles with < (left), > (right) or [Behind] from where you look.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"id": "bNames:VRSubtitles", "text": "Speaker Names", "type": "switcher", "help": "With Directional, keeps the speaker's name.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"id": "bArrows:VRSubtitles", "text": "Direction Markers", "type": "switcher", "help": "With Directional, shows the marker.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"id": "iMaxCharacters:VRSubtitles", "text": "Maximum Characters", "type": "slider", "help": "Cuts longer lines and adds ... ; 0 keeps the whole line.", "valueOptions": {"min": 0, "max": 400, "step": 20, "sourceType": "ModSettingInt"}},
+        {"text": "Gestures (Experimental)", "type": "section"},
+        {"id": "bHeadNodShake:VRGestures", "text": "Nod Or Shake To Reply", "type": "switcher", "help": "Within 20 seconds of an NPC's line to you. 5 second cooldown.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"id": "bWave:VRGestures", "text": "Wave To Greet", "type": "switcher", "help": "Wave a raised controller twice at the NPC you look at. 30 second cooldown.", "valueOptions": {"sourceType": "ModSettingBool"}},
+        {"text": "FRIK", "type": "section"},
+        {"id": "bEnabled:VRFrik", "text": "Use FRIK When Installed", "type": "switcher", "help": "Reads FRIK's Pip-Boy and hand state. SYNTH never changes FRIK.", "valueOptions": {"sourceType": "ModSettingBool"}}
+      ]
+    },
+    {
+      "pageDisplayName": "VR Status",
+      "content": [
+        {"text": "VR Status", "type": "section"},
+        {"text": "MCM cannot show live values, so SYNTH reports them in the headset.", "type": "text"},
+        {"text": "Hold your Dashboard Button or the SYNTHControl key to start the SYNTH picker, tap until VR status shows, then hold.", "type": "text"},
+        {"text": "It shows the game and F4SEVR versions, VR Address Library, OpenVR, your controllers, FRIK and its version, the wrist panel mode and haptics, whether the server is online and its settings are confirmed, and the last error.", "type": "text"},
+        {"text": "It also sends one test pulse when haptics are on and shows a subtitle preview in your current subtitle style.", "type": "text"}
+      ]
+    }
+  ]
+}

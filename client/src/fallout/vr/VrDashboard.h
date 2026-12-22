@@ -17,7 +17,7 @@ class VrDashboard final {
     using Clock = input::PressGesture::Clock;
 
 public:
-    enum class Local { none, chat, refresh, panel, next, select, unavailable, busy, capture, halt, submitted };
+    enum class Local { none, chat, refresh, panel, next, select, unavailable, busy, capture, halt, submitted, vr_status };
     struct Controller {
         std::uint32_t token{};
         std::uint32_t device{};
