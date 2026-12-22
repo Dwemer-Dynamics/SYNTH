@@ -45,8 +45,13 @@ using namespace std::literals;
 //   the player, not time.
 class FlatWorldEvents final {
 public:
+    struct DroppedItem final {
+        std::uint32_t base_form_id{};
+        std::uint32_t reference_form_id{};  // 0 when the drop event named no reference
+    };
     struct Polled final {
         std::vector<core::WorldEvent> events;  // serial left for the session to stamp
+        std::vector<DroppedItem> dropped_items;
     };
 
     // Idempotent. The event sinks need only the pinned sources; the slot hooks need the exact executable.
@@ -120,6 +125,30 @@ public:
         travel_.reset();
     }
 
+    // Game pump only: drain player drop events without emitting world events (used when world_events is off).
+    [[nodiscard]] static std::vector<DroppedItem> take_dropped_items() {
+        std::vector<DroppedItem> out;
+        if (!installed_) return out;
+        std::array<Raw, raw_capacity> raw{};
+        std::size_t count = 0;
+        std::uint64_t current_epoch = 0;
+        {
+            std::unique_lock lock{mutex_, std::try_to_lock};
+            if (lock.owns_lock()) {
+                current_epoch = pickup_epoch_.load(std::memory_order_acquire);
+                count = raw_count_;
+                std::copy_n(raw_.begin(), count, raw.begin());
+                raw_count_ = 0;
+            }
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& entry = raw[i];
+            if (entry.epoch != current_epoch || entry.kind != RawKind::container) continue;
+            if (entry.from == 0x14 && entry.to == 0) out.push_back({entry.base, entry.reference});
+        }
+        return out;
+    }
+
     // Game pump only. Every engine lookup happens here; the result is copied and bounded.
     [[nodiscard]] static Polled poll(core::SnapshotClock::time_point now, bool crimes, std::uint32_t min_value) {
         Polled result;
@@ -152,6 +181,9 @@ public:
                 furniture_used(entry, now, result.events);
             } else if (entry.from == 0 && entry.to == 0x14 && entry.reference != 0) {
                 pickups[entry.base] += entry.count;
+            } else if (entry.from == 0x14 && entry.to == 0) {
+                if (result.dropped_items.size() < raw_capacity)
+                    result.dropped_items.push_back({entry.base, entry.reference});
             } else if (exchange_window && (entry.from == 0x14 || entry.to == 0x14)) {
                 note_exchange(entry);
             } else if (!exchange_window && entry.from == 0 && entry.to != 0 && entry.to != 0x14 && entry.reference != 0) {

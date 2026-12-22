@@ -50,6 +50,7 @@ data/CurrentModel_*.json
 /.env.*
 !/.env.example
 /.phpunit.result.cache
+/cache/*.lock
 /tmp/
 /data/tmp/
 /uploads/

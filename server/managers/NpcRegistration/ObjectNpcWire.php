@@ -168,15 +168,22 @@ final class ObjectNpcWire
                 default => 'object_npc_invalid',
             });
         }
-        \Logger::info('[object_npc] registered npc_id='.$result->characterId.' private='.($isPrivate ? '1' : '0').' voice='.$voice);
+        $settings = $npcs->objectSettings($result->characterId) ?? [
+            NpcDao::PRIVATE_OBJECT => $isPrivate,
+            NpcDao::TALK_WHILE_CARRIED => true,
+        ];
+        \Logger::info('[object_npc] registered npc_id='.$result->characterId.' private='.($settings[NpcDao::PRIVATE_OBJECT] ? '1' : '0').' voice='.$voice);
 
         $detail = [
             'character_id' => $result->characterId,
             'name' => trim((string) $payload['actor']['display_name']),
             'binding' => $payload['binding'],
         ];
-        if ($isPrivate) {
-            $detail['private'] = true;
+        if ($settings[NpcDao::PRIVATE_OBJECT]) {
+            $detail[NpcDao::PRIVATE_OBJECT] = true;
+        }
+        if (!$settings[NpcDao::TALK_WHILE_CARRIED]) {
+            $detail[NpcDao::TALK_WHILE_CARRIED] = false;
         }
 
         return [self::REGISTERED, [$detail]];

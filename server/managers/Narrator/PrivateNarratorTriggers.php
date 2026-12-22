@@ -21,8 +21,9 @@ final class PrivateNarratorTriggers
     // Bored lines have no cooldown setting; the client paces them, and this floor stops a misbehaving client.
     private const BORED_FLOOR_SECONDS = 60;
     private const QUEST_STEPS = 3;
-    // The people the narrator is told about; others are counted, not named (CHIM 4 SmartWaitScene::MAX_NAMES).
+    // The people the narrator is told about; others are counted, not named.
     private const SMART_WAIT_MAX_NAMES = 12;
+    private const LEGACY_NARRATOR_NAME = 'The Narrator';
     // Game-time ticks per day and per hour, matching NpcScheduleDao::GAMETS_PER_DAY and CHIM 4 WorldManager.
     private const GAMETS_PER_DAY = 10_000_000;
     private const GAMETS_PER_HOUR = 416_667;
@@ -219,23 +220,68 @@ final class PrivateNarratorTriggers
     }
 
     /**
-     * Display names of the people in the claimed snapshot (target, then audience), never the player: at most
-     * SMART_WAIT_MAX_NAMES, then "N more". Empty when the snapshot names nobody.
-     * @return list<string>
+     * Up to SMART_WAIT_MAX_NAMES unique non-player, non-legacy-Narrator actors from the claimed snapshot
+     * (target first, then audience), shared by `<wait>.people_nearby` and Smart Wait NPC memory publication.
+     *
+     * @param array<string, mixed> $context
+     * @return list<array{form_id: string, origin_plugin: string, playthrough_id: string, display_name: string}>
      */
-    private static function peopleNearby(array $context): array
+    public static function peopleNearbyEntries(array $context): array
+    {
+        return array_slice(self::collectPeopleNearby($context), 0, self::SMART_WAIT_MAX_NAMES);
+    }
+
+    /**
+     * All unique non-player, non-legacy-Narrator actors from the claimed snapshot (target first, then audience).
+     *
+     * @param array<string, mixed> $context
+     * @return list<array{form_id: string, origin_plugin: string, playthrough_id: string, display_name: string}>
+     */
+    private static function collectPeopleNearby(array $context): array
     {
         $payload = is_array($context['payload'] ?? null) ? $context['payload'] : [];
         $player = is_array($context['player'] ?? null) ? $context['player'] : [];
         $audience = is_array($payload['audience'] ?? null) ? $payload['audience'] : [];
-        $names = [];
+        $defaultPlaythrough = trim(strval($payload['playthrough_id'] ?? $player['playthrough_id'] ?? ''));
+        $entries = [];
+        $seenIdentities = [];
+        $seenNames = [];
         foreach ([$context['target'] ?? null, ...$audience] as $actor) {
             if (!is_array($actor)) continue;
-            if (isset($player['form_id'], $actor['form_id']) && strcasecmp(strval($actor['form_id']), strval($player['form_id'])) === 0
-                && strcasecmp(strval($actor['origin_plugin'] ?? ''), strval($player['origin_plugin'] ?? '')) === 0) continue;
+            $formId = trim(strval($actor['form_id'] ?? ''));
+            $originPlugin = trim(strval($actor['origin_plugin'] ?? ''));
+            if (isset($player['form_id'], $actor['form_id']) && strcasecmp($formId, strval($player['form_id'])) === 0
+                && strcasecmp($originPlugin, strval($player['origin_plugin'] ?? '')) === 0) continue;
+            if (strcasecmp($formId, '0x00000014') === 0 && strcasecmp($originPlugin, 'Fallout4.esm') === 0) continue;
             $name = trim(strval($actor['display_name'] ?? ''));
-            if ($name !== '' && !in_array($name, $names, true)) $names[] = $name;
+            if ($name === '' || strcasecmp($name, self::LEGACY_NARRATOR_NAME) === 0) continue;
+            $playthroughId = trim(strval($actor['playthrough_id'] ?? '')) ?: $defaultPlaythrough;
+            $identityKey = $formId !== '' && $originPlugin !== ''
+                ? strtolower($formId) . '|' . strtolower($originPlugin) . '|' . $playthroughId
+                : null;
+            $nameKey = mb_strtolower($name);
+            if (($identityKey !== null && isset($seenIdentities[$identityKey])) || isset($seenNames[$nameKey])) continue;
+            if ($identityKey !== null) $seenIdentities[$identityKey] = true;
+            $seenNames[$nameKey] = true;
+            $entries[] = [
+                'form_id' => $formId,
+                'origin_plugin' => $originPlugin,
+                'playthrough_id' => $playthroughId,
+                'display_name' => $name,
+            ];
         }
+        return $entries;
+    }
+
+    /**
+     * Display names of the people in the claimed snapshot (target, then audience), never the player or legacy
+     * Narrator: at most SMART_WAIT_MAX_NAMES, then "N more". Empty when the snapshot names nobody.
+     * @return list<string>
+     */
+    private static function peopleNearby(array $context): array
+    {
+        $entries = self::collectPeopleNearby($context);
+        $names = array_column($entries, 'display_name');
         $shown = array_slice($names, 0, self::SMART_WAIT_MAX_NAMES);
         if (count($names) > count($shown)) $shown[] = (count($names) - count($shown)).' more';
         return $shown;
