@@ -1,16 +1,11 @@
 /**
- * Response Queue (templates/control-response-queue.twig): the response log's totals and newest lines
- * (GET /api/v1/control/response-queue) and filtered pages of the durable speech message queue
- * (GET /api/v1/edit/message-queue). Read-only; the log limit and queue filters live in the address.
+ * Response Queue (templates/control-response-queue.twig): filtered pages of the durable speech message queue
+ * (GET /api/v1/edit/message-queue), in CHIM 4's layout. Read-only; the filters live in the address.
  */
 SynthUi.page('response-queue', ctx => {
     'use strict';
     const {root, h, api, status, signal, url} = ctx;
-    const LIMITS = [50, 100, 200, 500];
     const params = new URLSearchParams(window.location.search);
-    const limit = LIMITS.includes(Number(params.get('limit'))) ? Number(params.get('limit')) : 100;
-    const select = root.querySelector('[data-limit]');
-    select.value = String(limit);
     const meanings = {
         pending: 'Work is pending.',
         completed: 'Ready for retrieval by the game.',
@@ -21,14 +16,12 @@ SynthUi.page('response-queue', ctx => {
     const text = name => (params.get(name) ?? '').trim().slice(0, 200);
     const filters = {
         status: Object.hasOwn(meanings, text('status')) ? text('status') : '',
-        q: text('q'), request: text('request'), order: text('order') === 'oldest' ? 'oldest' : 'newest',
+        q: text('q'), request: text('request'), order: text('order') === 'newest' ? 'newest' : 'oldest',
     };
     const filtered = Boolean(filters.status || filters.q || filters.request);
-    // Keep the existing log limit independent of the speech queue's original 50-row default.
-    const size = [50, 100, 200].includes(Number(params.get('size'))) ? Number(params.get('size')) : 50;
+    const size = [100, 200].includes(Number(params.get('size'))) ? Number(params.get('size')) : 100;
     const offset = /^[0-9]{1,9}$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0;
-    const pageUrl = changes => url.ui('/', {section: 'control', tab: 'responses', limit, size, ...filters, ...changes});
-    select.addEventListener('change', () => window.location.assign(pageUrl({limit: select.value, offset})));
+    const pageUrl = changes => url.ui('/', {section: 'control', tab: 'responses', size, ...filters, ...changes});
     const form = root.querySelector('[data-filters]');
     const capitalised = value => { const s = String(value ?? ''); return s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s; };
     for (const [state, meaning] of Object.entries(meanings)) {
@@ -72,38 +65,11 @@ SynthUi.page('response-queue', ctx => {
         return `${d} ${t}`;
     };
     const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
-    const localTime = seconds => (!Number.isSafeInteger(seconds) || seconds <= 0) ? '' : formatLocalTime(new Date(seconds * 1000).toISOString());
-    const isoOfSeconds = seconds => (!Number.isSafeInteger(seconds) || seconds <= 0) ? '' : new Date(seconds * 1000).toISOString();
     const recordTime = value => (value === null || value === undefined || value === '') ? '' : formatLocalTime(value);
     const short = (value, size = 220) => {
         const text = String(value ?? '').replace(/\s+/g, ' ').trim();
         return text.length > size ? text.slice(0, size - 1) + '…' : text;
     };
-    const stat = (label, value) => h('div', {class: 'synth-card'}, h('p', {class: 'synth-stat-label', text: label}), h('div', {class: 'synth-stat-value', text: value}));
-
-    const loadLog = async () => {
-        const line = root.querySelector('[data-status]');
-        try {
-            const data = await api.json(url.root('/control/response-queue?limit=' + limit), {signal});
-            const s = data.summary ?? {};
-            root.querySelector('[data-stats]').replaceChildren(stat('Total lines', String(s.total ?? 0)), stat('Pending', String(s.pending ?? 0)),
-                stat('Delivered', String(s.delivered ?? 0)), stat('Latest', localTime(s.latest_localts) || '—'));
-            const items = Array.isArray(data.items) ? data.items : [];
-            root.querySelector('[data-rows]').replaceChildren(...items.map(item => {
-                const rawIso = isoOfSeconds(item.localts);
-                return h('tr', {title: 'Row #' + item.rowid},
-                    h('td', {}, h('span', {class: 'synth-pill' + (item.sent ? ' is-ok' : ' is-warning'), text: item.sent ? 'Delivered' : 'Pending'})),
-                    h('td', {class: 'control-nowrap'}, h('time', {class: 'control-time', datetime: rawIso, title: rawIso || null, text: localTime(item.localts)})),
-                    h('td', {text: item.actor ?? ''}), h('td', {class: 'synth-mono', text: item.action ?? ''}), h('td', {text: item.tag ?? ''}),
-                    h('td', {title: item.text ?? '', text: short(item.text)}));
-            }));
-            root.querySelector('[data-region]').hidden = items.length === 0;
-            status(line, items.length ? `The newest ${items.length} of ${s.total ?? items.length} lines.` : 'The response log is empty.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'The response log could not be read.', 'error');
-        }
-    };
-
     // Inspect one stored message through the read-only editor without claiming delivery.
     const dialog = root.querySelector('[data-dialog]');
     const payload = dialog.querySelector('[data-payload]');
@@ -179,9 +145,11 @@ SynthUi.page('response-queue', ctx => {
             }));
             next.hidden = offset + list.items.length >= list.total;
             root.querySelector('[data-queue-region]').hidden = !list.items.length;
-            status(line, list.items.length
-                ? `Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}messages. Page ${Math.floor(offset / size) + 1} / ${Math.max(1, Math.ceil(list.total / size))}. ${filters.order === 'newest' ? 'Highest' : 'Lowest'} ID first.`
-                : offset ? 'No messages on this page. Use Previous to return.' : filtered ? 'No messages match these filters.' : 'The speech message queue is empty.');
+            const pages = Math.max(1, Math.ceil(list.total / size));
+            status(line, `Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}messages.${pages > 1 ? ` Page ${Math.floor(offset / size) + 1} / ${pages}.` : ''}`);
+            const empty = root.querySelector('[data-queue-empty]');
+            empty.hidden = list.items.length > 0;
+            empty.textContent = offset ? 'No messages on this page. Use Previous to return.' : filtered ? 'No queued responses match these filters.' : 'No queued responses yet.';
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message || 'The speech message queue could not be read.', 'error');
         }
@@ -190,7 +158,7 @@ SynthUi.page('response-queue', ctx => {
     const refreshButton = root.querySelector('[data-refresh]');
     const refresh = async () => {
         refreshButton.disabled = true;
-        await Promise.all([loadQueue(), loadLog()]);
+        await loadQueue();
         refreshButton.disabled = false;
     };
     refreshButton.addEventListener('click', refresh);

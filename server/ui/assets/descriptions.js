@@ -23,17 +23,17 @@ SynthUi.page('descriptions', ctx => {
 
     const library = SynthUi.library.mount(ctx, {
         collection: CUSTOM, keys: ['baseid', 'plugin'],
-        noun: 'descriptions',
-        stockLabel: 'Supplied',
+        noun: 'items',
         stockHint: 'Read-only descriptions from stock, game text or pictures, and automatic ones.',
-        sources: ['stock', 'custom'],
+        sources: ['stock', 'custom', 'manual'],
         load: async ({listAll}) => {
             const [stock, custom] = await Promise.all([listAll('/item-description'), listAll(CUSTOM)]);
             const stockKeys = new Set(stock.map(key));
             const customKeys = new Set(custom.map(key));
             return [
-                ...custom.map(item => ({source: 'custom', replaces: stockKeys.has(key(item)), item})),
-                ...stock.filter(item => !customKeys.has(key(item))).map(item => ({source: 'stock', replaces: false, item})),
+                // Rows typed here (origin manual) are Manual and every other row of yours Custom, as CHIM names them.
+                ...custom.map(item => ({source: item.origin === 'manual' ? 'manual' : 'custom', replaces: stockKeys.has(key(item)), item})),
+                ...stock.filter(item => !customKeys.has(key(item))).map(item => ({source: 'stock', replaces: false, note: item.origin === 'auto' ? 'automatic' : '', item})),
             ].map(row => ({...row, id: key(row.item), name: row.item.name || row.item.baseid,
                 text: [row.item.baseid, row.item.plugin, row.item.name, row.item.description].join(' ')}))
                 .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -41,10 +41,8 @@ SynthUi.page('descriptions', ctx => {
         columns: [
             {label: 'Base ID', class: 'library-small synth-mono', cell: row => row.item.baseid},
             {label: 'Plugin', class: 'library-small', cell: row => row.item.plugin || '—'},
-            {label: 'Name', class: 'library-key', cell: row => row.item.name || '—'},
+            {label: 'Name', class: 'library-name', cell: row => row.item.name || '—'},
             {label: 'Description', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.description || ''})},
-            {label: 'Origin', class: 'library-small', cell: row => (row.item.origin === 'auto'
-                ? h('span', {class: 'synth-pill', title: 'Written automatically from the game\'s item text', text: 'Auto'}) : row.item.origin)},
         ],
         actions: row => {
             const locked = [row.item.baseid, row.item.plugin].some(part => !part || /[\x00-\x1f\x7f]/.test(part) || new TextEncoder().encode(part).length > 512)
@@ -54,7 +52,7 @@ SynthUi.page('descriptions', ctx => {
                     {label: 'Delete', danger: true, disabled: Boolean(locked), title: locked, run: () => removeAuto(row)}];
             }
             if (row.source === 'stock') {
-                return [{label: 'Edit copy', disabled: Boolean(locked), title: locked || 'Save your own description of this item', run: () => save('Edit a copy of ' + (row.item.name || row.item.baseid), row.item, true)}];
+                return [{label: 'Edit', disabled: Boolean(locked), title: locked || 'Save your own description of this item', run: () => save('Edit a copy of ' + (row.item.name || row.item.baseid), row.item, true)}];
             }
             return [{label: 'Edit', disabled: Boolean(locked), title: locked, run: () => save('Edit ' + (row.item.name || row.item.baseid), row.item, false)},
                 {label: 'Delete', danger: true, disabled: Boolean(locked), title: locked, run: () => remove(row)}];

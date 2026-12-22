@@ -1,7 +1,7 @@
 .cache-page > .synth-card { min-width:0; padding:20px; border:1px solid var(--synth-border); border-radius:8px; background:linear-gradient(135deg,var(--synth-surface-2),var(--synth-surface-1)); }
 @media (max-width:600px) { .cache-page > .synth-card { padding:14px; } }
 .cache-page section + section { margin-top:24px; padding-top:16px; border-top:1px solid var(--synth-border); }
-.cache-page section h2 { margin:0 0 8px; color:var(--synth-accent); font-size:1.15em; font-weight:700; }
+.cache-page section h2:not(.visually-hidden) { margin:0 0 8px; color:var(--synth-accent); font-size:1.15em; font-weight:700; }
 .cache-page section p { margin:0 0 10px; max-width:70ch; }
 .cache-page .cache-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .cache-page section .synth-status { margin-top:10px; font-size:.95em; }

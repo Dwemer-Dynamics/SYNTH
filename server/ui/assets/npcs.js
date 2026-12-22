@@ -53,6 +53,8 @@ SynthUi.page('npcs', ctx => {
     const cards = $('[data-cards]');
     const pager = $('[data-pager]');
     const clear = $('[data-clear]');
+    const empty = $('[data-empty]');
+    $('[data-reload]').addEventListener('click', () => loadList());
     const dialog = $('[data-editor]');
     const form = $('[data-editor-form]');
     const editorTitle = $('[data-editor-title]');
@@ -81,7 +83,9 @@ SynthUi.page('npcs', ctx => {
         q: (params.get('q') ?? '').slice(0, 128),
         profile: invalidProfile ? '' : params.get('profile') ?? '',
         favorite: params.get('favorite') === '1' ? '1' : '',
+        dynamic: params.get('dynamic') === '1' ? '1' : '',
         locked: params.get('locked') === '1' ? '1' : '',
+        all: params.get('all') === '1' ? '1' : '',
         letter: LETTERS.includes(params.get('letter') ?? '') ? params.get('letter') : '',
         page: /^[1-9][0-9]{0,5}$/.test(params.get('page') ?? '') ? Number(params.get('page')) : 1,
     };
@@ -124,7 +128,9 @@ SynthUi.page('npcs', ctx => {
         selectProfile(filters.elements.profile, view.profile);
         filters.elements.favorite.checked = view.favorite === '1';
         filters.elements.locked.checked = view.locked === '1';
-        clear.hidden = !(view.q || view.profile || view.favorite || view.locked || view.letter);
+        filters.elements.dynamic.checked = view.dynamic === '1';
+        filters.elements.search_all.checked = view.all === '1';
+        clear.hidden = !(view.profile || view.favorite || view.dynamic || view.locked || view.letter);
         const letter = (label, value) => {
             const active = view.letter === value;
             const button = h('button', {type: 'button', class: 'npcs-letter' + (active ? ' is-active' : ''), 'aria-pressed': active ? 'true' : 'false', text: label});
@@ -216,7 +222,12 @@ SynthUi.page('npcs', ctx => {
         if (view.profile) query.set('filter[profile_id]', view.profile);
         if (view.favorite) query.set('filter[npc_favorite]', '1');
         if (view.locked) query.set('filter[lock_profile]', '1');
-        if (view.letter) query.set('prefix[npc_name]', view.letter);
+        if (view.dynamic) query.set('filter[dynamic_profile]', '1');
+        // Search All Text looks in every text column; unticked, the search matches the start of the name (it then
+        // replaces the letter, which filters the same column).
+        if (view.q && !view.all) query.delete('q');
+        if (view.q && !view.all) query.set('prefix[npc_name]', view.q);
+        else if (view.letter) query.set('prefix[npc_name]', view.letter);
         let data;
         try {
             data = await api.json(url.edit('/npc') + '?' + query.toString(), {signal: readSignal});
@@ -245,15 +256,17 @@ SynthUi.page('npcs', ctx => {
         const items = data.items;
         cards.replaceChildren(...items.map(card));
         const first = (view.page - 1) * PAGE + 1;
-        status(line, total ? 'Showing ' + first + '–' + (first + items.length - 1) + ' of ' + total + ' NPCs' + (pages > 1 ? ' · page ' + view.page + ' of ' + pages : '')
-            : (view.q || view.profile || view.favorite || view.locked || view.letter ? 'No NPCs match these filters.' : 'No NPCs yet. They appear once the game registers them, or add one with New NPC.'));
-        pager.hidden = !total;
-        const start = Math.max(1, Math.min(view.page - 4, pages - 9));
+        // CHIM's status row: "Showing 1–48 of 120 NPCs · Page 1 of 3", First/Prev/numbers/Next/Last, then Reload NPCs.
+        status(line, '');
+        line.replaceChildren('Showing ', h('strong', {text: items.length ? first + '–' + (first + items.length - 1) : '0'}),
+            ' of ', h('strong', {text: String(total)}), ' NPCs · Page ' + view.page + ' of ' + pages);
+        empty.hidden = total > 0;
+        pager.hidden = false;
+        const start = Math.max(1, Math.min(view.page - 2, pages - 4));
         const numbers = [];
-        for (let n = start; n <= Math.min(pages, start + 9); n++) numbers.push(pageButton(String(n), n, pages, n === view.page, 'Page ' + n));
-        pager.replaceChildren(pageButton('« First', 1, pages, false, 'First page'), pageButton('‹ Previous', view.page - 1, pages, false, 'Previous Page'),
-            ...numbers, pageButton('Next ›', view.page + 1, pages, false, 'Next Page'), pageButton('Last »', pages, pages, false, 'Last page'),
-            h('span', {class: 'synth-muted npcs-pager-count', text: 'Page ' + view.page + ' of ' + pages}));
+        for (let n = start; n <= Math.min(pages, start + 4); n++) numbers.push(pageButton(String(n), n, pages, n === view.page, 'Page ' + n));
+        pager.replaceChildren(pageButton('First', view.page === 1 ? 0 : 1, pages, false, 'First page'), pageButton('Prev', view.page - 1, pages, false, 'Previous page'),
+            ...numbers, pageButton('Next', view.page + 1, pages, false, 'Next page'), pageButton('Last', view.page === pages ? pages + 1 : pages, pages, false, 'Last page'));
         return true;
     };
 
@@ -263,15 +276,17 @@ SynthUi.page('npcs', ctx => {
         view.profile = filters.elements.profile.value;
         view.favorite = filters.elements.favorite.checked ? '1' : '';
         view.locked = filters.elements.locked.checked ? '1' : '';
+        view.dynamic = filters.elements.dynamic.checked ? '1' : '';
+        view.all = filters.elements.search_all.checked ? '1' : '';
         view.page = 1;
         loadList();
     });
     filters.addEventListener('change', event => {
         if (!event.target.name) return;
-        if (event.target.name !== 'q') filters.requestSubmit();
+        if (event.target.name !== 'q' && (event.target.name !== 'search_all' || view.q)) filters.requestSubmit();
     });
     clear.addEventListener('click', () => {
-        Object.assign(view, {q: '', profile: '', favorite: '', locked: '', letter: '', page: 1});
+        Object.assign(view, {profile: '', favorite: '', dynamic: '', locked: '', letter: '', page: 1});
         loadList();
     });
     clear.setAttribute('role', 'button');
@@ -2064,8 +2079,47 @@ SynthUi.page('npcs', ctx => {
                 if (error?.name !== 'AbortError') results.replaceChildren(h('span', {class: 'synth-muted', text: failure(error, 'The search failed.')}));
             }
         });
+        // As CHIM's NPC editor (formerly the Relationships page): the NPC's attitude toward the player, and Build With AI,
+        // which asks the relationship connector for proposals (POST .../build-preview, nothing stored) that fill the pair form.
+        const attitude = h('p', {class: 'synth-muted', 'data-attitude': ''});
+        const proposals = h('div', {class: 'npcs-proposals'});
+        const build = h('button', {type: 'button', class: 'btn-sm', text: 'Build With AI', title: 'Proposes relationships from recent history. Nothing is saved until you review a proposal and save it.'});
+        build.addEventListener('click', async () => {
+            build.disabled = true;
+            proposals.replaceChildren(h('p', {class: 'synth-muted', text: 'Asking the relationship connector…'}));
+            try {
+                const body = await api.json(relationshipsBase() + '/build-preview', {method: 'POST', body: {}, purpose: api.EDIT, signal});
+                if (!editor || editor.id !== id) return;
+                proposals.replaceChildren(...(body.proposals?.length ? body.proposals.map(proposal => {
+                    const use = h('button', {type: 'button', class: 'btn-sm', text: 'Use In Form'});
+                    use.addEventListener('click', async () => {
+                        await openPair(Number(proposal.target_character_id), pairEditor);
+                        const fields = pairEditor.querySelector('form')?.elements;
+                        if (!fields) return;
+                        fields.baseline_type.value = proposal.relation_type;
+                        fields.baseline_affinity.value = proposal.affinity;
+                        toast('Proposal filled in. Review and save it to store it.');
+                    });
+                    return h('p', {}, (proposal.target_name || '#' + proposal.target_character_id) + ': ' + proposal.relation_type + ' '
+                        + (proposal.affinity > 0 ? '+' : '') + proposal.affinity + (proposal.reason ? ': ' + proposal.reason : '') + ' ', use);
+                }) : [h('p', {class: 'synth-muted', text: 'No proposals from ' + (body.event_count ?? 0) + ' lines.'})]));
+            } catch (error) {
+                if (error?.name !== 'AbortError') proposals.replaceChildren(h('p', {class: 'synth-callout', role: 'alert', text: failure(error, 'The proposals could not be built.')}));
+            } finally {
+                build.disabled = false;
+            }
+        });
         box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'How ' + (editor.record.npc_name || 'this NPC') + ' sees others in playthrough '
-            + editor.settings.relationships.playthrough_id + '. Each direction is its own row; the evaluator never rewrites your text.'}), list, pick, pairEditor);
+            + editor.settings.relationships.playthrough_id + '. Each direction is its own row; the evaluator never rewrites your text.'}), attitude, list, pick,
+            h('div', {class: 'npcs-build'}, build), proposals, pairEditor);
+        try {
+            const read = (await api.json(relationshipsBase() + '/player-attitude', {signal})).attitude ?? {};
+            if (!editor || editor.id !== id) return;
+            attitude.textContent = read.status === 'not_loaded' ? 'Attitude toward the player: playthrough not loaded.'
+                : 'Attitude toward the player: ' + read.type + ' ' + (read.affinity > 0 ? '+' : '') + read.affinity + (read.status === 'neutral' ? ' (neutral, never evaluated).' : '.');
+        } catch (error) {
+            if (error?.name !== 'AbortError') attitude.textContent = '';
+        }
     };
 
     // One directed pair: GET, then PUT all six fields with expected_revision.

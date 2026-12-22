@@ -1,0 +1,53 @@
+/* Songs page (CHIM's bard-songs.css): the recording list and player, in the dashboard palette. Keep playback in reach
+   while scrolling the list. */
+.bard-songs-page .bard-library { --gold: var(--synth-accent); --muted: var(--synth-text-muted); color: var(--synth-text); font-size: 14px; line-height: 1.45; padding: 0 0 20px; }
+.bard-songs-page .bard-library [hidden], .bard-songs-page .bard-library [data-notice]:empty { display: none !important; }
+.bard-songs-page .bard-library [data-notice] { margin: 0 0 16px; }
+.bard-songs-page .bard-library .bard-tools { display: grid; grid-template-columns: 2fr 1fr 1.5fr; gap: 10px; margin: 0 0 16px; }
+.bard-songs-page .bard-library :is(input, select, button), .bard-songs-page .bard-library a[data-download] { margin: 0; padding: 9px 12px; height: auto; min-width: 0; width: auto; font: inherit; text-transform: none; letter-spacing: normal; color: var(--synth-text); background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: 7px; box-shadow: none; text-decoration: none; }
+.bard-songs-page .bard-library :is(select, input) { width: 100%; max-width: none; }
+.bard-songs-page .bard-library :is(button, a):hover { color: var(--gold); border-color: var(--synth-accent-border); cursor: pointer; }
+/* Hide the empty list frame (column header and rule) while there are no songs, as CHIM does. */
+.bard-songs-page .bard-catalogue:has(> [data-list]:empty) { display: none; }
+.bard-songs-page .bard-layout { display: grid; grid-template-columns: minmax(0, 1.36fr) minmax(370px, 1fr); gap: 18px; align-items: start; }
+.bard-songs-page :is(.bard-catalogue, .bard-player) { background: var(--synth-surface-3); border: 1px solid var(--synth-border); border-radius: 10px; overflow: hidden; }
+.bard-songs-page .bard-library :is(.bard-columns, .bard-row) { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 150px 52px; text-align: left; gap: 10px; padding: 13px 17px; }
+.bard-songs-page :is(.bard-columns, .bard-player h3) { color: var(--muted); font: 600 11px/1.5 var(--synth-font-body) !important; letter-spacing: 1.4px; text-transform: uppercase; margin: 0; }
+.bard-songs-page .bard-row strong { display: block; color: var(--synth-text); font-size: 15px; margin-bottom: 3px; }
+.bard-songs-page .bard-row[aria-current=true] strong { color: var(--gold); }
+.bard-songs-page .bard-row span { overflow-wrap: anywhere; }
+.bard-songs-page :is(.bard-row, .bard-columns) span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.bard-songs-page :is(.bard-pages, .bard-actions) { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bard-songs-page .bard-pages { justify-content: space-between; padding: 10px; }
+.bard-songs-page .bard-player { position: sticky; top: 12px; }
+.bard-songs-page .bard-art { background: linear-gradient(#392c2c, #bc7447); position: relative; isolation: isolate; display: flex; align-items: flex-end; min-height: 142px; padding: 24px 20px 16px; }
+.bard-songs-page .bard-art svg, .bard-songs-page .bard-art::after { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.bard-songs-page .bard-art::after { content: ''; background: linear-gradient(90deg, #191615c4, transparent 85%), linear-gradient(transparent 22%, #211c19d9); }
+.bard-songs-page .bard-library .bard-art h2 { font: 600 26px/1.15 Georgia, serif; color: #fff3d9; overflow-wrap: anywhere; margin: 0 0 6px; text-shadow: 0 2px 4px #191310; text-transform: none; letter-spacing: normal; }
+.bard-songs-page .bard-art span { color: #f6c998; overflow-wrap: anywhere; }
+.bard-songs-page .bard-content { padding: 16px 20px 20px; }
+.bard-songs-page .bard-library audio { display: block; width: 100%; height: 42px; color-scheme: dark; margin-bottom: 14px; }
+.bard-songs-page .bard-actions { margin-bottom: 22px; }
+.bard-songs-page .bard-library .bard-actions :is(button, a) { padding: 7px 10px; font-size: 13px; }
+.bard-songs-page .bard-content [data-lyrics] { white-space: pre-line; font: italic 17px/1.7 Georgia, serif; color: #f3e6d2; margin: 8px 0 16px; overflow-wrap: anywhere; }
+.bard-songs-page .bard-content dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 15px; font-size: 13px; margin: 0; padding-top: 14px; border-top: 1px solid var(--synth-border); }
+.bard-songs-page .bard-content dt { color: var(--muted); font-weight: 400; }
+.bard-songs-page .bard-content dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 960px) {
+    .bard-songs-page .bard-layout { grid-template-columns: 1fr; }
+    .bard-songs-page .bard-player { position: static; grid-row: 1; }
+    .bard-songs-page .bard-library .bard-tools { grid-template-columns: 1fr 1fr; }
+    .bard-songs-page .bard-library [data-search] { grid-column: 1 / -1; }
+}
+@media (max-width: 530px) {
+    .bard-songs-page .bard-library :is(.bard-columns, .bard-row) { grid-template-columns: 1fr 50px; }
+    .bard-songs-page :is(.bard-columns, .bard-row) span:nth-child(2) { display: none; }
+}
+/* Override the shared shell's button treatment only for the track selector. */
+.bard-songs-page .bard-library button.bard-row {
+    width: 100%; margin: 0 !important; padding: 14px 17px !important; border: 0 !important; border-top: 1px solid var(--synth-border-soft) !important;
+    border-radius: 0 !important; color: var(--muted) !important; background: transparent !important; font-size: 13px; line-height: 1.45;
+    min-height: 0; text-transform: none; letter-spacing: normal;
+}
+.bard-songs-page .bard-library button.bard-row:hover { background: var(--synth-surface-2) !important; }
+.bard-songs-page .bard-library button.bard-row[aria-current=true] { background: var(--synth-accent-selected) !important; box-shadow: inset 3px 0 var(--synth-accent) !important; }

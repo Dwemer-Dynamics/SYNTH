@@ -125,6 +125,8 @@ $synthApiRoutes = [
     'roleplay/diary-archive' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     // The diary calendar (R13e): the Fallout days with diary entries, and one day's entries.
     'roleplay/diary-calendar' => [['GET', 'HEAD'], 'roleplay/reads.php'],
+    // The Songs page (CHIM's bard songs): the saved repertoire, and one song's audio (managers/DialogueManager/SongLibrary).
+    'roleplay/songs' => [['GET', 'HEAD'], 'roleplay/songs.php'],
     // The Roleplay pages' CSV downloads (R13c): AI Responses and the Adventure journal.
     'roleplay/responses.csv' => [['GET'], 'roleplay/exports.php'],
     'roleplay/adventure.csv' => [['GET'], 'roleplay/exports.php'],

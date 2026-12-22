@@ -511,6 +511,11 @@ public:
         // Stop AI Quests from the flat Utilities; the row appears only once a control_state confirms it.
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("control.ai_quests");
+        // Known NPC cards extend the filtered directory, so they need its capability too. Last, so a full
+        // manifest drops the cards rather than an existing capability.
+        if (variant == core::RuntimeVariant::flat && paired_menu_routes && result.size() < capabilities_max &&
+            std::ranges::contains(result, "menu.known_profiles.v2"))
+            result.push_back("menu.known_cards.v3");
         return result;
     }
 
