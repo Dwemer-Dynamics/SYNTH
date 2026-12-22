@@ -182,8 +182,9 @@ SYNTH_custom.ini to control it from MCM. Without MCM VR nothing changes.
 
 VR status
 
-Open the dashboard (VRDashboardButton or SYNTHControl), tap until "HUD: VR status" shows,
-then hold. HUD lines show the game and F4SEVR versions, whether the VR Address Library file
+Hold the dashboard control (VRDashboardButton or SYNTHControl) to start the picker, tap until
+"HUD: VR status" shows, then hold. The dashboard button starts at Chat status, one tap away.
+HUD lines show the game and F4SEVR versions, whether the VR Address Library file
 and OpenVR were found, the controllers SYNTH read, FRIK and its version, the wrist panel mode,
 haptics (one test pulse is sent when they are on), whether the server is online and the
 saved chat settings are confirmed, the last configuration or server settings error, and a

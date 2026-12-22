@@ -849,15 +849,15 @@ SynthUi.page('settings', ctx => {
                         made.control,
                         definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
                         h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
-                    // Shown but locked, so it stays out of search, Common and import. Flat play still uses the saved value.
+                    const item = valueOf[key];
+                    made.write(chance && item.invalid_saved ? invalidSaved : item?.value ?? definition.default);
+                    // Lock after write, which re-enables a chance control's parts. Out of search, Common and import; flat keeps the value.
                     if (vrOff.has(key)) {
                         for (const control of node.querySelectorAll('input, select, textarea, button')) control.disabled = true;
                         node.classList.add('is-vr-unavailable');
                         node.querySelector('.st-row-head').append(h('span', {class: 'st-tag', text: 'Flat Only',
                             title: 'Fallout 4 VR is connected and cannot use this feature.'}));
                     }
-                    const item = valueOf[key];
-                    made.write(chance && item.invalid_saved ? invalidSaved : item?.value ?? definition.default);
                     if (configVersioned && validRevision(item?.revision) && Object.hasOwn(item, 'value')) {
                         revisions.set(key, item.revision);
                     }

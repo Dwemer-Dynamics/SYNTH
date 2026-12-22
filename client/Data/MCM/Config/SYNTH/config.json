@@ -54,7 +54,7 @@
       "content": [
         {"text": "VR Status", "type": "section"},
         {"text": "MCM cannot show live values, so SYNTH reports them in the headset.", "type": "text"},
-        {"text": "Open the SYNTH dashboard with your Dashboard Button or the SYNTHControl key, tap until VR status shows, then hold.", "type": "text"},
+        {"text": "Hold your Dashboard Button or the SYNTHControl key to start the SYNTH picker, tap until VR status shows, then hold.", "type": "text"},
         {"text": "It shows the game and F4SEVR versions, VR Address Library, OpenVR, your controllers, FRIK and its version, the wrist panel mode and haptics, whether the server is online and its settings are confirmed, and the last error.", "type": "text"},
         {"text": "It also sends one test pulse when haptics are on and shows a subtitle preview in your current subtitle style.", "type": "text"}
       ]
