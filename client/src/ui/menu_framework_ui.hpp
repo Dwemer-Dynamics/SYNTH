@@ -1,7 +1,6 @@
 #pragma once
 #include "ui/narrator_transcript.hpp"
 #include "ui/hud_layout.hpp"
-#include "ui/theme_colour.hpp"
 
 // SYNTH's native F4SE Menu Framework surface.
 //
@@ -95,6 +94,7 @@
 #if SYNTH_HAS_MENU_FRAMEWORK
 #include "fallout/native_microphone.hpp"
 #include "ui/settings_store.hpp"
+#include "ui/theme_colour.hpp"
 
 // The consumer header declares an input-event callback over `RE::InputEvent`,
 // so the CommonLibF4 types must be visible first.
