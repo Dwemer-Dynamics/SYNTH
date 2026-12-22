@@ -6,7 +6,8 @@
   "required": ["type", "session_id", "playthrough_id", "generation", "context_request_id",
     "context_sequence", "opening", "request_id", "query", "offset", "page_request_id"],
   "properties": {
-    "type": {"enum": ["settings.known.page.v1", "settings.known.detail.v1", "settings.known.page.v2", "settings.known.detail.v2"]},
+    "type": {"enum": ["settings.known.page.v1", "settings.known.detail.v1", "settings.known.page.v2", "settings.known.detail.v2",
+      "settings.known.page.v3", "settings.known.detail.v3"]},
     "session_id": {"$ref": "#/$defs/id"}, "playthrough_id": {"$ref": "#/$defs/id"},
     "generation": {"$ref": "#/$defs/sequence"}, "context_request_id": {"$ref": "#/$defs/id"},
     "context_sequence": {"$ref": "#/$defs/sequence"}, "opening": {"$ref": "#/$defs/sequence"},
@@ -14,7 +15,7 @@
     "query": {"type": "string", "maxLength": 64, "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$(?![\\s\\S])"},
     "offset": {"type": "integer", "minimum": 0, "maximum": 100000},
     "total": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
-    "items": {"type": "array", "maxItems": 6, "uniqueItems": true, "items": {"$ref": "#/$defs/item"}},
+    "items": {"type": "array", "maxItems": 16, "uniqueItems": true},
     "profile": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/profileId"}]},
     "choices": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {
       "type": "object", "additionalProperties": false, "required": ["id", "label"],
@@ -28,16 +29,24 @@
   },
   "oneOf": [
     {"properties": {"type": {"const": "settings.known.page.v1"}}, "maxProperties": 11},
-    {"properties": {"type": {"const": "settings.known.page.v1"}}, "required": ["total", "items"], "maxProperties": 13},
+    {"properties": {"type": {"const": "settings.known.page.v1"}, "items": {"maxItems": 6, "items": {"$ref": "#/$defs/item"}}},
+      "required": ["total", "items"], "maxProperties": 13},
     {"properties": {"type": {"const": "settings.known.detail.v1"}}, "required": ["pick"], "maxProperties": 12},
     {"properties": {"type": {"const": "settings.known.detail.v1"}}, "required": ["item"], "maxProperties": 12},
     {"properties": {"type": {"const": "settings.known.page.v2"}}, "required": ["profile"], "maxProperties": 12},
-    {"properties": {"type": {"const": "settings.known.page.v2"}},
+    {"properties": {"type": {"const": "settings.known.page.v2"}, "items": {"maxItems": 6, "items": {"$ref": "#/$defs/item"}}},
       "required": ["profile", "total", "items", "choices", "overflow"], "maxProperties": 16,
       "if": {"properties": {"overflow": {"const": true}}},
       "then": {"properties": {"choices": {"maxItems": 0}, "profile": {"type": "null"}}}},
     {"properties": {"type": {"const": "settings.known.detail.v2"}}, "required": ["profile", "pick"], "maxProperties": 13},
-    {"properties": {"type": {"const": "settings.known.detail.v2"}}, "required": ["profile", "item"], "maxProperties": 13}
+    {"properties": {"type": {"const": "settings.known.detail.v2"}}, "required": ["profile", "item"], "maxProperties": 13},
+    {"properties": {"type": {"const": "settings.known.page.v3"}}, "required": ["profile"], "maxProperties": 12},
+    {"properties": {"type": {"const": "settings.known.page.v3"}, "items": {"items": {"$ref": "#/$defs/card"}}},
+      "required": ["profile", "total", "items", "choices", "overflow"], "maxProperties": 16,
+      "if": {"properties": {"overflow": {"const": true}}},
+      "then": {"properties": {"choices": {"maxItems": 0}, "profile": {"type": "null"}}}},
+    {"properties": {"type": {"const": "settings.known.detail.v3"}}, "required": ["profile", "pick"], "maxProperties": 13},
+    {"properties": {"type": {"const": "settings.known.detail.v3"}}, "required": ["profile", "item"], "maxProperties": 13}
   ],
   "$defs": {
     "profileId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
@@ -51,6 +60,21 @@
         "name": {"$ref": "#/$defs/label", "maxLength": 128},
         "plugin": {"$ref": "#/$defs/label", "maxLength": 255},
         "local": {"type": "string", "pattern": "^[a-f0-9]{6}$(?![\\s\\S])", "not": {"const": "000000"}}
+      }
+    },
+    "card": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pick", "name", "plugin", "local", "role", "profile", "favourite", "locked", "portrait"],
+      "properties": {
+        "pick": {"$ref": "#/$defs/pick"},
+        "name": {"$ref": "#/$defs/label", "maxLength": 128},
+        "plugin": {"$ref": "#/$defs/label", "maxLength": 255},
+        "local": {"type": "string", "pattern": "^[a-f0-9]{6}$(?![\\s\\S])", "not": {"const": "000000"}},
+        "role": {"type": "string", "maxLength": 128, "pattern": "^(?! )(?![\\s\\S]* $)[^\\x00-\\x1f\\x7f-\\x9f]*$(?![\\s\\S])"},
+        "profile": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/profileId"}]},
+        "favourite": {"type": "boolean"}, "locked": {"type": "boolean"},
+        "portrait": {"oneOf": [{"type": "null"},
+          {"type": "string", "minLength": 4, "maxLength": 32768, "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$(?![\\s\\S])"}]}
       }
     },
     "label": {"type": "string", "minLength": 1, "pattern": "^(?! )(?![\\s\\S]* $)[^\\x00-\\x1f\\x7f-\\x9f]+$(?![\\s\\S])"}
