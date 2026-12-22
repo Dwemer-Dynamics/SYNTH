@@ -249,7 +249,9 @@
         hudError.hidden = success && !recovery;
         hudError.textContent = recovery ? 'Request timed out. Showing reloaded positions.' :
             'Could not confirm the change. Showing current positions.';
-        if (focus && document.activeElement === document.body && !master.hidden && focus.isConnected) focus.focus();
+        // A menu redraw replaces the switch; return focus to the new one.
+        const target = focus?.isConnected ? focus : focus?.id && byId(focus.id);
+        if (target && document.activeElement === document.body && !master.hidden) target.focus();
     }
 
     if (hasLayout) for (const select of corners) {

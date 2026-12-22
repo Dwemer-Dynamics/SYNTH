@@ -1917,7 +1917,9 @@ void pump(bool show, std::uint64_t generation, unsigned corner) noexcept {
             if (!overlay) return hide();
             views.Hide(overlay);
         }
-        if (views.GetViewHealth(overlay) < api::ViewHealth::kDomReady) return hide();
+        // A page that failed to load never counts as shown, so the native caption stays available.
+        const auto health = views.GetViewHealth(overlay);
+        if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return hide();
         const auto lines = ChatPanel::get().recent(generation);
         const bool appear = !shown;
         if (appear || !sent || *sent != lines || sent_generation != generation || sent_corner != corner) {
