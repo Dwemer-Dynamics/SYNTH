@@ -949,7 +949,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($actorCondition) $statusPayload['actor_condition'] = true;
     // Confirmed NPC sales: granted only to a flat or VR init that negotiated the whole contract.
     if (($event['type'] ?? '')==='init' && \Synth\Managers\ActionsManager\TradeOffer::supported($event)) $statusPayload['trade_confirmation'] = true;
-    if ($status === 'init_accepted' && ($event['type'] ?? '')==='init'
+    // Any accepted init: a flat init with inventory capabilities is acknowledged under a higher init_*_accepted status.
+    if (($event['type'] ?? '')==='init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && \Synth\Managers\ActionsManager\ActionEligibility::confirmAvailable($event, $event['capabilities'] ?? [])) $statusPayload['player_confirm'] = true;
     if ($privateNarrator) $statusPayload['private_narrator'] = true;
     // Talking objects ride on the private narrator grant, whose storage check covers the object columns.
