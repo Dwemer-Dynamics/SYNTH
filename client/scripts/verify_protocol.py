@@ -275,6 +275,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         if payload_type == "input_text":
             payload_schema["properties"]["intent"] = {"const": "conversation"}
             payload_schema["properties"]["text_origin"] = {"enum": ["typed", "voice"]}
+            # Described Interact action from the flat wheel; its capability and flat rules live in event.schema.json.
+            payload_schema["properties"]["player_action"] = {"$ref": "../../v2/schemas/event.schema.json#/$defs/player_action"}
         else:
             # Voice name addressing (speech.name_targeting.v1); its capability and flat rules live in event.schema.json.
             payload_schema["properties"]["name_candidates"] = {"$ref": "../../v2/schemas/event.schema.json#/$defs/name_candidates"}
@@ -622,8 +624,10 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             raise ValidationError(f"{path}: quest visibility witness must precede context or use zero")
     vr_observations = (value.get("runtime_variant") == "vr" and value.get("runtime_version") == "1.2.72"
                        and "context.vr_observations.v1" in value.get("capabilities", []))
+    vr_reading_text = (value.get("runtime_variant") == "vr" and value.get("runtime_version") == "1.2.72"
+                       and "context.vr_reading_text.v1" in value.get("capabilities", []))
     if payload_type == "context" and "reading_event" in payload:
-        if value.get("protocol_version") != 2 or not (vr_observations or
+        if value.get("protocol_version") != 2 or not (vr_observations or vr_reading_text or
                 (value.get("runtime_variant") == "flat" and "context.reading_events" in value.get("capabilities", []))):
             raise ValidationError(f"{path}: reading event requires negotiated v2 lane capability")
         if int(payload["reading_event"]["event_id"][8:]) > 9007199254740991:

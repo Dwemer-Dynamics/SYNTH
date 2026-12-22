@@ -16,6 +16,7 @@
 #include "fallout/vr/VrExchange.h"
 #include "fallout/vr/vr_resurrections.hpp"
 #include "fallout/vr/VrWorldEvents.h"
+#include "fallout/vr/VrContextSources.h"
 #include "fallout/vr/VrHaptics.h"
 #include "fallout/vr/VrSubtitles.h"
 #include "fallout/vr/VrWrist.h"
@@ -23,6 +24,7 @@
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/commonlib_item_text.hpp"
+#include "fallout/commonlib_message_box.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/commonlib_papyrus_api.hpp"
@@ -74,6 +76,8 @@ synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerCo
 }};
 std::optional<synth::config::ServerConfig> watched_server;
 synth::adapters::VrWorldEvents world_events;
+// [VRContext] ReadingText: books the player opens in the world, read from their forms.
+synth::adapters::VrBookReads book_reads;
 std::uint64_t pending_session_request{};
 // Set by F4SEVR's kPostSaveGame; the pump sends the one best-effort session.save_created signal.
 std::atomic_bool save_created_pending{};
@@ -253,6 +257,8 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     VrInventory::resetSession();
     synth::adapters::commonlib::FlatOrderAction::retire();
     synth::adapters::commonlib::VrNpcAction::retire();
+    synth::adapters::commonlib::FlatAttackAction::retire();
+    synth::adapters::commonlib::VrCombatAwareness::enable(false);
     dashboard.reset();
     vr_input.reset();
     open_mic_headset_off = false;
@@ -261,6 +267,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     exchange_receipt.reset();
     returns.reset();
     world_events.reset();
+    book_reads.reset();
     synth::adapters::vrJournal.enable(false);
     synth::adapters::vrObservations.enable(false, false);
     vr_readings.clear();
@@ -293,12 +300,15 @@ void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot
         std::ranges::any_of(snapshot->loaded_plugins(), [](const auto& plugin) {
             return !plugin.light && plugin.name == "SYNTHVRObservations.esp";
         });
+    // Before the session lists its capabilities: book text is offered only once its sink is registered.
+    (void)book_reads.install();
     pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
         observer, observer && synth::adapters::vrJournalBound.load(), true, false, observer, false, world_events.install(), false,
         runtime && runtime->orders_ready(),
         synth::adapters::commonlib::vr_equipment_ready, exchange_receipt.ready() && VrInventory::ready(),
         synth::adapters::commonlib::FlatOrderAction::wait_ready(),
-        synth::adapters::commonlib::VrNpcAction::ready());
+        synth::adapters::commonlib::VrNpcAction::ready(),
+        synth::adapters::commonlib::VrCombatAwareness::mapped());
 }
 
 void adopt_session_result(synth::core::SnapshotClock::time_point now) {
@@ -408,6 +418,25 @@ bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu)
     queue.enable(session->reading_events_ready(), session->vr_rest_ready() || diaries);
     auto& journal = synth::adapters::vrJournal;
     journal.enable(!menu && !session->runtime_paused() && session->quest_events_ready());
+    // Book text is read while BookMenu is open, so it is sampled on every pump, menus included, like flat readings.
+    if (auto book = book_reads.poll(now); book && session->vr_reading_text_ready() && session->reading_event_capture_ready() &&
+        vr_readings.fresh(book->kind, book->form_id, book->title, now)) {
+        const auto* owner = session.get();
+        const auto generation = runtime->generation();
+        auto scene = runtime->capture_snapshot(now, synth::runtime::RuntimeCapturePurpose::actor_events);
+        if (session.get() != owner || runtime->generation() != generation) return false;
+        if (scene && scene->generation() == generation &&
+            scene->player().playthrough_id() == synth::adapters::commonlib::playthrough_id()) {
+            book->serial = session->next_reading_serial();
+            const auto kind = book->kind;
+            const auto form = book->form_id;
+            const auto title = book->title;
+            const bool accepted = session->observe_reading(scene, std::move(*book));
+            // Only an accepted reading suppresses a re-read; a dropped one stays readable.
+            if (accepted) vr_readings.remember(kind, form, title, now);
+            spdlog::info("SYNTHVR reading: {} observation admitted {}", synth::core::reading_kind_name(kind), accepted);
+        }
+    }
     if (menu || session->runtime_paused()) return true;
     if (session->quest_event_capture_ready()) {
         if (auto event = journal.take(now)) {
@@ -567,6 +596,7 @@ void pump_runtime_impl() {
         const auto runtime_paused = configuration.behavior.pause_dialogue_in_menus && menu_mode;
         session->set_runtime_paused(runtime_paused);
         synth::adapters::vrFrik.configure(configuration.vr_frik.enabled);
+        synth::adapters::commonlib::VrCombatAwareness::enable(configuration.vr_context.combat_awareness);
         session->observe_game_frame(menu_mode);
         track_control_status();
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
@@ -714,9 +744,35 @@ void pump_runtime_impl() {
             if (session.get() == owner_session && runtime->generation() == owner_generation)
                 session->observe_player_events(sample);
         }
+        // A follower's own visible hostiles between turns, as on flat; only after the server's enemy awareness grant.
+        if (!menu_mode && !session->runtime_paused()) {
+            if (const auto observer = session->enemy_awareness_capture_target(now, player_in_combat)) {
+                const auto* owner = session.get();
+                const auto generation = runtime->generation();
+                const auto captured = synth::adapters::commonlib::background_enemy_awareness(*observer);
+                if (session.get() == owner && runtime->generation() == generation)
+                    session->observe_enemy_awareness(*observer, captured, generation.value(), now);
+            }
+        }
         if (save_created_pending.exchange(false, std::memory_order_acq_rel)) {
             auto playthrough = synth::adapters::commonlib::playthrough_id();
             if (!playthrough.empty()) session->notify_save_created(std::move(playthrough));
+        }
+        // session.save_rollback ([VRContext] SaveRollback, listed only with the mapped message box): after loading an older
+        // save, ask Keep or Delete about the later history once the player is out of combat, every menu and any VR approval.
+        if (session->configuration().vr_context.save_rollback && synth::core::vr_native_context::message_box.load()) {
+            try {
+                if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
+                    session->pump_save_rollback(std::move(playthrough), runtime->generation().value(),
+                        !menu_mode && !player_in_combat && !VrApproval::pending(),
+                        [](const synth::RollbackPrompt::Offer& offer) {
+                            const auto shown = synth::adapters::commonlib::show_message_box("SYNTH", synth::RollbackPrompt::message(offer),
+                                {"Keep", "Delete", "Later"}, [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
+                            spdlog::info("SYNTHVR save rollback: {} events after the loaded save {}", offer.events,
+                                shown ? "asked" : "not asked (no message box)");
+                        });
+                }
+            } catch (...) {}
         }
         const auto& configuration = session->configuration();
         const auto regular_dialogue_blocked = session->runtime_paused() || !control_status_confirmed ||
@@ -1323,11 +1379,14 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     synth::adapters::commonlib::check_vr_equipment_support();
     synth::adapters::commonlib::FlatOrderAction::check_mappings();
     synth::adapters::commonlib::VrNpcAction::check_mappings();
+    synth::adapters::commonlib::VrCombatAwareness::check_mappings();
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatOrderAction::wait_observation;
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
     runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);
     exchange_receipt.check_support();
     synth::adapters::commonlib::VrConfirm::checkSupport();
+    // [VRContext] book text and message box: every address ID is checked in the loaded VR Address Library.
+    synth::adapters::checkVrContextSources();
     // Player-confirmed actions and confirmed sales ask in the VR approval flow (fallout/vr/VrApproval.h).
     synth::actions::confirm::prompt().set_installed(true);
     synth::trade::prompt().set_installed(true);

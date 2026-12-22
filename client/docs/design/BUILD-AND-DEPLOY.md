@@ -85,7 +85,7 @@ is not a release package: use step 4 for that.
 
 1. Install the package as a mod (for example a Mod Organizer 2 mod, or extract into `Data/`).
 2. Required: F4SE `0.7.9` and Address Library for 1.11.240 (flat), or F4SEVR `0.6.21` and VR Address
-   Library `v1.13.1` (VR). The plugin refuses other builds.
+   Library `v1.14.0` (VR). The plugin refuses other builds.
 3. Put your settings in `SYNTH_custom.ini` next to `SYNTH.ini`; never put API keys in either file.
 4. Start the SYNTH server (default `http://127.0.0.1:8087/synth/`, see `server/README.md`). Match
    `[Server] BaseUrl` if you use the standalone launcher on port `8085`.

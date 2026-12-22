@@ -18,8 +18,8 @@
     {
       "name": "Fallout VR Address Library",
       "repository": "https://github.com/alandtse/fallout_vr_address_library.git",
-      "release": "v1.13.1",
-      "revision": "8f8d65e5941c17c88576e7b1185f26ea337f068f",
+      "release": "v1.14.0",
+      "revision": "124e4b18590dfa39efaa204864af961f5b87233e",
       "provisioning": "required_user_runtime_install"
     }
   ],

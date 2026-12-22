@@ -101,11 +101,12 @@ public:
     // response delivery. `turn` is the token the session admitted for this submission.
     [[nodiscard]] bool submit_text(Snapshot snapshot, std::string text, protocol_native::Identity target,
                                    protocol_native::ControlSelection controls, protocol_native::TextIntent intent,
-                                   tasks::TaskLanes::Deadline deadline, core::CancellationToken turn) {
+                                   tasks::TaskLanes::Deadline deadline, core::CancellationToken turn,
+                                   std::optional<protocol_native::PlayerAction> action = {}) {
         const auto accepted = network_.try_submit(
             "network", tasks::TaskClass::current_turn, deadline, std::move(turn),
             tasks::TaskLanes::track_activity(responses_,
-            [this, snapshot = std::move(snapshot), text = std::move(text), target, controls, intent](
+            [this, snapshot = std::move(snapshot), text = std::move(text), target, controls, intent, action = std::move(action)](
                 const core::CancellationToken& cancellation) mutable {
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
 
@@ -124,7 +125,7 @@ public:
                     const auto outcome = client_.send_text(
                         std::move(text), [this, snapshot, cancellation](const protocol_native::Line& line) {
                             route_line_(line, snapshot, cancellation);
-                        }, context_outcome.context_binding, controls, intent);
+                        }, context_outcome.context_binding, controls, intent, action ? &*action : nullptr);
                     input_outcome_(outcome);
                     const bool social_rejected=social_input_(outcome);
                     if (outcome.status != RequestStatus::complete && outcome.status != RequestStatus::cancelled) {

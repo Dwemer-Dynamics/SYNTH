@@ -59,6 +59,7 @@
 #include "core/companion_combat_comment.hpp"
 #include "core/snapshot.hpp"
 #include "core/save_context.hpp"
+#include "core/vr_native_context.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
@@ -181,7 +182,7 @@ public:
                   bool reading_events_available = false, bool location_catalog_available = false,
                   bool world_events_available = false, bool readable_notes_available = false,
                   bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
-                  bool vr_npc_actions = false)
+                  bool vr_npc_actions = false, bool vr_combat_awareness = false)
         : dispatcher_{dispatcher},
           filler_variant_{variant},
           configuration_{std::move(configuration)},
@@ -207,7 +208,10 @@ public:
                           configuration_.behavior.name_addressing,
                           configuration_.behavior.background_places,
                           ContextPublication::capabilities_max_for(configuration_.server.base_url),
-                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait, vr_npc_actions),
+                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait, vr_npc_actions,
+                          configuration_.vr_context.reading_text && core::vr_native_context::book_text.load(),
+                          configuration_.vr_context.save_rollback && core::vr_native_context::message_box.load(),
+                          vr_combat_awareness && configuration_.vr_context.combat_awareness),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -1036,6 +1040,8 @@ public:
     void pump_observed_dialogue() { observations_.pump_observed_dialogue(); }
     [[nodiscard]] bool reading_events_ready() const noexcept { return observations_.reading_events_ready(); }
     [[nodiscard]] bool reading_event_capture_ready() const noexcept { return observations_.reading_event_capture_ready(); }
+    // VR book and magazine text (context.vr_reading_text.v1), granted by the server as vr_reading_text.
+    [[nodiscard]] bool vr_reading_text_ready() const noexcept { return client_.vr_reading_text_ready(); }
     [[nodiscard]] std::uint64_t dropped_reading_events() const noexcept { return observations_.dropped_reading_events(); }
     [[nodiscard]] std::uint64_t next_reading_serial() noexcept { return observations_.next_reading_serial(); }
     [[nodiscard]] bool observe_reading(Snapshot scene, core::ReadingEvent event) {
@@ -2224,8 +2230,13 @@ public:
 
     [[nodiscard]] bool submit_text(Snapshot snapshot, std::string text,
                                   const integration::PromptTarget* retained = nullptr,
-                                  bool (*chat_composing)() noexcept = nullptr, bool suggested = false) {
+                                  bool (*chat_composing)() noexcept = nullptr, bool suggested = false,
+                                  const protocol_native::PlayerAction* action = nullptr) {
         if (suggested && (!retained || narrator_.talking() || text.empty() || text.front() == '/')) return false;
+        // A described Interact action is never a slash command or private narrator line.
+        if (action && (suggested || !retained || narrator_.talking() || !client_.player_action_ready() ||
+            text.find_first_not_of(" \t\r\n\v\f") == std::string::npos || text[text.find_first_not_of(" \t\r\n\v\f")] == '/'))
+            return false;
         if (!snapshot || !PlayerDialogue::text_within_bounds(text) ||
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) {
             return false;
@@ -2264,6 +2275,22 @@ public:
         auto turn = dialogue_.admit_text(*snapshot, std::move(text), retained, client_.native_turn_ready(),
                                          current_controls());
         if (!turn) return false;
+        // A described action goes only to its exact wheel recipient, in a spoken mode, as an action turn.
+        if (action) {
+            if (turn->command != PlayerDialogue::TextCommand::text || turn->object_npc || !turn->target ||
+                turn->intent != protocol_native::TextIntent::unmarked || !protocol_native::player_mood_mode(turn->controls.mode) ||
+                turn->controls.audience != protocol_native::AudienceIntent::normal ||
+                turn->target->identity().form().form_id() != retained->form_id) return false;
+            const auto player = snapshot->player();
+            const auto target = identity(*turn->target);
+            if (client_.player_mood_ready()) turn->controls.mood = player_mood_;
+            if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent, nullptr,
+                                      false, *action))
+                return false;
+            attend_player(target, player, turn->controls, current_turn_token());
+            last_addressed_ = editor_identity(*turn->target);
+            return true;
+        }
         // A suggested line must still resolve to its exact direct recipient after ordinary admission.
         if (suggested && (!suggestions_allowed() || turn->object_npc || !turn->target ||
             turn->controls.mode != "AUTOCHAT" || turn->intent != protocol_native::TextIntent::unmarked ||
@@ -2423,7 +2450,8 @@ private:
     [[nodiscard]] bool queue_text_for_actor(Snapshot snapshot, std::string text, protocol_native::Identity target,
                                           std::optional<protocol_native::ControlSelection> retained_controls = {},
                                           protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
-                                          bool (*chat_composing)() noexcept = nullptr, bool object_npc = false) {
+                                          bool (*chat_composing)() noexcept = nullptr, bool object_npc = false,
+                                          std::optional<protocol_native::PlayerAction> action = {}) {
         const auto controls = retained_controls.value_or(server_control_.state().selection);
         const bool private_object = controls.private_object || (object_npc && object_npcs_.is_private_actor(target));
         // Auto Chat watches only typed and voice turns; external Ask and prompts are refused, never rerouted.
@@ -2450,7 +2478,7 @@ private:
                 }
             } catch (...) { /* Optional admission cannot discard player input. */ }
         }
-        if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner)) {
+        if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner, std::move(action))) {
             if (current_turn_token().same_owner(owner)) speech_.cancel_filler();
             return false;
         }

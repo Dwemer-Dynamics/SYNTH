@@ -406,6 +406,13 @@ connections. After the same init acknowledgment, the headset sends `runtime_vari
 hold after the cost notice. Only an unchanged choice for the same placed target uses `selected_reply`.
 Clipboard replacements follow ordinary Auto Chat rewriting. This grant gives no desktop profile access.
 
+The flat wheel's Interact dialog sends a described action as one bound `input_text` with `payload.player_action`:
+`{}` with no item, or `{"item": "<display name>", "count": <1-1000000>}`. It needs `menu.profile_scene.v1` and
+`action.inventory_observation` (no capability of its own: the manifest is full), a spoken `control.mode` (STANDARD,
+WHISPER, CLOSE or SHOUT) and no `intent`, `selected_reply` or `audience_intent`. The server keeps the line as
+`*<text>* (using <item>)` (with ` x<count>` above one), skips player speech and asks the NPC to react to an action.
+The field itself moves no item. `item` is at most 255 UTF-8 bytes with no control characters.
+
 Flat v2 clients listing `speech.name_targeting.v1` may also list `speech.text_origin.v1`. Only after an
 init status grants `text_origin: true` do they include `payload.text_origin` on every `input_text`.
 Use `voice` for a resent transcript (including fallback) and `typed` for ordinary text. The grant is independent
@@ -1579,6 +1586,13 @@ rules. A VR world_reaction trigger or offered candidates need dialogue.event_com
 with context.world_events.vr.v1 and the event_comments grant. Overheard and quest
 reactions stay flat only. VR also lists session.save_created and, with the observer
 quest, diary.automatic.sleep and diary.automatic.wait.
+
+VR 1.2.72 clients may also offer context.vr_reading_text.v1 ([VRContext] ReadingText).
+An init_accepted status carrying both reading_events and vr_reading_text: true lets a
+VR reading_event be a book or magazine with its text, read from the opened book's form;
+without the token VR readings stay title-only magazines. Notes, holotapes and terminals
+stay flat only. A VR client lists session.save_rollback only for [VRContext]
+SaveRollback; save_rollback then follows the flat rules unchanged.
 
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated
