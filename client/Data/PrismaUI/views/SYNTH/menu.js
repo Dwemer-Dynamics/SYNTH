@@ -624,6 +624,9 @@
         const help = {talk: 'Open the chat to talk with ' + (npc?.name || 'this NPC'), scene: 'Open the scene description',
             settings: 'Edit local SYNTH settings', profile: 'View the NPC profile and language model'};
         byId('shortcuts').replaceChildren();
+        const headerActions = master.querySelector('.menu-header-actions');
+        headerActions.querySelectorAll('.menu-gear').forEach(node => node.remove());
+        const headerButtons = {};
         for (const slot of slots) {
             if (slot.hidden || slot.hasAttribute('data-other') ||
                 slot.dataset.slot === 'menu' || slot.dataset.slot === 'npcDiary' ||
@@ -711,15 +714,20 @@
             if (!wheelReady || !can(action)) continue;
             const button = document.createElement('button');
             button.id = id;
-            button.className = 'setting-btn';
             button.dataset.help = help;
-            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            svg.setAttribute('viewBox', '0 0 24 24');
-            svg.setAttribute('aria-hidden', 'true');
-            const path = document.createElementNS(svg.namespaceURI, 'path');
-            path.setAttribute('d', icon);
-            svg.append(path);
-            button.append(svg, label);
+            // Player and Narrators are header text buttons, as in CHIM 4.
+            const header = action === 'serverPlayer' || action === 'serverNarrators';
+            button.className = header ? 'menu-gear' : 'setting-btn';
+            if (header) button.append(label);
+            else {
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.setAttribute('viewBox', '0 0 24 24');
+                svg.setAttribute('aria-hidden', 'true');
+                const path = document.createElementNS(svg.namespaceURI, 'path');
+                path.setAttribute('d', icon);
+                svg.append(path);
+                button.append(svg, label);
+            }
             button.onclick = event => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose || !can(action)) return;
                 // Home stays inside the current master opening until an explicit handoff.
@@ -739,13 +747,28 @@
                 destination = action;
                 command(action);
             };
-            byId('shortcuts').append(button);
+            if (header) headerButtons[action] = button;
+            else byId('shortcuts').append(button);
         }
-        // Settings is the last grid shortcut and shares the left wheel position with Profile when the NPC is active.
+        // Settings is the header gear and shares the left wheel position with Profile when the NPC is active.
         if (settingsShortcut) {
             settingsShortcut.id = 'master-settings-button';
-            byId('shortcuts').append(settingsShortcut);
+            settingsShortcut.className = 'menu-gear';
+            settingsShortcut.setAttribute('aria-label', 'Settings');
+            settingsShortcut.title = 'Settings';
+            const gear = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            gear.setAttribute('viewBox', '0 0 24 24');
+            gear.setAttribute('aria-hidden', 'true');
+            const cog = document.createElementNS(gear.namespaceURI, 'path');
+            cog.setAttribute('d', 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z M10.3 2h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L2 13.7v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z');
+            gear.append(cog);
+            settingsShortcut.replaceChildren(gear);
+            headerButtons.settings = settingsShortcut;
             settingsSlot.hidden = Boolean(npc?.active && !npc?.dead) && can('profileRefresh');
+        }
+        // Header order matches CHIM 4: Player, Narrators, Settings, then Close.
+        for (const key of ['serverPlayer', 'serverNarrators', 'settings']) {
+            if (headerButtons[key]) headerActions.insertBefore(headerButtons[key], master.querySelector('[data-close]'));
         }
         byId('shortcuts').hidden = byId('shortcuts').childElementCount === 0;
         for (const slot of slots) {
@@ -986,7 +1009,7 @@
         resetWheelRing(true);
         wheel.hidden = true;
         master.hidden = false;
-        byId('shortcuts').firstElementChild?.focus();
+        (byId('shortcuts').firstElementChild || master.querySelector('.menu-header-actions button'))?.focus();
     };
 
     // Profile is a child of the wheel chat. Native revalidates its frozen recipient before opening.
@@ -1622,19 +1645,21 @@
         byId('saved-tools').hidden = targets[0].name !== session.name || targets.slice(1).some(row => row.name === session.name) || !can('controlSet') || !can('send');
         sceneRows = targets;
         for (const {rid, name, role, profile} of targets) {
+            // Internal ids stay hidden unless two NPCs share this name.
+            const tag = targets.filter(row => row.name === name).length > 1 ? ' · #' + rid : '';
             const row = document.createElement('li');
             row.className = 'scene-row';
             row.dataset.rid = rid;
             const label = document.createElement('span');
             label.textContent = name;
             const detail = document.createElement('small');
-            const relation = groupTools && can('manualGroup') ? 'Nearby · ' + rid : rid === 1 ? 'Talking to' : 'Nearby · Inspect only';
+            const relation = (groupTools && can('manualGroup') ? 'Nearby' : rid === 1 ? 'Talking to' : 'Nearby · Inspect only') + tag;
             detail.textContent = [relation, role].filter(Boolean).join(' · ');
             label.append(detail);
             const button = document.createElement('button');
             button.className = 'scene-profile';
             button.textContent = 'Profile';
-            button.setAttribute('aria-label', 'Profile · ' + name + ' · ' + relation + ' · ' + rid);
+            button.setAttribute('aria-label', 'Profile · ' + name + ' · ' + relation);
             button.hidden = !can('profileRefresh') || profile === false;
             button.onclick = () => {
                 if (writing || !dialog.hidden || !row.isConnected) return;
@@ -1643,7 +1668,7 @@
                 // Keep keyboard order aligned with the entry point, including after Back.
                 if (selected.focusRoleplay) settings.prepend(roleplaySection);
                 else settings.append(roleplaySection);
-                byId('profile-panel-target').textContent = name + ' · ' + relation + ' · ' + (role || rid);
+                byId('profile-panel-target').textContent = [name, relation, role].filter(Boolean).join(' · ');
                 dialog.hidden = false;
                 chat.setAttribute('aria-hidden', 'true');
                 byId('profile-close').focus();
@@ -1654,7 +1679,7 @@
             if (groupTools && can('manualGroup')) {
                 const box = document.createElement('input');
                 box.type = 'checkbox';
-                box.setAttribute('aria-label', 'Group member · ' + name + ' · ' + rid);
+                box.setAttribute('aria-label', 'Group member · ' + name + tag);
                 box.onchange = () => {
                     box.checked = groupRows.includes(rid);
                     changeGroup('groupToggle', {rid});
@@ -1662,7 +1687,7 @@
                 const direct = document.createElement('button');
                 direct.className = 'scene-direct';
                 direct.textContent = 'Talk';
-                direct.setAttribute('aria-label', 'Talk directly to ' + name + ' · ' + rid);
+                direct.setAttribute('aria-label', 'Talk directly to ' + name + tag);
                 direct.onclick = () => changeGroup('groupTalk', {rid});
                 row.append(box, direct);
             }
@@ -1762,15 +1787,22 @@
         }
         revision = data.revision;
         byId('profile-problem').textContent = saved ? 'Saved' : data.profile.label;
-        // Keep names first for native type-ahead and repeat the current ID outside the clipped select.
-        const profileName = item => (item.label.trim() ? item.label + ' · ' : '') + '#' + item.id;
+        // Names only, as in CHIM 4. An ID is added only to a blank name or one that two profiles share.
+        const labels = new Map([data.profile, ...data.slots].filter(slot => Number.isSafeInteger(slot?.id) &&
+            (slot.id > 0 || slot === data.profile) && typeof slot.label === 'string')
+            .map(slot => [slot.id, slot.label.trim()]));
+        const profileName = item => {
+            const label = item.label.trim();
+            const shared = Array.from(labels).some(([id, other]) => id !== item.id && other === label);
+            return !label ? 'Profile ' + item.id : shared ? label + ' · #' + item.id : label;
+        };
         select.textContent = '';
         for (const slot of data.slots) {
             if (Number.isSafeInteger(slot?.id) && slot.id > 0) select.add(new Option(profileName(slot), slot.id));
         }
         const offered = select.options.length;
         const hint = byId('profile-select-hint');
-        if (hint) hint.textContent = '#' + data.profile.id + ' · ' + (data.locked ? 'This profile is read-only.' :
+        if (hint) hint.textContent = (data.locked ? 'This profile is read-only.' :
             !offered ? 'No profiles are available to choose from.' :
             !can('profileAssign') ? 'Profile selection is read-only in this menu.' :
             'Changing this reassigns only this NPC.');

@@ -281,7 +281,7 @@ The text contract has unit and wire golden coverage. Object rays still need in-g
 ## Player-confirmed actions candidate (P06b)
 
 The narrator's cheat actions (spawn caps or an item, teleport, kill, director command) show the server's one-line
-summary in a Menu Framework Yes/Cancel box and run only on Yes; every ending sends one confirm result with a receipt.
+summary in a Menu Framework Allow/Cancel box and run only on Allow; every ending sends one confirm result with a receipt.
 Flat needs the Menu Framework. VR 1.2.72 asks in the VR approval flow (`fallout/vr/VrApproval.h`: hold the dashboard to
 review, hold again to approve, tap to decline) and lists every action except Bring NPC; implemented, headset proof pending.
 Covered by native tests with a fake runtime and
@@ -290,7 +290,7 @@ and [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#player-confirmed-actions). Paired 
 
 ## Confirmed NPC trade candidate
 
-An NPC can offer to sell the player one stack of one item for caps; the player answers in a Menu Framework Yes/Cancel box and
+An NPC can offer to sell the player one stack of one item for caps; the player answers in a Menu Framework Buy/Cancel box and
 only Yes moves the item and the caps, with the existing paired receipt. Flat advertises it only when the Menu Framework is
 installed. VR 1.2.72 advertises it with the VR exchange: the sale is approved once in the VR approval flow and its item
 and caps move as VR exchange steps; implemented, headset proof pending. Offer, stale, decline and a half-done sale are covered by native tests with a fake runtime;
@@ -738,7 +738,7 @@ Source and off-game tests only; nothing here has been checked in game. The flat
 Hotkeys page lists all eight keyboard bindings once each, all shipping as 0
 (unbound), and states that SYNTH reads only its INI chain: generic framework
 Hotkeys edits do not change SYNTH keys, and the framework conflict check covers
-its own registry only. Hold to Talk has its own enable toggle on the Sound page,
+its own registry only. Push-to-Talk has its own enable toggle on the Sound page,
 and the Mute Open Mic help separates the saved preference from the session-only
 hotkey. Chatbox and help text no longer promise an NPC in untargeted chat modes.
 Per-lane availability, including VR's keyboard WriteDiary dispatch to the
