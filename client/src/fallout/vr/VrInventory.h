@@ -239,7 +239,7 @@ public:
         auto [source, quality] = inventory_snapshot(actor);
         Rows target;
         if (!consume && quality == "complete") std::tie(target, quality) = inventory_snapshot(*other);
-        if (lifetime != save_context_store.lifetime() || quality != "complete" || source.size() > 32 || target.size() > 32 || r.cancellation.is_cancelled() ||
+        if (lifetime != save_context_store.lifetime() || quality != "complete" || r.cancellation.is_cancelled() ||
             Clock::now() >= r.deadline || menu_mode_active()) return stop("complete VR inventory evidence unavailable");
         if (job && job->sent) {
             bool verified{};
