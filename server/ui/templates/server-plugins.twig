@@ -1,17 +1,51 @@
 {#
-  Settings > Server Plugins (/ui/configuration?tab=serverplugins): the bundled server-plugin packages SYNTH installs when
-  the game loads, from GET ui/api/plugin_packages.php?action=inventory. Read-only; ui/assets/server-plugins.js fills it.
+  Settings > Server Plugins (/ui/configuration?tab=serverplugins), in chevo's plugins.twig layout: the page head with
+  Refresh, the plugin database guard, the Installed card with Scan Server Folder, then the Plugin Browser.
+  ui/assets/server-plugins.js fills it. Installed lists the server extensions (GET /api/v1/extensions, switched through
+  POST /api/v1/extensions/{id}/enable|disable, with their settings inline as chevo does) and the recorded package
+  installations (GET ui/api/plugin_packages.php?action=inventory). The Plugin Browser reads GitHub repositories tagged
+  synth-plugin (?action=browser) and links each to its releases page.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'server-plugin-inventory', class: 'plugins-page', title: 'Server Plugins', note: 'Installation records do not show which plugins are running.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/server-plugins.css?v=package-1">{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" data-refresh disabled>Refresh</button>'}) }}{% endblock %}
+{% set page = {key: 'server-plugins', class: 'plugins-page', title: 'Server Plugins', note: 'Plugins install automatically when you launch Fallout 4 with the plugin\'s mod enabled'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/server-plugins.css?v=chim-1">{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" class="btn-base btn-secondary" data-plugins-refresh>Refresh</button>'}) }}{% endblock %}
 {% block page_body %}
-<p class="synth-status" data-status role="status">Reload this page if installation records do not load.</p>
-<section aria-labelledby="plugins-installed-title">
-    <h2 id="plugins-installed-title">Recorded installations</h2>
-    <ul class="plugins-grid" aria-label="Recorded package installations" data-rows hidden></ul>
+<p class="plugin-discovery-status plugins-notice" data-plugins-notice role="status" aria-live="polite" tabindex="-1"></p>
+<div class="plugins-guard" data-plugins-guard role="note" hidden><strong>Plugin database access is not limited.</strong> Plugins can change SYNTH's own tables.</div>
+
+<section class="plugins-section" data-plugins-installed aria-labelledby="plugins-installed-title">
+    <h2 id="plugins-installed-title">Installed</h2>
+    <div id="plugin-list" aria-live="polite"><p class="plugin-discovery-status" role="status">Loading plugins…</p></div>
+    <p class="plugins-advanced"><button type="button" class="btn-secondary btn-sm plugins-scan" data-plugins-scan title="Advanced: read the server's extensions folder again for bundled or hand-copied plugins. Plugins from Fallout 4 mods do not need this.">Scan Server Folder…</button></p>
 </section>
-<p>Manage extensions separately in <a href="{{ ui_base_path }}/configuration?tab=extensions">Extensions</a>.</p>
+
+<section class="plugins-section" data-plugins-browser aria-labelledby="plugins-browser-title">
+    <h2 id="plugins-browser-title">Plugin Browser</h2>
+    <div class="plugins-browser-head">
+        <div class="plugins-topics" role="group" aria-label="Plugin list"><button type="button" class="btn-base btn-primary" aria-pressed="true">SYNTH</button></div>
+        <p class="plugins-lead">Download the Fallout 4 mod from the plugin’s GitHub releases page.</p>
+    </div>
+    <div id="plugin-catalog" aria-live="polite"><p class="plugin-discovery-status" role="status">Loading the plugin list…</p></div>
+</section>
+
+<template data-talk-settings>
+    <details class="plugin-settings">
+        <summary>Settings<span class="visually-hidden"> for Talk Awareness</span></summary>
+        <form class="plugin-settings-form" aria-label="Talk Awareness settings" hidden>
+            <label class="plugin-setting"><input id="first-meeting" name="mention_first_meeting" type="checkbox" aria-describedby="meeting-state"> <span>Say when this is the first talk</span></label>
+            <span id="meeting-state" class="plugin-setting-state"></span>
+            <div class="plugin-settings-actions">
+                <button type="button" class="btn-sm" data-reset>Reset to default</button>
+                <button type="button" class="btn-sm" data-discard>Discard changes</button>
+                <button type="submit" class="btn-save btn-sm">Save settings</button>
+            </div>
+            <p class="plugin-setting-note">Changes apply the next time the plugin starts. Saving leaves disabled plugins off.</p>
+        </form>
+        <p class="plugin-settings-status" role="status"></p>
+        <button type="button" class="btn-sm" data-reload hidden>Reload settings</button>
+    </details>
+</template>
+{% import 'components/ui.twig' as ui %}{{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/server-plugins.js?v=inventory-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/server-plugins.js?v=chim-1" defer></script>{% endblock %}

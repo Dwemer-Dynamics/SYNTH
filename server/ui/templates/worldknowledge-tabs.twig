@@ -1,15 +1,14 @@
 {#
-  World Knowledge navigation tabs across its five views:
-  Articles (4-mode additive library), Stock Catalog (catalog-admin), Your Articles / Import & Export (authored-admin),
-  World State & Rules (dynamic) and Gameplay & Rumors (gameplay). The retrieval audit is Control Panel > World Knowledge Audit.
+  World Knowledge's three views, as CHIM 4's oghma-tabs.twig (Lore Oghma, World Oghma, Dynamic Oghma): the article library,
+  what happened in the world (world state and the rules that turn it into lore) and what play teaches NPCs. The Stock
+  Catalog and Your Articles transfer pages have no tab; the Batch Upload and Database Management cards link to them.
+  Each view keeps its own page script.
 #}
-<nav class="wk-views" aria-label="World Knowledge views">
+<nav class="wk-views wk-oghma-tabs" aria-label="World Knowledge views">
     {% set tabs = [
-        {key: 'articles', label: 'Articles', href: ui_base_path ~ '/configuration?tab=worldknowledge'},
-        {key: 'catalog-admin', label: 'Stock Catalog', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=catalog-admin'},
-        {key: 'authored-admin', label: 'Your Articles / Import & Export', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=authored-admin'},
-        {key: 'dynamic', label: 'World State & Rules', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=dynamic'},
-        {key: 'gameplay', label: 'Gameplay & Rumors', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=gameplay'},
+        {key: 'articles', label: '📜 Lore Knowledge', href: ui_base_path ~ '/configuration?tab=worldknowledge'},
+        {key: 'dynamic', label: '🌍 World State', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=dynamic'},
+        {key: 'gameplay', label: '🕸️ Dynamic Knowledge', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=gameplay'}
     ] %}
     {% for item in tabs %}
         <a class="wk-tab"{% if knowledge_view == item.key %} aria-current="page"{% endif %} href="{{ item.href }}">{{ item.label }}</a>

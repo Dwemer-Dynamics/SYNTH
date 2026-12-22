@@ -1,0 +1,65 @@
+{#
+  Places & Lore > Animations (/ui/configuration?tab=animations), CHIM 4's animations.twig for Fallout 4. It lists only the
+  reviewed Fallout4.esm IDLE records SYNTH can play (managers/DialogueManager/GestureCatalog::rows, through the
+  gestureCatalog loader): one variant per dialogue cue, with the moods that pick it. SYNTH has no imported clips and no
+  per-variant switch, so there are no Batch Upload or Database Management cards; every gesture follows the global
+  Gesture Idles setting (DIALOGUE_GESTURES). ui/assets/animations.js filters the rows in place.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'animations', class: 'library-page animations-page', title: 'Animations', note: 'Choose which gestures NPCs can play during conversation'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/animations.css">{% endblock %}
+{% block page_body %}
+<h2 class="visually-hidden" tabindex="-1">Gesture Catalog</h2>
+{% if gestures is empty %}
+<div class="anim-state"><p><strong>The gesture catalog has no rows.</strong></p><p>No gesture variants are stored, so there is nothing to browse.</p></div>
+{% else %}
+<div class="library-toolbar anim-toolbar">
+    <div class="library-filters">
+        <div class="library-filter">
+            <strong class="library-filter-label" id="anim-category-label">Filter By Category:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="anim-category-label" data-anim-categories>
+                <button type="button" aria-pressed="true" data-anim-category="">All categories</button>
+                {% for g in gestures %}<button type="button" aria-pressed="false" data-anim-category="{{ g.cue }}">{{ g.cue|replace({'_': ' '})|title }}</button>{% endfor %}
+            </div>
+        </div>
+        <div class="library-filter">
+            <strong class="library-filter-label" id="anim-source-label">Source:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="anim-source-label" data-anim-sources>
+                <button type="button" aria-pressed="true" data-anim-source="">All</button>
+                <button type="button" aria-pressed="false" data-anim-source="stock" title="Shipped with SYNTH">Stock</button>
+                <button type="button" aria-pressed="false" data-anim-source="custom" title="Added by uploading a file">Custom</button>
+                <button type="button" aria-pressed="false" data-anim-source="manual" title="Your own Enabled choice">Manual</button>
+            </div>
+        </div>
+    </div>
+    <div class="library-search-row">
+        <form class="library-search" role="search" data-anim-search>
+            <input type="search" name="q" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Category, mood or ID" aria-label="Search category, mood, editor ID, plugin or FormID">
+            <button type="submit">Search</button>
+            <button type="button" data-anim-reset>Clear</button>
+        </form>
+    </div>
+</div>
+<p class="anim-count" role="status" aria-live="polite" data-anim-count data-total="{{ gestures|length }}"><strong>{{ gestures|length }}</strong> variants · <strong>{{ gestures|length }}</strong> categories · <strong>{{ gestures|length }}</strong> playable</p>
+<div class="synth-table-scroll" role="region" aria-label="Gesture variants" tabindex="0">
+    <table class="synth-table library-table anim-entries">
+        <thead><tr><th scope="col">Variant</th><th scope="col">Category</th><th scope="col">Animation ID</th><th scope="col">Game Record Or Mod</th><th scope="col">Source</th><th scope="col">Enabled</th></tr></thead>
+        <tbody>
+        {% for g in gestures %}
+        {% set label = g.cue|replace({'_': ' '})|title %}
+        <tr data-anim-variant data-source="stock" data-category="{{ g.cue }}" data-search="{{ [label, g.cue, g.editor_id, g.plugin, g.form_id, g.moods|join(' ')]|join('|')|lower }}">
+            <th scope="row"><span class="anim-variant-name">{{ g.editor_id }}</span></th>
+            <td><span class="anim-cue-label">{{ label }}</span>{% if g.moods is not empty %}<span class="anim-sub">Moods: {{ g.moods|join(', ') }}</span>{% endif %}</td>
+            <td class="synth-mono">{{ g.cue }}</td>
+            <td><span class="synth-mono">{{ g.editor_id }}</span><span class="anim-sub synth-mono">{{ g.plugin }} · {{ g.form_id|replace({'0x': ''}) }}</span></td>
+            <td><span class="synth-pill library-source-stock" title="Shipped with SYNTH">Stock</span></td>
+            <td><a href="{{ ui_base_path }}/configuration?tab=settings#setting-global-DIALOGUE_GESTURES" title="Every gesture follows the global Gesture Idles setting">Gesture Idles</a><span class="anim-sub">Flat only</span></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+<div class="anim-state" data-anim-none hidden><p>No variant matches.</p><button type="button" data-anim-reset>Clear Search And Filter</button></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/animations.js" defer></script>{% endblock %}
