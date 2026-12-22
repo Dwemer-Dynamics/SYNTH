@@ -457,6 +457,8 @@ public:
 
     // Any thread: the last published recording && (!passive || voice detected).
     [[nodiscard]] bool voice_active() const noexcept { return voice_active_.load(std::memory_order_acquire); }
+    // Recent recording peak for a level meter; 0 while nothing records.
+    [[nodiscard]] std::uint32_t microphone_peak() const noexcept { return microphone_.recent_peak(); }
 
     [[nodiscard]] std::uint32_t voice_target_form_id() const noexcept {
         return voice_target_ ? voice_target_->form_id : 0;

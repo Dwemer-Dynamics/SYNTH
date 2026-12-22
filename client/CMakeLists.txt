@@ -230,8 +230,12 @@ if(SYNTH_BUILD_VR)
     src/fallout/vr/VrWorldEvents.h src/fallout/vr/VrWorldEvents.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrEquipment.h src/fallout/vr/VrEquipment.cpp
     src/fallout/vr/VrExchange.h src/fallout/vr/VrExchange.cpp)
+  target_sources(SYNTHVR PRIVATE src/fallout/vr/VrOpenVr.h src/fallout/vr/VrHaptics.h src/fallout/vr/VrHaptics.cpp
+    src/fallout/vr/VrWrist.h src/fallout/vr/VrWrist.cpp src/fallout/vr/WristFace.h
+    src/fallout/vr/VrSubtitles.h src/fallout/vr/VrSubtitles.cpp)
   target_link_libraries(SYNTHVR PRIVATE synth_core CommonLibF4::CommonLibF4 winhttp xaudio2 winmm
     shell32 windowscodecs ole32 oleaut32 gdi32 bcrypt)
+  target_link_libraries(SYNTHVR PRIVATE gdiplus)
   target_compile_definitions(SYNTHVR PRIVATE SYNTH_WITH_F4SEVR=1 WIN32_LEAN_AND_MEAN NOMINMAX
     _WIN32_WINNT=0x0A00 WINVER=0x0A00)
   if(MSVC)

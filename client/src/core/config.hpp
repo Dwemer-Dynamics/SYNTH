@@ -174,6 +174,34 @@ struct ToolsConfig {
     bool initialize_requested{};
 };
 
+// Fallout 4 VR controller pulses for talk, mute, prompt and handover cues. The flat client ignores it.
+struct VrHapticsConfig {
+    bool operator==(const VrHapticsConfig&) const = default;
+    enum class Hand : unsigned char { dominant, left, right, both };
+    bool enabled{true};
+    std::uint32_t strength{50};
+    Hand hand{Hand::dominant};
+    bool left_handed{};  // Also picks the wrist display's non-dominant hand.
+};
+
+// Fallout 4 VR controller status panel. Glance shows it only while you look at a turned wrist.
+struct VrWristConfig {
+    bool operator==(const VrWristConfig&) const = default;
+    enum class Mode : unsigned char { off, glance, always };
+    enum class Hand : unsigned char { non_dominant, left, right };
+    Mode mode{Mode::off};
+    Hand hand{Hand::non_dominant};
+};
+
+// Fallout 4 VR HUD subtitles: speaker name and a left, right or behind marker from the headset.
+struct VrSubtitlesConfig {
+    bool operator==(const VrSubtitlesConfig&) const = default;
+    bool directional{};
+    bool names{true};
+    bool arrows{true};
+    std::uint32_t max_characters{};  // 0 keeps the whole line.
+};
+
 // Flat passive overlays. Invalid display preferences fall back independently.
 struct HudCorners {
     bool operator==(const HudCorners&) const = default;
@@ -194,6 +222,9 @@ struct Config {
     ToolsConfig tools{};
     std::uint32_t menu_scale{100};
     HudCorners hud_corners{};
+    VrHapticsConfig vr_haptics{};
+    VrWristConfig vr_wrist{};
+    VrSubtitlesConfig vr_subtitles{};
 };
 
 struct FileRevision {
@@ -576,6 +607,45 @@ inline void apply(Config& config,
     }
     else if (section == "Tools" && key == "InitializeSYNTH")
         config.tools.initialize_requested = parse_bool(value, qualified);
+    else if (section == "VRHaptics" && key == "Enabled")
+        config.vr_haptics.enabled = parse_bool(value, qualified);
+    else if (section == "VRHaptics" && key == "Strength")
+        config.vr_haptics.strength = parse_range(value, 0, 100, qualified);
+    else if (section == "VRHaptics" && key == "Hand") {
+        using Hand = VrHapticsConfig::Hand;
+        const auto hand = lower(trim(value));
+        if (hand == "dominant") config.vr_haptics.hand = Hand::dominant;
+        else if (hand == "left") config.vr_haptics.hand = Hand::left;
+        else if (hand == "right") config.vr_haptics.hand = Hand::right;
+        else if (hand == "both") config.vr_haptics.hand = Hand::both;
+        else throw ConfigError{"invalid enum value for " + qualified};
+    }
+    else if (section == "VRHaptics" && key == "LeftHanded")
+        config.vr_haptics.left_handed = parse_bool(value, qualified);
+    else if (section == "VRWrist" && key == "Mode") {
+        using Mode = VrWristConfig::Mode;
+        const auto mode = lower(trim(value));
+        if (mode == "off") config.vr_wrist.mode = Mode::off;
+        else if (mode == "glance") config.vr_wrist.mode = Mode::glance;
+        else if (mode == "always") config.vr_wrist.mode = Mode::always;
+        else throw ConfigError{"invalid enum value for " + qualified};
+    }
+    else if (section == "VRWrist" && key == "Hand") {
+        using Hand = VrWristConfig::Hand;
+        const auto hand = lower(trim(value));
+        if (hand == "nondominant") config.vr_wrist.hand = Hand::non_dominant;
+        else if (hand == "left") config.vr_wrist.hand = Hand::left;
+        else if (hand == "right") config.vr_wrist.hand = Hand::right;
+        else throw ConfigError{"invalid enum value for " + qualified};
+    }
+    else if (section == "VRSubtitles" && key == "Directional")
+        config.vr_subtitles.directional = parse_bool(value, qualified);
+    else if (section == "VRSubtitles" && key == "Names")
+        config.vr_subtitles.names = parse_bool(value, qualified);
+    else if (section == "VRSubtitles" && key == "Arrows")
+        config.vr_subtitles.arrows = parse_bool(value, qualified);
+    else if (section == "VRSubtitles" && key == "MaxCharacters")
+        config.vr_subtitles.max_characters = parse_range(value, 0, 4096, qualified);
     else
         throw ConfigError{"unknown configuration key: " + qualified};
 }
@@ -602,6 +672,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
                 section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools" &&
+                section != "VRHaptics" && section != "VRWrist" && section != "VRSubtitles" &&
                 section != "Actions" && section != "Dialogue") {
                 throw ConfigError{"unknown configuration section at " + std::string{source} + ":" +
                                   std::to_string(line_number)};

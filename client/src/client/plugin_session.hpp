@@ -1967,6 +1967,9 @@ public:
 
     using CaptureOwner = PlayerDialogue::CaptureOwner;
     [[nodiscard]] CaptureOwner capture_owner() const noexcept { return dialogue_.capture_owner(); }
+    // VR wrist panel, game thread: the player's voice is being recorded now, and the recent microphone peak.
+    [[nodiscard]] bool player_voice_recording() const noexcept { return dialogue_.voice_active(); }
+    [[nodiscard]] std::uint32_t microphone_peak() const noexcept { return dialogue_.microphone_peak(); }
 
     [[nodiscard]] bool begin_voice_capture(const Snapshot& snapshot) {
         if (dialogue_.recording()) return false;
