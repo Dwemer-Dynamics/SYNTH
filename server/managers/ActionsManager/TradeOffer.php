@@ -35,10 +35,10 @@ final class TradeOffer
         'expired' => 'the offer expired unanswered',
     ];
 
-    // Offer, confirm and receipt contract: flat only, and only an init that negotiated every prerequisite.
+    // Offer, confirm and receipt contract: flat, or VR over its exchange, and only an init that negotiated every prerequisite.
     public static function supported(array $event): bool
     {
-        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        return ($event['protocol_version'] ?? 1) === 2 && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
             && array_diff(['action.barter', 'action.trade_confirmation', 'action.inventory_observation',
                 'dialogue.turn_ownership'], $event['capabilities'] ?? []) === []
             && synth_protocol_supports_transfer($event) && synth_protocol_supports_player_caps($event);

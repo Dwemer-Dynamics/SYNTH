@@ -76,8 +76,8 @@ final class ActionEligibility
     }
 
     /**
-     * True when the game in this request can ask the player to confirm: v2, flat, and the init negotiated
-     * action.player_confirm (the ingress checks its prerequisites).
+     * True when the game in this request can ask the player to confirm: v2, flat or VR 1.2.72 (its one VR approval
+     * flow), and the init negotiated action.player_confirm (the ingress checks its prerequisites).
      *
      * @param array<string, mixed> $event
      * @param list<string> $capabilities The negotiated client capabilities.
@@ -85,7 +85,8 @@ final class ActionEligibility
     public static function confirmAvailable(array $event, array $capabilities): bool
     {
         return ($event['protocol_version'] ?? 1) === 2
-            && ($event['runtime_variant'] ?? '') === 'flat'
+            && (($event['runtime_variant'] ?? '') === 'flat'
+                || (($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'))
             && in_array(ActionResolver::PLAYER_CONFIRM_CAPABILITY, $capabilities, true)
             && in_array('dialogue.turn_ownership', $capabilities, true);
     }

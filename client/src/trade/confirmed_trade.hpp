@@ -140,7 +140,7 @@ namespace detail {
 // names a stack and a price, never an inventory. Throws std::invalid_argument with a short reason.
 [[nodiscard]] inline TradeOffer prepare_trade_offer(const core::RuntimeSnapshot& snapshot, const protocol_native::Action& action,
                                                     const core::CancellationToken& cancellation) {
-    if (snapshot.game() != core::Game::fallout4 || snapshot.variant() != core::RuntimeVariant::flat || cancellation.is_cancelled() ||
+    if (snapshot.game() != core::Game::fallout4 || cancellation.is_cancelled() ||
         cancellation.generation() != snapshot.generation() || action.name != "barter" || action.capability != "action.barter" ||
         action.action_id.empty() || action.action_id.size() > 128 || action.reply_line_id.empty() || action.reply_line_id.size() > 128 ||
         !action.target || !action.arguments.is_object())
@@ -202,7 +202,7 @@ namespace detail {
 
 // Compare a fresh capture with the state the box described. Empty means the offer still stands.
 [[nodiscard]] inline std::optional<std::string_view> stale_reason(const TradeOffer& offer, const core::RuntimeSnapshot& fresh) {
-    if (fresh.generation() != offer.generation || fresh.variant() != core::RuntimeVariant::flat) return reason_cell_changed;
+    if (fresh.generation() != offer.generation) return reason_cell_changed;
     const bool had_world = offer.scene.has_value() || !offer.cell.empty();
     if (had_world) {
         if (!fresh.world()) return reason_cell_changed;
@@ -447,6 +447,7 @@ public:
         std::uint64_t token{};
         std::string title;
         std::string body;
+        std::string actionId;  // the offer's action id, for a presenter that approves its paired steps once
     };
 
     // Set once at load when a presenter (the Menu Framework) exists. Without it no offer is ever advertised.
@@ -459,7 +460,7 @@ public:
         if (!installed()) return Answer::unavailable;
         std::unique_lock lock{mutex_};
         if (open_) return Answer::unavailable;  // one box at a time; a second offer is refused, not queued
-        open_ = Open{++next_token_, "Buy " + offer.item.display_name + "?", confirmation_text(offer), {}};
+        open_ = Open{++next_token_, "Buy " + offer.item.display_name + "?", confirmation_text(offer), offer.action_id, {}};
         const auto expires = std::chrono::steady_clock::now() + window;
         for (;;) {
             if (open_->answer) break;
@@ -476,7 +477,7 @@ public:
     [[nodiscard]] std::optional<View> view() const {
         std::scoped_lock lock{mutex_};
         if (!open_ || open_->answer) return std::nullopt;
-        return View{open_->token, open_->title, open_->body};
+        return View{open_->token, open_->title, open_->body, open_->actionId};
     }
 
     // Render thread: the first answer to the open box with this token wins; anything else is refused.
@@ -496,7 +497,7 @@ public:
 private:
     struct Open final {
         std::uint64_t token{};
-        std::string title, body;
+        std::string title, body, actionId;
         std::optional<Answer> answer;
     };
 

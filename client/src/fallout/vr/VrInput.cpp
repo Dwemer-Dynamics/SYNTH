@@ -1,12 +1,11 @@
 // Poll [VRInput] controller buttons through the game's OpenVR runtime. Never load, initialize or shut it down.
 #include "fallout/vr/VrInput.h"
+#include "fallout/vr/VrOpenVr.h"
 
-#include <Windows.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cctype>
 #include <chrono>
 #include <mutex>
@@ -16,65 +15,13 @@
 namespace synth::adapters {
 
 namespace {
-// Windows x64 prefix of Valve openvr_capi.h, VR_IVRSystem_FnTable for IVRSystem_019, in SDK order, as in
-// VrDashboard.cpp. Never call an untyped member or a different interface version. See THIRD_PARTY_NOTICES.md.
-using Index = std::uint32_t;
-using Unused = void (*)();
-struct State {
-    std::uint32_t packet;
-    std::uint64_t pressed, touched;
-    float axes[5][2];
-};
-static_assert(sizeof(State) == 64 && sizeof(void*) == 8);
-struct System019 {
-    Unused GetRecommendedRenderTargetSize;
-    Unused GetProjectionMatrix;
-    Unused GetProjectionRaw;
-    Unused ComputeDistortion;
-    Unused GetEyeToHeadTransform;
-    Unused GetTimeSinceLastVsync;
-    Unused GetD3D9AdapterIndex;
-    Unused GetDXGIOutputInfo;
-    Unused GetOutputDevice;
-    Unused IsDisplayOnDesktop;
-    Unused SetDisplayVisibility;
-    Unused GetDeviceToAbsoluteTrackingPose;
-    Unused ResetSeatedZeroPose;
-    Unused GetSeatedZeroPoseToStandingAbsoluteTrackingPose;
-    Unused GetRawZeroPoseToStandingAbsoluteTrackingPose;
-    Unused GetSortedTrackedDeviceIndicesOfClass;
-    Unused GetTrackedDeviceActivityLevel;
-    Unused ApplyTransform;
-    Index (*GetTrackedDeviceIndexForControllerRole)(int);
-    int (*GetControllerRoleForTrackedDeviceIndex)(Index);
-    int (*GetTrackedDeviceClass)(Index);
-    bool (*IsTrackedDeviceConnected)(Index);
-    bool (*GetBoolTrackedDeviceProperty)(Index, int, int*);
-    Unused GetFloatTrackedDeviceProperty;
-    Unused GetInt32TrackedDeviceProperty;
-    std::uint64_t (*GetUint64TrackedDeviceProperty)(Index, int, int*);
-    Unused GetMatrix34TrackedDeviceProperty;
-    Unused GetArrayTrackedDeviceProperty;
-    std::uint32_t (*GetStringTrackedDeviceProperty)(Index, int, char*, std::uint32_t, int*);
-    Unused GetPropErrorNameFromEnum;
-    Unused PollNextEvent;
-    Unused PollNextEventWithPose;
-    Unused GetEventTypeNameFromEnum;
-    Unused GetHiddenAreaMesh;
-    bool (*GetControllerState)(Index, State*, std::uint32_t);
-    Unused GetControllerStateWithPose;
-    Unused TriggerHapticPulse;
-    Unused GetButtonIdNameFromEnum;
-    Unused GetControllerAxisTypeNameFromEnum;
-    bool (*IsInputAvailable)();
-    bool (*IsSteamVRDrawingControllers)();
-    bool (*ShouldApplicationPause)();
-};
+using openvr::Index;
+using openvr::State;
+using openvr::System019;
 
 // ETrackedDeviceProperty, ETrackedControllerRole, ETrackedDeviceClass and EVRButtonId values.
 constexpr int MODEL_NUMBER = 1001, CONTAINS_PROXIMITY_SENSOR = 1025, SUPPORTED_BUTTONS = 3001, CONTROLLER_TYPE = 7000;
-constexpr int LEFT_ROLE = 1, RIGHT_ROLE = 2, CONTROLLER_CLASS = 2;
-constexpr Index HEADSET = 0;
+constexpr int CONTROLLER_CLASS = 2;
 constexpr std::uint64_t GRIP = std::uint64_t{1} << 2, PROXIMITY = std::uint64_t{1} << 31;
 // [VRInput] button 1-5: A, B (ApplicationMenu on Vive and WMR), Grip, Trigger (Axis1), Stick (Axis0 click).
 constexpr std::array<std::uint64_t, 6> BUTTON_MASKS{
@@ -89,17 +36,9 @@ struct Runtime {
 
 // Borrow only the game's initialized runtime. Re-resolve on each sample across runtime changes.
 Runtime runtime() noexcept {
-    const auto module = GetModuleHandleW(L"openvr_api.dll");
-    if (!module) return {};
-    using Interface = const System019* (__cdecl*)(const char*, int*);
-    using Token = std::uint32_t (__cdecl*)();
-    const auto query = std::bit_cast<Interface>(GetProcAddress(module, "VR_GetGenericInterface"));
-    const auto token = std::bit_cast<Token>(GetProcAddress(module, "VR_GetInitToken"));
-    if (!query || !token) return {};
-    const auto generation = token();
-    int error = -1;
-    const auto* system = generation ? query("FnTable:IVRSystem_019", &error) : nullptr;
-    if (!system || error || !system->IsInputAvailable || !system->IsSteamVRDrawingControllers ||
+    const auto generation = openvr::token();
+    const auto* system = openvr::borrow<System019>("FnTable:IVRSystem_019", generation);
+    if (!system || !system->IsInputAvailable || !system->IsSteamVRDrawingControllers ||
         !system->ShouldApplicationPause || !system->GetTrackedDeviceIndexForControllerRole ||
         !system->GetControllerRoleForTrackedDeviceIndex || !system->GetTrackedDeviceClass ||
         !system->IsTrackedDeviceConnected || !system->GetBoolTrackedDeviceProperty ||
@@ -192,10 +131,10 @@ VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_
     std::array<Family, 2> families{};
     if (usable) {
         for (std::size_t hand = 0; hand < 2; ++hand) {
-            const int role = hand ? RIGHT_ROLE : LEFT_ROLE;
+            const int role = hand ? openvr::RIGHT_HAND : openvr::LEFT_HAND;
             const auto device = system->GetTrackedDeviceIndexForControllerRole(role);
             State state{};
-            if (!device || device >= 64 || !system->IsTrackedDeviceConnected(device) ||
+            if (!device || device >= openvr::MAX_DEVICES || !system->IsTrackedDeviceConnected(device) ||
                 system->GetTrackedDeviceClass(device) != CONTROLLER_CLASS ||
                 system->GetControllerRoleForTrackedDeviceIndex(device) != role ||
                 !system->GetControllerState(device, &state, sizeof(state))) continue;
@@ -261,8 +200,8 @@ VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_
         next_proximity_ = now + 100ms;
         int error = -1;
         State state{};
-        if (!system->GetBoolTrackedDeviceProperty(HEADSET, CONTAINS_PROXIMITY_SENSOR, &error) || error ||
-            !system->GetControllerState(HEADSET, &state, sizeof(state))) {
+        if (!system->GetBoolTrackedDeviceProperty(openvr::HEADSET, CONTAINS_PROXIMITY_SENSOR, &error) || error ||
+            !system->GetControllerState(openvr::HEADSET, &state, sizeof(state))) {
             worn_samples_ = 0;
         } else if (!(state.pressed & PROXIMITY)) {
             removed_ = true;

@@ -214,7 +214,7 @@ public:
                 result.push_back("action.trade_confirmation");
             }
             // The narrator's cheat actions run only after the player's Yes in a box, so they need a presenter too, and the
-            // turn ownership listed above. VR never lists them.
+            // turn ownership listed above. VR lists them after its exchange block below.
             if (player_confirm_available) {
                 result.push_back("action.player_confirm");
                 result.push_back("action.director_command");
@@ -405,6 +405,16 @@ public:
             result.insert(result.end(), {"action.vr_exchange.v1", "action.consume", "action.give_item_to",
                 "action.give_caps_to", "action.take_caps_from_player", "action.take_item_from_player", "action.open_inventory"});
         }
+        // The narrator's cheat actions ask through the one VR approval flow (fallout/vr/VrApproval.h). Bring here needs the
+        // flat NPC move, so VR does not list action.bring_npc.
+        if (variant == core::RuntimeVariant::vr && player_confirm_available && result.size() + 7 <= capabilities_max) {
+            result.insert(result.end(), {"action.player_confirm", "action.director_command", "action.spawn_caps",
+                "action.spawn_item", "action.teleport_actor", "action.kill_target", "narrator.actions.v1"});
+        }
+        // A confirmed sale is approved once in the same flow; its paired steps are the VR exchange's own.
+        if (variant == core::RuntimeVariant::vr && trade_confirmation_available &&
+            std::ranges::find(result, "action.vr_exchange.v1") != result.end() && result.size() + 2 <= capabilities_max)
+            result.insert(result.end(), {"action.barter", "action.trade_confirmation"});
         if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
             result.push_back("context.vr_quest_stage.v1");
         // Keep the entire VR Wait grant together without displacing an existing order or observation.

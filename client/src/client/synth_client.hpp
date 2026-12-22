@@ -521,22 +521,25 @@ public:
         return overheard_reactions_negotiated_.load(std::memory_order_acquire) && event_comments_ready() && dialogue_topic_ready();
     }
     // Confirmed NPC sales: granted only by an init whose acknowledgement carries trade_confirmation, over the
-    // player-payment contract it extends. Older servers and VR never acknowledge it.
+    // player-payment contract it extends (on VR, the VR exchange). Older servers never acknowledge it.
     [[nodiscard]] bool uses_trade_contract() const noexcept {
-        return uses_player_caps_contract() &&
+        const bool vr_exchange = options_.runtime_variant == "vr" && options_.runtime_version == "1.2.72" &&
+            std::ranges::find(options_.capabilities, "action.vr_exchange.v1") != options_.capabilities.end();
+        return (uses_player_caps_contract() || vr_exchange) &&
             std::ranges::find(options_.capabilities, "action.barter") != options_.capabilities.end() &&
             std::ranges::find(options_.capabilities, "action.trade_confirmation") != options_.capabilities.end();
     }
     [[nodiscard]] bool trade_ready() const noexcept {
         return trade_negotiated_.load(std::memory_order_acquire) && player_caps_ready();
     }
-    // Player-confirmed actions (action.player_confirm): a flat session with turn ownership that listed the capability.
-    // Granted only by an init acknowledgement carrying player_confirm; VR never lists it, older servers never grant it.
+    // Player-confirmed actions (action.player_confirm): a flat or VR 1.2.72 session with turn ownership that listed the
+    // capability. Granted only by an init acknowledgement carrying player_confirm; older servers never grant it.
     [[nodiscard]] bool uses_player_confirm_contract() const noexcept {
         const auto listed = [&](std::string_view capability) {
             return std::ranges::find(options_.capabilities, capability) != options_.capabilities.end();
         };
-        return options_.runtime_variant == "flat" && options_.protocol_version == 2 && listed("action.player_confirm") &&
+        return (options_.runtime_variant == "flat" || (options_.runtime_variant == "vr" && options_.runtime_version == "1.2.72")) &&
+            options_.protocol_version == 2 && listed("action.player_confirm") &&
             listed("dialogue.turn_ownership");
     }
     [[nodiscard]] bool player_confirm_ready() const noexcept {
@@ -1003,7 +1006,7 @@ public:
                 status->code.ends_with("_accepted") && status->runtime_actors &&
                 std::ranges::find(options_.capabilities,"identity.runtime_actors")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
-            player_confirm_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            player_confirm_negotiated_.store((supported_init || vr_runtime) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->player_confirm && uses_player_confirm_contract(), std::memory_order_release);
             const bool catalog_granted = supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->location_catalog &&
@@ -1028,7 +1031,7 @@ public:
             player_item_negotiated_.store(vr_exchange || player_item_support, std::memory_order_release);
             const bool player_caps_support = supported_init && (player_item_support || status->code == "init_player_caps_inventory_accepted") && uses_player_caps_contract();
             player_caps_negotiated_.store(vr_exchange || player_caps_support, std::memory_order_release);
-            trade_negotiated_.store(player_caps_support && status->trade_confirmation && uses_trade_contract(), std::memory_order_release);
+            trade_negotiated_.store((vr_exchange || player_caps_support) && status->trade_confirmation && uses_trade_contract(), std::memory_order_release);
             const bool caps_support = supported_init && (gift_menu_support || player_item_support || player_caps_support || status->code == "init_caps_inventory_accepted") && uses_caps_contract();
             caps_negotiated_.store(vr_exchange || caps_support, std::memory_order_release);
             const bool transfer_support = supported_init && (gift_menu_support || player_item_support || caps_support || status->code == "init_transfer_inventory_accepted") && uses_transfer_contract();
