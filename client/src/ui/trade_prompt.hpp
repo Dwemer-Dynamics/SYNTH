@@ -1,12 +1,12 @@
 #pragma once
 
-// SYNTH's Yes/Cancel box for a confirmed NPC sale, drawn by the F4SE Menu Framework.
+// SYNTH's Buy/Cancel box for a confirmed NPC sale, drawn by the F4SE Menu Framework.
 //
 // The box is only a view of `trade::prompt()`. The worker that owns the offer opens it and waits;
 // this window copies what is open, draws it, and submits one answer against the token it drew. It reads
 // no session, no game object and no configuration, so it needs no lock of its own and adds no state to
 // the framework callback beyond one window. Cancel has the keyboard focus when the box appears and
-// Escape cancels: only a deliberate press of Yes can buy anything.
+// Escape cancels: only a deliberate press of Buy can buy anything.
 //
 // Created from `menu_framework_ui.hpp`'s single lifecycle listener on `kBeforeRender`, for the same
 // reason the chatbox and control menu are: `AddWindow` mutates the framework's window registry and must
@@ -68,6 +68,7 @@ inline void __stdcall render_trade_prompt() {
     std::optional<trade::Answer> chosen;
     bool keep_open = true;
     const auto title = view->title + "##SYNTH.Trade";
+    push_prompt_theme();
     if (begin_prompt_window(title.c_str(), &keep_open, *viewport, scale)) {
         static unsigned message_slot = 0;  // render thread only
         const bool opening = view->token != trade_drawn_token;
@@ -79,12 +80,13 @@ inline void __stdcall render_trade_prompt() {
         if (opening) { ImGuiMCP::SetKeyboardFocusHere(); trade_drawn_token = view->token; }
         if (ImGuiMCP::Button("Cancel##SYNTH.Trade.Cancel", footer.button)) chosen = trade::Answer::cancel;
         if (!footer.stacked) ImGuiMCP::SameLine(0.0f, 10.0f * scale);
-        if (ImGuiMCP::Button("Yes##SYNTH.Trade.Yes", footer.button) && !chosen.has_value()) chosen = trade::Answer::yes;
+        if (ImGuiMCP::Button("Buy##SYNTH.Trade.Yes", footer.button) && !chosen.has_value()) chosen = trade::Answer::yes;
         ImGuiMCP::PopID();
         if (ImGuiMCP::IsWindowFocused(ImGuiMCP::ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGuiMCP::IsKeyPressed(ImGuiMCP::ImGuiKey_Escape, false)) chosen = trade::Answer::cancel;
     }
     ImGuiMCP::End();
+    pop_prompt_theme();
     // Closing the window is a decline, never a purchase.
     if (!keep_open && !chosen) chosen = trade::Answer::cancel;
     if (chosen) {

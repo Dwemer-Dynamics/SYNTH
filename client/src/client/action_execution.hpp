@@ -335,7 +335,7 @@ private:
                     status = "rejected";
                     detail = "server has not acknowledged confirmed trading; no action was executed";
                 } else if (action.name == "barter" && action.capability == "action.barter") {
-                    // The player's own Yes/Cancel answer decides; this worker waits for it and sends exactly one receipt.
+                    // The player's own Allow/Cancel answer decides; this worker waits for it and sends exactly one receipt.
                     auto trade = run_barter(pending, cancellation, deadline);
                     if (!trade) return;  // the turn ended or the session retired while the box was open
                     status = std::move(trade->status);

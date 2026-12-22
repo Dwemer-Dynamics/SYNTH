@@ -944,7 +944,7 @@ It is never written to an NPC profile or history.
 ## Confirmed NPC trade (2026-11-16)
 
 An NPC may offer to sell the player one stack of one item it carries for caps. The offer is a
-`barter` action (`action.barter`); the player answers in a Yes/Cancel box; only Yes moves anything.
+`barter` action (`action.barter`); the player answers in a Buy/Cancel box; only Buy moves anything.
 It is flat only. `action.trade_confirmation` requires `action.barter`, `action.player_caps_inventory`
 (and so the caps/paired-transfer contracts), `action.give_item_to`, `action.transfer_inventory`,
 `action.inventory_observation` and `dialogue.turn_ownership`. Only an init whose status carries
@@ -1780,7 +1780,7 @@ names one. `arguments` may hold `amount` (1..1000000), `item`, `item_form_id`, `
 `summary` (1..200 characters) is the one line the game shows the player, written by the server from the action's own
 return message, never from model or Action Editor text. `deadline_ms` is 60000.
 
-**Client.** The client never runs the action on receipt. It shows `summary` in a Yes/Cancel box and discards the
+**Client.** The client never runs the action on receipt. It shows `summary` in an Allow/Cancel box and discards the
 action without a box if the generation, scene or actors no longer match. On Yes it runs the action (DirectorCommand
 has nothing to run in the game: the server runs it on the receipt). Cancel, a closed box, new player speech and a
 timeout run nothing.

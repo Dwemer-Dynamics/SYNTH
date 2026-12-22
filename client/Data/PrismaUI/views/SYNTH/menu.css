@@ -1,24 +1,30 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 :root {
-    --accent: #a5d8ad;
-    --frame: #aab6b96b;
-    --line: #aeb8c136;
-    --muted: #b9bbbc;
-    --text: #f3f0e9;
-    --surface: #040507;
-    --surface-raised: #101214;
-    --surface-hover: #1e2a24;
-    --panel-bg: rgba(7, 8, 10, .91);
-    --focus: #eceeea;
-    --warn: #e0a07a;
-    --danger-bright: #d1685e;
-    --wash: #86c69920;
-    --danger-border: #a44b42;
-    --danger-fill: #351816;
-    --danger-hover: #4e221e;
+    /* Fallout 4 HUD skin. One hue, the Pip-Boy default green, drives every colour so it can follow the
+       player's HUD colour later. Everything else is that hue at a lower strength, or near-black ink. */
+    --fo-rgb: 26, 255, 128;
+    --fo: rgb(var(--fo-rgb));
+    --fo-ink: #020a05;
+    --fo-font: "Roboto Condensed", "Arial Narrow", "Bahnschrift SemiCondensed", sans-serif;
+    --accent: var(--fo);
+    --frame: rgba(var(--fo-rgb), .55);
+    --line: rgba(var(--fo-rgb), .26);
+    --muted: rgba(var(--fo-rgb), .70);
+    --text: rgba(var(--fo-rgb), .94);
+    --surface: #010603;
+    --surface-raised: #03100a;
+    --surface-hover: rgba(var(--fo-rgb), .16);
+    --panel-bg: rgba(1, 8, 4, .92);
+    --focus: var(--fo);
+    --warn: #ffc25a;
+    --danger-bright: #ff6a4d;
+    --wash: rgba(var(--fo-rgb), .12);
+    --danger-border: #c2503c;
+    --danger-fill: #2a0b06;
+    --danger-hover: #4a160c;
     color: var(--text);
-    font: 16px/1.35 "Segoe UI", sans-serif;
+    font: 16px/1.35 var(--fo-font);
 }
 body {
     margin: 0;
@@ -27,7 +33,7 @@ body {
     place-items: center;
     overflow-wrap: anywhere;
 }
-body.open { background: radial-gradient(ellipse, #171e19e6, #050706ed); }
+body.open { background: #000a04d9; }
 h1, h2, h3, p, ul, fieldset { margin: 0; padding: 0; }
 h1, h2, h3 { font-size: 1em; }
 button, select, input, textarea {
@@ -35,20 +41,34 @@ button, select, input, textarea {
     font: inherit;
     color: inherit;
     border: 1px solid var(--frame);
-    border-radius: 3px;
+    border-radius: 0;
     background: var(--surface);
     padding: 6px 10px;
 }
-button { cursor: pointer; background: linear-gradient(#292c2f, var(--surface-raised)); }
-button:hover:not(:disabled), button[aria-expanded=true], button[aria-pressed=true], #send, #save {
+button { cursor: pointer; background: var(--surface-raised); }
+/* Fallout 4 list highlight: hover and focus fill with the hue and switch to dark ink. */
+button[aria-expanded=true], button[aria-pressed=true], #send, #save {
     background: var(--wash);
     border-color: var(--accent);
 }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:hover:not(:disabled), button:focus:not(:disabled) {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+    text-shadow: none;
+}
+button:hover:not(:disabled) svg, button:focus:not(:disabled) svg { color: var(--fo-ink); }
+:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
+::selection { background: var(--fo); color: var(--fo-ink); }
+* { scrollbar-width: thin; scrollbar-color: rgba(var(--fo-rgb), .55) rgba(var(--fo-rgb), .06); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: rgba(var(--fo-rgb), .06); }
+::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: var(--fo); }
 :disabled { cursor: default; opacity: .6; }
 .panel, #status {
     border: 1px solid var(--frame);
-    border-radius: 3px;
+    border-radius: 0;
     background: var(--panel-bg);
     box-shadow: 0 10px 42px #0009;
     min-width: 0;
@@ -732,3 +752,221 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     font-size: 0.85em;
     letter-spacing: 0.08em;
 }
+
+/* ---- Fallout 4 HUD skin --------------------------------------------------------------------------
+   Vanilla Fallout 4 menus: near-black panels, thin square lines in one HUD hue, uppercase headings and
+   a solid hue fill with dark ink on the focused or hovered row. Layout stays at CHIM 4 parity. */
+header { position: relative; border-bottom: 0; }
+/* The header line ends in short ticks, like the bracket under a Fallout 4 menu title. */
+header::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    border: solid var(--frame);
+    border-width: 0 1px 1px;
+    pointer-events: none;
+}
+header h1, header h2, aside h2, .workspace summary, #npc-wheel-title, dialog h2 {
+    font-family: var(--fo-font);
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+header [data-close], #hide-scene { color: var(--text); }
+small { color: var(--muted); }
+output { color: var(--fo); }
+input::placeholder, textarea::placeholder { color: rgba(var(--fo-rgb), .45); }
+input:focus, textarea:focus, select:focus { border-color: var(--fo); outline: none; box-shadow: inset 0 0 0 1px var(--fo); }
+option, optgroup { background: var(--surface-raised); color: var(--text); }
+
+/* NPC wheel: line-art ring, filled highlight on the focused sector. */
+#npc-wheel { background: rgba(0, 5, 2, .58); color: var(--text); font-family: var(--fo-font); }
+.npc-wheel-band { stroke: rgba(1, 8, 4, .92); stroke-opacity: 1; }
+.npc-wheel-edge { stroke: var(--fo); stroke-opacity: .75; }
+#npc-wheel-ticks { stroke: rgba(var(--fo-rgb), .45); }
+#npc-wheel-sectors .is-selected { stroke-width: 1; }
+.npc-wheel-highlight { fill: var(--fo); fill-opacity: .9; stroke: var(--fo); }
+#npc-wheel .npc-slot { color: var(--muted); font-weight: 700; text-transform: uppercase; }
+#npc-wheel .npc-slot.is-selected { color: var(--fo-ink); text-shadow: none; }
+#npc-wheel .npc-slot.is-selected svg { filter: none; }
+#npc-wheel .npc-slot[aria-disabled="true"].is-selected { color: var(--muted); }
+.npc-wheel-core {
+    background: rgba(1, 8, 4, .95);
+    border: 1px solid var(--frame);
+    box-shadow: 0 0 0 .5vh rgba(0, 0, 0, .45);
+}
+.npc-wheel-portrait { border-color: var(--frame); background: #04180c; }
+.npc-wheel-portrait svg { fill: rgba(var(--fo-rgb), .55); opacity: 1; }
+#npc-wheel-name { color: var(--fo); }
+#npc-wheel-detail { color: var(--muted); }
+#npc-wheel-chips { color: var(--muted); }
+#npc-wheel-chips .is-good { color: var(--fo); }
+.npc-wheel-caption, .npc-wheel-hints {
+    background: var(--panel-bg);
+    border: 1px solid var(--line);
+    border-radius: 0;
+    backdrop-filter: none;
+}
+#npc-wheel-title { color: var(--fo); }
+#npc-wheel-help { color: var(--text); }
+.npc-wheel-rule { background: var(--fo); opacity: .4; }
+.npc-wheel-hints { color: var(--muted); }
+.npc-wheel-hints kbd { border-color: var(--frame); border-radius: 0; color: var(--fo); }
+.npc-wheel-hints button:hover, .npc-wheel-hints button:focus { background: var(--fo); color: var(--fo-ink); }
+.npc-wheel-actions button, #npc-wheel-refresh, #npc-wheel-menu {
+    color: var(--text);
+    background: var(--surface-raised);
+    border: 1px solid var(--frame);
+    text-transform: uppercase;
+}
+.npc-wheel-actions button:is(:hover, :focus), #npc-wheel-refresh:is(:hover, :focus), #npc-wheel-menu:is(:hover, :focus) {
+    color: var(--fo-ink);
+    background: var(--fo);
+    border-color: var(--fo);
+}
+
+/* Chat workspace. */
+.workspace { font-family: var(--fo-font); }
+.workspace header button, .toolbar button, .advanced-body button, .drawer-footer button,
+.thread header [aria-controls], .thread header [data-close] { font-family: var(--fo-font); letter-spacing: .04em; }
+.thread header { background: var(--surface-raised); }
+.thread header h1 { letter-spacing: .12em; }
+#lines strong { color: var(--fo); }
+#lines .player strong { color: rgba(var(--fo-rgb), .72); }
+#lines p { color: var(--text); }
+.compose { background: rgba(0, 0, 0, .35); }
+#recipient { border-radius: 0; background: var(--wash); border-color: var(--frame); }
+#recipient::before { border-radius: 0; background: var(--fo); }
+#composer #send { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); font-weight: 700; text-transform: uppercase; }
+#composer #send:disabled { background: var(--wash); color: var(--muted); }
+.workspace .chip select { border-radius: 0; }
+.workspace .chip select.changed, .workspace .chip select:hover { background: var(--wash); }
+.chat-state-chip { border-radius: 0; }
+.vision-options summary { border-radius: 0; }
+.advanced-body::-webkit-scrollbar-track { background: rgba(var(--fo-rgb), .06); }
+.advanced-body::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); border-radius: 0; }
+.drawer-footer { box-shadow: none; border-top-color: var(--frame); }
+.drawer-footer [aria-pressed="true"], .sections button[aria-pressed=true], .sections button[aria-expanded=true] {
+    background: var(--wash);
+    border-color: var(--fo);
+    color: var(--fo);
+}
+.sections button { text-transform: uppercase; letter-spacing: .08em; }
+.sections { border-bottom-color: var(--frame); }
+#description.has-note::after { color: var(--fo); }
+.scene-row { border-radius: 0; }
+.scene-row:first-child { background: var(--wash); border: 1px solid var(--frame); }
+.scene-avatar {
+    background: radial-gradient(circle at 50% 40%, rgba(var(--fo-rgb), .6) 24%, transparent 26%),
+                radial-gradient(circle at 50% 101%, rgba(var(--fo-rgb), .6) 33%, transparent 35%), #04180c;
+}
+#notes { background: var(--wash); border-left-color: var(--fo); }
+#saved-counts [aria-pressed="true"] { background: var(--wash); border-color: var(--fo); }
+#chat-halt, #saved-delete { color: #ffd8cf; }
+
+/* Profile dialog and switches: a square track with a block thumb. */
+#profile-panel.profile-dialog-panel { border-radius: 0; border-color: var(--frame); }
+#profile-dialog { background: rgba(0, 4, 2, .72); }
+#profile-select { border-color: var(--fo); }
+.connector { background: rgba(var(--fo-rgb), .04); }
+[role=switch] { background: var(--surface-raised); border-radius: 0; }
+[role=switch]::before {
+    width: 34px;
+    height: 16px;
+    border-radius: 0;
+    border: 1px solid var(--frame);
+    background: linear-gradient(var(--muted), var(--muted)) 2px 50% / 12px 10px no-repeat;
+}
+[role=switch][aria-checked=true]::before {
+    border-color: var(--fo);
+    background: linear-gradient(var(--fo-ink), var(--fo-ink)) right 2px top 50% / 12px 10px no-repeat, var(--fo);
+}
+[role=switch]:hover:not(:disabled)::before, [role=switch]:focus-visible:not(:disabled)::before { border-color: var(--fo-ink); }
+
+/* Interact, exchange and discard dialogs. */
+#interact-dialog, #exchange-dialog, #discard-chat {
+    background: var(--panel-bg);
+    border: 1px solid var(--frame);
+    border-radius: 0;
+    color: var(--text);
+}
+#interact-dialog::backdrop, #exchange-dialog::backdrop, #discard-chat::backdrop { background: rgba(0, 4, 2, .72); }
+dialog h2 { color: var(--fo); padding-bottom: 8px; border-bottom: 1px solid var(--frame); }
+
+/* Themed dropdown list (dropdown.js). */
+.synth-dropdown { border-radius: 0; border-color: var(--fo); font-family: var(--fo-font); }
+.synth-dropdown::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); border-radius: 0; }
+.synth-dropdown .synth-dropdown-option { border-radius: 0; }
+.synth-dropdown .synth-dropdown-option[aria-selected="true"] { background: var(--wash); border-color: var(--frame); color: var(--fo); }
+.synth-dropdown .synth-dropdown-option:hover:not(:disabled),
+.synth-dropdown .synth-dropdown-option:focus {
+    background: var(--fo);
+    border-color: var(--fo);
+    box-shadow: none;
+    color: var(--fo-ink);
+}
+.synth-dropdown .synth-dropdown-group { font-family: var(--fo-font); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
+
+@media (prefers-reduced-motion: reduce) {
+    #npc-wheel .npc-slot.is-selected { transform: translate(-50%, -50%); }
+}
+/* Checkboxes: an empty square that fills with the hue when ticked. */
+input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--frame);
+    border-radius: 0;
+    background: transparent;
+    cursor: pointer;
+}
+input[type="checkbox"]:checked { background: var(--fo); border-color: var(--fo); box-shadow: inset 0 0 0 3px var(--surface); }
+input[type="checkbox"]:focus-visible { outline: 1px solid var(--fo); outline-offset: 2px; }
+.thread header h1 { text-transform: uppercase; }
+/* Review pass: keep focus visible on every control and keep pressed or "on" states distinct from focus. */
+header::after { left: 12px; right: 12px; }
+#hide-scene:is(:hover, :focus) { background: var(--fo); color: var(--fo-ink); }
+#chat-halt:is(:hover, :focus):not(:disabled), #saved-delete:is(:hover, :focus):not(:disabled) {
+    background: var(--danger-bright);
+    border-color: var(--danger-bright);
+    color: var(--fo-ink);
+}
+/* Pressed and "on" are a tinted fill with a bright underline; only focus and hover are solid. */
+button[aria-pressed=true], .chat-state-chip.is-on, #group-tools button[aria-pressed="true"], .scene-direct[aria-pressed="true"] {
+    background: var(--wash);
+    border-color: var(--fo);
+    color: var(--fo);
+    box-shadow: inset 0 -2px var(--fo);
+}
+.sections button:is(:hover, :focus):not(:disabled), #saved-counts button:is(:hover, :focus):not(:disabled),
+#group-tools button:is(:hover, :focus):not(:disabled), .scene-direct:is(:hover, :focus):not(:disabled) {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+    box-shadow: inset 0 -2px var(--fo-ink);
+}
+#npc-wheel-chips .is-gold { background: var(--wash); color: var(--fo); border-color: var(--fo); }
+#npc-wheel-chips span { font-size: clamp(11px, 1.4vh, 14px); letter-spacing: .06em; text-transform: uppercase; }
+#npc-wheel-detail { font-size: clamp(11px, 1.4vh, 17px); }
+#npc-wheel .npc-slot[aria-disabled="true"] { opacity: .6; }
+.npc-wheel-core { box-shadow: none; }
+.npc-wheel-hints button:is(:hover, :focus) kbd { color: var(--fo-ink); border-color: var(--fo-ink); }
+input::placeholder, textarea::placeholder { color: rgba(var(--fo-rgb), .55); }
+#profile-panel-title { letter-spacing: .04em; overflow-wrap: anywhere; }
+#profile-middle-term-label > span[aria-hidden] { display: none; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* Switches: on focus the track turns ink so on and off both still show. */
+[role=switch]:is(:hover, :focus):not(:disabled)::before {
+    border-color: var(--fo-ink);
+    background: linear-gradient(var(--fo-ink), var(--fo-ink)) 2px 50% / 12px 10px no-repeat;
+}
+[role=switch][aria-checked=true]:is(:hover, :focus):not(:disabled)::before {
+    background: linear-gradient(var(--fo), var(--fo)) right 2px top 50% / 12px 10px no-repeat, var(--fo-ink);
+}
+#chat-halt.armed:is(:hover, :focus):not(:disabled) { background: var(--warn); border-color: var(--warn); color: var(--fo-ink); }

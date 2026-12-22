@@ -832,7 +832,7 @@ inline void draw_page(const Page& page) {
 inline void draw_voice_import_controls() {
     const auto ticket = voice_import.ticket();
     const auto status = voice_import.status();
-    const char* message = status.empty() ? "Voice import: idle." : status.c_str();
+    const char* message = status.empty() ? "Import idle." : status.c_str();
     const char* send = "Send All Voice Samples###SYNTH.Voice.ImportAll";
     constexpr auto cancel = "Cancel##SYNTH.Voice.Cancel";
     ImGuiMCP::Spacing();
@@ -860,7 +860,7 @@ inline void draw_voice_import_controls() {
     const float send_width = stack ? inner : primary_width;
     const float cancel_width = stack ? inner : secondary_width;
     const float height = std::max(48.0f * scale, primary.y + 12.0f * scale);
-    ImGuiMCP::CalcTextSize(&title, "Voice Import", nullptr, false, inner);
+    ImGuiMCP::CalcTextSize(&title, "Import Game Voices", nullptr, false, inner);
     const float columns = inner - actions - 2.0f * gap;
     const float title_width = std::max({125.0f * scale, title.x, columns / 3.0f});
     const bool wide = area.x > 630.0f * scale && columns >= title_width + 125.0f * scale;
@@ -871,16 +871,18 @@ inline void draw_voice_import_controls() {
     const float buttons_y = top + (wide ? (row - height) * 0.5f : row + gap);
     const float bottom = wide ? top + row : buttons_y + height + (stack ? height + gap : 0.0f);
 
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.65f, 0.85f, 0.68f, 1.0f});
+    // Fallout 4 HUD green (Pip-Boy default 26,255,128) at full strength for headings, dimmer for readback.
+    constexpr float hue_r = 26.0f / 255.0f, hue_g = 1.0f, hue_b = 128.0f / 255.0f;
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{hue_r, hue_g, hue_b, 1.0f});
     ImGuiMCP::SetCursorPos(ImGuiMCP::ImVec2{left, top + (wide ? (row - title.y) * 0.5f : 0.0f)});
     ImGuiMCP::PushTextWrapPos(left + inner);
-    ImGuiMCP::TextUnformatted("Voice Import");
+    ImGuiMCP::TextUnformatted("Import Game Voices");
     ImGuiMCP::PopTextWrapPos();
     ImGuiMCP::PopStyleColor();
 
     const float message_x = wide ? left + title_width + gap : left;
     ImGuiMCP::SetCursorPos(ImGuiMCP::ImVec2{message_x, top + (wide ? (row - readback.y) * 0.5f : title.y + gap)});
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.73f, 0.73f, 0.74f, 1.0f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{hue_r, hue_g, hue_b, 0.72f});
     ImGuiMCP::PushTextWrapPos(message_x + wrap);
     ImGuiMCP::TextUnformatted(message);
     ImGuiMCP::PopTextWrapPos();
@@ -888,10 +890,10 @@ inline void draw_voice_import_controls() {
 
     ImGuiMCP::SetCursorPos(ImGuiMCP::ImVec2{wide ? left + inner - actions : left, buttons_y});
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_FramePadding, ImGuiMCP::ImVec2{4.0f, 4.0f});
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.95f, 0.94f, 0.91f, 1.0f});
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Button, ImGuiMCP::ImVec4{0.53f, 0.78f, 0.60f, 0.13f});
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonHovered, ImGuiMCP::ImVec4{0.53f, 0.78f, 0.60f, 0.28f});
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonActive, ImGuiMCP::ImVec4{0.53f, 0.78f, 0.60f, 0.42f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{hue_r, hue_g, hue_b, 1.0f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Button, ImGuiMCP::ImVec4{hue_r, hue_g, hue_b, 0.10f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonHovered, ImGuiMCP::ImVec4{hue_r, hue_g, hue_b, 0.32f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonActive, ImGuiMCP::ImVec4{hue_r, hue_g, hue_b, 0.50f});
     if (ImGuiMCP::Button(send, ImGuiMCP::ImVec2{send_width, height})) {
         (void)voice_import.request(VoiceAction::import_all,ticket);
     }
@@ -915,7 +917,7 @@ inline void draw_voice_import_controls() {
     const float card_height = bottom + inset - origin.y;
     ImGuiMCP::ImDrawListManager::AddRect(ImGuiMCP::GetWindowDrawList(), screen,
         ImGuiMCP::ImVec2{screen.x + area.x, screen.y + card_height},
-        ImGuiMCP::GetColorU32(ImGuiMCP::ImVec4{0.67f, 0.71f, 0.73f, 0.42f}), 4.0f, 0, 1.0f);
+        ImGuiMCP::GetColorU32(ImGuiMCP::ImVec4{hue_r, hue_g, hue_b, 0.55f}), 0.0f, 0, 1.0f);
     ImGuiMCP::SetCursorPos(origin);
     ImGuiMCP::Dummy(ImGuiMCP::ImVec2{area.x, card_height});
 }
@@ -949,7 +951,7 @@ inline void __stdcall render_world() { draw_page(pages[4]); }
 // Keep the import queue and its progress available even before settings are published.
 inline void __stdcall render_status() {
     const auto status = ChatPanel::get().status();
-    ImGuiMCP::SeparatorText("Status When Read");
+    ImGuiMCP::SeparatorText("Status When Opened");
     if (status.session) ImGuiMCP::TextWrapped("%s", ChatPanel::statusLine(status).c_str());
     else ImGuiMCP::TextDisabled("No active session.");
     draw_page(pages[5]);
@@ -1380,7 +1382,7 @@ inline void __stdcall render_status_hud() {
     };
     const auto pending = std::to_string(status.pending);
     const auto queued = std::to_string(status.queued);
-    const float value_width = width - 26.0f - std::max({measure("Speaking"), measure("Pending"), measure("Queued")});
+    const float value_width = width - 26.0f - std::max({measure("Speaking"), measure("Pending"), measure("Waiting")});
     if (value_width < std::max({measure("..."), measure(pending.c_str()), measure(queued.c_str())}) ||
         measure("Not connected") > width - 20.0f) return;
 
@@ -1406,30 +1408,34 @@ inline void __stdcall render_status_hud() {
     ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{width, card.height}, ImGuiMCP::ImGuiCond_Always);
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowPadding, ImGuiMCP::ImVec2{10.0f, 9.0f});
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_ItemSpacing, ImGuiMCP::ImVec2{6.0f, 5.0f});
-    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowRounding, 3.0f);
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_WindowBg, ImGuiMCP::ImVec4{0.0f, 0.0f, 0.0f, 0.60f});
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.95f, 0.94f, 0.91f, 1.0f});
+    // Fallout 4 HUD look: one green hue (Pip-Boy default 26,255,128), square card with a thin line.
+    const auto hue = [](float alpha) { return ImGuiMCP::ImVec4{26.0f / 255.0f, 1.0f, 128.0f / 255.0f, alpha}; };
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_WindowBg, ImGuiMCP::ImVec4{0.0f, 0.02f, 0.01f, 0.62f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, hue(1.0f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Border, hue(0.45f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Separator, hue(0.45f));
     if (ImGuiMCP::Begin("##SYNTH.StatusHud", nullptr,
                         ImGuiMCP::ImGuiWindowFlags_NoDecoration | ImGuiMCP::ImGuiWindowFlags_NoInputs |
                             ImGuiMCP::ImGuiWindowFlags_NoSavedSettings |
                             ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing | ImGuiMCP::ImGuiWindowFlags_NoNav)) {
         ImGuiMCP::TextUnformatted("SYNTH");
-        const auto accent = ImGuiMCP::ImVec4{0.65f, 0.85f, 0.68f, 1.0f};
-        if (status.connected) ImGuiMCP::TextColored(accent, "Connected");
+        if (status.connected) ImGuiMCP::TextColored(hue(0.72f), "Connected");
         else ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.45f, 0.35f, 1.0f}, "Not connected");
         ImGuiMCP::Separator();
         const auto fact = [&](const char* label, const char* value) {
-            ImGuiMCP::TextColored(ImGuiMCP::ImVec4{0.73f, 0.73f, 0.74f, 1.0f}, "%s", label);
+            ImGuiMCP::TextColored(hue(0.62f), "%s", label);
             ImGuiMCP::SameLine(width - 10.0f - measure(value));
             ImGuiMCP::TextUnformatted(value);
         };
         fact("Speaking", speaker.c_str());
         fact("Pending", pending.c_str());
-        fact("Queued", queued.c_str());
+        fact("Waiting", queued.c_str());
     }
     ImGuiMCP::End();
-    ImGuiMCP::PopStyleColor(2);
-    ImGuiMCP::PopStyleVar(3);
+    ImGuiMCP::PopStyleColor(4);
+    ImGuiMCP::PopStyleVar(4);
 }
 
 inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type type) {

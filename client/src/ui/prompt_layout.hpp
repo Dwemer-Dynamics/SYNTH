@@ -5,6 +5,36 @@
 
 namespace synth::ui::detail {
 
+// Fallout 4 HUD look for the flat prompts: one green hue (Pip-Boy default 26,255,128), near-black panel,
+// square 1px lines. Push before begin_prompt_window and pop after End.
+inline constexpr int prompt_theme_colors = 13;
+inline constexpr int prompt_theme_vars = 4;
+inline void push_prompt_theme() {
+    constexpr float r = 26.0f / 255.0f, g = 1.0f, b = 128.0f / 255.0f;
+    const auto hue = [](float alpha) { return ImGuiMCP::ImVec4{r, g, b, alpha}; };
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, hue(1.0f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_WindowBg, ImGuiMCP::ImVec4{0.01f, 0.03f, 0.02f, 0.94f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ChildBg, ImGuiMCP::ImVec4{0.0f, 0.0f, 0.0f, 0.0f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Border, hue(0.55f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_TitleBg, ImGuiMCP::ImVec4{0.01f, 0.06f, 0.03f, 1.0f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_TitleBgActive, ImGuiMCP::ImVec4{0.01f, 0.06f, 0.03f, 1.0f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Separator, hue(0.45f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Button, hue(0.10f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonHovered, hue(0.32f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonActive, hue(0.50f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_NavHighlight, hue(1.0f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ScrollbarGrab, hue(0.45f));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ScrollbarGrabHovered, hue(0.75f));
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_FrameRounding, 0.0f);
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_FrameBorderSize, 1.0f);
+}
+inline void pop_prompt_theme() {
+    ImGuiMCP::PopStyleVar(prompt_theme_vars);
+    ImGuiMCP::PopStyleColor(prompt_theme_colors);
+}
+
 // Keep the framework title, close button and auto-fit lifecycle. End even when Begin returns false.
 inline bool begin_prompt_window(const char* title, bool* open, const ImGuiMCP::ImGuiViewport& viewport, float scale) {
     const auto width = std::min(520.0f * scale, std::max(1.0f, viewport.WorkSize.x - 48.0f));
