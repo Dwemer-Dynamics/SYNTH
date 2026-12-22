@@ -766,8 +766,8 @@ void pump_runtime_impl() {
                     session->pump_save_rollback(std::move(playthrough), runtime->generation().value(),
                         !menu_mode && !player_in_combat && !VrApproval::pending(),
                         [](const synth::RollbackPrompt::Offer& offer) {
-                            const auto shown = synth::adapters::commonlib::show_message_box("SYNTH", synth::RollbackPrompt::message(offer),
-                                {"Keep", "Delete", "Later"}, [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
+                            const auto shown = synth::adapters::commonlib::show_message_box(synth::RollbackPrompt::title(offer), synth::RollbackPrompt::message(offer),
+                                synth::RollbackPrompt::buttons(offer), [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
                             spdlog::info("SYNTHVR save rollback: {} events after the loaded save {}", offer.events,
                                 shown ? "asked" : "not asked (no message box)");
                         });

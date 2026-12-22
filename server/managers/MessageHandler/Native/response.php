@@ -538,7 +538,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         'capability' => $capability,
         'actor' => $actor,
         'arguments' => (object)$arguments,
-        'deadline_ms' => $nativeTarget && $capability==='action.open_inventory' ? 120000 : ($nativeTarget && $capability==='action.attack' ? 5000 : ($capability==='action.barter' ? \Synth\Managers\ActionsManager\TradeOffer::DEADLINE_MS : 30000)),
+        'deadline_ms' => $nativeTarget && $capability==='action.open_inventory' ? 120000 : ($nativeTarget && $capability==='action.attack' ? 5000 : (in_array($capability, ['action.barter', 'action.take_caps_from_player'], true) ? \Synth\Managers\ActionsManager\TradeOffer::DEADLINE_MS : 30000)),
         'server_code' => $serverCode,
     ];
     if ($target !== null) {
