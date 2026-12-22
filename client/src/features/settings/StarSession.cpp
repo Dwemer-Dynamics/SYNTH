@@ -71,7 +71,7 @@ bool StarSession::read(Id argOpening, Id argRequest, Deadline argEnd) {
 
 bool StarSession::edit(Id argOpening, Id argBase, std::string argBits) {
     if (!current(argOpening) || globals->request != argBase || globals->edit.empty() ||
-        argBits.size() != 8 || argBits.find_first_not_of("01") != argBits.npos) return false;
+        !NativeGlobals::validCode(argBits)) return false;
     // Explicitly editing after a conflict rebases against the displayed stored switches.
     view.baseline = view.observed;
     view.conflict = false;
@@ -134,7 +134,7 @@ bool StarSession::submit(Kind argKind, Deadline argEnd, std::optional<NativeStar
         if (token.is_cancelled() || !matches(live(), bound) || NativeStars::Clock::now() >= work->end ||
             request.size() > 1024) return;
         auto reply = send(Request{request, token, bound, work->kind, work->end});
-        if (reply.second.size() <= 2048 && !token.is_cancelled() && matches(live(), bound))
+        if (reply.second.size() <= 4096 && !token.is_cancelled() && matches(live(), bound))
             work->reply = std::move(reply);
     };
     if (saving || argKind == Kind::change)
@@ -192,7 +192,7 @@ std::optional<StarSession::View> StarSession::pump() {
         // ordinary decoder strict and never publish the acknowledgement to the page.
         std::string offer;
         if (!saving) {
-            auto reply = json::parse(body, {2048, 3, 128, 1, 14});
+            auto reply = json::parse(body, {4096, 3, 128, 1, 40});
             if (reply.find("stars")) {
                 if (!reply.find("edit") || !reply.find("favorites")) return {};
                 const auto& stars = reply.find("stars")->as_string();
@@ -205,10 +205,7 @@ std::optional<StarSession::View> StarSession::pump() {
             }
         }
         auto projection = json::parse(snapshot->decode(body, work->expected));
-        std::string bits;
-        for (auto key : {"BGL_ENABLED", "BGL_AUTO_ENROLL", "BGL_ENCOUNTERS", "BGL_LIFE_ENABLED",
-                         "BGL_LIFE_LETTERS", "BGL_CONVERSATIONS", "BGL_DRIVE", "BGL_ECONOMY"})
-            bits += projection.find("values")->find(key)->as_bool() ? '1' : '0';
+        const auto bits = NativeGlobals::encode(*projection.find("values"));
         if (!valid()) return {};
         if (!snapshot->edit.empty() && snapshot->edit == lastEdit) return {};
         // The switch stamp stays in the snapshot. The codec sees only the negotiated offer.

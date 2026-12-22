@@ -368,7 +368,8 @@ pn::NativePlayerEvent player_event(const json::Value& v, const pn::EventContext&
     t.kind = kind == "level_up" ? core::PlayerEventKind::level_up :
              kind == "combat_end" ? core::PlayerEventKind::combat_end : core::PlayerEventKind::party_changed;
     const auto sample = [&](const json::Value& s, core::SnapshotClock::time_point at) {
-        return core::PlayerEventSample{core::RuntimeGeneration::from_value(c.generation), core::RuntimeVariant::flat, form(player.form_id),
+        return core::PlayerEventSample{core::RuntimeGeneration::from_value(c.generation),
+            c.runtime_variant == "vr" ? core::RuntimeVariant::vr : core::RuntimeVariant::flat, form(player.form_id),
             player.origin_plugin, player.playthrough_id, at, u64(s, "game_time_ticks"), static_cast<std::int16_t>(u64(s, "level")),
             boolean(s, "in_combat")};
     };
