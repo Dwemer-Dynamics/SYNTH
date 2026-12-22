@@ -14,7 +14,8 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
     let displayed, home, fromWheel, profile;
     // The roster as shown, the menu's NPC, the one pending row action, an open Remove question and per-NPC Run notes.
     let shown = [], wheelIndex = -1, targetName = '', targetKnown = false, targetEnrolled = false, writing = null;
-    let confirming = '';
+    // proven: the server answered that the menu's NPC is enrolled, for hosts that cannot mark its row.
+    let confirming = '', refocus = null, proven = false;
     const notes = new Map();
 
     function clear() {
@@ -36,7 +37,8 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
         shown = [];
         wheelIndex = -1;
         targetKnown = targetEnrolled = false;
-        writing = null;
+        writing = refocus = null;
+        proven = false;
         notes.clear();
         pending = slot = page = 0;
         restoreRow = false;
@@ -241,10 +243,17 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
             notes.set(done.form, {message, refused: !['queued', 'already_pending'].includes(data.outcome)});
             writeStatus.textContent = '';
         } else writeStatus.textContent = message;
-        drawRows();
+        // The server proved the NPC is enrolled even when the host could not mark its row.
+        if (data.outcome === 'already_enrolled' || data.outcome === 'enrolled') proven = targetEnrolled = true;
+        else if (data.outcome === 'removed') proven = false;
         renderTarget();
-        if (hadFocus) focusRow(done.form, done.kind === 'run' ? '.life-run' : '.life-open');
-        if (reread.includes(data.outcome) && !slot) read('roster');
+        // The History tab keeps its entries; the roster note shows when the player returns.
+        if (slot) return;
+        drawRows();
+        refocus = hadFocus || done.kind === 'enrol' ? {form: done.form, selector: done.kind === 'run' ? '.life-run' : '.life-open'} : null;
+        if (refocus) focusRow(refocus.form, refocus.selector);
+        if (reread.includes(data.outcome)) read('roster');
+        else refocus = null;
     }
 
     function renderRoster(rows, binding) {
@@ -400,9 +409,16 @@ function createLifeReader(byId, send, menu, close, dashboard, act) {
             const matched = Number.isInteger(data.wheelSlot) && data.wheelSlot > 0 && data.wheelSlot <= size;
             wheelIndex = fromWheel && matched ? data.wheelSlot - 1 : -1;
             targetKnown = true;
-            targetEnrolled = matched;
+            targetEnrolled = matched || proven;
             renderRoster(data.rows, {roster: data.roster});
             renderTarget();
+            // Keep the player's place after a row action reread; a removed row falls back to the next one or the tab.
+            if (refocus && (!document.activeElement || document.activeElement === document.body || !panel.contains(document.activeElement))) {
+                const line = [...list.children].find(item => item.dataset.form === refocus.form);
+                if (line) focusRow(refocus.form, refocus.selector);
+                else (list.querySelector('.life-open') || (enrol.hidden ? roster : enrol)).focus({preventScroll: true});
+            }
+            refocus = null;
             if (restoreRow && document.activeElement === roster && actor.value === selectedForm)
                 list.children[actor.selectedIndex]?.querySelector('.life-open').focus();
             if (fromWheel && matched) {

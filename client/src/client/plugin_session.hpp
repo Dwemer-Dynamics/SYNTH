@@ -535,7 +535,8 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
-    // A row action: 200 with this request's outcome, 400 refused, anything else unknown (it may have been stored).
+    // A row action: 200 with this request's outcome, 400 refused, 409 not sent (a stale receipt is refused before any
+    // write, locally or by the server), anything else unknown (it may have been stored).
     bool write_life(BglWrite write, const std::shared_ptr<const void>& opening, core::CancellationToken child,
                     std::function<void(std::optional<std::string>)> publish) {
         const auto receipt = diary_receipt(child).value_or(SynthClient::ContextReceipt{});
@@ -550,6 +551,7 @@ public:
                     const auto [status, body] = client_.post_chat_panel("bgl/action", json::write(request), receipt, child);
                     if (status == 200) outcome = BglWrite::decode(body, request);
                     else if (status == 400) outcome = "refused";
+                    else if (status == 409) outcome = "not_sent";
                 } catch (const std::exception&) {}
                 publish(std::move(outcome));
             }) == tasks::SubmitResult::accepted;

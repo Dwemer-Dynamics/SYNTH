@@ -556,7 +556,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return life.start(*owner, *event.life, target.session, previous.serial);
     }
     if (event.life_write) {
-        if (scene->player().playthrough_id() != target.playthrough_id || frozen.empty()) return false;
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        if (frozen.empty()) return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
         // A stale slot or a second action while one is pending is answered as not sent; the menu stays open.
         if (life.startWrite(*owner, *event.life_write, target.session, previous.serial, frozen.front())) return true;
         return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
@@ -698,6 +699,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (previous != codec.opening()) {
         diary = {};
         life.back();
+        life.cancelWrite();
         life.receipt.reset();
         expected_echo.clear();
         next_probe = Clock::now();
@@ -1031,6 +1033,7 @@ void close() noexcept {
     panels.close(codec);
     diary = {};
     life.back();
+    life.cancelWrite();
     life.receipt.reset();
     saved.reset();
     recipient.reset();

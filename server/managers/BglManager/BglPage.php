@@ -184,21 +184,31 @@ final class BglPage
         $doing = '';
         if ($rule['drive'] !== 'none' && $live['load'] !== null) {
             $since = $live['load']['gamets'] - BglInnerLife::GAMETS_PER_DAY;
-            foreach (BglActivity::recent(null, $pt, $form, $live['load'], $since, 1) as $act) {
-                if ($act['status'] === 'done' && !$act['as_other']) {
+            foreach (BglActivity::recent(null, $pt, $form, $live['load'], $since, 10) as $act) {
+                // The newest of its own done choices; a merchant's side of another NPC's deal or a refusal is skipped.
+                if ($state === 'own' && $act['status'] === 'done' && !$act['as_other']) {
                     $state = $act['action'] === 'travel' ? 'travel' : 'stay';
                     $where = $act['place_name'] !== '' ? $act['place_name'] : 'an unknown place';
                     $doing = $state === 'travel' ? 'To ' . $where : (self::STAY_WORDS[$act['action']] ?? 'At') . ' ' . $where;
                 }
             }
         }
-        if ($state === 'own' && $live['minute'] !== null) {
-            $running = BglRoster::runningRoutine($pt, $form, $plugin, $live['minute']);
-            if ($running !== null) {
-                $doing = (self::STAY_WORDS[$running['activity']] ?? 'At') . ' ' . $running['place'];
+        // The routine entry running at the game's minute, as BglRoster::runningRoutine() finds it, from the entries read above.
+        $minute = $live['minute'];
+        if ($state === 'own' && $minute !== null) {
+            foreach ($own as $entry) {
+                $start = $entry['start_minute'];
+                $end = $entry['end_minute'];
+                if ($entry['place'] !== null && ($start < $end ? $minute >= $start && $minute < $end : $minute >= $start || $minute < $end)) {
+                    $doing = (self::STAY_WORDS[$entry['activity']] ?? 'At') . ' ' . $entry['place'];
+                    break;
+                }
             }
         }
-        $place = $row['seen_at'] === null ? '' : trim((string) ($row['location_name'] ?? $row['cell_name'] ?? $row['worldspace_name'] ?? ''));
+        $place = '';
+        foreach ($row['seen_at'] === null ? [] : ['location_name', 'cell_name', 'worldspace_name'] as $column) {
+            $place = $place !== '' ? $place : trim((string) ($row[$column] ?? ''));
+        }
         $run = $live['runs'][$form] ?? null;
         $loaded = $row['loaded'];
 

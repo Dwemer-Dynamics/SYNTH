@@ -41,13 +41,14 @@ class MenuLife final {
     bool more{};
 
     void cancel();
-    void cancelWrite();
     bool prepare(const Action& argAction, const core::CancellationToken& argSession, std::uint64_t argOpening);
 
 public:
     std::shared_ptr<const void> receipt;
     ~MenuLife();
     void back();
+    // Drop a pending row action's outcome when the menu closes; a sent request cannot be recalled.
+    void cancelWrite();
 
     // A dashboard command must belong to the currently displayed tab, even during a read.
     bool ownsTab(std::uint64_t argOpening, bool argHistory) const {
@@ -97,7 +98,10 @@ public:
         if (!argOwner.write_life(std::move(write), receipt, writeChild->token(), [slot = writing](std::optional<std::string> argOutcome) {
                 slot->outcome = std::move(argOutcome);
                 slot->done.store(true, std::memory_order_release);
-            })) writing->done.store(true, std::memory_order_release);
+            })) {
+            writing->outcome = "not_sent";
+            writing->done.store(true, std::memory_order_release);
+        }
         return true;
     }
 
