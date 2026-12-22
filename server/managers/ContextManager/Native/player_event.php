@@ -82,7 +82,7 @@ function synthPersistPlayerEvent($db, array $event): void
 {
     $payload=$event['payload'];
     if (!isset($payload['player_event'])) return;
-    if (($event['protocol_version'] ?? 1)!==2 || ($event['runtime_variant'] ?? '')!=='flat'
+    if (($event['protocol_version'] ?? 1)!==2 || (($event['runtime_variant'] ?? '')!=='flat' && !\Synth\Managers\ContextManager\VrPlayerEvents::admits($event))
         || !in_array('context.player_events',$event['capabilities'] ?? [],true)) throw new DomainException('player_events_capability_required');
     $transition=synthValidatePlayerEvent($payload['player_event']);
     $player=array_intersect_key($payload['player'],array_flip(['form_id','origin_plugin','playthrough_id']));

@@ -104,7 +104,7 @@ function synthPlayerReactionOwner(array $event, array $context, array $capabilit
 {
     $target=$context['target'];$player=$context['player'];
     $eventId=$event['payload']['event_id'] ?? null;
-    if (($event['protocol_version'] ?? 1)!==2 || ($event['runtime_variant'] ?? '')!=='flat'
+    if (($event['protocol_version'] ?? 1)!==2 || (($event['runtime_variant'] ?? '')!=='flat' && !\Synth\Managers\ContextManager\VrPlayerEvents::admits($event))
         || count(array_diff($capabilities,$event['capabilities'] ?? []))!==0
         || !is_string($eventId) || !preg_match('/^player:[1-9][0-9]{0,15}$/D',$eventId)
         || intval(substr($eventId,7))>9007199254740991

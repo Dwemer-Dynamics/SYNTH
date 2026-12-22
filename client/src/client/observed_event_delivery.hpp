@@ -411,7 +411,9 @@ public:
                         std::nullopt, {}, {}, nullptr, {}, {}, capture);
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                     if (result.status == RequestStatus::complete) {
-                        if (world_events_.finish(capture, true) && capture->scene->variant() == core::RuntimeVariant::flat)
+                        // VR remarks only once its world event grant also negotiated event comments.
+                        if (world_events_.finish(capture, true) && (capture->scene->variant() == core::RuntimeVariant::flat ||
+                                client_.event_comments_ready()))
                             note_world_reaction(capture->events);
                         world_event_failure_reported_.store(false, std::memory_order_release);
                     } else if (result.status == RequestStatus::http_failure && result.http_status >= 400 &&

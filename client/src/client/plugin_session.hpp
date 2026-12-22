@@ -360,7 +360,8 @@ public:
                            reading_.clear();
                        }}},
           diary_{{configuration_, client_, network_, context_, terminal_, runtime_paused_, halting_, cancellation_.token(),
-                  variant == core::RuntimeVariant::flat && rest_events_available,
+                  // VR passes its observer quest's rest edges here; flat its native rest hooks.
+                  rest_events_available,
                   [this](std::string message) { push_notification(std::move(message)); }}},
           vision_{{configuration_, client_, network_, requests_, context_, dialogue_, observations_,
                    terminal_, runtime_paused_, halting_, cancellation_.token(),
@@ -1587,8 +1588,8 @@ public:
         // The companion opt-in owns combat ends, so the generic path cannot bypass participation evidence.
         const auto* event = configuration_.behavior.companion_combat_comments
             ? observations_.player_reaction_without_combat_end(now) : observations_.player_reaction(now);
-        if (!event || !snapshot || !client_.player_reactions_ready() || snapshot->variant() != core::RuntimeVariant::flat ||
-            snapshot->player().in_combat() ||
+        // VR is admitted only by its own grant (context.vr_player_events.v1), which player_reactions_ready() already reflects.
+        if (!event || !snapshot || !client_.player_reactions_ready() || snapshot->player().in_combat() ||
             dialogue_.recording() || runtime_paused() || terminal_.load(std::memory_order_acquire) ||
             !client_.ready() || !speech_.playback_idle() || speech_.jobs_active() ||
             requests_.responses() != 0 || actions_.active() != 0 ||
@@ -1637,7 +1638,8 @@ public:
     // A companion's comment on an acknowledged world event (downed, an exchange, a pickup, furniture). The client offers
     // every idle NPC nearby and the server picks who speaks, or no one.
     [[nodiscard]] bool maybe_trigger_world_reaction(Snapshot snapshot, core::SnapshotClock::time_point now) {
-        if (!snapshot || snapshot->variant() != core::RuntimeVariant::flat || !client_.event_comments_ready() ||
+        // VR negotiates event comments only beside its world event grant (context.world_events.vr.v1).
+        if (!snapshot || !client_.event_comments_ready() ||
             !observations_.world_events_ready() || snapshot->player().in_combat() ||
             dialogue_.recording() || runtime_paused() || terminal_.load(std::memory_order_acquire) ||
             !client_.ready() || !speech_.playback_idle() || speech_.jobs_active() ||
@@ -1680,9 +1682,10 @@ public:
     // Game thread: the player is in a conversation of their own, so the lines heard so far never pair.
     void reset_overheard() { observations_.reset_overheard(); }
 
-    // Flat only: the remembered party and its single party_changed event; see PlayerEventSampler::observe_party.
+    // The remembered party and its single party_changed event (flat, and VR under its player event grant); see
+    // PlayerEventSampler::observe_party.
     void observe_party(const Snapshot& snapshot) {
-        if (!snapshot || snapshot->variant() != core::RuntimeVariant::flat ||
+        if (!snapshot || (snapshot->variant() != core::RuntimeVariant::flat && !client_.player_events_ready()) ||
             snapshot->generation() != cancellation_.token().generation()) return;
         observations_.observe_party(*snapshot);
     }
@@ -1690,7 +1693,8 @@ public:
     // Opt-in flat postcombat remark; see core/companion_combat_comment.hpp. Every captured scene adds
     // encounter evidence and revalidates the owned remark. Only that child source is cancelled here.
     void observe_companion_encounter(const Snapshot& snapshot) {
-        if (!snapshot || !configuration_.behavior.companion_combat_comments || snapshot->variant() != core::RuntimeVariant::flat ||
+        if (!snapshot || !configuration_.behavior.companion_combat_comments ||
+            (snapshot->variant() != core::RuntimeVariant::flat && !client_.companion_comments_ready()) ||
             snapshot->generation() != cancellation_.token().generation()) return;
         observations_.observe_combat_participants(*snapshot);
         if (!companion_remark_) return;
@@ -1717,8 +1721,7 @@ public:
     // The newest acknowledged end is decided once after continuous quiet: admitted, or dropped when busy or unproven.
     [[nodiscard]] bool maybe_trigger_companion_comment(Snapshot snapshot, core::SnapshotClock::time_point now,
                                                       bool admission_blocked = false) {
-        if (!snapshot || !configuration_.behavior.companion_combat_comments || snapshot->variant() != core::RuntimeVariant::flat ||
-            !client_.companion_comments_ready()) return false;
+        if (!snapshot || !configuration_.behavior.companion_combat_comments || !client_.companion_comments_ready()) return false;
         const auto* end = observations_.latest_combat_end(now);
         if (!end || snapshot->generation() != end->after.generation || snapshot->player().form_id() != end->after.form_id ||
             snapshot->player().origin_plugin() != end->after.origin_plugin ||
