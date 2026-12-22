@@ -17,8 +17,10 @@ No game scripts or other mods' compiled scripts are included. Shared PEX structu
 does not establish VR VM or headset compatibility; those checks remain separate.
 
 Required external installs are not included: Fallout 4 VR 1.2.72, F4SEVR 0.6.21, and VR
-Address Library v1.13.1. Runtime compatibility has not been proven until the corresponding
+Address Library v1.14.0. Runtime compatibility has not been proven until the corresponding
 Windows and in-headset acceptance matrix succeeds.
+With VR Address Library v1.13.1, companion orders, the wrist menus, inventory exchange
+and world events stay off, because that release lacks addresses they need.
 
 F4SE Menu Framework does not support Fallout 4 VR, so this lane ships no chatbox window or
 SYNTH Control menu. Every setting and hotkey can be set in SYNTH_custom.ini. With MCM VR

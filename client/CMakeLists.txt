@@ -198,7 +198,7 @@ if(SYNTH_BUILD_VR)
     message(FATAL_ERROR
       "SYNTHVR requires the pinned CommonLibF4VR source. Set "
       "SYNTH_COMMONLIBF4VR_SOURCE_DIR or enable SYNTH_FETCH_VR_DEPENDENCIES. "
-      "F4SEVR 0.6.21 and VR Address Library v1.13.1 are required external runtime installs, not vendored inputs.")
+      "F4SEVR 0.6.21 and VR Address Library v1.14.0 are required external runtime installs, not vendored inputs.")
   endif()
 
   if(NOT TARGET CommonLibF4)

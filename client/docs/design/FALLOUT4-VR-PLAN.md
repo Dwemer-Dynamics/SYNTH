@@ -24,8 +24,8 @@ advertised as VR-compatible merely because both processes are x64.
 The VR dependency pin candidates inspected for this plan are:
 
 - `ArthurHub/CommonLibF4VR@1c7b4fc860261eabad9f044e336965c26abe8ee6`;
-- VR Address Library release `v1.13.1`, tag commit
-  `8f8d65e5941c17c88576e7b1185f26ea337f068f`;
+- VR Address Library release `v1.14.0`, tag commit
+  `124e4b18590dfa39efaa204864af961f5b87233e` (was `v1.13.1`; see [VR address IDs](#vr-address-ids));
 - FRIK design/API reference `rollingrock/Fallout-4-VR-Body@81239d99663bde447480b8098c1b400ef250d798`;
 - CHIM dual-runtime design reference
   `Dwemer-Dynamics/CHIM@77c73ffb6bb32c226340bbda93b3aac5a7ad49f8`.
@@ -311,6 +311,67 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Reading text and save rollback | implemented, headset proof pending, off by default: `[VRContext] ReadingText` (`context.vr_reading_text.v1`, world book opens) and `SaveRollback` (game message box) | a world book's text reaches the server; Keep/Delete/Later after loading an older save on `1.2.72` |
 
 No row may inherit `IN-GAME PROVEN` from flat Fallout 4. VR proof is independently required.
+
+## VR address IDs
+
+Audited 2026-12-21. The CommonLibF4VR `AddressLibGen/mappings/id2offset` file is the flat Fallout 4
+ID table, so an ID found there proves nothing for VR. The VR data is `version-1-2-72-0.csv` from the
+VR Address Library release archives: v1.13.1 (93,858 IDs, SHA-256
+`a66a4010a6bd47a0b4b57ef3f76f5c310a969b2530e08b7c6e62962c625f6cfd`) and v1.14.0 (94,248 IDs, SHA-256
+`f429a82a6bbeae2827f20b847cd910ca35b9b41cfc3d506f5a8648fb3b53bfd8`). Every ID below has the same
+offset in both releases where both have it. SYNTHVR requires v1.14.0. Each feature checks its IDs
+in the loaded library at startup and stays off when one is missing, so on v1.13.1 companion orders,
+the wrist menus, inventory exchange, world events and book text stay off.
+
+| ID | Used by | v1.13.1 | v1.14.0 |
+| --- | --- | --- | --- |
+| 89563 | message box | yes | yes |
+| 166230 | world events, book text | **no** | yes |
+| 267930 | companion orders | yes | yes |
+| 277641 | inventory exchange, equipment, inventory reads | yes | yes |
+| 303410 | NPC actions, book text | yes | yes |
+| 343176 | book text | yes | yes |
+| 345043 | book text | yes | yes |
+| 422985 | NPC actions, companion orders, world events, book text | yes | yes |
+| 476687 | speech ray | yes | yes |
+| 484974 | speech categories | yes | yes |
+| 491493 | inventory exchange, equipment, inventory reads | yes | yes |
+| 507142 | wrist menus, inventory exchange, book text | yes | yes |
+| 523613 | book text | yes | yes |
+| 526783 | speech ray | yes | yes |
+| 547249 | speech ray | yes | yes |
+| 548587 | NPC actions, book text | yes | yes |
+| 556824 | fast-travel confirm | yes | yes |
+| 578487 | wrist menus, inventory exchange, world events, book text | yes | yes |
+| 652767 | book text | yes | yes |
+| 678665 | world events | **no** | yes |
+| 691815 | NPC actions, companion orders, world events, book text | yes | yes |
+| 711558 | companion orders | yes | yes |
+| 747470 | speech ray | yes | yes |
+| 847223 | companion orders | yes | yes |
+| 863406 | speech ray | yes | yes |
+| 901626 | voice handles | yes | yes |
+| 959572 | message box | yes | yes |
+| 967277 | inventory exchange, fast-travel confirm, NPC actions, companion orders, voice handles | yes | yes |
+| 988029 | equipment | yes | yes |
+| 996227 | NPC actions, companion orders | yes | yes |
+| 1049748 | speech facing | yes | yes |
+| 1095748 | equipment | yes | yes |
+| 1148686 | NPC actions, companion orders | yes | yes |
+| 1163005 | inventory exchange | yes | yes |
+| 1174340 | equipment | yes | yes |
+| 1204430 | wrist menus, inventory exchange, book text | yes | yes |
+| 1292493 | equipment | yes | yes |
+| 1326073 | speech ray | yes | yes |
+| 1372435 | wrist menus, inventory exchange, companion orders | **no** | yes |
+| 1376557 | inventory exchange, NPC actions, world events, book text | yes | yes |
+| 1390486 | book text | yes | yes |
+| 1573130 | fast-travel confirm | yes | yes |
+| 1573164 | fast-travel confirm, NPC actions, book text | yes | yes |
+| 1582181 | book text | yes | yes |
+
+Book text and message box are the VR10b sources (PR #704). The check covers IDs SYNTH names. CommonLibF4VR functions SYNTHVR calls were matched by name
+against the CommonLibF4VR IDs missing from v1.14.0; none matched. Headset proof is still pending.
 
 ## Server and protocol effects
 
