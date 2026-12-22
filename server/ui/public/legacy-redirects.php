@@ -25,6 +25,14 @@ $hubDrop = ['tab', 'embed', 'page', 'limit', 'offset', 'autorefresh', 'deleted',
 $tableDrop = array_merge($hubDrop, ['table', 'export']);
 
 return [
+    // The Roleplay tabs folded into CHIM's pages: Background Life's Map and History are one page, and the diary archive
+    // and calendar are the Diaries page.
+    '' => [
+        ['tab' => 'bglhistory', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=bgl&bgl_tab=history'],
+        ['tab' => 'bglmap', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=bgl'],
+        ['tab' => 'diaryarchive', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'role', 'q', 'playthrough', 'author', 'page']],
+        ['tab' => 'diarycalendar', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'month', 'date']],
+    ],
     // System Health (Control Panel > Diagnostics), the first page on the Slim/Twig pattern.
     'system_health.php' => [
         ['to' => '/?section=control&tab=health'],
@@ -177,12 +185,12 @@ return [
     'core/npc_report.php' => [['to' => '/configuration?tab=npc', 'drop' => ['tab', 'embed', 'npcid']]],
     // R13d: the diary archive (its author, role, save, search and page filters travel), the older diary log (its tools are
     // on SYNTH Diaries; its CSV modes download the diary CSV) and the image gallery.
-    'diaries.php' => [['to' => '/?section=roleplay&tab=diaryarchive']],
+    'diaries.php' => [['to' => '/?section=roleplay&tab=diaries']],
     'diarylog.php' => [
         ['match' => ['export' => 'csv'], 'to' => '/api/v1/roleplay/diaries.csv', 'root' => true],
         ['match' => ['export' => 'all_csv'], 'to' => '/api/v1/roleplay/diaries.csv', 'root' => true],
         // R13e: the classic Fallout calendar view opens the diary calendar.
-        ['match' => ['fallout' => 'true'], 'to' => '/?section=roleplay&tab=diarycalendar', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
+        ['match' => ['fallout' => 'true'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
         ['to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
     ],
     'image_gallery.php' => [['to' => '/?section=control&tab=gallery', 'drop' => ['tab', 'embed', 'picker']]],
