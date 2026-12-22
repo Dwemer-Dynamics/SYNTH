@@ -148,7 +148,8 @@ public:
                                                              bool background_places = false,
                                                              std::size_t capabilities_max = 128,
                                                              bool drunk_stumbles = false,
-                                                             bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false) {
+                                                             bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
+                                                             bool vr_npc_actions = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -410,6 +411,9 @@ public:
         // Keep the entire VR Wait grant together without displacing an existing order or observation.
         if (variant==core::RuntimeVariant::vr && orders_available && vr_wait && result.size()+4<=capabilities_max)
             append_wait_capabilities(result, variant, true);
+        // The seven VR NPC actions (VrNpcAction) as one grant, only while the adapter is ready and only when all fit.
+        if (variant == core::RuntimeVariant::vr && vr_npc_actions && result.size() + 7 <= capabilities_max)
+            append_npc_action_capabilities(result, variant, true);
         if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
             result.push_back("context.vr_journal.v1");
         if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)

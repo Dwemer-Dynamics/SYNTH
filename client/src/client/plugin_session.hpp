@@ -176,7 +176,8 @@ public:
                   bool observed_dialogue_available = false, bool orders_available = false,
                   bool reading_events_available = false, bool location_catalog_available = false,
                   bool world_events_available = false, bool readable_notes_available = false,
-                  bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false)
+                  bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
+                  bool vr_npc_actions = false)
         : dispatcher_{dispatcher},
           filler_variant_{variant},
           configuration_{std::move(configuration)},
@@ -202,7 +203,7 @@ public:
                           configuration_.behavior.name_addressing,
                           configuration_.behavior.background_places,
                           ContextPublication::capabilities_max_for(configuration_.server.base_url),
-                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait),
+                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait, vr_npc_actions),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,

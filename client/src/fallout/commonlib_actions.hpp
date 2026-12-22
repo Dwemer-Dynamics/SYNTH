@@ -8,6 +8,7 @@
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/VrEquipment.h"
 #include "fallout/vr/VrInventory.h"
+#include "fallout/vr/VrNpcAction.h"
 #else
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
@@ -661,7 +662,7 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::go_to_place:
     case runtime::RuntimeActionName::move_to:
 #if defined(SYNTH_WITH_F4SEVR)
-        return {runtime::RuntimeActionStatus::unsupported_runtime, "NPC actions require the flat Papyrus adapter"};
+        return VrNpcAction::apply(*actor, request);
 #else
         return FlatNpcAction::apply(*actor, request);
 #endif
