@@ -1,5 +1,18 @@
 # SYNTH developer handoff
 
+## Create Character
+
+The view (`character_creator.js`), the server (`POST /api/v1/character/creator`, `CharacterCreator`) and the
+`character.spawn` contract are in place. The tile appears only with the `characterCreator` capability, which no client
+grants yet. Still needed, flat first:
+- SYNTH.esp NPC bases that take only Traits from the Fallout4.esm face donors in `server/resources/creator.json` (one per
+  face and protection level, no factions, packages or outfit), built by `build_gameplay.py`.
+- A placement path (Papyrus `PlaceAtMe` in SYNTHWait or an engine call), the display name, worn and carried items,
+  relationship rank for the disposition, and runtime-actor registration that links the actor to the created profile.
+- The menu bridge: a `creator` codec action (the payload is JSON text in one string field, under 32 KiB), a
+  `character/creator` panel route, `creatorReply`, and the spawn ticket check. `generate` waits for a model, so it
+  must not hold the single network lane for its whole run.
+
 ## Optional VR journal
 
 Build the observer separately with the matching DLL. Older scripts still send four rows.

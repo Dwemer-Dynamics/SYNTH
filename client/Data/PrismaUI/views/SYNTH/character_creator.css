@@ -1,0 +1,107 @@
+/* Create Character shares the launcher frame and the Fallout 4 skin (menu.css tokens). Square lines, inverted highlight. */
+#master-modal.creating-character { width: min(1160px, 95vw); max-height: 94vh; }
+#master-modal.creating-character > .choices, #master-modal.creating-character > .menu-footer { display: none; }
+#creator-panel { min-height: 0; overflow-y: auto; padding: 20px 24px; text-align: left; color: var(--text); }
+#creator-panel .cc-toolbar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+#creator-panel .cc-toolbar h2 {
+    margin-right: auto;
+    color: var(--accent);
+    font: 700 1.3em var(--fo-font);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+#creator-panel #creator-list { width: min(19rem, 100%); }
+#creator-panel button, #creator-panel select, #creator-panel input, #creator-panel textarea { padding: 7px 10px; }
+#creator-panel button { text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+#creator-panel select { width: 100%; max-width: 100%; text-overflow: ellipsis; }
+#creator-panel textarea { display: block; width: 100%; min-height: 4rem; resize: vertical; }
+#creator-panel summary { cursor: pointer; }
+#creator-panel summary, #creator-message { color: var(--accent); margin-bottom: 8px; }
+#creator-panel select[data-protection], #creator-panel select[data-disposition] { text-transform: capitalize; }
+/* Square Pip-Boy check box instead of the browser's white one. */
+#creator-panel input[type=checkbox] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0 6px 0 0;
+    padding: 0;
+    vertical-align: -.15rem;
+    border: 1px solid var(--frame);
+    background: var(--surface);
+    cursor: pointer;
+}
+#creator-panel input[type=checkbox]:checked { border-color: var(--fo); background: var(--fo); box-shadow: inset 0 0 0 2px var(--surface); }
+#creator-panel .cc-identity { display: grid; gap: 12px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 12px; }
+#creator-panel .cc-identity label { grid-column: span 2; display: grid; gap: 5px; align-content: start; }
+#creator-panel .cc-identity label:nth-child(n+4) { grid-column: span 3; }
+#creator-panel .cc-identity details { grid-column: 1 / -1; }
+#creator-panel .cc-identity details textarea { margin-bottom: 8px; }
+#creator-panel button[aria-pressed=true], #creator-panel .cc-primary:enabled { background: var(--wash); border-color: var(--fo); color: var(--fo); }
+#creator-panel :is(button[aria-pressed=true], .cc-primary, .cc-idea button):is(:hover, :focus):enabled { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); }
+/* Reload Saved reloads the draft, so it sits apart from the save buttons. */
+#creator-panel .char-create > .cc-actions > button:last-child { margin-left: auto; }
+@media (max-width: 760px) {
+    #creator-panel .cc-identity label { grid-column: 1 / -1; }
+}
+.char-create { min-width: 0; width: 100%; }
+.char-create [role=status] { color: var(--accent); margin: 4px 0 12px; }
+.char-create [role=status]:empty { display: none; }
+.char-create fieldset { border: 1px solid var(--line); min-width: 0; margin: 16px 0; padding: 16px; }
+.char-create legend, .char-create h3 {
+    color: var(--accent);
+    font: 700 1em var(--fo-font);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    margin: 16px 0 6px;
+}
+.char-create legend { margin: 0; padding: 0 6px; }
+.char-create .cc-actions, .char-create .cc-list > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.char-create .cc-actions :is(input, select), .char-create .cc-list span { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.char-create input[type=number] { width: 6rem; }
+.char-create small { display: block; font-size: .85em; line-height: 1.5; }
+.char-create .cc-list { max-height: 21rem; overflow: auto; }
+.char-create .cc-list > div { padding: 8px; margin: 0; border-bottom: 1px solid var(--line); background: var(--surface); }
+.char-create .cc-list > div:nth-child(even) { background: var(--surface-raised); }
+.char-create .cc-missing { margin: 10px 0; padding: 10px; border-left: 3px solid var(--warn); color: var(--warn); background: var(--surface-raised); overflow-wrap: anywhere; }
+.char-create .cc-unavailable span { color: var(--warn); }
+.char-create .cc-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: end; margin: 6px 0 12px; }
+.char-create .cc-options label { margin: 0; min-width: 0; display: grid; gap: 5px; }
+.char-create .cc-options :is(select, button) { margin: 0; min-height: 38px; }
+.char-create .cc-current { overflow-wrap: anywhere; line-height: 1.3; }
+@container (max-width: 34rem) {
+    .char-create .cc-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.char-create { container-type: inline-size; }
+
+/* Basic and Advanced share one editable draft. */
+#creator-panel .cc-basic .cc-advanced,
+#creator-panel .cc-basic .cc-identity,
+#creator-panel .cc-basic > fieldset,
+#creator-panel .char-create:not(.cc-basic) .cc-idea { display: none; }
+#creator-panel .cc-generator { margin-bottom: 16px; }
+#creator-panel .cc-mode, #creator-panel .cc-sections, #creator-panel .cc-idea {
+    display: flex; gap: 9px; align-items: center; flex-wrap: wrap; margin-bottom: 12px;
+}
+#creator-panel .cc-mode button { min-width: 7rem; }
+#creator-panel .cc-idea { margin-top: 20px; gap: 12px; }
+#creator-panel .cc-idea label { flex: 1 1 100%; color: var(--accent); }
+#creator-panel .cc-idea textarea { margin-top: 8px; line-height: 1.5; padding: 12px; }
+#creator-panel .cc-idea small { flex: 1 1 17rem; }
+#creator-panel .cc-idea button { min-width: 11rem; background: var(--wash); border-color: var(--fo); }
+#creator-panel .cc-sections button { text-transform: uppercase; }
+#creator-panel .cc-locks { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 9px; padding: 11px; border: 1px solid var(--line); background: var(--surface); }
+#creator-panel .cc-locks label { cursor: pointer; }
+#creator-panel .cc-review {
+    display: grid; grid-template-columns: 1fr minmax(11rem, 26%);
+    align-items: start; gap: 20px; padding: 16px 0; margin-bottom: 12px;
+    border-block: 1px solid var(--line); overflow-wrap: anywhere;
+}
+#creator-panel .cc-review-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+#creator-panel .cc-review h3 { margin: 0; font: 700 1.4em var(--fo-font); letter-spacing: .06em; text-transform: uppercase; }
+#creator-panel .cc-review strong { font-weight: normal; color: var(--muted); }
+#creator-panel .cc-review p { margin-top: 10px; line-height: 1.4; white-space: pre-line; }
+#creator-panel .cc-review .cc-current { border: 1px solid var(--line); padding: 10px; }
+@media (max-width: 760px) {
+    #creator-panel .cc-review { grid-template-columns: 1fr; }
+}

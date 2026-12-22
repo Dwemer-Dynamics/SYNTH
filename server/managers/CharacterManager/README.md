@@ -26,6 +26,25 @@ is still unlocked and every one of those fields is still empty, so authored text
 See the CharacterManager row in
 [docs/CHEVO-PARITY.md](../../docs/CHEVO-PARITY.md).
 
+## CharacterCreator
+
+Create Character in the in-game menu (CHIM 4's character creator, for Fallout 4), behind the native panel route
+`POST /api/v1/character/creator` (`{type: "character.creator", playthrough_id, session_id, request_id, operation, payload}`).
+Operations: `list`, `state`, `catalog`, `generate`, `create`, `save` and `spawn`, each for the loaded game only.
+
+- A created character is an ordinary `core_npc` profile of the playthrough (name, occupation, backstory, personality,
+  speech style, goal, voice, race, gender) plus its recipe in `core_character_creation`: face, disposition, protection,
+  outfit and up to 64 distinct items whose worn pieces share no slot.
+- The catalog is `resources/creator.json`, built from Fallout4.esm by `client/plugin/build_creator_catalog.py`: the
+  character-creation face presets (Human, both sexes), the five adult ghoul faces (male; Fallout 4 has no female one),
+  vanilla outfits whose pieces are playable named apparel, and playable named items. Voices are the generic vanilla voice
+  types plus any generic adult voice type Initialize SYNTH recorded.
+- `generate` asks the profile connector (`CORE_CONNECTOR_PROFILES`) once for a draft and stores nothing; locked fields
+  and sections not asked for keep the player's values.
+- `spawn` reserves one `creation_key` per character before the game is asked, so an uncertain answer is retried as the
+  same actor, and calls game RPC `character.spawn`. It is refused while the game does not offer that method; no client
+  offers it yet, so the menu keeps the Create Character tile hidden.
+
 ## DrunkState
 
 `DrunkState::forCurrentRequest()` adds a short `<drunk>` section to the answering NPC's prompt while it is drunk. An
