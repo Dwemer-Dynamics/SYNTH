@@ -227,8 +227,9 @@ public:
         if (!client_.ready() || terminal_.load(std::memory_order_acquire)) return false;
         {
             std::scoped_lock lock{mutex_};
-            if (!state_.ai_quests || quest_stop_.phase == utilities::QuestStopReadback::Phase::busy) return false;
+            if (!state_.ai_quests || ai_quest_stop_locked().phase == utilities::QuestStopReadback::Phase::busy) return false;
             quest_stop_ = {utilities::QuestStopReadback::Phase::busy, 0};
+            quest_stop_deadline_ = tasks::TaskLanes::Clock::now() + std::chrono::seconds{25}; // Queue deadline plus the 5 s request.
         }
         const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
             tasks::TaskLanes::Clock::now() + std::chrono::seconds{15}, session_,
@@ -257,10 +258,17 @@ public:
     [[nodiscard]] utilities::QuestStopReadback ai_quest_stop() const {
         std::scoped_lock lock{mutex_};
         if (!state_.ai_quests || !client_.ready() || terminal_.load(std::memory_order_acquire)) return {};
-        return quest_stop_;
+        return ai_quest_stop_locked();
     }
 
 private:
+    // A stop whose task expired in the queue, or never answered, counts as failed so the card can be used again.
+    utilities::QuestStopReadback ai_quest_stop_locked() const {
+        if (quest_stop_.phase == utilities::QuestStopReadback::Phase::busy && tasks::TaskLanes::Clock::now() >= quest_stop_deadline_)
+            quest_stop_ = {utilities::QuestStopReadback::Phase::failed, 0};
+        return quest_stop_;
+    }
+
     // Lost acknowledgement: a requested or held Everyone stays as unconfirmed intent; only an explicit Normal
     // choice drops it without a valid reply.
     static void retain_unconfirmed(State& state) {
@@ -276,7 +284,8 @@ private:
     const core::CancellationToken session_;
     mutable std::mutex mutex_;
     mutable State state_;
-    utilities::QuestStopReadback quest_stop_{utilities::QuestStopReadback::Phase::idle, 0};
+    mutable utilities::QuestStopReadback quest_stop_{utilities::QuestStopReadback::Phase::idle, 0};
+    tasks::TaskLanes::Clock::time_point quest_stop_deadline_{};
 };
 
 }  // namespace synth::client

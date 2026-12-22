@@ -870,11 +870,11 @@
     }
 
     // Shared by the Utilities cards with Start and Stop: one action column, Stop replacing Start while busy.
-    function toolButtons(card, busy, usable) {
+    function toolButtons(card, busy, usable, stopping) {
         const start = byId(`${card}-start`), stop = byId(`${card}-stop`);
         const focused = document.activeElement;
         start.disabled = !usable || busy;
-        stop.disabled = !busy;
+        stop.disabled = !busy || stopping;
         start.hidden = busy;
         stop.hidden = !busy;
         if (!utilities.hidden && (focused === start || focused === stop) && focused.hidden) (busy ? stop : start).focus();
@@ -891,7 +891,7 @@
             !Number.isInteger(current) || current < 0 || current >= initSteps.length || !Number.isInteger(outcome) || outcome < 0 || outcome > 2 ||
             !counted(step, steps, seconds) || step > steps) return;
         initRevision = revision;
-        toolButtons('init', running, available);
+        toolButtons('init', running, available, stopping);
         byId('init-status').textContent = stopping ? 'Stopping after the current step...'
             : running ? (current ? `${initSteps[current]}...` : 'Starting...')
             : outcome ? `${outcome === 1 ? 'Done.' : 'Stopped.'} ${duration(seconds)}` : '';
@@ -908,7 +908,7 @@
             !counted(total, sent, stored, refused) || sent > total || stored + refused > total) return;
         locationsRevision = revision;
         const busy = phase >= 2 && phase <= 4;
-        toolButtons('locations', busy, phase !== 0);
+        toolButtons('locations', busy, phase !== 0, phase === 4);
         // A finished run says its result once, in the window's words: saved, and skipped for what the server refused.
         const saved = stored + refused < total ? `${stored} of ${total} locations saved`
             : `${stored} ${stored === 1 ? 'location' : 'locations'} saved`;

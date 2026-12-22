@@ -5,7 +5,7 @@
 // never the dialogue lanes, and SynthClient::send_location_catalog() takes its own lock, so a slow 15 s batch never
 // stalls dialogue. A lane worker only parks the answer in a shared slot; the next pump hands it to the export.
 //
-// Triggers. An export starts from the Control menu (manual), from the init acknowledgement's location_sync verdict,
+// Triggers. An export starts from the Control menu or Utilities (manual), from the init acknowledgement's location_sync verdict,
 // or from the wake hint location_catalog.sync_requested. The client never polls for either. Automatic runs are
 // at most one in flight and at most one start per cooldown in a session; a manual request is never held back.
 #pragma once
