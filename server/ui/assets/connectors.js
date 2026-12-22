@@ -175,7 +175,7 @@ SynthUi.page('connectors', ctx => {
     const fieldLabel = name => ({API_KEY: 'API Key', URL: 'URL', url: 'URL', MODEL_ID: 'Model ID', model_id: 'Model ID', voiceid: 'Voice ID',
         voice_id: 'Voice ID', LANG: 'Language', MODEL: 'Model', FORMFIELD: 'Form Field', AI_PROMPT: 'AI Prompt', AI_VISION_PROMPT: 'AI Vision Prompt',
         PROVIDER: 'Provider', ENFORCE_JSON: 'Enforce JSON', PREFILL_JSON: 'Prefill JSON', json_schema: 'JSON Schema'})[name]
-        || name.replace(/[_-]+/g, ' ').trim().toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
+        || name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
     // Driver help without the classic page's placeholder links ("Click [HOST PC IP] …") and help-link pointers.
     const cleanHelp = text => String(text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/)
         .filter(sentence => !/\[(host pc ip|wsl ip)\]|help link|help\/doc link|click here/i.test(sentence)).join(' ').trim();
