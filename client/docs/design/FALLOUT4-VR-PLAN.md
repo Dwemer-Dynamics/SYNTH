@@ -155,6 +155,10 @@ The Dialectic parity experience remains the target in VR, with these adaptations
   SYNTH server loss, and hard halt.
 - Haptics for accepted target, recording start/stop, response ready, and failure are optional and
   individually configurable.
+  Implemented, headset proof pending: `[VRHaptics]` pulses for talk start, send, failure, cancel,
+  open mic mute/unmute, exchange approval prompts and completed exchanges (`VrHaptics.cpp`); the
+  `[VRWrist]` controller panel (`VrWrist.cpp`, off by default) and `[VRSubtitles]` directional HUD
+  subtitles (`VrSubtitles.cpp`, off by default). See `packaging/README-vr.txt`.
 
 ### Audio and presentation
 
@@ -283,6 +287,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | PTT/VAD | semantic action state machine, cancellation, no raw-index persistence | Touch/Index plus one WMR/Vive or documented unavailable lane |
 | Group/spatial | HMD-relative distance/audience/audio math | several NPCs while moving/turning in room scale |
 | UI/subtitles | capability and ownership arbitration | readable VR display with Pip-Boy/dialogue/UI mods |
+| Haptics/wrist (implemented, headset proof pending) | config parsing; build only | pulses per cue and hand; wrist glance, hiding in Pip-Boy/menus; subtitle markers while turning |
 | TTS/lipsync | queue, cancellation, VR game-thread pump fake | correct speaker/audio/visemes; audio survives viseme disable |
 | Actions | same typed fake-runtime catalog as flat | per-action VR matrix with menus, combat and locomotion |
 | Lifecycle | generation cancellation on load/new game/menu/shutdown | save/load, new game, power armor, cell transitions |
