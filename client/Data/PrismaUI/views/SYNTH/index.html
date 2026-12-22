@@ -76,7 +76,10 @@
         <header>
             <h1 id="master-menu-title">SYNTH</h1>
             <p id="master-menu-server" role="status"></p>
-            <button data-close aria-label="Close menu" data-help="Close the menu (Esc)">×</button>
+            <!-- Player, Narrators and the Settings gear join Close here when granted, as in CHIM 4. -->
+            <div class="menu-header-actions">
+                <button data-close aria-label="Close menu" data-help="Close the menu (Esc)">×</button>
+            </div>
         </header>
         <div class="choices">
             <p id="fallback">Aim at a managed NPC and reopen the menu.</p>
@@ -256,7 +259,6 @@
                     <div id="chat-suggestions" hidden>
                         <div id="reply-options"></div>
                         <button id="reply-refresh">Suggest Replies</button>
-                        <small>One player model call per request. Charges may apply.</small>
                         <output id="reply-status" role="status"></output>
                     </div>
                     <output id="send-status"></output>

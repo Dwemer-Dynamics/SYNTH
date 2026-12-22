@@ -183,3 +183,32 @@
     .home #life-heading:has(#life-retry[hidden]) #life-actor { flex: 1 1 220px; min-width: 0; width: auto; }
     .home #life-heading:has(#life-actor:not([hidden])):has(#life-retry[hidden]) #life-status { flex: 0 1 auto; }
 }
+
+/* ---- Fallout 4 HUD skin: square panel, uppercase tabs, filled highlight on hover and focus. ---- */
+#life-panel, #life-panel.home {
+    background: var(--panel-bg);
+    color: var(--text);
+    border: 1px solid var(--frame);
+    border-radius: 0;
+    font-family: var(--fo-font);
+}
+#life-panel header { background: var(--surface-raised); }
+#life-title { color: var(--fo); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+#life-panel button { color: var(--text); }
+#life-panel [role=tab] { letter-spacing: .1em; text-transform: uppercase; }
+#life-panel [aria-selected=true] { background: var(--wash); border-color: var(--fo); color: var(--fo); }
+#life-panel button:is(:hover, :focus):not(:disabled),
+.home #life-close:is(:hover, :focus) {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+}
+.home #life-close { border-radius: 0; background: var(--surface-raised); color: var(--text); }
+#life-summary { border-bottom-color: var(--frame); }
+#life-heading label { font-family: inherit; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+#life-columns { background: var(--surface-raised); color: var(--muted); letter-spacing: .1em; text-transform: uppercase; border-bottom: 1px solid var(--frame); }
+#life-list > .wheel-match { background: var(--wash); box-shadow: inset 3px 0 var(--fo); color: var(--fo); }
+#life-list .life-state { border-radius: 0; border-color: var(--frame); }
+#life-list small { color: var(--muted); }
+#life-list article span { border-radius: 0; background: var(--wash); color: var(--text); }
+#life-list article strong { color: var(--fo); }

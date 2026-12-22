@@ -25,7 +25,7 @@ namespace synth::client {
 
 // In-game Hypnosis for one flat runtime session (npc.hypnosis.v1, server CharacterManager\NpcHypnosisWire):
 // `/hypnosis <instruction>` rewrites the addressed NPC's core, backstory, occupation, personality, speech style and goals with the server's NPC editor
-// Hypnosis, and `/hypnosis undo` puts back the profile from before the last one. The player confirms each in the Yes/Cancel
+// Hypnosis, and `/hypnosis undo` puts back the profile from before the last one. The player confirms each in the Allow/Cancel
 // box first; the command is never player speech or history. One request runs at a time. The last undo token lives in
 // memory only, so it is lost on a load or restart; the NPC editor's profile history can still revert the change.
 //

@@ -115,14 +115,14 @@ struct HotkeyBinding final {
 };
 
 // `SYNTH.VoiceChat` keeps its original identifier although the control is now
-// labelled Hold to Talk, so saved framework bindings still resolve.
+// labelled Push-to-Talk, so saved framework bindings still resolve.
 inline constexpr std::array<HotkeyBinding, 11> hotkey_bindings{{
-    {"SYNTH.Chatbox", "TalkToNPC", "Chatbox"},
-    {"SYNTH.VoiceChat", "ToggleVoice", "Hold to Talk"},
+    {"SYNTH.Chatbox", "TalkToNPC", "Chat"},
+    {"SYNTH.VoiceChat", "ToggleVoice", "Push-to-Talk"},
     {"SYNTH.HaltActions", "StopTalking", "Halt AI Actions"},
     {"SYNTH.Control", "SYNTHControl", "SYNTH Control"},
     {"SYNTH.OpenMicMute", "OpenMicMute", "Open Mic Mute"},
-    {"SYNTH.ManualActivate", "ManualActivate", "Manual AI Activate"},
+    {"SYNTH.ManualActivate", "ManualActivate", "Activate NPC"},
     {"SYNTH.PipVision", "PipVision", "Use PipVision"},
     {"SYNTH.WriteDiary", "WriteDiary", "Write NPC Diary"},
     {"SYNTH.CancelConversation", "CancelConversation", "Cancel Conversation"},
@@ -139,9 +139,9 @@ namespace detail {
 // mirrors SYNTH's INI for conflict checks and is never read back.
 inline constexpr Setting hotkeys_page[] = {
     {"Chat & Tools", "", "", "", SettingKind::section},
-    {"Start here: bind Chatbox or Hold to Talk, plus SYNTH Control.",
-     "Open SYNTH > Controls to assign keys. All eleven start unbound. Chatbox opens text dialogue; "
-     "Hold to Talk records while held. SYNTH Control chooses the chat mode and server model slot.",
+    {"Start here: bind Chat or Push-to-Talk, plus SYNTH Control.",
+     "Open SYNTH > Controls to assign keys. All eleven start unbound. Chat opens text dialogue; "
+     "Push-to-Talk records while held. SYNTH Control chooses the chat mode and server model slot.",
      "", "", SettingKind::note},
     {"Change SYNTH keys here or in SYNTH_custom.ini.",
      "SYNTH reads its keys from SYNTH_custom.ini, and a change on this page is saved there. "
@@ -153,16 +153,16 @@ inline constexpr Setting hotkeys_page[] = {
      "keys typed into SYNTH_custom.ini, and keys used by the game or other mods, may not be "
      "detected.",
      "", "", SettingKind::note},
-    {"Chatbox",
+    {"Chat",
      "Open text dialogue. The NPC in your crosshair is preselected, otherwise the nearest "
      "eligible NPC within hearing range; pick another nearby NPC from the To: list before "
      "sending. Narrator and Injection Log chat modes select no NPC. Unbound by default.",
      "Hotkeys", "TalkToNPC", SettingKind::keybind, 0, 255, 1},
-    {"Hold to Talk",
+    {"Push-to-Talk",
      "Hold to talk to the selected NPC. Unbound by default. Recording starts on press and is "
      "sent on release. The NPC is chosen when recording starts (your crosshair NPC, otherwise "
      "the nearest eligible NPC within hearing range) and does not change while you speak. "
-     "Narrator and Injection Log chat modes choose no NPC. Needs Enable Hold to Talk on the "
+     "Narrator and Injection Log chat modes choose no NPC. Needs Enable Push-to-Talk on the "
      "Voice & Audio page.",
      "Hotkeys", "ToggleVoice", SettingKind::keybind, 0, 255, 1},
     {"Halt AI Actions",
@@ -177,7 +177,7 @@ inline constexpr Setting hotkeys_page[] = {
      "page is the saved setting. Unbound by default.",
      "Hotkeys", "OpenMicMute", SettingKind::keybind, 0, 255, 1},
     {"NPC Controls", "", "", "", SettingKind::section},
-    {"Manual AI Activate", "Activate the targeted NPC as a SYNTH AI agent. Unbound by default.",
+    {"Activate NPC", "Activate the targeted NPC as a SYNTH AI agent. Unbound by default.",
      "Hotkeys", "ManualActivate", SettingKind::keybind, 0, 255, 1},
     {"Use PipVision",
      "Tap to capture the scene, double-tap to set the targeted NPC portrait, or hold to ask the "
@@ -206,13 +206,13 @@ inline constexpr Setting sound_page[] = {
     {"Narrator & Player Volume",
      "Adjust narrator and player TTS relative to AI voice volume. 100 keeps the current level.",
      "Audio", "HeadVoiceVolume", SettingKind::integer, 0, 200, 5},
-    {"Enable 3D Audio Playback", "Control player-heard spatial voice playback.",
+    {"Directional Audio", "Control player-heard spatial voice playback.",
      "Audio", "Enable3DPlayback", SettingKind::toggle},
     {"Lower Music During Speech", "Lower music during audible speech without changing the music slider.",
      "Audio", "DuckMusic", SettingKind::toggle},
-    {"Muffle NPC Speech", "Soften 3D NPC voices behind obstacles and underwater.",
+    {"Muffle Obstructed Voices", "Soften 3D NPC voices behind obstacles and underwater.",
      "Audio", "Muffle", SettingKind::toggle},
-    {"Pause Dialogue in Menus",
+    {"Pause In Menus",
      "Pause active AI dialogue audio while menus or the Pip-Boy are open.",
      "Behavior", "PauseDialogueOnMenu", SettingKind::toggle},
     {"Distance & Timing", "", "", "", SettingKind::section},
@@ -233,7 +233,7 @@ inline constexpr Setting sound_page[] = {
     {"Voice & Face", "", "", "", SettingKind::section},
     {"Resolution of Lip Animations", "Lower values update more often and use more CPU.",
      "Audio", "AnimationResolution", SettingKind::integer, 50, 1500, 50},
-    {"Intensity of Lip Animations", "Lower this if mouths open too much.",
+    {"Lip-Sync Intensity", "Lower this if mouths open too much.",
      "Audio", "AnimationIntensity", SettingKind::decimal, 0.0, 3.0, 0.1},
     {"Hold Head Tracking",
      "Flat only. Keep the speaking NPC and the NPC it addresses looking at each other for the whole "
@@ -244,11 +244,11 @@ inline constexpr Setting sound_page[] = {
      "Audio", "HeadTrackingReleaseSeconds", SettingKind::integer, 0, 60, 1},
     {"Microphone", "", "", "", SettingKind::section},
     {"Microphone",
-     "The recording device for Hold to Talk and Open Mic. Windows Default follows the default input "
+     "The recording device for Push-to-Talk and Open Mic. Windows Default follows the default input "
      "device in Windows sound settings. A chosen device that is unplugged is not replaced by another.",
      "OpenMic", "MicrophoneDevice", SettingKind::microphone},
-    {"Enable Hold to Talk",
-     "Allow the Hold to Talk hotkey to record voice input. Set the key on the Controls page.",
+    {"Enable Push-to-Talk",
+     "Allow the Push-to-Talk hotkey to record voice input. Set the key on the Controls page.",
      "Input", "PushToTalkEnabled", SettingKind::toggle},
     {"Enable Open Mic",
      "Listen for speech during normal gameplay. The NPC is chosen when speech starts: your "

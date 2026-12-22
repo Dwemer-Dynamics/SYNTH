@@ -459,7 +459,9 @@ public:
     }
 
     // Game thread. `/narrator wait <text>`: keeps the description for this session's next wait. Only a selected
-    // narrator on a server that switched Smart Wait on for this client can tell it; nothing is sent now.
+    // narrator on a server that switched Smart Wait on for this client can tell it; nothing is sent now. When the
+    // narrator tells what happened, the server gives that account—never the player's description itself—to the NPCs
+    // who were nearby so they remember how the time was spent.
     bool hold_wait(std::string_view argument) {
         const auto current = view();
         if (!current.available || !current.loaded || !current.state.selected) {
