@@ -1,51 +1,38 @@
 {#
-  Playthrough > SYNTH Diaries (/ui/?section=roleplay&tab=diaries[&npc=Name]): one book per NPC, read page by page, from
-  /api/v1/roleplay/diaries. R13d moved the older diary log's tools here (formerly ui/diarylog.php): Edit and Delete of the
-  open entry (/api/v1/roleplay/diaries/{rowid}), Delete all (typed words) and the CSV exports (/api/v1/roleplay/diaries.csv).
-  The Diary Archive tab lists the written diaries with filters. ui/assets/roleplay-diaries.js fills it.
+  Playthrough > Diaries (/ui/?section=roleplay&tab=diaries[&npc=Name][&view=list]), as CHIM's Diaries tab: one NPC's diary
+  at a time, shown as a book with page turns (default) or as a list, newest first under its game date. The page only reads.
+  roleplay-diaries.js picks the state: it reads the active playthrough (edit API playthrough-profile, filter is_active) and
+  shows "No active playthrough", "Diaries cannot be read now" or the diary from /api/v1/roleplay/diaries (diarists) and
+  /api/v1/roleplay/diaries?npc=Name (one book). Export PDF prints the open diary through the browser's print dialog.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'roleplay-diaries', class: 'roleplay-view', title: 'SYNTH Diaries', note: 'The diaries your companions keep of life in the Commonwealth, one book each.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-diaries.css">{% endblock %}
-{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block page_head %}
-{% import 'components/ui.twig' as ui %}{{ ui.page_head('Diaries', 'NPC diaries from this playthrough') }}{% endblock %}
+{% set page = {key: 'roleplay-diaries', class: 'roleplay-view roleplay-diaries-page', title: 'Diaries', note: 'Diary entries NPCs write in the active playthrough'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-diaries.css">{% endblock %}
 {% block page_body %}
-<p class="synth-status" data-status role="status">Loading diaries…</p>
-<section data-requested-diary data-layout aria-labelledby="diary-title" hidden>
-    <h2 id="diary-title" class="visually-hidden" data-book-title tabindex="-1"></h2>
-    <div class="rd-toolbar">
-        <select aria-label="Whose diary" data-shelf></select>
-        <select data-index aria-label="Go to entry" disabled></select>
-        <div class="rd-views" role="group" aria-label="View">
-            <button type="button" data-rd-view="book" aria-pressed="true">Book</button>
-            <button type="button" data-rd-view="list" aria-pressed="false">List</button>
-        </div>
-        <p class="rd-count" data-count></p>
-        <span class="rd-spacer"></span>
-        <button type="button" data-refresh>Refresh</button>
-        <button type="button" data-print title="Opens the print dialog to save as PDF" disabled>Export PDF</button>
-    </div>
-    <p class="synth-status" data-book-status role="status"></p>
-    <div data-page aria-live="polite"></div>
-    <div class="rd-tools" data-tools hidden>
-        <span data-target></span>
-        <button type="button" data-edit>Edit</button>
-        <button type="button" class="danger" data-delete>Delete</button>
-        <a class="button" data-export download>Export</a>
-    </div>
+<p class="activity-empty" role="status" data-rd-loading>Loading diaries…</p>
+<section class="roleplay-gap" aria-labelledby="rd-unavailable" data-rd-unavailable hidden><h2 id="rd-unavailable">Diaries cannot be read now</h2><p>SYNTH could not open its database for this page. Check that the SYNTH server is running, then reload this page. No diary can be shown until then.</p></section>
+<section class="roleplay-gap" aria-labelledby="rd-inactive" data-rd-inactive hidden><h2 id="rd-inactive">No active playthrough</h2><p>Load a save in Fallout 4, then reload this page. Diary entries belong to the playthrough that is loaded.</p></section>
+<section class="requested-diary" aria-labelledby="rd-title" data-requested-diary hidden>
+<p class="visually-hidden" role="status" aria-live="polite" data-rd-status></p>
+<div role="alert" data-rd-alert></div>
+<div class="rd-book" data-rd-book>
+<h2 id="rd-title" class="visually-hidden" data-rd-title>Diaries</h2>
+<div class="bgl-history-toolbar rd-toolbar">
+<select aria-label="Whose diary" data-rd-pick disabled><option value="">Loading diarists…</option></select>
+<select aria-label="Show entries" data-rd-filter hidden></select>
+<div class="rd-views" role="group" aria-label="View">
+<button type="button" data-rd-view="book" aria-pressed="true">Book</button>
+<button type="button" data-rd-view="list" aria-pressed="false">List</button>
+</div>
+<p class="rd-count" data-rd-sub></p>
+<span class="rd-spacer"></span>
+<button type="button" data-rd-refresh disabled>Refresh</button>
+<button type="button" data-rd-export disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button>
+</div>
+<div data-rd-entries aria-live="polite"><p class="activity-empty" role="status">Loading diaries…</p></div>
+<p class="rd-foot muted">Entries written in Background Life are also in <a href="{{ ui_base_path }}/?section=roleplay&amp;tab=bgl&amp;bgl_tab=history&amp;kind=diary">Background Life history</a>.</p>
+</div>
 </section>
-<div class="rd-tools"><a class="button" href="{{ ui_base_path }}/?section=roleplay&amp;tab=diaryarchive">Diary archive</a><a class="button" href="{{ api_root_path }}/roleplay/diaries.csv" download>Export all</a><button type="button" class="danger" data-delete-all>Delete all</button></div>
-<dialog class="control-dialog" data-editor aria-labelledby="diary-edit-title">
-    <form method="dialog" data-editor-form>
-        <div class="control-dialog-head"><h2 id="diary-edit-title" class="control-dialog-title">Edit entry</h2>
-            <div class="control-dialog-actions"><button type="submit" value="save" class="btn-primary">Save</button><button type="submit" value="cancel" formnovalidate>Cancel</button></div></div>
-        <label>Topic<input type="text" name="topic" maxlength="200"></label>
-        <label>Text<textarea name="text" rows="14" maxlength="20000" required></textarea></label>
-        <p class="synth-status" data-editor-status role="status"></p>
-    </form>
-</dialog>
-{% import 'components/ui.twig' as ui %}
-{{ ui.toast() }}
+<noscript><p class="error">Diaries need JavaScript.</p></noscript>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-diaries.js?v=reader-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-diaries.js?v=chim-1" defer></script>{% endblock %}
