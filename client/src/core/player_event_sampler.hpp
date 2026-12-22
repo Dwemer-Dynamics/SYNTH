@@ -170,12 +170,12 @@ public:
         }
     }
 
-    // Game thread, flat only: every party_look, bring the remembered party up to date with a periodic scene. A member
+    // Game thread, flat and VR (one variant per sampler): every party_look, bring the remembered party up to date with a periodic scene. A member
     // in the scene without the companion flags has left, unless its faction could not be read; one not in the scene
     // stays. A change is sent once, as one party_changed transition, after it has held for one look; changes in the
     // load grace are taken silently.
     void observe_party(const RuntimeSnapshot& scene) {
-        if (!previous_ || scene.generation() != generation_ || scene.variant() != RuntimeVariant::flat || variant_ != RuntimeVariant::flat ||
+        if (!previous_ || scene.generation() != generation_ || scene.variant() != variant_ ||
             scene.player().form_id() != previous_->form_id || scene.player().origin_plugin() != previous_->origin_plugin ||
             scene.player().playthrough_id() != previous_->playthrough_id || scene.game_time_ticks() == 0 ||
             scene.game_time_ticks() > RuntimeGeneration::maximum_wire_value) return;

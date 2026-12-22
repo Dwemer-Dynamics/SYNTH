@@ -8,6 +8,7 @@
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/VrObservations.h"
 #include "fallout/vr/VrInventory.h"
+#include "fallout/vr/VrNpcAction.h"
 #endif
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/flat_wait_package.hpp"
@@ -93,6 +94,7 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
 #if defined(SYNTH_WITH_F4SEVR)
     (void)bindVrObserver(*vm);
     VrInventory::bind(*vm);
+    (void)VrNpcAction::bind(*vm);
     spdlog::info("SYNTH Papyrus native registration complete: {}", bound);
 #else
     REX::INFO("SYNTH Papyrus native registration complete: {}", bound);

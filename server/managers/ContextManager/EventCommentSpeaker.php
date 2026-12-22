@@ -293,11 +293,11 @@ final class EventCommentSpeaker
         return in_array($actor, $keys, true) ? $keys : null;
     }
 
-    /** Whether an init asks for server-chosen event comments on a lane that may have them: v2, flat and listed. */
+    /** Whether an init asks for server-chosen event comments on a lane that may have them: v2, flat and listed, or VR 1.2.72 with its world event token. */
     public static function isOffered(array $event): bool
     {
-        return ($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
-            && in_array('dialogue.event_comments', $event['capabilities'] ?? [], true);
+        return ($event['type'] ?? '') === 'init' && ((($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+            && in_array('dialogue.event_comments', $event['capabilities'] ?? [], true)) || VrPlayerEvents::eventCommentsAdmitted($event));
     }
 
     // The spoken unprompted lines of this session and playthrough over historySeconds(), newest first, as choose() reads them.

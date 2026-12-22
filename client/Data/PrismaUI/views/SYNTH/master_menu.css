@@ -247,7 +247,6 @@
 #npc-wheel .npc-slot[data-slot=npcDeactivate] span { white-space: nowrap; }
 #npc-wheel .npc-slot[data-slot=npcFollow],
 #npc-wheel .npc-slot[data-slot=npcWait] { width: 17%; }
-#npc-wheel .npc-slot[data-slot=menu] { width: 20%; }
 #npc-wheel .npc-slot[aria-disabled="true"] {
     opacity: .45;
     cursor: not-allowed;

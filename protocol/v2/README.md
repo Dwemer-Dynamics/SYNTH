@@ -244,9 +244,11 @@ client applies it only on that day, like work. Once the NPC is at the place (see
 place were both unloaded), the next context carries `schedule_arrival` (`schedule_id`, `revision`, `day`) once; the
 server keeps it as evidence that the NPC came. The server decides the meeting after its window and stops sending it.
 
-`go_to_place` (`action.go_to_place`, flat) is an ordinary v1 action whose `arguments` are exactly `location` (the NPC's
+`go_to_place` (`action.go_to_place`, flat and VR) is an ordinary v1 action whose `arguments` are exactly `location` (the NPC's
 name for the place), `location_form_id` and `location_origin_plugin`, filled by the server from the NPC's remembered
-place. The result is the ordinary action result. Design: `client/docs/design/NPC-TASKS.md`; server:
+place. The result is the ordinary action result. VR 1.2.72 lists `action.come_closer`, `action.move_to`,
+`action.surrender`, `action.return_home`, `action.make_follower`, `action.pickup_item` and `action.go_to_place` together,
+only once its adapter is ready; `action.sleep` stays flat-only and the server refuses a VR event that lists it. Design: `client/docs/design/NPC-TASKS.md`; server:
 `server/managers/NpcTaskManager/README.md`.
 
 ## Readable paper notes (2026-12-10)
@@ -1549,6 +1551,16 @@ report an outcome. active_objectives counts displayed rows only, a lower bound.
 Terminal rows alone cannot witness a stage. A missing row proves nothing.
 Reload, menu and grant loss clear local evidence. A new observation starts
 from displayed rows. No historical objective is replayed into the new session.
+
+VR 1.2.72 clients may offer context.player_events with context.vr_player_events.v1
+(and dialogue.player_reactions, dialogue.party_reactions and the opt-in
+dialogue.companion_combat_comments). Only an init_accepted status carrying
+vr_player_events: true enables the feed; no flat status code implies it. Player
+events, player_reaction and companion_combat_comment triggers then follow the flat
+rules. A VR world_reaction trigger or offered candidates need dialogue.event_comments
+with context.world_events.vr.v1 and the event_comments grant. Overheard and quest
+reactions stay flat only. VR also lists session.save_created and, with the observer
+quest, diary.automatic.sleep and diary.automatic.wait.
 
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated

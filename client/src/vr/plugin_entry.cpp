@@ -10,6 +10,7 @@
 #include "fallout/vr/VrJournal.h"
 #include "fallout/vr/VrApproval.h"
 #include "fallout/vr/VrDashboard.h"
+#include "fallout/vr/VrInput.h"
 #include "fallout/vr/VrFrik.h"
 #include "fallout/vr/VrGestures.h"
 #include "fallout/vr/VrExchange.h"
@@ -41,6 +42,7 @@
 #include <optional>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -50,6 +52,9 @@ namespace {
 using synth::adapters::LifecycleAction;
 using synth::adapters::commonlib::VrApproval;
 using synth::adapters::commonlib::VrInventory;
+using synth::adapters::VrAction;
+using synth::adapters::VrInput;
+using TalkState = synth::adapters::VrTalkState;
 using synth::adapters::VrHaptics;
 using synth::adapters::VrWrist;
 
@@ -69,6 +74,8 @@ synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerCo
 std::optional<synth::config::ServerConfig> watched_server;
 synth::adapters::VrWorldEvents world_events;
 std::uint64_t pending_session_request{};
+// Set by F4SEVR's kPostSaveGame; the pump sends the one best-effort session.save_created signal.
+std::atomic_bool save_created_pending{};
 bool runtime_disabled{};
 std::array<bool, 256> hotkey_down{};
 bool voice_capture_down{};
@@ -84,6 +91,8 @@ synth::config::FileRevision settings_revision{};
 bool settings_revision_initialized{};
 synth::input::PressGesture pip_vision_gesture;
 synth::adapters::VrDashboard dashboard;
+VrInput vr_input;
+bool open_mic_headset_off{};
 // The wrist panel's listener for the current recording, and the last frame's exchange prompt state.
 std::string wrist_listener;
 bool exchange_prompting{};
@@ -123,6 +132,12 @@ void queue_runtime_pump() {
 void present_notification(std::string_view message) {
     const std::string owned{message};
     RE::SendHUDMessage::ShowHUDMessage(owned.c_str(), nullptr, false, false);
+}
+
+// Publishes the take's listener for other VR displays and names it in the HUD ([VRInput] ShowTarget).
+void announce_listener(const std::string& name, synth::adapters::VrHand hand, bool show) {
+    VrInput::publish(TalkState::recording, hand, name);
+    if (show && !name.empty()) present_notification("SYNTH: " + name);
 }
 
 [[nodiscard]] synth::runtime::RuntimeActionResult execute_runtime_action(
@@ -232,7 +247,11 @@ void log_conversation_trace() noexcept {
 void invalidate_sessions(bool discard_speech = false) noexcept {
     VrInventory::resetSession();
     synth::adapters::commonlib::FlatOrderAction::retire();
+    synth::adapters::commonlib::VrNpcAction::retire();
     dashboard.reset();
+    vr_input.reset();
+    open_mic_headset_off = false;
+    VrInput::publish(TalkState::idle);
     vr_gestures.reset();
     exchange_receipt.reset();
     returns.reset();
@@ -270,10 +289,11 @@ void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot
             return !plugin.light && plugin.name == "SYNTHVRObservations.esp";
         });
     pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
-        false, observer && synth::adapters::vrJournalBound.load(), true, false, observer, false, world_events.install(), false,
+        observer, observer && synth::adapters::vrJournalBound.load(), true, false, observer, false, world_events.install(), false,
         runtime && runtime->orders_ready(),
         synth::adapters::commonlib::vr_equipment_ready, exchange_receipt.ready() && VrInventory::ready(),
-        synth::adapters::commonlib::FlatOrderAction::wait_ready());
+        synth::adapters::commonlib::FlatOrderAction::wait_ready(),
+        synth::adapters::commonlib::VrNpcAction::ready());
 }
 
 void adopt_session_result(synth::core::SnapshotClock::time_point now) {
@@ -308,7 +328,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         session->request_microphone_calibration(now);
     }
     if (session->configuration().behavior.companion_combat_comments)
-        spdlog::info("SYNTHVR companion combat comments are flat-only; the opt-in is ignored on VR");
+        spdlog::info("SYNTHVR companion combat comments opted in; they run once the server grants VR player events");
     (void)session->request_control();
     prime_write_diary_edge();
 }
@@ -373,7 +393,9 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now) {
 // A reading and a rest outcome each own a fresh scene. Capture may retire this session.
 bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu) {
     auto& queue = synth::adapters::vrObservations;
-    queue.enable(session->reading_events_ready(), session->vr_rest_ready());
+    // Rest edges feed the VR world event and, separately, automatic sleep and wait diaries.
+    const bool diaries = session->automatic_diary_ready();
+    queue.enable(session->reading_events_ready(), session->vr_rest_ready() || diaries);
     auto& journal = synth::adapters::vrJournal;
     journal.enable(!menu && !session->runtime_paused() && session->quest_events_ready());
     if (menu || session->runtime_paused()) return true;
@@ -389,7 +411,7 @@ bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu)
         }
     }
     session->pump_quest_events();
-    const auto sample = queue.take(session->reading_event_capture_ready(), session->world_event_capture_ready(), now);
+    const auto sample = queue.take(session->reading_event_capture_ready(), session->world_event_capture_ready() || diaries, now);
     if (sample) {
         const auto* owner = session.get();
         const auto generation = runtime->generation();
@@ -414,7 +436,16 @@ bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu)
                 event.name = outcome.name;
                 event.text = outcome.text;
                 event.observed_at = sample->at;
-                (void)session->observe_world_events(scene, {event});
+                if (session->vr_rest_ready()) (void)session->observe_world_events(scene, {event});
+                // A finished or interrupted rest queues one diary, as a flat rest start does.
+                if (diaries) {
+                    synth::core::RestEventBatch rested;
+                    rested.events[0] = outcome.signal == 2 || outcome.signal == -1
+                        ? synth::core::RestStart::sleep : synth::core::RestStart::wait;
+                    rested.size = 1;
+                    const auto queued = session->queue_automatic_diaries(scene, rested);
+                    spdlog::info("SYNTHVR rest observation: {} automatic diaries queued", queued);
+                }
                 break;
             }
         }
@@ -494,6 +525,7 @@ void pump_runtime_impl() {
     if (now < runtime_ready_after || !synth::adapters::commonlib::world_ready_for_capture()) {
         exchange_receipt.reset();
         returns.reset();
+        if (session) session->observe_player_events(std::nullopt);
         world_events.arm(false, false);
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
@@ -664,6 +696,18 @@ void pump_runtime_impl() {
         }
         const auto capture_batch = runtime->capture_batch();
         if (!pump_vr_observations(now, menu_mode)) return;
+        // Player level and combat scalars (context.vr_player_events.v1), the same runtime-neutral sample as flat.
+        if (!menu_mode && session->player_event_sample_due(now)) {
+            const auto* owner_session = session.get();
+            const auto owner_generation = runtime->generation();
+            const auto sample = synth::adapters::commonlib::player_event_sample(*runtime, now);
+            if (session.get() == owner_session && runtime->generation() == owner_generation)
+                session->observe_player_events(sample);
+        }
+        if (save_created_pending.exchange(false, std::memory_order_acq_rel)) {
+            auto playthrough = synth::adapters::commonlib::playthrough_id();
+            if (!playthrough.empty()) session->notify_save_created(std::move(playthrough));
+        }
         const auto& configuration = session->configuration();
         const auto regular_dialogue_blocked = session->runtime_paused() || !control_status_confirmed ||
             (player_in_combat && !configuration.behavior.enable_combat_dialogue);
@@ -708,15 +752,30 @@ void pump_runtime_impl() {
             }
             return snapshot;
         };
+        // [VRInput] controller bindings work alongside the keyboard hotkeys.
+        const bool read_proximity = configuration.input.open_microphone &&
+                                    configuration.vr_input.pause_open_mic_when_headset_off;
+        const auto pad = vr_input.sample(configuration.vr_input, read_proximity, now);
+        if (VrInput::talk_status().state == TalkState::recording &&
+            session->capture_owner() == synth::client::PluginSession::CaptureOwner::none)
+            VrInput::publish(TalkState::cancelled);
+        // A stalled or interrupted controller hold never sends a partial take.
+        if (pad.talk_lost && voice_capture_down && !hotkey_held(configuration.hotkeys.toggle_voice)) {
+            session->cancel_voice_capture();
+            voice_capture_down = false;
+            VrInput::publish(TalkState::cancelled);
+            VrHaptics::play(VrHaptics::Cue::cancel, configuration.vr_haptics);
+        }
         const auto voice_held = configuration.input.push_to_talk_enabled &&
                                 !regular_dialogue_blocked &&
-                                hotkey_held(configuration.hotkeys.toggle_voice);
+                                (hotkey_held(configuration.hotkeys.toggle_voice) || pad.down(VrAction::push_to_talk));
         if (voice_held && !voice_capture_down) {
             auto snapshot = capture_voice_scene(false);
             if (!snapshot) return;
             if (session->begin_voice_capture(snapshot)) {
                 wrist_listener = scene_actor_name(snapshot, session->voice_target_form_id());
                 VrHaptics::play(VrHaptics::Cue::start, configuration.vr_haptics);
+                announce_listener(wrist_listener, vr_input.talk_hand(), configuration.vr_input.show_target);
             }
         } else if (!voice_held && voice_capture_down) {
             auto snapshot = capture_voice_scene(true);
@@ -724,9 +783,18 @@ void pump_runtime_impl() {
             const bool sent = session->end_voice_capture(std::move(snapshot));
             VrHaptics::play(sent ? VrHaptics::Cue::send : VrHaptics::Cue::error, configuration.vr_haptics);
             if (sent) VrWrist::sent(wrist_listener, true);
+            VrInput::publish(sent ? TalkState::sent : TalkState::cancelled);
         }
         voice_capture_down = voice_held;
-        if (!regular_dialogue_blocked && !voice_capture_down &&
+        // Taking the headset off discards open mic speech and pauses listening until the sensor reads it worn.
+        const bool headset_off = read_proximity && pad.headset_removed;
+        if (headset_off != open_mic_headset_off && !voice_capture_down) {
+            open_mic_headset_off = headset_off;
+            if (headset_off) session->cancel_voice_capture();
+            VrInput::publish(headset_off ? TalkState::paused : TalkState::idle);
+            present_notification(headset_off ? "SYNTHVR: headset off, open mic paused" : "SYNTHVR: open mic resumed");
+        }
+        if (!regular_dialogue_blocked && !voice_capture_down && !open_mic_headset_off &&
             configuration.input.open_microphone) {
             const auto event = session->pump_open_microphone(now);
             using MicrophoneEvent = synth::client::PluginSession::MicrophoneEvent;
@@ -736,8 +804,11 @@ void pump_runtime_impl() {
                 if (event == MicrophoneEvent::speech_started) {
                     session->bind_voice_target(snapshot);
                     wrist_listener = scene_actor_name(snapshot, session->voice_target_form_id());
-                } else if (session->end_voice_capture(std::move(snapshot))) {
-                    VrWrist::sent(wrist_listener, true);
+                    announce_listener(wrist_listener, synth::adapters::VrHand::none, configuration.vr_input.show_target);
+                } else {
+                    const bool sent = session->end_voice_capture(std::move(snapshot));
+                    if (sent) VrWrist::sent(wrist_listener, true);
+                    VrInput::publish(sent ? TalkState::sent : TalkState::cancelled);
                 }
             }
         } else {
@@ -800,9 +871,15 @@ void pump_runtime_impl() {
         const auto window = GetForegroundWindow();
         const bool keyboard = dashboardKey && !std::ranges::contains(otherBindings, dashboardKey, dik_to_virtual_key);
         const auto button = configuration.input.vr_dashboard_button;
-        const bool cancel = hotkey_pressed(configuration.hotkeys.cancel_conversation);
-        const bool halt = hotkey_pressed(configuration.hotkeys.hard_halt);
-        const bool interrupted = cancel || halt || hotkey_held(keys.cancel_conversation) || hotkey_held(keys.hard_halt);
+        const bool cancel = hotkey_pressed(configuration.hotkeys.cancel_conversation) || pad.edge(VrAction::cancel);
+        const bool halt = hotkey_pressed(configuration.hotkeys.hard_halt) || pad.edge(VrAction::halt);
+        const bool interrupted = cancel || halt || hotkey_held(keys.cancel_conversation) || hotkey_held(keys.hard_halt) ||
+                                 pad.down(VrAction::cancel) || pad.down(VrAction::halt);
+        // [VRInput] Confirm and Decline answer the inventory review without a dashboard binding.
+        DWORD vr_process{};
+        const bool vr_review = (configuration.vr_input.confirm || configuration.vr_input.decline) && !interrupted &&
+                               !menu_mode && window && GetWindowThreadProcessId(window, &vr_process) &&
+                               vr_process == GetCurrentProcessId();
         if (interrupted) {
             VrInventory::cancel();
             dashboard.reset();
@@ -854,8 +931,9 @@ void pump_runtime_impl() {
             }
             if (VrApproval::pending()) {
                 bool reset{};
-                const auto notice = VrApproval::prompt(!choice.label.empty(), choice.label.empty() &&
-                    (dashboard.pendingTap() || choice.open.has_value() || choice.local != Local::none), reset);
+                const auto notice = VrApproval::prompt(!choice.label.empty() || pad.edge(VrAction::confirm),
+                    (choice.label.empty() && (dashboard.pendingTap() || choice.open.has_value() || choice.local != Local::none)) ||
+                    pad.edge(VrAction::decline), reset);
                 if (reset) dashboard.reset();
                 if (!notice.empty()) present_notification(notice);
             } else if (choice.local == Local::halt) {
@@ -882,6 +960,13 @@ void pump_runtime_impl() {
                 present_notification(session->request_control() ? "SYNTHVR: checking server settings"
                                                                 : "SYNTHVR: status unavailable or busy");
             }
+        } else if (VrApproval::pending() && vr_review) {
+            // Same two steps as the dashboard: the first Confirm reviews, the second approves.
+            bool reset{};
+            const bool confirm = pad.edge(VrAction::confirm), decline = pad.edge(VrAction::decline);
+            const auto notice = VrApproval::prompt(confirm, decline, reset);
+            if (!notice.empty())
+                present_notification(confirm || decline ? notice : notice + " | Or press Confirm twice, Decline to cancel");
         } else if (VrApproval::pending()) {
             VrApproval::restartReview();
             dashboard.reset();
@@ -893,7 +978,7 @@ void pump_runtime_impl() {
         }
         // In-game chat panel (P48). VR has no chat window: Continue Speaking asks the NPC under the controller ray or gaze,
         // and the Status HUD key shows the status line once as a HUD message.
-        if (session && !regular_dialogue_blocked && hotkey_pressed(configuration.hotkeys.continue_speaking)) {
+        if (session && !regular_dialogue_blocked && (hotkey_pressed(configuration.hotkeys.continue_speaking) || pad.edge(VrAction::continue_speaking))) {
             const auto* owner = session.get();
             const auto generation = runtime->generation();
             auto snapshot = runtime->capture_snapshot(now);
@@ -947,17 +1032,28 @@ void pump_runtime_impl() {
                     return session->observe_actor_events(std::move(bound));
                 }, session->observed_deaths_ready());
             }
-            const auto combat_bark = periodic && !manual && control_status_confirmed &&
+            // Player events and the remarks on them follow the flat order; each is a no-op without its VR grant.
+            session->observe_companion_encounter(snapshot);
+            if (periodic && !manual) session->observe_party(snapshot);
+            const auto player_history = periodic && !manual && session->publish_player_event(snapshot);
+            const auto combat_bark = periodic && !manual && !player_history && control_status_confirmed &&
                                      session->maybe_trigger_combat_bark(snapshot, now);
-            const auto bored = periodic && !regular_dialogue_blocked && !manual && !combat_bark &&
+            const auto companion_comment = periodic && session->maybe_trigger_companion_comment(
+                snapshot, now, regular_dialogue_blocked || manual || player_history || combat_bark);
+            const auto player_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark &&
+                                         !companion_comment && session->maybe_trigger_player_reaction(snapshot, now);
+            const auto world_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark &&
+                                        !companion_comment && !player_reaction && session->maybe_trigger_world_reaction(snapshot, now);
+            const auto reacted = player_history || companion_comment || player_reaction || world_reaction;
+            const auto bored = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !reacted &&
                                session->maybe_trigger_bored(snapshot, now);
-            const auto narrator = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !bored &&
+            const auto narrator = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !reacted && !bored &&
                                   session->maybe_trigger_narrator(snapshot, now);
-            if (manual || (automatic && !combat_bark && !bored && !narrator)) {
+            if (manual || (automatic && !combat_bark && !reacted && !bored && !narrator)) {
                 (void)session->activate_target(snapshot, manual, nullptr,
                     synth::client::ActivationTriggers::ManualAction::toggle);
             }
-            if (periodic && !manual) (void)session->observe_world_context(std::move(snapshot));
+            if (periodic && !manual && !player_history) (void)session->observe_world_context(std::move(snapshot));
             next_context_publish = now + std::chrono::seconds{2};
         }
     } catch (const std::exception& error) {
@@ -1153,6 +1249,10 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
                                       : synth::adapters::LifecycleEvent::return_to_main_menu);
         break;
     }
+    case F4SE::MessagingInterface::kPostSaveGame:
+        // F4SEVR reports the finished write of a save; the pump sends the one best-effort signal.
+        save_created_pending.store(true, std::memory_order_release);
+        return;
     case F4SE::MessagingInterface::kGameDataReady:
         action = lifecycle.handle(synth::adapters::LifecycleEvent::game_data_ready);
         break;
@@ -1207,6 +1307,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     synth::adapters::commonlib::check_vr_capture_support();
     synth::adapters::commonlib::check_vr_equipment_support();
     synth::adapters::commonlib::FlatOrderAction::check_mappings();
+    synth::adapters::commonlib::VrNpcAction::check_mappings();
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatOrderAction::wait_observation;
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
     runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);

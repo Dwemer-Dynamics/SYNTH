@@ -871,6 +871,8 @@ option, optgroup { background: var(--surface-raised); color: var(--text); }
 #profile-panel header::after { left: 0; right: 0; }
 /* A row without a profile button keeps Talk in the same column. */
 .scene-row .scene-profile[hidden] { display: inline-block !important; visibility: hidden; }
+/* CHIM 4 shows the scene-row profile control as a bare ellipsis. */
+.scene-row .scene-profile { background: transparent; border: 0; padding: 4px; min-width: 24px; }
 
 /* Profile dialog and switches: a square track with a block thumb. */
 #profile-panel.profile-dialog-panel { border-radius: 0; border-color: var(--frame); }

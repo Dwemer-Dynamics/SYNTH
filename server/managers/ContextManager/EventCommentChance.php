@@ -115,7 +115,7 @@ final class EventCommentChance {
             return \shouldTriggerRPGComment($event);
         }
         if (($wire['protocol_version'] ?? null) !== 2 || ($wire['type'] ?? '') !== 'trigger'
-            || ($wire['runtime_variant'] ?? '') !== 'flat') {
+            || (($wire['runtime_variant'] ?? '') !== 'flat' && ($quest || !VrPlayerEvents::admits($wire)))) {
             return false;
         }
         $bound = Bootstrap::config('SYNTH_EXTERNAL_REQUEST');
