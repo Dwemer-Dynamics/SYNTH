@@ -290,7 +290,7 @@ SynthUi.page('cost-breakdown', ctx => {
         const navigation = el('nav', {class:'btn-row cost-steps', 'aria-label':'Previous or next period'},
             DATE.test(previous) && el('a', {class:'button', href: pageUrl({period, date: previous})}, `‹ Previous ${unitLabel}`),
             DATE.test(next) && el('a', {class:'button', href: pageUrl({period, date: next})}, `Next ${unitLabel} ›`));
-        const heading = el('h2', {class:'cost-range', id:'cost-range', tabindex:'-1'}, `${PERIOD_NAMES[period]}: ${range} (UTC)${weekLabel}`);
+        const heading = el('h2', {class:'cost-range', id:'cost-range', tabindex:'-1'}, `${PERIOD_NAMES[period]}: ${range}${weekLabel}`);
 
         // The period's one USD total; "no cost recorded" is not $0.00.
         const total = el('div', {class:'cost-total'},

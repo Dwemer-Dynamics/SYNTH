@@ -13,6 +13,8 @@ SynthUi.page('database', ctx => {
     const live = root.querySelector('[data-live]');
     const create = root.querySelector('[data-create]');
     const createButton = root.querySelector('[data-create-button]');
+    const upload = root.querySelector('[data-upload]');
+    const uploadButton = root.querySelector('[data-upload-button]');
     const report = root.querySelector('[data-report]');
     const dialog = root.querySelector('[data-dialog]');
     const confirmInput = dialog.querySelector('[data-confirm]');
@@ -38,7 +40,7 @@ SynthUi.page('database', ctx => {
     const when = iso => (typeof iso === 'string' && iso.trim() ? formatLocalTime(iso) : '');
     const number = value => Number(value || 0).toLocaleString();
     const post = (path, body = {}) => api.json(url.edit('/database' + path), {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: csrf}, signal});
-    const kindLabel = {'manual': 'Manual', 'pre-restore': 'Before restore', 'pre-reset': 'Before reset', 'pre-delete': 'Before save delete'};
+    const kindLabel = {'manual': 'Manual', 'pre-restore': 'Before restore', 'pre-reset': 'Before reset', 'pre-delete': 'Before save delete', 'uploaded': 'Uploaded', 'scheduled': 'Scheduled'};
     const sessionText = sessions => sessions.map(s => s.playthrough_id + ' (' + s.runtime_variant + ', last seen ' + when(s.last_seen) + ')').join('; ');
 
     const showLive = (sessions, minutes) => {
@@ -49,17 +51,17 @@ SynthUi.page('database', ctx => {
 
     const row = backup => {
         if (!backup.readable) {
-            return h('tr', {}, h('td', {class: 'synth-mono', text: backup.id}), h('td', {colspan: '4', text: 'The manifest of this backup cannot be read.'}),
+            return h('tr', {}, h('td', {class: 'synth-mono', text: backup.id}), h('td', {colspan: '3', text: 'The manifest of this backup cannot be read.'}),
                 h('td', {}, h('button', {type: 'button', class: 'btn-danger', 'data-delete': backup.id, text: 'Delete…'})));
         }
         const counts = Object.entries(backup.row_counts || {}).map(([table, count]) => table.replace(/^core_/, '') + ' ' + number(count)).join(', ');
         return h('tr', {},
             h('td', {class: 'control-nowrap'}, h('time', {class: 'control-time', datetime: backup.created_at || '', title: backup.created_at || '', text: when(backup.created_at)})),
-            h('td', {}, h('strong', {text: kindLabel[backup.kind] || backup.kind}), backup.label ? h('div', {text: backup.label}) : '',
-                backup.request_logs_included ? '' : h('div', {class: 'db-meta', text: 'Without request logs'})),
+            h('td', {}, h('span', {class: 'synth-pill db-kind', text: kindLabel[backup.kind] || backup.kind}), backup.label ? h('div', {text: backup.label}) : ''),
             h('td', {class: 'control-nowrap', text: size(Number(backup.bytes) || 0)}),
-            h('td', {class: 'synth-mono', title: backup.database, text: String(backup.schema_version || '').replace(/^Version/, '')}),
-            h('td', {class: 'db-counts'}, counts, h('details', {class: 'db-advanced'}, h('summary', {text: 'Backup ID'}), h('span', {class: 'synth-mono', text: backup.id}))),
+            h('td', {class: 'db-counts'}, counts || '', backup.request_logs_included ? '' : h('div', {text: 'No request logs'}),
+                h('details', {class: 'db-advanced'}, h('summary', {text: 'Backup ID'}), h('span', {class: 'synth-mono', text: backup.id}),
+                    backup.schema_version ? h('div', {class: 'synth-mono', text: 'Schema ' + String(backup.schema_version).replace(/^Version/, '')}) : '')),
             h('td', {class: 'db-actions'},
                 h('button', {type: 'button', 'data-download': backup.id, text: 'Download'}),
                 h('button', {type: 'button', 'data-restore': backup.id, text: 'Restore…'}),
@@ -79,8 +81,14 @@ SynthUi.page('database', ctx => {
             notReady.hidden = Boolean(data.ready);
             notReady.textContent = data.ready ? '' : (reasons[data.reason] || 'Backups are not available on this server.');
             createButton.disabled = !data.ready || busy;
-            root.querySelector('[data-facts]').textContent = 'Database ' + data.database + ', schema ' + String(data.schema_version || '?').replace(/^Version/, '')
-                + '. Safety backups made before a restore or reset keep the newest ' + data.keep_safety + ' of each.';
+            const facts = root.querySelector('[data-facts]');
+            facts.replaceChildren('Folder: ', h('code', {text: data.directory}), ' Scheduled backups keep the newest ' + (data.keep_scheduled ?? 7)
+                + '; safety backups the newest ' + data.keep_safety + ' of each kind; manual and uploaded backups are never pruned.');
+            const schema = root.querySelector('[data-schema]');
+            schema.hidden = !data.schema_version;
+            root.querySelector('[data-schema-text]').textContent = 'Database ' + data.database + ', schema ' + String(data.schema_version || '').replace(/^Version/, '')
+                + (data.newest_migration && data.newest_migration !== data.schema_version ? ' (this server ships ' + String(data.newest_migration).replace(/^Version/, '') + ')' : '');
+            uploadButton.disabled = !data.ready || busy || !upload.elements.file.files.length;
             showLive(data.live_sessions || [], data.live_session_minutes);
             const backups = Array.isArray(data.backups) ? data.backups : [];
             root.querySelector('[data-rows]').replaceChildren(...backups.map(row));
@@ -120,6 +128,23 @@ SynthUi.page('database', ctx => {
         });
     });
     root.querySelector('[data-refresh]').addEventListener('click', load);
+    // Upload: the .dump file a Download made, sent as the raw body with the session token; the server verifies it.
+    upload.elements.file.addEventListener('change', () => { uploadButton.disabled = busy || !upload.elements.file.files.length; });
+    upload.addEventListener('submit', event => {
+        event.preventDefault();
+        const file = upload.elements.file.files[0];
+        if (!file) return;
+        run('Uploading ' + file.name + '… Large backups take a while.', async () => {
+            const response = await fetch(url.edit('/database/uploads'), {method: 'POST', signal, cache: 'no-store', credentials: 'same-origin', body: file,
+                headers: {Accept: 'application/json', 'Content-Type': 'application/octet-stream', 'X-Synth-Request': api.EDIT, 'X-CSRF-Token': csrf,
+                    'X-Backup-Label': encodeURIComponent(file.name.replace(/\.dump$/i, '').slice(0, 80))}});
+            const data = await response.json().catch(() => null);
+            if (!response.ok || !data?.backup) throw new Error(data?.error || 'The upload failed (HTTP ' + response.status + ').');
+            upload.reset();
+            uploadButton.disabled = true;
+            toast('Backup uploaded: ' + data.backup.id);
+        });
+    });
 
     // The dialog: a title, what will happen, the word to type, and the action Confirm runs.
     const cancelButton = dialog.querySelector('[data-dialog-cancel]');
@@ -225,6 +250,7 @@ SynthUi.page('database', ctx => {
 
     root.querySelector('[data-size]').addEventListener('click', () => run('Reading the database statistics…', async () => {
         const {report: data} = await api.json(url.edit('/database/size'), {signal});
+        root.querySelector('[data-vacuum]').hidden = false;
         report.replaceChildren(h('p', {class: 'db-meta', text: 'Database ' + data.database + ': ' + size(data.database_bytes) + ' (checked ' + when(data.checked_at) + ').'}),
             tableOf('Largest tables', data.largest || [], tableColumns),
             (data.dead || []).length ? tableOf('Tables with dead rows', data.dead, tableColumns) : h('p', {class: 'db-meta', text: 'No table has dead rows.'}));

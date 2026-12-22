@@ -18,6 +18,10 @@ The plugin tells the player when the SYNTH server stops answering and when it an
   notification (`present_notification`). An outage is reported after two failed probes in a row, so one dropped
   connection is silent. If the server was never reachable in this run the text says "cannot reach", otherwise "lost
   connection". Repeated failures and repeated successes show nothing.
+- **Connection warning (flat).** As in CHIM 4, "cannot reach" and the after-load reminder open a "SYNTH Connection
+  Warning" message box (the reason, the Server Address and what to do, with OK) once no menu or SYNTH window is open and
+  the player is out of combat. A return before then drops it. Without a message box the HUD notice shows instead. "Lost
+  connection" and "connected again" stay HUD notices, and VR keeps every notice on the HUD.
 - **Game load.** A new game or loaded save probes at once and, if the outage was already reported and is still going,
   shows one reminder. Notices queue until the game thread drains them during gameplay, so none is lost behind a loading
   screen.

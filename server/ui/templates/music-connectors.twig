@@ -1,0 +1,73 @@
+{#
+  Settings > AI & Voice > Music (/ui/configuration?tab=musiccfg), chevo's Music Connectors page (connectors.twig music
+  preset and components/music-connector.twig) in SYNTH form. One fixed preset per music service, listed like the STT
+  services; the preset in use (MUSIC_CONNECTOR_ID) opens first. ui/assets/music-connectors.js (SynthUi.page('music'))
+  reads /api/v1/edit/music-connector and saves a preset with PATCH; presets are never created or deleted here. Test posts
+  to /api/v1/music/connector-test (dashboard session token) only when pressed and never changes the music in use.
+  Keys are the Global keys of each service (API Keys).
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'music', class: 'connectors-page connectors-musiccfg cp-on', title: 'Music Connectors',
+    note: 'Music connectors for NPC songs', head_class: 'cw-page-head'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css?v=wp6">{% endblock %}
+{% block page_attrs %} data-models="{{ music_models|json_encode|e('html_attr') }}" data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="layout connector-layout">
+    <div class="left-col connector-list-panel" aria-label="Music services">
+        <div class="cp-presets" role="region" aria-labelledby="cp-title">
+            <h2 class="group-title cp-title" id="cp-title">Services</h2>
+            <ul class="list-wrap cp-list" aria-label="Music services" aria-busy="true" data-music-services></ul>
+        </div>
+    </div>
+    <div class="right-col connector-editor-panel" aria-live="polite">
+        <p class="synth-callout is-error" role="alert" data-music-error hidden></p>
+        <form data-music-editor novalidate hidden>
+            <div class="cw-head"><div class="cw-title-box"><h2 class="cw-title" tabindex="-1" data-music-title>Music</h2></div></div>
+            <div class="cw-tabs" role="tablist" aria-label="Music connector sections">
+                <button type="button" role="tab" class="cw-tab" id="cw-tab-setup" aria-controls="cw-panel-setup" aria-selected="true">Setup</button>
+                <button type="button" role="tab" class="cw-tab" id="cw-tab-test" aria-controls="cw-panel-test" aria-selected="false" tabindex="-1">Test</button>
+            </div>
+            <div class="cw-panel" role="tabpanel" id="cw-panel-setup" aria-labelledby="cw-tab-setup">
+                <div class="cw-grid">
+                    <div class="field-block cw-field"><label for="music-model">Model</label><select id="music-model" name="model"></select></div>
+                    <div class="field-block cw-field"><label for="music-duration">Duration In Seconds</label>
+                        <input id="music-duration" type="number" name="duration" min="10" max="120" value="30" required>
+                        <div class="field-help" data-duration></div>
+                    </div>
+                    <div class="field-block cw-field wide" data-origin><label for="music-url">ACE-Step Server Origin</label>
+                        <input id="music-url" type="url" name="url" required value="http://127.0.0.1:8026">
+                        <div class="field-help">Use HTTPS or local HTTP. Leave out the API path.</div>
+                    </div>
+                    <div class="field-block cw-field wide"><label for="music-style">Musical Style</label>
+                        <input id="music-style" name="style" type="text" required maxlength="200">
+                    </div>
+                    <div class="field-block cw-field"><label for="music-conversion">Voice Conversion</label>
+                        <select id="music-conversion" name="conversion"><option value="off">Off</option><option value="eleven">ElevenLabs</option></select>
+                        <div class="field-help" data-conversion>For NPCs with a singing voice assigned, sends the song to ElevenLabs for separation and conversion. Extra charges apply.</div>
+                    </div>
+                    <div class="field-block cw-field"><label for="music-key">API Key</label>
+                        {# Music presets always use the Global key, so the key select shows that one choice, read-only. #}
+                        <select id="music-key" disabled aria-describedby="music-key-help" data-no-dirty><option value="" data-key>Global default</option></select>
+                        <div class="field-help" id="music-key-help">Uses the matching Global key. <a href="{{ ui_base_path }}/configuration?tab=keys&amp;from=musiccfg">Manage API Keys</a></div>
+                    </div>
+                </div>
+            </div>
+            <div class="cw-panel cw-test" role="tabpanel" id="cw-panel-test" aria-labelledby="cw-tab-test" hidden>
+                <p class="cw-test-lead">Generates a sample verse with the saved preset without changing the music in use. Each test counts toward the daily limit and may use credits.</p>
+                <div class="field-block" data-preview-voice><label for="music-voice">ElevenLabs Test Voice ID</label>
+                    <input type="text" id="music-voice" maxlength="128" autocomplete="off" data-no-dirty>
+                </div>
+                <div class="btn-row cw-test-actions"><button class="btn-primary" type="button" data-test>Generate Sample</button></div>
+                <audio controls hidden></audio>
+            </div>
+            <div class="cw-foot">
+                <div class="cw-foot-text"><span class="cw-draft" data-state="clean">No unsaved changes.</span>
+                    <p class="connector-save-status" data-music-status role="status"></p></div>
+                <div class="cw-foot-buttons"><button type="submit" class="btn-save" disabled>Save</button></div>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/music-connectors.js" defer></script>{% endblock %}

@@ -69,8 +69,8 @@ struct KnownSettings {
             grant.reset();
         }
         if (argInitial && receipt && !bridge) {
-            const std::string_view flag = grant->knownProfiles
-                ? R"(,"knownNpcs":true,"knownProfiles":true)" : R"(,"knownNpcs":true)";
+            const std::string_view flag = grant->knownCards ? R"(,"knownNpcs":true,"knownProfiles":true,"knownCards":true)"
+                : grant->knownProfiles ? R"(,"knownNpcs":true,"knownProfiles":true)" : R"(,"knownNpcs":true)";
             if (!argInitial->ends_with('}') || argInitial->size() + flag.size() > 65536) {
                 close();
                 return {};
@@ -135,9 +135,9 @@ Clock::time_point retry_after{};
 Codec::Connection connection{};
 bool check_requested{}, state_dirty{};
 // The server settings the title page was last pumped with, the version its last live answer reported,
-// and the answer to the last address save on this opening.
+// the answer to the last address save on this opening, and which side to update after a protocol mismatch.
 config::ServerConfig startup_server;
-std::string server_version, startup_notice;
+std::string server_version, startup_notice, startup_advice;
 std::vector<Target> native_choices;
 Clock::time_point next_probe{};
 std::string expected_echo;
@@ -403,8 +403,11 @@ static std::string mod_version() {
 }
 
 static Codec::StartupInfo startup_info() {
-    return {mod_version(), startup_server.base_url, server_version, startup_notice};
+    return {mod_version(), startup_server.base_url, server_version, startup_notice, startup_advice};
 }
+
+// The event protocol PluginSession's init speaks; a server whose live range excludes it cannot serve this mod.
+constexpr std::uint64_t session_protocol = 2;
 
 // Saves the title page's Server Address as Server.BaseUrl in SYNTH_custom.ini, the file SYNTH Settings writes.
 // The settings watcher reloads it, and the startup page checks the new address on its next pump.
@@ -1162,6 +1165,7 @@ void close() noexcept {
     startup_generation.reset();
     check_requested = state_dirty = false;
     startup_notice.clear();
+    startup_advice.clear();
     {
         std::scoped_lock lock{gate};
         receiving = false;
@@ -1287,6 +1291,13 @@ static bool update_connection(const config::ServerConfig& server) {
             if (probe_opening == serial && probe_config == server) {
                 connection = *result ? Codec::Connection::reachable : Codec::Connection::unreachable;
                 server_version = *result ? startup_probe->server_version() : std::string{};
+                startup_advice.clear();
+                // CHIM 4's Incompatible state: the server answers, but not in a protocol this mod speaks.
+                if (const auto range = *result ? startup_probe->server_protocols() : std::nullopt) {
+                    if (range->min_client_protocol > session_protocol) startup_advice = "Update the SYNTH mod.";
+                    else if (range->protocol < session_protocol) startup_advice = "Update the SYNTH server.";
+                    if (!startup_advice.empty()) connection = Codec::Connection::mismatch;
+                }
                 state_dirty = true;
             }
             startup_probe.reset();

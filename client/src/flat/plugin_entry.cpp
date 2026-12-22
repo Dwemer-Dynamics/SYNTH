@@ -93,6 +93,9 @@ std::unique_ptr<synth::client::PluginSessionHost> session_host;
 synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerConfig& server) {
     return std::make_unique<synth::client::WinHttpTransport>(server.base_url, server.connect_timeout_ms);
 }};
+// CHIM 4's connection warning: a server that cannot be reached when play starts (or is still down after a load) is
+// reported in the game's message box once the player is free. A loss or return mid-play stays a HUD notice. Game thread.
+std::string connection_warning;
 std::unique_ptr<synth::client::ActorEventSceneBinder> actor_event_binder;
 std::uint64_t actor_event_epoch{};
 // Dead NPCs of the current load watched for a return to life (context.actor_events.resurrected.v1).
@@ -925,8 +928,30 @@ void pump_runtime_impl(bool& dub_checked) {
     reload_settings_if_changed(now);
     trace_pump_phase("session adoption");
     adopt_session_result(now);
-    if (local_configuration) connection_watch.pump(local_configuration->server, now, present_notification);
-    else if (session) connection_watch.pump(session->configuration().server, now, present_notification);
+    const auto present_connection = [](std::string_view message) {
+        using Notice = synth::client::ConnectionNotice;
+        if (message == Notice::unreachable || message == Notice::still_down) {
+            REX::INFO("SYNTH notification: {}", message);
+            connection_warning = message;
+            return;
+        }
+        if (message == Notice::restored) connection_warning.clear();
+        present_notification(message);
+    };
+    const auto* watched = local_configuration ? &local_configuration->server : session ? &session->configuration().server : nullptr;
+    if (watched) connection_watch.pump(*watched, now, present_connection);
+    // Set when the warning box is queued, so no other SYNTH message box opens in the same frame.
+    bool connection_box_shown = false;
+    if (!connection_warning.empty() && watched && !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured()) {
+        const auto notice = std::exchange(connection_warning, {});
+        const auto headline = notice == synth::client::ConnectionNotice::unreachable ? "Can't reach the SYNTH server."
+                                                                                     : "The SYNTH server is still not reachable.";
+        const auto body = std::string{headline} + "\nServer Address: " + watched->base_url +
+            "\n\nStart the SYNTH server and check the Server Address.";
+        // Only OK: the box tells, the connection monitor keeps checking and reports the return on the HUD.
+        connection_box_shown = synth::adapters::commonlib::show_message_box("SYNTH Connection Warning", body, {"OK"}, [](std::uint8_t) {});
+        if (!connection_box_shown) present_notification(notice);
+    }
     if (session && session->initialization_failed()) {
         session->drain_notifications(present_notification);
         invalidate_sessions();
@@ -1026,12 +1051,12 @@ void pump_runtime_impl(bool& dub_checked) {
         bool rollback_asked = false;
         try {
             if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
-                const auto clear = !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
+                const auto clear = !connection_box_shown && !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
                 session->pump_save_rollback(std::move(playthrough), runtime->generation().value(), clear,
                     [&rollback_asked](const synth::RollbackPrompt::Offer& offer) {
                         rollback_asked = true;
-                        const auto shown = synth::adapters::commonlib::show_message_box("SYNTH", synth::RollbackPrompt::message(offer),
-                            {"Keep", "Delete", "Later"}, [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
+                        const auto shown = synth::adapters::commonlib::show_message_box(synth::RollbackPrompt::title(offer), synth::RollbackPrompt::message(offer),
+                            synth::RollbackPrompt::buttons(offer), [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
                         REX::INFO("SYNTH save rollback: {} events after the loaded save {}", offer.events, shown ? "asked" : "not asked (no message box)");
                     });
             }
@@ -1045,7 +1070,8 @@ void pump_runtime_impl(bool& dub_checked) {
             auto& letters = synth::BglLetterInbox::get();
             const auto generation = playthrough.empty() ? 0 : runtime->generation().value();
             letters.bind(playthrough, generation);
-            const auto clear = !rollback_asked && !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
+            const auto clear = !rollback_asked && !connection_box_shown && !menu_mode && !player_in_combat &&
+                               !synth::ui::MenuFramework::input_captured();
             if (const auto box = letters.poll(generation, clear, synth::BglLetterInbox::Clock::now())) {
                 const auto shown = synth::adapters::commonlib::show_message_box(box->header, box->body, box->buttons,
                     [box = *box](std::uint8_t button) { synth::BglLetterInbox::get().answered(box, button); });
