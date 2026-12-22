@@ -123,6 +123,10 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .mcm-slider { flex: 1 1 120px; min-width: 0; accent-color: var(--accent); }
 :where(.synth-mcm) .mcm-status-value { color: var(--accent); font-size: .8rem; }
 :where(.synth-mcm) .mcm-status-value.off { color: var(--muted); }
+/* CHIM 4's Server Address field: the address takes the row's width beside Save; the save outcome sits under it. */
+:where(.synth-mcm) .mcm-address { flex: 1 1 220px; min-width: 0; }
+:where(.synth-mcm) .mcm-address-note { color: var(--accent); }
+:where(.synth-mcm) .mcm-address-note.error { color: var(--error); }
 :where(.synth-mcm) .mcm-unbind, :where(.synth-mcm) .mcm-value { flex: none; width: 84px; min-width: 0; }
 :where(.synth-mcm) .mcm-value { color: var(--accent); font-size: .78rem; }
 :where(.synth-mcm) .mcm-default { flex: none; min-width: 72px; margin-left: auto; }

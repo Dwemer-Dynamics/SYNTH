@@ -302,6 +302,7 @@
             showGlobals();
         }
         if (setting) pending.setting = setting;
+        if (op === 'address') pending.value = value;
         if (op === 'set') {
             pending.value = value;
             drafts.set(setting, value);
@@ -385,7 +386,16 @@
             restoreFocus = { key: keyConflict.owner[0], index: 0 };
             keyConflict = null;
         }
-        if (data.outcome === 'error') {
+        if (command?.op === 'address') {
+            // The Server Address card shows the native answer under its field and keeps the typing on failure.
+            const notice = typeof data.addressNotice === 'string' && data.addressNotice.length <= 200 ? data.addressNotice : '';
+            const saved = data.outcome === 'ok';
+            if (saved) addressDraft = null;
+            // Save disables once the field matches, so focus returns to the field.
+            restoreFocus = { key: 'Server.BaseUrl', index: 0 };
+            addressNote = { text: notice || (saved ? 'Server address saved.' : 'SYNTH could not save the address (' + data.code + ').'), error: !saved };
+            message(saved ? 'Changes save automatically.' : 'Server address not saved.', !saved);
+        } else if (data.outcome === 'error') {
             if (command?.op === 'default' && command.setting?.startsWith('Hotkeys.') && data.code === 'conflict') {
                 const hint = data.defaultConflict;
                 if (page === 'Controls' && Number.isInteger(hint?.scan) && hint.scan > 0 && data.values[command.setting] !== hint.scan) {
@@ -640,6 +650,46 @@
         return card;
     }
 
+    // CHIM 4's Server Address card: the title page's address check and write (V221), with a note under the field.
+    let addressDraft = null, addressNote = null;
+    function serverAddressCard() {
+        const stored = typeof confirmed.status?.server === 'string' ? confirmed.status.server : '';
+        const card = element('section', 'settings-section');
+        const row = element('div', 'field mcm-row');
+        row.dataset.setting = 'Server.BaseUrl';
+        row.dataset.help = 'SYNTH defaults to http://127.0.0.1:8087/synth/. For a separate server, use its address and port. Press Save after typing.';
+        const line = element('div', 'mcm-control');
+        const input = element('input', 'mcm-address');
+        input.type = 'text';
+        input.maxLength = 512;
+        input.spellcheck = false;
+        input.placeholder = 'http://127.0.0.1:8087/synth/';
+        input.setAttribute('aria-label', 'Server Address');
+        input.value = addressDraft ?? stored;
+        // Typing is held while a save is pending, so nothing typed during the round trip is lost.
+        input.readOnly = !!pending;
+        const save = element('button', 'button secondary compact', 'Save');
+        const ready = () => !expired && !pending && input.value.trim() !== '' && input.value.trim() !== stored;
+        save.disabled = !ready();
+        input.oninput = () => {
+            addressDraft = input.value;
+            addressNote = null;
+            save.disabled = !ready();
+        };
+        const submit = () => { if (ready()) send('address', '', input.value.trim()); };
+        input.onkeydown = event => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            submit();
+        };
+        save.onclick = submit;
+        line.append(input, save);
+        row.append(element('span', '', 'Server'), line);
+        if (addressNote) row.append(element('small', addressNote.error ? 'mcm-address-note error' : 'mcm-address-note', addressNote.text));
+        card.append(element('h2', '', 'Server Address'), row);
+        return card;
+    }
+
     // Navigation retires the editor. Leave unconfirmed values intact until the player agrees.
     function catalogCard() {
         const card = element('section', 'settings-section');
@@ -720,6 +770,12 @@
             opening.append(sessionStatusCard());
             if (origin?.utilities === true) opening.append(catalogCard());
             sections.append(opening);
+            // CHIM 4 keeps the Server Address card in its own column beside Status.
+            if (typeof confirmed.status?.server === 'string') {
+                const address = element('div', 'mcm-column');
+                address.append(serverAddressCard());
+                sections.append(address);
+            }
         }
         for (const column of pages[page]) {
             const holder = element('div', 'mcm-column');

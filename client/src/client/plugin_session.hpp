@@ -2816,6 +2816,17 @@ public:
         places_.observe(*snapshot, now);
     }
 
+    // Game thread: the chat's PipVision dot for this snapshot's place (see PlaceVision::stored); empty while the
+    // background place feature is off, since only its init lists the places that have a look.
+    [[nodiscard]] std::optional<bool> place_stored(const core::RuntimeSnapshot& snapshot) {
+        if (snapshot.generation() != cancellation_.token().generation() || !place_vision_ready()) return std::nullopt;
+        if (auto known = client_.take_place_vision_known()) places_.seed(*known);
+        return places_.stored(snapshot);
+    }
+
+    // Game thread: a manual Capture Snapshot taken at this snapshot's place.
+    void note_place_capture(const core::RuntimeSnapshot& snapshot) { places_.note_capture(snapshot); }
+
     // Both background camera users yield to dialogue, recording and foreground captures.
     [[nodiscard]] bool background_camera_idle() const {
         return client_.ready() && !runtime_paused() && !terminal_.load() && !halting_.load() && !composing_.load() &&

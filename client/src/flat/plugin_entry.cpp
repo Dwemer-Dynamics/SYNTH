@@ -2198,6 +2198,8 @@ void pump_runtime_impl(bool& dub_checked) {
                         return false;
                     };
                 }
+                // The chat's PipVision dot no longer claims stored or missing for this place this session.
+                if (*pip_vision_mode == "store_only" && snapshot) session->note_place_capture(*snapshot);
                 (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode,
                     pip_vision_retained ? &*pip_vision_retained : nullptr, std::move(frame), crosshair_portrait);
             }

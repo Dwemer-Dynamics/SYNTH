@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -52,6 +53,22 @@ public:
     void seed(const std::vector<std::string>& keys) {
         known_.clear();
         for (const auto& known : keys) known_.insert(lowercase(known));
+        seeded_ = true;
+    }
+
+    // The chat's PipVision dot: true when the init listed this snapshot's place as having a look, false when it did not.
+    // Empty without a list, for an unnamed place, or once this session tried a capture there (its result is not known here).
+    [[nodiscard]] std::optional<bool> stored(const core::RuntimeSnapshot& snapshot) const {
+        const auto location = place_key(snapshot);
+        if (!seeded_ || location.empty()) return std::nullopt;
+        if (tried_.contains(location) || captured_.contains(location)) return std::nullopt;
+        return known_.contains(location);
+    }
+
+    // A manual Capture Snapshot at this snapshot's place; the dot then shows unknown there for this session.
+    void note_capture(const core::RuntimeSnapshot& snapshot) {
+        const auto location = place_key(snapshot);
+        if (!location.empty() && captured_.size() < MAX_TRIED) captured_.insert(location);
     }
 
     // True when the current location has settled, was not tried and has no look yet; the caller then calls mark_tried().
@@ -66,6 +83,13 @@ public:
     }
 
 private:
+    // The server's place key for a snapshot (worldspace|location), empty for an unnamed location.
+    static std::string place_key(const core::RuntimeSnapshot& snapshot) {
+        const auto& world = snapshot.world();
+        const auto named = world ? key(world->location) : std::string{};
+        return named.empty() ? std::string{} : key(world->worldspace) + "|" + named;
+    }
+
     // ASCII lowercase, matching the server's place key for the names Fallout 4 uses.
     static std::string lowercase(std::string text) {
         std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c); });
@@ -86,6 +110,8 @@ private:
     Clock::time_point cell_changed_{};
     std::unordered_set<std::string> tried_;
     std::unordered_set<std::string> known_;
+    std::unordered_set<std::string> captured_;
+    bool seeded_{};
 };
 
 }  // namespace synth::client
