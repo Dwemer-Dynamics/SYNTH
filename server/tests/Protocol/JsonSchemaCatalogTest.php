@@ -430,6 +430,20 @@ final class JsonSchemaCatalogTest extends TestCase
         unset($v2['properties']['combat_target'],$v2['properties']['combat_contacts'],$v2['properties']['enemy_awareness'],$v2['properties']['conversation_held'],$v2['properties']['wait_held']);
         $v2['allOf']=array_values(array_filter($v2['allOf'], static fn(array $rule): bool =>
             array_intersect(['combat_target','combat_contacts','enemy_awareness','conversation_held','wait_held'],$rule['if']['required'] ?? [])===[]));
+        $this->assertArrayNotHasKey('mod_form_ids',$v1['properties']['inventory']['items']['properties']);
+        $this->assertArrayNotHasKey('if',$v1['properties']['inventory']['items']);
+        $this->assertArrayNotHasKey('then',$v1['properties']['inventory']['items']);
+        $this->assertSame([
+            '$comment'=>'context.item_effects.v1 (flat): runtime FormIDs of the mods fitted to this equipped weapon or armor instance',
+            'type'=>'array',
+            'minItems'=>1,
+            'maxItems'=>32,
+            'uniqueItems'=>true,
+            'items'=>['type'=>'string','pattern'=>'^0x[0-9A-Fa-f]{8}$'],
+        ],$v2['properties']['inventory']['items']['properties']['mod_form_ids']);
+        $this->assertSame(['required'=>['mod_form_ids']],$v2['properties']['inventory']['items']['if']);
+        $this->assertSame(['properties'=>['equipped'=>['const'=>true],'form_type'=>['enum'=>[29,43]]]],$v2['properties']['inventory']['items']['then']);
+        unset($v2['properties']['inventory']['items']['properties']['mod_form_ids'],$v2['properties']['inventory']['items']['if'],$v2['properties']['inventory']['items']['then']);
         $this->assertSame($v1,$v2,'The negotiated observations must preserve all other legacy actor-state constraints.');
     }
 

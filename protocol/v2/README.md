@@ -452,10 +452,16 @@ session must be active in `playthrough_id` at the event's generation. `kind` is 
   while the object NPC's own prompt still sees nearby actors. `voice_id` is an optional Fallout 4 generic vanilla voice
   or playable local voice sample (1 to 128 characters matching `^[A-Za-z0-9_.-]+$`); when omitted, the server draws one
   random voice. The answer is one status `object_npc_registered` with a JSON `detail` (`$defs/registered`, including
-  `private: true` when private). The name is locked: the client always sends the stored name as the NPC's `display_name`.
+  `private: true` when private and optional `talk_while_carried: false` when carried speech is disabled; absent
+  `talk_while_carried` means `true`). The name is locked: the client always sends the stored name as the NPC's `display_name`.
 - `action: "list"` answers one status `object_npc_listed` per object NPC of the playthrough (`$defs/listed`, at most 32
-  lines; none when there are none, including `private: true` for private object NPCs), so the game can route lines after
-  a load.
+  lines; none when there are none, including `private: true` for private object NPCs and optional
+  `talk_while_carried: false` when carried speech is disabled; absent `talk_while_carried` means `true`), so the game
+  can route lines after a load and refresh live item settings.
+- When an object NPC's `private` or `talk_while_carried` setting changes in the NPC editor, the server publishes the
+  content-free wake topic `{"type":"wake","topic":"object_npc.settings_changed"}` (`notify-hint.schema.json`). On it
+  the game re-runs `npc_add` `action: "list"` over HTTP so the updated settings take effect immediately; a missed wake
+  catches up on the next load.
 
 Refusals are terminal statuses (`$defs/refusal`): `object_npc_unavailable` (session not active there, or no grant),
 `object_npc_invalid`, `object_npc_exists` (the item is already an NPC; a repeated registration also gets it),
@@ -656,7 +662,7 @@ The client connects a WebSocket to the host of its configured server URL on `N` 
 (`schema/notify-hint.schema.json`). A frame is `{"schema":"synth.notify.hint.v1","type":"welcome"}` once after the
 handshake, or `{"type":"wake","topic":"speech"}` when stored speech state changed and the client's wait for ready
 speech should look again at once, or `{"type":"wake","topic":"location_catalog.sync_requested"}` when the server's location
-catalog needs a fresh export (see "Location catalog export"). Hints carry no message content, identifiers or secrets and grant nothing; an
+catalog needs a fresh export (see "Location catalog export"), or `{"type":"wake","topic":"object_npc.settings_changed"}` when an object NPC's `private` or `talk_while_carried` setting changed (see "Object NPCs"). Hints carry no message content, identifiers or secrets and grant nothing; an
 unknown, malformed or oversized frame is ignored. The channel is one-way (server to client); a client sends nothing.
 The client reconnects with a growing delay and never depends on the channel: a missed hint costs at most the normal
 poll interval.

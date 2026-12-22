@@ -16,7 +16,8 @@ require_once dirname(__DIR__, 2).'/core/contracts/narrator.php';
 require_once dirname(__DIR__, 2).'/core/dbmanager/dao/PrivateNarratorDao.php';
 
 // One private narrator request: a state/select/cancel command, a typed, push-to-talk or scene turn, or the receipt
-// of a reply. Narrator content is kept in its own tables and never becomes NPC dialogue, history, diary or memory.
+// of a reply. Narrator content is kept in its own tables and never becomes NPC dialogue, history, diary or memory,
+// except Smart Wait replies which share the narrator's generated account (never the player's wait text) with nearby NPCs.
 // Provider and speech calls run outside every database transaction; the player's input is committed first.
 final class PrivateNarratorManager
 {
@@ -86,8 +87,8 @@ final class PrivateNarratorManager
         $addressed = null;
         if ($payload['action'] === 'bind_object' && !$this->objects) throw new NarratorRejected('narrator_object_unavailable');
         // An item that is an object NPC of this playthrough (NpcRegistration\ObjectNpcWire) never becomes a talking object.
-        if ($payload['action'] === 'bind_object' && \Synth\Core\DbManager\Dao\NpcDao::current()->objectNpcBound($this->lane()['playthrough_id'],
-            json_encode(PrivateNarratorDao::objectIdentity($payload['object']), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)))
+        if ($payload['action'] === 'bind_object' && $this->legacy(fn(): bool => \Synth\Core\DbManager\Dao\NpcDao::current()->objectNpcBound($this->lane()['playthrough_id'],
+            json_encode(PrivateNarratorDao::objectIdentity($payload['object']), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR))))
             throw new NarratorRejected('narrator_object_bound');
         if ($ownTranscript !== null) {
             if (!$this->objects && !$this->address) throw new NarratorRejected('narrator_object_unavailable');
@@ -355,7 +356,10 @@ final class PrivateNarratorManager
             $invitation = $guests ? ['guests' => $guests, 'revision' => $prefs['revision'], 'origin' => $invite['origin'] ?? $event['request_id']] : null;
             if ($invitation !== null && $group) $invitation['group'] = true;
             if ($invitation !== null && $decider !== null) $invitation['spoken'] = [...$spoken, ...$guests];
-            $this->narrators->recordGenerated($reply, $invitation);
+            $smartWaitMemory = $smartWait && trim($reply) !== ''
+                ? $this->smartWaitMemory($context, $lane['playthrough_id'])
+                : null;
+            $this->narrators->recordGenerated($reply, $invitation, $smartWaitMemory);
         } catch (\SYNTHProtocolCancelled $error) { throw $error; }
         catch (\Throwable $error) {
             $this->narrators->failPending();
@@ -793,6 +797,50 @@ final class PrivateNarratorManager
             default => $text,
         }];
         return $messages;
+    }
+
+    // Resolves the nearby NPC recipient identities and metadata for Smart Wait NPC memory (at most 12,
+    // excluding the player and legacy Narrator). Null when no nearby NPC identity resolves.
+    /**
+     * @param array<string, mixed> $context
+     * @return array{hearer_ids: list<int>, recipient_names: list<string>, gamets: int, location: string}|null
+     */
+    private function smartWaitMemory(array $context, string $playthroughId): ?array
+    {
+        $entries = PrivateNarratorTriggers::peopleNearbyEntries($context);
+        if ($entries === []) return null;
+        $player = is_array($context['player'] ?? null) ? $context['player'] : [];
+        $playerId = null;
+        if (isset($player['form_id'], $player['origin_plugin'])) {
+            $playerPlaythrough = trim(strval($player['playthrough_id'] ?? '')) ?: $playthroughId;
+            if ($playerPlaythrough !== '') {
+                $playerId = $this->narrators->actorIdentityId(strval($player['form_id']), strval($player['origin_plugin']), $playerPlaythrough);
+            }
+        }
+        $hearerIds = [];
+        $recipientNames = [];
+        $seenIds = [];
+        foreach ($entries as $entry) {
+            if ($entry['form_id'] === '' || $entry['origin_plugin'] === '') continue;
+            $entryPlaythrough = $entry['playthrough_id'] !== '' ? $entry['playthrough_id'] : $playthroughId;
+            if ($entryPlaythrough === '') continue;
+            $name = trim(str_replace('|', ' ', $entry['display_name']));
+            if ($name === '' || strcasecmp($name, 'The Narrator') === 0) continue;
+            $id = $this->narrators->actorIdentityId($entry['form_id'], $entry['origin_plugin'], $entryPlaythrough);
+            if ($id === null || $id < 1 || $id === $playerId || isset($seenIds[$id])) continue;
+            $seenIds[$id] = true;
+            $hearerIds[] = $id;
+            $recipientNames[] = $name;
+        }
+        if ($hearerIds === [] || $recipientNames === []) return null;
+        $world = is_array($context['payload']['world'] ?? null) ? $context['payload']['world'] : [];
+        $ticks = $world['game_time_ticks'] ?? 0;
+        return [
+            'hearer_ids' => $hearerIds,
+            'recipient_names' => $recipientNames,
+            'gamets' => is_int($ticks) && $ticks > 0 ? $ticks : 0,
+            'location' => trim(strval($world['location'] ?? '')),
+        ];
     }
 
     // Only facts the client copied into the claimed snapshot; never a guessed actor or target.

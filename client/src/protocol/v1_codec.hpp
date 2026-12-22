@@ -2369,8 +2369,9 @@ inline std::string encode_place_name(const EventContext& context, std::string_vi
     return encode_event(context, "place_name", json::Value{std::move(payload)});
 }
 // The JSON detail of status object_npc_registered or one object_npc_listed line: the item's binding, the NPC's locked
-// name, and whether it is private (heard by the player only). nullopt for any other status or a bad detail.
-struct ObjectNpcEntry { NarratorObjectRef binding; std::string name; bool is_private{}; };
+// name, whether it is private (heard by the player only), and whether it can talk while carried (default true).
+// nullopt for any other status or a bad detail.
+struct ObjectNpcEntry { NarratorObjectRef binding; std::string name; bool is_private{}; bool talk_while_carried{true}; };
 [[nodiscard]] inline std::optional<ObjectNpcEntry> object_npc_entry(const Status& status) {
     if ((status.code != "object_npc_registered" && status.code != "object_npc_listed") || status.detail.empty()) return std::nullopt;
     try {
@@ -2383,7 +2384,12 @@ struct ObjectNpcEntry { NarratorObjectRef binding; std::string name; bool is_pri
             if (!priv->is_bool()) return std::nullopt;
             is_private = priv->as_bool();
         }
-        ObjectNpcEntry entry{narrator_object(*binding), name->as_string(), is_private};
+        bool talk_while_carried{true};
+        if (const auto* carried = value.find("talk_while_carried")) {
+            if (!carried->is_bool()) return std::nullopt;
+            talk_while_carried = carried->as_bool();
+        }
+        ObjectNpcEntry entry{narrator_object(*binding), name->as_string(), is_private, talk_while_carried};
         if (!entry.binding.ref_plugin) return std::nullopt;
         return entry;
     } catch (const std::exception&) {
