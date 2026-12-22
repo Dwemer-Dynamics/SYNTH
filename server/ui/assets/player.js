@@ -1,119 +1,150 @@
 /**
- * Player (templates/player.twig): GET /api/v1/player/summary fills the background form, the newest player diary
- * entries, the reported quests and the newest reads. Save sends only the changed background fields with
- * PATCH /api/v1/player/background ({purpose: SynthUi.api.EDIT}); leaving with unsaved changes asks first. R13c: the player
- * voice fields save the same way (TTS connectors from the edit API), Preview speaks the saved voice (POST /api/v1/tts/studio)
- * and Generate asks for a speech style (POST /api/v1/player/speech-style), each only when pressed and with the session
- * token; Stats & Inventory shows what the game last reported.
+ * Player (templates/player.twig), in CHIM 4's Player layout. GET /api/v1/player/summary fills Character, Diary, the
+ * newest diary entries, the reported quests, the newest reads, the voice fields and Stats and Inventory; the active
+ * playthrough (GET /api/v1/edit/playthrough-profile) fills the Save bar. Without one, only Save and Voice show.
+ * Character and Diary each save only their changed fields with PATCH /api/v1/player/background
+ * ({purpose: SynthUi.api.EDIT}); leaving with unsaved changes asks first. Each Voice row saves on its own: the voice
+ * fields through the same route, Respeech through PATCH /api/v1/edit/config/PLAYER_RESPEECH. Preview speaks the saved
+ * voice (POST /api/v1/tts/studio) only when pressed, with the session token. Export and Import move the saved biography,
+ * appearance and speech style as a file; an import only stages edits.
  */
 SynthUi.page('player', ctx => {
     'use strict';
     const {root, h, api, status, signal, url, guard, toast} = ctx;
     const $ = selector => root.querySelector(selector);
-    const form = $('[data-background]');
+    const $$ = selector => [...root.querySelectorAll(selector)];
+    const form = $('[data-character]');
     const save = $('[data-save]');
-    const fields = [...form.querySelectorAll('[data-field]')].filter(node => !node.readOnly);
-    const valueOf = node => (node.type === 'checkbox' ? node.checked : node.value);
+    const revert = $('[data-revert]');
+    const clearBio = $('[data-clear-bio]');
+    const CHARACTER = ['bio', 'appearance', 'speech_style', 'bio_known_by_all'];
+    const DIARY = ['diary_enabled', 'auto_diary_enabled', 'auto_diary_wait_enabled'];
+    const VOICE = ['tts_connector_id', 'tts_voice_override', 'tts_elevenlabs_model_id', 'tts_elevenlabs_speed',
+        'tts_elevenlabs_stability', 'tts_elevenlabs_similarity_boost', 'tts_elevenlabs_style',
+        'tts_elevenlabs_use_speaker_boost', 'tts_elevenlabs_v3_audio_tags'];
+    const keys = [...CHARACTER, ...DIARY, ...VOICE];
+    const node = key => $('[data-field="' + key + '"]');
+    const fields = [...CHARACTER, ...DIARY].map(node);
+    const valueOf = input => (input.type === 'checkbox' ? input.checked : input.value);
     const saved = {};
     const line = $('[data-save-status]');
     const check = $('[data-check-saved]');
     const review = $('[data-review]');
     const load = $('[data-load-saved]');
     const keep = $('[data-keep-draft]');
-    const keys = fields.map(node => node.dataset.field);
     let revisions = null;
     let busy = false;
     let pending = null;
     let latest = null;
     let uncertain = false;
+    let rows = [];
 
     // A partial or mixed-version response cannot establish a safe baseline.
     const exact = (map, names) => map && typeof map === 'object' && !Array.isArray(map)
         && Object.keys(map).length === names.length && names.every(key => Object.hasOwn(map, key));
     const validTokens = (map, names) => exact(map, names)
         && names.every(key => typeof map[key] === 'string' && /^[a-f0-9]{64}$/.test(map[key]));
-    const validSummary = data => data?.ok === true && validTokens(data.revisions, keys) && fields.every(node => {
-        const key = node.dataset.field;
-        const value = key.startsWith('tts_') ? data.voice?.[key] : data.player?.[key];
-        return typeof value === typeof valueOf(node);
-    });
-    const changes = () => Object.fromEntries(fields.filter(node => valueOf(node) !== saved[node.dataset.field])
-        .map(node => [node.dataset.field, valueOf(node)]));
-    const dirty = () => !form.hidden && (busy || pending !== null || Object.keys(changes()).length > 0);
-    const previewStatus = $('[data-preview-status]');
-    let previewNeedsSave = false;
+    const summaryValue = (data, key) => (key.startsWith('tts_') ? data.voice?.[key] : data.player?.[key]);
+    const validSummary = data => data?.ok === true && validTokens(data.revisions, keys)
+        && fields.every(input => typeof summaryValue(data, input.dataset.field) === typeof valueOf(input))
+        && VOICE.every(key => typeof data.voice?.[key] === 'string');
+    const changesOf = names => Object.fromEntries(names.map(node).filter(input => valueOf(input) !== saved[input.dataset.field])
+        .map(input => [input.dataset.field, valueOf(input)]));
+    const characterDirty = () => busy || pending !== null || Object.keys(changesOf(CHARACTER)).length > 0;
+    const diary = {busy: false};
+    const diaryDirty = () => diary.busy || Object.keys(changesOf(DIARY)).length > 0;
+    const dirty = () => (revisions !== null && (characterDirty() || diaryDirty())) || rows.some(row => row.busy || row.changed());
     const transfer = $('[data-player-transfer]');
     let invalidateImport = null;
+
+    // Characters used beside each Character text box, as in CHIM.
+    const counts = () => {
+        for (const counter of $$('[data-count]')) {
+            counter.textContent = node(counter.dataset.count).value.length.toLocaleString() + ' / 20,000';
+        }
+    };
     const refreshSave = () => {
-        if (dirty()) invalidateImport?.();
-        save.disabled = !revisions || busy || !!pending || !dirty();
-        if (check) {
-            check.hidden = !pending;
-            check.disabled = busy;
-        }
-        if (!dirty() && previewNeedsSave) {
-            status(previewStatus, '');
-            previewNeedsSave = false;
-        }
+        if (characterDirty()) invalidateImport?.();
+        const changed = Object.keys(changesOf(CHARACTER)).length > 0;
+        save.disabled = !revisions || busy || !!pending || !changed;
+        revert.disabled = !revisions || busy || !changed;
+        clearBio.disabled = !revisions || busy || !!pending || node('bio').value === '';
+        check.hidden = !pending;
+        check.disabled = busy;
+        counts();
     };
     form.addEventListener('input', refreshSave);
     form.addEventListener('change', refreshSave);
     const release = guard(dirty);
 
+    // Writes the given background fields only; answers the server's values and revisions or throws {conflict, refused}.
+    const patchBackground = async values => {
+        const names = Object.keys(values);
+        const expected = Object.fromEntries(names.map(key => [key, revisions[key]]));
+        const {status: code, data} = await api.send(url.root('/player/background'), {
+            method: 'PATCH', body: {...values, expected_revisions: expected}, purpose: api.EDIT, signal,
+        });
+        if (code === 409) throw Object.assign(new Error('Saved fields changed elsewhere.'), {conflict: true});
+        if ([400, 403, 413, 422].includes(code) && data?.ok === false) {
+            throw Object.assign(new Error('Save refused. ' + (data.error || '')), {refused: true});
+        }
+        if (code !== 200 || data?.ok !== true || !Array.isArray(data.saved) || data.saved.length !== names.length
+            || !exact(data.values, names) || !validTokens(data.revisions, names)
+            || !names.every(key => data.saved.includes(key) && data.values[key] === values[key])) {
+            throw new Error('Save unconfirmed.');
+        }
+        for (const key of names) revisions[key] = data.revisions[key];
+        return data;
+    };
+
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!revisions || busy || pending) return;
-        const draft = changes();
+        const draft = changesOf(CHARACTER);
         const names = Object.keys(draft);
         if (!names.length) return;
-        // Voice overrides are stored trimmed. Keep the original input to detect later typing.
-        const values = Object.fromEntries(names.map(key => [key, key.startsWith('tts_')
-            ? draft[key].replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/g, '') : draft[key]]));
-        const expected = Object.fromEntries(names.map(key => [key, revisions[key]]));
+        const values = {...draft};
         uncertain = false;
         busy = true;
         refreshSave();
         status(line, 'Saving…');
         try {
-            const {status: code, data} = await api.send(url.root('/player/background'), {
-                method: 'PATCH', body: {...values, expected_revisions: expected}, purpose: api.EDIT, signal,
-            });
+            await patchBackground(values);
             if (signal.aborted) return;
-            if (code === 409) {
-                pending = {values, draft};
-                status(line, 'Saved fields changed elsewhere. Check saved to review your draft.', 'error');
+            for (const key of names) saved[key] = values[key];
+            status(line, Object.keys(changesOf(CHARACTER)).length ? 'Saved. Newer edits are unsaved.' : 'Saved.');
+            toast('Character saved.');
+        } catch (error) {
+            if (signal.aborted) return;
+            if (error.refused) {
+                status(line, error.message + ' Your draft is still here.', 'error');
                 return;
             }
-            if ([400, 403, 413, 422].includes(code) && data?.ok === false) {
-                status(line, 'Save refused. Your draft is still here. ' + (data.error || ''), 'error');
-                return;
-            }
-            if (code !== 200 || data?.ok !== true || !Array.isArray(data.saved) || data.saved.length !== names.length
-                || !exact(data.values, names) || !validTokens(data.revisions, names)
-                || !names.every(key => data.saved.includes(key) && data.values[key] === values[key])) {
-                throw new Error();
-            }
-            for (const key of names) {
-                const node = form.querySelector('[data-field="' + key + '"]');
-                if (values[key] !== draft[key] && valueOf(node) === draft[key]) node.value = values[key];
-                saved[key] = values[key];
-                revisions[key] = data.revisions[key];
-            }
-            status(line, Object.keys(changes()).length ? 'Saved. Newer edits are unsaved.' : 'Saved.');
-            toast('Player background saved.');
-        } catch {
-            if (signal.aborted) return;
             pending = {values, draft};
-            uncertain = true;
-            status(line, 'Save unconfirmed. Check saved before saving again.', 'error');
+            uncertain = !error.conflict;
+            status(line, error.conflict ? 'Saved fields changed elsewhere. Check saved text to review your draft.'
+                : 'Save unconfirmed. Check saved text before saving again.', 'error');
         } finally {
             busy = false;
             refreshSave();
         }
     });
+    revert.addEventListener('click', () => {
+        if (busy) return;
+        for (const key of CHARACTER) fill(node(key), saved[key]);
+        status(line, '');
+        refreshSave();
+    });
+    clearBio.addEventListener('click', () => {
+        if (busy || !confirm('Clear the biography in this draft? Save Character keeps the change.')) return;
+        node('bio').value = '';
+        status(line, 'Biography cleared. Save to apply.');
+        refreshSave();
+        save.focus();
+    });
 
     // Read only. Never silently adopt a conflicting revision or refresh unrelated fields.
-    check?.addEventListener('click', async () => {
+    check.addEventListener('click', async () => {
         if (busy || !pending) return;
         busy = true;
         latest = null;
@@ -123,37 +154,34 @@ SynthUi.page('player', ctx => {
         try {
             const data = await api.json(url.root('/player/summary'), {signal});
             if (signal.aborted) return;
-            if (gallery && displayedScope && data?.portrait_scope !== displayedScope) invalidateGallery();
+            if (displayedScope && data?.portrait_scope !== displayedScope) invalidateGallery();
             if (!validSummary(data)) throw new Error();
-            const rows = [];
+            const shown = [];
             for (const key of Object.keys(pending.values)) {
-                const value = key.startsWith('tts_') ? data.voice[key] : data.player[key];
-                const node = form.querySelector('[data-field="' + key + '"]');
+                const value = data.player[key];
                 if (value === pending.values[key]) {
-                    // Normalize only the submitted input, preserving any later typing.
-                    if (value !== pending.draft[key] && valueOf(node) === pending.draft[key]) node.value = value;
                     saved[key] = value;
                     revisions[key] = data.revisions[key];
                     delete pending.values[key];
                     continue;
                 }
-                const label = node.labels[0]?.textContent.trim() || key;
-                rows.push(h('label', {}, 'Saved · ' + label, h('textarea', {readonly: true, rows: 3,
+                const label = node(key).labels[0]?.textContent.trim() || key;
+                shown.push(h('label', {}, 'Saved · ' + label, h('textarea', {readonly: true, rows: 3,
                     text: typeof value === 'boolean' ? (value ? 'On' : 'Off') : value})));
             }
-            if (!rows.length) {
+            if (!shown.length) {
                 pending = null;
-                status(line, Object.keys(changes()).length ? 'Submitted values match. Your draft still differs.' : 'Checked fields match.');
+                status(line, Object.keys(changesOf(CHARACTER)).length ? 'Submitted values match. Your draft still differs.' : 'Checked fields match.');
                 return;
             }
             latest = data;
-            $('[data-saved-fields]').replaceChildren(...rows);
+            $('[data-saved-fields]').replaceChildren(...shown);
             review.hidden = false;
             status(line, 'Review the saved fields below. Your draft is unchanged.'
                 + (uncertain ? ' The original save may still finish later.' : ''));
             review.focus();
         } catch {
-            if (!signal.aborted) status(line, 'Could not check saved fields. Your draft is here. Try Check saved again.', 'error');
+            if (!signal.aborted) status(line, 'Could not check saved fields. Your draft is here. Try Check Saved Text again.', 'error');
         } finally {
             busy = false;
             refreshSave();
@@ -165,53 +193,186 @@ SynthUi.page('player', ctx => {
         if (busy || !latest || !pending) return;
         if (useSaved && !confirm('Replace your current edits for the listed fields with the saved values?')) return;
         for (const key of Object.keys(pending.values)) {
-            const node = form.querySelector('[data-field="' + key + '"]');
-            const value = key.startsWith('tts_') ? latest.voice[key] : latest.player[key];
+            const input = node(key);
+            const value = latest.player[key];
             if (useSaved) {
-                // Match initial load. Browsers can sanitize numbers and strip line breaks from inputs.
-                fill(node, value);
-                saved[key] = valueOf(node);
+                fill(input, value);
+                saved[key] = valueOf(input);
             } else {
                 // Keep the draft and compare it with the checked value using textarea line endings.
-                saved[key] = node.tagName === 'TEXTAREA' ? value.replace(/\r\n?/g, '\n') : value;
+                saved[key] = input.tagName === 'TEXTAREA' ? value.replace(/\r\n?/g, '\n') : value;
             }
             revisions[key] = latest.revisions[key];
         }
         latest = pending = null;
         review.hidden = true;
-        syncEleven();
         refreshSave();
-        status(line, (dirty() ? 'Draft ready. Save to apply your edits.' : 'Checked fields match.')
+        const changed = Object.keys(changesOf(CHARACTER)).length > 0;
+        status(line, (changed ? 'Draft ready. Save to apply your edits.' : 'Checked fields match.')
             + (uncertain ? ' The original save may still finish later.' : ''));
-        (dirty() ? save : line).focus();
+        (changed ? save : line).focus();
     };
-    load?.addEventListener('click', () => resolve(true));
-    keep?.addEventListener('click', () => resolve(false));
+    load.addEventListener('click', () => resolve(true));
+    keep.addEventListener('click', () => resolve(false));
 
-    // ---- Player voice: the ElevenLabs overrides show only for an ElevenLabs connector. ----
-    const connectorSelect = $('[data-field="tts_connector_id"]');
-    const drivers = new Map();
-    const fill = (node, value) => {
-        if (node === connectorSelect && value && ![...node.options].some(option => option.value === value)) {
-            node.append(h('option', {value, text: '#' + value + ' (missing)'}));
+    const fill = (input, value) => {
+        if (input.tagName === 'SELECT' && value && ![...input.options].some(option => option.value === value)) {
+            input.append(h('option', {value, text: '#' + value + ' (missing)'}));
         }
-        if (node.type === 'checkbox') node.checked = value === true;
-        else node.value = typeof value === 'string' ? value : '';
+        if (input.type === 'checkbox') input.checked = value === true;
+        else input.value = typeof value === 'string' ? value : '';
     };
+
+    // ---- Diary switches: their own Cancel and Save, like CHIM's Diary card. ----
+    const diarySave = $('[data-diary-save]');
+    const diaryRevert = $('[data-diary-revert]');
+    const diaryLine = $('[data-diary-status]');
+    const refreshDiary = () => {
+        const changed = Object.keys(changesOf(DIARY)).length > 0;
+        diarySave.disabled = !revisions || diary.busy || !changed;
+        diaryRevert.disabled = !revisions || diary.busy || !changed;
+    };
+    $('[data-diary-form]').addEventListener('change', refreshDiary);
+    diaryRevert.addEventListener('click', () => {
+        for (const key of DIARY) fill(node(key), saved[key]);
+        status(diaryLine, '');
+        refreshDiary();
+    });
+    diarySave.addEventListener('click', async () => {
+        const values = changesOf(DIARY);
+        if (!revisions || diary.busy || !Object.keys(values).length) return;
+        diary.busy = true;
+        refreshDiary();
+        status(diaryLine, 'Saving…');
+        try {
+            await patchBackground(values);
+            if (signal.aborted) return;
+            Object.assign(saved, values);
+            status(diaryLine, 'Saved.');
+        } catch (error) {
+            if (signal.aborted) return;
+            status(diaryLine, error.conflict ? 'Changed elsewhere. Reload to check before saving again.'
+                : error.refused ? error.message : 'Save unconfirmed. Reload to check before saving again.', 'error');
+        } finally {
+            diary.busy = false;
+            refreshDiary();
+        }
+    });
+
+    // ---- Voice: one row per setting with its own Save, Undo and Reset To Default, as in CHIM. ----
+    const connectorSelect = $('#player-tts-connector');
+    const drivers = new Map();
+    const moreDetails = $('[data-voice-more]');
+    const moreCount = $('[data-more-count]');
+    const previewStatus = $('[data-preview-status]');
+    let respeech = null;
     const syncEleven = () => { $('[data-eleven]').hidden = !/elevenlabs/i.test(drivers.get(connectorSelect.value) ?? ''); };
-    connectorSelect.addEventListener('change', syncEleven);
-    const csrf = root.dataset.csrf || '';
+    const paintMore = () => {
+        const unsaved = rows.filter(row => moreDetails.contains(row.form) && row.changed()).length;
+        moreCount.textContent = unsaved ? ' · ' + unsaved + ' unsaved' : '';
+    };
+
+    // Builds a row over its form: a player voice field (background route) or a Global Setting (edit config).
+    const makeRow = (form, store) => {
+        const key = form.dataset.row;
+        const control = form.elements.namedItem('value');
+        const bool = control.type === 'checkbox';
+        const actions = form.querySelector('.player-voice-actions');
+        const saveButton = h('button', {type: 'submit', class: 'btn-primary btn-sm', text: 'Save', hidden: true});
+        const undo = h('button', {type: 'button', class: 'btn-sm', text: 'Undo', hidden: true});
+        const label = form.querySelector('.player-voice-label').textContent;
+        const reset = h('button', {type: 'button', class: 'player-link-button', text: 'Reset To Default',
+            'aria-label': 'Reset ' + label + ' to the default'});
+        actions.append(saveButton, undo, reset);
+        const line = form.querySelector('[data-row-status]');
+        const switchText = form.querySelector('[data-switch-text]');
+        const row = {
+            key, store, form, control, busy: false, saved: bool ? false : '', revision: null,
+            fallback: bool ? false : '',
+            read: () => (bool ? control.checked : control.value),
+            show: value => { if (bool) control.checked = value === true; else fill(control, value); },
+        };
+        row.changed = () => row.read() !== row.saved;
+        row.paint = () => {
+            const changed = row.changed();
+            control.disabled = row.busy || row.revision === null;
+            saveButton.hidden = !changed && !row.busy;
+            saveButton.disabled = row.busy || !changed;
+            undo.hidden = !changed || row.busy;
+            reset.disabled = row.busy || row.revision === null || row.read() === row.fallback;
+            form.classList.toggle('is-changed', changed);
+            if (switchText) switchText.textContent = control.checked ? 'On' : 'Off';
+            paintMore();
+        };
+        const edited = () => {
+            if (!row.busy) status(line, '');
+            if (control === connectorSelect) syncEleven();
+            row.paint();
+        };
+        control.addEventListener('input', edited);
+        control.addEventListener('change', edited);
+        undo.addEventListener('click', () => {
+            row.show(row.saved);
+            status(line, '');
+            edited();
+            control.focus();
+        });
+        reset.addEventListener('click', () => {
+            row.show(row.fallback);
+            edited();
+            status(line, row.changed() ? 'Default staged. Save to apply.' : '');
+            (saveButton.hidden ? control : saveButton).focus();
+        });
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (row.busy || !row.changed() || row.revision === null) return;
+            const draft = row.read();
+            // Voice overrides are stored trimmed.
+            const value = bool ? draft : draft.replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/g, '');
+            row.busy = true;
+            row.paint();
+            status(line, 'Saving…');
+            try {
+                if (store === 'config') {
+                    const answer = await api.json(url.edit('/config/' + encodeURIComponent(key)), {
+                        method: 'PATCH', body: {value, expected_revision: row.revision}, purpose: api.EDIT, signal,
+                    });
+                    if (answer.ok !== true || answer.item?.key !== key || answer.item.value !== value
+                        || typeof answer.item.revision !== 'string') throw Object.assign(new Error('Save unconfirmed.'), {unknown: true});
+                    row.revision = answer.item.revision;
+                } else {
+                    await patchBackground({[key]: value});
+                    row.revision = revisions[key];
+                    saved[key] = value;
+                }
+                if (signal.aborted) return;
+                row.saved = value;
+                if (row.read() === draft) row.show(value);
+                status(line, 'Saved.');
+            } catch (error) {
+                if (signal.aborted) return;
+                const conflict = error.conflict || error.status === 409;
+                status(line, conflict ? 'Changed elsewhere. Copy your change before reloading.'
+                    : error.refused || (error.status >= 400 && error.status < 500 && !error.unknown) ? error.message
+                    : 'It is not known whether this was saved. Reload to check before saving again.', 'error');
+                if (!form.closest('.player-voice-rows[data-voice-main]')) moreDetails.open = true;
+            } finally {
+                row.busy = false;
+                if (control === connectorSelect) syncEleven();
+                row.paint();
+            }
+        });
+        return row;
+    };
     const preview = $('[data-preview]');
+    const csrf = root.dataset.csrf || '';
     preview.addEventListener('click', async () => {
-        const line = previewStatus;
-        previewNeedsSave = dirty();
-        if (previewNeedsSave) {
-            status(line, 'Save first: Preview speaks the saved voice.', 'error');
-            line.scrollIntoView({block: 'nearest'});
+        if (rows.some(row => row.store === 'background' && row.changed())) {
+            status(previewStatus, 'Save first: Preview speaks the saved voice.', 'error');
             return;
         }
         preview.disabled = true;
-        status(line, 'Speaking the test line…');
+        status(previewStatus, 'Speaking the test line…');
         try {
             const response = await api.send(url.root('/tts/studio'), {method: 'POST', body: {csrf_token: csrf}, signal});
             const answer = response.data ?? {};
@@ -222,14 +383,15 @@ SynthUi.page('player', ctx => {
             audio.src = base && !answer.url.startsWith(base + '/') ? base + answer.url : answer.url;
             audio.hidden = false;
             audio.play().catch(() => {});
-            status(line, '');
+            status(previewStatus, '');
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'The voice could not be previewed.', 'error');
+            if (error?.name !== 'AbortError') status(previewStatus, error.message || 'The voice could not be previewed.', 'error');
         } finally {
             preview.disabled = false;
         }
     });
-    // Only the matching template exposes transfer, and only after a revisioned summary.
+
+    // ---- Export and Import in the header: the saved biography, appearance and speech style only. ----
     const bindTransfer = () => {
         const labels = {bio: 'Biography', appearance: 'Appearance', speech_style: 'Speech style'};
         const names = Object.keys(labels);
@@ -238,13 +400,14 @@ SynthUi.page('player', ctx => {
         const panel = $('[data-transfer-review]');
         const stage = $('[data-stage-player]');
         const summary = $('[data-transfer-summary]');
+        const characterShown = () => !form.closest('[data-save-only]').hidden;
         const invalidText = value => typeof value !== 'string' || /[\0\uD800-\uDFFF]/u.test(value) || value.length > 20000;
         // Check the largest save this file could require on another Player page.
         const fitsSave = data => {
             const expected = Object.fromEntries(Object.keys(data).map(key => [key, revisions[key]]));
             return new Blob([JSON.stringify({...data, expected_revisions: expected})]).size <= 262144;
         };
-        const mayImport = () => !signal.aborted && root.isConnected && !dirty() && !generate.disabled;
+        const mayImport = () => !signal.aborted && root.isConnected && characterShown() && !characterDirty();
         let selection = null;
         let draft = null;
         const reset = text => {
@@ -272,6 +435,7 @@ SynthUi.page('player', ctx => {
         });
         opener.addEventListener('click', () => {
             reset('');
+            if (!characterShown()) return status(message, 'Load a save to import into its character.');
             if (!mayImport()) return status(message, 'Finish editing before importing a file.');
             const picker = document.createElement('input');
             picker.type = 'file';
@@ -329,44 +493,16 @@ SynthUi.page('player', ctx => {
         stage.addEventListener('click', () => {
             if (!draft?.length || !mayImport()) return invalidateImport();
             const first = draft[0][0];
-            for (const [key, text] of draft) form.querySelector('[data-field="' + key + '"]').value = text;
+            for (const [key, text] of draft) node(key).value = text;
             reset('');
             status(line, 'Text staged. Review your edits, then Save to apply them.');
             refreshSave();
-            form.querySelector('[data-field="' + first + '"]').focus();
+            node(first).focus();
         });
         transfer.hidden = false;
     };
 
-    const generate = $('[data-generate]');
-    generate.addEventListener('click', async () => {
-        const line = $('[data-generate-status]') || $('[data-save-status]');
-        const speech = $('[data-field="speech_style"]');
-        const original = speech.value;
-        generate.disabled = true;
-        invalidateImport?.();
-        status(line, 'Generating a speech style…');
-        try {
-            const response = await api.send(url.root('/player/speech-style'), {method: 'POST', purpose: api.EDIT, signal,
-                body: {csrf_token: csrf, player_guidance: $('[data-guidance]').value, current_speech_style: speech.value}});
-            const answer = response.data ?? {};
-            const text = answer.new_value ?? '';
-            if (!response.ok || answer.status !== 'success' || !text) throw new Error(answer.message || answer.error || 'No speech style came back.');
-            if (speech.value !== original) {
-                status(line, 'Speech style changed while generating. Your edit was kept.');
-                return;
-            }
-            speech.value = text;
-            refreshSave();
-            status(line, 'Generated. Save keeps it.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'No speech style came back.', 'error');
-        } finally {
-            generate.disabled = false;
-        }
-    });
-
-    // ---- Stats & Inventory: the game's last report, read only. ----
+    // ---- Stats and Inventory: the game's last report, read only. ----
     const SURVIVAL = {
         hunger: ['Hunger', ['Well fed', 'Peckish', 'Hungry', 'Starving', 'Critically starving', 'Dying of starvation']],
         dehydration: ['Thirst', ['Hydrated', 'Thirsty', 'Dehydrated', 'Severely dehydrated', 'Critically dehydrated', 'Dying of dehydration']],
@@ -374,8 +510,8 @@ SynthUi.page('player', ctx => {
         radiation: ['Radiation', ['No radiation sickness', 'Minor radiation poisoning', 'Advanced radiation poisoning', 'Critical radiation poisoning', 'Deadly radiation poisoning', 'Fatal radiation exposure']],
     };
     const label = key => String(key).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-    const card = (title, ...body) => h('div', {class: 'pl-game-card'}, h('h3', {text: title}), ...body);
-    const pairs = list => h('dl', {class: 'pl-pairs'}, ...list.flatMap(([name, value]) => [h('dt', {text: name}), h('dd', {text: String(value)})]));
+    const card = (title, ...body) => h('div', {class: 'pl-game-card player-game-block'}, h('h3', {text: title}), ...body);
+    const pairs = list => h('ul', {class: 'player-game-list'}, ...list.map(([name, value]) => h('li', {}, h('span', {text: name}), h('strong', {text: String(value)}))));
     const renderGame = game => {
         const stats = game.stats ?? {};
         const survival = game.survival ?? {};
@@ -389,33 +525,34 @@ SynthUi.page('player', ctx => {
                 ['Action Points', ratio('action_points', 'action_points_max')], ['Karma', Number(stats.karma ?? 0)]])));
         }
         if (Object.keys(survival).length) {
-            const rows = [['Hardcore mode', survival.hardcore_enabled ? 'On' : 'Off']];
+            const list = [['Hardcore mode', survival.hardcore_enabled ? 'On' : 'Off']];
             for (const [key, [name, stages]] of Object.entries(SURVIVAL)) {
                 const item = key === 'radiation' ? survival.radiation : survival.needs?.[key];
                 if (!item) continue;
                 const stage = Math.max(0, Math.min(5, Number(item.stage ?? 0) | 0));
-                rows.push([name, `${stages[stage]} (${Math.round(Number(item.value ?? 0) * 10) / 10}${key === 'radiation' ? ' rads' : ''})`]);
+                list.push([name, `${stages[stage]} (${Math.round(Number(item.value ?? 0) * 10) / 10}${key === 'radiation' ? ' rads' : ''})`]);
             }
-            cards.push(card('Survival', pairs(rows), survival.updated_at ? h('p', {class: 'synth-muted', text: 'Synced ' + localTime(survival.updated_at)}) : ''));
+            cards.push(card('Survival', pairs(list), survival.updated_at ? h('p', {class: 'synth-muted player-game-missing', text: 'Synced ' + localTime(survival.updated_at)}) : ''));
         }
         if (equipment.length) cards.push(card('Equipment', pairs(equipment.map(([slot, item]) => [label(slot), item]))));
         if (skills.length) cards.push(card('Skills', pairs(skills.sort((a, b) => Number(b[1]) - Number(a[1])).map(([name, value]) => [label(name), Math.round(Number(value))]))));
         if (inventory.length) {
             inventory.sort((a, b) => String(a?.name ?? '').localeCompare(String(b?.name ?? '')));
-            cards.push(card(`Inventory (${inventory.length})`, h('ul', {class: 'pl-inventory'},
+            cards.push(card(`Inventory (${inventory.length})`, h('ul', {class: 'player-game-list player-game-scroll'},
                 ...inventory.map(item => h('li', {}, h('span', {text: item?.name || 'Unknown item'}), h('span', {class: 'synth-muted', text: '×' + (Number(item?.count ?? 1) | 0)}))))));
         }
         $('[data-game]').replaceChildren(...(cards.length ? cards : [empty('Nothing reported yet. Load a save; the game sends stats, survival, equipment and inventory as you play.')]));
     };
 
     const when = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(); };
-    // Pinning is independent of unsaved biography, diary and voice fields.
+
+    // ---- Portrait: the loaded playthrough's pinned PipVision picture. Pinning is independent of unsaved edits. ----
     const gallery = $('[data-player-gallery]');
     const portraitLine = $('[data-portrait-status]');
     const portrait = $('[data-player-portrait]');
     const diaryPortrait = $('[data-diary-portrait]');
-    const reset = $('[data-reset-portrait]');
-    const refresh = $('[data-refresh-gallery]');
+    const resetPortrait = $('[data-reset-portrait]');
+    const pick = $('[data-photo-pick]');
     const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
     let selection = null;
     let displayedScope = null;
@@ -424,7 +561,7 @@ SynthUi.page('player', ctx => {
     // Remove both previews and all write authority before waiting for a reply.
     const clearGallery = () => {
         selection = null;
-        reset.disabled = true;
+        resetPortrait.disabled = true;
         gallery.replaceChildren();
         for (const img of [portrait, diaryPortrait]) {
             img.hidden = true;
@@ -435,7 +572,7 @@ SynthUi.page('player', ctx => {
         displayedScope = null;
         request?.abort();
         clearGallery();
-        refresh.disabled = true;
+        pick.disabled = true;
         status(portraitLine, 'Gallery unavailable. Save or copy your edits before reloading Player with one active playthrough.', 'error');
     };
 
@@ -447,15 +584,15 @@ SynthUi.page('player', ctx => {
         request = current;
         const cancel = () => current.abort();
         signal.addEventListener('abort', cancel, {once: true});
-        refresh.disabled = true;
+        pick.disabled = true;
         clearGallery();
         status(portraitLine, selected === undefined ? 'Loading gallery…' : 'Saving portrait…');
         const timeout = setTimeout(() => {
             cancel();
             signal.removeEventListener('abort', cancel);
             request = null;
-            refresh.disabled = !displayedScope || signal.aborted;
-            if (displayedScope && !signal.aborted) status(portraitLine, 'Request timed out. Refresh the gallery to check.', 'error');
+            pick.disabled = !displayedScope || signal.aborted;
+            if (displayedScope && !signal.aborted) status(portraitLine, 'Request timed out. Open the gallery again to check.', 'error');
         }, 15000);
         try {
             const options = {signal: current.signal};
@@ -469,13 +606,14 @@ SynthUi.page('player', ctx => {
                 || !Array.isArray(answer.portrait.items)
                 || (selected !== undefined && answer.portrait.selected !== selected)) throw new Error();
             selection = answer.portrait;
-            reset.disabled = selection.selected === null;
+            resetPortrait.disabled = selection.selected === null;
+            resetPortrait.hidden = selection.selected === null;
             const items = selection.items;
             const pinned = items.find(item => item.id === selection.selected);
             const media = item => appBase + '/media.php/' + item.media_id;
-            status(portraitLine, selection.playthrough + ' · ' + (pinned ? 'Portrait pinned.'
+            status(portraitLine, pinned ? 'Gallery selection'
                 : selection.selected ? 'Picture unavailable. Reset or choose another.'
-                : items.length ? 'No portrait pinned.' : 'No saved PipVision pictures for this playthrough.'));
+                : items.length ? 'Choose a picture from the gallery.' : 'No saved PipVision pictures for this playthrough.');
             if (pinned) {
                 for (const img of [portrait, diaryPortrait]) {
                     img.onerror = () => { img.hidden = true; };
@@ -485,92 +623,167 @@ SynthUi.page('player', ctx => {
             }
             for (const item of items) {
                 const label = [item.subject_name, item.location_name, item.captured_at].filter(Boolean).join(' · ');
-                const image = h('img', {alt: '', loading: 'lazy'});
-                const button = h('button', {type: 'button', class: 'btn-sm'}, image,
-                    h('span', {text: (item === pinned ? 'Pinned · ' : 'Pin · ') + label}));
+                const image = h('img', {alt: (item === pinned ? 'Pinned: ' : 'Pin: ') + (label || 'PipVision picture'), loading: 'lazy'});
+                const button = h('button', {type: 'button', class: 'btn-sm', title: label}, image);
                 button.disabled = true;
                 image.onload = () => { button.disabled = item === pinned || !gallery.contains(button); };
-                image.onerror = () => { button.textContent = 'Unavailable · ' + label; };
+                image.onerror = () => { button.textContent = 'Unavailable'; };
                 image.src = media(item);
-                button.addEventListener('click', () => { if (gallery.contains(button)) showGallery(item.id); });
+                button.addEventListener('click', () => {
+                    if (!gallery.contains(button)) return;
+                    showGallery(item.id).then(() => { gallery.hidden = true; pick.setAttribute('aria-expanded', 'false'); });
+                });
                 gallery.append(button);
             }
-        } catch (error) {
+            if (!items.length) gallery.append(h('p', {class: 'synth-muted', text: 'No pictures yet.'}));
+        } catch {
             if (!current.signal.aborted && displayedScope) {
                 clearGallery();
-                status(portraitLine, 'Could not confirm the portrait. Refresh the gallery to check.', 'error');
+                status(portraitLine, 'Could not confirm the portrait. Open the gallery again to check.', 'error');
             }
         } finally {
             clearTimeout(timeout);
             signal.removeEventListener('abort', cancel);
             if (request === current) {
                 request = null;
-                refresh.disabled = !displayedScope || signal.aborted;
+                pick.disabled = !displayedScope || signal.aborted;
             }
         }
     }
-    if (gallery) {
-        refresh.disabled = true;
-        signal.addEventListener('abort', clearGallery, {once: true});
-        refresh.addEventListener('click', () => showGallery());
-        reset.addEventListener('click', () => showGallery(null));
-    }
+    signal.addEventListener('abort', clearGallery, {once: true});
+    // Gallery opens the picker and reads the pictures again, so it also refreshes the list.
+    pick.addEventListener('click', () => {
+        const open = gallery.hidden;
+        gallery.hidden = !open;
+        pick.setAttribute('aria-expanded', String(open));
+        if (open) showGallery();
+    });
+    resetPortrait.addEventListener('click', () => showGallery(null));
 
     const localTime = seconds => (Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toLocaleString() : '');
     const empty = text => h('p', {class: 'synth-muted', text});
 
     (async () => {
-        const line = $('[data-status]');
+        const loading = $('[data-status]');
+        const scopeNote = $('[data-scope-note]');
         let data;
+        let active = null;
+        let saves = 0;
+        let savesFailed = false;
         try {
-            const [summary, connectors] = await Promise.all([api.json(url.root('/player/summary'), {signal}),
-                api.json(url.edit('/tts-connector') + '?limit=500&order=id', {signal}).catch(() => ({items: []}))]);
+            const [summary, connectors, current, any, config] = await Promise.all([
+                api.json(url.root('/player/summary'), {signal}),
+                api.json(url.edit('/tts-connector') + '?limit=500&order=id', {signal}).catch(() => ({items: []})),
+                api.json(url.edit('/playthrough-profile?limit=1&filter[is_active]=true'), {signal}).catch(() => null),
+                api.json(url.edit('/playthrough-profile?limit=1'), {signal}).catch(() => null),
+                api.json(url.edit('/config'), {signal}).catch(() => null),
+            ]);
             if (signal.aborted) return;
             data = summary;
+            savesFailed = !current || !any;
+            active = current?.items?.[0] ?? null;
+            saves = Number(any?.total) || 0;
+            respeech = Array.isArray(config?.items) ? config.items.find(item => item?.key === 'PLAYER_RESPEECH') ?? null : null;
             for (const item of connectors.items ?? []) {
                 drivers.set(String(item.id), String(item.driver ?? ''));
                 connectorSelect.append(h('option', {value: String(item.id), text: item.label || 'Connector #' + item.id}));
             }
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'The player could not be read.', 'error');
+            if (error?.name !== 'AbortError') {
+                status(loading, error.message || 'The player could not be read.', 'error');
+                status(scopeNote, '');
+                status($('[data-voice]'), 'Voice settings could not be read.', 'error');
+            }
             return;
         }
-        status(line, '');
-        line.hidden = true;
+        status(loading, '');
+        loading.hidden = true;
 
-        const player = {...(data.player ?? {}), ...(data.voice ?? {})};
-        form.querySelector('[data-field="name"]').value = player.name || 'Not reported yet';
-        for (const node of fields) {
-            fill(node, player[node.dataset.field]);
-            saved[node.dataset.field] = valueOf(node);
+        // Header and Save bar: the player name and the facts the game reported, read only.
+        const player = data.player ?? {};
+        const stats = data.game?.stats ?? {};
+        const name = String(player.name || active?.player_name || '').trim();
+        const level = Number.isInteger(Number(stats.level)) && Number(stats.level) > 0 ? String(Number(stats.level)) : '';
+        const playerName = $('[data-player-name]');
+        playerName.textContent = name;
+        playerName.hidden = !active || !name;
+        if (active) {
+            const chip = $('[data-save-chip]');
+            chip.textContent = [active.name || name || 'New game', name && name !== active.name ? name : '', level ? 'Level ' + level : '']
+                .filter(Boolean).join(' · ');
+            chip.hidden = false;
+            $('[data-scope-label]').hidden = true;
+            $('[data-fact="character"]').textContent = name || 'Not reported yet';
+            $('[data-fact="level"]').textContent = level || 'Not reported yet';
+            $('[data-fact="id"]').textContent = 'Save ID: ' + String(active.id ?? '');
+            $('[data-save-details]').hidden = false;
+            status(scopeNote, '');
+            scopeNote.hidden = true;
+            $('[data-photo-name]').textContent = name || 'Player';
+            $('[data-photo-facts]').textContent = level ? 'Level ' + level : '';
+        } else {
+            status(scopeNote, savesFailed ? 'Saves could not be read.' : saves ? 'No save is playing now. Load one in Fallout 4 to edit its character.'
+                : 'No save yet. Load a game to start one.', savesFailed ? 'error' : '');
         }
-        if (check && review && load && keep && validSummary(data)) revisions = data.revisions;
-        else status($('[data-save-status]'), 'Saving unavailable. Reload with matching Player assets and server.', 'error');
-        form.hidden = false;
-        if (gallery) {
-            if (validSummary(data) && typeof data.portrait_scope === 'string' && /^[a-f0-9]{64}$/.test(data.portrait_scope)) {
-                displayedScope = data.portrait_scope;
-                showGallery();
-            } else invalidateGallery();
+        for (const section of $$('[data-save-only]')) section.hidden = !active;
+
+        for (const input of fields) {
+            fill(input, player[input.dataset.field]);
+            saved[input.dataset.field] = valueOf(input);
         }
+        if (validSummary(data)) revisions = data.revisions;
+        else status(line, 'Saving unavailable. Reload with matching Player assets and server.', 'error');
+
+        // Voice rows: the player voice fields, and Respeech when the Global Setting was read.
+        const voice = data.voice ?? {};
+        $('[data-voice]').hidden = true;
+        $('[data-voice-main]').hidden = false;
+        moreDetails.hidden = false;
+        for (const rowForm of $$('form[data-row]')) {
+            const config = rowForm.dataset.row === 'PLAYER_RESPEECH';
+            if (config && (!respeech || typeof respeech.revision !== 'string')) {
+                rowForm.remove();
+                continue;
+            }
+            const row = makeRow(rowForm, config ? 'config' : 'background');
+            if (config) {
+                row.saved = respeech.value === true;
+                row.fallback = respeech.default === true;
+                row.revision = respeech.revision;
+            } else if (revisions) {
+                row.show(voice[row.key]);
+                row.saved = row.read();
+                row.revision = revisions[row.key];
+            }
+            row.show(row.saved);
+            rows.push(row);
+        }
+        for (const row of rows) row.paint();
         syncEleven();
+
+        if (active && typeof data.portrait_scope === 'string' && /^[a-f0-9]{64}$/.test(data.portrait_scope) && validSummary(data)) {
+            displayedScope = data.portrait_scope;
+            showGallery();
+        } else if (active) invalidateGallery();
         refreshSave();
-        if (transfer && revisions) bindTransfer();
+        refreshDiary();
+        if (revisions) bindTransfer();
+        if (!active) return;
         renderGame(data.game ?? {});
 
-        const diary = Array.isArray(data.diary) ? data.diary : [];
-        $('[data-diary]').replaceChildren(diary.length ? h('ul', {class: 'pl-diary'}, ...diary.map(entry => h('li', {},
+        const entries = Array.isArray(data.diary) ? data.diary : [];
+        $('[data-diary]').replaceChildren(entries.length ? h('ul', {class: 'pl-diary'}, ...entries.map(entry => h('li', {},
             h('details', {},
                 h('summary', {}, h('strong', {text: entry.topic}), h('span', {class: 'synth-muted', text: ' · ' + [when(entry.written_at), entry.location].filter(Boolean).join(' · ')})),
                 h('p', {class: 'pl-entry-text', text: entry.content})))))
-            : empty(player.diary_enabled ? 'No diary entries written yet.' : 'The player diary is off. Turn it on under Player Diary.'));
+            : empty(player.diary_enabled ? 'No diary entries written yet.' : 'The diary is off. Turn on Diary on and save.'));
 
         const quests = Array.isArray(data.quests) ? data.quests : [];
         $('[data-quests]').replaceChildren(quests.length ? h('ul', {class: 'hd-quests'}, ...quests.map(q => h('li', {},
             h('p', {class: 'hd-quest-name'}, h('strong', {text: q.name || 'Unnamed quest'}), q.status === 'selected' ? h('span', {class: 'synth-pill is-ok', text: 'Tracked'}) : '',
                 q.id ? h('span', {class: 'synth-mono synth-muted', text: q.id}) : ''),
             h('ul', {class: 'pl-objectives'}, h('li', {text: q.objective || 'No current objective reported.'})))))
-            : empty('No quests reported yet. They appear once the game sends the quest log.'));
+            : empty('No tracked quests yet. They appear once the game sends the quest log.'));
 
         const readables = Array.isArray(data.readables) ? data.readables : [];
         $('[data-readables]').replaceChildren(readables.length ? h('ul', {class: 'pl-readables'}, ...readables.map(item => {
@@ -579,9 +792,9 @@ SynthUi.page('player', ctx => {
             return h('li', {}, h('details', {},
                 h('summary', {}, h('span', {text: title}), h('span', {class: 'synth-muted', text: ' · ' + [item.location, localTime(item.localts)].filter(Boolean).join(' · ')})),
                 h('p', {class: 'pl-entry-text', text})));
-        })) : empty('Nothing read yet. Notes, terminal entries, magazines and holotapes appear here after the player reads them.'));
-        // The summary reveals the quest target after the browser handles the initial fragment.
-        if (!signal?.aborted && /^#player-(quests|game|character|voice|dialogue|diary)$/.test(location.hash)) {
+        })) : empty('Nothing read yet. Notes, terminal entries, magazines and holotapes appear here after your character reads them.'));
+        // A #active-quests or #player-books link (Home) scrolls to that card once the summary revealed it, as in CHIM.
+        if (!signal.aborted && ['#active-quests', '#player-books'].includes(location.hash)) {
             $(location.hash)?.scrollIntoView({block: 'start'});
         }
     })();
