@@ -150,7 +150,7 @@ namespace director { class DirectorSceneRequest; }
 
 class SynthClient final {
     friend class director::DirectorSceneRequest;
-    struct MenuGrant { core::CancellationToken token; bool portraits; bool knownProfiles{}; bool suggestions{}; };
+    struct MenuGrant { core::CancellationToken token; bool portraits; bool knownProfiles{}; bool suggestions{}; bool knownCards{}; };
 public:
     // Identities and sequence come from the same encoded publication, including negotiated runtime IDs.
     struct ContextActor {
@@ -1171,7 +1171,10 @@ public:
                 paired_menu_grant_.store(std::make_shared<const MenuGrant>(MenuGrant{cancellation,
                     status->menu_portraits && std::ranges::find(options_.capabilities, "menu.portrait.v1") != options_.capabilities.end(),
                     status->menu_known_profiles && std::ranges::find(options_.capabilities, "menu.known_profiles.v2") != options_.capabilities.end(),
-                    status->chat_suggestions && std::ranges::find(options_.capabilities, "dialogue.suggestions.v1") != options_.capabilities.end()}),
+                    status->chat_suggestions && std::ranges::find(options_.capabilities, "dialogue.suggestions.v1") != options_.capabilities.end(),
+                    status->menu_known_profiles && status->menu_known_cards &&
+                        std::ranges::contains(options_.capabilities, "menu.known_profiles.v2") &&
+                        std::ranges::contains(options_.capabilities, "menu.known_cards.v3")}),
                     std::memory_order_release);
         }
         // Capabilities must match init: an unacknowledged scene contract cannot silently downgrade.
@@ -1752,6 +1755,7 @@ public:
         using Clock = KnownDirectory::Clock;
         if (!argJob || !argJob->grant || !argJob->receipt || !argJob->token.child_of(argJob->grant->token) ||
             (argJob->request.filteredVersion && !argJob->grant->knownProfiles) ||
+            (argJob->request.cards && !argJob->grant->knownCards) ||
             argJob->body.size() > 1024 || argJob->body != KnownNpcCodec::encode(argJob->request)) return {};
         const auto& r = argJob->request;
         const auto& owner = *argJob->receipt;
@@ -1771,7 +1775,8 @@ public:
             .method = HttpMethod::post, .target = "/api/v1/settings/known",
             .content_type = "application/json", .body = argJob->body,
             .timeout_ms = static_cast<std::uint32_t>(std::min<std::int64_t>(8000, left.count())),
-            .accept = "application/json", .maximum_response_bytes = 32768,
+            .accept = "application/json",
+            .maximum_response_bytes = argJob->request.cards && argJob->request.pick.empty() ? 655360U : 32768U,
         };
         auto result = transport_.send_direct_menu(request, stopped);
         if (stopped() || !result.delivered() || result.response.status != 200 ||

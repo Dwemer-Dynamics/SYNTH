@@ -218,10 +218,10 @@ class RuntimeContextDao
 
     /** Require the exact completed publication and the menu capabilities from this flat session. */
     public function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false, bool $exchange = false,
-        bool $vrSuggestions = false): bool
+        bool $vrSuggestions = false, bool $knownCards = false): bool
     {
         // A headset draft cannot authorize a profile, exchange or global settings read.
-        if ($vrSuggestions && ($exchange || $knownProfiles || ($request['type'] ?? '') !== 'chat.suggestions.v1')) {
+        if ($vrSuggestions && ($exchange || $knownProfiles || $knownCards || ($request['type'] ?? '') !== 'chat.suggestions.v1')) {
             return false;
         }
         $lane = $vrSuggestions
@@ -303,6 +303,7 @@ class RuntimeContextDao
              WHERE r.session_id=? AND r.active_generation=? AND r.playthrough_id=? AND r.state='active'
                 AND r.game='fo4' AND $lane AND r.active_turn_id IS NULL
                 ".($knownProfiles ? "AND jsonb_exists(r.capabilities, 'menu.known_profiles.v2')" : "")."
+                ".($knownCards ? "AND jsonb_exists(r.capabilities, 'menu.known_cards.v3')" : "")."
                 AND r.playthrough_id <> 'unknown' AND r.playthrough_id NOT LIKE 'unbound:%'
                 AND c.snapshot_sequence=? AND c.context_payload->>'snapshot_sequence'=c.snapshot_sequence::text
                 AND c.context_payload->>'playthrough_id'=r.playthrough_id

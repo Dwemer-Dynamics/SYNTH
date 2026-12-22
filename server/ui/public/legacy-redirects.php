@@ -25,6 +25,14 @@ $hubDrop = ['tab', 'embed', 'page', 'limit', 'offset', 'autorefresh', 'deleted',
 $tableDrop = array_merge($hubDrop, ['table', 'export']);
 
 return [
+    // The Roleplay tabs folded into CHIM's pages: Background Life's Map and History are one page, and the diary archive
+    // and calendar are the Diaries page.
+    '' => [
+        ['tab' => 'bglhistory', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=bgl&bgl_tab=history'],
+        ['tab' => 'bglmap', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=bgl'],
+        ['tab' => 'diaryarchive', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'role', 'q', 'playthrough', 'author', 'page']],
+        ['tab' => 'diarycalendar', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'month', 'date']],
+    ],
     // System Health (Control Panel > Diagnostics), the first page on the Slim/Twig pattern.
     'system_health.php' => [
         ['to' => '/?section=control&tab=health'],
@@ -88,12 +96,12 @@ return [
     ],
     // The retired Roleplay hub (R13). Active Quests are on the Player page; anything else opens the Event Log.
     'events-memories.php' => [
-        ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=adventure', 'drop' => $hubDrop],
+        ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=eventlog&view=adventure', 'drop' => $hubDrop],
         ['tab' => 'responselog', 'to' => '/?section=roleplay&tab=responselog', 'drop' => $hubDrop],
         ['tab' => 'memory', 'to' => '/?section=roleplay&tab=memory', 'drop' => $hubDrop],
         ['tab' => 'diaries', 'to' => '/?section=roleplay&tab=diaries', 'drop' => $hubDrop],
         ['tab' => 'pipvision', 'to' => '/?section=roleplay&tab=pipvision', 'drop' => $hubDrop],
-        ['tab' => 'quests', 'to' => '/configuration?tab=player#player-quests', 'drop' => $hubDrop],
+        ['tab' => 'quests', 'to' => '/configuration?tab=player#active-quests', 'drop' => $hubDrop],
         ['to' => '/?section=roleplay&tab=eventlog', 'drop' => $hubDrop],
     ],
     // The old native inspector and immersion bookmarks, which pointed at the Roleplay hub.
@@ -103,7 +111,7 @@ return [
     'native-relationships.php' => [['to' => '/?section=control&tab=rellogs', 'drop' => $hubDrop]],
     'native_visual_context.php' => [['to' => '/?section=roleplay&tab=pipvision', 'drop' => $hubDrop]],
     'immersion.php' => [
-        ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=adventure', 'drop' => $hubDrop],
+        ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=eventlog&view=adventure', 'drop' => $hubDrop],
         ['tab' => 'gallery', 'to' => '/?section=roleplay&tab=pipvision', 'drop' => $hubDrop],
         ['to' => '/?section=roleplay&tab=diaries', 'drop' => $hubDrop],
     ],
@@ -115,7 +123,7 @@ return [
         ['match' => ['table' => 'memory'], 'to' => '/?section=roleplay&tab=memory', 'drop' => $tableDrop],
         ['match' => ['table' => 'memory_summary'], 'to' => '/?section=roleplay&tab=memory', 'drop' => $tableDrop],
         ['match' => ['table' => 'diarylog'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => $tableDrop],
-        ['match' => ['table' => 'quests'], 'to' => '/configuration?tab=player#player-quests', 'drop' => $tableDrop],
+        ['match' => ['table' => 'quests'], 'to' => '/configuration?tab=player#active-quests', 'drop' => $tableDrop],
         ['match' => ['table' => 'audit_request'], 'to' => '/?section=control&tab=requests', 'drop' => $tableDrop],
         ['match' => ['table' => 'openai_token_count'], 'to' => '/?section=control&tab=audit', 'drop' => $tableDrop],
         ['match' => ['table' => 'cache'], 'to' => '/?section=control&tab=cache', 'drop' => $tableDrop],
@@ -141,7 +149,7 @@ return [
     'adventurelog.php' => [
         ['match' => ['export' => 'all_csv'], 'to' => '/api/v1/roleplay/adventure.csv', 'root' => true],
         ['match' => ['export' => 'csv'], 'to' => '/api/v1/roleplay/adventure.csv', 'root' => true],
-        ['to' => '/?section=roleplay&tab=adventure', 'drop' => ['tab', 'embed', 'date', 'month', 'year', 'fallout']],
+        ['to' => '/?section=roleplay&tab=eventlog&view=adventure', 'drop' => ['tab', 'embed', 'date', 'month', 'year', 'fallout']],
     ],
     // R13b: classic Settings and AI & Voice pages whose last features (presets, tests, pickers) moved to the Slim pages.
     // Their own form and editing arguments do not travel.
@@ -177,12 +185,12 @@ return [
     'core/npc_report.php' => [['to' => '/configuration?tab=npc', 'drop' => ['tab', 'embed', 'npcid']]],
     // R13d: the diary archive (its author, role, save, search and page filters travel), the older diary log (its tools are
     // on SYNTH Diaries; its CSV modes download the diary CSV) and the image gallery.
-    'diaries.php' => [['to' => '/?section=roleplay&tab=diaryarchive']],
+    'diaries.php' => [['to' => '/?section=roleplay&tab=diaries']],
     'diarylog.php' => [
         ['match' => ['export' => 'csv'], 'to' => '/api/v1/roleplay/diaries.csv', 'root' => true],
         ['match' => ['export' => 'all_csv'], 'to' => '/api/v1/roleplay/diaries.csv', 'root' => true],
         // R13e: the classic Fallout calendar view opens the diary calendar.
-        ['match' => ['fallout' => 'true'], 'to' => '/?section=roleplay&tab=diarycalendar', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
+        ['match' => ['fallout' => 'true'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
         ['to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
     ],
     'image_gallery.php' => [['to' => '/?section=control&tab=gallery', 'drop' => ['tab', 'embed', 'picker']]],

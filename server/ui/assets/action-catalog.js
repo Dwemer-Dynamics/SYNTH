@@ -41,7 +41,8 @@ SynthUi.page('action-catalog', ctx => {
         q: (params.get('q') ?? '').trim().slice(0, 100),
         family: params.get('family') ?? '',
         state: STATES.includes(params.get('show')) ? params.get('show') : '',
-        scope: Object.hasOwn(SCOPES, params.get('as') ?? '') ? params.get('as') : '',
+        // CHIM has no scope filter; the Test An NPC dialog keeps its own scope.
+        scope: '',
         npc: (params.get('npc') ?? '').trim().slice(0, 128),
         npcScope: Object.hasOwn(SCOPES, params.get('npc_as') ?? '') ? params.get('npc_as') : 'npc',
     };
@@ -61,7 +62,7 @@ SynthUi.page('action-catalog', ctx => {
 
     // The address keeps the filters and the checked NPC, so a reload or a shared link shows the same view.
     const remember = () => {
-        const address = url.ui('/configuration', {tab: 'actioncatalog', q: state.q, family: state.family, show: state.state, as: state.scope,
+        const address = url.ui('/configuration', {tab: params.get('tab') || 'actions', q: state.q, family: state.family, show: state.state, as: state.scope,
             npc: state.npc, npc_as: state.npc && state.npcScope !== 'npc' ? state.npcScope : ''});
         window.history.replaceState(null, '', address);
     };
@@ -84,18 +85,27 @@ SynthUi.page('action-catalog', ctx => {
     const pill = (text, kind = '', title = '') => h('span', {class: 'synth-pill' + (kind ? ' ' + kind : ''), text, title});
     const familyLabel = key => catalog.families.find(family => family.key === key)?.label ?? key;
     const offeredAs = offers => Object.keys(SCOPES).filter(scope => offers?.[scope]).map(scope => SCOPES[scope]).join(', ') || 'None';
+    // CHIM's chips: All, On, Off, Changed, Built-In, Plugin. Every registry action is built in; SYNTH has no plugin
+    // content actions, so Plugin shows none (the Action Editor's own actions are listed below the catalog).
     const matchesState = action => ({
         '': true,
         active: action.activated,
         off: !action.activated,
-        confirm: action.confirmation === 'player_confirm',
-        cooldown: action.cooldown_seconds > 0,
         edited: action.edited.length > 0,
-    })[state.state];
+        builtin: true,
+        plugin: false,
+    })[state.state] ?? true;
+    // The readable name and text CHIM shows: the prompt name split into words and the runtime tokens filled in
+    // (#PLAYER_NAME# as Player, #SYNTH_NAME# as the NPC). Stored values and the editor keep the tokens.
+    const title = action => String(action.prompt_name || action.code).replaceAll('#PLAYER_NAME#', '_Player_').replaceAll('#SYNTH_NAME#', '_NPC_')
+        .replace(/(?<=[a-z0-9])(?=[A-Z])/g, '_').split(/[_\s]+/).filter(Boolean)
+        .map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+    const plain = text => String(text ?? '').replace(/(^|[.!?]\s+)#SYNTH_NAME#/g, '$1The NPC').replaceAll('#SYNTH_NAME#', 'the NPC')
+        .replace(/(^|[.!?]\s+)#PLAYER_NAME#/g, '$1The player').replaceAll('#PLAYER_NAME#', 'the player');
     const matchesText = action => {
         if (!state.q) return true;
         const needle = state.q.toLowerCase();
-        return [action.prompt_name, action.code, action.wire, action.description].some(value => String(value).toLowerCase().includes(needle));
+        return [title(action), action.prompt_name, action.code, action.wire, action.description].some(value => String(value).toLowerCase().includes(needle));
     };
 
     // ---- Edit (R13b, the Action Editor's text and activation): PATCH /api/v1/edit/action-catalog/{code} ----
@@ -225,7 +235,7 @@ SynthUi.page('action-catalog', ctx => {
     const openDetails = (action, button, toggle = false) => {
         if (rows.inert) return;
         opener = button;
-        root.querySelector('[data-dialog-title]').textContent = action.prompt_name;
+        root.querySelector('[data-dialog-title]').textContent = title(action);
         const npc = npcView?.actions.find(item => item.code === action.code);
         const parameters = action.parameters.length
             ? h('ul', {class: 'ac-params'}, action.parameters.map(p => h('li', {},
@@ -280,19 +290,18 @@ SynthUi.page('action-catalog', ctx => {
     const actionRow = action => {
         const npc = npcView?.actions.find(item => item.code === action.code);
         const toggle = h('button', {type: 'button', class: 'ac-toggle', 'aria-haspopup': 'dialog',
-            'aria-label': (action.activated ? 'Deactivate ' : 'Activate ') + action.prompt_name + ' in editor'});
+            'aria-label': (action.activated ? 'Deactivate ' : 'Activate ') + title(action) + ' in editor'});
         toggle.addEventListener('click', () => openDetails(action, toggle, true));
         const main = h('button', {type: 'button', class: 'ac-row-main', 'aria-haspopup': 'dialog'},
-            h('span', {class: 'action-name-text', text: action.prompt_name}),
-            h('span', {class: 'ac-row-summary', text: action.description}));
+            h('span', {class: 'action-name-text', text: title(action)}),
+            h('span', {class: 'ac-row-summary', text: plain(action.description)}));
         const edit = h('button', {type: 'button', class: 'ac-row-edit', text: 'Edit', 'aria-haspopup': 'dialog',
-            'aria-label': 'Edit ' + action.prompt_name});
+            'aria-label': 'Edit ' + title(action)});
         for (const button of [main, edit]) button.addEventListener('click', () => openDetails(action, button));
         const badge = (text, title, kind = '') => h('span', {class: 'ac-badge' + kind, text, title});
         return h('div', {class: 'ac-row', 'data-enabled': action.activated ? '1' : '0'},
             toggle, main, h('span', {class: 'ac-badges'},
                 action.confirmation === 'player_confirm' ? badge('Ask', 'Player confirms') : null,
-                action.cooldown_seconds > 0 ? badge('Cooldown', gameTime(action.cooldown_seconds)) : null,
                 action.edited.length ? badge('Changed', action.edited.join(', '), ' ac-badge-changed') : null,
                 heldBack(action) ? badge('Not offered yet', 'On, but not offered until the setting below is on', ' ac-badge-warn') : null,
                 npc ? badge(NPC_STATES[npc.state][0] + (npc.remaining_seconds > 0 ? ' ' + gameTime(npc.remaining_seconds) : ''),
@@ -393,19 +402,17 @@ SynthUi.page('action-catalog', ctx => {
             const codes = new Set(actions.map(row => row.code));
             const available = actions.length <= 128 && actions.every(complete)
                 && codes.size === actions.length && catalog.actions.filter(row => codes.has(row.code)).length === actions.length;
-            const switchButton = activated => {
-                const text = activated ? 'All on' : 'All off';
-                const button = h('button', {type: 'button', class: 'ac-row-edit', text,
-                    'aria-label': text + ' for ' + actions.length + ' shown in ' + family.label,
-                    disabled: !available || actions.every(row => row.activated === activated)});
-                button.addEventListener('click', () => {
-                    if (button.isConnected && !button.disabled) switchFamily(family, actions, activated);
-                });
-                return button;
-            };
+            // CHIM's group head: the family name, then "All" and one switch that turns the shown actions on or off.
+            const allOn = actions.every(row => row.activated);
+            const groupSwitch = h('button', {type: 'button', class: 'ac-toggle ac-group-toggle', role: 'switch', 'aria-checked': allOn ? 'true' : 'false',
+                'aria-label': (allOn ? 'Turn off ' : 'Turn on ') + actions.length + ' shown in ' + family.label, disabled: !available});
+            groupSwitch.addEventListener('click', () => {
+                if (groupSwitch.isConnected && !groupSwitch.disabled) switchFamily(family, actions, !allOn);
+            });
             groups.push(h('section', {class: 'ac-group'},
                 h('div', {class: 'ac-group-head'}, h('h2', {text: family.label}),
-                    h('span', {class: 'ac-group-count', text: String(actions.length)}), ...(batchStatus && checkBatch ? [switchButton(true), switchButton(false)] : [])),
+                    h('span', {class: 'ac-group-count', text: String(actions.length)}),
+                    ...(batchStatus && checkBatch ? [h('span', {class: 'ac-group-all'}, 'All', groupSwitch)] : [])),
                 h('div', {class: 'ac-group-rows'}, actions.map(actionRow))));
         });
         rows.replaceChildren(...groups);
@@ -434,7 +441,7 @@ SynthUi.page('action-catalog', ctx => {
             families.append(radio, h('label', {for: id, title: family.about || ''}, family.label, h('span', {class: 'ac-chip-count'})));
         });
         if (!catalog.families.some(family => family.key === state.family)) state.family = '';
-        for (const name of ['family', 'state', 'scope']) filters.elements[name].value = state[name];
+        for (const name of ['family', 'state']) filters.elements[name].value = state[name];
         filters.elements.q.value = state.q;
         filters.hidden = false;
         customRows.replaceChildren(...catalog.custom.map(action => h('tr', {},
@@ -482,7 +489,6 @@ SynthUi.page('action-catalog', ctx => {
         state.q = filters.elements.q.value.trim().slice(0, 100);
         state.family = filters.elements.family.value;
         state.state = filters.elements.state.value;
-        state.scope = filters.elements.scope.value;
         if (catalog) render();
     });
     filters.addEventListener('submit', event => event.preventDefault());
