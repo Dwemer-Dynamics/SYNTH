@@ -460,3 +460,11 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
     .wk-map-dialog { width: calc(100vw - 12px); padding: 10px; }
     .wk-map-legend, .wk-map-more { position: relative; left: auto; right: auto; top: auto; bottom: auto; max-width: none; border-radius: 0; border-width: 1px 0 0; text-align: left; }
 }
+
+/* WP3: CHIM's NPC list status row (count, pager, Reload NPCs on the right), empty card and Search All Text. */
+.npcs-page .npcs-results strong { color: var(--synth-accent); }
+.npcs-page .npcs-reload { min-height: 36px !important; margin: 0 0 0 auto !important; padding: 4px 14px !important; }
+.npcs-page .npcs-empty { margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--synth-border); border-radius: var(--synth-radius); background: var(--synth-surface-1); }
+.npcs-page .npcs-empty[hidden] { display: none; }
+.npcs-page .npcs-search-scope { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 14px; cursor: pointer; }
+.npcs-page .npcs-search-scope input { margin: 0; }
