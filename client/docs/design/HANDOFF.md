@@ -128,7 +128,8 @@ The dialog is CHIM 4's Interact chooser adapted to Fallout (V205). Describe What
 the item dropdown lists the frozen rows under Weapons, Apparel, Aid and Ammo, plus unequipped Misc items for a
 described action only. Compare and Give appear only for a transfer row. Send resumes the game and submits the text
 to the wheel recipient as an `input_text` action turn (`payload.player_action`) in a spoken mode; the server keeps it
-as `*text* (using item)`. Any other mode, Everyone or a busy pipeline shows Not sent. Nothing moves an item.
+as `*text* (using item)` and never voices it. Any other mode, Everyone or a busy pipeline shows Not sent. Send
+itself moves no item.
 
 ## Compact chat drawer
 

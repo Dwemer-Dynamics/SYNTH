@@ -396,7 +396,8 @@ The flat wheel's Interact dialog sends a described action as one bound `input_te
 `{}` with no item, or `{"item": "<display name>", "count": <1-1000000>}`. It needs `menu.profile_scene.v1` and
 `action.inventory_observation` (no capability of its own: the manifest is full), a spoken `control.mode` (STANDARD,
 WHISPER, CLOSE or SHOUT) and no `intent`, `selected_reply` or `audience_intent`. The server keeps the line as
-`*<text>* (using <item> x<count>)` and asks the NPC to react to an action, not speech. Nothing moves an item.
+`*<text>* (using <item>)` (with ` x<count>` above one), skips player speech and asks the NPC to react to an action.
+The field itself moves no item. `item` is at most 255 UTF-8 bytes with no control characters.
 
 Flat v2 clients listing `speech.name_targeting.v1` may also list `speech.text_origin.v1`. Only after an
 init status grants `text_origin: true` do they include `payload.text_origin` on every `input_text`.

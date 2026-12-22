@@ -336,8 +336,8 @@
         intent && amountWrap && bytes && itemBox && itemSearch && itemList && typeof picker.showModal === 'function';
     const ITEM_KINDS = [['weapon', 'Weapons'], ['apparel', 'Apparel'], ['aid', 'Aid'], ['ammo', 'Ammo'], ['misc', 'Misc']];
     const MAX_INTENT_BYTES = 1000;
-    // The rows of this opening, the chosen row (-1 for none) and a description not yet carried out.
-    let offered = [], chosen = -1, keptDraft = '';
+    // The rows of this opening, the chosen row (-1 for none), a description not yet carried out and one in flight.
+    let offered = [], chosen = -1, keptDraft = '', sentDraft = '';
     const utf8Bytes = text => new TextEncoder().encode(text).length;
     const validItem = item => item && typeof item.name === 'string' && item.name.trim() && item.name.length <= 255 &&
         Number.isSafeInteger(item.count) && item.count >= 1 && ITEM_KINDS.some(([kind]) => kind === item.kind) &&
@@ -423,8 +423,10 @@
         updateChoice();
         intent.focus();
     }
-    // Ends the choosing state; Cancel moves after the fields so it is the only button left.
+    // Ends the choosing state; Cancel moves after the fields so it is the only button left. Compare and Give keep
+    // an unsent description for the next opening.
     function busy(text) {
+        if (intent.value.trim()) keptDraft = intent.value;
         closeItems();
         fields.hidden = true;
         fields.after(leave);
@@ -441,10 +443,11 @@
         const name = byId('npc-wheel-name').textContent;
         if (data.state === 'choose' && Array.isArray(data.items) && data.items.length && data.items.length <= 512 &&
             data.items.every(validItem)) {
+            if (!fields.hidden) return;
             offered = data.items;
             chosen = -1;
             updateChoice();
-            progress.textContent = 'Paused. Describe what you do, or choose an item to compare or give to ' + name + '.';
+            progress.textContent = 'Paused.';
             intent.value = keptDraft;
             keptDraft = '';
             updateBytes();
@@ -455,6 +458,8 @@
             intent.focus();
             return;
         }
+        if (data.state === 'refused' && sentDraft) keptDraft = sentDraft;
+        sentDraft = '';
         closeItems();
         fields.hidden = true;
         fields.after(leave);
@@ -464,7 +469,7 @@
             (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
             data.state === 'given' ? 'Done. Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
             data.state === 'uncertain' ? 'Transfer unconfirmed. Check both inventories before trying again.' :
-            data.state === 'refused' ? 'Not sent. ' + name + ' cannot take an action right now. Reopen the wheel to try again.' :
+            data.state === 'refused' ? 'Not sent. Use a spoken chat mode, wait for the current reply, then reopen the wheel.' :
             data.state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
         leave.textContent = 'Close';
         leave.focus();
@@ -516,7 +521,8 @@
             const item = offered[chosen];
             if (item && (!quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber) ||
                 quantity.valueAsNumber > item.count)) return;
-            keptDraft = intent.value;
+            sentDraft = intent.value;
+            intent.value = '';
             busy('Resuming and sending...');
             command('describe', {text, row: item ? chosen + 1 : 0, amount: item ? quantity.valueAsNumber : 1});
         };
@@ -541,6 +547,11 @@
             const row = event.target.closest?.('.interact-picker-row');
             if (row) pickItem(Number(row.dataset.row));
         });
+        // The pointer moves focus, so only one row is ever highlighted.
+        itemList.addEventListener('mousemove', event => {
+            const row = event.target.closest?.('.interact-picker-row');
+            if (row && document.activeElement !== row) row.focus();
+        });
         // Enter sends from the description and Shift+Enter adds a line; arrows and Enter work the item list.
         picker.addEventListener('keydown', event => {
             if (event.isComposing) return;
@@ -553,10 +564,13 @@
             if (itemBox.hidden || (active !== itemSearch && !itemList.contains(active))) return;
             const rows = [...itemList.querySelectorAll('.interact-picker-row')];
             const at = rows.indexOf(active);
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            if (event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
                 event.preventDefault();
-                rows[event.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1)]?.focus();
-            } else if (event.key === 'Enter' && at >= 0) {
+                rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : Math.min(rows.length - 1, at + 1)]?.focus();
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                (at > 0 ? rows[at - 1] : itemSearch).focus();
+            } else if ((event.key === 'Enter' || (event.key === ' ' && active !== itemSearch)) && at >= 0) {
                 event.preventDefault();
                 if (!event.repeat) pickItem(Number(rows[at].dataset.row));
             }

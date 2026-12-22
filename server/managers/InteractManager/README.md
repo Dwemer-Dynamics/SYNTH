@@ -18,9 +18,10 @@ A described action arrives as an ordinary `input_text` turn with `payload.player
 Public methods:
 
 - `issue($event)`: the ingress issue for an invalid field, or null.
-- `historyText($event, $text)`: the line history keeps, `*<text>* (using <item> x<count>)`.
+- `historyText($event, $text)`: the line history keeps, `*<text>* (using <item>)`, with ` x<count>` above one.
 - `promptText($event, $text)`: prefixes the final user message so the model reacts to an action, not speech.
 
-The NPC answers through the normal dialogue turn. Any game action it takes still passes the normal action
-allowlist; this class never moves an item or runs an effect. chevo's planner, composition and effect registry
-(`plan`, `runs`, `receipt`) are not ported.
+The NPC answers through the normal dialogue turn, and the player's voice never speaks an action line. Any game
+action the turn leads to (including an ordinary player gift request in the text) still passes its own checks and the
+normal action allowlist; this class never moves an item or runs an effect. chevo's planner, composition and
+effect registry (`plan`, `runs`, `receipt`) are not ported.

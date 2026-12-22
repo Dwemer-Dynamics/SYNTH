@@ -53,14 +53,16 @@ final class PlayerAction
         return null;
     }
 
-    /** The player's line as history keeps it: the action in asterisks and the item it uses. Unchanged for speech. */
+    /** The player's line as history keeps it: the action in asterisks and the item it uses ("x<count>" above one).
+     * Unchanged for speech. */
     public static function historyText(array $event, string $text): string
     {
         if (!self::present($event) || trim($text) === '') return $text;
         $line = '*'.trim(str_replace('*', '', $text)).'*';
         $action = $event['payload']['player_action'];
         if (is_array($action) && isset($action['item'], $action['count'])) {
-            $line .= ' (using '.$action['item'].($action['count'] > 1 ? ' x'.$action['count'] : '').')';
+            $item = trim(str_replace(['(', ')', '*'], '', $action['item']));
+            if ($item !== '') $line .= ' (using '.$item.($action['count'] > 1 ? ' x'.$action['count'] : '').')';
         }
         return $line;
     }

@@ -456,7 +456,9 @@ function synth_adapt_json_input_payload_for_pipeline(array &$gameRequest): array
     }
 
     $result["fields"] = $fields;
-    $result["skip_player_tts"] = synth_payload_bool_value($fields["skip_player_tts"] ?? false);
+    // A described Interact action is not speech, so the player's voice never reads it.
+    $result["skip_player_tts"] = synth_payload_bool_value($fields["skip_player_tts"] ?? false)
+        || \Synth\Managers\InteractManager\PlayerAction::present(\Synth\Bootstrap::requestEvent()["json"] ?? []);
 
     $text = "";
     foreach (["text", "message", "input", "utterance", "player_text", "speech", "line"] as $key) {

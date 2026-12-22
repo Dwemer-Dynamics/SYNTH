@@ -870,8 +870,10 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                     item = &(*picker->extras)[describe->row - shown - 1];
                 if ((describe->row && !item) || (item && describe->amount > item->count) || !current() ||
                     Inspection::observe(page.serial) != Pause::held) return fail();
-                picker->action = protocol_native::PlayerAction{item ? item->display_name : std::string{},
-                                                               item ? static_cast<std::uint32_t>(describe->amount) : 0U};
+                std::string name = item ? item->display_name : std::string{};
+                std::ranges::replace_if(name, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; }, ' ');
+                if (name.find_first_not_of(' ') == std::string::npos) name.clear();
+                picker->action = protocol_native::PlayerAction{name, name.empty() ? 0U : static_cast<std::uint32_t>(describe->amount)};
                 picker->text = std::move(describe->text);
                 picker->request = describe->request;
                 picker->step = Step::releasing;

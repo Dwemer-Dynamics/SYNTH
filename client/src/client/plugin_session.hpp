@@ -2177,7 +2177,7 @@ public:
                                   const protocol_native::PlayerAction* action = nullptr) {
         if (suggested && (!retained || narrator_.talking() || text.empty() || text.front() == '/')) return false;
         // A described Interact action is never a slash command or private narrator line.
-        if (action && (suggested || !retained || narrator_.talking() ||
+        if (action && (suggested || !retained || narrator_.talking() || !client_.player_action_ready() ||
             text.find_first_not_of(" \t\r\n\v\f") == std::string::npos || text[text.find_first_not_of(" \t\r\n\v\f")] == '/'))
             return false;
         if (!snapshot || !PlayerDialogue::text_within_bounds(text) ||

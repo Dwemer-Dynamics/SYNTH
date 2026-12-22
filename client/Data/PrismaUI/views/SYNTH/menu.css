@@ -225,7 +225,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #interact-dialog button { min-width: 6rem; }
 .interact-describe-label { margin-bottom: -4px; color: var(--fo); font-weight: 700; }
 #interact-intent { width: 100%; min-height: 6rem; max-height: 10rem; padding: .5rem .6rem; resize: vertical; border: 1px solid var(--frame); border-radius: 0; background: var(--wash); color: var(--text); font: inherit; user-select: text; }
-.interact-describe-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.interact-describe-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.interact-describe-row > .interact-chip { flex: 1 1 14rem; }
 #interact-dialog .interact-chip { position: relative; min-height: 2.6rem; padding-right: 2.6rem; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 /* The chevron and divider of a themed select, so the chip reads as a list to open. */
 .interact-chip::after {
@@ -245,7 +246,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #interact-amount-wrap { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 #interact-amount-wrap[hidden] { display: none; }
 #interact-amount { width: 5.5rem; }
-#interact-bytes { grid-column: 1 / -1; justify-self: end; color: var(--muted); font-size: .8em; }
+#interact-bytes { flex: 0 0 100%; text-align: right; color: var(--muted); font-size: .8em; }
 #interact-bytes:empty { display: none; }
 #interact-bytes[data-over=true] { color: var(--danger-bright); }
 #interact-picker { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--frame); background: var(--surface); }
@@ -254,11 +255,11 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #interact-picker-list { max-height: 15rem; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
 .interact-picker-heading { padding: 8px 10px 2px; color: var(--muted); font-size: .8em; letter-spacing: .08em; text-transform: uppercase; }
 .interact-picker-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; cursor: pointer; }
-.interact-picker-row:is(:hover, :focus) { outline: none; background: var(--fo); color: var(--fo-ink); }
+.interact-picker-row:focus { outline: none; background: var(--fo); color: var(--fo-ink); }
 .interact-picker-row[aria-selected=true] .interact-picker-name::before { content: '\25B8  '; }
 .interact-picker-detail { color: var(--muted); font-size: .8em; }
-.interact-picker-row:is(:hover, :focus) .interact-picker-detail { color: inherit; }
-#interact-fields > .interact-hint { flex: 1 1 0; min-width: 0; margin: 0; color: var(--muted); font-size: .85em; text-align: left; }
+.interact-picker-row:focus .interact-picker-detail { color: inherit; }
+#interact-fields > .interact-hint { flex: 1 1 auto; min-width: 6rem; margin: 0; color: var(--muted); font-size: .85em; text-align: left; }
 #exchange-dialog { color: inherit; width: min(90vw, 28rem); max-width: calc(94vw / var(--scale, 1)); max-height: calc(94vh / var(--scale, 1)); padding: 1.4rem; zoom: var(--scale, 1); }
 #exchange-dialog:not([open]) { display: none; }
 #exchange-detail { margin: 1rem 0; }

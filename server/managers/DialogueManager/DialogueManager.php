@@ -12,7 +12,6 @@ use Synth\Managers\ContextManager\ContextManager;
 use Synth\Managers\ContextManager\SceneNote;
 use Synth\Managers\ExtensionManager\ExtensionManager;
 use Synth\Managers\ExtensionManager\Hooks;
-use Synth\Managers\InteractManager\PlayerAction;
 use Synth\Managers\PromptManager\PromptManager;
 use Synth\Managers\SessionManager\SessionManager;
 use Synth\Managers\SpeechManager\SpeechManager;
@@ -142,8 +141,7 @@ final class DialogueManager
             $latestDiary = $this->context->latestDiary($request, $character);
             $timing->mark('knowledge_read');
             $messages = $this->prompts->messages($character, $situation, $history,
-                \Synth\Managers\ContextManager\PlayerMood::promptText($request->event, PlayerAction::promptText($request->event,
-                    PlayerAction::historyText($request->event, $request->text()))),
+                \Synth\Managers\ContextManager\PlayerMood::promptText($request->event, $request->text()),
                 $this->context->skills($request, $character), $knowledge,
                 $quest['reports'] || $quest['participant_background'] ? \synthQuestKnowledgePrompt($quest) : '', $latestDiary,
                 implode("\n", array_filter([$this->context->noteKnowledge($request, $character), $this->context->recentReads($character)])),
@@ -154,7 +152,7 @@ final class DialogueManager
             $timing->mark('context_built');
         } catch (\SYNTHProtocolCancelled $error) { throw $error; }
         catch (\Throwable) { $this->output->fail('provider_failed', 'history_unavailable'); return; }
-        $this->utterances->recordInput($request, $request->playerName().': '.PlayerAction::historyText($request->event, $request->text())
+        $this->utterances->recordInput($request, $request->playerName().': '.$request->text()
             .' (Talking to '.(\synth_control_everyone_input($request->event) ? 'everyone' : $character->displayName()).')');
         $buffer = ''; $count = 0; $total = 0; $voiceNoted = false; $spoken = []; $committed = false;
         if ($turn->speech === null) {

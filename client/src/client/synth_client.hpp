@@ -340,6 +340,14 @@ public:
     [[nodiscard]] bool everyone_ready() const noexcept {
         return everyone_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // A described Interact action rides on the flat wheel's grants (encode_input_text checks the same list).
+    [[nodiscard]] bool player_action_ready() const noexcept {
+        const auto has = [this](std::string_view value) {
+            return std::ranges::find(options_.capabilities, value) != options_.capabilities.end();
+        };
+        return options_.protocol_version == 2 && options_.runtime_variant == "flat" && has("menu.profile_scene.v1") &&
+            has("action.inventory_observation") && !halted_.load(std::memory_order_acquire);
+    }
     // Readable notes are flat only and need the read and share capabilities, saved anchors and the plugin manifest.
     [[nodiscard]] bool uses_readable_notes_contract() const noexcept {
         const auto has = [this](std::string_view value) {
