@@ -812,6 +812,10 @@ public:
                 std::ranges::find(options_.capabilities, "action.equip_item") != options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities, "action.unequip_item") != options_.capabilities.end();
             const bool vr_init = vr_equipment || (vr_runtime && status->code == "init_accepted");
+            // VR player events (context.vr_player_events.v1) are a separate grant, never implied by a flat status code.
+            const bool vr_player = vr_init && status->vr_player_events &&
+                std::ranges::find(options_.capabilities, "context.player_events") != options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities, "context.vr_player_events.v1") != options_.capabilities.end();
             actor_stats_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->actor_stats &&
                 std::ranges::find(options_.capabilities,"context.actor_stats")!=options_.capabilities.end(),std::memory_order_release);
@@ -978,7 +982,8 @@ public:
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->action_before_reply &&
                 std::ranges::find(options_.capabilities,"action.before_reply.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
-            event_comments_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+            event_comments_negotiated_.store(((supported_init && options_.runtime_variant == "flat") || (vr_init &&
+                std::ranges::find(options_.capabilities,"context.world_events.vr.v1")!=options_.capabilities.end())) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->event_comments &&
                 std::ranges::find(options_.capabilities,"dialogue.event_comments")!=options_.capabilities.end(),
                 std::memory_order_release);
@@ -1084,19 +1089,19 @@ public:
                 quest_tracking_negotiated_.load(std::memory_order_acquire) &&
                 std::ranges::find(options_.capabilities, "dialogue.quest_reactions") != options_.capabilities.end(),
                 std::memory_order_release);
-            player_events_negotiated_.store(supported_init && (action_inventory_support || inventory_support || actor_support || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
-                std::ranges::find(options_.capabilities, "context.player_events") != options_.capabilities.end(),
+            player_events_negotiated_.store(vr_player || (supported_init && (action_inventory_support || inventory_support || actor_support || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
+                std::ranges::find(options_.capabilities, "context.player_events") != options_.capabilities.end()),
                 std::memory_order_release);
-            player_reactions_negotiated_.store(supported_init && (action_inventory_support || inventory_support || actor_support || status->code == "init_player_reactions_accepted") &&
+            player_reactions_negotiated_.store((vr_player || (supported_init && (action_inventory_support || inventory_support || actor_support || status->code == "init_player_reactions_accepted"))) &&
                 player_events_negotiated_.load(std::memory_order_acquire) &&
                 std::ranges::find(options_.capabilities, "dialogue.player_reactions") != options_.capabilities.end(),
                 std::memory_order_release);
-            companion_comments_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            companion_comments_negotiated_.store((supported_init || vr_player) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->companion_combat_comments &&
                 player_reactions_negotiated_.load(std::memory_order_acquire) &&
                 std::ranges::find(options_.capabilities, "dialogue.companion_combat_comments") != options_.capabilities.end(),
                 std::memory_order_release);
-            party_reactions_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+            party_reactions_negotiated_.store(((supported_init && options_.runtime_variant == "flat") || vr_player) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->party_reactions &&
                 player_reactions_negotiated_.load(std::memory_order_acquire) && event_comments_negotiated_.load(std::memory_order_acquire) &&
                 std::ranges::find(options_.capabilities, "dialogue.party_reactions") != options_.capabilities.end(),

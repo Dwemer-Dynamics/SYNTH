@@ -555,8 +555,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if payload_type == "context" and "player_event" in payload:
         event = payload["player_event"]
         before, after = event["before"], event["after"]
-        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.player_events" not in value.get("capabilities", []):
-            raise ValidationError(f"{path}: native player event requires v2 flat capability")
+        vr_player = vr and value.get("runtime_version") == "1.2.72" and "context.vr_player_events.v1" in value.get("capabilities", [])
+        if value.get("protocol_version") != 2 or (value.get("runtime_variant") != "flat" and not vr_player)                 or "context.player_events" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: native player event requires v2 flat or VR 1.2.72 capability")
         if int(event["event_id"][7:]) > 9007199254740991 or after["game_time_ticks"] < before["game_time_ticks"] or after["level"] < before["level"]:
             raise ValidationError(f"{path}: invalid player transition ordering or ID")
         if event["kind"] == "level_up" and after["level"] <= before["level"]:
