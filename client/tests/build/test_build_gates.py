@@ -264,7 +264,7 @@ class BuildDefinitionTests(unittest.TestCase):
 
 
 class MenuFrameworkSurfaceTests(unittest.TestCase):
-    """SYNTH registers native F4SE Menu Framework pages, never MCM JSON."""
+    """Flat SYNTH registers native F4SE Menu Framework pages, never MCM JSON. Only the VR lane ships MCM VR pages."""
 
     def test_no_legacy_mcm_assets_are_tracked_or_packaged(self) -> None:
         self.assertFalse((ROOT / "packaging/Data/MCM").exists())

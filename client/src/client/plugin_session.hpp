@@ -11,6 +11,8 @@
 #include "client/synth_client.hpp"
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "features/settings/StarBridge.h"
+#else
+#include "features/settings/McmSettings.h"
 #endif
 #include "features/settings/NativeGlobals.h"
 #include "features/settings/NativeProfiles.h"
@@ -2786,8 +2788,14 @@ public:
 
     [[nodiscard]] static config::Config load_configuration() {
         const auto root = std::filesystem::current_path();
+#if defined(SYNTH_WITH_F4SEVR)
+        // Fallout 4 VR has no F4SE Menu Framework. MCM VR's saved page values sit between the two files.
+        return config::mcm::load(root / "Data/F4SE/Plugins/SYNTH.ini", root / config::mcm::settings_path,
+                                 root / "Data/F4SE/Plugins/SYNTH_custom.ini");
+#else
         return config::load(root / "Data/F4SE/Plugins/SYNTH.ini",
                             root / "Data/F4SE/Plugins/SYNTH_custom.ini");
+#endif
     }
 
 private:

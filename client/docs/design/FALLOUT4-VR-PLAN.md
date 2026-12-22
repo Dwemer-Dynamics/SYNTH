@@ -124,6 +124,7 @@ SYNTH-FO4VR-<version>.zip
   Data/F4SE/Plugins/SYNTHVR.dll
   Data/F4SE/Plugins/SYNTH.ini
   Data/F4SE/Plugins/SYNTH/...approved VR interface assets
+  Data/MCM/Config/SYNTH/config.json, settings.ini   (optional MCM VR pages)
 ```
 
 Each package manifest records the exact target and dependencies. Each DLL rejects the other
@@ -162,6 +163,13 @@ The Dialectic parity experience remains the target in VR, with these adaptations
   open mic mute/unmute, exchange approval prompts and completed exchanges (`VrHaptics.cpp`); the
   `[VRWrist]` controller panel (`VrWrist.cpp`, off by default) and `[VRSubtitles]` directional HUD
   subtitles (`VrSubtitles.cpp`, off by default). See `packaging/README-vr.txt`.
+- In-game settings and status (CHIM 4's MCM VR Controls / VR Interface / VR Status pages).
+  Status (VR7): implemented, headset proof pending. Optional MCM VR pages in `Data/MCM/Config/SYNTH`
+  edit `[VRInput]`, `[Input]` dashboard/talk keys, `[VRWrist]`, `[VRHaptics]`, `[VRSubtitles]`,
+  `[VRGestures]` and `[VRFrik]`. SYNTHVR reads MCM's `Data/MCM/Settings/SYNTH.ini` between SYNTH.ini and
+  SYNTH_custom.ini (`features/settings/McmSettings.h`) and reloads on change. MCM shows no live values
+  without Papyrus, so the status rows, a haptic test pulse and a subtitle preview are the dashboard's
+  "VR status" entry (`fallout/vr/VrStatus.cpp`). All OpenVR readers share `fallout/vr/VrOpenVr.h`.
 
 ### Audio and presentation
 
@@ -291,6 +299,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Group/spatial | HMD-relative distance/audience/audio math | several NPCs while moving/turning in room scale |
 | UI/subtitles | capability and ownership arbitration | readable VR display with Pip-Boy/dialogue/UI mods |
 | Haptics/wrist (implemented, headset proof pending) | config parsing; build only | pulses per cue and hand; wrist glance, hiding in Pip-Boy/menus; subtitle markers while turning |
+| MCM VR settings and VR status (implemented, headset proof pending) | build only | MCM VR lists the pages; a change reloads SYNTHVR; dashboard VR status rows, test pulse and preview |
 | TTS/lipsync | queue, cancellation, VR game-thread pump fake | correct speaker/audio/visemes; audio survives viseme disable |
 | Actions | same typed fake-runtime catalog as flat | per-action VR matrix with menus, combat and locomotion |
 | Lifecycle | generation cancellation on load/new game/menu/shutdown | save/load, new game, power armor, cell transitions |
@@ -322,6 +331,10 @@ remain flat only until their VR addresses or layouts are verified.
 Memory is not automatically split between flat and VR when canonical player/playthrough identity is
 the same, but rollback/save identity must prevent accidental cross-profile mutation. The management
 UI displays runtime lane and disables unavailable configuration rather than pretending parity.
+Status (VR7): implemented, headset proof pending. While the most recently updated active session is VR,
+Settings greys out and marks Flat Only the global settings in
+`server/managers/ConfigManager/RuntimeLaneSettings.php` (NPC hypnosis, drunk state, NPC perception, the
+PipVision action and the quest comment chance). The flat page is unchanged.
 
 ## Primary/reference sources
 

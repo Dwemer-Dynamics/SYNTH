@@ -20,9 +20,10 @@ Required external installs are not included: Fallout 4 VR 1.2.72, F4SEVR 0.6.21,
 Address Library v1.13.1. Runtime compatibility has not been proven until the corresponding
 Windows and in-headset acceptance matrix succeeds.
 
-F4SE Menu Framework does not support Fallout 4 VR, so this lane ships no in-game settings
-menu, chatbox window or SYNTH Control menu, and no MCM config. Every setting
-and hotkey is set only in SYNTH_custom.ini.
+F4SE Menu Framework does not support Fallout 4 VR, so this lane ships no chatbox window or
+SYNTH Control menu. Every setting and hotkey can be set in SYNTH_custom.ini. With MCM VR
+installed, the SYNTH entry in the Mod Config menu also edits the controller, wrist, haptics,
+subtitle, gesture and FRIK settings (see In-game settings below).
 
 Hotkeys
 
@@ -162,6 +163,34 @@ interrupting sleep or a wait can queue an automatic diary. Post-combat companion
 stay off until [RpgEvents] CompanionCombatComments=true, as on flat. Book and note text,
 tracked quests, quest reactions, overheard dialogue, combat contacts and the detailed world
 events (locks, terminals, perks, illness, speech checks) remain flat only.
+None of this has been verified in a headset.
+
+In-game settings (optional, needs MCM VR)
+
+The package includes Data/MCM/Config/SYNTH/config.json and settings.ini. MCM VR lists SYNTH
+with three pages:
+
+  VR Controls   the [VRInput] buttons (Grip+ chords included), Dashboard Button, Push-To-Talk,
+                open mic, Pause Open Mic When Headset Is Off, Voice Target and Show Target
+  VR Interface  [VRWrist], [VRHaptics], [VRSubtitles], [VRGestures] and [VRFrik]
+  VR Status     where to see live status (MCM cannot show live values; see below)
+
+MCM saves your changes in Data/MCM/Settings/SYNTH.ini. SYNTHVR reads it within a second and
+reloads like a SYNTH_custom.ini edit. Order: SYNTH.ini, then the MCM file, then
+SYNTH_custom.ini, so a key you set in SYNTH_custom.ini wins over the MCM page. Remove it from
+SYNTH_custom.ini to control it from MCM. Without MCM VR nothing changes.
+
+VR status
+
+Hold the dashboard control (VRDashboardButton or SYNTHControl) to start the picker, tap until
+"HUD: VR status" shows, then hold. The dashboard button starts at Chat status, one tap away.
+HUD lines show the game and F4SEVR versions, whether the VR Address Library file
+and OpenVR were found, the controllers SYNTH read, FRIK and its version, the wrist panel mode,
+haptics (one test pulse is sent when they are on), whether the server is online and the
+saved chat settings are confirmed, the last configuration or server settings error, and a
+subtitle preview in your [VRSubtitles] style. The preview has no speaker in the world, so
+it never shows a direction marker.
+
 None of this has been verified in a headset.
 
 Do not put secrets in SYNTH.ini. Use a local SYNTH_custom.ini user override and keep it
