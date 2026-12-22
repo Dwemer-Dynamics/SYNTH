@@ -376,6 +376,16 @@ class RuntimeSessionDao
         return $row === false ? null : $row;
     }
 
+    /** The runtime_variant of the most recently updated active session, or null when no game session is active. */
+    public function latestActiveVariant(): ?string
+    {
+        $variant = $this->connection()->fetchOne(
+            "SELECT runtime_variant FROM public.core_runtime_session WHERE state = 'active' ORDER BY updated_at DESC LIMIT 1"
+        );
+
+        return is_string($variant) ? $variant : null;
+    }
+
     /** Whether this session of this playthrough exists and is active. */
     public function isActive(string $sessionId, string $playthroughId): bool
     {

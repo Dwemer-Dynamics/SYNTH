@@ -285,6 +285,25 @@ final class BglEnrollmentDao
     }
 
     /**
+     * The one placed, named NPC of the playthrough with this form id and origin plugin, or null when none or several match.
+     *
+     * @return array{id: int, form_id: string, plugin: string, name: string}|null
+     */
+    public function identityByForm(string $playthroughId, string $formId, string $plugin): ?array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT a.id, ' . self::IDENTITY_FORM . ' AS form_id, a.origin_plugin AS plugin, btrim(a.display_name) AS name
+               FROM public.core_actor_identity a
+              WHERE a.playthrough_id = :playthrough AND ' . self::IDENTITY_FORM . ' = :form
+                AND lower(a.origin_plugin) = lower(:plugin) AND ' . self::identityPlaced() . ' LIMIT 2',
+            ['playthrough' => $playthroughId, 'form' => $formId, 'plugin' => $plugin]
+        );
+
+        return count($rows) === 1 ? ['id' => (int) $rows[0]['id'], 'form_id' => (string) $rows[0]['form_id'],
+            'plugin' => (string) $rows[0]['plugin'], 'name' => (string) $rows[0]['name']] : null;
+    }
+
+    /**
      * One placed, named NPC of the playthrough by its actor identity id, or null.
      *
      * @return array{id: int, form_id: string, plugin: string, name: string}|null

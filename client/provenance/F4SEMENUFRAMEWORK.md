@@ -36,8 +36,9 @@ prescribes:
   input.
 - `ImGuiMCP::*` — the widget calls used to draw the pages.
 
-SYNTH does **not** use the MCM translation layer. It ships no `Data/MCM/Config/SYNTH`
-tree, so it is never listed under "MCM Mod Configs (Legacy)".
+Flat SYNTH does **not** use the MCM translation layer. The flat archive ships no
+`Data/MCM/Config/SYNTH` tree, so it is never listed under "MCM Mod Configs (Legacy)". Only the
+VR archive ships that tree, for MCM VR, because the framework does not run on Fallout 4 VR.
 
 ## Linkage and redistribution
 
@@ -46,7 +47,7 @@ The consumer header is a header-only dynamic API wrapper. Its inline call sites 
 
 - links no import library and has no build-time binary dependency on the framework;
 - ships **no** part of the framework in either release archive
-  (`tools/audit_release_tree.py` rejects any `Data/MCM/...` path, and the archives contain
+  (`tools/audit_release_tree.py` rejects any `Data/MCM/...` path in the flat archive, and the archives contain
   only `SYNTH.dll`/`SYNTHVR.dll`, `SYNTH.ini`, licences, README and manifests);
 - fetches the two headers into `out/dependencies/` at build time only, which is a
   git-ignored build tree.

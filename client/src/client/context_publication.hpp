@@ -416,6 +416,10 @@ public:
         if (variant == core::RuntimeVariant::vr && trade_confirmation_available &&
             std::ranges::find(result, "action.vr_exchange.v1") != result.end() && result.size() + 2 <= capabilities_max)
             result.insert(result.end(), {"action.barter", "action.trade_confirmation"});
+        // Up to 512 inventory rows per actor, as on flat. Granted with the VR equipment acknowledgement; an older server
+        // that ignores it keeps the 32-row wire limit.
+        if (variant == core::RuntimeVariant::vr && vr_equipment_offered && result.size() < capabilities_max)
+            result.push_back("context.inventory_512");
         if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
             result.push_back("context.vr_quest_stage.v1");
         // Keep the entire VR Wait grant together without displacing an existing order or observation.
@@ -491,6 +495,9 @@ public:
             // The world snapshot is unconditional. Its descriptive label gates no grants.
             else std::ranges::replace(result, "context.world", "synth.isolated_render.v1");
         }
+        // Stop AI Quests from the flat Utilities; the row appears only once a control_state confirms it.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("control.ai_quests");
         return result;
     }
 

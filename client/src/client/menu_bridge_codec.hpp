@@ -3,6 +3,7 @@
 #include "core/menu_bridge.hpp"
 #include "ui/hud_layout.hpp"
 #include "voice/VoiceProgress.h"
+#include "features/utilities/UtilitiesReadback.h"
 #include "protocol/json.hpp"
 #include "features/diary/DiaryPage.h"
 
@@ -30,6 +31,8 @@ public:
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
+        // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
+        bool locations{}, initialize{}, quest_stop{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -64,7 +67,10 @@ public:
         Id retryOf{};
     };
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
+    // A roster row action: run or remove a displayed slot of the bound roster, or enrol the menu's NPC.
+    struct BglWriteAction { Id request{}, slot{}; std::string act, roster; };
     struct VoiceRequest { Id ticket; bool cancel; };
+    enum class UtilityAction { none, locations_start, locations_stop, initialize_start, initialize_stop, quests_stop };
     struct HudAction {
         Id request{};
         std::optional<ui::HudPanel> panel;
@@ -81,7 +87,9 @@ public:
         std::optional<DiaryAction> diary{};
         bool settings{};
         std::optional<VoiceRequest> voice{};
+        UtilityAction utility{};
         std::optional<BglAction> life{};
+        std::optional<BglWriteAction> life_write{};
         std::optional<HudAction> hud{};
         Id group_request{};
         std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
@@ -211,6 +219,9 @@ public:
         hud_displayed_.reset();
         hud_request_ = 0;
         voice_sent_.reset();
+        location_sent_.reset();
+        initialize_sent_.reset();
+        quest_stop_sent_.reset();
         token_.clear();
         chat_parent_.clear();
         name_.clear();
@@ -311,6 +322,21 @@ public:
                 event.voice = voice;
                 return event;
             }
+            // The other Utilities cards close the menu like the voice import; the host runs them on the game thread.
+            if (allowed_.voice_ticket && count == 7) {
+                auto utility = UtilityAction::none;
+                if (allowed_.locations && action == "locationsExport") utility = UtilityAction::locations_start;
+                else if (allowed_.locations && action == "locationsStop") utility = UtilityAction::locations_stop;
+                else if (allowed_.initialize && action == "initializeStart") utility = UtilityAction::initialize_start;
+                else if (allowed_.initialize && action == "initializeStop") utility = UtilityAction::initialize_stop;
+                else if (allowed_.quest_stop && action == "questsStopAll") utility = UtilityAction::quests_stop;
+                if (utility != UtilityAction::none) {
+                    if (!bridge_.wheel(now, opening_)) return revoke();
+                    auto event = revoke();
+                    event.utility = utility;
+                    return event;
+                }
+            }
             if (action == "settings" && count == 7 && allowed_.settings) {
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 auto event = revoke();
@@ -333,6 +359,18 @@ public:
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 Event result;
                 result.life = BglAction{request, slot, direction, roster};
+                return result;
+            }
+            if (allowed_.background_life && action == "bglWrite") {
+                const auto act = field(*data, "act");
+                const auto slot = number(*data, "slot");
+                const auto roster = field(*data, "roster");
+                if (act == "enrol") {
+                    if (count != 8) return {};
+                } else if ((act != "run" && act != "remove") || count != 10 || !slot || slot > 200 || roster.empty()) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event result;
+                result.life_write = BglWriteAction{request, act == "enrol" ? 0 : slot, act, act == "enrol" ? "" : roster};
                 return result;
             }
             if (action == "diaryRead" || action == "diaryBack") {
@@ -736,6 +774,29 @@ public:
             {"ready", state.ready}, {"failed", state.failed}, {"total", state.total}});
     }
 
+    // The other Utilities cards, suppressed like voice_progress while unchanged within this opening.
+    [[nodiscard]] std::string location_progress(utilities::LocationReadback state) {
+        if (!voice_ticket() || !allowed_.locations || location_sent_ == state) return {};
+        location_sent_ = state;
+        return message("locationProgress", {{"revision", ++voice_revision_}, {"phase", Id(state.phase)},
+            {"total", state.total}, {"sent", state.sent}, {"stored", state.stored}, {"refused", state.refused}});
+    }
+
+    [[nodiscard]] std::string initialize_progress(utilities::InitializeReadback state) {
+        if (!voice_ticket() || !allowed_.initialize || initialize_sent_ == state) return {};
+        initialize_sent_ = state;
+        return message("initializeProgress", {{"revision", ++voice_revision_}, {"available", state.available},
+            {"running", state.running}, {"stopping", state.stopping}, {"current", Id(state.current)},
+            {"step", state.step}, {"steps", state.steps}, {"outcome", Id(state.outcome)}, {"seconds", state.seconds}});
+    }
+
+    [[nodiscard]] std::string quest_stop_state(utilities::QuestStopReadback state) {
+        if (!voice_ticket() || !allowed_.quest_stop || quest_stop_sent_ == state) return {};
+        quest_stop_sent_ = state;
+        return message("questStopState", {{"revision", ++voice_revision_}, {"phase", Id(state.phase)},
+            {"stopped", state.stopped}});
+    }
+
     [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
         return message("menuScale", {{"percent", Id(percent)}});
     }
@@ -752,7 +813,13 @@ public:
             if (!action.roster.empty() && wheelSlot && wheelSlot <= count)
                 fields.emplace_back("wheelSlot", wheelSlot);
         }
-        return message("bglPage", std::move(fields));
+        // A roster with CHIM 4's columns may reach the server's 256 KiB ceiling.
+        return message("bglPage", std::move(fields), 262144 + 1024);
+    }
+
+    // The outcome token of one row action; empty when the answer is unknown or nothing was sent.
+    std::string life_write(const BglWriteAction& action, std::string outcome) const {
+        return message("bglWrite", {{"request", action.request}, {"act", action.act}, {"outcome", std::move(outcome)}});
     }
 
     [[nodiscard]] std::string hud_reply(const Snapshot& now, Bridge::Opening page, Id request,
@@ -814,6 +881,9 @@ private:
         if (!chat_ && allowed_.voice_ticket) {
             result.emplace_back("voiceUtilities");
             if (allowed_.initial_utilities) result.emplace_back("initialUtilities");
+            if (allowed_.initialize) result.emplace_back("initializeUtilities");
+            if (allowed_.locations) result.emplace_back("locationUtilities");
+            if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
         }
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");
@@ -864,11 +934,11 @@ private:
         return result;
     }
 
-    std::string message(const char* type, Object fields) const {
+    std::string message(const char* type, Object fields, std::size_t limit = 131072) const {
         fields.insert(fields.end(), {{"version", 1}, {"type", type}, {"page", page_}, {"token", token_},
             {"generation", std::to_string(opening_.generation.value())}, {"opening", std::to_string(opening_.serial)}});
         try {
-            return json::write(std::move(fields), {131072, 8, 131072, 256, 32});
+            return json::write(std::move(fields), {limit, 8, 131072, 256, 32});
         } catch (const json::Error&) { return {}; }
     }
 
@@ -945,6 +1015,9 @@ private:
     Bridge::Opening opening_{};
     Permissions allowed_{};
     std::optional<voice::Progress> voice_sent_;
+    std::optional<utilities::LocationReadback> location_sent_;
+    std::optional<utilities::InitializeReadback> initialize_sent_;
+    std::optional<utilities::QuestStopReadback> quest_stop_sent_;
     Id voice_revision_{}, hud_request_{};
     std::optional<config::HudCorners> hud_displayed_;
     Array group_;
