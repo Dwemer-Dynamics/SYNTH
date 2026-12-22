@@ -150,6 +150,7 @@ public:
                                                              bool drunk_stumbles = false,
                                                              bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
                                                              bool vr_npc_actions = false,
+                                                             bool vr_reading_text = false, bool vr_save_rollback = false,
                                                              bool vr_combat_awareness = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
@@ -451,8 +452,7 @@ public:
         if (variant == core::RuntimeVariant::vr && vr_combat_awareness && result.size() + 4 <= capabilities_max)
             result.insert(result.end(), {"context.combat_contacts", "context.enemy_awareness", "context.vr_combat_awareness.v1",
                 "action.attack"});
-        // F4SEVR reports each finished save (kPostSaveGame), as on flat. session.save_rollback stays flat until the message
-        // box's VR address is verified in a headset.
+        // F4SEVR reports each finished save (kPostSaveGame), as on flat. session.save_rollback is the opt-in below.
         if (variant == core::RuntimeVariant::vr && result.size() < capabilities_max)
             result.push_back("session.save_created");
         // Automatic sleep and wait diaries from the observer quest's rest edges (SYNTHVRObservations.esp).
@@ -460,6 +460,13 @@ public:
             result.push_back("diary.automatic.sleep");
             result.push_back("diary.automatic.wait");
         }
+        // [VRContext] ReadingText: book and magazine text read from the form of a book opened in the world. The server
+        // grants it as vr_reading_text with the reading grant; an older server ignores the token.
+        if (variant == core::RuntimeVariant::vr && vr_reading_text && result.size() < capabilities_max)
+            result.push_back("context.vr_reading_text.v1");
+        // [VRContext] SaveRollback: the Keep or Delete question, in the game's message box at its verified VR address.
+        if (variant == core::RuntimeVariant::vr && vr_save_rollback && result.size() < capabilities_max)
+            result.push_back("session.save_rollback");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
@@ -501,6 +508,9 @@ public:
             // The world snapshot is unconditional. Its descriptive label gates no grants.
             else std::ranges::replace(result, "context.world", "synth.isolated_render.v1");
         }
+        // Stop AI Quests from the flat Utilities; the row appears only once a control_state confirms it.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("control.ai_quests");
         return result;
     }
 

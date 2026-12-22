@@ -10,7 +10,19 @@ void MenuLife::cancel() {
     pending.reset();
 }
 
-MenuLife::~MenuLife() { cancel(); }
+// Drop a pending row action's outcome; a sent request cannot be recalled.
+void MenuLife::cancelWrite() {
+    if (writeChild) writeChild->cancel();
+    writeChild.reset();
+    writing.reset();
+    currentWrite = {};
+    writeOpening = 0;
+}
+
+MenuLife::~MenuLife() {
+    cancel();
+    cancelWrite();
+}
 
 // Forget actor handles and paging state when returning to the launcher.
 void MenuLife::back() {

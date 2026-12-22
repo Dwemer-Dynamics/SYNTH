@@ -11,6 +11,8 @@
 #include "client/synth_client.hpp"
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "features/settings/StarBridge.h"
+#else
+#include "features/settings/McmSettings.h"
 #endif
 #include "features/settings/NativeGlobals.h"
 #include "features/settings/NativeProfiles.h"
@@ -50,12 +52,14 @@
 #include "features/chat/ChatPanel.h"
 #include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
+#include "features/utilities/InitializeSynth.h"
 #include "net/winhttp_notify_transport.hpp"
 #include "net/winhttp_transport.hpp"
 #include "core/config.hpp"
 #include "core/companion_combat_comment.hpp"
 #include "core/snapshot.hpp"
 #include "core/save_context.hpp"
+#include "core/vr_native_context.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
@@ -205,6 +209,8 @@ public:
                           configuration_.behavior.background_places,
                           ContextPublication::capabilities_max_for(configuration_.server.base_url),
                           configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait, vr_npc_actions,
+                          configuration_.vr_context.reading_text && core::vr_native_context::book_text.load(),
+                          configuration_.vr_context.save_rollback && core::vr_native_context::message_box.load(),
                           vr_combat_awareness && configuration_.vr_context.combat_awareness),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
@@ -533,6 +539,28 @@ public:
                 } catch (const std::exception&) {}
                 if (diary_receipt(child) != receipt) page.reset();
                 publish(std::move(page));
+            }) == tasks::SubmitResult::accepted;
+    }
+
+    // A row action: 200 with this request's outcome, 400 refused, 409 not sent (a stale receipt is refused before any
+    // write, locally or by the server), anything else unknown (it may have been stored).
+    bool write_life(BglWrite write, const std::shared_ptr<const void>& opening, core::CancellationToken child,
+                    std::function<void(std::optional<std::string>)> publish) {
+        const auto receipt = diary_receipt(child).value_or(SynthClient::ContextReceipt{});
+        if (!receipt || receipt != opening || !background_life_allowed() || !child.child_of(cancellation_.token()))
+            return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, child,
+            [this, write = std::move(write), receipt, child, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<std::string> outcome;
+                try {
+                    const auto request = write.request(*receipt);
+                    const auto [status, body] = client_.post_chat_panel("bgl/action", json::write(request), receipt, child);
+                    if (status == 200) outcome = BglWrite::decode(body, request);
+                    else if (status == 400) outcome = "refused";
+                    else if (status == 409) outcome = "not_sent";
+                } catch (const std::exception&) {}
+                publish(std::move(outcome));
             }) == tasks::SubmitResult::accepted;
     }
 
@@ -1011,6 +1039,8 @@ public:
     void pump_observed_dialogue() { observations_.pump_observed_dialogue(); }
     [[nodiscard]] bool reading_events_ready() const noexcept { return observations_.reading_events_ready(); }
     [[nodiscard]] bool reading_event_capture_ready() const noexcept { return observations_.reading_event_capture_ready(); }
+    // VR book and magazine text (context.vr_reading_text.v1), granted by the server as vr_reading_text.
+    [[nodiscard]] bool vr_reading_text_ready() const noexcept { return client_.vr_reading_text_ready(); }
     [[nodiscard]] std::uint64_t dropped_reading_events() const noexcept { return observations_.dropped_reading_events(); }
     [[nodiscard]] std::uint64_t next_reading_serial() noexcept { return observations_.next_reading_serial(); }
     [[nodiscard]] bool observe_reading(Snapshot scene, core::ReadingEvent event) {
@@ -1473,6 +1503,31 @@ public:
 
     [[nodiscard]] std::string location_export_status() const { return location_sync_.status(); }
     [[nodiscard]] bool location_export_running() const noexcept { return location_sync_.running(); }
+
+    // Game thread: the Utilities Send Locations card's Start and Stop, and what it shows.
+    bool start_location_export() { return location_sync_.start_manual(); }
+    bool stop_location_export() noexcept { return location_sync_.stop_manual(); }
+    [[nodiscard]] utilities::LocationReadback location_readback() const {
+        return connection_ready() ? location_sync_.readback() : utilities::LocationReadback{};
+    }
+
+    // Game thread: the Utilities Initialize SYNTH card. The run is pumped once per frame (pump_initialize).
+    bool start_initialize() {
+        return connection_ready() && initialize_.start(utilities::InitializeSynth::Clock::now());
+    }
+    bool stop_initialize() {
+        auto [locations, voices] = initialize_ports();
+        return initialize_.stop(locations, voices);
+    }
+    void pump_initialize() {
+        auto [locations, voices] = initialize_ports();
+        initialize_.pump(locations, voices, utilities::InitializeSynth::Clock::now());
+    }
+    [[nodiscard]] utilities::InitializeReadback initialize_readback() const { return initialize_.readback(connection_ready()); }
+
+    // Any thread: the Utilities Stop AI Quests card (control.ai_quests). The answer arrives on a network worker.
+    bool stop_ai_quests() { return server_control_.request_ai_quest_stop(); }
+    [[nodiscard]] utilities::QuestStopReadback quest_stop_readback() const { return server_control_.ai_quest_stop(); }
 
     [[nodiscard]] bool request_control(std::string setting = "status", std::string value = "") {
         return server_control_.request(std::move(setting), std::move(value));
@@ -2761,8 +2816,14 @@ public:
 
     [[nodiscard]] static config::Config load_configuration() {
         const auto root = std::filesystem::current_path();
+#if defined(SYNTH_WITH_F4SEVR)
+        // Fallout 4 VR has no F4SE Menu Framework. MCM VR's saved page values sit between the two files.
+        return config::mcm::load(root / "Data/F4SE/Plugins/SYNTH.ini", root / config::mcm::settings_path,
+                                 root / "Data/F4SE/Plugins/SYNTH_custom.ini");
+#else
         return config::load(root / "Data/F4SE/Plugins/SYNTH.ini",
                             root / "Data/F4SE/Plugins/SYNTH_custom.ini");
+#endif
     }
 
 private:
@@ -3099,6 +3160,20 @@ private:
     tasks::TaskLanes locations_{{tasks::LaneConfig{std::string{LocationCatalogSync::lane}, 4, 0, 1}}, 1};
     LocationCatalogSync location_sync_{{client_, locations_, terminal_, cancellation_.token(),
                                         [this](std::string message) { push_notification(std::move(message)); }}};
+    // Initialize SYNTH: the location export, then the missing voice samples. Game thread only.
+    utilities::InitializeSynth initialize_;
+    [[nodiscard]] std::pair<utilities::InitializeSynth::Port, utilities::InitializeSynth::Port> initialize_ports() {
+        using Phase = voice::Progress::Phase;
+        return {{[this] { (void)location_sync_.start_manual(); },
+                 [this] { return location_sync_.manual_pending() || location_sync_.running(); },
+                 [this] { (void)location_sync_.stop_manual(); }},
+                {[this] { voice_samples_.request_all(); },
+                 [this] {
+                     const auto progress = voice_samples_.progress(cancellation_.token());
+                     return progress.bulkPending || (progress.phase >= Phase::queued && progress.phase <= Phase::cancelling);
+                 },
+                 [this] { voice_samples_.cancel(); }}};
+    }
     // Automatic item description reports: one worker of their own, one small request at a time.
     tasks::TaskLanes items_{{tasks::LaneConfig{std::string{ItemDescriptionSync::lane}, 2, 0, 1}}, 1};
     ItemDescriptionSync item_descriptions_{{client_, items_, terminal_, cancellation_.token()}};

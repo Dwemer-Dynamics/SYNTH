@@ -163,6 +163,13 @@ public:
         std::scoped_lock lock{mutex_};
         return std::exchange(settings_revision_, std::nullopt);
     }
+#if defined(SYNTH_WITH_F4SEVR)
+    // The MCM VR settings file, observed in the same probe. Take it after take_settings_revision.
+    [[nodiscard]] std::optional<config::FileRevision> take_mcm_revision() {
+        std::scoped_lock lock{mutex_};
+        return std::exchange(mcm_revision_, std::nullopt);
+    }
+#endif
 
 private:
     // Exact-epoch only: a newer bind (replacement or another world) is never revoked, and the UUID and
@@ -259,6 +266,9 @@ private:
     void worker_loop() noexcept {
         auto next_settings_probe = std::chrono::steady_clock::time_point{};
         std::optional<config::FileRevision> loaded_revision;
+#if defined(SYNTH_WITH_F4SEVR)
+        config::FileRevision loaded_mcm_revision;
+#endif
         for (;;) {
             std::unique_ptr<PluginSession> retired;
             std::optional<Request> request;
@@ -290,6 +300,12 @@ private:
                 try {
                     const auto revision = config::inspect_file_revision(
                         std::filesystem::current_path() / "Data/F4SE/Plugins/SYNTH_custom.ini");
+#if defined(SYNTH_WITH_F4SEVR)
+                    // An MCM VR page change reloads the same way as a SYNTH_custom.ini edit.
+                    const auto mcm = config::inspect_file_revision(std::filesystem::current_path() / config::mcm::settings_path);
+                    if (mcm != loaded_mcm_revision) loaded_revision.reset();
+                    loaded_mcm_revision = mcm;
+#endif
                     if (!loaded_revision || revision != *loaded_revision) {
                         Settings result;
                         try {
@@ -303,6 +319,9 @@ private:
                     }
                     std::scoped_lock lock{mutex_};
                     settings_revision_ = revision;
+#if defined(SYNTH_WITH_F4SEVR)
+                    mcm_revision_ = mcm;
+#endif
                 } catch (...) {
                     // A transient path failure is not an observed edit.
                 }
@@ -388,6 +407,9 @@ private:
     std::optional<Request> pending_;
     std::optional<Result> ready_;
     std::optional<config::FileRevision> settings_revision_;
+#if defined(SYNTH_WITH_F4SEVR)
+    std::optional<config::FileRevision> mcm_revision_;
+#endif
     std::optional<Settings> settings_;
     std::deque<std::unique_ptr<PluginSession>> retired_;
     std::uint64_t next_request_id_{};

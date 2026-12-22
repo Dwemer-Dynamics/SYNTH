@@ -876,6 +876,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         if (in_array('context.dialogue_topic',$event['capabilities'],true)) $statusPayload['dialogue_topic'] = true;
     }
     if ($readingEvents) $statusPayload['reading_events'] = true;
+    // VR book and magazine text (context.vr_reading_text.v1), only with the reading grant.
+    if ($readingEvents && \Synth\Managers\ReadingManager\ReadingEvent::isVrTextOffered($event)) $statusPayload['vr_reading_text'] = true;
     if ($worldEvents) $statusPayload['world_events'] = true;
     if ($detailEvents) $statusPayload['detail_events'] = true;
     if ($detailEventsV2) $statusPayload['detail_events_v2'] = true;
