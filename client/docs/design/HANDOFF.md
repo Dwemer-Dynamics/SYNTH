@@ -282,15 +282,18 @@ The text contract has unit and wire golden coverage. Object rays still need in-g
 
 The narrator's cheat actions (spawn caps or an item, teleport, kill, director command) show the server's one-line
 summary in a Menu Framework Yes/Cancel box and run only on Yes; every ending sends one confirm result with a receipt.
-Flat only and only with the Menu Framework; VR never advertises it. Covered by native tests with a fake runtime and
+Flat needs the Menu Framework. VR 1.2.72 asks in the VR approval flow (`fallout/vr/VrApproval.h`: hold the dashboard to
+review, hold again to approve, tap to decline) and lists every action except Bring NPC; implemented, headset proof pending.
+Covered by native tests with a fake runtime and
 the wire golden gate; the window and the native actions are not proven in the game. See [PLAYER-CONFIRM.md](PLAYER-CONFIRM.md)
 and [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#player-confirmed-actions). Paired with the server `action.player_confirm` contract.
 
 ## Confirmed NPC trade candidate
 
 An NPC can offer to sell the player one stack of one item for caps; the player answers in a Menu Framework Yes/Cancel box and
-only Yes moves the item and the caps, with the existing paired receipt. Flat only; the capability is advertised only when
-the Menu Framework is installed. Offer, stale, decline and a half-done sale are covered by native tests with a fake runtime;
+only Yes moves the item and the caps, with the existing paired receipt. Flat advertises it only when the Menu Framework is
+installed. VR 1.2.72 advertises it with the VR exchange: the sale is approved once in the VR approval flow and its item
+and caps move as VR exchange steps; implemented, headset proof pending. Offer, stale, decline and a half-done sale are covered by native tests with a fake runtime;
 the Menu Framework window and the native transfers are not proven in the game. See [CONFIRMED-TRADE.md](CONFIRMED-TRADE.md)
 and [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#confirmed-npc-trade). Paired with the server `action.trade_confirmation` contract.
 
