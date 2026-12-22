@@ -1792,7 +1792,7 @@ public:
             return std::ranges::find(options_.capabilities, name) != options_.capabilities.end();
         };
         if (!receipt || options_.runtime_variant != "flat" || options_.protocol_version != 2 || !has("control.menu")) return {};
-        return {std::move(receipt), has("diary.manual.player"), has("diary.manual.narrator")};
+        return {std::move(receipt), has("diary.manual.player"), has("diary.manual.narrator"), has("diary.manual.npc")};
     }
 
     // Bind both menu paths to the context and session captured before queueing.

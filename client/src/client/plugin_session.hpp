@@ -605,6 +605,34 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
+    // The Diaries book: the diarist list, a book page or a diarist portrait, bound to the opening's exact receipt.
+    [[nodiscard]] bool read_diary_book(DiaryBookRead read, const DiaryOpening& opening,
+                                       std::function<void(std::optional<DiaryBook>)> publish) {
+        const auto token = cancellation_.token();
+        const auto receipt = diary_receipt(token).value_or(SynthClient::ContextReceipt{});
+        const auto allowed = client_.diary_opening(receipt);
+        const auto granted = [&](std::string_view role) {
+            return role == "player" ? allowed.player && opening.player :
+                role == "narrator" ? allowed.narrator && opening.narrator : role == "npc" && allowed.npc && opening.npc;
+        };
+        if (!receipt || receipt != opening.receipt || read.generation != receipt->generation.value() ||
+            !granted(read.kind == DiaryBookRead::Kind::diarists ? "npc" : read.role)) return false;
+        read.sequence = receipt->sequence;
+        read.context_request_id = receipt->context_request_id;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token,
+            [this, read = std::move(read), receipt, token, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<DiaryBook> book;
+                try {
+                    const auto [status, body] = client_.post_chat_panel("diary/page",
+                        read.encode(receipt->playthrough_id, receipt->session_id), receipt, token);
+                    if (status == 200) book = DiaryBook::decode(body, read, receipt->playthrough_id, receipt->session_id);
+                } catch (const std::exception&) {}
+                if (diary_receipt(token) != receipt) return publish(std::nullopt);
+                publish(std::move(book));
+            }) == tasks::SubmitResult::accepted;
+    }
+
     // Reuse the paused menu's latest acknowledged publication, including its flat-only check.
     [[nodiscard]] SynthClient::ContextReceipt globalsReceipt(const core::CancellationToken& argToken) const {
         if (!client_.globalsAllowed()) return {};

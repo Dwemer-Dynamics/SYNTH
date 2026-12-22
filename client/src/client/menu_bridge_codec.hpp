@@ -27,7 +27,7 @@ public:
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
         bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{}, bgl{};
         bool activate{}, deactivate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
-        bool player_diary{}, narrator_diary{};
+        bool player_diary{}, narrator_diary{}, npc_diary{};
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
@@ -61,11 +61,14 @@ public:
         std::string action;
         Id request{}, previous{}, count{};
     };
+    // A Diaries book read: role diarists (the list), player, narrator or npc (diarist names a listed row).
     struct DiaryAction {
         Id request{};
-        std::string role, direction;
-        Id retryOf{};
+        std::string role;
+        Id diarist{}, offset{};
     };
+    // The Diaries view contract; the page sends and checks the same number.
+    static constexpr Id diary_contract = 2;
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
     // A roster row action: run or remove a displayed slot of the bound roster, or enrol the menu's NPC.
     struct BglWriteAction { Id request{}, slot{}; std::string act, roster; };
@@ -394,20 +397,24 @@ public:
                 return result;
             }
             if (action == "diaryRead" || action == "diaryBack") {
-                if (!allowed_.player_diary && !allowed_.narrator_diary) return {};
+                if (!allowed_.player_diary && !allowed_.narrator_diary && !allowed_.npc_diary) return {};
                 const auto role = field(*data, "role");
-                const auto direction = field(*data, "direction");
-                const auto retryOf = number(*data, "retryOf");
+                const auto diarist = number(*data, "diarist");
+                const auto offset = number(*data, "offset");
+                const auto* given = data->find("diarist");
+                const auto* at = data->find("offset");
                 if (action == "diaryBack") {
                     if (count != 7) return {};
-                } else if (!(role == "player" ? allowed_.player_diary : role == "narrator" && allowed_.narrator_diary)) {
-                    return {};
-                } else if (direction == "retry") {
-                    if (count != 10 || !retryOf || retryOf >= request) return {};
-                } else if (count != 9 || (direction != "latest" && direction != "older" && direction != "newer")) return {};
+                } else if (count != 11 || number(*data, "contract") != diary_contract ||
+                           !given || !std::get_if<Id>(&given->storage()) || !at || !std::get_if<Id>(&at->storage()) ||
+                           offset > 100000 ||
+                           !(role == "player" ? allowed_.player_diary : role == "narrator" ? allowed_.narrator_diary :
+                             (role == "npc" || role == "diarists") && allowed_.npc_diary) ||
+                           (role == "npc" ? !diarist || diarist > 100 : diarist != 0) ||
+                           (role == "diarists" && offset != 0)) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 Event result;
-                result.diary = DiaryAction{request, role, direction, retryOf};
+                result.diary = DiaryAction{request, role, diarist, offset};
                 return result;
             }
             if ((action == "npcDiary" && allowed_.write_diary) ||
@@ -901,16 +908,37 @@ public:
         return message("hudCorners", std::move(fields));
     }
 
-    // Expose directions only. Receipt, save identifiers and entry IDs stay native.
-    [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryPage* page, bool argRetryable = false) const {
-        Object fields{{"role", action.role}, {"request", action.request},
-                      {"status", !page ? "error" : page->id ? "ready" : "empty"}};
-        if (!page && argRetryable) fields.emplace_back("retryable", true);
-        if (page && page->id) {
-            fields.insert(fields.end(), {{"date", page->date}, {"topic", page->topic}, {"content", page->content},
-                {"reason", page->reason}, {"older", page->older != 0}, {"newer", page->newer != 0}});
+    // Expose list rows and page offsets only. Receipt, save identifiers, actors and entry IDs stay native.
+    // keep is the new row of the NPC read last, or 0.
+    [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryBook* book, Id keep = 0) const {
+        const bool list = action.role == "diarists";
+        Object fields{{"contract", diary_contract}, {"role", action.role}, {"request", action.request},
+                      {"diarist", action.diarist}, {"offset", action.offset},
+                      {"status", !book ? "error" : (list ? book->diarists.empty() : book->entries.empty()) ? "empty" : "ready"}};
+        if (book && list) {
+            Array rows;
+            for (std::size_t i = 0; i < book->diarists.size(); ++i) {
+                const auto& row = book->diarists[i];
+                rows.emplace_back(Object{{"row", Id{i + 1}}, {"name", row.name}, {"entries", Id{row.entries}},
+                                         {"latest", row.latest}});
+            }
+            fields.emplace_back("diarists", std::move(rows));
+            fields.emplace_back("keep", keep);
+        } else if (book) {
+            Array rows;
+            for (const auto& entry : book->entries)
+                rows.emplace_back(Object{{"date", entry.date}, {"time", entry.time}, {"reason", entry.reason},
+                                         {"topic", entry.topic}, {"content", entry.content}});
+            fields.emplace_back("entries", std::move(rows));
+            fields.emplace_back("more", book->more);
         }
-        return message("diaryPage", std::move(fields));
+        return message("diaryPage", std::move(fields), 1024U * 1024U);
+    }
+
+    // A listed diarist's portrait, tied to the list read that numbered its row.
+    [[nodiscard]] std::string diary_portrait(Id list, Id row, std::string jpeg) const {
+        return message("diaryPortrait", {{"contract", diary_contract}, {"request", list}, {"row", row},
+                                         {"jpeg_base64", std::move(jpeg)}});
     }
 
 private:
@@ -943,6 +971,7 @@ private:
         if (!chat_ && allowed_.background_life) result.emplace_back("backgroundLife");
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
+        if (!chat_ && allowed_.npc_diary) result.emplace_back("diary.npc");
         if (!chat_ && allowed_.voice_ticket) {
             result.emplace_back("voiceUtilities");
             if (allowed_.initial_utilities) result.emplace_back("initialUtilities");

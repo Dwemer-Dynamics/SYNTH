@@ -51,15 +51,15 @@
         command('bglWrite', act === 'enrol' ? {act} : {act, slot, roster}, ticket);
         return ticket;
     });
-    const diaries = createDiaryReader(byId, (role, direction, retryOf) => {
+    const diaries = createDiaryReader(byId, (role, diarist, offset) => {
         const ticket = ++request;
-        command('diaryRead', {role, direction, retryOf}, ticket);
+        command('diaryRead', {role, diarist, offset, contract: window.synthDiariesVersion}, ticket);
         return ticket;
     }, () => {
         master.hidden = false;
         byId('open-diaries')?.focus();
         command('diaryBack');
-    }, {exactRetry: true});
+    });
     let session = null;
     let disconnected = false;
     let pendingClose = null;
@@ -880,8 +880,8 @@
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
         }
-        const books = ['player', 'narrator'].filter(role => can('diary.' + role));
-        if (wheelReady && books.length) {
+        const books = {player: can('diary.player'), narrator: can('diary.narrator'), npc: can('diary.npc')};
+        if (wheelReady && (books.player || books.narrator || books.npc)) {
             const button = document.createElement('button');
             button.id = 'open-diaries';
             button.className = 'setting-btn';
@@ -2559,6 +2559,7 @@
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
+        if (data.type === 'diaryPortrait') return diaries.portrait(data);
         if (data.type === 'menuScale') {
             if (Number.isInteger(data.percent) && data.percent >= 100 && data.percent <= 200 &&
                 data.percent % 10 === 0) {
