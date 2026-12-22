@@ -1,12 +1,13 @@
 /**
- * AI Quest Manager (templates/roleplay-quests.twig), over /api/v1/edit/quests/{pt}:
- *   GET  .../quests/{pt}                     the playthroughs, the chosen one's NPCs and quests, and the two switches;
+ * AI Quests (templates/roleplay-quests.twig), over /api/v1/edit/quests/{pt}:
+ *   GET  .../quests/current                  the loaded playthrough, its NPCs and quests, and the two switches;
  *   POST .../quests/{pt}/save                a new revision ({definition, quest_id?, expected_revision?});
  *   POST .../quests/{pt}/generate            a model draft ({idea, character_ids}); nothing is stored;
  *   POST .../quests/{pt}/prepare-stop-all    verify the displayed activations against the live game;
  *   POST .../quests/{pt}/stop-all            recheck the game and stop the confirmed activations;
  *   POST .../quests/{pt}/{quest_id}/{op}     activate {revision}, complete, restart, stop or delete.
- * The playthrough and the open quest live in the address (?playthrough=&quest=).
+ * Like CHIM, the page works on the active playthrough only: the one the game reported loaded. With none (or one with no
+ * NPCs yet) it shows the no-playthrough card. The open quest lives in the address (?quest=).
  */
 SynthUi.page('questgen', ctx => {
     'use strict';
@@ -18,11 +19,13 @@ SynthUi.page('questgen', ctx => {
     const list = $('[data-list]');
     const steps = $('[data-steps]');
     const topics = $('[data-topics]');
-    const ptSelect = $('[data-playthrough]');
+    const progress = $('[data-progress]');
+    const discard = $('[data-discard]');
     const stopAll = $('[data-stop-all]');
     const draftForm = $('[data-draft]');
     const draftLine = $('[data-draft-status]');
     const generate = $('[data-generate]');
+    const npcBoxes = $('[data-npc-boxes]');
     let draftsReady = false;
     const params = new URLSearchParams(window.location.search);
     let pt = '';
@@ -42,9 +45,9 @@ SynthUi.page('questgen', ctx => {
     const lock = busy => {
         pending = busy;
         const blocked = busy || !!recovery;
-        ptSelect.disabled = $('[data-new]').disabled = blocked;
+        $('[data-new]').disabled = blocked;
         stopAll.disabled = blocked || !activationFingerprint;
-        $('[data-editor]').inert = blocked;
+        $('[data-editor]').inert = $('[data-aside]').inert = blocked;
         generate.disabled = blocked || !draftsReady;
         retry.hidden = !recovery;
         retry.disabled = busy;
@@ -55,11 +58,10 @@ SynthUi.page('questgen', ctx => {
         }
     };
     const address = id => history.replaceState(null, '', url.ui('/', {
-        section: 'roleplay', tab: 'questgen', playthrough: pt, ...(id ? {quest: id} : {}),
+        section: 'roleplay', tab: 'questgen', ...(id ? {quest: id} : {}),
     }));
 
     const base = () => url.root('/edit/quests/' + encodeURIComponent(pt));
-    const nameOf = id => characters.find(row => row.id === id)?.name || '#' + id;
     const npcOptions = select => {
         const chosen = select.value;
         select.replaceChildren(h('option', {value: '', text: 'Choose an NPC…'}),
@@ -83,7 +85,8 @@ SynthUi.page('questgen', ctx => {
         if (container === topics) row.querySelector('[data-remove]').addEventListener('click', () => {
             if (pending || recovery) return;
             row.remove();
-            dirty = true;
+            syncTopics();
+            markDirty();
         });
         container.append(row);
     };
@@ -92,13 +95,23 @@ SynthUi.page('questgen', ctx => {
         reward_kind: step.reward?.kind ?? '', reward_amount: step.reward?.amount ?? step.reward?.count ?? '', reward_item: step.reward?.item ?? ''});
     const addTopic = topic => addRow(topics, '[data-topic-template]', topic);
 
+    // CHIM's status badge and detail line above the editor actions.
     const showRevision = quest => {
         // The draft keeps its original revision, but activation belongs to the latest saved row.
         const saved = review ? quests.find(row => row.quest_id === quest?.quest_id) : quest;
-        const activation = !saved ? 'saved quest unavailable' : saved.active_revision === null ? 'not active'
-            : 'active revision ' + saved.active_revision + ' · ' + stateOf(saved);
-        $('[data-revision]').textContent = quest ? 'Revision ' + quest.revision + ' · ' + activation : 'Not saved yet';
-        list.querySelectorAll('button').forEach(button => button.setAttribute('aria-current', button.dataset.id === quest?.quest_id ? 'true' : 'false'));
+        let badge = 'New quest';
+        let detail = 'Not saved yet.';
+        if (quest && !saved) [badge, detail] = ['Revision ' + quest.revision, 'Saved quest unavailable. Check Saved quests.'];
+        else if (quest && saved.active_revision === null) [badge, detail] = ['Saved draft · revision ' + quest.revision, 'Saved, not active. SYNTH does not use it until you activate it.'];
+        else if (quest && saved.active_revision === quest.revision) [badge, detail] = ['Active · revision ' + quest.revision, 'This revision is available to SYNTH in the current playthrough: ' + stateOf(saved) + '.'];
+        else if (quest) [badge, detail] = ['Saved draft · revision ' + quest.revision, 'Revision ' + saved.active_revision + ' is active. Activate this revision to use it instead.'];
+        $('[data-badge]').textContent = badge;
+        $('[data-revision]').textContent = ' ' + detail;
+        list.querySelectorAll('button').forEach(button => button.toggleAttribute('aria-current', button.dataset.id === quest?.quest_id));
+    };
+    const markDirty = () => {
+        dirty = true;
+        discard.disabled = false;
     };
     // A generated draft fills the editor as a new, unsaved quest.
     const fill = (quest, draft = null) => {
@@ -115,11 +128,12 @@ SynthUi.page('questgen', ctx => {
         definition.steps.forEach(addStep);
         syncSteps();
         (definition.topics ?? []).forEach(addTopic);
-        $('[data-form-title]').textContent = quest ? definition.title : draft ? 'New quest (generated draft)' : 'New quest';
+        syncTopics();
         showRevision(quest);
         root.querySelectorAll('[data-op]').forEach(button => { button.disabled = !quest; });
-        status(notice, draft ? 'Generated draft, not saved. Check every step, add any rewards yourself, then Save revision.' : '');
+        status(notice, draft ? 'Draft generated. Review and edit it below, add any rewards yourself, then Save Draft. Nothing is saved or active yet.' : '');
         dirty = !!draft;
+        discard.disabled = !dirty;
     };
     const definition = () => {
         const intOf = value => (value.trim() === '' ? null : Number(value));
@@ -145,12 +159,15 @@ SynthUi.page('questgen', ctx => {
         return result;
     };
 
+    // The aside: CHIM's saved quest cards, then the progress of every active quest from the last read.
     const render = () => {
         list.replaceChildren(...(quests.length ? quests.map(quest => {
-            const button = h('button', {type: 'button', class: 'pf-item', 'data-id': quest.quest_id},
-                h('span', {class: 'pf-item-name', text: quest.definition.title}),
-                h('span', {class: 'pf-item-meta', text: stateOf(quest) + ' · ' + quest.definition.steps.length + ' steps · '
-                    + quest.definition.steps.map(step => nameOf(step.trigger.character_id)).filter((name, index, all) => all.indexOf(name) === index).join(', ')}));
+            const active = quest.active_revision !== null;
+            const button = h('button', {type: 'button', class: 'quest-card', 'data-id': quest.quest_id,
+                'aria-label': quest.definition.title + ', revision ' + quest.revision + ', ' + (active ? 'active' : 'saved draft')},
+                h('strong', {text: quest.definition.title}),
+                h('small', {text: 'ID ' + quest.quest_id.slice(0, 8) + '… · revision ' + quest.revision}),
+                h('span', {class: active ? 'badge quest-badge-active' : 'badge', text: active ? 'Active' : 'Saved draft'}));
             button.addEventListener('click', () => {
                 if (pending || recovery) return;
                 if (dirty && !window.confirm('Discard the unsaved changes?')) return;
@@ -159,22 +176,47 @@ SynthUi.page('questgen', ctx => {
                 address(quest.quest_id);
             });
             return h('li', {}, button);
-        }) : [h('li', {class: 'synth-muted', text: 'No quests yet. Write one with New quest.'})]));
+        }) : [h('li', {class: 'quest-muted', text: 'No saved quests yet.'})]));
+        const running = quests.filter(quest => quest.active_revision !== null);
+        progress.replaceChildren(...running.map(quest => {
+            // Reached steps belong to the active revision; only the newest revision's steps are known here.
+            const done = quest.reached_steps.length;
+            const kind = quest.active_revision !== quest.revision ? 'unavailable'
+                : done >= quest.definition.steps.length ? 'complete' : 'current';
+            const detail = {current: 'Current objective: ' + quest.definition.steps[done]?.objective,
+                complete: 'Complete: every step is done.',
+                unavailable: 'Progress unavailable. The active revision is older than the saved one.'}[kind];
+            return h('li', {class: 'quest-progress-' + kind}, h('strong', {text: quest.definition.title}),
+                h('small', {text: ' · revision ' + quest.active_revision}), h('br'), h('span', {text: detail}));
+        }));
+        const checked = new Date().toLocaleTimeString();
+        $('[data-progress-status]').textContent = running.length ? 'Checked at ' + checked + '.'
+            : 'No quest is active in this playthrough (checked at ' + checked + ').';
     };
     const load = async (keep, owner) => {
         stopAll.disabled = true;
         activationFingerprint = null;
-        const body = await api.json(url.root('/edit/quests/' + encodeURIComponent(owner?.pt || pt || params.get('playthrough') || 'current')), {signal});
+        const body = await api.json(url.root('/edit/quests/' + encodeURIComponent(owner?.pt || 'current')), {signal});
         if (signal.aborted) return;
         // The read endpoint falls back to another playthrough if the requested one vanished.
-        if (owner && (body.ok !== true || body.playthrough_id !== owner.pt
+        if (owner && (body.ok !== true || body.playthrough_id !== owner.pt || body.loaded_playthrough_id !== owner.pt
             || !body.playthroughs.some(row => row.playthrough_id === owner.pt))) {
             throw new Error('The original playthrough is unavailable.');
         }
-        if (!body.playthrough_id) {
-            status(line, 'No playthrough has NPCs yet. Quests can be written once the game has sent the NPCs of a playthrough.');
+        $('[data-loading]').hidden = true;
+        // "current" falls back to the newest playthrough with NPCs; this page only works on the loaded one.
+        if (!body.loaded_playthrough_id || body.playthrough_id !== body.loaded_playthrough_id) {
+            pt = '';
+            if (body.loaded_playthrough_id) {
+                $('[data-empty-title]').textContent = 'No NPCs are known in this playthrough yet. ';
+                $('[data-empty-text]').textContent = 'Quest steps need NPCs, so nothing can be written, saved or activated yet.';
+                $('[data-empty-hint]').textContent = 'Meet some NPCs in the game, then reload this page.';
+            }
+            $('[data-empty]').hidden = false;
+            $('[data-editor]').hidden = $('[data-aside]').hidden = true;
             return;
         }
+        $('[data-empty]').hidden = true;
         if (owner && (!Array.isArray(body.characters) || !Array.isArray(body.quests)
             || body.quests.some(row => !Array.isArray(row.definition?.steps) || !Array.isArray(row.reached_steps)))) {
             throw new Error('Incomplete quest details.');
@@ -186,29 +228,28 @@ SynthUi.page('questgen', ctx => {
             throw new Error('The refreshed quests do not match the change.');
         }
         clearChoices();
-        $('[data-dialogue]').hidden = body.playthrough_id !== body.loaded_playthrough_id;
         pt = body.playthrough_id;
-        ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,
-            text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · last reported' : '')})));
-        ptSelect.value = pt;
         characters = body.characters;
         quests = body.quests;
-        const npcs = draftForm.elements.npcs;
-        const picked = new Set(Array.from(npcs.selectedOptions, option => option.value));
-        npcs.replaceChildren(...characters.map(row => h('option', {value: String(row.id), text: row.name || '#' + row.id})));
-        Array.from(npcs.options).forEach(option => { option.selected = picked.has(option.value); });
+        const picked = new Set(checkedNpcs());
+        npcBoxes.replaceChildren(...characters.map(row => h('label', {class: 'checkbox'},
+            h('input', {type: 'checkbox', name: 'npcs', value: String(row.id)}), row.name || 'NPC #' + row.id)));
+        npcBoxes.querySelectorAll('input').forEach(box => { box.checked = picked.has(Number(box.value)); });
+        syncBoxes();
+        // CHIM shows the generator only when it can run; otherwise one note under the editor title says why.
         draftsReady = body.drafts_enabled === true && body.drafts_connector_ready === true;
-        $('[data-draft-switch]').textContent = draftsReady ? 'one model call per click'
-            : body.drafts_enabled === true ? 'needs a JSON chat connector (AI Quest Drafts Connector or Summaries)'
-                : 'off (AI Quest Drafts, in Global Settings)';
-        activationFingerprint = pt === body.loaded_playthrough_id ? body.activation_fingerprint : null;
-        stopAll.title = pt !== body.loaded_playthrough_id ? 'Only available for the loaded playthrough.'
-            : activationFingerprint ? 'Verify the loaded game before confirming.' : 'No active AI quests in this playthrough.';
+        $('[data-draft-panel]').hidden = !draftsReady;
+        $('[data-draft-note]').hidden = draftsReady;
+        $('[data-draft-note]').textContent = body.drafts_enabled === true
+            ? 'Choose a JSON chat connector (AI Quest Drafts Connector or Summaries) to generate drafts.'
+            : 'AI drafting is off (AI Quest Drafts, in Global Settings). You can still write quests.';
+        activationFingerprint = body.activation_fingerprint;
+        stopAll.title = activationFingerprint ? 'Verify the loaded game before confirming.' : 'No active AI quests in this playthrough.';
 
         $('[data-switches]').textContent = 'Conversation progress ' + (body.progression_enabled ? 'on' : 'off (AI Quest Progression)')
             + ' · rewards ' + (body.rewards_enabled ? 'on' : 'off (AI Quest Rewards)') + ', in Global Settings.';
-        $('[data-editor]').hidden = false;
-        status(line, quests.length + ' quest' + (quests.length === 1 ? '' : 's') + ' in this playthrough.');
+        $('[data-editor]').hidden = $('[data-aside]').hidden = false;
+        status(line, '');
         render();
         if (owner && dirty && !owner.saved && !owner.deleted) {
             // An operation affects a stored revision, never the unsaved fields. Do not rebase a draft.
@@ -361,15 +402,15 @@ Type STOP ALL to confirm.`);
         event.preventDefault();
         if (pending || recovery || !pt || !draftsReady) return;
         const idea = draftForm.elements.idea.value.trim();
-        const ids = Array.from(draftForm.elements.npcs.selectedOptions, option => Number(option.value));
+        const ids = checkedNpcs();
         if (!idea || ids.length < 1 || ids.length > maxSteps) {
-            status(draftLine, 'Write an idea and choose 1 to ' + maxSteps + ' NPCs.', 'error');
+            status(draftLine, 'Enter a quest idea and choose at least one NPC.', 'error');
             return;
         }
         if (dirty && !window.confirm('Replace the unsaved changes with a generated draft?')) return;
         const owner = pt;
         lock(true);
-        generate.textContent = 'Writing draft…';
+        generate.textContent = 'Generating…';
         status(draftLine, 'Writing a draft. This can take a minute.');
         try {
             const result = await api.json(base() + '/generate', {method: 'POST', purpose: api.EDIT, signal,
@@ -378,7 +419,7 @@ Type STOP ALL to confirm.`);
             if (owner !== pt || result.ok !== true || !Array.isArray(result.definition?.steps)) throw new Error('The server sent an answer this page cannot read.');
             fill(null, result.definition);
             address(null);
-            status(draftLine, 'Draft ready below. Nothing was saved.');
+            status(draftLine, 'Draft ready in the editor. Nothing was saved.');
             form.elements.title.focus();
         } catch (error) {
             if (signal.aborted) return;
@@ -389,7 +430,28 @@ Type STOP ALL to confirm.`);
         }
     });
 
-    form.addEventListener('input', () => { dirty = true; });
+    form.addEventListener('input', markDirty);
+    // CHIM's generator checkboxes: at most eight, with a live count.
+    const checkedNpcs = () => Array.from(npcBoxes.querySelectorAll('input:checked'), box => Number(box.value));
+    const syncBoxes = () => {
+        const count = checkedNpcs().length;
+        const full = count >= maxSteps;
+        npcBoxes.querySelectorAll('input').forEach(box => { box.disabled = full && !box.checked; });
+        $('[data-npc-count]').textContent = characters.length
+            ? count + ' of ' + maxSteps + ' NPCs selected.' + (full ? ' Clear one to choose another.' : '')
+            : 'No NPCs are known in this playthrough yet.';
+    };
+    npcBoxes.addEventListener('change', syncBoxes);
+    const addTopicButton = $('[data-add-topic]');
+    const syncTopics = () => {
+        const count = topics.children.length;
+        Array.from(topics.children).forEach((row, index) => {
+            row.querySelector('[data-position]').textContent = 'Topic ' + (index + 1) + ' of ' + count;
+            row.querySelector('[data-remove]').setAttribute('aria-label', 'Remove topic ' + (index + 1));
+        });
+        addTopicButton.disabled = count >= maxSteps;
+        addTopicButton.textContent = `Add topic (${count} of ${maxSteps})`;
+    };
     const addStepButton = $('[data-add-step]');
     const maxSteps = 8;
     // Position changes independently of the authored ID. Recheck duplicates in the new order.
@@ -398,7 +460,7 @@ Type STOP ALL to confirm.`);
         const used = new Set();
         Array.from(steps.children).forEach((row, index) => {
             const number = index + 1;
-            row.querySelector('[data-position]').textContent = 'Step ' + number;
+            row.querySelector('[data-position]').textContent = 'Step ' + number + ' of ' + count;
             for (const direction of ['up', 'down']) {
                 const button = row.querySelector('[data-move="' + direction + '"]');
                 button.disabled = direction === 'up' ? index === 0 : number === count;
@@ -438,7 +500,7 @@ Type STOP ALL to confirm.`);
             syncSteps();
             (button.disabled ? row.querySelector('[data-move]:enabled') : button).focus();
         } else return;
-        dirty = true;
+        markDirty();
     });
     addStepButton.addEventListener('click', () => {
         if (pending || recovery || steps.children.length >= maxSteps) return;
@@ -447,18 +509,30 @@ Type STOP ALL to confirm.`);
         while (used.has('step_' + n)) n++;
         addStep({id: 'step_' + n});
         syncSteps();
-        dirty = true;
+        markDirty();
         steps.lastElementChild.querySelector('[name=objective]').focus();
     });
-    $('[data-add-topic]').addEventListener('click', () => { addTopic({}); dirty = true; });
+    addTopicButton.addEventListener('click', () => {
+        if (pending || recovery || topics.children.length >= maxSteps) return;
+        addTopic({});
+        syncTopics();
+        markDirty();
+        topics.lastElementChild.querySelector('[name=name]').focus();
+    });
     $('[data-new]').addEventListener('click', () => {
         if (pending || recovery || (dirty && !window.confirm('Discard the unsaved changes?'))) return;
         fill(null);
         address(null);
     });
-    ptSelect.addEventListener('change', () => {
-        if (pending || recovery) { ptSelect.value = pt; return; }
-        window.location.assign(url.ui('/', {section: 'roleplay', tab: 'questgen', playthrough: ptSelect.value}));
+    discard.addEventListener('click', () => {
+        if (pending || recovery || !dirty || !window.confirm('Discard your unsaved edits to this quest?')) return;
+        fill(open && quests.find(quest => quest.quest_id === open.quest_id) || null);
+        status(notice, 'Unsaved edits discarded.');
+    });
+    $('[data-reload]').addEventListener('click', () => {
+        $('[data-empty]').hidden = true;
+        $('[data-loading]').hidden = false;
+        start();
     });
 
     // Both the first readback and Retry use the original target, never another POST.
@@ -554,8 +628,14 @@ Type STOP ALL to confirm.`);
         write(button, op, op === 'activate' ? {revision: open.revision} : {});
     }));
 
-    lock(true);
-    load(params.get('quest')).catch(error => {
-        if (error?.name !== 'AbortError') status(line, error.message || 'The quests could not be read.', 'error');
-    }).finally(() => lock(false));
+    const start = () => {
+        lock(true);
+        load(params.get('quest')).catch(error => {
+            if (error?.name === 'AbortError') return;
+            $('[data-loading]').hidden = true;
+            $('[data-empty]').hidden = false;
+            status($('[data-empty-hint]'), 'Quest authoring could not be loaded. ' + (error.message || ''), 'error');
+        }).finally(() => lock(false));
+    };
+    start();
 });

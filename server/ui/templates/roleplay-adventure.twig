@@ -1,15 +1,18 @@
 {#
-  Playthrough > Event Log > Adventure (/ui/?section=roleplay&tab=adventure): the playthrough as a journal, one chapter per
-  in-game day, picked from a calendar of the Fallout dates that hold story events. Read-only; data from
-  /api/v1/roleplay/adventure. Export downloads the whole journal as CSV (GET /api/v1/roleplay/adventure.csv).
+  Playthrough > Events > Adventure (/ui/?section=roleplay&tab=eventlog&view=adventure; the old ?tab=adventure redirects
+  here): CHIM 4's Adventure subtab of Events. The page head stays Events, the subtabs come first, then the Save bar (the
+  shared picker in roleplay-events.js over /api/v1/edit/playthrough-profile). The journal itself: one chapter per in-game
+  day, picked from a calendar of the Fallout dates that hold story events. Read-only; data from /api/v1/roleplay/adventure.
   ui/assets/roleplay-adventure.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'roleplay-adventure', class: 'roleplay-view', title: 'Adventure', note: 'Your story in the Commonwealth, one chapter for each day in the game.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=journal-months-1">{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<a class="button" href="{{ api_root_path }}/roleplay/adventure.csv" download>Export</a>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}{% endblock %}
+{% set page = {key: 'roleplay-adventure', class: 'roleplay-view roleplay-activity', title: 'Events', note: 'What happened in the selected playthrough, event by event or day by day'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=activity-1">{% endblock %}
 {% block page_tabs %}{% include 'components/roleplay-views.twig' with {view: 'adventure'} %}{% endblock %}
 {% block page_body %}
+<form id="activity-filters" class="event-log-toolbar roleplay-scope-bar" data-filters aria-label="Adventure playthrough">
+    <label>Save<select name="playthrough" data-save><option value="">Choose a save</option></select></label>
+</form>
 <p class="synth-status adventure-summary" data-status role="status">Loading the journal…</p>
 <div class="adventure-layout" data-layout hidden>
     <dialog class="adventure-picker" aria-label="Choose a day" data-picker>
@@ -32,4 +35,4 @@
     </article>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-adventure.js?v=journal-months-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=activity-1" defer></script><script src="{{ ui_base_path }}/assets/roleplay-adventure.js?v=activity-1" defer></script>{% endblock %}

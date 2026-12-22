@@ -197,24 +197,18 @@ $sectionPages = [
     // P37: the Roleplay pages. Event Log (with delete and undo) and its Adventure view; tabs not here open their legacy page.
     'roleplay' => [
         'eventlog' => ['template' => 'roleplay-events.twig', 'menu' => 'playthrough', 'tab' => 'eventlog', 'no_store' => true],
-        'adventure' => ['template' => 'roleplay-adventure.twig', 'menu' => 'playthrough', 'tab' => 'adventure', 'no_store' => true],
         // P37b: AI Responses (ratings, review, Explain on click) and Memories (over P10's memory-edits).
         'responselog' => ['template' => 'roleplay-responses.twig', 'menu' => 'playthrough', 'tab' => 'responselog', 'no_store' => true],
         'memory' => ['template' => 'roleplay-memories.twig', 'menu' => 'playthrough', 'tab' => 'memory', 'no_store' => true],
-        // P37c: the diary books (marks the Diaries menu, as its tab always has) and the PipVision gallery.
-        'diaries' => ['template' => 'roleplay-diaries.twig', 'menu' => 'diaries', 'tab' => 'diaries', 'no_store' => true],
+        // P37c: the diary books, as CHIM's Diaries tab, and the PipVision gallery (CHIM's Soulgaze tab).
+        'diaries' => ['template' => 'roleplay-diaries.twig', 'menu' => 'playthrough', 'tab' => 'diaries', 'no_store' => true],
         'pipvision' => ['template' => 'roleplay-pipvision.twig', 'menu' => 'playthrough', 'tab' => 'pipvision', 'no_store' => true],
-        // R13d: the diary archive (formerly ui/diaries.php), the Diaries menu's second tab.
-        'diaryarchive' => ['template' => 'roleplay-diary-archive.twig', 'menu' => 'diaries', 'tab' => 'diaryarchive', 'no_store' => true],
-        // R13e: the diary calendar (the classic diary log's Fallout calendar view).
-        'diarycalendar' => ['template' => 'roleplay-diary-calendar.twig', 'menu' => 'diaries', 'tab' => 'diarycalendar', 'no_store' => true],
+        // CHIM's Songs tab over the song repertoire (managers/DialogueManager/SongLibrary).
+        'bardsongs' => ['template' => 'roleplay-bard-songs.twig', 'menu' => 'playthrough', 'tab' => 'bardsongs', 'no_store' => true],
         // P23: the AI Quest Manager, over /api/v1/edit/quests (managers/QuestManager/AuthoredQuests).
         'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
-        // P28: Background Life's roster, over /api/v1/edit/bgl (managers/BglManager).
+        // P28/P32: Background Life, one page as in CHIM: the map with the roster beside it, and History (bgl_tab=history).
         'bgl' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'bgl', 'no_store' => true],
-        'bglhistory' => ['template' => 'roleplay-bgl-history.twig', 'menu' => 'playthrough', 'tab' => 'bglhistory', 'no_store' => true],
-        // P32: the Background Life map, over /api/v1/edit/bgl/{pt}/map (managers/BglManager/BglMap.php).
-        'bglmap' => ['template' => 'roleplay-bgl-map.twig', 'menu' => 'playthrough', 'tab' => 'bglmap', 'no_store' => true],
     ],
     'control' => [
         'health' => ['template' => 'control-health.twig', 'menu' => 'control', 'tab' => 'health', 'no_store' => true, 'loader' => 'serverBuild'],
@@ -431,6 +425,15 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
         }
         $where = is_string($section) && isset($sectionPages[$section]) ? $section : 'home';
         $pages = $sectionPages[$where];
+        // The Adventure journal is the Adventure subtab of Events (CHIM 4): ?tab=eventlog&view=adventure, with Events
+        // marked in the nav. The old ?tab=adventure address redirects there, keeping its day.
+        if ($where === 'roleplay' && $tab === 'adventure') {
+            $day = is_string($query['day'] ?? null) && preg_match('/^[0-9]{1,9}$/D', $query['day']) === 1 ? '&day=' . $query['day'] : '';
+            return $redirect($response, $synthUiBasePath . '/?section=roleplay&tab=eventlog&view=adventure' . $day);
+        }
+        if ($where === 'roleplay' && $tab === 'eventlog' && ($query['view'] ?? null) === 'adventure') {
+            return $renderPage($request, $response, ['template' => 'roleplay-adventure.twig', 'menu' => 'playthrough', 'tab' => 'eventlog', 'no_store' => true]);
+        }
     }
     if (isset($pages[$tab ?? ''])) {
         return $renderPage($request, $response, $pages[$tab ?? '']);
