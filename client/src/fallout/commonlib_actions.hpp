@@ -6,6 +6,7 @@
 #include "fallout/flat/detail/flat_consumption_call.hpp"
 #include "fallout/fallout_runtime.hpp"
 #if defined(SYNTH_WITH_F4SEVR)
+#include "fallout/vr/VrConfirm.h"
 #include "fallout/vr/VrEquipment.h"
 #include "fallout/vr/VrInventory.h"
 #else
@@ -561,8 +562,9 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::teleport_actor:
     case runtime::RuntimeActionName::kill_target: {
 #if defined(SYNTH_WITH_F4SEVR)
-        return {runtime::RuntimeActionStatus::unsupported_runtime, "player-confirmed actions are flat only"};
-#else
+        if (request.name == runtime::RuntimeActionName::teleport_actor && !VrConfirm::travelReady())
+            return {runtime::RuntimeActionStatus::unsupported_runtime, "fast travel is not mapped for this VR runtime"};
+#endif
         // Player-confirmed actions (action.player_confirm). The worker only asks for one after the player pressed Yes and
         // the scene still matched; this call re-checks what it touches and reports only what it can observe.
         using Status = runtime::RuntimeActionStatus;
@@ -608,7 +610,7 @@ struct EquipmentInventory final {
             if (!data || (reinterpret_cast<const std::uint8_t*>(data)[0x10] & can_travel_to) == 0)
                 return {Status::rejected, "the destination is not a discovered map marker"};
             try {
-                // Address Library ID 2232918 resolves on flat 1.11.240 (RVA 0xD58CF0).
+                // Address Library ID 2232918 resolves on flat 1.11.240 (RVA 0xD58CF0); VR uses ID 556824 (VrConfirm.h).
                 player->QueueFastTravel(marker->GetHandle(), true);
             } catch (...) {
                 return {Status::failed, "fast travel could not be queued"};
@@ -626,11 +628,15 @@ struct EquipmentInventory final {
         if (request.amount == 0 || request.amount > (caps ? 1000000U : 100U) || !actor->inventoryList)
             return {Status::rejected, "the amount or the recipient's inventory is invalid"};
         const auto counted = [&]() -> std::optional<std::uint64_t> {
+#if defined(SYNTH_WITH_F4SEVR)
+            return VrConfirm::count(*actor, *object);
+#else
             const auto stacks = equipment_inventory(*actor, *object);
             if (!stacks) return std::nullopt;
             std::uint64_t total{};
             for (const auto& item : stacks->items) total += item.count;
             return total;
+#endif
         };
         const auto before = counted();
         try {
@@ -643,7 +649,6 @@ struct EquipmentInventory final {
         if (before && after && *after == *before + request.amount)
             return {Status::succeeded, caps ? "caps added; the inventory count is verified" : "item added; the inventory count is verified"};
         return {Status::failed, "the item was added but its inventory count could not be verified"};
-#endif
     }
     case runtime::RuntimeActionName::follow_player:
     case runtime::RuntimeActionName::stop_following:

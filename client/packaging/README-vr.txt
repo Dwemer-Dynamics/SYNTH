@@ -8,6 +8,8 @@ and a deterministic file manifest. Enable SYNTH.esp for companion orders.
 CompanionOrders in [Actions] defaults to false. Enable it for Wait Here and Release Wait.
 For a supported inventory request, hold the dashboard control to review the details,
 release it and hold again to approve. Tap to decline. No approval means no exchange.
+The narrator's spawn, fast travel, kill and director requests and an NPC's offer to sell
+you an item ask the same way; a sale's item and caps then move without a second approval.
 Wait shares four slots with other orders and expires after 90 seconds. Keep the VR
 script with this package. When built, it also includes the original
 SYNTHNative.pex native API bridge, its source, minimal flags and build provenance.
