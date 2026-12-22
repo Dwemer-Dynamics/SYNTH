@@ -1,0 +1,110 @@
+{
+    "fixture": "npc-add-list.json",
+    "type": "npc_add",
+    "route": "npc_add",
+    "primed": {
+        "init": {
+            "http_status": 200,
+            "content_type": "application/x-ndjson",
+            "body": [
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_start",
+                    "line_id": "replay-21b031e2:session:flat:objectnpc:init:start",
+                    "request_id": "replay-21b031e2:session:flat:objectnpc:init",
+                    "turn_id": "replay-21b031e2:session:flat:objectnpc:init-turn",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "server_version": "<string>"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "status",
+                    "line_id": "replay-21b031e2:session:flat:objectnpc:init:status",
+                    "request_id": "replay-21b031e2:session:flat:objectnpc:init",
+                    "turn_id": "replay-21b031e2:session:flat:objectnpc:init-turn",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "code": "init_accepted",
+                        "object_npcs": true
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_end",
+                    "line_id": "replay-21b031e2:session:flat:objectnpc:init:end",
+                    "request_id": "replay-21b031e2:session:flat:objectnpc:init",
+                    "turn_id": "replay-21b031e2:session:flat:objectnpc:init-turn",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "status": "complete"
+                    },
+                    "context_sequence": 0
+                }
+            ]
+        }
+    },
+    "response": {
+        "http_status": 200,
+        "content_type": "application/x-ndjson",
+        "body": [
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_start",
+                "line_id": "npc-add-2:start",
+                "request_id": "npc-add-2",
+                "turn_id": "turn-npc-add-2",
+                "generation": 2,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "server_version": "<string>"
+                },
+                "context_sequence": 0
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "status",
+                "line_id": "npc-add-2:status",
+                "request_id": "npc-add-2",
+                "turn_id": "turn-npc-add-2",
+                "generation": 2,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "code": "object_npc_unavailable"
+                },
+                "context_sequence": 0
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_end",
+                "line_id": "npc-add-2:end",
+                "request_id": "npc-add-2",
+                "turn_id": "turn-npc-add-2",
+                "generation": 2,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "status": "error"
+                },
+                "context_sequence": 0
+            }
+        ]
+    }
+}

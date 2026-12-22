@@ -38,7 +38,7 @@ final class Dispatcher
             // Keep or Delete of the history recorded after the loaded save: no turn and no request claim. A repeated check or
             // Keep answers the same; a repeated Delete finds nothing left (managers/SaveState/SaveRollback).
             if ($route === 'save_rollback') {
-                [$code, $detail] = \Synth\Managers\SaveState\SaveRollback::handle($event);
+                [$code, $detail] = $legacy(fn() => \Synth\Managers\SaveState\SaveRollback::handle($event));
                 $output->ack($code, $detail === '' ? [] : ['detail' => $detail]);
                 return;
             }

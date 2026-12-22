@@ -39,7 +39,9 @@ use Doctrine\Persistence\Mapping\RuntimeReflectionService;
 use Exception;
 use PgSql\Connection as PgSqlConnection;
 use RuntimeException;
+use Synth\Core\DbManager\Dao\NpcDao;
 use Synth\Core\DbManager\Database;
+use Synth\Managers\Notification\NotifyPublisher;
 
 final class EntityEditor
 {
@@ -642,6 +644,8 @@ final class EntityEditor
 
     /**
      * Changes the given columns of one record and returns it as stored. Key columns cannot change.
+     * When an object NPC's private or talk_while_carried metadata changes, publishes the content-free
+     * object_npc.settings_changed wake hint so the game refreshes stored object NPC settings at once.
      *
      * @param list<string> $key
      * @param array<string, mixed> $values
@@ -658,7 +662,42 @@ final class EntityEditor
         }
         if ($name === 'npc' && array_intersect(['metadata', 'extended_data'], array_keys($values))) {
             // An import has no revision. Lock the document until its protected fields are restored.
-            return $this->inProfileTransaction(fn () => $this->updateRecord($name, $key, $values));
+            $watchObjectSettings = array_key_exists('metadata', $values);
+            $objectSettingsChanged = false;
+            $after = $this->inProfileTransaction(function () use ($name, $key, $values, $watchObjectSettings, &$objectSettingsChanged): array {
+                $beforeSettings = null;
+                if ($watchObjectSettings) {
+                    [$whereSql, $keyParams, $keyTypes] = $this->keyCondition($name, $key);
+                    $row = $this->db()->executeQuery(
+                        'SELECT metadata::text AS metadata, (object_binding IS NOT NULL) AS is_object FROM ' . $this->table($name) . $whereSql . ' FOR UPDATE',
+                        $keyParams,
+                        $keyTypes
+                    )->fetchAssociative();
+                    if (is_array($row)) {
+                        $beforeMeta = is_string($row['metadata'] ?? null) ? json_decode($row['metadata'], true) : null;
+                        $beforeMeta = is_array($beforeMeta) ? $beforeMeta : [];
+                        $isObject = in_array($row['is_object'] ?? false, [true, 't', 'true', 1, '1'], true)
+                            || ($beforeMeta['object_npc'] ?? false) === true;
+                        if ($isObject) {
+                            $beforeSettings = NpcDao::objectSettingsOf($beforeMeta);
+                        }
+                    }
+                }
+                $updated = $this->updateRecord($name, $key, $values);
+                if ($beforeSettings !== null) {
+                    $afterMeta = is_object($updated['metadata'] ?? null)
+                        ? (array) $updated['metadata']
+                        : (is_array($updated['metadata'] ?? null) ? $updated['metadata'] : []);
+                    $objectSettingsChanged = NpcDao::objectSettingsOf($afterMeta) !== $beforeSettings;
+                }
+
+                return $updated;
+            });
+            if ($objectSettingsChanged) {
+                NotifyPublisher::publish('object_npc.settings_changed');
+            }
+
+            return $after;
         }
         if ($name === 'profile' && isset($values['metadata'])) {
             return $this->withConnectorLocks((array) $values['metadata'], fn () => $this->updateRecord($name, $key, $values, $expectedRevision));

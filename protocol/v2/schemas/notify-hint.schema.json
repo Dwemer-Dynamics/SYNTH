@@ -24,7 +24,8 @@
         "speech",
         "location_catalog.sync_requested",
         "narrator.offer",
-        "profile.refresh_requested"
+        "profile.refresh_requested",
+        "object_npc.settings_changed"
       ]
     },
     "message_id": {
