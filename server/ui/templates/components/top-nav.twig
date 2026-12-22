@@ -1,6 +1,6 @@
 {#
-  The SYNTH top bar of layouts/shell.twig: the Assistant title (CHIM 4's slot left of the logo; it opens the DwemerDistro
-  Assistant panel on Server Logs), the brand image and SYNTH wordmark (SYNTH Home), the menus of nav.menus in ui/nav.php
+  The SYNTH top bar of layouts/shell.twig: the Assistant title (CHIM 4's slot left of the logo; its panel is the
+  DwemerDistro Assistant, components/distro-assistant.twig), the brand image and SYNTH wordmark (SYNTH Home), the menus of nav.menus in ui/nav.php
   in bar order (Roleplay, Settings, Control Panel; a menu of several sections shows them side by side),
   the "Pages" menu of narrow screens. Each menu is a <details>; top-nav.js keeps one
   open at a time and closes it on Escape, an outside click or a chosen page. A double-click on a named menu's title
@@ -11,7 +11,7 @@
 {% set nav_menu = nav_menu|default(null) %}
 {% import _self as top %}
 <div class="synth-navbar-wrapper"><nav class="synth-navbar synth-top-nav" aria-label="Main navigation">
-    <div class="synth-top-assistant"><a class="synth-top-assistant-link" href="{{ ui_base_path|e }}/?section=control&amp;tab=srvlogs#distro-assistant" title="DwemerDistro Assistant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span class="synth-top-assistant-label">Assistant</span></a></div>
+    {% include 'components/distro-assistant.twig' %}
     <a class="synth-top-brand" href="{{ ui_base_path|e }}/?section=home" title="SYNTH Home"><img src="{{ ui_base_path|e }}/images/synth-navbar.png" alt="SYNTH Home" width="40" height="40"><span class="synth-brand-wordmark" aria-hidden="true">SYNTH{{ synth_dev_build|default(false) ? ' DEV' : '' }}</span></a>
     <ul class="synth-top-menus">
 {% for menu in nav.menus %}

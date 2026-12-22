@@ -30,8 +30,9 @@
 .synth-top-brand:focus-visible img { transform: scale(1.05); filter: brightness(1.1) drop-shadow(0 0 8px rgba(var(--synth-accent-rgb), 0.6)); }
 .synth-top-brand:active img { transform: scale(0.98); filter: brightness(1.2) drop-shadow(0 0 12px rgba(var(--synth-accent-rgb), 0.8)); }
 @media (prefers-reduced-motion: reduce) { .synth-top-brand img { transition: none; } .synth-top-brand:hover img, .synth-top-brand:active img { transform: none; } }
-/* The Assistant title left of the logo, set apart by a divider (CHIM 4's .chim-top-assistant). */
-.synth-top-assistant { display: flex; flex: 0 0 auto; align-items: center; height: 64px; }
+/* The Assistant title left of the logo, set apart by a divider, and its panel under it (CHIM 4's .chim-top-assistant
+   and .da-panel, components/distro-assistant.twig). */
+.synth-top-assistant { flex: 0 0 auto; align-items: center; height: 64px; }
 .synth-top-assistant::after {
     content: '';
     width: 1px;
@@ -54,7 +55,20 @@
     text-shadow: 0 0 10px rgba(var(--synth-accent-rgb), 0.55);
 }
 .synth-top-assistant-link svg { width: 26px; height: 26px; filter: drop-shadow(0 0 6px rgba(var(--synth-accent-rgb), 0.6)); }
-.synth-top-assistant-link:hover { color: var(--synth-accent) !important; text-shadow: 0 0 14px rgba(var(--synth-accent-rgb), 0.8); }
+.synth-top-assistant-link { cursor: pointer; list-style: none; }
+.synth-top-assistant-link::-webkit-details-marker { display: none; }
+.synth-top-assistant-link:hover,
+.synth-top-assistant[open] > .synth-top-assistant-link { color: var(--synth-accent) !important; text-shadow: 0 0 14px rgba(var(--synth-accent-rgb), 0.8); }
+.synth-top-assistant[open] > .synth-top-assistant-link { box-shadow: inset 0 -3px 0 var(--synth-accent); }
+.synth-top-assistant:not([open]) > .synth-assistant-panel { display: none; }
+.synth-assistant-panel { display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 24px)); font: 400 14px/1.45 var(--synth-font-body); color: var(--synth-text); }
+.synth-assistant-title { margin: 0; color: var(--synth-accent); font: 400 1.08rem/1.2 "Monofonto", serif; letter-spacing: 0.5px; }
+.synth-assistant-note { margin: 0; color: var(--synth-text-muted); font-size: 13px; }
+.synth-assistant-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.synth-assistant-panel form { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.synth-assistant-panel textarea { box-sizing: border-box; width: 100%; }
+.synth-assistant-answer { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
+.synth-assistant-answer:empty { display: none; }
 .synth-top-assistant-link:focus-visible { outline: 2px solid var(--synth-accent-bright); outline-offset: -2px; }
 .synth-top-menus { display: flex; flex: 0 1 auto; align-items: stretch; gap: 2px; min-width: 0; height: 100%; margin: 0; padding: 0; list-style: none; }
 .synth-top-menus > li { display: flex; }
@@ -192,7 +206,7 @@ body .synth-subnav .tab-button {
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     height: 32px;
     min-height: 32px;
     margin: 0;
@@ -205,7 +219,7 @@ body .synth-subnav .tab-button {
     /* The body face, as CHIM 4's row; navbar.css sets Monofonto on every .tab-button with !important. */
     font-family: var(--synth-font-body) !important;
     font-size: 14px;
-    letter-spacing: 0.3px;
+    letter-spacing: 0;
     text-decoration: none;
     word-spacing: 0;
     white-space: nowrap;

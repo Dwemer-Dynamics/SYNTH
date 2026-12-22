@@ -125,19 +125,4 @@
             }
         });
     });
-
-    // The bar's Assistant link targets a <details> panel (#distro-assistant on Server Logs): open it and bring it into view.
-    function openTarget() {
-        var target = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
-        if (target && target.tagName === 'DETAILS' && !target.closest('.synth-top-nav')) {
-            target.open = true;
-            target.scrollIntoView({block: 'start'});
-        }
-    }
-    window.addEventListener('hashchange', openTarget);
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', openTarget, {once: true});
-    } else {
-        openTarget();
-    }
 }());
