@@ -118,13 +118,15 @@ SynthUi.page('connectors', ctx => {
         }
         return driver;
     };
-    const serviceById = id => SERVICES.find(service => service.id === id) || null;
+    // TTS and STT: the other drivers this server runs, after chevo's services, each on a neutral letter tile.
+    let extraServices = [];
+    const serviceById = id => [...SERVICES, ...extraServices].find(service => service.id === id) || null;
     const serviceOf = record => serviceById(detect(record.driver, record.url));
 
     // Service art: the stored image, or initials on a flat tile. Local services carry a small house mark in the corner.
     const art = service => {
         const tile = service?.icon ? h('img', {src: url.ui('/assets/' + service.icon), alt: '', width: '56', height: '56', decoding: 'async'})
-            : h('span', {class: 'cw-mono', 'aria-hidden': 'true', text: service?.mono || '?'});
+            : h('span', {class: 'cw-mono' + (service?.neutral ? ' is-neutral' : ''), 'aria-hidden': 'true', text: service?.mono || '?'});
         return service?.local ? [tile, h('span', {class: 'cw-local-mark', 'aria-hidden': 'true'})] : [tile];
     };
     const listIcon = service => h('span', {class: 'conn-badge cw-list-icon', role: 'img', 'data-icon': service?.id || '',
@@ -195,7 +197,7 @@ SynthUi.page('connectors', ctx => {
     const renderServices = () => {
         const chosen = primaries();
         const active = currentServiceId();
-        serviceList.replaceChildren(...SERVICES.filter(service => driverOf(service.driver)).map(service => {
+        serviceList.replaceChildren(...[...SERVICES.filter(service => driverOf(service.driver)), ...extraServices].map(service => {
             const record = chosen.get(service.id);
             const link = h('a', {class: 'conn-link conn-name', href: record ? recordUrl(record.id) : url.ui('/configuration', {tab, new: '1', preset: service.id}),
                 text: service.name, 'aria-current': active === service.id ? 'page' : false});
@@ -841,6 +843,14 @@ SynthUi.page('connectors', ctx => {
                 api.json(base + '/_setup', {signal}),
                 loadInUse(),
             ]);
+            if (servicesMode) {
+                const known = new Set(SERVICES.map(service => service.driver));
+                extraServices = setup.drivers.filter(driver => !known.has(driver.name) && !driver.disables).map(driver => {
+                    const name = driver.label.replace(/\s*\(.*\)\s*$/, '').replace(/['’]s\b/, '')
+                        .replace(/\s+(text-to-speech|speech-to-text|tts|stt)\b.*$/i, '').trim() || driver.name;
+                    return {id: driver.name, driver: driver.name, name, mono: name.charAt(0).toUpperCase(), neutral: true};
+                });
+            }
             await loadRecords();
             const params = new URLSearchParams(window.location.search);
             const ids = params.getAll('record');

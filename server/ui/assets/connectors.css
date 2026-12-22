@@ -315,3 +315,4 @@
 body .connectors-page .list-filters button[type="submit"]:not(.btn-danger) { border-color: #565656 !important; background: #3b3b3b !important; color: var(--synth-text) !important; }
 @media (max-width: 980px) { .connectors-page .inline-two { grid-template-columns: minmax(0, 1fr); } }
 .connectors-page .field-block :is(input, select, textarea) { max-width: none; }
+.connectors-page .cw-mono.is-neutral { background: linear-gradient(hsl(0 0% 34%), hsl(0 0% 20%)); }
