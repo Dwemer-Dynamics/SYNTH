@@ -232,8 +232,9 @@ class RuntimeContextDao
         $binding = [];
         if ($exchange && str_starts_with($request['type'], 'interact.')) {
             $recipient .= " AND r.capabilities @> '[\"action.check_inventory\",\"action.player_item_inventory\"]'::jsonb";
-            // Do not pause for a comparison when the acknowledged inventory cannot authorize any row.
-            $recipient .= <<<'SQL'
+            // The offer opens the chooser even with no movable item, so a player can still describe an action.
+            // A comparison or transfer still needs an acknowledged row the published inventory can authorize.
+            if ($request['type'] !== 'interact.offer.v1') $recipient .= <<<'SQL'
                  AND EXISTS (SELECT 1 FROM jsonb_array_elements(c.context_payload->'actor_states') s
                      CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
                      WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'

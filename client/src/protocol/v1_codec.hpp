@@ -2579,9 +2579,31 @@ inline std::string encode_control(const EventContext& context, std::string setti
 // Per-turn intent is separate from session capability: only an explicit conversation turn (/talk) may
 // select the native route; unmarked text keeps existing action-capable routing.
 enum class TextIntent { unmarked, conversation, speech_retarget, suggestion };
+// A described Interact action (flat wheel): the text is something the player does, not says. The optional item is
+// the chosen inventory row's display name and amount. It rides on the wheel's existing grants (the v2 manifest is full).
+struct PlayerAction final {
+    std::string item;
+    std::uint32_t count{};
+};
 inline std::string encode_input_text(const EventContext& context, std::string text_value, const ControlSelection& selection = {},
-                                     TextIntent intent = TextIntent::unmarked, bool text_origin = false) {
+                                     TextIntent intent = TextIntent::unmarked, bool text_origin = false,
+                                     const PlayerAction* action = nullptr) {
     auto payload = object({{"text",std::move(text_value)}});
+    if (action) {
+        const auto has = [&](std::string_view value) { return std::ranges::find(context.capabilities, value) != context.capabilities.end(); };
+        if (context.protocol_version != 2 || context.runtime_variant != "flat" || !context.context_sequence ||
+            !has("menu.profile_scene.v1") || !has("action.inventory_observation") || intent != TextIntent::unmarked ||
+            !player_mood_mode(selection.mode) || selection.audience != AudienceIntent::normal ||
+            action->item.size() > 255 || action->item.contains('\0') || (action->item.empty() != (action->count == 0)) ||
+            action->count > 1000000)
+            throw std::invalid_argument{"invalid described action"};
+        json::Value::Object described;
+        if (!action->item.empty()) {
+            described.emplace_back("item", action->item);
+            described.emplace_back("count", std::uint64_t{action->count});
+        }
+        payload.emplace_back("player_action", json::Value{std::move(described)});
+    }
     if (intent == TextIntent::suggestion) {
         const bool headset = context.runtime_variant == "vr" && context.runtime_version == "1.2.72";
         if (context.protocol_version != 2 || (!headset && context.runtime_variant != "flat") || !context.context_sequence ||
