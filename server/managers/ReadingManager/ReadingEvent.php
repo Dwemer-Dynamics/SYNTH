@@ -22,6 +22,8 @@ final class ReadingEvent
     public const TEXT_LIMIT = 4000;
     // Largest integer a wire ID may carry.
     private const MAX_WIRE_INTEGER = 9007199254740991;
+    // A VR 1.2.72 client that listed it may send book and magazine text read from the form (status vr_reading_text).
+    public const VR_TEXT_CAPABILITY = 'context.vr_reading_text.v1';
 
     /**
      * Checks a reading against the closed contract and returns it unchanged.
@@ -79,17 +81,33 @@ final class ReadingEvent
         if (($event['runtime_variant'] ?? '') === 'flat') {
             return in_array('context.reading_events', $caps, true);
         }
+        $text = in_array(self::VR_TEXT_CAPABILITY, $caps, true);
         if (($event['runtime_variant'] ?? '') !== 'vr' || ($event['runtime_version'] ?? '') !== '1.2.72'
-            || !in_array('context.vr_observations.v1', $caps, true)) {
+            || (!$text && !in_array('context.vr_observations.v1', $caps, true))) {
             return false;
         }
         if (($event['type'] ?? '') === 'init') {
             return true;
         }
-        // A remote magazine read proves identity only. Private notes and body text stay local.
         $reading = $event['payload']['reading_event'] ?? [];
+        // A book or magazine the headset client read from its form. Private notes never reach this contract.
+        if ($text) {
+            return in_array($reading['kind'] ?? '', ['book', 'magazine'], true);
+        }
+        // A remote magazine read proves identity only. Private notes and body text stay local.
         return ($reading['kind'] ?? '') === 'magazine' && !array_key_exists('text', $reading)
             && ($reading['text_truncated'] ?? null) === false;
+    }
+
+    /**
+     * Tells whether a VR init gets the vr_reading_text grant: readings are offered and it listed the VR text token.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isVrTextOffered(array $event): bool
+    {
+        return self::isOffered($event) && ($event['runtime_variant'] ?? '') === 'vr'
+            && in_array(self::VR_TEXT_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**

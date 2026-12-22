@@ -298,6 +298,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Compatibility | fake optional-interface version/readiness paths | Profiles A-E, with exact modlist/dependency versions |
 | Recovery | server/audio/input dependency fault injection | WSL/server/SteamVR/controller loss and safe recovery |
 | Context and events | implemented, headset proof pending: player events, player/party/world reactions, opt-in companion combat remarks (`context.vr_player_events.v1`), save signal, observer-quest sleep/wait diaries | level-up, combat end, party change, furniture remark, sleep/wait diary and save signal on `1.2.72` |
+| Reading text and save rollback | implemented, headset proof pending, off by default: `[VRContext] ReadingText` (`context.vr_reading_text.v1`, world book opens) and `SaveRollback` (game message box) | a world book's text reaches the server; Keep/Delete/Later after loading an older save on `1.2.72` |
 
 No row may inherit `IN-GAME PROVEN` from flat Fallout 4. VR proof is independently required.
 
@@ -314,10 +315,12 @@ The SYNTH server keeps one Fallout 4 world/memory product but receives:
 - optional sanitized mod-environment fingerprint for compatibility evidence.
 
 The server stores runtime variant with sessions/playthroughs and filters actions by capabilities.
-VR context stays narrower than flat where the headset has no verified source: book and note text,
-note read/share, quest tracking and quest reactions, observed and overheard dialogue, combat
-contacts, enemy awareness, the detail/perk/illness/magazine/speech world events and save rollback
-remain flat only until their VR addresses or layouts are verified.
+VR context stays narrower than flat where the headset has no verified source: paper notes and
+note read/share, terminal text, quest tracking and quest reactions, observed and overheard
+dialogue, combat contacts, enemy awareness and the detail/perk/illness/speech world events remain
+flat only until their VR addresses or layouts are verified. Book and magazine text of a book opened
+in the world (`context.vr_reading_text.v1`) and save rollback use IDs checked in the loaded VR
+Address Library at load, and stay off behind `[VRContext]` until proven in a headset.
 Memory is not automatically split between flat and VR when canonical player/playthrough identity is
 the same, but rollback/save identity must prevent accidental cross-profile mutation. The management
 UI displays runtime lane and disables unavailable configuration rather than pretending parity.

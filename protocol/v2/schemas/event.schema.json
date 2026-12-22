@@ -915,6 +915,12 @@
             "runtime_version": {"const": "1.2.72"},
             "capabilities": {"contains": {"const": "context.vr_observations.v1"}},
             "payload": {"properties": {"reading_event": {"properties": {"kind": {"const": "magazine"}, "text_truncated": {"const": false}}, "not": {"required": ["text"]}}}}
+          }},
+          {"properties": {
+            "runtime_variant": {"const": "vr"},
+            "runtime_version": {"const": "1.2.72"},
+            "capabilities": {"contains": {"const": "context.vr_reading_text.v1"}},
+            "payload": {"properties": {"reading_event": {"properties": {"kind": {"enum": ["book", "magazine"]}}}}}
           }}
         ],
         "properties": {
