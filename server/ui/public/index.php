@@ -168,6 +168,8 @@ $configurationPages = [
     'npcbio' => ['template' => 'biographies.twig', 'menu' => 'world', 'tab' => 'npcbio', 'no_store' => true],
     'worldknowledge' => ['template' => 'worldknowledge.twig', 'menu' => 'world', 'tab' => 'worldknowledge', 'no_store' => true],
     'items' => ['template' => 'descriptions.twig', 'menu' => 'world', 'tab' => 'items', 'no_store' => true],
+    // WP3: the Fallout 4 gesture idles NPCs can play (managers/DialogueManager/GestureCatalog), read only.
+    'animations' => ['template' => 'animations.twig', 'menu' => 'world', 'tab' => 'animations', 'no_store' => true, 'loader' => 'gestureCatalog'],
     // P40: the Player page (background, diary, quests and reads). Its Settings tab is also the Playthrough menu's first.
     'player' => ['template' => 'player.twig', 'menu' => 'playthrough', 'tab' => 'player', 'no_store' => true],
     // P41: the location catalog, read from /api/v1/locations/catalog. World > Places & Lore, as in chevo.
@@ -286,6 +288,8 @@ $dataLoaders = [
 
         return ['vars' => ['key_test_token' => $token], 'no_store' => true];
     },
+    // The Animations page's rows: GestureCatalog's reviewed cues (code only, no database).
+    'gestureCatalog' => static fn (): array => ['vars' => ['gestures' => \Synth\Managers\DialogueManager\GestureCatalog::rows()]],
     // The running server's build (.version_number.txt), shown under System Health.
     'serverBuild' => static function (): array {
         $file = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.version_number.txt';

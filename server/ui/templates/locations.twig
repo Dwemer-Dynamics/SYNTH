@@ -11,70 +11,65 @@
   or delete it, through /api/v1/edit/locations/places.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations and their discovered and cleared states by playthrough'} %}
+{% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations synced from Fallout 4 and your custom locations, kept in one list'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=places-1">{% endblock %}
 {% block page_body %}
-<nav class="wk-views" aria-label="Location views">
-    <a class="wk-tab" data-view-link="catalog" aria-current="page">All locations</a>
-    <a class="wk-tab" data-view-link="places">Custom places</a>
-</nav>
-<div data-view="catalog">
 <section class="locations-sync" aria-label="Location sync" data-sync>
     <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
     <p class="synth-callout is-warning" data-sync-warning hidden></p>
 </section>
-<h2 class="locations-heading">All locations</h2>
+<h2 class="visually-hidden" tabindex="-1">All Locations</h2>
+<p class="locations-sub" data-scope></p>
 <form class="locations-toolbar" data-filters role="search" aria-label="Filter locations">
     <div class="locations-filters">
-        <label>Map: <select name="worldspace"><option value="">Any map</option></select></label>
-        <label>Region: <select name="region"><option value="">Any region</option></select></label>
-        <label>Type: <select name="tag"><option value="">Any type</option></select></label>
-        <label>State: <select name="state"><option value="">Any</option><option value="discovered">Discovered</option><option value="undiscovered">Not discovered</option><option value="cleared">Cleared</option><option value="not_cleared">Not cleared</option></select></label>
+        <div class="locations-source">
+            <strong class="locations-label" id="locations-source-label">Source:</strong>
+            <div class="locations-source-buttons" role="group" aria-labelledby="locations-source-label">
+                <button type="button" data-source="" aria-pressed="false">All</button>
+                <button type="button" data-source="game" aria-pressed="false" title="Exported from the game">Game</button>
+                <button type="button" data-source="playthrough" aria-pressed="false" title="Custom locations of the current save only">Custom (This Save)</button>
+            </div>
+        </div>
+        <label><span class="locations-label">Hold:</span><select name="region"><option value="">Any hold</option></select></label>
+        <label><span class="locations-label">Type:</span><select name="tag"><option value="">Any type</option></select></label>
+        <label><span class="locations-label">Cleared:</span><select name="state"><option value="">Any</option><option value="cleared">Cleared</option><option value="not_cleared">Not cleared</option></select></label>
     </div>
     <div class="locations-actions">
-        <label>Playthrough: <select name="playthrough"><option value="">Latest</option></select></label>
+        <button type="button" class="btn-primary" data-place-add>Add Custom Location</button>
+        <button type="button" data-refresh>Refresh</button>
         <div class="locations-search">
             <input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Search locations..." aria-label="Search name or editor ID">
             <button type="submit">Search</button>
-            <a class="button" data-clear hidden>Clear</a>
-            <button type="button" data-refresh hidden>Refresh</button>
+            <a class="button" data-clear>Clear</a>
         </div>
     </div>
 </form>
 <p class="synth-status" data-status role="status" tabindex="-1">Loading locations…</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Locations" data-region hidden>
     <table class="synth-table control-table">
-        <thead><tr><th scope="col">Name</th><th scope="col">Map</th><th scope="col">Region</th><th scope="col">Type</th><th scope="col">Discovered</th><th scope="col">Cleared</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Source</th><th scope="col">Hold</th><th scope="col">Type</th><th scope="col">Cleared</th></tr></thead>
+        <tbody data-place-rows></tbody>
         <tbody data-rows></tbody>
     </table>
 </div>
 <nav class="locations-pager" aria-label="Location pages" data-pager hidden>
     <a class="button" data-previous>&laquo; Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next &raquo;</a>
 </nav>
-</div>
-<div data-view="places" hidden>
-<h2 class="locations-heading">Custom places</h2>
-<p class="synth-muted locations-places-note">Name the spot where the player stands, such as a camp or a home. NPCs are told when the player is at a named place, and nearby named places are listed with the discovered ones. Outdoors only, with flat Fallout 4 running this playthrough. A place belongs to the playthrough, not to one save.</p>
-<form class="locations-toolbar" data-place-form aria-label="Name the spot where I stand">
-    <div class="locations-filters">
-        <label>Playthrough: <select name="playthrough"></select></label>
-        <label>Name: <input name="name" maxlength="80" required autocomplete="off" placeholder="Red Rocket Camp"></label>
-        <label>Radius: <input type="number" name="radius" min="256" max="20000" step="1" value="2048" aria-describedby="place-radius-note"></label>
-        <span class="synth-muted" id="place-radius-note">game units (70 per metre)</span>
-    </div>
-    <div class="locations-actions">
-        <label class="locations-place-description">Description: <input name="description" maxlength="1000" autocomplete="off" placeholder="Optional, told to NPCs with the name"></label>
-        <button type="submit">Name the spot where I stand</button>
-    </div>
-</form>
-<p class="synth-status" data-place-status role="status" tabindex="-1">Loading custom places…</p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Custom places" data-place-region hidden>
-    <table class="synth-table control-table">
-        <thead><tr><th scope="col">Name</th><th scope="col">Map</th><th scope="col">Centre</th><th scope="col">Radius</th><th scope="col">Description</th><th scope="col">Actions</th></tr></thead>
-        <tbody data-place-rows></tbody>
-    </table>
-</div>
-</div>
+<dialog class="control-dialog" data-place-add-dialog aria-labelledby="place-add-title">
+    <form method="dialog" data-place-form>
+        <div class="control-dialog-head">
+            <h2 id="place-add-title" class="control-dialog-title">Add Custom Location</h2>
+            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-place-add-cancel>Cancel</button></div>
+        </div>
+        <p class="synth-muted">Names the spot where the player stands, such as a camp or a home. NPCs are told when the player is there. Outdoors only, with flat Fallout 4 running this save.</p>
+        <p class="synth-status" data-place-status role="status" tabindex="-1"></p>
+        <div class="locations-place-fields">
+            <label>Name <input name="name" maxlength="80" required autocomplete="off" placeholder="Red Rocket Camp"></label>
+            <label>Radius (game units, 70 per metre) <input type="number" name="radius" min="256" max="20000" step="1" value="2048"></label>
+            <label>Description <input name="description" maxlength="1000" autocomplete="off" placeholder="Optional, told to NPCs with the name"></label>
+        </div>
+    </form>
+</dialog>
 <dialog class="control-dialog" data-place-dialog aria-labelledby="place-edit-title">
     <form method="dialog" data-place-edit>
         <div class="control-dialog-head">

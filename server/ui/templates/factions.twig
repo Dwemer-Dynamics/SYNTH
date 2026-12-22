@@ -1,21 +1,20 @@
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'factions', class: 'factions-page', title: 'Factions', note: 'Manage Commonwealth faction names and who can hear about membership.'} %}
+{% set page = {key: 'factions', class: 'factions-page', title: 'Factions', note: 'Which memberships NPCs know about, and who else may hear of them'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/factions.css">{% endblock %}
 {% block page_body %}
-    <p>Public groups can appear in nearby profiles when enabled. Secret groups appear only in the member’s own profile. Hidden groups appear in neither. Unnamed groups stay hidden.</p>
-    <p>Counts include recorded actor identities across playthroughs, including base records. Mod factions need an actor record with a plugin and local Form ID.</p>
+    <p class="factions-lead"><strong>Public</strong> factions are told to the member and NPCs nearby, <strong>Secret</strong> ones only to the member, <strong>Hidden</strong> ones to nobody.</p>
     <form class="factions-filters" role="search" data-faction-filters>
         <label class="factions-search"><span>Search</span><input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Name, plugin or Form ID"></label>
         <label><span>Plugin</span><select name="plugin"><option value="">Any plugin</option></select></label>
         <label><span>Visibility</span><select name="visibility"><option value="">Any</option><option value="public">Public</option><option value="secret">Secret</option><option value="hidden">Hidden</option></select></label>
-        <label><span>Visibility set by</span><select name="source"><option value="">Anyone</option><option value="user">You</option><option value="shipped">SYNTH defaults</option><option value="automatic">Automatic rules</option></select></label>
+        <label><span>Chosen By</span><select name="source"><option value="">Anyone</option><option value="user">You</option><option value="shipped">SYNTH list</option><option value="automatic">Automatic rules</option></select></label>
         <label><span>NPCs</span><select name="used"><option value="">Any</option><option value="yes">With NPCs</option><option value="no">Without NPCs</option></select></label>
         <label><span>Order</span><select name="order"><option value="name">Name</option><option value="members">Most members</option></select></label>
-        <div class="factions-filter-buttons"><button type="submit" class="btn-cancel">Search</button><button type="button" data-faction-clear>Clear</button></div>
+        <div class="factions-filter-buttons"><button type="submit" class="btn-secondary">Search</button><button type="button" class="btn-secondary" data-faction-clear>Clear</button></div>
     </form>
     <div class="factions-bulk">
-        <label><span>Set every faction found to</span><select data-faction-bulk-value><option value="hidden">Hidden</option><option value="secret">Secret</option><option value="public">Public</option><option value="">Default</option></select></label>
-        <button type="button" class="btn-primary" data-faction-bulk disabled>Apply to all found</button>
+        <label><span>Set Every Faction Found To</span><select data-faction-bulk-value><option value="hidden">Hidden</option><option value="secret">Secret</option><option value="public">Public</option><option value="">Default</option></select></label>
+        <button type="button" class="btn-save" data-faction-bulk disabled>Apply To All Found</button>
     </div>
     <p class="factions-status" data-faction-status role="status" tabindex="-1">Loading factions…</p>
     <div class="factions-table" tabindex="0" role="region" aria-label="Factions">
