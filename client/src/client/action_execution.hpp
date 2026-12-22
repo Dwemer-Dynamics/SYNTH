@@ -167,9 +167,11 @@ public:
     // that request's reply still streams or plays; its result is posted only once that response closed.
     void enqueue(const protocol_native::Action& action, Snapshot snapshot, ContextBinding binding, std::string early_request = {},
                  tasks::TaskLanes::Clock::time_point received = tasks::TaskLanes::Clock::now()) {
-        // Human menu selection has its own bounded window, independent of the HTTP timeout.
+        // Human menu selection has its own bounded window, independent of the HTTP timeout; so does the flat Give Caps box.
         const auto action_budget=action.name=="open_inventory" && action.capability=="action.open_inventory" && client_.gift_menu_ready()
-            ? std::uint64_t{120000} : request_timeout_ms();
+            ? std::uint64_t{120000}
+            : action.name == "take_caps_from_player" && snapshot && snapshot->variant() == core::RuntimeVariant::flat
+            ? std::max<std::uint64_t>(request_timeout_ms(), 60000) : request_timeout_ms();
         // A player-confirmed action keeps its own 60 s confirm window, independent of the HTTP timeout.
         const auto action_deadline = protocol_native::is_player_confirm_action(action.name)
             ? received + std::chrono::milliseconds{std::min<std::uint64_t>(action.deadline_ms, 60000)}
@@ -470,6 +472,13 @@ private:
                                         break;
                                     }
                                 }
+                            }
+                            // An NPC's request for caps takes nothing until the player presses Give Caps (CHIM 4's payment
+                            // confirmation); every other answer is the action's one result.
+                            if (request_valid && action.name == "take_caps_from_player" && snapshot->variant() == core::RuntimeVariant::flat) {
+                                const auto refused = confirm_payment(*snapshot, action, request, cancellation, deadline);
+                                if (refused && refused->first.empty()) return;  // the session retired with the box open
+                                if (refused) { request_valid = false; status = refused->first; detail = refused->second; }
                             }
                             if (request_valid) {
                               bool action_pending{};
@@ -1071,6 +1080,36 @@ private:
             if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
                 tasks::TaskLanes::Clock::now() >= deadline) return std::nullopt;
             std::this_thread::sleep_for(std::chrono::milliseconds{25});
+        }
+    }
+
+    // Worker thread. Asks the player to give the caps an NPC asked for. Empty means Give Caps; otherwise the result status
+    // and detail to send, or an empty status when the session retired and no result is owed.
+    [[nodiscard]] std::optional<std::pair<std::string, std::string>> confirm_payment(
+        const core::RuntimeSnapshot& snapshot, const protocol_native::Action& action, const runtime::RuntimeActionRequest& request,
+        const core::CancellationToken& cancellation, core::SnapshotClock::time_point deadline) {
+        if (!confirm::prompt().installed())
+            return std::pair<std::string, std::string>{"rejected", "no confirmation box is available; no caps were taken"};
+        std::string asker = "Someone";
+        for (const auto& actor : snapshot.actors())
+            if (actor_key(identity(actor)) == actor_key(action.actor) && !actor.name().empty()) asker = actor.name();
+        const auto held = request.item ? request.item->count : 0U;
+        auto body = asker + " asks you for " + std::to_string(request.amount) + (request.amount == 1 ? " cap." : " caps.") +
+            "\n\nYou have " + std::to_string(held) + (held == 1 ? " cap." : " caps.");
+        const auto window = std::min<std::chrono::steady_clock::duration>(
+            confirm::confirmation_window, std::max<std::chrono::steady_clock::duration>(
+                deadline - tasks::TaskLanes::Clock::now(), std::chrono::milliseconds{1}));
+        const auto answer = confirm::prompt().ask(std::move(body), cancellation, terminal_, window, confirm::Prompt::Kind::payment);
+        switch (answer) {
+        case confirm::Answer::yes: return std::nullopt;
+        case confirm::Answer::withdrawn: return std::pair<std::string, std::string>{};
+        case confirm::Answer::cancel:
+            notify_("You declined. No caps were given.");
+            return std::pair<std::string, std::string>{"cancelled", "player_declined"};
+        case confirm::Answer::expired: return std::pair<std::string, std::string>{"timed_out", "the request for caps expired unanswered"};
+        case confirm::Answer::unavailable:
+            return std::pair<std::string, std::string>{"rejected", "no confirmation box is available; no caps were taken"};
+        default: return std::pair<std::string, std::string>{"cancelled", "the player's turn ended before an answer; no caps were taken"};
         }
     }
 

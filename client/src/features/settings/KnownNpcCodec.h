@@ -17,10 +17,16 @@ public:
         std::string pick; // Empty only for a page.
         bool filteredVersion{};
         std::uint32_t profile{}; // Zero selects All.
+        bool cards{}; // v3: sixteen card rows. Requires filteredVersion.
     };
 
     struct Item {
         std::string pick, name, plugin, local;
+        // v3 page rows only. Profile zero is Global Settings; portrait is base64 JPEG or empty.
+        std::string role;
+        std::uint32_t profile{};
+        bool favourite{}, locked{};
+        std::string portrait;
     };
 
     struct Choice {
@@ -59,6 +65,8 @@ private:
     static json::Value::Object envelope(const Request& argRequest);
 
     static Item readItem(const json::Value& argRow);
+
+    static Item readCard(const json::Value& argRow);
 };
 
 } // namespace synth::client

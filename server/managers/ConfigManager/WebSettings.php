@@ -1,6 +1,6 @@
 <?php
 
-// Optimistic concurrency for dashboard settings and global presets.
+// Optimistic concurrency for dashboard settings.
 declare(strict_types=1);
 
 namespace Synth\Managers\ConfigManager;
@@ -8,7 +8,6 @@ namespace Synth\Managers\ConfigManager;
 use DomainException;
 use InvalidArgumentException;
 use RuntimeException;
-use Synth\Core\Entities\System\ConfigPreset;
 use Synth\Core\Entities\System\ConfigSetting;
 
 final class WebSettings {
@@ -116,112 +115,6 @@ final class WebSettings {
                 $items[$key] = self::item($key);
             }
             return $items;
-        });
-    }
-
-    /** Use the same normalized snapshot for catalog metadata and locked writes. */
-    private static function selection(array $row): array {
-        $custom = isset($row['version']);
-        if ($custom) {
-            $row['id'] = 'custom:'.$row['id'];
-            $row['description'] = 'Saved global options. Profiles and connections stay unchanged.';
-            $row['built_in'] = false;
-            $row['snapshot'] = json_decode($row['snapshot'], true, 32, JSON_THROW_ON_ERROR);
-        }
-        if (!is_array($row['snapshot'])) {
-            throw new InvalidArgumentException('Invalid preset settings.');
-        }
-        $snapshot = synthSettingsPresetNormalizeSnapshot($row['snapshot']);
-        $settings = $snapshot['settings'] + ['PROMPT_CONTEXT_OPTIONS' => $snapshot['prompt_context_options']];
-        $row['revision'] = hash('sha256', serialize(['preset-v1', $row['id'], $row['name'], $snapshot, $row['version'] ?? null]));
-        $row['targets'] = array_keys($settings);
-        unset($row['snapshot'], $row['version']);
-        return [$row, $settings];
-    }
-
-    /** Never expose stored drafts to the catalog. */
-    public static function catalog(): array {
-        $result = [];
-        foreach (synthSettingsPresetBuiltIns() as $row) {
-            $result[] = self::selection($row)[0];
-        }
-        foreach (ConfigPreset::catalogRows() as $row) {
-            try {
-                $result[] = self::selection($row)[0];
-            } catch (InvalidArgumentException | \JsonException) {
-                // Keep the name visible without offering a revision for an unusable snapshot.
-                $result[] = ['id' => 'custom:'.$row['id'], 'name' => $row['name'],
-                    'built_in' => false, 'unavailable' => true];
-            }
-        }
-        return $result;
-    }
-
-    /** Check selection before comparing any targets, including for built-ins. */
-    private static function checked(string $id, mixed $revision): array {
-        $row = synthSettingsPresetBuiltIns()[$id] ?? ConfigPreset::selected(synthSettingsPresetCustomId($id));
-        if ($row === null) {
-            throw new DomainException('Preset no longer exists. Reload Global Settings.', 409);
-        }
-        $selection = self::selection($row);
-        self::compare($revision, $selection[0]['revision']);
-        return $selection;
-    }
-
-    /** Save submitted drafts independently of active settings. */
-    public static function save(string $name, array $snapshot, string $overwriteId, mixed $revision): array {
-        try {
-            $snapshot = synthSettingsPresetNormalizeSnapshot($snapshot);
-        } catch (InvalidArgumentException $error) {
-            throw new DomainException($error->getMessage(), 422, $error);
-        }
-        $name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
-        $length = function_exists('mb_strlen') ? mb_strlen($name) : strlen($name);
-        if ($overwriteId === '' && ($name === '' || $length > 60 || preg_match('/[\x00-\x1f\x7f]/', $name)
-            || in_array(strtolower($name), ['default', 'local llm', 'local-llm', 'local_llm'], true))) {
-            throw new InvalidArgumentException('Use a new preset name of 1–60 characters.');
-        }
-        $json = json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        return ConfigSetting::writeSettings(static function () use ($name, $overwriteId, $revision, $json): array {
-            ConfigPreset::lockStorage();
-            if ($overwriteId !== '') {
-                $id = synthSettingsPresetCustomId($overwriteId);
-                $name = self::checked($overwriteId, $revision)[0]['name'];
-                if (!ConfigPreset::overwrite($id, $json)) {
-                    throw new RuntimeException('Could not overwrite the preset.');
-                }
-            } else {
-                $existing = ConfigPreset::countsForName($name);
-                if ($existing['duplicate'] > 0) {
-                    throw new InvalidArgumentException('That name already exists. Select it and use Overwrite.');
-                }
-                if ($existing['count'] >= 50) {
-                    throw new InvalidArgumentException('The 50-preset limit has been reached. Overwrite an existing preset.');
-                }
-                $id = ConfigPreset::insert($name, $json);
-                if ($id <= 0) {
-                    throw new RuntimeException('Could not save the preset.');
-                }
-            }
-            if (!ConfigPreset::matchesSnapshot($id, $name, $json)) {
-                throw new RuntimeException('The stored preset did not match the submitted draft.');
-            }
-            return ['id' => 'custom:'.$id, 'name' => $name, 'built_in' => false];
-        });
-    }
-
-    /** Retain both the selection and target locks through the final context write. */
-    public static function apply(string $id, mixed $revision, mixed $expected): array {
-        return ConfigSetting::writeSettings(static function () use ($id, $revision, $expected): array {
-            [$preset, $settings] = self::checked($id, $revision);
-            self::checkTargets($preset['targets'], $expected);
-            foreach ($settings as $key => $value) {
-                if (!ConfigManager::shared()->set('general', $key, $value)) {
-                    throw new RuntimeException('Could not apply global settings.');
-                }
-            }
-            self::confirmStored($settings);
-            return ['preset' => ['id' => $id, 'name' => $preset['name']], 'settings_updated' => count($settings)];
         });
     }
 }

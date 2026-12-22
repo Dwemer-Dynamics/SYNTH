@@ -80,7 +80,7 @@ SynthUi.page('worldknowledge-audit', ctx => {
 
     const statusMap = new Map(STATUSES);
     const routingMap = new Map(ROUTING_OUTCOMES);
-    form.elements.status.append(...STATUSES.map(([v, label]) => h('option', {value: v, text: label})));
+    form.elements.status?.append(...STATUSES.map(([v, label]) => h('option', {value: v, text: label})));
     form.elements.routing_outcome.append(...ROUTING_OUTCOMES.map(([v, label]) => h('option', {value: v, text: label})));
 
     const params = new URLSearchParams(window.location.search);
@@ -90,7 +90,7 @@ SynthUi.page('worldknowledge-audit', ctx => {
         request_id: UUID_RE.test(params.get('request_id') || '') ? params.get('request_id') : '',
         offset: /^(0|[1-9][0-9]{0,4})$/.test(params.get('offset') || '') ? Number(params.get('offset')) : 0,
     };
-    form.elements.status.value = state.status;
+    if (form.elements.status) form.elements.status.value = state.status;
     form.elements.routing_outcome.value = state.routing_outcome;
     form.elements.request_id.value = state.request_id;
 
@@ -225,19 +225,19 @@ SynthUi.page('worldknowledge-audit', ctx => {
 
     form.addEventListener('submit', event => {
         event.preventDefault();
-        state.status = form.elements.status.value;
+        state.status = form.elements.status?.value ?? '';
         state.routing_outcome = form.elements.routing_outcome.value;
         state.request_id = form.elements.request_id.value.trim();
         state.offset = 0;
         load();
     });
 
-    clearBtn.addEventListener('click', () => {
+    clearBtn?.addEventListener('click', () => {
         state.status = '';
         state.routing_outcome = '';
         state.request_id = '';
         state.offset = 0;
-        form.elements.status.value = '';
+        if (form.elements.status) form.elements.status.value = '';
         form.elements.routing_outcome.value = '';
         form.elements.request_id.value = '';
         load();

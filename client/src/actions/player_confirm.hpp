@@ -273,9 +273,14 @@ namespace detail {
 // posts the reason it took the turn away. Every box has a token, so a late click on an older box answers nothing.
 class Prompt final {
 public:
+    // What the box asks, as CHIM 4's confirmation kinds: an action (Allow Action? / Allow) or an NPC asking the player for
+    // caps (Give Caps / Give Caps). Only the title and the Yes label differ; Cancel stays the resting choice.
+    enum class Kind : unsigned char { action, payment };
+
     struct View final {
         std::uint64_t token{};
         std::string body;
+        Kind kind{Kind::action};
     };
 
     // Set once at load when a presenter (the Menu Framework) exists. Without it the capability is never advertised.
@@ -285,10 +290,11 @@ public:
     // Worker thread. Returns when answered, interrupted, replaced, expired, or the session retired. `session` is the
     // session's token, not the turn's: a turn ending is answered with its reason, never silently.
     [[nodiscard]] Answer ask(std::string body, const core::CancellationToken& session, const std::atomic_bool& terminal,
-                             std::chrono::steady_clock::duration window = confirmation_window) {
+                             std::chrono::steady_clock::duration window = confirmation_window, Kind kind = Kind::action) {
         if (!installed()) return Answer::unavailable;
         auto mine = std::make_shared<Open>();
         mine->body = std::move(body);
+        mine->kind = kind;
         std::unique_lock lock{mutex_};
         mine->token = ++next_token_;
         // One box at a time: a newer confirm action replaces the one on screen.
@@ -309,7 +315,7 @@ public:
     [[nodiscard]] std::optional<View> view() const {
         std::scoped_lock lock{mutex_};
         if (!open_ || open_->answer) return std::nullopt;
-        return View{open_->token, open_->body};
+        return View{open_->token, open_->body, open_->kind};
     }
 
     // Render thread: the first answer to the open box with this token wins. Anything but Yes is a cancel.
@@ -339,6 +345,7 @@ private:
     struct Open final {
         std::uint64_t token{};
         std::string body;
+        Kind kind{Kind::action};
         std::optional<Answer> answer;
     };
 

@@ -1,5 +1,5 @@
 {#
-  World > Places & Lore > Action Catalog (/ui/configuration?tab=actioncatalog), chevo's action-catalog.twig in SYNTH form.
+  World > Places & Lore > Action Catalog (/ui/configuration?tab=actions), chevo's action-catalog.twig in SYNTH form.
   Every built-in action as the action registry (managers/ActionsManager) declares it, with its Action Editor row merged
   over it, the custom actions the Action Editor added, and one NPC's view (each action's state in a scope, cooldowns in
   game time, the NPC's newest action receipts). Since R13b the details dialog also edits an action's text and activation
@@ -10,7 +10,7 @@
   Not offered yet and an Also needs line linked to that setting (ActionCatalog::needs).
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'action-catalog', class: 'action-catalog-page', title: 'Action Catalog', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
+{% set page = {key: 'action-catalog', class: 'action-catalog-page', title: 'Actions', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/action-catalog.css?v=action-needs-1">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
 {% block page_body %}
@@ -21,18 +21,17 @@
 <form class="ac-toolbar" data-filters role="search" aria-label="Find actions" hidden>
     <div class="ac-toolbar-row">
         <div class="ac-search">
-            <input type="search" name="q" maxlength="100" aria-label="Search actions" placeholder="Search by name, code or description" autocomplete="off" spellcheck="false" aria-describedby="ac-summary">
+            <input type="search" name="q" maxlength="100" aria-label="Search actions" placeholder="Search by name or ID" autocomplete="off" spellcheck="false" aria-describedby="ac-summary">
         </div>
         <div class="ac-chips" role="radiogroup" aria-label="Show">
-            {% for value, label in {'': 'All', active: 'On', off: 'Off', edited: 'Changed', confirm: 'Player confirms', cooldown: 'Cooldown'} %}
+            {% for value, label in {'': 'All', active: 'On', off: 'Off', edited: 'Changed', builtin: 'Built-In', plugin: 'Plugin'} %}
             <input type="radio" name="state" id="ac-state-{{ loop.index }}" value="{{ value }}"{{ loop.first ? ' checked' : '' }}>
             <label for="ac-state-{{ loop.index }}">{{ label }}</label>
             {% endfor %}
         </div>
-        <select name="scope" aria-label="Offered as"><option value="">Any scope</option><option value="npc">NPC</option><option value="follower">Follower</option><option value="narrator">Narrator</option></select>
         <div class="ac-toolbar-buttons">
-            <button type="button" data-reset hidden>Reset filters</button>
-            <button type="button" data-test aria-haspopup="dialog">Test an NPC</button>
+            <button type="button" data-reset hidden>Reset Filters</button>
+            <button type="button" data-test aria-haspopup="dialog">Test An NPC</button>
         </div>
     </div>
     <div class="ac-chips ac-category-chips" role="radiogroup" aria-label="Family" data-family></div>

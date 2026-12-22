@@ -7,14 +7,17 @@ namespace Synth\Managers\ConfigManager;
 
 use Synth\Core\Entities\System\ActorIdentity;
 use Synth\Core\Entities\System\Automation;
+use Synth\Managers\CharacterManager\ChatPortrait;
 
 /** Compare a parsed Known request against two independently committed snapshots. */
 final class NativeKnown {
     /** Refuse a changed load or page before sending any placement to the menu. */
     public static function read(array $input): array {
-        $v2 = in_array($input['type'], ['settings.known.page.v2', 'settings.known.detail.v2'], true);
-        $detail = in_array($input['type'], ['settings.known.detail.v1', 'settings.known.detail.v2'], true);
-        $pageType = $v2 ? 'settings.known.page.v2' : 'settings.known.page.v1';
+        $cards = in_array($input['type'], ['settings.known.page.v3', 'settings.known.detail.v3'], true);
+        $v2 = $cards || in_array($input['type'], ['settings.known.page.v2', 'settings.known.detail.v2'], true);
+        $detail = in_array($input['type'], ['settings.known.detail.v1', 'settings.known.detail.v2',
+            'settings.known.detail.v3'], true);
+        $pageType = $cards ? 'settings.known.page.v3' : ($v2 ? 'settings.known.page.v2' : 'settings.known.page.v1');
         if (array_key_exists('profile', $input) !== $v2 || ($detail
             ? $input['request_id'] <= $input['page_request_id'] || !isset($input['pick'])
             : $input['type'] !== $pageType || $input['request_id'] !== $input['page_request_id']
@@ -23,9 +26,10 @@ final class NativeKnown {
         }
 
         $read = static function (string $save, int $player, string $history, ?string $anchor)
-            use ($input, $detail, $v2, $pageType): array {
+            use ($input, $detail, $v2, $cards, $pageType): array {
             $page = $v2
-                ? ActorIdentity::assignedPage($save, $player, $input['query'], $input['offset'], 6, $input['profile'])
+                ? ActorIdentity::assignedPage($save, $player, $input['query'], $input['offset'], $cards ? 16 : 6,
+                    $input['profile'], $cards)
                 : ActorIdentity::knownPage($save, $player, $input['query'], $input['offset'], 6);
             // Include hidden witnesses and the entire ordered page, even when there are no visible rows.
             $witness = [
@@ -54,14 +58,23 @@ final class NativeKnown {
                 }
                 if ($detail) {
                     $current = $v2
-                        ? ActorIdentity::assignedDetail($save, $player, $row, $input['profile'])
+                        ? ActorIdentity::assignedDetail($save, $player, $row, $input['profile'], $cards)
                         : ActorIdentity::knownDetail($save, $player, $row);
                     if ($current !== $row) {
                         throw new \DomainException();
                     }
                 }
-                $items[] = ['pick' => $pick, 'name' => $row['name'],
+                $item = ['pick' => $pick, 'name' => $row['name'],
                     'plugin' => $row['origin_plugin'], 'local' => $row['local_id']];
+                if ($cards && !$detail) {
+                    // Cut the stored occupation to 128 bytes on a character boundary. The thumbnail is drawn after both snapshots.
+                    $role = trim(preg_replace('/\p{Cc}+/u', ' ', (string) $row['role']) ?? '', ' ');
+                    $item += ['role' => trim(mb_strcut($role, 0, 128, 'UTF-8'), ' '),
+                        'profile' => $row['assigned_id'] > 0 ? $row['assigned_id'] : null,
+                        'favourite' => $row['favourite'], 'locked' => $row['locked'],
+                        'portrait' => [$row['picture'], $row['media']]];
+                }
+                $items[] = $item;
             }
             if ($detail && count($items) !== 1) {
                 throw new \DomainException();
@@ -75,6 +88,19 @@ final class NativeKnown {
             throw new \DomainException();
         }
         unset($input['pick']);
+        if ($cards && !$detail) {
+            foreach ($first[1]['items'] as &$item) {
+                [$picture, $media] = $item['portrait'];
+                // A portrait that cannot be read leaves the card without one rather than failing the page.
+                try {
+                    $jpeg = $picture === null && $media === null ? null : ChatPortrait::thumbnail($picture, $media);
+                } catch (\Throwable) {
+                    $jpeg = null;
+                }
+                $item['portrait'] = $jpeg === null ? null : base64_encode($jpeg);
+            }
+            unset($item);
+        }
 
         return $input + $first[1];
     }
