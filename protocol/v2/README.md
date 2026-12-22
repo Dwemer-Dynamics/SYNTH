@@ -1542,6 +1542,16 @@ Terminal rows alone cannot witness a stage. A missing row proves nothing.
 Reload, menu and grant loss clear local evidence. A new observation starts
 from displayed rows. No historical objective is replayed into the new session.
 
+VR 1.2.72 clients may offer context.player_events with context.vr_player_events.v1
+(and dialogue.player_reactions, dialogue.party_reactions and the opt-in
+dialogue.companion_combat_comments). Only an init_accepted status carrying
+vr_player_events: true enables the feed; no flat status code implies it. Player
+events, player_reaction and companion_combat_comment triggers then follow the flat
+rules. A VR world_reaction trigger or offered candidates need dialogue.event_comments
+with context.world_events.vr.v1 and the event_comments grant. Overheard and quest
+reactions stay flat only. VR also lists session.save_created and, with the observer
+quest, diary.automatic.sleep and diary.automatic.wait.
+
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated
 identical records are meaningful and are not collapsed. Stage retains its original

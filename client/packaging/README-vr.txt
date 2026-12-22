@@ -49,5 +49,16 @@ is busy, a notification appears; press SYNTHControl to retry.
 
 No controller, HMD or in-headset behavior of these keys has been verified.
 
+World awareness
+
+With a server that grants it, NPCs hear about your level-ups, the end of a fight and
+companions joining or leaving, and may remark on them or on furniture and activators you
+use. Saves are reported to the server. With SYNTHVRObservations.esp enabled, finishing or
+interrupting sleep or a wait can queue an automatic diary. Post-combat companion remarks
+stay off until [RpgEvents] CompanionCombatComments=true, as on flat. Book and note text,
+tracked quests, quest reactions, overheard dialogue, combat contacts and the detailed world
+events (locks, terminals, perks, illness, speech checks) remain flat only.
+None of this has been verified in a headset.
+
 Do not put secrets in SYNTH.ini. Use a local SYNTH_custom.ini user override and keep it
 outside source control and release archives.

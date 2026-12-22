@@ -35,6 +35,7 @@
 #include <optional>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -60,6 +61,8 @@ synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerCo
 std::optional<synth::config::ServerConfig> watched_server;
 synth::adapters::VrWorldEvents world_events;
 std::uint64_t pending_session_request{};
+// Set by F4SEVR's kPostSaveGame; the pump sends the one best-effort session.save_created signal.
+std::atomic_bool save_created_pending{};
 bool runtime_disabled{};
 std::array<bool, 256> hotkey_down{};
 bool voice_capture_down{};
@@ -252,7 +255,7 @@ void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot
             return !plugin.light && plugin.name == "SYNTHVRObservations.esp";
         });
     pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
-        false, observer && synth::adapters::vrJournalBound.load(), true, false, observer, false, world_events.install(), false,
+        observer, observer && synth::adapters::vrJournalBound.load(), true, false, observer, false, world_events.install(), false,
         runtime && runtime->orders_ready(),
         synth::adapters::commonlib::vr_equipment_ready, exchange_receipt.ready() && VrInventory::ready(),
         synth::adapters::commonlib::FlatOrderAction::wait_ready());
@@ -290,7 +293,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         session->request_microphone_calibration(now);
     }
     if (session->configuration().behavior.companion_combat_comments)
-        spdlog::info("SYNTHVR companion combat comments are flat-only; the opt-in is ignored on VR");
+        spdlog::info("SYNTHVR companion combat comments opted in; they run once the server grants VR player events");
     (void)session->request_control();
     prime_write_diary_edge();
 }
@@ -355,7 +358,9 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now) {
 // A reading and a rest outcome each own a fresh scene. Capture may retire this session.
 bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu) {
     auto& queue = synth::adapters::vrObservations;
-    queue.enable(session->reading_events_ready(), session->vr_rest_ready());
+    // Rest edges feed the VR world event and, separately, automatic sleep and wait diaries.
+    const bool diaries = session->automatic_diary_ready();
+    queue.enable(session->reading_events_ready(), session->vr_rest_ready() || diaries);
     auto& journal = synth::adapters::vrJournal;
     journal.enable(!menu && !session->runtime_paused() && session->quest_events_ready());
     if (menu || session->runtime_paused()) return true;
@@ -371,7 +376,7 @@ bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu)
         }
     }
     session->pump_quest_events();
-    const auto sample = queue.take(session->reading_event_capture_ready(), session->world_event_capture_ready(), now);
+    const auto sample = queue.take(session->reading_event_capture_ready(), session->world_event_capture_ready() || diaries, now);
     if (sample) {
         const auto* owner = session.get();
         const auto generation = runtime->generation();
@@ -396,7 +401,16 @@ bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu)
                 event.name = outcome.name;
                 event.text = outcome.text;
                 event.observed_at = sample->at;
-                (void)session->observe_world_events(scene, {event});
+                if (session->vr_rest_ready()) (void)session->observe_world_events(scene, {event});
+                // A finished or interrupted rest queues one diary, as a flat rest start does.
+                if (diaries) {
+                    synth::core::RestEventBatch rested;
+                    rested.events[0] = outcome.signal == 2 || outcome.signal == -1
+                        ? synth::core::RestStart::sleep : synth::core::RestStart::wait;
+                    rested.size = 1;
+                    const auto queued = session->queue_automatic_diaries(scene, rested);
+                    spdlog::info("SYNTHVR rest observation: {} automatic diaries queued", queued);
+                }
                 break;
             }
         }
@@ -424,6 +438,7 @@ void pump_runtime_impl() {
     if (now < runtime_ready_after || !synth::adapters::commonlib::world_ready_for_capture()) {
         exchange_receipt.reset();
         returns.reset();
+        if (session) session->observe_player_events(std::nullopt);
         world_events.arm(false, false);
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
@@ -589,6 +604,18 @@ void pump_runtime_impl() {
         }
         const auto capture_batch = runtime->capture_batch();
         if (!pump_vr_observations(now, menu_mode)) return;
+        // Player level and combat scalars (context.vr_player_events.v1), the same runtime-neutral sample as flat.
+        if (!menu_mode && session->player_event_sample_due(now)) {
+            const auto* owner_session = session.get();
+            const auto owner_generation = runtime->generation();
+            const auto sample = synth::adapters::commonlib::player_event_sample(*runtime, now);
+            if (session.get() == owner_session && runtime->generation() == owner_generation)
+                session->observe_player_events(sample);
+        }
+        if (save_created_pending.exchange(false, std::memory_order_acq_rel)) {
+            auto playthrough = synth::adapters::commonlib::playthrough_id();
+            if (!playthrough.empty()) session->notify_save_created(std::move(playthrough));
+        }
         const auto& configuration = session->configuration();
         const auto regular_dialogue_blocked = session->runtime_paused() || !control_status_confirmed ||
             (player_in_combat && !configuration.behavior.enable_combat_dialogue);
@@ -822,17 +849,28 @@ void pump_runtime_impl() {
                     return session->observe_actor_events(std::move(bound));
                 }, session->observed_deaths_ready());
             }
-            const auto combat_bark = periodic && !manual && control_status_confirmed &&
+            // Player events and the remarks on them follow the flat order; each is a no-op without its VR grant.
+            session->observe_companion_encounter(snapshot);
+            if (periodic && !manual) session->observe_party(snapshot);
+            const auto player_history = periodic && !manual && session->publish_player_event(snapshot);
+            const auto combat_bark = periodic && !manual && !player_history && control_status_confirmed &&
                                      session->maybe_trigger_combat_bark(snapshot, now);
-            const auto bored = periodic && !regular_dialogue_blocked && !manual && !combat_bark &&
+            const auto companion_comment = periodic && session->maybe_trigger_companion_comment(
+                snapshot, now, regular_dialogue_blocked || manual || player_history || combat_bark);
+            const auto player_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark &&
+                                         !companion_comment && session->maybe_trigger_player_reaction(snapshot, now);
+            const auto world_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark &&
+                                        !companion_comment && !player_reaction && session->maybe_trigger_world_reaction(snapshot, now);
+            const auto reacted = player_history || companion_comment || player_reaction || world_reaction;
+            const auto bored = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !reacted &&
                                session->maybe_trigger_bored(snapshot, now);
-            const auto narrator = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !bored &&
+            const auto narrator = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !reacted && !bored &&
                                   session->maybe_trigger_narrator(snapshot, now);
-            if (manual || (automatic && !combat_bark && !bored && !narrator)) {
+            if (manual || (automatic && !combat_bark && !reacted && !bored && !narrator)) {
                 (void)session->activate_target(snapshot, manual, nullptr,
                     synth::client::ActivationTriggers::ManualAction::toggle);
             }
-            if (periodic && !manual) (void)session->observe_world_context(std::move(snapshot));
+            if (periodic && !manual && !player_history) (void)session->observe_world_context(std::move(snapshot));
             next_context_publish = now + std::chrono::seconds{2};
         }
     } catch (const std::exception& error) {
@@ -1027,6 +1065,10 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
                                       : synth::adapters::LifecycleEvent::return_to_main_menu);
         break;
     }
+    case F4SE::MessagingInterface::kPostSaveGame:
+        // F4SEVR reports the finished write of a save; the pump sends the one best-effort signal.
+        save_created_pending.store(true, std::memory_order_release);
+        return;
     case F4SE::MessagingInterface::kGameDataReady:
         action = lifecycle.handle(synth::adapters::LifecycleEvent::game_data_ready);
         break;

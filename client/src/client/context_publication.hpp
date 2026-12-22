@@ -414,6 +414,28 @@ public:
             result.push_back("context.vr_journal.v1");
         if (variant == core::RuntimeVariant::vr && quest_events_available && result.size() < capabilities_max)
             result.push_back("context.vr_journal.v2");
+        // VR player events (level, combat end, party changes) and the remarks on them, from the same runtime-neutral samples
+        // as flat. One atomic offer under the VR token; an older server ignores it. Listed after every existing VR entry.
+        if (variant == core::RuntimeVariant::vr && result.size() + 4 <= capabilities_max)
+            result.insert(result.end(), {"context.player_events", "context.vr_player_events.v1", "dialogue.player_reactions",
+                "dialogue.party_reactions"});
+        // Server-picked speakers and world reactions ride on the VR world event grant.
+        if (variant == core::RuntimeVariant::vr && world_events_available && result.size() < capabilities_max &&
+            std::ranges::find(result, "context.world_events.vr.v1") != result.end())
+            result.push_back("dialogue.event_comments");
+        // Advertised only for the INI opt-in, as on flat.
+        if (variant == core::RuntimeVariant::vr && companion_comments && result.size() < capabilities_max &&
+            std::ranges::find(result, "context.vr_player_events.v1") != result.end())
+            result.push_back("dialogue.companion_combat_comments");
+        // F4SEVR reports each finished save (kPostSaveGame), as on flat. session.save_rollback stays flat until the message
+        // box's VR address is verified in a headset.
+        if (variant == core::RuntimeVariant::vr && result.size() < capabilities_max)
+            result.push_back("session.save_created");
+        // Automatic sleep and wait diaries from the observer quest's rest edges (SYNTHVRObservations.esp).
+        if (variant == core::RuntimeVariant::vr && rest_events_available && result.size() + 2 <= capabilities_max) {
+            result.push_back("diary.automatic.sleep");
+            result.push_back("diary.automatic.wait");
+        }
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

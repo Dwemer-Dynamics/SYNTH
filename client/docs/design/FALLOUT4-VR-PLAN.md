@@ -276,6 +276,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Performance | bounded queues and synthetic dense snapshots | frame-time captures in minimal and heavy modlist profiles |
 | Compatibility | fake optional-interface version/readiness paths | Profiles A-E, with exact modlist/dependency versions |
 | Recovery | server/audio/input dependency fault injection | WSL/server/SteamVR/controller loss and safe recovery |
+| Context and events | implemented, headset proof pending: player events, player/party/world reactions, opt-in companion combat remarks (`context.vr_player_events.v1`), save signal, observer-quest sleep/wait diaries | level-up, combat end, party change, furniture remark, sleep/wait diary and save signal on `1.2.72` |
 
 No row may inherit `IN-GAME PROVEN` from flat Fallout 4. VR proof is independently required.
 
@@ -290,6 +291,10 @@ The SYNTH server keeps one Fallout 4 world/memory product but receives:
 - optional sanitized mod-environment fingerprint for compatibility evidence.
 
 The server stores runtime variant with sessions/playthroughs and filters actions by capabilities.
+VR context stays narrower than flat where the headset has no verified source: book and note text,
+note read/share, quest tracking and quest reactions, observed and overheard dialogue, combat
+contacts, enemy awareness, the detail/perk/illness/magazine/speech world events and save rollback
+remain flat only until their VR addresses or layouts are verified.
 Memory is not automatically split between flat and VR when canonical player/playthrough identity is
 the same, but rollback/save identity must prevent accidental cross-profile mutation. The management
 UI displays runtime lane and disables unavailable configuration rather than pretending parity.
