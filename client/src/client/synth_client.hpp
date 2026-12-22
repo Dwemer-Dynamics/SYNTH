@@ -1054,7 +1054,10 @@ public:
                 std::memory_order_release);
             const bool inventory_support = supported_init && (action_inventory_support || status->code == "init_inventory_512_accepted") &&
                 std::ranges::find(options_.capabilities, "context.inventory_512") != options_.capabilities.end();
-            extended_inventory_negotiated_.store(inventory_support, std::memory_order_release);
+            // VR 1.2.72 takes 512 rows with its own inventory acknowledgement; that implies no flat feature.
+            extended_inventory_negotiated_.store(inventory_support || (vr_equipment &&
+                std::ranges::find(options_.capabilities, "context.inventory_512") != options_.capabilities.end()),
+                std::memory_order_release);
             const bool actor_support = supported_init && (action_inventory_support || inventory_support || status->code == "init_actor_events_accepted") &&
                 std::ranges::find(options_.capabilities, "context.actor_events") != options_.capabilities.end();
             // Keep flat inventory and quest status implications isolated from the narrow VR grant.
@@ -1841,7 +1844,7 @@ private:
                 .body = std::move(body),
                 .timeout_ms = 8'000,
                 .accept = "application/json",
-                .maximum_response_bytes = inspection ? 524288U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = inspection ? 524288U : route == "settings/globals" ? 4096U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
 #if !defined(SYNTH_WITH_F4SEVR)
             request.common = common;

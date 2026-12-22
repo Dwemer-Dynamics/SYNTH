@@ -264,7 +264,8 @@ public:
             request.method != HttpMethod::post || request.content_type != "application/json" ||
             request.accept != "application/json" || request.body.empty() || request.body.size() > (reader ? 1024U : recent ? 2048U : profile ? 20480U : 4096U) ||
             request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
-            !request.maximum_response_bytes || request.maximum_response_bytes > (known ? 32768U : inspection ? 524288U : recent || globals ? 2048U : reader ? 512U * 1024U : profile ? 131072U : 16384U) ||
+            !request.maximum_response_bytes || request.maximum_response_bytes > (known ? 32768U : inspection ? 524288U :
+                request.target == "/api/v1/settings/globals" ? 4096U : recent || globals ? 2048U : reader ? 512U * 1024U : profile ? 131072U : 16384U) ||
             !supports_direct_menu()) return {TransportFailure::protocol_error, {}};
         return send_impl(request, cancelled, true);
     }

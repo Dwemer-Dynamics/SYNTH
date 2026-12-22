@@ -609,6 +609,9 @@
         primarySlot = npc?.active || npc?.dead ? 'talk' : 'npcActivate';
         byId('master-menu-server').textContent = data.server ? 'Connected' : 'Not connected';
         byId('master-menu-server').classList.toggle('offline', !data.server);
+        // Shown as text only; a missing or over-long version leaves the footer line blank.
+        const modVersion = typeof data.modVersion === 'string' && data.modVersion.length <= 64 ? data.modVersion : '';
+        byId('plugin-version').textContent = modVersion ? 'Mod ' + modVersion : '';
         byId('target').hidden = !wheelReady;
         byId('fallback').hidden = wheelReady;
         byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';

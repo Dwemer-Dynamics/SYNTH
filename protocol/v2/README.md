@@ -57,9 +57,19 @@ Only a successful matching reply acknowledges this explicit read. No capability 
 A missing route, stale owner or malformed reply leaves the panel unavailable. Never retry via a proxy.
 Direct POST `/api/v1/settings/globals` reads a fixed snapshot. Send only `type=settings.globals.v1`,
 `session_id`, `playthrough_id`, `generation`, `context_request_id`, `context_sequence`, `opening`
-and `request_id`. A success echoes those fields with `ok=true`, eight boolean Background Life
-switches in `values` and `revision` (SHA-256 of the ordered JSON values). The revision identifies
-the displayed values only. Plain reads grant no edits.
+and `request_id`. A success echoes those fields with `ok=true`, `values` and `revision` (SHA-256
+of the ordered JSON values). `values` holds the eight boolean Background Life switches, then these
+global Chat and Context settings in this order, with the web Settings page keys and ranges:
+RECHAT_MODE (tight, conversational, group or random), ENFORCE_STRICT_RECHAT_RESPONSE,
+COMPACT_NPC_CONTEXT_HISTORY, SHORT_TERM_MEMORY_IN_COMPACT_CHAT, PROMPT_HEAD_MARKDOWN_ENABLED,
+RPG_COMMENTS_PARTY_CHANCE (0-100), GROUND_ITEMS_DESCRIPTIONS_ONLY, INVENTORY_ITEMS_DESCRIPTIONS_ONLY,
+ITEM_AUTO_DESCRIPTIONS_ENABLED, ITEM_AUTO_DESCRIPTIONS_PER_HOUR (1-120), HIDE_AMBIENT_COMBAT,
+POWER_AWARENESS_ENABLED, CONDITION_CONTEXT_ENABLED, NPC_PERCEPTION_ENABLED, PROMPT_TIMESTAMP,
+NPC_DRUNK_ENABLED, NPC_DRUNK_DRINKS (1-20), NPC_DRUNK_WINDOW_HOURS (1-24),
+NPC_DRUNK_DURATION_HOURS (1-24), NPC_DRUNK_VOICE, NPC_DRUNK_STUMBLE and SHORTER_NEARBY_ITEM_LIST.
+Unranged settings are
+booleans. An unset boolean is false, a stored number outside its range is clamped and an unknown
+choice reads as the default. The revision identifies the displayed values only. Plain reads grant no edits.
 
 The direct flat host may send `X-SYNTH-Globals-Favorites: positions-v1` on this route.
 Only a successful `settings.globals.v1` read with that exact preference may add `favorites`.
@@ -78,10 +88,14 @@ row versions, presence and values. Neither this revision nor the marker authenti
 Keep it in the host. Missing acknowledgement leaves the switches read-only.
 
 Save once against that receipt with the same POST, marker and owner fields, a fresh request_id,
-type=settings.globals.save.v1, expected (the acknowledged edit revision) and switches (eight ASCII
-digits, 0 off or 1 on, in this BGL_ order: ENABLED, AUTO_ENROLL, ENCOUNTERS, LIFE_ENABLED,
-LIFE_LETTERS, CONVERSATIONS, DRIVE, ECONOMY). No other fields. Limits remain 1024 and 2048 bytes.
-Under lock recheck the owner and revision and store changed booleans only. Success echoes the eight
+type=settings.globals.save.v1, expected (the acknowledged edit revision) and switches, the complete
+draft code: eight ASCII digits, 0 off or 1 on, in this BGL_ order: ENABLED, AUTO_ENROLL, ENCOUNTERS,
+LIFE_ENABLED, LIFE_LETTERS, CONVERSATIONS, DRIVE, ECONOMY; then, for each Chat and Context setting
+in the order above, ":" and one token: 0 or 1 for a boolean, the whole number for a range, or the
+zero-based option index for RECHAT_MODE. Tokens are 0 or 1 to 3 digits without a leading zero and
+must be in range. No other fields. Limits are 1024 request and 4096 response bytes.
+Under lock recheck the owner and revision and store changed values only, through the same
+validation as the web Settings page. Success echoes the eight
 owner fields including the save type plus ok, values, revision and a fresh edit revision. Accept
 only exact desired values. On failure or lost acknowledgement discard and refresh before retrying.
 No new init grants, VR access, profile data, client-selected keys or credentials.
@@ -1237,8 +1251,9 @@ This contract is not proof of native consumption, magic effects or game stabilit
 
 VR 1.2.72 v2 may request `action.equip_item` and `action.unequip_item` together with
 `action.inventory_observation` and `dialogue.turn_ownership`. Only that complete set
-and `init_action_inventory_accepted` enable VR single-actor equipment receipts (32 rows).
-The VR acknowledgement grants no extended inventory, event, transfer or consumption features.
+and `init_action_inventory_accepted` enable VR single-actor equipment receipts (32 rows, or
+512 when the init also listed `context.inventory_512`).
+The VR acknowledgement grants no event, transfer or consumption features.
 
 For v2 flat init requesting both `action.inventory_observation` and
 `dialogue.turn_ownership`, `init_action_inventory_accepted` acknowledges the
@@ -1277,8 +1292,11 @@ Optional v2 flat capability `context.inventory_512` permits up to 512 observed
 inventory rows per actor. A complete, correlated init start/status/end response
 with `init_inventory_512_accepted` acknowledges this extension and the existing
 actor/player/quest features individually requested by that same init. It does not
-enable unrequested features. VR, v1, missing-capability, malformed/failed init and
-older acknowledgements retain the 32-row wire limit. Every new generation resets
+enable unrequested features. VR 1.2.72 may list it with its VR equipment manifest;
+there `init_action_inventory_accepted` or `init_vr_exchange_inventory_accepted`
+acknowledges it, and it implies no flat feature. Other VR runtimes, v1,
+missing-capability, malformed/failed init and older acknowledgements retain the
+32-row wire limit. Every new generation resets
 negotiation. Server ingress also requires the initialized session's exact capability
 manifest; a context cannot add the extension after initialization.
 
@@ -1942,7 +1960,7 @@ slotted choices plus the current row. Page locally within one revision. No dialo
 A flat v2 init listing action.worn_gear.v1, action.unequip_item, action.inventory_observation
 and dialogue.turn_ownership can receive worn_gear=true in its inventory acknowledgement.
 VR 1.2.72 v2 instead lists action.vr_worn_gear.v1 alongside the full VR equipment set.
-It requires both init_action_inventory_accepted and worn_gear=true. The 32-row limit still applies.
+It requires both init_action_inventory_accepted and worn_gear=true. The row limit is 32, or 512 with context.inventory_512.
 The runtime-specific markers are mutually exclusive. Older servers ignore the VR marker.
 Only then may unequip_item use arguments.worn, an ordered array of 2 to 10 distinct exact
 0xXXXXXXXX:Name selectors with no target or other arguments. Single item strings remain unchanged.
