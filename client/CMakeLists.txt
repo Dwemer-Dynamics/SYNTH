@@ -236,6 +236,7 @@ if(SYNTH_BUILD_VR)
     src/fallout/vr/VrSubtitles.h src/fallout/vr/VrSubtitles.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrFrik.h src/fallout/vr/VrFrik.cpp
     src/fallout/vr/VrGestures.h src/fallout/vr/VrGestures.cpp)
+  target_sources(SYNTHVR PRIVATE src/fallout/vr/VrStatus.h src/fallout/vr/VrStatus.cpp)
   target_link_libraries(SYNTHVR PRIVATE synth_core CommonLibF4::CommonLibF4 winhttp xaudio2 winmm
     shell32 windowscodecs ole32 oleaut32 gdi32 bcrypt)
   target_link_libraries(SYNTHVR PRIVATE gdiplus)

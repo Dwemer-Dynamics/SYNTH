@@ -43,8 +43,9 @@ The plugin refuses to run on any other build.
 | VR | `SYNTH-FO4VR.zip` | Fallout 4 VR `1.2.72` | F4SEVR `0.6.21` | VR Address Library `v1.13.1` |
 
 Optional on the flat lane: **F4SE Menu Framework** adds native SYNTH pages (Hotkeys, Auto
-Activate, Behavior, Sound, Tools). SYNTH ships no MCM config. Without the framework, and always
-in VR, everything is configured through the INI.
+Activate, Behavior, Sound, Tools). The flat package ships no MCM config. Without the framework,
+everything is configured through the INI. In VR, the INI or optional MCM VR pages (see
+`packaging/README-vr.txt`).
 
 ## Package contents
 

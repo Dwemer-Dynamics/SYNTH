@@ -808,7 +808,8 @@ SynthUi.page('settings', ctx => {
         status(transferStatus, 'Changes staged. Use Save All to save them or Discard to undo.');
     });
 
-    const render = (definitions, values, connectors, favorites, profiles) => {
+    // vrOff: settings the connected Fallout 4 VR game cannot use; empty unless VR is the connected lane.
+    const render = (definitions, values, connectors, favorites, profiles, vrOff) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
         const shortcuts = h('div', {class: 'st-jumps'});
@@ -848,6 +849,13 @@ SynthUi.page('settings', ctx => {
                         made.control,
                         definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
                         h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
+                    // Shown but locked, so it stays out of search, Common and import. Flat play still uses the saved value.
+                    if (vrOff.has(key)) {
+                        for (const control of node.querySelectorAll('input, select, textarea, button')) control.disabled = true;
+                        node.classList.add('is-vr-unavailable');
+                        node.querySelector('.st-row-head').append(h('span', {class: 'st-tag', text: 'Flat Only',
+                            title: 'Fallout 4 VR is connected and cannot use this feature.'}));
+                    }
                     const item = valueOf[key];
                     made.write(chance && item.invalid_saved ? invalidSaved : item?.value ?? definition.default);
                     if (configVersioned && validRevision(item?.revision) && Object.hasOwn(item, 'value')) {
@@ -1073,8 +1081,12 @@ SynthUi.page('settings', ctx => {
         }
         status(statusLine, '');
         configVersioned = values.revision_version === 1;
+        const vr = values.runtime_lane === 'vr' && Array.isArray(values.vr_unavailable);
+        if (vr) panelsBox.before(h('p', {class: 'synth-status', role: 'status',
+            text: 'Fallout 4 VR is connected. Settings marked Flat Only work in flat Fallout 4 only.'}));
         render(Array.isArray(schema.entity?.settings) ? schema.entity.settings : [], Array.isArray(values.items) ? values.items : [],
-            Array.isArray(connectors.items) ? connectors.items : [], favorites, Array.isArray(profiles.items) ? profiles.items : []);
+            Array.isArray(connectors.items) ? connectors.items : [], favorites, Array.isArray(profiles.items) ? profiles.items : [],
+            new Set(vr ? values.vr_unavailable : []));
         loadPresets();
     })();
 

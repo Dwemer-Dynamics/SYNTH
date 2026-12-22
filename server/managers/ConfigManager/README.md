@@ -11,6 +11,13 @@ Unassigned summaries, recollections, profile generation and Director tasks can u
 charges. Check saved assignments before enabling it. Dedicated Decisions and Small Background retain their own routing
 and feature switches. PipVision still requires a vision connector. Unnamed vision endpoints have no shared model identity.
 
+## Runtime lane
+
+`GET /api/v1/edit/config` also returns `runtime_lane` (`flat`, `vr` or null), the lane of the most recently updated
+active game session, and `vr_unavailable` (`RuntimeLaneSettings::VR_UNAVAILABLE`). While VR is connected the Settings
+page shows those settings greyed out and marked Flat Only. Their saved values are kept for flat play. When a VR lane
+opens one of those features, remove its keys from the list.
+
 ## Known NPCs
 
 The flat menu sends literal searches to `POST /api/v1/settings/known` with the current

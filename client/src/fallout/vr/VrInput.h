@@ -44,6 +44,8 @@ public:
     [[nodiscard]] Frame sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now);
     void reset() noexcept;
     [[nodiscard]] VrHand talk_hand() const noexcept;
+    // "left Touch, right absent" from the last binding check; empty before the first one.
+    [[nodiscard]] const std::string& controllers() const noexcept { return controllers_; }
 
     [[nodiscard]] static const VrTalkStatus& talk_status() noexcept;
     static void publish(VrTalkState state, VrHand hand = VrHand::none, std::string_view listener = {});
@@ -60,6 +62,7 @@ private:
     Clock::time_point next_proximity_{};
     bool removed_{};
     int worn_samples_{};
+    std::string controllers_;
 };
 
 }  // namespace synth::adapters

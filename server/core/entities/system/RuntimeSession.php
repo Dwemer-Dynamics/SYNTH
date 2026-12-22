@@ -27,4 +27,10 @@ final class RuntimeSession extends AbstractRuntimeSession
 
         return $row !== null && $row['state'] === 'active' && (int) $row['active_generation'] === $generation;
     }
+
+    /** The runtime lane ('flat' or 'vr') of the game that talked to the server last, or null when none is active. */
+    public static function connectedLane(?object $db): ?string
+    {
+        return RuntimeSessionDao::current($db)->latestActiveVariant();
+    }
 }
