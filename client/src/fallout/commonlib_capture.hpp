@@ -39,15 +39,10 @@ namespace synth::adapters::commonlib {
 inline std::function<bool(std::uint32_t)> conversation_hold_observer;
 inline std::function<std::optional<bool>(std::uint32_t)> explicit_wait_observer;
 inline constexpr std::size_t maximum_nearby_actors = 64;
-#if defined(SYNTH_WITH_F4SEVR)
-inline constexpr std::size_t maximum_inventory_items = 32;
-inline constexpr std::size_t maximum_inventory_copies = 128;
-inline constexpr std::size_t maximum_inventory_entries = 128;
-#else
+// Flat and VR share these caps; inventory_snapshot holds every read to the same time budget on both.
 inline constexpr std::size_t maximum_inventory_items = 512;
 inline constexpr std::size_t maximum_inventory_copies = 512;
 inline constexpr std::size_t maximum_inventory_entries = 1024;
-#endif
 inline constexpr std::size_t maximum_cell_references = 512;
 inline constexpr std::size_t maximum_nearby_items = 32;
 inline constexpr std::size_t maximum_points_of_interest = 16;
@@ -1086,18 +1081,18 @@ struct InventoryStatistics final {
 // A nonzero equipped_limit keeps only equipped weapons and armor, at most that many, and is always partial.
 template <class Clock = core::SnapshotClock>
 [[nodiscard]] inline std::pair<std::vector<core::InventoryItemSnapshot>, std::string> inventory_snapshot(
-    RE::TESObjectREFR& actor, [[maybe_unused]] typename Clock::time_point deadline = Clock::time_point::max(),
+    RE::TESObjectREFR& actor, typename Clock::time_point deadline = Clock::time_point::max(),
     std::size_t equipped_limit = 0) {
 #if defined(SYNTH_WITH_F4SEVR)
     if (!vr_inventory_ready) return {{}, "unavailable"};
 #endif
     if (actor.inventoryList == nullptr) return {{}, "unavailable"};
-#if !defined(SYNTH_WITH_F4SEVR)
+    // One read, one frame: at most 500 us under the list lock, then 2 ms naming rows (plus the one admitted row).
+    // Running out of budget makes the read partial; callers that act on an inventory require complete.
     const auto started = Clock::now();
     if (started >= deadline) return {{}, "unavailable"};
     const auto structure_deadline = std::min(started + std::chrono::microseconds{500}, deadline);
     const auto metadata_deadline = std::min(started + std::chrono::milliseconds{2}, deadline);
-#endif
     struct ItemCopy final {
         RE::BGSInventoryItem item;
         std::uint32_t count{};
@@ -1118,9 +1113,7 @@ template <class Clock = core::SnapshotClock>
         std::size_t inspected{};
         for (const auto& item : actor.inventoryList->data) {
             if (inspected++ == maximum_inventory_entries) { observation = "partial"; break; }
-#if !defined(SYNTH_WITH_F4SEVR)
             if (Clock::now() >= structure_deadline) { observation = "partial"; break; }
-#endif
             if (item.object == nullptr || item.stackData == nullptr) {
                 observation = "partial";
                 continue;
@@ -1131,9 +1124,7 @@ template <class Clock = core::SnapshotClock>
             std::size_t stacks{};
             auto stack = item.stackData;
             for (; stack != nullptr && stacks < 64; stack = stack->nextStack, ++stacks) {
-#if !defined(SYNTH_WITH_F4SEVR)
                 if (Clock::now() >= structure_deadline) { observation = "partial"; break; }
-#endif
                 const auto count=stack->GetCount();
                 if (count==0) continue;
                 if (count>2147483647U) { observation="partial";continue; }
@@ -1153,9 +1144,6 @@ template <class Clock = core::SnapshotClock>
                 copies.resize(first_copy); // A truncated/cyclic chain must not manufacture repeated instance rows.
                 if (stacks<64) break; // The shared row/time budget was exhausted, not the per-item stack limit.
             }
-#if defined(SYNTH_WITH_F4SEVR)
-            if (copies.size()==128) { observation="partial";break; }
-#endif
         }
     }
     // Prioritize the actual equipped stacks before the wire cap, without calling metadata under the list lock.
@@ -1167,11 +1155,9 @@ template <class Clock = core::SnapshotClock>
     result.reserve(std::min(copies.size(), maximum_inventory_items));
     for (auto& copy : copies) {
         if (result.size() == (equipped_limit != 0 ? equipped_limit : maximum_inventory_items)) { observation = "partial"; break; }
-#if !defined(SYNTH_WITH_F4SEVR)
         // Work-admission deadline, not preemption: finish an admitted bounded row, then stop.
         // Retained native copies live only in this call; never join rows captured in different frames.
         if (Clock::now() >= metadata_deadline) { observation = "partial"; break; }
-#endif
         auto& item = copy.item;
         auto plugin = origin_plugin(*item.object);
         if (plugin.empty()) { observation = "partial"; continue; }

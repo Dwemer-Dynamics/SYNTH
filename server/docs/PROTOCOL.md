@@ -245,7 +245,7 @@ synth.action.result.v2 result with a closed inventory object: canonical actor,
 items and complete/partial/unavailable observation. Unavailable requires no rows.
 The existing v1 result remains valid and unchanged. The extension requires
 action.inventory_observation, dialogue.turn_ownership and a positive original
-context_sequence. More than 32 rows additionally requires flat context.inventory_512;
+context_sequence. More than 32 rows additionally requires flat or VR 1.2.72 context.inventory_512;
 512 rows is the maximum and the existing request-byte limit still applies.
 
 The server binds observations to the stored EquipItem/UnequipItem intent, its
@@ -297,7 +297,8 @@ durable emitted routes, completed-parent admission and replay-safe decisions.
 
 V2 flat `context.inventory_512` is explicitly acknowledged by
 `init_inventory_512_accepted`. It allows 512 rows per actor under the existing
-1 MiB ingress budget; old peers and VR keep 32. Trimming stays partial and owned
+1 MiB ingress budget; VR 1.2.72 takes it with its VR equipment acknowledgement,
+old peers and other VR runtimes keep 32. Trimming stays partial and owned
 by the original snapshot. See protocol/v2/README.md for negotiation, byte-budget
 and incomplete native/prompt coverage boundaries.
 
@@ -945,6 +946,8 @@ uses the current v2 contract without changing schemas; see [QUEST-AWARE-KNOWLEDG
 The additive v2 `control.menu` capability permits a `control` event with `context_sequence: 0` and exactly `payload.setting` / `payload.value`. Settings are `status` (empty value), `mode` (the ten allowed mode identifiers, including `AUTOCHAT`), or `model_slot` (`"1"` through `"4"`). It uses normal initialized-session, generation, request replay and capability checks, and never advances the active dialogue turn. Preferences reuse existing `conf_opts` rows inside the session claim transaction. The terminal acknowledgement has status `control_state` and bounded detail `MODE|SLOT`.
 
 The additive `dialogue.everyone` capability adds setting `audience` (`normal` or `everyone`), status `control_audience` on a negotiated init or `control_state`, and paired `audience_intent: "everyone"` / `audience_reset_epoch` on Standard or Shout input. See [protocol/v2/README.md](../../protocol/v2/README.md) and [EVERYONE-AUDIENCE.md](EVERYONE-AUDIENCE.md).
+
+The additive `control.ai_quests` capability adds setting `ai_quests` (value `stop_all`): the flat Utilities card's Stop AI Quests. Every `control_state` for a client that offers it carries `ai_quests: {"stop_all": true}`; the answer to `ai_quests`/`stop_all` adds `stopped`, the number of AI quest activations removed, and leaves it out when the asking session is no longer the loaded game.
 
 For flat v2 name targeting, the optional `speech.text_origin.v1` grant distinguishes typed text from
 resent transcripts. See the [wire contract](../../protocol/v2/README.md) for older peers and memory fallback.

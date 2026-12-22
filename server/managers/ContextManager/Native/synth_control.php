@@ -10,6 +10,7 @@ function synth_control_valid_change($setting, $value): bool
         'model_mode' => \Synth\Managers\CharacterManager\ChatModes::validKey($value),
         'model_slot' => in_array($value, ['1','2','3','4'], true),
         'audience' => in_array($value, ['normal','everyone'], true),
+        'ai_quests' => $value === 'stop_all',
         default => false,
     };
 }
@@ -47,6 +48,11 @@ function synth_control_apply($db, array $event, ?\PgSql\Connection $connection =
     $value = $event['payload']['value'];
     if (!synth_control_valid_change($setting, $value)) throw new DomainException('invalid_control');
     if ($setting === 'status') return;
+    // Stop AI Quests runs after the claim commits, in ControlEvent::acknowledge, with its own world edit.
+    if ($setting === 'ai_quests') {
+        if (!in_array('control.ai_quests', $event['capabilities'] ?? [], true)) throw new DomainException('invalid_control');
+        return;
+    }
     if ($setting === 'mode' || $setting === 'audience') {
         require_once __DIR__.'/synth_audience_control.php';
         if ($connection === null) throw new LogicException('audience_gate_connection_required');

@@ -521,12 +521,11 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("capture crossed a native load boundary", flat)
         inventory = capture.split("inventory_snapshot(", 1)[1].split("struct QuestCapture", 1)[0]
         limits = capture.split("maximum_nearby_actors = 64;", 1)[1].split("maximum_cell_references", 1)[0]
-        vr_limits, flat_limits = limits.split("#else", 1)
-        self.assertIn("maximum_inventory_items = 32", vr_limits)
-        self.assertIn("maximum_inventory_copies = 128", vr_limits)
-        self.assertIn("maximum_inventory_items = 512", flat_limits)
-        self.assertIn("maximum_inventory_copies = 512", flat_limits)
-        self.assertIn("maximum_inventory_entries = 1024", flat_limits)
+        # Flat and VR share one set of caps and the same per-read time budget.
+        self.assertNotIn("SYNTH_WITH_F4SEVR", limits)
+        self.assertIn("maximum_inventory_items = 512", limits)
+        self.assertIn("maximum_inventory_copies = 512", limits)
+        self.assertIn("maximum_inventory_entries = 1024", limits)
         self.assertIn("started + std::chrono::microseconds{500}", inventory)
         self.assertIn("started + std::chrono::milliseconds{2}", inventory)
         self.assertIn('if (started >= deadline) return {{}, "unavailable"}', inventory)
