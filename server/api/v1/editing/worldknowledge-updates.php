@@ -18,6 +18,7 @@ declare(strict_types=1);
  * - DELETE edit/worldknowledge-updates/rules/{rule_id}
  * - POST   edit/worldknowledge-updates/reapply
  * - GET    edit/worldknowledge-updates  (and /updates)
+ * - GET    edit/worldknowledge-updates/milestones  (the playthrough's quest milestones and their append counts)
  * - POST   edit/worldknowledge-updates/updates  (and /manual)
  * - PATCH  edit/worldknowledge-updates/updates/{update_id}
  * - DELETE edit/worldknowledge-updates/updates/{update_id}
@@ -177,6 +178,20 @@ if (!function_exists('synthDispatchWorldKnowledgeUpdatesApi')) {
                 }
 
                 return ['status' => 405, 'allow' => 'GET, HEAD, DELETE', 'body' => ['ok' => false, 'error' => 'Method not allowed', 'code' => 'method_not_allowed']];
+            }
+
+            // Quest milestones of the active (or named) playthrough, newest first, with how many appends each caused.
+            if ($op === 'milestones') {
+                if (!in_array($method, ['GET', 'HEAD'], true)) {
+                    return ['status' => 405, 'allow' => 'GET, HEAD', 'body' => ['ok' => false, 'error' => 'Method not allowed', 'code' => 'method_not_allowed']];
+                }
+                $limit = filter_var($query['limit'] ?? 50, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 200]]);
+                $offset = filter_var($query['offset'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100000]]);
+                if ($limit === false || $offset === false) {
+                    return ['status' => 400, 'body' => ['ok' => false, 'error' => 'Invalid pagination parameters.', 'code' => 'invalid_parameter']];
+                }
+
+                return ['status' => 200, 'body' => ['ok' => true] + DynamicWorldKnowledgeAdmin::listMilestones($playthrough, $limit, $offset, $db)];
             }
 
             // 5. Updates / Manual Playthrough Facts

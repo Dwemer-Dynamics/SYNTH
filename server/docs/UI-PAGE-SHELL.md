@@ -245,7 +245,7 @@ the Event Log's two views (`components/roleplay-views.twig`) under the header:
   which the server checks again, and cannot be undone. Hidden types are saved on the server (the classic page's
   `synth_eventlog_hidden_types` key) and left out of the list (`exclude[type][]`, an edit API list parameter) unless the
   type filter names one.
-- `?section=roleplay&tab=adventure` (`roleplay-adventure.twig`, `assets/roleplay-adventure.js`): one chapter per game day
+- `?section=roleplay&tab=eventlog&view=adventure` (`roleplay-adventure.twig`, `assets/roleplay-adventure.js`): one chapter per game day
   from `/api/v1/roleplay/adventure`, picked from a calendar of the Fallout dates that hold story events.
 
   Browse recorded months without changing the chapter. Retry the selected day independently of the calendar.

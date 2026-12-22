@@ -145,6 +145,9 @@
     "menu_known_profiles": {
       "type": "boolean"
     },
+    "menu_known_cards": {
+      "type": "boolean"
+    },
     "menu_portraits": {
       "type": "boolean"
     },

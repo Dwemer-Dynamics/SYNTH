@@ -538,7 +538,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         'capability' => $capability,
         'actor' => $actor,
         'arguments' => (object)$arguments,
-        'deadline_ms' => $nativeTarget && $capability==='action.open_inventory' ? 120000 : ($nativeTarget && $capability==='action.attack' ? 5000 : ($capability==='action.barter' ? \Synth\Managers\ActionsManager\TradeOffer::DEADLINE_MS : 30000)),
+        'deadline_ms' => $nativeTarget && $capability==='action.open_inventory' ? 120000 : ($nativeTarget && $capability==='action.attack' ? 5000 : (in_array($capability, ['action.barter', 'action.take_caps_from_player'], true) ? \Synth\Managers\ActionsManager\TradeOffer::DEADLINE_MS : 30000)),
         'server_code' => $serverCode,
     ];
     if ($target !== null) {
@@ -829,6 +829,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
             $statusPayload['chat_suggestions'] = true;
         }
         if (in_array('menu.known_profiles.v2', $event['capabilities'], true)) $statusPayload['menu_known_profiles'] = true;
+        if (in_array('menu.known_profiles.v2', $event['capabilities'], true)
+            && in_array('menu.known_cards.v3', $event['capabilities'], true)) $statusPayload['menu_known_cards'] = true;
         if (in_array('menu.portrait.v1', $event['capabilities'], true)) $statusPayload['menu_portraits'] = true;
     }
     if ($rechatScene && ($event['runtime_variant'] ?? '') === 'flat'
