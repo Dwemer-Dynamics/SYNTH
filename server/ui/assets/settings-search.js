@@ -25,7 +25,7 @@
 
     const current = source => available(source.link) && source.link.href === source.href;
 
-    // The roleplay gallery also uses pipvision. Only configuration links lead to the workbench.
+    // Only configuration links lead to the workbench.
     const configurationTab = (link, root) => {
         if (!root?.dataset.uiBase || !available(link) || link.origin !== location.origin) return;
         const address = new URL(link.href);
