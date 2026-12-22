@@ -7,8 +7,8 @@
         "Controls": [
             {
                 "Chat & Tools": [
-                    ["Hotkeys.TalkToNPC", "Chatbox", "keybind", "Open text chat with your targeted or nearest NPC. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ToggleVoice", "Hold To Talk", "keybind", "Hold to speak to your targeted or nearest NPC. Needs Enable Hold To Talk on Voice & Audio. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.TalkToNPC", "Chat", "keybind", "Open text chat with your targeted or nearest NPC. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ToggleVoice", "Push-to-Talk", "keybind", "Hold to speak to your targeted or nearest NPC. Needs Enable Push-to-Talk on Voice & Audio. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.StopTalking", "Halt AI Actions", "keybind", "Stop active AI speech, replies, and actions at once. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Open the SYNTH control menu. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Mute or unmute Open Mic for this session without saving. Unbound by default.", 0.0, 255.0, 1.0]
@@ -16,7 +16,7 @@
             },
             {
                 "NPC Controls": [
-                    ["Hotkeys.ManualActivate", "Manual AI Activate", "keybind", "Activate AI for the targeted NPC. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ManualActivate", "Activate NPC", "keybind", "Activate AI for the targeted NPC. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.PipVision", "Use PipVision", "keybind", "Tap: store this scene. Double-tap: set the targeted NPC's portrait. Hold: nearest NPC describes the scene. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.WriteDiary", "Write NPC Diary", "keybind", "Aim at an NPC and press to have them write a diary entry. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.CancelConversation", "Cancel Conversation", "keybind", "End the current conversation and drop pending replies while keeping SYNTH running. Unbound by default.", 0.0, 255.0, 1.0],
@@ -30,10 +30,10 @@
                 "Playback": [
                     ["Audio.VoiceVolume", "AI Voice Volume", "integer", "Volume of AI NPC voices.", 0.0, 100.0, 5.0],
                     ["Audio.HeadVoiceVolume", "Narrator & Player Volume", "integer", "Narrator and player voice volume, relative to AI Voice Volume. 100% keeps the same level.", 0.0, 200.0, 5.0],
-                    ["Audio.Enable3DPlayback", "Enable 3D Audio Playback", "toggle", "Play each NPC's voice from their position. Off plays voices centred."],
+                    ["Audio.Enable3DPlayback", "Directional Audio", "toggle", "Play each NPC's voice from their position. Off plays voices centred."],
                     ["Audio.DuckMusic", "Lower Music During Speech", "toggle", "Lower game music while AI voices play."],
-                    ["Audio.Muffle", "Muffle NPC Speech", "toggle", "Soften 3D NPC voices behind obstacles and underwater."],
-                    ["Behavior.PauseDialogueOnMenu", "Pause Dialogue In Menus", "toggle", "Pause AI speech while menus or the Pip-Boy are open."]
+                    ["Audio.Muffle", "Muffle Obstructed Voices", "toggle", "Soften 3D NPC voices behind obstacles and underwater."],
+                    ["Behavior.PauseDialogueOnMenu", "Pause In Menus", "toggle", "Pause AI speech while menus or the Pip-Boy are open."]
                 ],
                 "Distance & Timing": [
                     ["Audio.DistanceScale", "AI Voice Distance Scale", "decimal", "How loud AI voices stay at a distance.", 0.1, 20.0, 0.1],
@@ -47,13 +47,13 @@
             {
                 "Voice & Face": [
                     ["Audio.AnimationResolution", "Resolution Of Lip Animations", "integer", "How often mouth shapes update. Lower values are smoother and use more CPU.", 50.0, 1500.0, 50.0],
-                    ["Audio.AnimationIntensity", "Intensity Of Lip Animations", "decimal", "Strength of mouth movement while NPCs speak. Lower this if mouths open too wide.", 0.0, 3.0, 0.1],
+                    ["Audio.AnimationIntensity", "Lip-Sync Intensity", "decimal", "Strength of mouth movement while NPCs speak. Lower this if mouths open too wide.", 0.0, 3.0, 0.1],
                     ["Audio.HeadTracking", "Hold Head Tracking", "toggle", "Flat only. Keep speaking NPCs looking at each other for the whole exchange."],
                     ["Audio.HeadTrackingReleaseSeconds", "Head Tracking Release", "integer", "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.", 0.0, 60.0, 1.0]
                 ],
                 "Microphone": [
-                    ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "Input device for Hold To Talk and Open Mic. Press Refresh after plugging or unplugging a device."],
-                    ["Input.PushToTalkEnabled", "Enable Hold To Talk", "toggle", "Allow the Hold To Talk key on Controls to record your voice."],
+                    ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "Input device for Push-to-Talk and Open Mic. Press Refresh after plugging or unplugging a device."],
+                    ["Input.PushToTalkEnabled", "Enable Push-to-Talk", "toggle", "Allow the Push-to-Talk key on Controls to record your voice."],
                     ["OpenMic.Enabled", "Enable Open Mic", "toggle", "Listen for your voice automatically during gameplay."],
                     ["OpenMic.Muted", "Mute Open Mic", "toggle", "Saved preference to keep Open Mic muted. The Open Mic Mute key only mutes this session."],
                     ["OpenMic.Sensitivity", "Open Mic Sensitivity", "integer", "Volume needed to start recording. Higher values require louder speech.", 100.0, 10000.0, 100.0],

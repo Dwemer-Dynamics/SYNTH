@@ -202,6 +202,18 @@ struct VrSubtitlesConfig {
     std::uint32_t max_characters{};  // 0 keeps the whole line.
 };
 
+// Fallout 4 VR only. Experimental gestures ship off; FRIK is read only when it is installed.
+struct VrGesturesConfig {
+    bool operator==(const VrGesturesConfig&) const = default;
+    bool head_nod_shake{false};
+    bool wave{false};
+};
+
+struct VrFrikConfig {
+    bool operator==(const VrFrikConfig&) const = default;
+    bool enabled{true};
+};
+
 // Flat passive overlays. Invalid display preferences fall back independently.
 struct HudCorners {
     bool operator==(const HudCorners&) const = default;
@@ -225,6 +237,8 @@ struct Config {
     VrHapticsConfig vr_haptics{};
     VrWristConfig vr_wrist{};
     VrSubtitlesConfig vr_subtitles{};
+    VrGesturesConfig vr_gestures{};
+    VrFrikConfig vr_frik{};
 };
 
 struct FileRevision {
@@ -646,6 +660,12 @@ inline void apply(Config& config,
         config.vr_subtitles.arrows = parse_bool(value, qualified);
     else if (section == "VRSubtitles" && key == "MaxCharacters")
         config.vr_subtitles.max_characters = parse_range(value, 0, 4096, qualified);
+    else if (section == "VRGestures" && key == "HeadNodShake")
+        config.vr_gestures.head_nod_shake = parse_bool(value, qualified);
+    else if (section == "VRGestures" && key == "Wave")
+        config.vr_gestures.wave = parse_bool(value, qualified);
+    else if (section == "VRFrik" && key == "Enabled")
+        config.vr_frik.enabled = parse_bool(value, qualified);
     else
         throw ConfigError{"unknown configuration key: " + qualified};
 }
@@ -671,6 +691,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "PipVision" && section != "Quests" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" && section != "Menu" &&
+                section != "VRGestures" && section != "VRFrik" &&
                 section != "Audio" && section != "Speech" && section != "OpenMic" && section != "Tools" &&
                 section != "VRHaptics" && section != "VRWrist" && section != "VRSubtitles" &&
                 section != "Actions" && section != "Dialogue") {

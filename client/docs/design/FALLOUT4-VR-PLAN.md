@@ -211,6 +211,16 @@ capabilities include skeleton readiness, fingertip position, handedness-relative
 Pip-Boy/config visibility, and configuration-menu integration. Missing/old FRIK falls back to
 native HMD/controller behavior. SYNTH never manipulates the FRIK skeleton directly.
 
+Status 2026-12-21, implemented, headset proof pending: FRIK is GPL-3.0 and its API header carries no
+separate license, so SYNTH does not copy it. `fallout/vr/VrFrik.cpp` resolves the exported
+`FRIKAPI_V2_GetApi` table at runtime with SYNTH's own slot declarations, checks the table size and
+version, and reads only skeleton readiness, wrist Pip-Boy state, current hand pose (as empty or
+holding) and, from table version 3, tracked hand transforms. `[VRFrik] Enabled` (default true) turns
+it off. Experimental `[VRGestures]` head nod/shake replies and wave greetings (both off by default)
+use OpenVR HMD/controller poses and FRIK hand state when present. `action.take_held_item` stays
+rejected on VR: FRIK exposes no grabbed-object query and no Fallout 4 VR grab API with a confirmed
+license is integrated.
+
 ### Profile C: Mad God's Overhaul
 
 Test the current Fallout 4 VR Mad God's Overhaul Wabbajack release (`2.0.2` at research time) in a
@@ -292,6 +302,8 @@ The SYNTH server keeps one Fallout 4 world/memory product but receives:
 - `runtime_variant: "flat" | "vr"`;
 - exact client/runtime versions;
 - input, presentation, context, action, FRIK, and VR runtime capabilities;
+  (2026-12-21: FRIK presence and API version are logged by SYNTHVR at session start, not yet sent to
+  the server; no server feature consumes them. The active OpenVR/OpenXR runtime is not reported.)
 - optional sanitized mod-environment fingerprint for compatibility evidence.
 
 The server stores runtime variant with sessions/playthroughs and filters actions by capabilities.

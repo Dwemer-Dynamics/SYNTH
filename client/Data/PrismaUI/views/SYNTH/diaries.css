@@ -473,3 +473,58 @@
 }
 #synth-diaries-panel .panel-controls .btn-refresh { min-width: 85px; }
 #synth-diaries-panel .diaries-author-meta { color: var(--muted); }
+
+/* ---- Fallout 4 HUD skin: square near-black book, one hue, filled highlight on the focused row. ---- */
+#synth-diaries-panel { font-family: var(--fo-font); color: var(--text); background: var(--panel-bg); border-radius: 0; box-shadow: 0 10px 42px #0009; }
+#synth-diaries-panel .panel-header { position: relative; background: var(--surface-raised); border-bottom: 0; }
+#synth-diaries-panel .panel-header::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    border: solid var(--frame);
+    border-width: 0 1px 1px;
+    pointer-events: none;
+}
+#synth-diaries-panel .panel-title { font-family: var(--fo-font); font-weight: 700; color: var(--fo); text-transform: uppercase; }
+#synth-diaries-panel .diaries-book-title { color: var(--fo); letter-spacing: .1em; text-transform: uppercase; }
+#synth-diaries-panel .panel-controls button,
+#synth-diaries-panel .btn-retry,
+#synth-diaries-panel .diaries-author {
+    border-radius: 0;
+    background: var(--surface-raised);
+    color: var(--text);
+    transition: none;
+}
+#synth-diaries-panel .panel-controls button { border-color: var(--frame); }
+#synth-diaries-panel .panel-controls button:is(:hover, :focus),
+#synth-diaries-panel .btn-close:is(:hover, :focus),
+#synth-diaries-panel .btn-retry:is(:hover, :focus),
+#synth-diaries-panel .diaries-author:is(:hover, :focus) {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+    outline: none;
+}
+#synth-diaries-panel .diaries-author:is(:hover, :focus) .diaries-author-meta { color: var(--fo-ink); }
+#synth-diaries-panel .diaries-author.is-selected { background: var(--wash); border-color: var(--frame); color: var(--fo); box-shadow: inset 3px 0 var(--fo); }
+#synth-diaries-panel .diaries-author.is-selected:is(:hover, :focus) { background: var(--fo); color: var(--fo-ink); }
+#synth-diaries-panel .diaries-authors { border-right-color: var(--frame); }
+#synth-diaries-panel .panel-body::-webkit-scrollbar-track { background: rgba(var(--fo-rgb), .06); }
+#synth-diaries-panel .panel-body::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); border-radius: 0; }
+#synth-diaries-panel .panel-body::-webkit-scrollbar-thumb:hover { background: var(--fo); }
+#synth-diaries-panel .panel-body::before { background: linear-gradient(to bottom, rgba(1, 8, 4, .92), transparent); }
+#synth-diaries-panel .panel-body::after { background: linear-gradient(to top, rgba(1, 8, 4, .92), transparent); }
+#synth-diaries-panel .diary-entry.player, #synth-diaries-panel .diary-entry.npc { background: transparent; border-left-color: var(--frame); }
+#synth-diaries-panel .diary-entry.player .entry-speaker, #synth-diaries-panel .diary-entry.npc .entry-speaker,
+#synth-diaries-panel .entry-speaker { color: var(--fo); }
+#synth-diaries-panel .diary-day { color: var(--muted); border-bottom-color: var(--frame); letter-spacing: .1em; text-transform: uppercase; }
+#synth-diaries-panel .entry-text { color: var(--text); }
+#synth-diaries-panel .loading-spinner { border-color: var(--line); border-top-color: var(--fo); }
+#synth-diaries-panel .diaries-author .list-portrait { border: 1px solid var(--frame); }
+#synth-diaries-panel .diary-entry { border-radius: 0; }
+#synth-diaries-panel .diary-entry:hover { background: rgba(var(--fo-rgb), .06); }
+#synth-diaries-panel .panel-header::after { left: 12px; right: 12px; }
+#synth-diaries-panel .diaries-author.is-selected:is(:hover, :focus) { box-shadow: inset 3px 0 var(--fo-ink); }

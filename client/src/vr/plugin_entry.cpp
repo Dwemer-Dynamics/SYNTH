@@ -9,6 +9,8 @@
 #include "fallout/vr/vr_fallout_runtime.hpp"
 #include "fallout/vr/VrJournal.h"
 #include "fallout/vr/VrDashboard.h"
+#include "fallout/vr/VrFrik.h"
+#include "fallout/vr/VrGestures.h"
 #include "fallout/vr/VrExchange.h"
 #include "fallout/vr/vr_resurrections.hpp"
 #include "fallout/vr/VrWorldEvents.h"
@@ -83,6 +85,7 @@ synth::adapters::VrDashboard dashboard;
 // The wrist panel's listener for the current recording, and the last frame's exchange prompt state.
 std::string wrist_listener;
 bool exchange_prompting{};
+synth::adapters::VrGestures vr_gestures;
 synth::presentation::CommonlibFaceAnimation face_animation;
 synth::presentation::SpeechFacingOnce speech_facing;
 
@@ -228,6 +231,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     VrInventory::resetSession();
     synth::adapters::commonlib::FlatOrderAction::retire();
     dashboard.reset();
+    vr_gestures.reset();
     exchange_receipt.reset();
     returns.reset();
     world_events.reset();
@@ -518,6 +522,7 @@ void pump_runtime_impl() {
         const auto& configuration = session->configuration();
         const auto runtime_paused = configuration.behavior.pause_dialogue_in_menus && menu_mode;
         session->set_runtime_paused(runtime_paused);
+        synth::adapters::vrFrik.configure(configuration.vr_frik.enabled);
         session->observe_game_frame(menu_mode);
         track_control_status();
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
@@ -601,6 +606,10 @@ void pump_runtime_impl() {
             session->submit_autochat_departure(*probe,observed);
         }
         const auto playback_frame = session->playback_frame();
+        // [VRGestures]: an NPC line spoken to the player opens that NPC's head reply window.
+        if (playback_frame && playback_frame->facing && playback_frame->facing->listener.form_id == 0x14 &&
+            playback_frame->facing->speaker.form_id != 0x14)
+            vr_gestures.heard(playback_frame->facing->speaker.form_id, now);
         // The shared frame keeps FIFO, pause and scene admission; each validated caption is posted once.
         const auto caption = session->subtitle_frame(runtime->generation().value(), playback_frame,
                                                      runtime_paused || menu_mode, now);
@@ -751,6 +760,31 @@ void pump_runtime_impl() {
                 if (sent) VrWrist::sent(std::move(listener), false);
             } else {
                 present_notification("SYNTHVR: copy 1-4096 characters to the clipboard first");
+            }
+        }
+        // [VRGestures] (experimental, off): a finished nod, shake or wave is one silent line to the NPC in view.
+        if (configuration.vr_gestures.head_nod_shake || configuration.vr_gestures.wave) {
+            using Frik = synth::adapters::VrFrik;
+            const auto& frik = synth::adapters::vrFrik;
+            const auto* body = RE::PlayerCharacter::GetSingleton();
+            // With FRIK a hand holding anything cannot wave; without it, a drawn weapon blocks every gesture.
+            const bool hands_busy = frik.present() && (frik.grip(Frik::Hand::left) == Frik::Grip::holding ||
+                                                       frik.grip(Frik::Hand::right) == Frik::Grip::holding);
+            const bool blocked = regular_dialogue_blocked || menu_mode || player_in_combat || voice_capture_down ||
+                session->playback_frame().has_value() || !body || body->GetWeaponMagicDrawn() || frik.wristPipboyOpen();
+            if (const auto gesture = vr_gestures.sample(configuration.vr_gestures, blocked, hands_busy, now);
+                gesture != synth::adapters::VrGestures::Signal::none) {
+                const auto* owner = session.get();
+                const auto generation = runtime->generation();
+                auto scene = runtime->capture_snapshot(now);
+                if (session.get() != owner || runtime->generation() != generation) return;
+                const auto actor = scene ? vr_gestures.recipient(*scene, gesture, now) : 0;
+                const auto target = actor ? session->prepare_external_prompt(scene, actor) : std::nullopt;
+                auto live = target ? runtime->capture_actor_snapshot(now, actor) : nullptr;
+                if (session.get() != owner || runtime->generation() != generation) return;
+                if (target && session->submit_prompt(std::move(live), *target,
+                                                     std::string{synth::adapters::VrGestures::line(gesture)}))
+                    vr_gestures.sent(gesture, now);
             }
         }
         // Keyboard and opt-in motion controls share the same interruption gates.
