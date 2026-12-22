@@ -57,9 +57,18 @@ Only a successful matching reply acknowledges this explicit read. No capability 
 A missing route, stale owner or malformed reply leaves the panel unavailable. Never retry via a proxy.
 Direct POST `/api/v1/settings/globals` reads a fixed snapshot. Send only `type=settings.globals.v1`,
 `session_id`, `playthrough_id`, `generation`, `context_request_id`, `context_sequence`, `opening`
-and `request_id`. A success echoes those fields with `ok=true`, eight boolean Background Life
-switches in `values` and `revision` (SHA-256 of the ordered JSON values). The revision identifies
-the displayed values only. Plain reads grant no edits.
+and `request_id`. A success echoes those fields with `ok=true`, `values` and `revision` (SHA-256
+of the ordered JSON values). `values` holds the eight boolean Background Life switches, then these
+global Chat and Context settings in this order, with the web Settings page keys and ranges:
+RECHAT_MODE (tight, conversational, group or random), ENFORCE_STRICT_RECHAT_RESPONSE,
+COMPACT_NPC_CONTEXT_HISTORY, SHORT_TERM_MEMORY_IN_COMPACT_CHAT, PROMPT_HEAD_MARKDOWN_ENABLED,
+RPG_COMMENTS_PARTY_CHANCE (0-100), GROUND_ITEMS_DESCRIPTIONS_ONLY, INVENTORY_ITEMS_DESCRIPTIONS_ONLY,
+ITEM_AUTO_DESCRIPTIONS_ENABLED, ITEM_AUTO_DESCRIPTIONS_PER_HOUR (1-120), HIDE_AMBIENT_COMBAT,
+POWER_AWARENESS_ENABLED, CONDITION_CONTEXT_ENABLED, NPC_PERCEPTION_ENABLED, PROMPT_TIMESTAMP,
+NPC_DRUNK_ENABLED, NPC_DRUNK_DRINKS (1-20), NPC_DRUNK_WINDOW_HOURS (1-24),
+NPC_DRUNK_DURATION_HOURS (1-24), NPC_DRUNK_VOICE and NPC_DRUNK_STUMBLE. Unranged settings are
+booleans. An unset boolean is false, a stored number outside its range is clamped and an unknown
+choice reads as the default. The revision identifies the displayed values only. Plain reads grant no edits.
 
 The direct flat host may send `X-SYNTH-Globals-Favorites: positions-v1` on this route.
 Only a successful `settings.globals.v1` read with that exact preference may add `favorites`.
@@ -78,10 +87,14 @@ row versions, presence and values. Neither this revision nor the marker authenti
 Keep it in the host. Missing acknowledgement leaves the switches read-only.
 
 Save once against that receipt with the same POST, marker and owner fields, a fresh request_id,
-type=settings.globals.save.v1, expected (the acknowledged edit revision) and switches (eight ASCII
-digits, 0 off or 1 on, in this BGL_ order: ENABLED, AUTO_ENROLL, ENCOUNTERS, LIFE_ENABLED,
-LIFE_LETTERS, CONVERSATIONS, DRIVE, ECONOMY). No other fields. Limits remain 1024 and 2048 bytes.
-Under lock recheck the owner and revision and store changed booleans only. Success echoes the eight
+type=settings.globals.save.v1, expected (the acknowledged edit revision) and switches, the complete
+draft code: eight ASCII digits, 0 off or 1 on, in this BGL_ order: ENABLED, AUTO_ENROLL, ENCOUNTERS,
+LIFE_ENABLED, LIFE_LETTERS, CONVERSATIONS, DRIVE, ECONOMY; then, for each Chat and Context setting
+in the order above, ":" and one token: 0 or 1 for a boolean, the whole number for a range, or the
+zero-based option index for RECHAT_MODE. Tokens are 0 or 1 to 3 digits without a leading zero and
+must be in range. No other fields. Limits are 1024 request and 4096 response bytes.
+Under lock recheck the owner and revision and store changed values only, through the same
+validation as the web Settings page. Success echoes the eight
 owner fields including the save type plus ok, values, revision and a fresh edit revision. Accept
 only exact desired values. On failure or lost acknowledgement discard and refresh before retrying.
 No new init grants, VR access, profile data, client-selected keys or credentials.

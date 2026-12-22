@@ -2,10 +2,37 @@
 #pragma once
 
 #include "protocol/json.hpp"
+#include <array>
 #include <atomic>
 #include <memory>
+#include <string_view>
 
 namespace synth::client {
+
+// The draft code shared with NativeGlobals.php: eight switch digits, then ":" and one token per setting
+// below (0 or 1, a whole number in range, or the option index). Order, keys and ranges are fixed.
+struct GlobalSetting {
+    std::string_view key;
+    std::uint64_t minimum, maximum;
+    std::array<std::string_view, 4> options{}; // Choices only.
+    bool flag{};
+};
+inline constexpr std::array<std::string_view, 8> globalSwitches{"BGL_ENABLED", "BGL_AUTO_ENROLL",
+    "BGL_ENCOUNTERS", "BGL_LIFE_ENABLED", "BGL_LIFE_LETTERS", "BGL_CONVERSATIONS", "BGL_DRIVE", "BGL_ECONOMY"};
+inline constexpr std::array<GlobalSetting, 21> globalSettings{{
+    {"RECHAT_MODE", 0, 3, {"tight", "conversational", "group", "random"}},
+    {"ENFORCE_STRICT_RECHAT_RESPONSE", 0, 1, {}, true}, {"COMPACT_NPC_CONTEXT_HISTORY", 0, 1, {}, true},
+    {"SHORT_TERM_MEMORY_IN_COMPACT_CHAT", 0, 1, {}, true}, {"PROMPT_HEAD_MARKDOWN_ENABLED", 0, 1, {}, true},
+    {"RPG_COMMENTS_PARTY_CHANCE", 0, 100},
+    {"GROUND_ITEMS_DESCRIPTIONS_ONLY", 0, 1, {}, true}, {"INVENTORY_ITEMS_DESCRIPTIONS_ONLY", 0, 1, {}, true},
+    {"ITEM_AUTO_DESCRIPTIONS_ENABLED", 0, 1, {}, true}, {"ITEM_AUTO_DESCRIPTIONS_PER_HOUR", 1, 120},
+    {"HIDE_AMBIENT_COMBAT", 0, 1, {}, true}, {"POWER_AWARENESS_ENABLED", 0, 1, {}, true},
+    {"CONDITION_CONTEXT_ENABLED", 0, 1, {}, true}, {"NPC_PERCEPTION_ENABLED", 0, 1, {}, true},
+    {"PROMPT_TIMESTAMP", 0, 1, {}, true},
+    {"NPC_DRUNK_ENABLED", 0, 1, {}, true}, {"NPC_DRUNK_DRINKS", 1, 20},
+    {"NPC_DRUNK_WINDOW_HOURS", 1, 24}, {"NPC_DRUNK_DURATION_HOURS", 1, 24},
+    {"NPC_DRUNK_VOICE", 0, 1, {}, true}, {"NPC_DRUNK_STUMBLE", 0, 1, {}, true},
+}};
 
 struct NativeGlobals {
     std::uint64_t opening, generation, request;
@@ -22,6 +49,13 @@ struct NativeGlobals {
     [[nodiscard]] std::string unavailable() const;
     // Decode a bounded answer and compare every echoed owner field before publishing any switch.
     [[nodiscard]] std::string decode(std::string_view argBody, const json::Value::Object& argExpected);
+
+    // A complete draft code with every token in range.
+    [[nodiscard]] static bool validCode(std::string_view argCode);
+    // The draft code of a reply's values. Throws on a missing, extra, mistyped or out-of-range value.
+    [[nodiscard]] static std::string encode(const json::Value& argValues);
+    // The values the view shows for a valid draft code.
+    [[nodiscard]] static json::Value::Object project(std::string_view argCode);
 };
 
 }  // namespace synth::client

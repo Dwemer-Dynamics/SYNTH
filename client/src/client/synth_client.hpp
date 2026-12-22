@@ -1836,7 +1836,7 @@ private:
                 .body = std::move(body),
                 .timeout_ms = 8'000,
                 .accept = "application/json",
-                .maximum_response_bytes = inspection ? 524288U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = inspection ? 524288U : route == "settings/globals" ? 4096U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
 #if !defined(SYNTH_WITH_F4SEVR)
             request.common = common;
