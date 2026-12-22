@@ -383,6 +383,10 @@ public:
     [[nodiscard]] bool place_names_ready() const noexcept {
         return place_names_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // The Utilities Custom Location card (place_name actions, rides rpc.game): granted with place_names by place_editor.
+    [[nodiscard]] bool place_editor_ready() const noexcept {
+        return place_names_ready() && place_editor_negotiated_.load(std::memory_order_acquire);
+    }
     // Voice name addressing (speech.name_targeting.v1): flat v2 only, granted by an init that carried name_targeting.
     [[nodiscard]] bool name_targeting_ready() const noexcept {
         return name_targeting_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -729,6 +733,7 @@ public:
             speech_gestures_negotiated_.store(false, std::memory_order_release);
             object_npcs_negotiated_.store(false, std::memory_order_release);
             place_names_negotiated_.store(false, std::memory_order_release);
+            place_editor_negotiated_.store(false, std::memory_order_release);
             text_origin_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
@@ -877,6 +882,10 @@ public:
             // `/place` reads the position over game RPC, so the server grants it only with rpc.game listed (flat and VR).
             place_names_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->place_names &&
+                std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
+                std::memory_order_release);
+            place_editor_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->place_names && status->place_editor &&
                 std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
                 std::memory_order_release);
             agents_deactivate_negotiated_.store(framed_init && options_.protocol_version == 2 &&
@@ -1594,6 +1603,24 @@ public:
             turn_id = next_id("turn");
             generation = generation_;
             body = protocol_native::encode_place_name(context(request_id, turn_id), name, description);
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
+    }
+
+    // Network worker: one Custom Location card request (place_name with an action), on the `/place` lock. Unbound and never
+    // retried here: the card shows a lost answer as a failure, and a repeated create is refused as name_taken.
+    [[nodiscard]] RequestOutcome send_place_action(json::Value::Object payload) {
+        std::scoped_lock place_lock{place_name_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!place_editor_ready()) throw std::invalid_argument{"place actions are not negotiated"};
+            request_id = next_id("place-action");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = protocol_native::encode_place_action(context(request_id, turn_id), std::move(payload));
         }
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
     }
@@ -3496,6 +3523,7 @@ private:
     std::atomic_bool speech_gestures_negotiated_{};
     std::atomic_bool object_npcs_negotiated_{};
     std::atomic_bool place_names_negotiated_{};
+    std::atomic_bool place_editor_negotiated_{};
     std::mutex object_npc_mutex_;
     std::mutex place_name_mutex_;
     std::atomic_bool name_targeting_negotiated_{};

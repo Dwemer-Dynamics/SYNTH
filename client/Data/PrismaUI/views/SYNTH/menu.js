@@ -8,6 +8,9 @@
     let voiceRevision = 0;
     // The other Utilities cards' last native revisions, and Stop AI Quests' first press waiting for its second.
     let initRevision = 0, locationsRevision = 0, questsRevision = 0, questsArmedAt = 0;
+    // The Custom Location card: its last native revision, the place its fields were filled from, whether the player changed
+    // Size since, Remove's first press waiting for its second, and a press waiting for its answer.
+    let placeRevision = 0, placeFilledFor = 0, placeSizeChanged = false, placeRemoveArmedAt = 0, placePending = false, placeShownId = 0;
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
     const drawer = byId('chat-scene-drawer');
@@ -643,6 +646,7 @@
             byId(`${card}-start`).disabled = byId(`${card}-stop`).disabled = false;
         }
         byId('quests-stop').disabled = false;
+        clearPlace();
         life.clear();
         diaries.clear();
         endSaved('', false);
@@ -918,6 +922,8 @@
         for (const [action, id, label, help, icon] of [
             ['voiceUtilities', 'utilities-button', 'Utilities', 'Import game voices or stop an import.',
                 'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
+            ['placeUtilities', 'custom-location-button', 'Custom Location', "Name, rename or clear the place you're standing in.",
+                'M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z'],
             ['browserHome', 'browser-home-button', 'Server Home', 'View the target and Background Life here, or open the full dashboard in your browser.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators in your browser without changing the current speaker.',
@@ -953,11 +959,11 @@
                     life.open(true, {name: npc.name, read: can('backgroundLife'), click: event});
                     return;
                 }
-                if (action === 'voiceUtilities') {
+                if (action === 'voiceUtilities' || action === 'placeUtilities') {
+                    if (!can('voiceUtilities')) return;
                     utilitiesClick = event.detail ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
                     master.hidden = true;
-                    utilities.hidden = false;
-                    byId('utilities-back').focus();
+                    showUtilities(action === 'placeUtilities');
                     return;
                 }
                 destination = action;
@@ -994,13 +1000,13 @@
         byId('init-card').hidden = !can('initializeUtilities');
         byId('locations-card').hidden = !can('locationUtilities');
         byId('quests-card').hidden = !can('questStopUtilities');
+        byId('place-card').hidden = !can('placeUtilities');
         if (wheelReady && can('initialUtilities') && can('voiceUtilities')) {
             // A new DOM cannot compare click coordinates with the Settings launcher.
             utilitiesOpenedAt = performance.now();
             byId('voice-send').disabled = byId('voice-stop').disabled = true;
             byId('init-start').disabled = byId('locations-start').disabled = byId('quests-stop').disabled = true;
-            utilities.hidden = false;
-            byId('utilities-back').focus();
+            showUtilities(false);
         } else if (wheelReady) byId('target').click();
         else {
             master.hidden = false;
@@ -1119,9 +1125,157 @@
             'Could not stop AI quests. Load your game and try again.'][phase];
     }
 
+    // Utilities shows every card, or only Custom Location when its menu launcher opened it (CHIM 4's place-only window).
+    // Either way the card asks where the player stands, so it shows the place there.
+    const UTILITIES_FOOTER = byId('utilities-footer').textContent;
+    function showUtilities(placeOnly) {
+        utilities.classList.toggle('place-only', placeOnly);
+        byId('utilities-title').textContent = placeOnly ? 'Custom Location' : 'Utilities';
+        byId('utilities-footer').textContent = placeOnly ? 'Locations belong to this character and are known in every save.'
+            : can('placeUtilities') ? 'The tools close this menu and run while you play; Custom Location keeps it open. Stop keeps what was already sent.'
+            : UTILITIES_FOOTER;
+        utilities.hidden = false;
+        byId('utilities-back').focus();
+        if (!can('placeUtilities')) return;
+        placePending = true;
+        placeButtons();
+        command('placeLook');
+    }
+
+    const PLACE_TYPES = ['home', 'camp', 'settlement', 'city', 'bar', 'shop', 'farm', 'landmark'];
+    const PLACE_REMOVE = 'Remove', PLACE_CONFIRM = 'Confirm Remove';
+    const placeTypeBoxes = () => Array.from(byId('place-types').querySelectorAll('input[name="place-type"]'));
+    // Native PlaceReadback::Refusal order: what the server or the card refused, in the card's words.
+    const placeRefusals = ['The server refused the request.', 'Custom locations can only be saved outdoors.',
+        'SYNTH could not read your position here. Send Locations once, then try again.',
+        'The server cannot reach the game to read your position.', 'Another place already has that name.',
+        'No more places can be saved; remove one first.', 'That place no longer exists.',
+        'The server is not ready for this save yet. Try again in a moment.',
+        'Check the name (up to 80 characters) and the description (up to 1000).',
+        'The place shown here changed, so nothing was changed or removed. Check it and try again.'];
+    function disarmPlaceRemove() {
+        placeRemoveArmedAt = 0;
+        byId('place-remove').textContent = PLACE_REMOVE;
+    }
+    // While a press waits for its answer every place button waits too; Save Changes and Remove need a place shown.
+    function placeButtons(busy = placePending) {
+        byId('place-create').disabled = busy;
+        byId('place-rename').disabled = byId('place-remove').disabled = busy || !placeShownId;
+    }
+    function clearPlace() {
+        placeRevision = placeFilledFor = placeShownId = 0;
+        placeSizeChanged = placePending = false;
+        disarmPlaceRemove();
+        utilities.classList.remove('place-only');
+        byId('utilities-title').textContent = 'Utilities';
+        byId('utilities-footer').textContent = UTILITIES_FOOTER;
+        byId('place-card').hidden = true;
+        byId('place-name').value = byId('place-description').value = '';
+        byId('place-size').value = '1024';
+        for (const box of placeTypeBoxes()) box.checked = false;
+        byId('place-status').textContent = byId('place-usage').textContent = byId('place-detail').textContent = '';
+        byId('place-here').textContent = 'Looking for a custom location here...';
+        byId('place-create').textContent = 'Save Location';
+        placeButtons(false);
+    }
+    // Native Custom Location readback: the place whose radius holds the player's spot, and the last answer.
+    // The place's name, types and description are the player's own text, shown as plain text only.
+    function placeState({revision, phase, refusal, busy, hasPlace, placeId, name, description, tags, radius, count, limit}) {
+        if (!can('placeUtilities') || !fresh(revision, placeRevision) || !Number.isInteger(phase) || phase < 0 || phase > 8 ||
+            !Number.isInteger(refusal) || refusal < 0 || refusal >= placeRefusals.length || typeof busy !== 'boolean' ||
+            typeof hasPlace !== 'boolean' || !counted(placeId, radius, count, limit) || typeof name !== 'string' ||
+            typeof description !== 'string' || !Array.isArray(tags) || !tags.every(tag => PLACE_TYPES.includes(tag)) ||
+            (hasPlace && (!placeId || !name))) return;
+        placeRevision = revision;
+        // Any new state may be another place or another answer: a removal waiting for its second press is dropped.
+        disarmPlaceRemove();
+        placePending = busy;
+        placeShownId = hasPlace ? placeId : 0;
+        if (hasPlace) {
+            byId('place-here').textContent = name;
+            const types = tags.map(tag => tag.charAt(0).toUpperCase() + tag.slice(1)).join(', ');
+            byId('place-detail').textContent = types || 'No type';
+            // Standing in another place fills the fields with its values, so Save Changes edits it.
+            if (placeFilledFor !== placeId) {
+                placeFilledFor = placeId;
+                byId('place-name').value = name;
+                byId('place-description').value = description;
+                for (const box of placeTypeBoxes()) box.checked = tags.includes(box.value);
+                // A size set on the Locations page shows as the nearest card size; Save Changes keeps it unless Size changes.
+                const sizes = Array.from(byId('place-size').options);
+                byId('place-size').value = sizes.reduce((best, option) =>
+                    Math.abs(Number(option.value) - radius) < Math.abs(Number(best.value) - radius) ? option : best).value;
+                placeSizeChanged = false;
+            }
+        } else {
+            // Leaving a place whose values filled the fields clears them, so a new save starts empty, not as a copy of it.
+            if (placeFilledFor) {
+                byId('place-name').value = byId('place-description').value = '';
+                for (const box of placeTypeBoxes()) box.checked = false;
+                placeSizeChanged = false;
+            }
+            placeFilledFor = 0;
+            byId('place-here').textContent = phase === 7 && refusal === 1 ? 'Go outdoors to save a location.'
+                : phase <= 1 && !busy ? 'Looking for a custom location here...' : 'No custom location here.';
+            byId('place-detail').textContent = '';
+        }
+        byId('place-usage').textContent = limit ? `${count} of ${limit} used by this character` : '';
+        byId('place-status').textContent = busy ? 'Asking the server...'
+            : ['', '', '', '', 'Saved this custom location.', 'Saved the changes.', 'Removed.', placeRefusals[refusal],
+                'The server could not be reached.'][phase];
+        // Standing in a saved location, Save Changes leads and a new location is a separate action.
+        byId('place-create').textContent = hasPlace ? 'Add As New Location' : 'Save Location';
+        placeButtons();
+    }
+    // The ticked types as the comma-joined list the plugin reads, and the description with Windows line breaks made one.
+    const placeFields = () => ({name: byId('place-name').value, description: byId('place-description').value.replace(/\r\n?/g, '\n'),
+        types: placeTypeBoxes().filter(box => box.checked).map(box => box.value).join(',')});
+    byId('place-size').addEventListener('change', () => { placeSizeChanged = true; });
+    for (const [id, action] of [['place-create', 'placeCreate'], ['place-rename', 'placeUpdate'], ['place-remove', 'placeRemove']]) {
+        byId(id).onclick = event => {
+            if (!event.isTrusted || !document.hasFocus() || utilities.hidden || !session || destination || disconnected ||
+                pendingClose || !can('voiceUtilities') || !can('placeUtilities') || placePending || byId(id).disabled) return;
+            if (event.detail && utilitiesOpenedAt !== null && performance.now() - utilitiesOpenedAt < 800) return;
+            if (event.detail && utilitiesClick && event.timeStamp - utilitiesClick.time < 800 &&
+                Math.hypot(event.clientX - utilitiesClick.x, event.clientY - utilitiesClick.y) < 12) return;
+            if (action === 'placeCreate' && !byId('place-name').value.trim()) {
+                disarmPlaceRemove();
+                byId('place-status').textContent = 'Type a name of at most 80 characters first.';
+                byId('place-name').focus();
+                return;
+            }
+            // Forgetting a place cannot be undone in game: the first press only asks, and the second click of a double
+            // click is not the answer.
+            if (action === 'placeRemove') {
+                if (!placeRemoveArmedAt) {
+                    placeRemoveArmedAt = performance.now();
+                    byId(id).textContent = PLACE_CONFIRM;
+                    byId('place-status').textContent = `Press ${PLACE_CONFIRM} to forget ${byId('place-here').textContent}.`;
+                    return;
+                }
+                if (performance.now() - placeRemoveArmedAt < 400) return;
+            }
+            disarmPlaceRemove();
+            const fields = action === 'placeRemove' ? {placeId: placeShownId}
+                : {...placeFields(), radius: action === 'placeUpdate' && !placeSizeChanged ? 0 : Number(byId('place-size').value),
+                    ...(action === 'placeUpdate' ? {placeId: placeShownId} : {})};
+            placePending = true;
+            placeButtons();
+            byId('place-status').textContent = 'Asking the server...';
+            command(action, fields);
+        };
+    }
+    byId('place-remove').onblur = () => {
+        if (!placeRemoveArmedAt) return;
+        disarmPlaceRemove();
+        byId('place-status').textContent = '';
+    };
+
     byId('utilities-back').onclick = () => {
         if (utilities.hidden || destination || disconnected || pendingClose) return;
         disarmQuests();
+        disarmPlaceRemove();
+        utilities.classList.remove('place-only');
         utilities.hidden = true;
         master.hidden = false;
         byId('utilities-button').focus();
@@ -2401,6 +2555,7 @@
         if (data.type === 'initializeProgress') return initializeProgress(data);
         if (data.type === 'locationProgress') return locationProgress(data);
         if (data.type === 'questStopState') return questStopState(data);
+        if (data.type === 'placeState') return placeState(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
@@ -2642,7 +2797,7 @@
         }
         if (life.active()) return life.key(event);
         if (diaries.active()) return diaries.key(event);
-        if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key)) {
+        if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key) && !event.target.matches?.('input[type="text"], textarea')) {
             event.preventDefault();
             return;
         }

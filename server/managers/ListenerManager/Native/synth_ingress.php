@@ -1056,7 +1056,8 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         try {$payload=\Synth\Managers\NpcRegistration\ObjectNpcWire::validatePayload($payload);}
         catch (DomainException $error) {synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>$error->getMessage()]]);}
     } elseif ($type === 'place_name') {
-        // `/place` from the game chat (managers/LocationManager/LocationPlaceWire): v2 only, a name and an optional description.
+        // `/place` from the game chat and the Custom Location card (managers/LocationManager/LocationPlaceWire): v2 only, a name and
+        // an optional description, or a card action with its fields.
         if ($version!==2) synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>'place_name_v2_required']]);
         try {$payload=\Synth\Managers\LocationManager\LocationPlaceWire::validatePayload($payload);}
         catch (DomainException $error) {synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>$error->getMessage()]]);}

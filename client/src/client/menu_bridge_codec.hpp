@@ -32,7 +32,7 @@ public:
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
-        bool locations{}, initialize{}, quest_stop{};
+        bool locations{}, initialize{}, quest_stop{}, custom_location{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -74,6 +74,9 @@ public:
     struct BglWriteAction { Id request{}, slot{}; std::string act, roster; };
     struct VoiceRequest { Id ticket; bool cancel; };
     enum class UtilityAction { none, locations_start, locations_stop, initialize_start, initialize_stop, quests_stop };
+    // A Custom Location card press, as the page sent it; the host checks the values (features/utilities/CustomLocation.h).
+    // types is the comma-joined list of the ticked types; radius 0 keeps the size on update.
+    struct PlaceAction { std::string action, name, description, types; Id place{}, radius{}; };
     struct HudAction {
         Id request{};
         std::optional<ui::HudPanel> panel;
@@ -91,6 +94,7 @@ public:
         bool settings{};
         std::optional<VoiceRequest> voice{};
         UtilityAction utility{};
+        std::optional<PlaceAction> place{};
         std::optional<BglAction> life{};
         std::optional<BglWriteAction> life_write{};
         std::optional<HudAction> hud{};
@@ -225,6 +229,7 @@ public:
         location_sent_.reset();
         initialize_sent_.reset();
         quest_stop_sent_.reset();
+        place_sent_.reset();
         token_.clear();
         chat_parent_.clear();
         name_.clear();
@@ -339,6 +344,21 @@ public:
                     event.utility = utility;
                     return event;
                 }
+            }
+            // The Custom Location card keeps the menu open: the host queues the request and its answer comes back as placeState.
+            if (allowed_.voice_ticket && allowed_.custom_location &&
+                (action == "placeLook" || action == "placeCreate" || action == "placeUpdate" || action == "placeRemove")) {
+                const auto text = [&](const char* key) { const auto* value = data->find(key); return value && value->is_string(); };
+                PlaceAction place{action, field(*data, "name"), field(*data, "description"), field(*data, "types"),
+                                  number(*data, "placeId"), number(*data, "radius")};
+                const bool writes = action == "placeCreate" || action == "placeUpdate";
+                const bool keyed = action == "placeUpdate" || action == "placeRemove";
+                if (count != 7 + (writes ? 4U : 0U) + (keyed ? 1U : 0U) || (keyed && !place.place) ||
+                    (writes && (!text("name") || !text("description") || !text("types") || !data->find("radius")))) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.place = std::move(place);
+                return event;
             }
             if (action == "settings" && count == 7 && allowed_.settings) {
                 if (!bridge_.wheel(now, opening_)) return revoke();
@@ -833,6 +853,22 @@ public:
             {"stopped", state.stopped}});
     }
 
+    // The Custom Location card: the place at the player's spot and the last answer, suppressed like the cards above.
+    // The place's name, types and description are the player's own text, shown by the page as plain text.
+    [[nodiscard]] std::string place_state(utilities::PlaceReadback state) {
+        if (!voice_ticket() || !allowed_.custom_location || place_sent_ == state) return {};
+        place_sent_ = state;
+        Array tags;
+        for (const auto& tag : state.tags) tags.emplace_back(tag);
+        return message("placeState", {{"revision", ++voice_revision_}, {"phase", Id(state.phase)}, {"refusal", Id(state.refusal)},
+            {"busy", state.busy}, {"hasPlace", state.has_place}, {"placeId", state.place_id}, {"name", state.name},
+            {"description", state.description}, {"tags", std::move(tags)}, {"radius", state.radius},
+            {"count", state.count}, {"limit", state.limit}});
+    }
+
+    // The next place_state is sent even when unchanged, so a refused press still settles the page.
+    void place_resend() noexcept { place_sent_.reset(); }
+
     [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
         return message("menuScale", {{"percent", Id(percent)}});
     }
@@ -942,6 +978,7 @@ private:
             if (allowed_.initialize) result.emplace_back("initializeUtilities");
             if (allowed_.locations) result.emplace_back("locationUtilities");
             if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
+            if (allowed_.custom_location) result.emplace_back("placeUtilities");
         }
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");
@@ -1076,6 +1113,7 @@ private:
     std::optional<utilities::LocationReadback> location_sent_;
     std::optional<utilities::InitializeReadback> initialize_sent_;
     std::optional<utilities::QuestStopReadback> quest_stop_sent_;
+    std::optional<utilities::PlaceReadback> place_sent_;
     Id voice_revision_{}, hud_request_{};
     std::optional<config::HudCorners> hud_displayed_;
     Array group_;

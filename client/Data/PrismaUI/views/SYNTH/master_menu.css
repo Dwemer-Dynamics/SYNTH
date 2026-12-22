@@ -170,6 +170,33 @@
     #utilities .voice-card { display: flex; flex-direction: column; align-items: stretch; }
     #utilities .tools .row { flex-wrap: wrap; }
 }
+/* Custom Location (CHIM 4 screen 106): name and help on the top row, then CHIM 4's stacked fields, the place saved here and
+   the save button across the card. Opened from the menu's Custom Location launcher, Utilities shows this card alone. */
+#utilities.place-only .voice-card:not(.place-card) { display: none; }
+#utilities.place-only .place-card > h3 { display: none; }
+#utilities.place-only .place-card > span { grid-area: 1 / 1 / 2 / -1; }
+#utilities .place-card > span { grid-area: 1 / 2 / 2 / 4; }
+#utilities .place-fields, #utilities .place-readback, #utilities .place-save, #utilities #place-usage { grid-column: 1 / -1; }
+#utilities .place-fields, #utilities .place-readback { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+#utilities .place-fields > label, #utilities .place-fields legend, #utilities #place-readback-label {
+    font-size: 14px; line-height: 20px; font-weight: 700; color: var(--fo); letter-spacing: .04em;
+}
+#utilities .place-fields :is(input[type="text"], select, textarea) { width: 100%; min-width: 0; font-size: 14px; }
+#utilities .place-fields textarea { resize: vertical; min-height: 56px; }
+#utilities .place-fields fieldset { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+#utilities .place-fields legend { width: 100%; margin-bottom: 6px; padding: 0; }
+#utilities .place-fields fieldset label {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px;
+    border: 1px solid var(--line); font-size: 14px; line-height: 20px; cursor: pointer;
+}
+#utilities .place-fields fieldset label:has(:checked) { border-color: var(--fo); background: var(--wash); }
+#utilities .place-hint { margin-top: -2px; font-size: 13px; line-height: 18px; color: var(--muted); }
+#utilities .place-readback { padding-top: 10px; border-top: 1px solid var(--line); }
+#utilities #place-here { overflow-wrap: anywhere; font-size: 14px; line-height: 20px; }
+#utilities .place-readback .row, #utilities .place-save { display: flex; flex-wrap: wrap; gap: 6px; }
+#utilities .place-card :is(.place-readback, .place-save) button { flex: none; min-width: 140px; padding-inline: 14px; }
+#utilities .place-card .place-save { grid-area: auto / 1 / auto / -1; padding-top: 10px; border-top: 1px solid var(--line); }
+#place-remove:is(:hover, :focus):not(:disabled) { background: var(--danger-hover); border-color: var(--danger-border); color: var(--danger-bright); }
 
 #master-modal .setting-btn {
     display: flex;

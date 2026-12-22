@@ -266,11 +266,14 @@ final class LocationVicinity
         return rtrim(mb_strcut(self::name($place['shown_name'] ?? $place['name']).': '.$description, 0, self::ABOUT_BYTES, 'UTF-8'));
     }
 
-    /** "<name> is a place the player named." and its description, on one line of at most 200 bytes. */
+    /** "<name> is a place the player named (camp, home)." with its types and description, on one line of at most 200 bytes. */
     private static function namedLine(array $place): string
     {
         $description = trim((string) preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', (string) ($place['description'] ?? '')));
-        $line = self::name($place['name']).' is a place the player named.'.($description === '' ? '' : ' '.$description);
+        // Types are only ever LocationPlaces::CUSTOM_TAGS, the server's own words.
+        $types = array_values(array_intersect(LocationPlaces::CUSTOM_TAGS, $place['tags'] ?? []));
+        $line = self::name($place['name']).' is a place the player named'.($types === [] ? '' : ' ('.implode(', ', $types).')').'.'
+            .($description === '' ? '' : ' '.$description);
 
         return rtrim(mb_strcut($line, 0, self::NAMED_BYTES, 'UTF-8'));
     }
