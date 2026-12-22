@@ -14,6 +14,12 @@ final class BglHistory
         return BglHistoryDao::current(null)->nativePage($input, $project);
     }
 
+    // A native menu write first proves its receipt is still the active session's latest context.
+    public static function liveReceipt(array $input): bool
+    {
+        return BglHistoryDao::current(null)->liveReceipt($input);
+    }
+
     // Read only inside the native page's pinned snapshot.
     public static function observations(array $input): array
     {

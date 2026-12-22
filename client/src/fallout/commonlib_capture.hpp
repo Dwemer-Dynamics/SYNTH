@@ -8,6 +8,7 @@
 #include <RE/Fallout.h>
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/VrJournal.h"
+#include "fallout/vr/VrCombatAwareness.h"
 #include <spdlog/spdlog.h>
 #else
 #include "fallout/flat/flat_picked_reference.hpp"
@@ -1497,12 +1498,26 @@ struct NearbyReferenceSnapshots final {
     return {"identified", std::move(identity)};
 }
 
-// Flat-only selected-speaker visual evidence. Hostile discovery supplies candidates,
-// not knowledge; this NPC must visually detect each live incoming attacker now.
+// This NPC's own visual detection of the target now: line of sight, a positive visual level and a visible target.
+// VR reads it through VrCombatAwareness, only while [VRContext] CombatAwareness is on and its IDs are mapped.
+[[nodiscard]] inline bool visually_detects(RE::Actor& observer, RE::Actor& target) {
+#if defined(SYNTH_WITH_F4SEVR)
+    return VrCombatAwareness::sees(observer, target);
+#else
+    RE::DetectionData detection{};
+    observer.CalculateDetectionFormula(&target, &detection);
+    return detection.LOS && detection.detectionLevel.visualLevel > 0 && !detection.targetInvisible;
+#endif
+}
+
+// Selected-speaker visual evidence (flat, and VR behind [VRContext] CombatAwareness). Hostile discovery supplies
+// candidates, not knowledge; this NPC must visually detect each live incoming attacker now.
 [[nodiscard]] inline std::vector<core::CombatContactSnapshot> combat_contacts_snapshot(
     const RE::Actor& observer, const std::string& playthrough, RE::PlayerCharacter* player) {
     std::vector<core::CombatContactSnapshot> result;
-#if !defined(SYNTH_WITH_F4SEVR)
+#if defined(SYNTH_WITH_F4SEVR)
+    if (!VrCombatAwareness::ready()) return result;
+#endif
     if (!player || &observer == player || observer.IsDead(false) ||
         const_cast<RE::Actor&>(observer).IsDisabled() || !observer.Get3D() ||
         (!observer.IsInCombat() && !player->IsInCombat())) return result;
@@ -1537,9 +1552,7 @@ struct NearbyReferenceSnapshots final {
         const auto dx=position.x-observer_position.x,dy=position.y-observer_position.y,dz=position.z-observer_position.z;
         const auto distance=std::sqrt(dx*dx+dy*dy+dz*dz);
         if (!std::isfinite(distance) || distance>2000.0) continue;
-        RE::DetectionData detection{};
-        const_cast<RE::Actor&>(observer).CalculateDetectionFormula(attacker.get(),&detection);
-        if (!detection.LOS || detection.detectionLevel.visualLevel<=0 || detection.targetInvisible) continue;
+        if (!visually_detects(const_cast<RE::Actor&>(observer),*attacker)) continue;
         core::CombatContactSnapshot contact{copy_identity(*attacker),copy_identity(*target),distance,true,true,true};
         if (!contact.valid_for(observer.GetFormID(),origin_plugin(observer),playthrough,true,false) ||
             attacker->currentCombatTarget!=incoming || !attacker->IsInCombat() || attacker->IsDead(false)) continue;
@@ -1547,18 +1560,17 @@ struct NearbyReferenceSnapshots final {
             item.actor.origin_plugin==contact.actor.origin_plugin; })) continue;
         result.push_back(std::move(contact));
     }
-#else
-    (void)observer; (void)playthrough; (void)player;
-#endif
     return result;
 }
 
-// Broader flat-only nearby enemy observations, always owned by this selected NPC.
+// Broader nearby enemy observations (flat, and VR behind [VRContext] CombatAwareness), always owned by this selected NPC.
 // Process-list handles are discovery candidates only: every accepted actor needs positive NPC visual detection.
 [[nodiscard]] inline core::EnemyAwarenessSnapshot enemy_awareness_snapshot(
     const RE::Actor& observer,const std::string& playthrough,RE::PlayerCharacter* player) {
     core::EnemyAwarenessSnapshot result;
-#if !defined(SYNTH_WITH_F4SEVR)
+#if defined(SYNTH_WITH_F4SEVR)
+    if (!VrCombatAwareness::ready()) return result;
+#endif
     if (!player || &observer==player || observer.IsDead(false) ||
         const_cast<RE::Actor&>(observer).IsDisabled() || !observer.Get3D()) return result;
     auto* lists=RE::ProcessLists::GetSingleton();
@@ -1583,9 +1595,7 @@ struct NearbyReferenceSnapshots final {
         const auto dx=position.x-observer_position.x,dy=position.y-observer_position.y,dz=position.z-observer_position.z;
         const auto distance=std::sqrt(dx*dx+dy*dy+dz*dz);
         if (!std::isfinite(distance) || distance>2000.0) return;
-        RE::DetectionData detection{};
-        const_cast<RE::Actor&>(observer).CalculateDetectionFormula(actor.get(),&detection);
-        if (!detection.LOS || detection.detectionLevel.visualLevel<=0 || detection.targetInvisible) return;
+        if (!visually_detects(const_cast<RE::Actor&>(observer),*actor)) return;
         auto identity=copy_identity(*actor);
         if (!identity.valid()) return;
         if (actor->IsDead(false)) {
@@ -1636,15 +1646,14 @@ struct NearbyReferenceSnapshots final {
     };
     core::visit_enemy_awareness_candidates<RE::ActorHandle>(
         std::span<const RE::ActorHandle>{priority.data(),priority_size},sizes,epoch,handle_at,consider);
-#else
-    (void)observer;(void)playthrough;(void)player;
-#endif
     return result;
 }
 
 // Capture only the known observer's bounded evidence; no inventory, faction, quest or world snapshot.
 [[nodiscard]] inline core::EnemyAwarenessSnapshot background_enemy_awareness(const core::CombatantIdentity& owner) {
-#if !defined(SYNTH_WITH_F4SEVR)
+#if defined(SYNTH_WITH_F4SEVR)
+    if (!VrCombatAwareness::ready()) return {};
+#endif
     if (owner.playthrough_id!=playthrough_id() || menu_mode_active()) return {};
     auto* player=RE::PlayerCharacter::GetSingleton();
     auto* actor=RE::TESForm::GetFormByID<RE::Actor>(owner.form_id);
@@ -1653,9 +1662,6 @@ struct NearbyReferenceSnapshots final {
     const auto* a=actor->GetParentCell();const auto* b=player->GetParentCell();
     if (!a || !b || (a!=b && (a->IsInterior() || b->IsInterior() || !a->worldSpace || a->worldSpace!=b->worldSpace))) return {};
     return enemy_awareness_snapshot(*actor,owner.playthrough_id,player);
-#else
-    (void)owner;return {};
-#endif
 }
 
 [[nodiscard]] inline core::ActorSnapshot actor_snapshot(const RE::Actor& actor,

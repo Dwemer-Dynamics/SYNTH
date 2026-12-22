@@ -11,6 +11,8 @@
 #include "client/synth_client.hpp"
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "features/settings/StarBridge.h"
+#else
+#include "features/settings/McmSettings.h"
 #endif
 #include "features/settings/NativeGlobals.h"
 #include "features/settings/NativeProfiles.h"
@@ -57,6 +59,7 @@
 #include "core/companion_combat_comment.hpp"
 #include "core/snapshot.hpp"
 #include "core/save_context.hpp"
+#include "core/vr_native_context.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
@@ -179,7 +182,7 @@ public:
                   bool reading_events_available = false, bool location_catalog_available = false,
                   bool world_events_available = false, bool readable_notes_available = false,
                   bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
-                  bool vr_npc_actions = false)
+                  bool vr_npc_actions = false, bool vr_combat_awareness = false)
         : dispatcher_{dispatcher},
           filler_variant_{variant},
           configuration_{std::move(configuration)},
@@ -205,7 +208,10 @@ public:
                           configuration_.behavior.name_addressing,
                           configuration_.behavior.background_places,
                           ContextPublication::capabilities_max_for(configuration_.server.base_url),
-                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait, vr_npc_actions),
+                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait, vr_npc_actions,
+                          configuration_.vr_context.reading_text && core::vr_native_context::book_text.load(),
+                          configuration_.vr_context.save_rollback && core::vr_native_context::message_box.load(),
+                          vr_combat_awareness && configuration_.vr_context.combat_awareness),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -533,6 +539,28 @@ public:
                 } catch (const std::exception&) {}
                 if (diary_receipt(child) != receipt) page.reset();
                 publish(std::move(page));
+            }) == tasks::SubmitResult::accepted;
+    }
+
+    // A row action: 200 with this request's outcome, 400 refused, 409 not sent (a stale receipt is refused before any
+    // write, locally or by the server), anything else unknown (it may have been stored).
+    bool write_life(BglWrite write, const std::shared_ptr<const void>& opening, core::CancellationToken child,
+                    std::function<void(std::optional<std::string>)> publish) {
+        const auto receipt = diary_receipt(child).value_or(SynthClient::ContextReceipt{});
+        if (!receipt || receipt != opening || !background_life_allowed() || !child.child_of(cancellation_.token()))
+            return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, child,
+            [this, write = std::move(write), receipt, child, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<std::string> outcome;
+                try {
+                    const auto request = write.request(*receipt);
+                    const auto [status, body] = client_.post_chat_panel("bgl/action", json::write(request), receipt, child);
+                    if (status == 200) outcome = BglWrite::decode(body, request);
+                    else if (status == 400) outcome = "refused";
+                    else if (status == 409) outcome = "not_sent";
+                } catch (const std::exception&) {}
+                publish(std::move(outcome));
             }) == tasks::SubmitResult::accepted;
     }
 
@@ -1011,6 +1039,8 @@ public:
     void pump_observed_dialogue() { observations_.pump_observed_dialogue(); }
     [[nodiscard]] bool reading_events_ready() const noexcept { return observations_.reading_events_ready(); }
     [[nodiscard]] bool reading_event_capture_ready() const noexcept { return observations_.reading_event_capture_ready(); }
+    // VR book and magazine text (context.vr_reading_text.v1), granted by the server as vr_reading_text.
+    [[nodiscard]] bool vr_reading_text_ready() const noexcept { return client_.vr_reading_text_ready(); }
     [[nodiscard]] std::uint64_t dropped_reading_events() const noexcept { return observations_.dropped_reading_events(); }
     [[nodiscard]] std::uint64_t next_reading_serial() noexcept { return observations_.next_reading_serial(); }
     [[nodiscard]] bool observe_reading(Snapshot scene, core::ReadingEvent event) {
@@ -2808,8 +2838,14 @@ public:
 
     [[nodiscard]] static config::Config load_configuration() {
         const auto root = std::filesystem::current_path();
+#if defined(SYNTH_WITH_F4SEVR)
+        // Fallout 4 VR has no F4SE Menu Framework. MCM VR's saved page values sit between the two files.
+        return config::mcm::load(root / "Data/F4SE/Plugins/SYNTH.ini", root / config::mcm::settings_path,
+                                 root / "Data/F4SE/Plugins/SYNTH_custom.ini");
+#else
         return config::load(root / "Data/F4SE/Plugins/SYNTH.ini",
                             root / "Data/F4SE/Plugins/SYNTH_custom.ini");
+#endif
     }
 
 private:

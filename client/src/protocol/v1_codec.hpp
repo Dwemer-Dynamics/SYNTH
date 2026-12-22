@@ -297,6 +297,8 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool actor_resurrections{};
     bool observed_deaths{};
     bool vr_player_events{};
+    // context.vr_reading_text.v1 (VR 1.2.72): book and magazine text, with the reading grant.
+    bool vr_reading_text{};
     bool rechat_timing{};
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{};
@@ -998,7 +1000,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1151,6 +1153,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).observed_deaths = boolean(payload, "observed_deaths");
         if (payload.find("vr_player_events"))
             std::get<Status>(line.payload).vr_player_events = boolean(payload, "vr_player_events");
+        if (payload.find("vr_reading_text"))
+            std::get<Status>(line.payload).vr_reading_text = boolean(payload, "vr_reading_text");
         if (payload.find("worn_gear"))
             std::get<Status>(line.payload).worn_gear = boolean(payload, "worn_gear");
         if (payload.find("nearby_equipment"))
@@ -2923,10 +2927,13 @@ inline json::Value observed_dialogue_value(const NativeDialogueObservation& valu
 // Copied game text for one reading. Title and text are re-bounded on encode so no caller can widen the contract.
 inline json::Value reading_event_value(const NativeReadingEvent& value, const EventContext& context, const Identity& player) {
     const auto& reading = value.event;
+    // VR 1.2.72: a book or magazine with its text under context.vr_reading_text.v1, otherwise a title-only magazine.
+    const bool vr_text = std::ranges::find(context.capabilities, "context.vr_reading_text.v1") != context.capabilities.end() &&
+        (reading.kind == core::ReadingKind::book || reading.kind == core::ReadingKind::magazine);
     if (!reading.valid() || value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
         context.protocol_version != 2 || (context.runtime_variant != "flat" && (context.runtime_variant != "vr" || context.runtime_version != "1.2.72" ||
-            reading.kind != core::ReadingKind::magazine || !reading.text.empty() || std::ranges::find(context.capabilities,
-                "context.vr_observations.v1") == context.capabilities.end())) || player.playthrough_id.empty() ||
+            (!vr_text && (reading.kind != core::ReadingKind::magazine || !reading.text.empty() || std::ranges::find(context.capabilities,
+                "context.vr_observations.v1") == context.capabilities.end())))) || player.playthrough_id.empty() ||
         (context.runtime_variant == "flat" && std::ranges::find(context.capabilities, "context.reading_events") == context.capabilities.end()))
         throw std::invalid_argument{"invalid or unnegotiated reading event"};
     char form[11]{};
@@ -3141,12 +3148,16 @@ inline std::string encode_context(const EventContext& context, std::string playt
             if (state.actor_stats && (context.protocol_version!=2 ||
                 std::ranges::find(context.capabilities,"context.actor_stats")==context.capabilities.end()))
                 throw std::invalid_argument{"actor stats require negotiated v2 capability"};
-            if (state.combat_contacts && (context.protocol_version!=2 || context.runtime_variant!="flat" ||
+            // VR 1.2.72 lists its own token with the flat ones ([VRContext] CombatAwareness).
+            const bool combat_lane=context.runtime_variant=="flat" || (context.runtime_variant=="vr" &&
+                context.runtime_version=="1.2.72" &&
+                std::ranges::find(context.capabilities,"context.vr_combat_awareness.v1")!=context.capabilities.end());
+            if (state.combat_contacts && (context.protocol_version!=2 || !combat_lane ||
                 std::ranges::find(context.capabilities,"context.combat_contacts")==context.capabilities.end() ||
                 std::ranges::find(context.capabilities,"context.combat_targets")==context.capabilities.end() ||
                 std::ranges::find(context.capabilities,"dialogue.turn_ownership")==context.capabilities.end()))
                 throw std::invalid_argument{"combat contacts capability was not negotiated"};
-            if (state.enemy_awareness && (context.protocol_version!=2 || context.runtime_variant!="flat" ||
+            if (state.enemy_awareness && (context.protocol_version!=2 || !combat_lane ||
                 std::ranges::find(context.capabilities,"context.enemy_awareness")==context.capabilities.end() ||
                 std::ranges::find(context.capabilities,"context.combat_targets")==context.capabilities.end() ||
                 std::ranges::find(context.capabilities,"dialogue.turn_ownership")==context.capabilities.end()))

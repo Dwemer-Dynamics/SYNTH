@@ -15,7 +15,18 @@ final class BglHistoryDao
         return $this->inTransaction(function () use ($input, $project): array {
             $db = $this->connection();
             $db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-            $ok = $db->fetchOne(<<<'SQL'
+            if (!$this->liveReceipt($input)) {
+                throw new \DomainException();
+            }
+
+            return $project();
+        });
+    }
+
+    // The completed flat receipt the native menu holds is still the active session's latest context.
+    public function liveReceipt(array $input): bool
+    {
+        return $this->connection()->fetchOne(<<<'SQL'
                 SELECT 1
                 FROM public.core_runtime_session r
                 JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
@@ -39,13 +50,7 @@ final class BglHistoryDao
                   AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer WHERE newer.session_id = c.session_id
                       AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)
                 SQL, [$input['context_request_id'], $input['session_id'], $input['generation'],
-                    $input['playthrough_id'], $input['context_sequence']]);
-            if (!$ok) {
-                throw new \DomainException();
-            }
-
-            return $project();
-        });
+                    $input['playthrough_id'], $input['context_sequence']]) !== false;
     }
 
     // Only inside nativePage. Count receipts before narrowing to the selected sample, and samples

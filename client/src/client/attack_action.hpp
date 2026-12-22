@@ -7,7 +7,8 @@ namespace synth::client {
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_attack_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn,
     core::SnapshotClock::time_point deadline) {
-    if (snapshot.variant()!=core::RuntimeVariant::flat || snapshot.game()!=core::Game::fallout4 ||
+    if ((snapshot.variant()!=core::RuntimeVariant::flat && snapshot.variant()!=core::RuntimeVariant::vr) ||
+        snapshot.game()!=core::Game::fallout4 ||
         turn.is_cancelled() || snapshot.generation()!=turn.generation() || snapshot.frame()==0 ||
         deadline<=core::SnapshotClock::now() || action.name!="attack" || action.capability!="action.attack" ||
         action.action_id.empty() || action.action_id.size()>128 || !action.target ||

@@ -67,6 +67,8 @@ public:
         Id retryOf{};
     };
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
+    // A roster row action: run or remove a displayed slot of the bound roster, or enrol the menu's NPC.
+    struct BglWriteAction { Id request{}, slot{}; std::string act, roster; };
     struct VoiceRequest { Id ticket; bool cancel; };
     enum class UtilityAction { none, locations_start, locations_stop, initialize_start, initialize_stop, quests_stop };
     struct HudAction {
@@ -87,6 +89,7 @@ public:
         std::optional<VoiceRequest> voice{};
         UtilityAction utility{};
         std::optional<BglAction> life{};
+        std::optional<BglWriteAction> life_write{};
         std::optional<HudAction> hud{};
         Id group_request{};
         std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
@@ -356,6 +359,18 @@ public:
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 Event result;
                 result.life = BglAction{request, slot, direction, roster};
+                return result;
+            }
+            if (allowed_.background_life && action == "bglWrite") {
+                const auto act = field(*data, "act");
+                const auto slot = number(*data, "slot");
+                const auto roster = field(*data, "roster");
+                if (act == "enrol") {
+                    if (count != 8) return {};
+                } else if ((act != "run" && act != "remove") || count != 10 || !slot || slot > 200 || roster.empty()) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event result;
+                result.life_write = BglWriteAction{request, act == "enrol" ? 0 : slot, act, act == "enrol" ? "" : roster};
                 return result;
             }
             if (action == "diaryRead" || action == "diaryBack") {
@@ -827,7 +842,13 @@ public:
             if (!action.roster.empty() && wheelSlot && wheelSlot <= count)
                 fields.emplace_back("wheelSlot", wheelSlot);
         }
-        return message("bglPage", std::move(fields));
+        // A roster with CHIM 4's columns may reach the server's 256 KiB ceiling.
+        return message("bglPage", std::move(fields), 262144 + 1024);
+    }
+
+    // The outcome token of one row action; empty when the answer is unknown or nothing was sent.
+    std::string life_write(const BglWriteAction& action, std::string outcome) const {
+        return message("bglWrite", {{"request", action.request}, {"act", action.act}, {"outcome", std::move(outcome)}});
     }
 
     [[nodiscard]] std::string hud_reply(const Snapshot& now, Bridge::Opening page, Id request,
@@ -942,11 +963,11 @@ private:
         return result;
     }
 
-    std::string message(const char* type, Object fields) const {
+    std::string message(const char* type, Object fields, std::size_t limit = 131072) const {
         fields.insert(fields.end(), {{"version", 1}, {"type", type}, {"page", page_}, {"token", token_},
             {"generation", std::to_string(opening_.generation.value())}, {"opening", std::to_string(opening_.serial)}});
         try {
-            return json::write(std::move(fields), {131072, 8, 131072, 256, 32});
+            return json::write(std::move(fields), {limit, 8, 131072, 256, 32});
         } catch (const json::Error&) { return {}; }
     }
 

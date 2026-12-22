@@ -459,6 +459,10 @@ public:
     [[nodiscard]] bool reading_events_ready() const noexcept {
         return reading_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // VR book and magazine text (context.vr_reading_text.v1): the reading grant plus the server's vr_reading_text.
+    [[nodiscard]] bool vr_reading_text_ready() const noexcept {
+        return vr_reading_text_negotiated_.load(std::memory_order_acquire) && reading_events_ready();
+    }
     [[nodiscard]] bool world_events_ready() const noexcept {
         return world_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -743,6 +747,7 @@ public:
             trade_negotiated_.store(false, std::memory_order_release);
             player_confirm_negotiated_.store(false, std::memory_order_release);
             reading_events_negotiated_.store(false, std::memory_order_release);
+            vr_reading_text_negotiated_.store(false, std::memory_order_release);
             world_events_negotiated_.store(false, std::memory_order_release);
             detail_events_negotiated_.store(false, std::memory_order_release);
             detail_events_v2_negotiated_.store(false, std::memory_order_release);
@@ -918,12 +923,15 @@ public:
                 status->code.ends_with("_accepted") && status->combat_targets &&
                 std::ranges::find(options_.capabilities, "context.combat_targets") != options_.capabilities.end(),
                 std::memory_order_release);
-            combat_contacts_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            // VR combat contacts and enemy awareness need the session's own VR token ([VRContext] CombatAwareness).
+            const bool vr_combat = vr_runtime &&
+                std::ranges::find(options_.capabilities, "context.vr_combat_awareness.v1") != options_.capabilities.end();
+            combat_contacts_negotiated_.store((supported_init || vr_combat) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->combat_contacts && status->combat_targets &&
                 std::ranges::find(options_.capabilities,"context.combat_contacts")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.combat_targets")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
-            enemy_awareness_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            enemy_awareness_negotiated_.store((supported_init || vr_combat) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->enemy_awareness && status->combat_targets &&
                 std::ranges::find(options_.capabilities,"context.enemy_awareness")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.combat_targets")!=options_.capabilities.end() &&
@@ -940,12 +948,16 @@ public:
                 std::memory_order_release);
             const bool vr_observations = vr_init &&
                 std::ranges::find(options_.capabilities, "context.vr_observations.v1") != options_.capabilities.end();
+            // VR text readings are their own grant, never implied by the observer's title-only magazines.
+            const bool vr_text = vr_init && status->vr_reading_text &&
+                std::ranges::find(options_.capabilities, "context.vr_reading_text.v1") != options_.capabilities.end();
             // Reading context is restricted on VR and needs both the capability and the server's explicit grant.
-            reading_events_negotiated_.store((supported_init || vr_observations) &&
+            reading_events_negotiated_.store((supported_init || vr_observations || vr_text) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->reading_events &&
-                (vr_observations || (options_.runtime_variant == "flat" &&
+                (vr_observations || vr_text || (options_.runtime_variant == "flat" &&
                     std::ranges::find(options_.capabilities,"context.reading_events")!=options_.capabilities.end())),
                 std::memory_order_release);
+            vr_reading_text_negotiated_.store(vr_text && status->reading_events, std::memory_order_release);
             // World events are restricted on VR and need both the capability and the server's explicit grant.
             const bool vr_world = vr_init && status->activation_events &&
                 std::ranges::find(options_.capabilities, "context.world_events.vr.v1") != options_.capabilities.end() &&
@@ -1779,7 +1791,7 @@ public:
         return result;
     }
 
-    // Network worker: settings/globals, bgl/page, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
+    // Network worker: settings/globals, bgl/page, bgl/action, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
@@ -1829,9 +1841,9 @@ private:
         if (globals && (!grant || !globalsAllowed())) return {409, {}};
         const bool suggestions = route == "dialogue/suggestions";
         if (suggestions && !suggestions_ready()) return {409, {}};
-        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "context/exchange";
+        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "bgl/action" || route == "context/exchange";
         if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
-        if (route == "bgl/page" && !background_life_allowed()) return {409, {}};
+        if ((route == "bgl/page" || route == "bgl/action") && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
@@ -3307,6 +3319,7 @@ private:
     std::atomic_bool dialogue_topic_negotiated_{};
     std::atomic_bool trade_negotiated_{};
     std::atomic_bool reading_events_negotiated_{};
+    std::atomic_bool vr_reading_text_negotiated_{};
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool detail_events_negotiated_{};
     std::atomic_bool detail_events_v2_negotiated_{};
