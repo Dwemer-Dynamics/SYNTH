@@ -938,9 +938,9 @@ inline void __stdcall render_dialogue() {
     static constexpr auto layout = [] {
         const auto& [scenes, safety, timeout, hold, mute, cooldown,
                      combat, allow, cancel, barks, period, comments, orders, pipvision,
-                     hud, subtitles, scale, portraits, notice] = behavior_page;
+                     hud, subtitles, scale, recent, portraits, notice] = behavior_page;
         return std::array{scenes, safety, timeout, hold, mute, cooldown,
-                          hud, subtitles, scale, portraits, notice,
+                          hud, subtitles, scale, recent, portraits, notice,
                           combat, allow, cancel, barks, period, comments, orders, pipvision};
     }();
     draw_page({pages[2].title, layout, pages[2].right_heading});
