@@ -35,19 +35,23 @@ final class SongPerformance
     private static ?Closure $clockOverride = null;
     /** @var (Closure(string, resource): object)|null Test seam for PlayerRewriteDriver stream opening. */
     private static ?Closure $llmStreamOpener = null;
+    /** @var (Closure(string, array<string, mixed>): object)|null Test seam for legacy/reasoning LLM connector. */
+    private static ?Closure $legacyConnectorFactory = null;
 
     public static function setTestSeams(
         ?string $storageDir = null,
         ?Closure $verseWriter = null,
         ?Closure $npcVoiceResolver = null,
         ?Closure $clock = null,
-        ?Closure $llmStreamOpener = null
+        ?Closure $llmStreamOpener = null,
+        ?Closure $legacyConnectorFactory = null
     ): void {
         self::$storageDirOverride = $storageDir;
         self::$verseWriterOverride = $verseWriter;
         self::$npcVoiceResolverOverride = $npcVoiceResolver;
         self::$clockOverride = $clock;
         self::$llmStreamOpener = $llmStreamOpener;
+        self::$legacyConnectorFactory = $legacyConnectorFactory;
     }
 
     public static function resetTestSeams(): void
@@ -57,6 +61,7 @@ final class SongPerformance
         self::$npcVoiceResolverOverride = null;
         self::$clockOverride = null;
         self::$llmStreamOpener = null;
+        self::$legacyConnectorFactory = null;
     }
 
     /** Base directory for music.lock, music-usage.json, and playback WAV cache. */
@@ -505,13 +510,22 @@ final class SongPerformance
                 throw new RuntimeException('Dialogue LLM connector does not support song verse generation.');
             }
             $assertActive();
-            $legacy = \Synth\Drivers\Llm\LlmWrapper::legacyConnector($driverName, $row, logged: false);
+            $legacy = self::$legacyConnectorFactory !== null
+                ? (self::$legacyConnectorFactory)($driverName, $row)
+                : \Synth\Drivers\Llm\LlmWrapper::legacyConnector($driverName, $row, logged: false);
             $prevConnector = \Synth\Bootstrap::config('CONNECTOR');
             $hadConnector = \Synth\Bootstrap::exists('CONNECTOR');
             try {
-                $account = null;
-                $routes->project($row, $account);
-                $raw = $legacy->fast_request($messages, ['max_tokens' => null], 'music_song');
+                \Synth\Bootstrap::set('CONNECTOR', []);
+                $routes->setOldGlobals($row);
+                $projected = \Synth\Bootstrap::config('CONNECTOR');
+                if (is_array($projected) && isset($projected[$driverName]) && is_array($projected[$driverName])) {
+                    $projected[$driverName]['max_tokens'] = $driverName === 'openrouterjson'
+                        ? 0
+                        : max(512, (int) ($projected[$driverName]['max_tokens'] ?? 1024));
+                    \Synth\Bootstrap::set('CONNECTOR', $projected);
+                }
+                $raw = $legacy->fast_request($messages, [], 'music_song');
                 $result = is_string($raw) ? $raw : '';
             } finally {
                 if ($hadConnector) {

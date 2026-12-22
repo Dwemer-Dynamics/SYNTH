@@ -203,18 +203,36 @@ final class MusicApiTest extends DatabaseTestCase
         [$status, $body] = $this->http('GET', '/api/v1/music/songs?favourites=1', null, ['Sec-Fetch-Site: same-origin']);
         self::assertSame(1, json_decode($body, true, 16, JSON_THROW_ON_ERROR)['total']);
 
-        // Plant a playback cache file to confirm delete unlinks it.
-        $cacheDir = dirname(__DIR__, 2) . '/soundcache/music/cache';
-        if (!is_dir($cacheDir)) {
+        // Plant a playback cache file to confirm delete unlinks it, and clean up any directories we created.
+        $soundcacheRoot = dirname(__DIR__, 2) . '/soundcache';
+        $musicRoot = $soundcacheRoot . '/music';
+        $cacheDir = $musicRoot . '/cache';
+        $hadSoundcache = is_dir($soundcacheRoot);
+        $hadMusicRoot = is_dir($musicRoot);
+        $hadCacheDir = is_dir($cacheDir);
+        if (!$hadCacheDir) {
             mkdir($cacheDir, 0700, true);
         }
         $cachedFile = $cacheDir . '/' . SongRepertoire::cacheFilename($hash2);
-        file_put_contents($cachedFile, $wav);
-        self::assertFileExists($cachedFile);
+        try {
+            file_put_contents($cachedFile, $wav);
+            self::assertFileExists($cachedFile);
 
-        [$status, $body] = $this->http('POST', '/api/v1/music/songs', json_encode(['id' => $id2, 'playthrough_id' => 'pt-songs-2', 'action' => 'delete'], JSON_THROW_ON_ERROR), $headers);
-        self::assertSame(200, $status, $body);
-        self::assertFileDoesNotExist($cachedFile, 'Deleting a song must unlink its cached playback WAV.');
+            [$status, $body] = $this->http('POST', '/api/v1/music/songs', json_encode(['id' => $id2, 'playthrough_id' => 'pt-songs-2', 'action' => 'delete'], JSON_THROW_ON_ERROR), $headers);
+            self::assertSame(200, $status, $body);
+            self::assertFileDoesNotExist($cachedFile, 'Deleting a song must unlink its cached playback WAV.');
+        } finally {
+            @unlink($cachedFile);
+            if (!$hadCacheDir) {
+                @rmdir($cacheDir);
+            }
+            if (!$hadMusicRoot) {
+                @rmdir($musicRoot);
+            }
+            if (!$hadSoundcache) {
+                @rmdir($soundcacheRoot);
+            }
+        }
 
         // Deleting again returns 404.
         [$status] = $this->http('POST', '/api/v1/music/songs', json_encode(['id' => $id2, 'playthrough_id' => 'pt-songs-2', 'action' => 'delete'], JSON_THROW_ON_ERROR), $headers);

@@ -30,6 +30,8 @@ final class SongPerformanceTest extends DatabaseTestCase
     private string $storageDir;
     private int $aceId;
     private int $now = 1770000000;
+    private bool $hadEnginePath = false;
+    private mixed $previousEnginePath = null;
 
     public function setUp(): void
     {
@@ -47,6 +49,9 @@ final class SongPerformanceTest extends DatabaseTestCase
 
         $this->storageDir = sys_get_temp_dir() . '/synth-song-perf-test-' . bin2hex(random_bytes(6));
         mkdir($this->storageDir, 0700, true);
+        $this->hadEnginePath = \Synth\Bootstrap::exists('ENGINE_PATH');
+        $this->previousEnginePath = \Synth\Bootstrap::config('ENGINE_PATH');
+        \Synth\Bootstrap::set('ENGINE_PATH', $this->storageDir);
 
         SongPerformance::setTestSeams(
             storageDir: $this->storageDir,
@@ -62,6 +67,11 @@ final class SongPerformanceTest extends DatabaseTestCase
         MusicProvider::resetTestSeams();
         MusicKeyResolver::setRowsProvider(null);
         PerformSongAction::setDecisionChooserFactory(null);
+        if ($this->hadEnginePath) {
+            \Synth\Bootstrap::set('ENGINE_PATH', $this->previousEnginePath);
+        } else {
+            \Synth\Bootstrap::forget('ENGINE_PATH');
+        }
         Database::reset();
         $this->db->close();
         \Synth\Bootstrap::forget('db');
@@ -493,6 +503,105 @@ final class SongPerformanceTest extends DatabaseTestCase
             self::assertSame($beforeLogCount, $afterLogCount, 'Verse LLM call must NOT log prompts/lyrics to core_llm_request_log.');
         } finally {
             \Synth\Bootstrap::forget('SYNTH_CORE_CURRENT_CONNECTOR_DATA');
+        }
+    }
+
+    public function testCallDialogueLlmLegacyReasoningFallbackUsesSetOldGlobalsAndRestoresConnector(): void
+    {
+        $providerCalls = 0;
+        $this->installOfflineAceSeams($providerCalls);
+        $captured = [];
+
+        SongPerformance::setTestSeams(
+            storageDir: $this->storageDir,
+            verseWriter: null,
+            clock: fn (): int => $this->now,
+            legacyConnectorFactory: static function (string $driverName, array $row) use (&$captured): object {
+                return new class ($driverName, $captured) {
+                    /** @param array<int, array<string, mixed>> $captured */
+                    public function __construct(private readonly string $driverName, private array &$captured) {}
+
+                    /** @param array<int, array<string, string>> $messages @param array<string, mixed> $customParms */
+                    public function fast_request(array $messages, array $customParms = [], string $callName = ''): string
+                    {
+                        $conn = \Synth\Bootstrap::config('CONNECTOR');
+                        $this->captured[] = [
+                            'driver' => $this->driverName,
+                            'customParms' => $customParms,
+                            'callName' => $callName,
+                            'projected_max_tokens' => is_array($conn) ? ($conn[$this->driverName]['max_tokens'] ?? null) : null,
+                        ];
+
+                        return "Commonwealth Ballad\nSoft neon lights along the broken lane\nA lonely guitar hums out through the rain\nWe trade our stories till the dawn breaks gold\nA warm refrain against the wasteland cold";
+                    }
+                };
+            }
+        );
+
+        $beforeLogCount = (int) $this->db->fetchOne('SELECT count(*) AS c FROM public.core_llm_request_log')['c'];
+        $badgeId = (int) Database::getEntityManager()->getConnection()->fetchOne(
+            'INSERT INTO public.core_api_badge (label, api_key) VALUES (?, ?) RETURNING id',
+            ['MusicLegacyTest-' . bin2hex(random_bytes(4)), 'offline-dummy-key']
+        );
+        self::assertGreaterThan(0, $badgeId);
+        $sentinel = ['sentinel' => ['preserved' => true]];
+        \Synth\Bootstrap::set('CONNECTOR', $sentinel);
+
+        try {
+            // 1. Reasoning openaijson model (max_tokens=48 raised to >=512, customParms=[]).
+            \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', [
+                'id' => 998,
+                'driver' => 'openaijson',
+                'url' => 'https://api.openai.com/v1/chat/completions',
+                'model' => 'o3-mini',
+                'api_key_id' => 'local:' . $badgeId,
+                'max_tokens' => 48,
+                'temperature' => 0.7,
+                'reasoning_model' => true,
+                'metadata' => '{}',
+            ]);
+            $song1 = SongPerformance::prepare(
+                $this->aceId, 'Sing for Diamond City', 'pt-legacy-1', 89, 'Magnolia', null, 'req-legacy-1',
+                static fn (): bool => false, '', 'Diamond City', 5556, $this->config
+            );
+            self::assertSame('Commonwealth Ballad', $song1['title']);
+            self::assertSame($sentinel, \Synth\Bootstrap::config('CONNECTOR'), 'Prior CONNECTOR must be restored in finally.');
+
+            // 2. Reasoning openrouterjson model (max_tokens set to 0 so OpenRouterJsonDriver omits max_tokens/max_completion_tokens, customParms=[]).
+            $this->now += 600;
+            \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', [
+                'id' => 997,
+                'driver' => 'openrouterjson',
+                'url' => 'https://openrouter.ai/api/v1/chat/completions',
+                'model' => 'deepseek/deepseek-r1',
+                'api_key_id' => 'local:' . $badgeId,
+                'max_tokens' => 64,
+                'temperature' => 0.7,
+                'reasoning_model' => true,
+                'metadata' => '{}',
+            ]);
+            $song2 = SongPerformance::prepare(
+                $this->aceId, 'Sing for Bunker Hill', 'pt-legacy-2', 90, 'RedEye', null, 'req-legacy-2',
+                static fn (): bool => false, '', 'Bunker Hill', 5557, $this->config
+            );
+            self::assertSame('Commonwealth Ballad', $song2['title']);
+            self::assertSame($sentinel, \Synth\Bootstrap::config('CONNECTOR'));
+
+            self::assertCount(2, $captured);
+            self::assertSame('openaijson', $captured[0]['driver']);
+            self::assertSame([], $captured[0]['customParms']);
+            self::assertSame('music_song', $captured[0]['callName']);
+            self::assertGreaterThanOrEqual(512, (int) $captured[0]['projected_max_tokens']);
+
+            self::assertSame('openrouterjson', $captured[1]['driver']);
+            self::assertSame([], $captured[1]['customParms']);
+            self::assertSame(0, $captured[1]['projected_max_tokens']);
+
+            $afterLogCount = (int) $this->db->fetchOne('SELECT count(*) AS c FROM public.core_llm_request_log')['c'];
+            self::assertSame($beforeLogCount, $afterLogCount, 'Legacy/reasoning verse LLM fallback must NOT log to core_llm_request_log.');
+        } finally {
+            \Synth\Bootstrap::forget('SYNTH_CORE_CURRENT_CONNECTOR_DATA');
+            \Synth\Bootstrap::forget('CONNECTOR');
         }
     }
 

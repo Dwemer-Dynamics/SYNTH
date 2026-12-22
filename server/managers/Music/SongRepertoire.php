@@ -204,7 +204,7 @@ final class SongRepertoire
         ?Closure $assertActive = null
     ): array {
         self::validateWav($wavBytes);
-        require_once rtrim($serverRoot, '/\\') . '/drivers/tts/Native/media_store.php';
+        require_once dirname(__DIR__, 2) . '/drivers/tts/Native/media_store.php';
         $assertActive?->__invoke();
         $media = \synth_media_publish_bytes($serverRoot, $wavBytes, 'audio/wav');
         $assertActive?->__invoke();
