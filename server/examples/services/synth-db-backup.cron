@@ -1,0 +1,5 @@
+# Opt-in example: a nightly SYNTH database backup (install as /etc/cron.d/synth-db-backup).
+# bin/db-backup.php keeps the newest seven scheduled backups; manual and uploaded backups are never pruned.
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+30 4 * * * www-data cd /var/www/html/synth && php bin/db-backup.php --scheduled > /dev/null

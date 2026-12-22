@@ -23,7 +23,10 @@ final class BackupStore
 
     public const MANIFEST_FILE = 'manifest.json';
 
-    public const KINDS = ['manual', 'pre-restore', 'pre-reset', 'pre-delete'];
+    public const KINDS = ['manual', 'pre-restore', 'pre-reset', 'pre-delete', 'uploaded', 'scheduled'];
+
+    /** Scheduled backups keep the newest KEEP_SCHEDULED; manual and uploaded backups are never pruned. */
+    public const KEEP_SCHEDULED = 7;
 
     /** Safety backups kept per kind; older ones are pruned after a new one. Manual backups are never pruned. */
     public const KEEP_SAFETY = 5;
@@ -32,7 +35,7 @@ final class BackupStore
 
     private const MANIFEST_MAX_BYTES = 65536;
 
-    private const ID = '/\A\d{8}T\d{6}Z-(manual|pre-restore|pre-reset|pre-delete)-[0-9a-f]{8}\z/';
+    private const ID = '/\A\d{8}T\d{6}Z-(manual|pre-restore|pre-reset|pre-delete|uploaded|scheduled)-[0-9a-f]{8}\z/';
 
     private const TEMPORARY_PREFIX = '.partial-';
 

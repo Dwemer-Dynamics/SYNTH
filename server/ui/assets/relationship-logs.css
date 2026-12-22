@@ -3,7 +3,10 @@
 .relationship-logs-page :is(.rel-toolbar, .rel-cleanup, .control-filters) { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 20px; margin: 0; }
 .relationship-logs-page .rel-toolbar { margin-top: 16px; }
 .relationship-logs-page .rel-cleanup { gap: 8px; }
-.relationship-logs-page .rel-toolbar :is(button, select) { min-height: 34px; margin: 0; padding: 5px 10px; font-size: 13px; }
+.relationship-logs-page .rel-toolbar :is(button, .button, select) { min-height: 30px; margin: 0; padding: 4px 8px; font-size: 12px; }
+.relationship-logs-page .control-filters { gap: 6px 10px; }
+.relationship-logs-page .control-filters label { display: grid; gap: 2px; margin: 0; color: var(--synth-accent); font-size: 11px; font-weight: 700; }
+.relationship-logs-page .control-filters select { margin: 0; }
 .relationship-logs-page .control-stats { display: flex; flex-wrap: wrap; gap: 10px 15px; margin: 14px 0 0; }
 .relationship-logs-page .control-stats .synth-card { min-width: 9rem; line-height: 1.5; min-height: 65px; padding: 8px 12px; border-radius: 6px; background: var(--synth-surface-2); }
 .relationship-logs-page .synth-stat-label { margin: 0; font-size: .85em; }

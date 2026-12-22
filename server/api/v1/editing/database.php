@@ -7,6 +7,8 @@
  * - GET  edit/database/size                  database size, the largest tables and the tables with dead rows (statistics only).
  * - POST edit/database/backups               {csrf_token, label, include_request_logs} makes a verified backup: 201 {"backup"}.
  * - POST edit/database/backups/{id}/delete   {csrf_token, confirm: id} deletes one backup.
+ * - POST edit/database/uploads               the raw .dump archive (application/octet-stream, at most 2 GiB) with
+ *                                            X-CSRF-Token and an optional X-Backup-Label: 201 {"backup"} of kind uploaded.
  * - POST edit/database/backups/{id}/download-token  {csrf_token} -> {"token"}: single use, 5 minutes, this browser session.
  * - GET  edit/database/download/{token}      streams the backup's pg_dump archive (<id>.dump).
  * - POST edit/database/backups/{id}/restore-preview  {csrf_token} -> what a restore would do, and a preview_token when it can run.
@@ -57,7 +59,7 @@ if (!isset($route, $method)) {
         [$token, $kind] = [$match[1], 'download'];
     } else {
         $kind = match ($path) {
-            '' => 'overview', 'size' => 'size', 'backups' => 'create', 'restore' => 'restore',
+            '' => 'overview', 'size' => 'size', 'backups' => 'create', 'uploads' => 'upload', 'restore' => 'restore',
             'maintenance/vacuum' => 'vacuum', 'reset/preview' => 'reset-preview', 'reset' => 'reset', default => null,
         };
     }
@@ -84,9 +86,41 @@ if (!isset($route, $method)) {
         return;
     }
 
+    // An upload streams the archive to a temporary file; the token and label travel in headers.
+    $upload = null;
+    if ($kind === 'upload') {
+        if (!synthManagementCsrfValid($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null)) {
+            synthApiRefuse(403, 'The page expired. Reload it and try again.', 'csrf');
+            return;
+        }
+        $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+        if ($length <= 0 || $length > 2147483648) {
+            synthApiRefuse($length <= 0 ? 411 : 413, $length <= 0 ? 'Choose a backup file first.' : 'The file is larger than 2 GiB.', 'bad_body');
+            return;
+        }
+        $upload = tempnam(sys_get_temp_dir(), 'synth-upload-');
+        $in = fopen('php://input', 'rb');
+        $out = $upload === false ? false : fopen($upload, 'wb');
+        $copied = $in !== false && $out !== false ? stream_copy_to_stream($in, $out, $length + 1) : false;
+        if (is_resource($in)) {
+            fclose($in);
+        }
+        if (is_resource($out)) {
+            fclose($out);
+        }
+        if ($copied !== $length) {
+            if (is_string($upload)) {
+                @unlink($upload);
+            }
+            synthApiRefuse(400, 'The upload did not arrive complete. Try again.', 'bad_body');
+            return;
+        }
+        register_shutdown_function(static fn () => @unlink($upload));
+    }
+
     // The JSON body: csrf_token plus exactly the fields this route takes.
     $body = [];
-    if ($write) {
+    if ($write && $kind !== 'upload') {
         \Synth\Lib\RequestBody::limit(2048);
         $raw = \Synth\Lib\RequestBody::read();
         try {
@@ -192,7 +226,7 @@ if (!isset($route, $method)) {
             readfile($file);
             return;
         }
-        if (in_array($kind, ['create', 'restore', 'reset', 'vacuum'], true)) {
+        if (in_array($kind, ['create', 'upload', 'restore', 'reset', 'vacuum'], true)) {
             set_time_limit(1900);
             ignore_user_abort(true);
         }
@@ -207,6 +241,12 @@ if (!isset($route, $method)) {
             case 'create':
                 $backup = $backups->create(BackupManifest::label($body['label']), $body['include_request_logs']);
                 $log('Backup made: ' . $backup['id']);
+                synthApiSend(201, ['ok' => true, 'backup' => $backup]);
+                return;
+            case 'upload':
+                $label = rawurldecode((string) ($_SERVER['HTTP_X_BACKUP_LABEL'] ?? ''));
+                $backup = $backups->upload((string) $upload, BackupManifest::label($label !== '' ? $label : 'Uploaded'));
+                $log('Backup uploaded: ' . $backup['id']);
                 synthApiSend(201, ['ok' => true, 'backup' => $backup]);
                 return;
             case 'delete':

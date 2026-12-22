@@ -1,5 +1,5 @@
 /*
-  The read-only Control Panel views (P33a): Request Logs, Response Queue, Cost Breakdown, Audio & Image Cache,
+  The read-only Control Panel views (P33a): Request Logs, Response Queue, Cost Breakdown, Audio Cache,
   Relationship Logs and World Knowledge Audit. Every rule is scoped to .control-view, the class their roots carry.
   Shared cards, tables, pills and dialogs are ui/assets/app.css.
 */
@@ -9,10 +9,15 @@
 /* The scroll box contains its absolutely positioned pieces (a visually hidden header), so they never widen the page. */
 .control-view .synth-table-scroll { position: relative; }
 
+/* CHIM 4's Control Panel uses the small button everywhere (about 30px) and a neutral Apply; the SYNTH theme sizes every
+   button at 36px and colours every submit button green with !important, so the Control Panel views restate both. */
+body .control-view :is(button, .button):not(.synth-dialog-close, .record-view, .slv *) { box-sizing: border-box; min-height: 30px !important; margin: 0 !important; padding: 4px 10px !important; font-size: 12px !important; line-height: 1.15; }
+body .control-view button[type="submit"]:not(.btn-primary, .primary, .danger, .btn-danger, .btn-save) { border-color: #505050 !important; background: #383838 !important; color: var(--synth-text) !important; }
+
 /* Filter row: compact inline labels that wrap; the actions sit on the row's baseline. */
-.control-view .control-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--synth-space-3) var(--synth-space-5); margin: 0 0 var(--synth-space-5); }
-.control-view .control-filters label { margin: 0; font-size: .82rem; color: var(--synth-text-muted); }
-.control-view .control-filters :where(input, select) { box-sizing: border-box; min-width: 150px; margin-top: var(--synth-space-1); }
+.control-view .control-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; margin: 0 0 var(--synth-space-5); }
+.control-view .control-filters label { display: grid; gap: 2px; margin: 0 !important; color: var(--synth-accent); font-size: 11px; font-weight: 700; }
+.control-view .control-filters :where(input, select) { box-sizing: border-box; min-width: 0; min-height: 30px; margin-top: 0; padding: 4px 8px; font-size: 12px; }
 .control-view .control-filters .control-grow { flex: 1 1 220px; }
 .control-view .control-filters .control-grow input { max-width: none; }
 .control-view .control-filter-actions { display: flex; gap: var(--synth-space-3); }
@@ -79,51 +84,6 @@
     .control-view .control-summary { grid-template-columns: minmax(0, 1fr); }
     .control-view .control-summary dt { margin-top: var(--synth-space-2); }
     .control-view .control-push { margin-left: 0; }
-}
-
-/* Server Logs (P34): the timeline list and the Diagnose panel beside it (below it on narrow screens). */
-.control-view .slv-levels { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-3); margin: 0; }
-.control-view .slv-levels-label { font-size: .82rem; color: var(--synth-text-muted); }
-.control-view .slv-levels .slv-level { flex: none; display: inline-flex; align-items: center; gap: var(--synth-space-2); min-height: var(--synth-control); color: var(--synth-text); }
-.control-view .slv-levels .slv-level input { min-width: 0; margin: 0; }
-.control-view .slv-toolbar { margin-top: 0; }
-.control-view .slv-status { flex: 1 1 240px; margin: 0; }
-.control-view .slv-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: var(--synth-space-5); align-items: start; }
-.control-view .slv-lines { margin: 0 0 var(--synth-space-5); padding: 0; list-style: none; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); background: var(--synth-surface-3); }
-.control-view .slv-line { border-left: 3px solid transparent; border-bottom: 1px solid var(--synth-border-soft); font-size: .82rem; }
-.control-view .slv-line.is-error { border-left-color: var(--synth-danger); }
-.control-view .slv-line.is-warn { border-left-color: var(--synth-warning); }
-.control-view .slv-line.is-debug { opacity: .8; }
-.control-view .slv-line summary { display: flex; gap: var(--synth-space-3); padding: var(--synth-space-2) var(--synth-space-3); color: var(--synth-text); list-style: none; }
-.control-view .slv-line summary::-webkit-details-marker { display: none; }
-.control-view .slv-line summary:focus-visible { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
-.control-view .slv-time { flex: none; color: var(--synth-text-muted); white-space: nowrap; }
-.control-view .slv-level-tag { flex: none; width: 3.5ch; font-weight: 700; }
-.control-view .slv-line.is-error .slv-level-tag { color: #ffb0b0; }
-.control-view .slv-line.is-warn .slv-level-tag { color: #f0d37a; }
-.control-view .slv-source { flex: none; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--synth-accent); }
-.control-view .slv-message { min-width: 0; font-family: var(--synth-font-mono); overflow-wrap: anywhere; }
-.control-view .slv-body { padding: var(--synth-space-3) var(--synth-space-5) var(--synth-space-4); }
-.control-view .slv-body .synth-toolbar { margin: var(--synth-space-3) 0 0; }
-.control-view .slv-new { margin-bottom: var(--synth-space-3); }
-.control-view .slv-diagnose { position: sticky; top: var(--synth-space-5); }
-.control-view .slv-diagnose-title { margin: 0 0 var(--synth-space-3); font-size: 1.05rem; color: var(--synth-accent); }
-.control-view .slv-diagnose textarea { box-sizing: border-box; width: 100%; resize: vertical; }
-.control-view .slv-chat { display: grid; gap: var(--synth-space-3); max-height: 50vh; overflow: auto; }
-.control-view .slv-turn { padding: var(--synth-space-3); border-radius: var(--synth-radius-sm); background: var(--synth-surface-2); }
-.control-view .slv-turn.is-user { background: var(--synth-surface-3); }
-.control-view .slv-turn-who { margin: 0 0 var(--synth-space-1); font-size: .75rem; color: var(--synth-text-muted); }
-.control-view .slv-turn-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.control-view .slv-steps { margin: 0 0 var(--synth-space-2); padding-left: 1.1rem; font-size: .8rem; color: var(--synth-text-muted); }
-
-@media (max-width: 1100px) {
-    .control-view .slv-layout { grid-template-columns: minmax(0, 1fr); }
-    .control-view .slv-diagnose { position: static; }
-}
-@media (max-width: 760px) {
-    .control-view .slv-line summary { flex-wrap: wrap; row-gap: 0; }
-    .control-view .slv-message { flex: 1 1 100%; }
-    .control-view .slv-levels { flex: 1 1 100%; }
 }
 
 /* Image Gallery (R13d, control-gallery.twig) */
