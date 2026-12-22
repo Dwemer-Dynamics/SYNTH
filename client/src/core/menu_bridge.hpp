@@ -182,20 +182,20 @@ public:
                 (item.form_type == 0x1D || item.form_type == 0x2B ||
                  item.form_type == 0x2C || item.form_type == 0x30)) rows.push_back(item);
         }
-        if (rows.empty() || session.is_cancelled()) return {};
+        // No movable item still opens the chooser for a described action; Compare and Give then have no row.
+        if (session.is_cancelled()) return {};
         // The synchronous reader may retire this opening. Never lend it a reference into rows_.
         const auto recipient = rows_.front();
         const bool teammate = std::ranges::find(now.actors(), recipient.form, &ActorSnapshot::form_id)->teammate();
         const auto frame = now.frame();
         const auto ticks = now.game_time_ticks();
         const auto captured = now.captured_at();
-        auto evidence = inspect(now, recipient, std::span<const InventoryItemSnapshot>{rows});
+        auto evidence = rows.empty() ? InteractEvidence{} : inspect(now, recipient, std::span<const InventoryItemSnapshot>{rows});
         if (interact_ || page != opening_ || !session_.same_owner(session) || session.is_cancelled()) return {};
         std::erase_if(rows, [&](const auto& item) {
             const auto found = evidence.find(item.form_id);
             return found == evidence.end() || !found->second.base || !found->second.unique || !found->second.lifetime;
         });
-        if (rows.empty()) return {};
         auto offered = std::make_shared<const InteractRows>(std::move(rows));
         interact_.emplace(InteractState{std::move(donor), offered, std::move(evidence), frame, ticks, captured, teammate});
         return offered;

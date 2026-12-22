@@ -22,6 +22,9 @@ from build_wait_script import FILES as WAIT_FILES, verify_wait_bundle
 MENU_FILES = ("index.html", "menu.css", "master_menu.css", "diaries.css", "diaries.js", "dropdown.js", "life.css", "life.js", "menu.js", "startup.html", "startup.js",
               "config_manager.html", "config_manager.css", "config_manager.js")
 MENU_TARGET = "Data/PrismaUI_F4/views/SYNTH/"
+# Fallout 4 VR has no F4SE Menu Framework, so the VR lane alone ships MCM VR pages.
+VR_MCM_FILES = ("config.json", "settings.ini")
+VR_MCM_TARGET = "Data/MCM/Config/SYNTH/"
 PAPYRUS_FILES = ('Data/Scripts/SYNTHNative.pex', 'Data/Scripts/Source/User/SYNTHNative.psc',
                  'Papyrus/build-manifest.json', 'Papyrus/SYNTHNative.flg')
 LANES = {
@@ -155,9 +158,9 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
             raise AuditError(f"game or script-extender binary in release: {name}")
         if path.suffix.casefold() == ".dll" and path.name.casefold() != lane_config["artifact"].casefold():
             raise AuditError(f"unexpected or cross-lane DLL in {lane} release: {name}")
-        # SYNTH registers native F4SE Menu Framework pages. Shipping an MCM
+        # Flat SYNTH registers native F4SE Menu Framework pages. Shipping an MCM
         # config would additionally list it under "MCM Mod Configs (Legacy)".
-        if len(path.parts) > 1 and path.parts[0].casefold() == "data" and path.parts[1].casefold() == "mcm":
+        if len(path.parts) > 1 and path.parts[0].casefold() == "data" and path.parts[1].casefold() == "mcm" and lane != "vr":
             raise AuditError(f"legacy MCM asset in release: {name}")
 
     # The optional flat view has no framework binaries or game artwork.
@@ -166,6 +169,12 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
         expected = {(MENU_TARGET + file).casefold() for file in MENU_FILES}
         if lane != "flat" or menu != expected or any(not names[name].data for name in menu):
             raise AuditError("incomplete, unexpected or cross-lane menu files")
+
+    mcm = {name for name in names if name.startswith("data/mcm/")}
+    if mcm:
+        expected = {(VR_MCM_TARGET + file).casefold() for file in VR_MCM_FILES}
+        if mcm != expected or any(not names[name].data for name in mcm):
+            raise AuditError("incomplete or unexpected MCM VR files")
 
     wait_present = [name.casefold() in names for name in WAIT_FILES]
     if 'data/synth.esp' in names and not all(wait_present):

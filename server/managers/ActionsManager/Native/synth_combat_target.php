@@ -17,14 +17,16 @@ function synth_protocol_without_combat_targets(array $states): array
 
 function synth_combat_contacts_supported(array $event): bool
 {
-    return ($event['protocol_version'] ?? null)===2 && ($event['runtime_variant'] ?? '')==='flat'
+    return ($event['protocol_version'] ?? null)===2
+        && (($event['runtime_variant'] ?? '')==='flat' || \Synth\Managers\ContextManager\VrCombatAwareness::admits($event))
         && count(array_diff(['context.combat_contacts','context.combat_targets','dialogue.turn_ownership'],
             $event['capabilities'] ?? []))===0;
 }
 
 function synth_enemy_awareness_supported(array $event): bool
 {
-    return ($event['protocol_version'] ?? null)===2 && ($event['runtime_variant'] ?? '')==='flat'
+    return ($event['protocol_version'] ?? null)===2
+        && (($event['runtime_variant'] ?? '')==='flat' || \Synth\Managers\ContextManager\VrCombatAwareness::admits($event))
         && count(array_diff(['context.enemy_awareness','context.combat_targets','dialogue.turn_ownership'],
             $event['capabilities'] ?? []))===0;
 }

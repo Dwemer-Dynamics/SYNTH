@@ -80,7 +80,7 @@ public:
         bool observed_dialogue_available = false, bool reading_events_available = false,
         bool location_catalog_available = false, bool world_events_available = false,
         bool readable_notes_available = false, bool orders_available = false, bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
-        bool vr_npc_actions = false) {
+        bool vr_npc_actions = false, bool vr_combat_awareness = false) {
         if (!snapshot) return 0;
         std::scoped_lock lock{mutex_};
         if (stopping_) return 0;
@@ -96,7 +96,7 @@ public:
         const auto request_id = ++next_request_id_;
         pending_ = Request{request_id, epoch_, save_lifetime, std::move(snapshot), &dispatcher, std::move(save_binding), rest_events_available, quest_events_available, actor_events_available,
             observed_dialogue_available, reading_events_available, location_catalog_available, world_events_available, readable_notes_available,
-            orders_available, vr_equipment, vr_exchange, vr_wait, vr_npc_actions};
+            orders_available, vr_equipment, vr_exchange, vr_wait, vr_npc_actions, vr_combat_awareness};
         condition_.notify_one();
         return request_id;
     }
@@ -163,6 +163,13 @@ public:
         std::scoped_lock lock{mutex_};
         return std::exchange(settings_revision_, std::nullopt);
     }
+#if defined(SYNTH_WITH_F4SEVR)
+    // The MCM VR settings file, observed in the same probe. Take it after take_settings_revision.
+    [[nodiscard]] std::optional<config::FileRevision> take_mcm_revision() {
+        std::scoped_lock lock{mutex_};
+        return std::exchange(mcm_revision_, std::nullopt);
+    }
+#endif
 
 private:
     // Exact-epoch only: a newer bind (replacement or another world) is never revoked, and the UUID and
@@ -243,6 +250,7 @@ private:
         bool orders_available{};
         bool vr_equipment{}, vr_exchange{}, vr_wait{};
         bool vr_npc_actions{};
+        bool vr_combat_awareness{};
     };
 
     // Host epoch and request id: a request invalidated or superseded after the worker popped it.
@@ -258,6 +266,9 @@ private:
     void worker_loop() noexcept {
         auto next_settings_probe = std::chrono::steady_clock::time_point{};
         std::optional<config::FileRevision> loaded_revision;
+#if defined(SYNTH_WITH_F4SEVR)
+        config::FileRevision loaded_mcm_revision;
+#endif
         for (;;) {
             std::unique_ptr<PluginSession> retired;
             std::optional<Request> request;
@@ -289,6 +300,12 @@ private:
                 try {
                     const auto revision = config::inspect_file_revision(
                         std::filesystem::current_path() / "Data/F4SE/Plugins/SYNTH_custom.ini");
+#if defined(SYNTH_WITH_F4SEVR)
+                    // An MCM VR page change reloads the same way as a SYNTH_custom.ini edit.
+                    const auto mcm = config::inspect_file_revision(std::filesystem::current_path() / config::mcm::settings_path);
+                    if (mcm != loaded_mcm_revision) loaded_revision.reset();
+                    loaded_mcm_revision = mcm;
+#endif
                     if (!loaded_revision || revision != *loaded_revision) {
                         Settings result;
                         try {
@@ -302,6 +319,9 @@ private:
                     }
                     std::scoped_lock lock{mutex_};
                     settings_revision_ = revision;
+#if defined(SYNTH_WITH_F4SEVR)
+                    mcm_revision_ = mcm;
+#endif
                 } catch (...) {
                     // A transient path failure is not an observed edit.
                 }
@@ -341,7 +361,8 @@ private:
                         request->observed_dialogue_available,
                         orders, request->reading_events_available,
                         request->location_catalog_available, request->world_events_available, request->readable_notes_available,
-                        request->vr_equipment, request->vr_exchange, request->vr_wait, request->vr_npc_actions);
+                        request->vr_equipment, request->vr_exchange, request->vr_wait, request->vr_npc_actions,
+                        request->vr_combat_awareness);
                     if (request_stale(*request) || writer_lost()) {
                         retire_and_destroy(result.session);
                     } else if (!result.session->initialize(request->snapshot)) {
@@ -386,6 +407,9 @@ private:
     std::optional<Request> pending_;
     std::optional<Result> ready_;
     std::optional<config::FileRevision> settings_revision_;
+#if defined(SYNTH_WITH_F4SEVR)
+    std::optional<config::FileRevision> mcm_revision_;
+#endif
     std::optional<Settings> settings_;
     std::deque<std::unique_ptr<PluginSession>> retired_;
     std::uint64_t next_request_id_{};

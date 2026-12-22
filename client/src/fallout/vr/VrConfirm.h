@@ -3,7 +3,7 @@
 // VR support for the narrator's player-confirmed actions (action.player_confirm), run only after the player approved
 // them in the VR approval flow (fallout/vr/VrApproval.h). Kill and spawn are virtual calls with no address. Fast travel
 // needs QueueFastTravel (556824), GetHandle (1573130), the read lock (1573164) and the handle lookup (967277); each is
-// in the pinned VR address mappings, and checkSupport() confirms the loaded address data maps them.
+// in VR Address Library v1.13.1 and v1.14.0, and checkSupport() confirms the loaded address data maps them.
 
 #include "fallout/commonlib_capture.hpp"
 

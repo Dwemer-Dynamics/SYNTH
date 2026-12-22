@@ -24,8 +24,8 @@ advertised as VR-compatible merely because both processes are x64.
 The VR dependency pin candidates inspected for this plan are:
 
 - `ArthurHub/CommonLibF4VR@1c7b4fc860261eabad9f044e336965c26abe8ee6`;
-- VR Address Library release `v1.13.1`, tag commit
-  `8f8d65e5941c17c88576e7b1185f26ea337f068f`;
+- VR Address Library release `v1.14.0`, tag commit
+  `124e4b18590dfa39efaa204864af961f5b87233e` (was `v1.13.1`; see [VR address IDs](#vr-address-ids));
 - FRIK design/API reference `rollingrock/Fallout-4-VR-Body@81239d99663bde447480b8098c1b400ef250d798`;
 - CHIM dual-runtime design reference
   `Dwemer-Dynamics/CHIM@77c73ffb6bb32c226340bbda93b3aac5a7ad49f8`.
@@ -124,6 +124,7 @@ SYNTH-FO4VR-<version>.zip
   Data/F4SE/Plugins/SYNTHVR.dll
   Data/F4SE/Plugins/SYNTH.ini
   Data/F4SE/Plugins/SYNTH/...approved VR interface assets
+  Data/MCM/Config/SYNTH/config.json, settings.ini   (optional MCM VR pages)
 ```
 
 Each package manifest records the exact target and dependencies. Each DLL rejects the other
@@ -162,6 +163,13 @@ The Dialectic parity experience remains the target in VR, with these adaptations
   open mic mute/unmute, exchange approval prompts and completed exchanges (`VrHaptics.cpp`); the
   `[VRWrist]` controller panel (`VrWrist.cpp`, off by default) and `[VRSubtitles]` directional HUD
   subtitles (`VrSubtitles.cpp`, off by default). See `packaging/README-vr.txt`.
+- In-game settings and status (CHIM 4's MCM VR Controls / VR Interface / VR Status pages).
+  Status (VR7): implemented, headset proof pending. Optional MCM VR pages in `Data/MCM/Config/SYNTH`
+  edit `[VRInput]`, `[Input]` dashboard/talk keys, `[VRWrist]`, `[VRHaptics]`, `[VRSubtitles]`,
+  `[VRGestures]` and `[VRFrik]`. SYNTHVR reads MCM's `Data/MCM/Settings/SYNTH.ini` between SYNTH.ini and
+  SYNTH_custom.ini (`features/settings/McmSettings.h`) and reloads on change. MCM shows no live values
+  without Papyrus, so the status rows, a haptic test pulse and a subtitle preview are the dashboard's
+  "VR status" entry (`fallout/vr/VrStatus.cpp`). All OpenVR readers share `fallout/vr/VrOpenVr.h`.
 
 ### Audio and presentation
 
@@ -291,6 +299,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Group/spatial | HMD-relative distance/audience/audio math | several NPCs while moving/turning in room scale |
 | UI/subtitles | capability and ownership arbitration | readable VR display with Pip-Boy/dialogue/UI mods |
 | Haptics/wrist (implemented, headset proof pending) | config parsing; build only | pulses per cue and hand; wrist glance, hiding in Pip-Boy/menus; subtitle markers while turning |
+| MCM VR settings and VR status (implemented, headset proof pending) | build only | MCM VR lists the pages; a change reloads SYNTHVR; dashboard VR status rows, test pulse and preview |
 | TTS/lipsync | queue, cancellation, VR game-thread pump fake | correct speaker/audio/visemes; audio survives viseme disable |
 | Actions | same typed fake-runtime catalog as flat | per-action VR matrix with menus, combat and locomotion |
 | Lifecycle | generation cancellation on load/new game/menu/shutdown | save/load, new game, power armor, cell transitions |
@@ -298,9 +307,72 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Compatibility | fake optional-interface version/readiness paths | Profiles A-E, with exact modlist/dependency versions |
 | Recovery | server/audio/input dependency fault injection | WSL/server/SteamVR/controller loss and safe recovery |
 | Context and events | implemented, headset proof pending: player events, player/party/world reactions, opt-in companion combat remarks (`context.vr_player_events.v1`), save signal, observer-quest sleep/wait diaries | level-up, combat end, party change, furniture remark, sleep/wait diary and save signal on `1.2.72` |
+| Combat awareness | implemented, headset proof pending, off by default (`[VRContext] CombatAwareness`): combat contacts, enemy awareness and Attack under `context.vr_combat_awareness.v1`; VR IDs 1569706, 1053584, 589441, 1148686 checked at load | an NPC naming a visible enemy, and a follower attacking a named visible hostile, on `1.2.72` |
 | Inventory capture | implemented, headset proof pending: flat caps (1024 entries, 512 rows) and flat time budget per read (500 us under the list lock, 2 ms naming rows, one frame, never joined across frames; over budget is partial and every exchange, sale or equip step fails closed); `context.inventory_512` on the VR equipment grant | exchange, sale and equip with a 100+ stack player inventory; frame time on the approval, window open/close and verify frames |
+| Reading text and save rollback | implemented, headset proof pending, off by default: `[VRContext] ReadingText` (`context.vr_reading_text.v1`, world book opens) and `SaveRollback` (game message box) | a world book's text reaches the server; Keep/Delete/Later after loading an older save on `1.2.72` |
 
 No row may inherit `IN-GAME PROVEN` from flat Fallout 4. VR proof is independently required.
+
+## VR address IDs
+
+Audited 2026-12-21. The CommonLibF4VR `AddressLibGen/mappings/id2offset` file is the flat Fallout 4
+ID table, so an ID found there proves nothing for VR. The VR data is `version-1-2-72-0.csv` from the
+VR Address Library release archives: v1.13.1 (93,858 IDs, SHA-256
+`a66a4010a6bd47a0b4b57ef3f76f5c310a969b2530e08b7c6e62962c625f6cfd`) and v1.14.0 (94,248 IDs, SHA-256
+`f429a82a6bbeae2827f20b847cd910ca35b9b41cfc3d506f5a8648fb3b53bfd8`). Every ID below has the same
+offset in both releases where both have it. SYNTHVR requires v1.14.0. Each feature checks its IDs
+in the loaded library at startup and stays off when one is missing, so on v1.13.1 companion orders,
+the wrist menus, inventory exchange, world events and book text stay off.
+
+| ID | Used by | v1.13.1 | v1.14.0 |
+| --- | --- | --- | --- |
+| 89563 | message box | yes | yes |
+| 166230 | world events, book text | **no** | yes |
+| 267930 | companion orders | yes | yes |
+| 277641 | inventory exchange, equipment, inventory reads | yes | yes |
+| 303410 | NPC actions, book text | yes | yes |
+| 343176 | book text | yes | yes |
+| 345043 | book text | yes | yes |
+| 422985 | NPC actions, companion orders, world events, book text | yes | yes |
+| 476687 | speech ray | yes | yes |
+| 484974 | speech categories | yes | yes |
+| 491493 | inventory exchange, equipment, inventory reads | yes | yes |
+| 507142 | wrist menus, inventory exchange, book text | yes | yes |
+| 523613 | book text | yes | yes |
+| 526783 | speech ray | yes | yes |
+| 547249 | speech ray | yes | yes |
+| 548587 | NPC actions, book text | yes | yes |
+| 556824 | fast-travel confirm | yes | yes |
+| 578487 | wrist menus, inventory exchange, world events, book text | yes | yes |
+| 652767 | book text | yes | yes |
+| 678665 | world events | **no** | yes |
+| 691815 | NPC actions, companion orders, world events, book text | yes | yes |
+| 711558 | companion orders | yes | yes |
+| 747470 | speech ray | yes | yes |
+| 847223 | companion orders | yes | yes |
+| 863406 | speech ray | yes | yes |
+| 901626 | voice handles | yes | yes |
+| 959572 | message box | yes | yes |
+| 967277 | inventory exchange, fast-travel confirm, NPC actions, companion orders, voice handles | yes | yes |
+| 988029 | equipment | yes | yes |
+| 996227 | NPC actions, companion orders | yes | yes |
+| 1049748 | speech facing | yes | yes |
+| 1095748 | equipment | yes | yes |
+| 1148686 | NPC actions, companion orders | yes | yes |
+| 1163005 | inventory exchange | yes | yes |
+| 1174340 | equipment | yes | yes |
+| 1204430 | wrist menus, inventory exchange, book text | yes | yes |
+| 1292493 | equipment | yes | yes |
+| 1326073 | speech ray | yes | yes |
+| 1372435 | wrist menus, inventory exchange, companion orders | **no** | yes |
+| 1376557 | inventory exchange, NPC actions, world events, book text | yes | yes |
+| 1390486 | book text | yes | yes |
+| 1573130 | fast-travel confirm | yes | yes |
+| 1573164 | fast-travel confirm, NPC actions, book text | yes | yes |
+| 1582181 | book text | yes | yes |
+
+Book text and message box are the VR10b sources (PR #704). The check covers IDs SYNTH names. CommonLibF4VR functions SYNTHVR calls were matched by name
+against the CommonLibF4VR IDs missing from v1.14.0; none matched. Headset proof is still pending.
 
 ## Server and protocol effects
 
@@ -315,13 +387,22 @@ The SYNTH server keeps one Fallout 4 world/memory product but receives:
 - optional sanitized mod-environment fingerprint for compatibility evidence.
 
 The server stores runtime variant with sessions/playthroughs and filters actions by capabilities.
-VR context stays narrower than flat where the headset has no verified source: book and note text,
-note read/share, quest tracking and quest reactions, observed and overheard dialogue, combat
-contacts, enemy awareness, the detail/perk/illness/magazine/speech world events and save rollback
-remain flat only until their VR addresses or layouts are verified.
+VR context stays narrower than flat where the headset has no verified source: paper notes and
+note read/share, terminal text, quest tracking and quest reactions, observed and overheard
+dialogue and the detail/perk/illness/speech world events remain
+flat only until their VR addresses or layouts are verified. Book and magazine text of a book opened
+in the world (`context.vr_reading_text.v1`) and save rollback use IDs checked in the loaded VR
+Address Library at load, and stay off behind `[VRContext]` until proven in a headset. Combat contacts, enemy awareness and Attack run on VR only behind `[VRContext] CombatAwareness`
+(off by default). Quest tracking needs `BGSQuestObjective` and `QUEST_OBJECTIVE_STATE`, which CommonLibF4VR
+only forward-declares; quest start/stop events need the `TESQuestStageEvent`/`TESQuestStartStopEvent`
+layouts and handler addresses, which neither CommonLibF4VR nor the VR Address Library names.
 Memory is not automatically split between flat and VR when canonical player/playthrough identity is
 the same, but rollback/save identity must prevent accidental cross-profile mutation. The management
 UI displays runtime lane and disables unavailable configuration rather than pretending parity.
+Status (VR7): implemented, headset proof pending. While the most recently updated active session is VR,
+Settings greys out and marks Flat Only the global settings in
+`server/managers/ConfigManager/RuntimeLaneSettings.php` (NPC hypnosis, drunk state, NPC perception, the
+PipVision action and the quest comment chance). The flat page is unchanged.
 
 ## Primary/reference sources
 

@@ -198,7 +198,7 @@ if(SYNTH_BUILD_VR)
     message(FATAL_ERROR
       "SYNTHVR requires the pinned CommonLibF4VR source. Set "
       "SYNTH_COMMONLIBF4VR_SOURCE_DIR or enable SYNTH_FETCH_VR_DEPENDENCIES. "
-      "F4SEVR 0.6.21 and VR Address Library v1.13.1 are required external runtime installs, not vendored inputs.")
+      "F4SEVR 0.6.21 and VR Address Library v1.14.0 are required external runtime installs, not vendored inputs.")
   endif()
 
   if(NOT TARGET CommonLibF4)
@@ -236,6 +236,8 @@ if(SYNTH_BUILD_VR)
     src/fallout/vr/VrSubtitles.h src/fallout/vr/VrSubtitles.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrFrik.h src/fallout/vr/VrFrik.cpp
     src/fallout/vr/VrGestures.h src/fallout/vr/VrGestures.cpp)
+  target_sources(SYNTHVR PRIVATE src/fallout/vr/VrContextSources.h src/fallout/vr/VrContextSources.cpp)
+  target_sources(SYNTHVR PRIVATE src/fallout/vr/VrStatus.h src/fallout/vr/VrStatus.cpp)
   target_link_libraries(SYNTHVR PRIVATE synth_core CommonLibF4::CommonLibF4 winhttp xaudio2 winmm
     shell32 windowscodecs ole32 oleaut32 gdi32 bcrypt)
   target_link_libraries(SYNTHVR PRIVATE gdiplus)

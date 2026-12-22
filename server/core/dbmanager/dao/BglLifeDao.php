@@ -162,6 +162,32 @@ final class BglLifeDao
         ));
     }
 
+    /**
+     * Each NPC's newest run visible from the load: its status, game time and whether a Run now request started it.
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return array<string, array{status: string, gamets: int, manual: bool}> by form id
+     */
+    public function lastRuns(string $playthroughId, array $load): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            self::lineage() . "
+             SELECT DISTINCT ON (r.npc_form_id) r.npc_form_id, r.status, r.gamets,
+                    EXISTS (SELECT 1 FROM public.core_bgl_run_request q WHERE q.run_id = r.id) AS manual
+               FROM public.core_bgl_run r
+              WHERE r.playthrough_id = :playthrough AND " . self::visible('r') . '
+              ORDER BY r.npc_form_id, r.gamets DESC, r.id DESC',
+            self::loadParameters($playthroughId, $load)
+        );
+        $runs = [];
+        foreach ($rows as $row) {
+            $runs[(string) $row['npc_form_id']] = ['status' => (string) $row['status'], 'gamets' => (int) $row['gamets'],
+                'manual' => self::flag($row['manual'])];
+        }
+
+        return $runs;
+    }
+
     /** Runs started in the last real hour, over every playthrough: the hourly call budget. */
     public function runsLastHour(): int
     {

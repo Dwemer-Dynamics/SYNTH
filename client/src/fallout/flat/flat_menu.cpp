@@ -287,9 +287,14 @@ struct Picker {
     enum class Step { prepare, acquiring, choosing, releasing, resume, recording, result };
     Step step{Step::prepare};
     std::shared_ptr<const core::MenuBridge::InteractRows> rows;
+    // Misc items offered only for a described action; they never reach the transfer path.
+    std::shared_ptr<const core::MenuBridge::InteractRows> extras;
     std::uint64_t ticks{}, request{};
     bool verified{};
     std::map<std::uint32_t, std::uint64_t> recipientCounts;
+    // A described action waits for the resume, then goes to the recipient as an action turn.
+    std::optional<protocol_native::PlayerAction> action;
+    std::string text;
 };
 std::optional<Picker> picker;
 std::shared_ptr<Exchange::Read> compareOffer;
@@ -604,6 +609,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         diary.back();
         return life.start(*owner, *event.life, target.session, previous.serial);
     }
+    if (event.life_write) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        if (frozen.empty()) return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
+        // A stale slot or a second action while one is pending is answered as not sent; the menu stays open.
+        if (life.startWrite(*owner, *event.life_write, target.session, previous.serial, frozen.front())) return true;
+        return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
+    }
     if (event.diary) {
         life.back();
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
@@ -779,6 +791,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (previous != codec.opening()) {
         diary = {};
         life.back();
+        life.cancelWrite();
         life.receipt.reset();
         expected_echo.clear();
         next_probe = Clock::now();
@@ -906,11 +919,20 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             if (!clear()) return fail();
             if (!rows) {
                 picker->step = Step::result;
-                return publish(epoch, codec.interactState("empty")) || fail();
+                // No movable item still yields an empty list; a null offer means the wheel is no longer current.
+                return publish(epoch, codec.interactState("unavailable")) || fail();
             }
             // Bind the recipient side before pausing. Zero means absent from a complete inventory.
             const auto& actor = *std::ranges::find(scene->actors(), target.form_id, &core::ActorSnapshot::form_id);
             for (const auto& item : actor.inventory()) picker->recipientCounts[item.form_id] += item.count;
+            core::MenuBridge::InteractRows extras;
+            std::map<std::uint32_t, unsigned> bases;
+            for (const auto& item : scene->player().inventory()) ++bases[item.form_id];
+            for (const auto& item : scene->player().inventory()) {
+                if (item.valid() && item.form_type == 0x23 && item.form_id != 0xF && !item.equipped && bases[item.form_id] == 1)
+                    extras.push_back(item);
+            }
+            picker->extras = std::make_shared<const core::MenuBridge::InteractRows>(std::move(extras));
             picker->rows = std::move(rows);
             picker->step = Step::acquiring;
             exchange->expires = Clock::now() + std::chrono::seconds{2};
@@ -930,11 +952,31 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             if (pause != Pause::held) return fail();
             picker->step = Step::choosing;
             exchange->expires = Clock::now() + std::chrono::seconds{30};
-            return publish(epoch, codec.interactState("choose", *picker->rows)) || fail();
+            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras)) || fail();
         }
         if (picker->step == Step::choosing) {
             if (pause != Pause::held) return fail();
             if (input.command.empty()) return true;
+            if (auto describe = codec.selectDescribe(input.command)) {
+                // Resolve the ordinal against the rows the page was shown: transfer rows first, then the extras.
+                const auto shown = std::min<std::size_t>(picker->rows->size(), 256);
+                const core::InventoryItemSnapshot* item{};
+                if (describe->row && describe->row <= shown) item = &(*picker->rows)[describe->row - 1];
+                else if (describe->row > shown && describe->row - shown <= std::min(picker->extras->size(), 512 - shown))
+                    item = &(*picker->extras)[describe->row - shown - 1];
+                if ((describe->row && !item) || (item && describe->amount > item->count) || !current() ||
+                    Inspection::observe(page.serial) != Pause::held) return fail();
+                std::string name = item ? item->display_name : std::string{};
+                std::ranges::replace_if(name, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; }, ' ');
+                if (name.find_first_not_of(' ') == std::string::npos) name.clear();
+                picker->action = protocol_native::PlayerAction{name, name.empty() ? 0U : static_cast<std::uint32_t>(describe->amount)};
+                picker->text = std::move(describe->text);
+                picker->request = describe->request;
+                picker->step = Step::releasing;
+                exchange->expires = Clock::now() + std::chrono::seconds{5};
+                Inspection::release(page.serial);
+                return true;
+            }
             picker->request = codec.selectInteract(input.command, target.session);
             if (!picker->request || !current() || Inspection::observe(page.serial) != Pause::held) return fail();
             picker->step = Step::releasing;
@@ -949,6 +991,26 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             picker->ticks = Inspection::resumedTicks(target.playthrough_id, true);
             if (!picker->ticks) return true;
             if (!expected_echo.empty()) return true;
+            if (picker->action) {
+                // Only a spoken mode carries an action; the page shows Not sent for anything else.
+                picker->step = Step::result;
+                exchange->expires = Clock::now() + std::chrono::seconds{15};
+                Inspection::release(0);
+                const auto controls = owner.control_state();
+                auto draft = target;
+                draft.conversation_mode = controls.selection.mode;
+                draft.conversation_model_slot = controls.selection.model_slot;
+                const auto scene = capture();
+                const bool sent = scene && !controls.pending && !controls.everyone &&
+                    protocol_native::player_mood_mode(controls.selection.mode) &&
+                    owner.submit_text(scene, std::move(picker->text), &draft, nullptr, false, &*picker->action);
+                if (!view || epoch != serial) return true;
+                if (sent) {
+                    close();
+                    return true;
+                }
+                return publish(epoch, codec.interactState("refused")) || fail();
+            }
             picker->step = Step::resume;
             // Require a document echo sent after the menu close, including on a fast server.
             next_probe = Clock::now();
@@ -1113,6 +1175,7 @@ void close() noexcept {
     panels.close(codec);
     diary = {};
     life.back();
+    life.cancelWrite();
     life.receipt.reset();
     saved.reset();
     recipient.reset();
@@ -1608,6 +1671,10 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                 return client::MenuLife::wheelSlot(page, context, *now, frozen.front(), *recipient);
             };
             if (!life.poll(*owner, session, codec, reply, resolve)) return failure();
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+            reply.clear();
+            if (!life.pollWrite(*owner, session, codec, reply)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
         } catch (...) { return failure(); }

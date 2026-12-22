@@ -1,7 +1,7 @@
 // Asks the player Keep or Delete when a loaded save is older than the latest conversation history (session.save_rollback).
 // After a load, the first acknowledged context that carries the save's anchor sends one `check`; when the server reports
 // history recorded after that save in another generation, the offer waits here. It is shown only once the player has been
-// out of combat and out of every menu for SETTLE_TIME, in the game's own message box (flat only for now), and answered once:
+// out of combat and out of every menu for SETTLE_TIME, in the game's own message box (VR: [VRContext] SaveRollback), and answered once:
 // Keep or Delete goes back to the server with the offer's `through`; Later answers nothing. A load, new game or main menu
 // drops it unanswered; unanswered history stays hidden from this save and is offered again on a later load. Plain data
 // only: this keeps the offer, the settle timer and the answer mailbox; the caller shows the box and sends the answer.

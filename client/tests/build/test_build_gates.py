@@ -264,7 +264,7 @@ class BuildDefinitionTests(unittest.TestCase):
 
 
 class MenuFrameworkSurfaceTests(unittest.TestCase):
-    """SYNTH registers native F4SE Menu Framework pages, never MCM JSON."""
+    """Flat SYNTH registers native F4SE Menu Framework pages, never MCM JSON. Only the VR lane ships MCM VR pages."""
 
     def test_no_legacy_mcm_assets_are_tracked_or_packaged(self) -> None:
         self.assertFalse((ROOT / "packaging/Data/MCM").exists())
@@ -1086,7 +1086,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("client_.uses_rechat_parent_contract() ? std::optional{rechat.parent}", rechat)
         owner = 'const auto owner = begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line);'
         self.assertLess(text_turn.index(owner), text_turn.index("requests_.submit_text("))
-        self.assertIn("requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner)", text_turn)
+        self.assertIn("requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner, std::move(action))", text_turn)
         self.assertIn("requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, "
                       "voice->turn, std::move(voice->name_candidates)))", " ".join(voice.split()))
         self.assertEqual(dialogue.count("voice_turn_ = begin_turn();"), 2)

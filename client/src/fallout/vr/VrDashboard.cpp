@@ -1,6 +1,8 @@
 // Own the nonmodal VR HUD picker and its mutually exclusive input sources.
 #include "fallout/vr/VrDashboard.h"
 
+#include "fallout/vr/VrOpenVr.h"
+
 #include "ui/settings_catalog.hpp"
 
 #include <Windows.h>
@@ -9,152 +11,24 @@
 #include <string>
 #include <span>
 #include <array>
-#include <bit>
 #include <utility>
 
 namespace synth::adapters {
 
 namespace {
-// Windows x64 prefix of Valve openvr_capi.h, VR_IVRSystem_FnTable for IVRSystem_019.
-// Preserve named entries in SDK order. Never call an untyped member or a different
-// interface version. See THIRD_PARTY_NOTICES.md for the Valve license.
-using Index = std::uint32_t;
-using Unused = void (*)();
-struct State {
-    std::uint32_t packet;
-    std::uint64_t pressed, touched;
-    float axes[5][2];
-};
-struct Pose {
-    float transform[3][4], velocity[3], angularVelocity[3];
-    int tracking;
-    bool valid, connected;
-};
-static_assert(sizeof(State) == 64 && sizeof(Pose) == 80 && sizeof(void*) == 8);
-struct System019 {
-    Unused GetRecommendedRenderTargetSize;
-    Unused GetProjectionMatrix;
-    Unused GetProjectionRaw;
-    Unused ComputeDistortion;
-    Unused GetEyeToHeadTransform;
-    Unused GetTimeSinceLastVsync;
-    Unused GetD3D9AdapterIndex;
-    Unused GetDXGIOutputInfo;
-    Unused GetOutputDevice;
-    Unused IsDisplayOnDesktop;
-    Unused SetDisplayVisibility;
-    void (*GetDeviceToAbsoluteTrackingPose)(int, float, Pose*, std::uint32_t);
-    Unused ResetSeatedZeroPose;
-    Unused GetSeatedZeroPoseToStandingAbsoluteTrackingPose;
-    Unused GetRawZeroPoseToStandingAbsoluteTrackingPose;
-    Unused GetSortedTrackedDeviceIndicesOfClass;
-    Unused GetTrackedDeviceActivityLevel;
-    Unused ApplyTransform;
-    Index (*GetTrackedDeviceIndexForControllerRole)(int);
-    int (*GetControllerRoleForTrackedDeviceIndex)(Index);
-    int (*GetTrackedDeviceClass)(Index);
-    bool (*IsTrackedDeviceConnected)(Index);
-    Unused GetBoolTrackedDeviceProperty;
-    Unused GetFloatTrackedDeviceProperty;
-    Unused GetInt32TrackedDeviceProperty;
-    std::uint64_t (*GetUint64TrackedDeviceProperty)(Index, int, int*);
-    Unused GetMatrix34TrackedDeviceProperty;
-    Unused GetArrayTrackedDeviceProperty;
-    Unused GetStringTrackedDeviceProperty;
-    Unused GetPropErrorNameFromEnum;
-    Unused PollNextEvent;
-    Unused PollNextEventWithPose;
-    Unused GetEventTypeNameFromEnum;
-    Unused GetHiddenAreaMesh;
-    Unused GetControllerState;
-    bool (*GetControllerStateWithPose)(int, Index, State*, std::uint32_t, Pose*);
-    Unused TriggerHapticPulse;
-    Unused GetButtonIdNameFromEnum;
-    Unused GetControllerAxisTypeNameFromEnum;
-    bool (*IsInputAvailable)();
-    bool (*IsSteamVRDrawingControllers)();
-    bool (*ShouldApplicationPause)();
-};
-
-// Windows x64 openvr_capi.h IVROverlay_018 prefix through SetOverlayRaw.
-using Handle = std::uint64_t;
-struct Matrix { float m[3][4]; };
-struct Overlay018 {
-    Unused FindOverlay;
-    int (*CreateOverlay)(char*, char*, Handle*);
-    int (*DestroyOverlay)(Handle);
-    Unused SetHighQualityOverlay;
-    Unused GetHighQualityOverlay;
-    Unused GetOverlayKey;
-    Unused GetOverlayName;
-    Unused SetOverlayName;
-    Unused GetOverlayImageData;
-    Unused GetOverlayErrorNameFromEnum;
-    Unused SetOverlayRenderingPid;
-    Unused GetOverlayRenderingPid;
-    Unused SetOverlayFlag;
-    Unused GetOverlayFlag;
-    Unused SetOverlayColor;
-    Unused GetOverlayColor;
-    Unused SetOverlayAlpha;
-    Unused GetOverlayAlpha;
-    Unused SetOverlayTexelAspect;
-    Unused GetOverlayTexelAspect;
-    Unused SetOverlaySortOrder;
-    Unused GetOverlaySortOrder;
-    int (*SetOverlayWidthInMeters)(Handle, float);
-    Unused GetOverlayWidthInMeters;
-    Unused SetOverlayAutoCurveDistanceRangeInMeters;
-    Unused GetOverlayAutoCurveDistanceRangeInMeters;
-    Unused SetOverlayTextureColorSpace;
-    Unused GetOverlayTextureColorSpace;
-    Unused SetOverlayTextureBounds;
-    Unused GetOverlayTextureBounds;
-    Unused GetOverlayRenderModel;
-    Unused SetOverlayRenderModel;
-    Unused GetOverlayTransformType;
-    Unused SetOverlayTransformAbsolute;
-    Unused GetOverlayTransformAbsolute;
-    int (*SetOverlayTransformTrackedDeviceRelative)(Handle, Index, Matrix*);
-    Unused GetOverlayTransformTrackedDeviceRelative;
-    Unused SetOverlayTransformTrackedDeviceComponent;
-    Unused GetOverlayTransformTrackedDeviceComponent;
-    Unused GetOverlayTransformOverlayRelative;
-    Unused SetOverlayTransformOverlayRelative;
-    int (*ShowOverlay)(Handle);
-    int (*HideOverlay)(Handle);
-    bool (*IsOverlayVisible)(Handle);
-    Unused GetTransformForOverlayCoordinates;
-    Unused PollNextOverlayEvent;
-    Unused GetOverlayInputMethod;
-    Unused SetOverlayInputMethod;
-    Unused GetOverlayMouseScale;
-    Unused SetOverlayMouseScale;
-    Unused ComputeOverlayIntersection;
-    Unused IsHoverTargetOverlay;
-    Unused GetGamepadFocusOverlay;
-    Unused SetGamepadFocusOverlay;
-    Unused SetOverlayNeighbor;
-    Unused MoveGamepadFocusToNeighbor;
-    Unused SetOverlayDualAnalogTransform;
-    Unused GetOverlayDualAnalogTransform;
-    Unused SetOverlayTexture;
-    Unused ClearOverlayTexture;
-    int (*SetOverlayRaw)(Handle, void*, Index, Index, Index);
-};
+using openvr::Handle;
+using openvr::Index;
+using openvr::Matrix;
+using openvr::Overlay018;
+using openvr::Pose;
+using openvr::State;
+using openvr::System019;
+using openvr::token;
 
 // Never operate on an old overlay handle after OpenVR restarts.
 const Overlay018* overlayApi(Index argGeneration) noexcept {
-    const auto module = GetModuleHandleW(L"openvr_api.dll");
-    if (!module || !argGeneration) return nullptr;
-    using Query = const Overlay018* (__cdecl*)(const char*, int*);
-    using Token = Index (__cdecl*)();
-    const auto query = std::bit_cast<Query>(GetProcAddress(module, "VR_GetGenericInterface"));
-    const auto token = std::bit_cast<Token>(GetProcAddress(module, "VR_GetInitToken"));
-    if (!query || !token || token() != argGeneration) return nullptr;
-    int error = -1;
-    const auto* api = query("FnTable:IVROverlay_018", &error);
-    if (error || !api || token() != argGeneration || !api->CreateOverlay || !api->DestroyOverlay ||
+    const auto* api = openvr::borrow<Overlay018>("FnTable:IVROverlay_018", argGeneration);
+    if (!api || !api->CreateOverlay || !api->DestroyOverlay ||
         !api->SetOverlayWidthInMeters || !api->SetOverlayTransformTrackedDeviceRelative ||
         !api->SetOverlayRaw || !api->ShowOverlay || !api->HideOverlay || !api->IsOverlayVisible) return nullptr;
     return api;
@@ -181,18 +55,9 @@ std::span<const char* const> options(std::size_t argRow) noexcept {
 // or drain events from OpenVR. Re-resolve on each sample across runtime changes.
 VrDashboard::Controller readController(std::uint32_t argButton) noexcept {
     if (!argButton || argButton > 4) return {};
-    const auto module = GetModuleHandleW(L"openvr_api.dll");
-    if (!module) return {};
-    using Interface = const System019* (__cdecl*)(const char*, int*);
-    using Token = std::uint32_t (__cdecl*)();
-    const auto query = std::bit_cast<Interface>(GetProcAddress(module, "VR_GetGenericInterface"));
-    const auto token = std::bit_cast<Token>(GetProcAddress(module, "VR_GetInitToken"));
-    if (!query || !token) return {};
     const auto generation = token();
-    if (!generation) return {};
-    int error = -1;
-    const auto* system = query("FnTable:IVRSystem_019", &error);
-    if (!system || error || !system->IsInputAvailable || !system->IsSteamVRDrawingControllers ||
+    const auto* system = openvr::borrow<System019>("FnTable:IVRSystem_019", generation);
+    if (!system || !system->IsInputAvailable || !system->IsSteamVRDrawingControllers ||
         !system->ShouldApplicationPause) return {};
     if (!system->IsInputAvailable() || system->IsSteamVRDrawingControllers() ||
         system->ShouldApplicationPause()) return {0, 0, false, true};
@@ -221,6 +86,7 @@ VrDashboard::Controller readController(std::uint32_t argButton) noexcept {
         return {};
     const auto mask = std::uint64_t{1} << (argButton <= 2 ? 7 : 2);  // A or Grip.
     constexpr int SUPPORTED_BUTTONS = 3001;
+    int error = -1;
     const auto supported = system->GetUint64TrackedDeviceProperty(device, SUPPORTED_BUTTONS, &error);
     if (error || !(supported & mask)) return {};
     State state{};
@@ -307,7 +173,8 @@ VrDashboard::Result VrDashboard::poll(std::uint32_t argBinding, bool argDown, Cl
         Route{Page::narrators, "Narrators"}, Route{Page::prompts, "Prompts"},
         Route{Page::life, "Background Life"}, Route{Page::life_history, "Life history"},
         Route{Page::plugins, "Plugins"}, Route{Page::home, "Home"},
-        Route{{}, "Chat status", Local::chat}, Route{{}, "Refresh server status", Local::refresh}};
+        Route{{}, "Chat status", Local::chat}, Route{{}, "VR status", Local::vr_status},
+        Route{{}, "Refresh server status", Local::refresh}};
 
     sampled_ = true;
     if (!argBinding || argBinding != binding_ || argNow < last_ || argNow - last_ >= std::chrono::seconds{1} ||
@@ -352,7 +219,7 @@ VrDashboard::Result VrDashboard::poll(std::uint32_t argBinding, bool argDown, Cl
         return {route.page, {}, route.local};
     }
     if (browsing_) index_ = (index_ + 1) % (ROUTES.size() + (motionOwner_ ? 1U : 0U));
-    else if (motionOwner_) index_ = ROUTES.size() - 2;  // HUD first in the headset.
+    else if (motionOwner_) index_ = ROUTES.size() - 3;  // HUD first in the headset.
     browsing_ = true;
     expires_ = argNow + std::chrono::seconds{10};
     if (index_ == ROUTES.size()) return {{}, "Headset controls", Local::panel};

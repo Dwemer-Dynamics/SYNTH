@@ -101,6 +101,7 @@ use Synth\Core\Entities\System\NpcProfileRevision;
 use Synth\Managers\CharacterManager\ProfileRefresh;
 use Synth\Managers\Diary\NpcDiarySettings;
 use Synth\Managers\ConfigManager\ConfigManager;
+use Synth\Managers\ConfigManager\RuntimeLaneSettings;
 use Synth\Managers\ConfigManager\WebSettings;
 
 if (!function_exists('synthEditServeEntity')) {
@@ -902,7 +903,9 @@ function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = 
                 return;
             }
             $items = array_map(WebSettings::item(...), array_keys($manager->definitions()));
-            synthApiSend(200, ['ok' => true, 'entity' => $entityName, 'scope' => $scope, 'revision_version' => 1, 'items' => $items, 'total' => count($items)]);
+            // The connected game's lane lets the Settings page grey out what Fallout 4 VR cannot use.
+            synthApiSend(200, ['ok' => true, 'entity' => $entityName, 'scope' => $scope, 'revision_version' => 1, 'items' => $items, 'total' => count($items)]
+                + RuntimeLaneSettings::describe(\Synth\Bootstrap::db()));
             return;
         }
 

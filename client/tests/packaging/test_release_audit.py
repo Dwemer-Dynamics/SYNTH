@@ -155,14 +155,14 @@ class ReleaseAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "legacy MCM asset"):
             audit_path(stage, "flat")
 
-    def test_packages_ship_no_mcm_tree(self) -> None:
+    def test_only_the_vr_package_ships_mcm_pages(self) -> None:
         for lane in ("flat", "vr"):
             with self.subTest(lane=lane):
                 stage, archive = self._package(lane)
-                self.assertFalse((stage / "Data/MCM").exists())
                 with zipfile.ZipFile(archive) as package:
                     names = package.namelist()
-                self.assertFalse([name for name in names if name.startswith("Data/MCM")])
+                expected = ["Data/MCM/Config/SYNTH/config.json", "Data/MCM/Config/SYNTH/settings.ini"] if lane == "vr" else []
+                self.assertEqual(sorted(name for name in names if name.startswith("Data/MCM")), expected)
                 self.assertIn("Data/F4SE/Plugins/SYNTH.ini", names)
                 self.assertIn("LICENSES/DIALECTIC-MIT.txt", names)
                 self.assertIn("THIRD_PARTY_NOTICES.md", names)
