@@ -19,7 +19,7 @@ struct GlobalSetting {
 };
 inline constexpr std::array<std::string_view, 8> globalSwitches{"BGL_ENABLED", "BGL_AUTO_ENROLL",
     "BGL_ENCOUNTERS", "BGL_LIFE_ENABLED", "BGL_LIFE_LETTERS", "BGL_CONVERSATIONS", "BGL_DRIVE", "BGL_ECONOMY"};
-inline constexpr std::array<GlobalSetting, 21> globalSettings{{
+inline constexpr std::array<GlobalSetting, 22> globalSettings{{
     {"RECHAT_MODE", 0, 3, {"tight", "conversational", "group", "random"}},
     {"ENFORCE_STRICT_RECHAT_RESPONSE", 0, 1, {}, true}, {"COMPACT_NPC_CONTEXT_HISTORY", 0, 1, {}, true},
     {"SHORT_TERM_MEMORY_IN_COMPACT_CHAT", 0, 1, {}, true}, {"PROMPT_HEAD_MARKDOWN_ENABLED", 0, 1, {}, true},
@@ -32,6 +32,7 @@ inline constexpr std::array<GlobalSetting, 21> globalSettings{{
     {"NPC_DRUNK_ENABLED", 0, 1, {}, true}, {"NPC_DRUNK_DRINKS", 1, 20},
     {"NPC_DRUNK_WINDOW_HOURS", 1, 24}, {"NPC_DRUNK_DURATION_HOURS", 1, 24},
     {"NPC_DRUNK_VOICE", 0, 1, {}, true}, {"NPC_DRUNK_STUMBLE", 0, 1, {}, true},
+    {"SHORTER_NEARBY_ITEM_LIST", 0, 1, {}, true},
 }};
 
 struct NativeGlobals {

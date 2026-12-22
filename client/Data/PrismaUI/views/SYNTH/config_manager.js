@@ -272,6 +272,9 @@
             message('Save or discard your profile changes before closing.', true);
             return;
         }
+        // A typed number commits on change. Commit it before the close check so Escape cannot drop it.
+        const typing = document.activeElement;
+        if (op === 'close' && !globalPanel.hidden && typing?.dataset?.control && globalRows.contains(typing)) typing.onchange?.();
         if (op === 'close' && !globalPanel.hidden && (starWork || saving || dirtyGlobals())) {
             if (uncertain) return globalActions();
             if (!starWork && !saving && !waiting && !expired && !recovery && !conflict &&
@@ -798,7 +801,8 @@
         numberSetting('NPC_DRUNK_WINDOW_HOURS', contextTab, 'Drunk NPCs', 'Drinking Window (Game Hours)', 1, 24),
         numberSetting('NPC_DRUNK_DURATION_HOURS', contextTab, 'Drunk NPCs', 'Drunk Duration (Game Hours)', 1, 24),
         flagSetting('NPC_DRUNK_VOICE', contextTab, 'Drunk NPCs', 'Drunk Voice'),
-        flagSetting('NPC_DRUNK_STUMBLE', contextTab, 'Drunk NPCs', 'Drunk Stumble')
+        flagSetting('NPC_DRUNK_STUMBLE', contextTab, 'Drunk NPCs', 'Drunk Stumble'),
+        flagSetting('SHORTER_NEARBY_ITEM_LIST', contextTab, 'Surroundings', 'Shorter Nearby Item List')
     ];
     const labels = { ...switches, ...Object.fromEntries(globalSettings.map(setting => [setting.key, setting.label])) };
     let restoreRefresh = false;
@@ -1092,8 +1096,10 @@
         for (const tab of [commonTab, ...groupTabs]) tab.disabled = search.disabled;
         const selected = common && !commonTab.hidden ? commonTab : groupTab;
         for (const tab of [commonTab, ...groupTabs]) {
-            tab.classList.toggle('active', tab === selected);
-            tab.setAttribute('aria-selected', String(tab === selected));
+            // A search shows every group, so no group tab is marked.
+            const active = tab === selected && !search.value.trim();
+            tab.classList.toggle('active', active);
+            tab.setAttribute('aria-selected', String(active));
         }
         globalRows.setAttribute('aria-labelledby', selected.id);
         globalRows.tabIndex = snapshot && snapshot.editable !== true ? 0 : -1;

@@ -25,7 +25,7 @@ final class NativeGlobals {
         ['CONDITION_CONTEXT_ENABLED', 'boolean'], ['NPC_PERCEPTION_ENABLED', 'boolean'], ['PROMPT_TIMESTAMP', 'boolean'],
         ['NPC_DRUNK_ENABLED', 'boolean'], ['NPC_DRUNK_DRINKS', 'integer', 1, 20],
         ['NPC_DRUNK_WINDOW_HOURS', 'integer', 1, 24], ['NPC_DRUNK_DURATION_HOURS', 'integer', 1, 24],
-        ['NPC_DRUNK_VOICE', 'boolean'], ['NPC_DRUNK_STUMBLE', 'boolean'],
+        ['NPC_DRUNK_VOICE', 'boolean'], ['NPC_DRUNK_STUMBLE', 'boolean'], ['SHORTER_NEARBY_ITEM_LIST', 'boolean'],
     ];
 
     /** Every key of the snapshot: the eight switches (star positions 1-8), then SETTINGS. */
@@ -168,9 +168,14 @@ final class NativeGlobals {
                 throw new \DomainException();
             }
             $wanted = self::decode($input['switches']);
+            $manager = ConfigManager::shared();
+            $stored = $manager->getMany(ConfigManager::EDITABLE_SCOPE, array_column(self::SETTINGS, 0));
             foreach ($wanted as $key => $value) {
-                if ($value !== $before['values'][$key]) {
-                    ConfigManager::shared()->setEditable($key, $value);
+                // A stored number outside its range or an unknown choice is shown adjusted. Any save stores the shown value.
+                $adjusted = isset($stored[$key]) && ($definition = $manager->definition($key))['type'] !== 'boolean'
+                    && \synthSettingsNormalizeScalar($stored[$key], $definition) !== $before['values'][$key];
+                if ($value !== $before['values'][$key] || $adjusted) {
+                    $manager->setEditable($key, $value);
                 }
             }
             $after = self::snapshot($owner, true, true, rotate: true);
