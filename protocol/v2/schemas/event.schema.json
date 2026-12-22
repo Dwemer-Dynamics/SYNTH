@@ -338,10 +338,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "contains": {
               "const": "context.inventory_512"
@@ -1742,10 +1740,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "contains": {
               "const": "context.inventory_512"
