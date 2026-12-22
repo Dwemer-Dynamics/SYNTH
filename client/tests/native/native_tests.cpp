@@ -2,11 +2,14 @@
 #include "client/private_narrator.hpp"
 #include "core/cancellation.hpp"
 #include "core/event_witness.hpp"
+#include "core/object_npc_store.hpp"
 #include "core/priority_event_queue.hpp"
 #include "core/runtime_identity.hpp"
+#include "core/save_context.hpp"
 #include "core/snapshot.hpp"
 #include "fallout/fake_fallout_runtime.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
+#include "net/notify_wake.hpp"
 #include "voice/voice_sample_resolver.hpp"
 #include "voice/voice_sample_worker.hpp"
 
@@ -771,6 +774,397 @@ void test_object_npc_parse_and_privacy() {
     CHECK(object_npcs.is_private_actor(priv_actor));
 }
 
+void test_object_npc_store_and_cosave() {
+    using namespace synth::core;
+
+    // 1. Deterministic encode/decode round-trip with and without moved 0xFF FormID.
+    const ObjectNpcBinding b1{"Fallout4.esm", 0x0001F2A3U, "Fallout4.esm", 0x00059B02U};
+    const ObjectNpcBinding b2{"MyMod.esp", 0x00000801U, "Fallout4.esm", 0x00059B02U};
+    const std::vector<ObjectNpcRecord> input{
+        {b1, 0xFF001234U, "Skully"},
+        {b2, std::nullopt, "Desk Fan"},
+    };
+    const auto encoded = encode_object_npc_records(input);
+    CHECK(encoded.has_value());
+    const auto decoded = decode_object_npc_records(*encoded);
+    CHECK(decoded.has_value() && *decoded == input);
+
+    // 2. Reject malformed payloads: truncated, trailing byte, bad flags, non-0xFF moved, duplicate bindings, >32 entries.
+    {
+        auto truncated = *encoded;
+        truncated.pop_back();
+        CHECK(!decode_object_npc_records(truncated).has_value());
+
+        auto trailing = *encoded;
+        trailing.push_back(0x00);
+        CHECK(!decode_object_npc_records(trailing).has_value());
+
+        std::vector<ObjectNpcRecord> bad_moved{{b1, 0x00012345U, "Skully"}};
+        CHECK(!encode_object_npc_records(bad_moved).has_value());
+
+        std::vector<ObjectNpcRecord> duplicate{{b1, 0xFF001234U, "Skully"}, {b1, 0xFF005678U, "Skully"}};
+        CHECK(!encode_object_npc_records(duplicate).has_value());
+
+        std::vector<ObjectNpcRecord> too_many;
+        for (std::uint32_t i = 1; i <= maximum_object_npc_records + 1; ++i)
+            too_many.push_back({{"Fallout4.esm", i, "Fallout4.esm", 0x00059B02U}, std::nullopt, "Item"});
+        CHECK(!encode_object_npc_records(too_many).has_value());
+    }
+
+    // 3. Store enforces 32-entry bound and upsert/set_moved semantics.
+    ObjectNpcStore store;
+    for (std::uint32_t i = 1; i <= maximum_object_npc_records; ++i)
+        CHECK(store.upsert({{"Fallout4.esm", i, "Fallout4.esm", 0x00059B02U}, std::nullopt, "Item"}));
+    CHECK(store.size() == maximum_object_npc_records);
+    CHECK(!store.upsert({{"Fallout4.esm", 999U, "Fallout4.esm", 0x00059B02U}, std::nullopt, "Overflow"}));
+    CHECK(store.set_moved({"Fallout4.esm", 1U, "Fallout4.esm", 0x00059B02U}, 0xFF00ABCDU, "Skully"));
+    CHECK(store.moved_for({"Fallout4.esm", 1U, "Fallout4.esm", 0x00059B02U}) == 0xFF00ABCDU);
+    CHECK(store.set_moved({"Fallout4.esm", 1U, "Fallout4.esm", 0x00059B02U}, std::nullopt));
+    CHECK(!store.moved_for({"Fallout4.esm", 1U, "Fallout4.esm", 0x00059B02U}).has_value());
+
+    // 4. Co-save write_object_npcs / read_object_npcs round-trip and legacy save without ONPC.
+    struct FakeSerialization final {
+        struct Entry {
+            std::uint32_t type{}, version{};
+            std::vector<std::uint8_t> data;
+        };
+        mutable std::vector<Entry> records;
+        mutable std::size_t cursor{};
+        mutable std::size_t current{};
+        bool WriteRecord(std::uint32_t type, std::uint32_t version, const void* buf, std::uint32_t len) const {
+            const auto* bytes = static_cast<const std::uint8_t*>(buf);
+            records.push_back({type, version, std::vector<std::uint8_t>(bytes, bytes + len)});
+            return true;
+        }
+        bool GetNextRecordInfo(std::uint32_t& type, std::uint32_t& version, std::uint32_t& len) const {
+            if (cursor >= records.size()) return false;
+            current = cursor++;
+            type = records[current].type;
+            version = records[current].version;
+            len = static_cast<std::uint32_t>(records[current].data.size());
+            return true;
+        }
+        std::uint32_t ReadRecordData(void* buf, std::uint32_t len) const {
+            const auto& data = records[current].data;
+            const auto n = std::min<std::size_t>(len, data.size());
+            std::copy_n(data.begin(), n, static_cast<std::uint8_t*>(buf));
+            return static_cast<std::uint32_t>(n);
+        }
+    };
+
+    ObjectNpcStore saved_store;
+    saved_store.restore(input);
+    FakeSerialization cosave;
+    CHECK(write_object_npcs(cosave, saved_store));
+    CHECK(cosave.records.size() == 1 && cosave.records[0].type == object_npc_record_type &&
+          cosave.records[0].version == object_npc_record_version);
+
+    ObjectNpcStore loaded_store;
+    std::uint32_t type{}, version{}, len{};
+    CHECK(cosave.GetNextRecordInfo(type, version, len));
+    CHECK(read_object_npcs(cosave, version, len, loaded_store));
+    CHECK(loaded_store.records() == input);
+
+    // Wrong version is refused without clobbering existing store.
+    CHECK(!read_object_npcs(cosave, object_npc_record_version + 1, len, loaded_store));
+
+    // Legacy save (SCTX only, no ONPC) clears store cleanly and leaves it empty.
+    SaveContextStore save_ctx{RuntimeVariant::flat};
+    PlaythroughUuid seed{};
+    seed[0] = 0x42;
+    CHECK(save_ctx.start_new_game([&] { return seed; }).resolution == IdentityResolution::new_game);
+    FakeSerialization legacy_cosave;
+    CHECK(write_saved_context(legacy_cosave, save_ctx));
+    loaded_store.clear();
+    save_ctx.begin_load();
+    read_saved_context(legacy_cosave, save_ctx,
+        [&](const FakeSerialization& src, std::uint32_t rtype, std::uint32_t rver, std::uint32_t rlen) {
+            if (rtype == object_npc_record_type) (void)read_object_npcs(src, rver, rlen, loaded_store);
+        });
+    CHECK(loaded_store.size() == 0);
+}
+
+void test_object_npc_travel_drop_and_settings_refresh() {
+    using namespace synth;
+    using namespace synth::client;
+
+    // 1. WakeTopic::object_npc_settings parse and WakeSignal counter.
+    {
+        const auto wake = transport::parse_notify_frame(
+            R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"object_npc.settings_changed"})");
+        CHECK(wake.has_value() && wake->kind == transport::HintKind::wake &&
+              wake->topic == transport::WakeTopic::object_npc_settings);
+        transport::WakeSignal signal;
+        CHECK(signal.object_npc_settings_refresh_requests() == 0);
+        signal.request_object_npc_settings_refresh();
+        CHECK(signal.object_npc_settings_refresh_requests() == 1);
+    }
+
+    // 2. Wire stub supporting dynamic settings updates across list refreshes.
+    class TravelWireStub final : public client::IHttpTransport {
+    public:
+        std::atomic_bool skully_private{false};
+        std::atomic_bool skully_talk_while_carried{true};
+        std::atomic_bool include_desk_fan{false};
+        std::atomic_int list_calls{0};
+
+        client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+            const auto event = json::parse(request.body);
+            const auto type = protocol_native::text(event, "type");
+            const auto req_id = protocol_native::text(event, "request_id");
+            const auto turn_id = protocol_native::text(event, "turn_id");
+            const auto gen = protocol_native::integer(event, "generation");
+            auto line = [&](std::string ltype, std::string lid, json::Value payload) {
+                return json::write(json::Value{protocol_native::object({
+                    {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                    {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                    {"request_id", req_id}, {"turn_id", turn_id}, {"generation", gen},
+                    {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", std::uint64_t{0}},
+                    {"payload", std::move(payload)}})}) + "\n";
+            };
+            std::string body = line("response_start", req_id + ":start",
+                json::Value{protocol_native::object({{"server_version", "0.1.0"}})});
+            if (type == "init") {
+                body += line("status", req_id + ":status",
+                    json::Value{protocol_native::object({{"code", "init_accepted"}, {"object_npcs", true}})});
+            } else if (type == "npc_add") {
+                const auto& payload = protocol_native::required(event, "payload");
+                const auto action = protocol_native::text(payload, "action");
+                if (action == "register") {
+                    auto detail = protocol_native::object({
+                        {"character_id", std::uint64_t{701}},
+                        {"name", protocol_native::text(protocol_native::required(payload, "actor"), "display_name")},
+                        {"binding", protocol_native::required(payload, "binding")},
+                    });
+                    body += line("status", req_id + ":status:1",
+                        json::Value{protocol_native::object({{"code", "object_npc_registered"},
+                            {"detail", json::write(json::Value{std::move(detail)})}})});
+                } else {
+                    ++list_calls;
+                    auto skully = protocol_native::object({
+                        {"binding", json::parse(R"({"ref_plugin":"Fallout4.esm","ref_id":"0x0001F2A3","base_plugin":"Fallout4.esm","base_id":"0x00059B02"})")},
+                        {"name", "Skully"},
+                    });
+                    if (skully_private.load()) skully.emplace_back("private", json::Value{true});
+                    if (!skully_talk_while_carried.load()) skully.emplace_back("talk_while_carried", json::Value{false});
+                    body += line("status", req_id + ":status:1",
+                        json::Value{protocol_native::object({{"code", "object_npc_listed"},
+                            {"detail", json::write(json::Value{std::move(skully)})}})});
+                    if (include_desk_fan.load()) {
+                        const std::string fan = R"({"binding":{"ref_plugin":"Fallout4.esm","ref_id":"0x0001F2A4","base_plugin":"Fallout4.esm","base_id":"0x0001F905"},"name":"Desk Fan"})";
+                        body += line("status", req_id + ":status:2",
+                            json::Value{protocol_native::object({{"code", "object_npc_listed"}, {"detail", fan}})});
+                    }
+                }
+            }
+            body += line("response_end", req_id + ":end", json::Value{protocol_native::object({{"status", "complete"}})});
+            return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+        }
+        void cancel_all() noexcept override {}
+    };
+
+    const std::vector<core::LoadedPlugin> plugins{{"Fallout4.esm", false, 0, 0, 0, "00"}};
+    const auto make_snapshot = [&](std::vector<core::InventoryItemSnapshot> inventory,
+                                   std::vector<core::NearbyItemSnapshot> nearby,
+                                   std::string nearby_obs = {}) {
+        core::ActorSnapshot player{0x00000014U, "Player", {10.0, 20.0, 30.0}, "Fallout4.esm", "save:travel-test"};
+        if (!inventory.empty()) player = player.with_inventory(std::move(inventory), "complete");
+        return std::make_shared<const core::RuntimeSnapshot>(
+            core::Game::fallout4, RuntimeVariant::flat, RuntimeGeneration::initial(), 1, SnapshotClock::now(),
+            pose({10.0, 20.0, 30.0}), std::nullopt, std::nullopt, std::nullopt, std::move(player),
+            std::vector<core::ActorSnapshot>{}, 100, std::nullopt, plugins,
+            std::vector<core::QuestSnapshot>{}, std::move(nearby),
+            std::vector<core::PointOfInterestSnapshot>{}, std::string{}, std::move(nearby_obs));
+    };
+
+    const auto make_world_item = [](std::uint32_t ref_id, std::optional<std::string> ref_plugin,
+                                    std::uint32_t base_id, std::string name, double distance,
+                                    bool looking_at, std::uint32_t count = 1, Vec3 pos = {100.0, 200.0, 30.0}) {
+        core::NearbyItemSnapshot item;
+        item.reference_id = ref_id;
+        item.base_form_id = base_id;
+        item.cell_form_id = 0x00000D74U;
+        item.reference_origin_plugin = std::move(ref_plugin);
+        item.base_origin_plugin = "Fallout4.esm";
+        item.cell_origin_plugin = "Fallout4.esm";
+        item.display_name = std::move(name);
+        item.position = pos;
+        item.distance = distance;
+        item.weight = 1.0;
+        item.count = count;
+        item.form_type = 32;
+        item.value = 5;
+        item.looking_at = looking_at;
+        return item;
+    };
+
+    const auto make_inv_item = [](std::uint32_t base_id, std::string name, std::uint32_t count = 1) {
+        core::InventoryItemSnapshot item;
+        item.form_id = base_id;
+        item.origin_plugin = "Fallout4.esm";
+        item.display_name = std::move(name);
+        item.count = count;
+        item.value = 5;
+        item.weight = 1.0;
+        item.form_type = 32;
+        return item;
+    };
+
+    TravelWireStub wire;
+    client::SessionOptions options;
+    options.runtime_session_id = "session:flat:travel-test";
+    options.runtime_variant = "flat";
+    options.client_version = "0.1.0";
+    options.runtime_version = "1.11.240";
+    options.capabilities = {"dialogue.text", "npc.object.v1"};
+    options.protocol_version = 2;
+    client::SynthClient synth_client{wire, std::move(options)};
+    CHECK(synth_client.initialize(1, false).status == client::RequestStatus::complete);
+
+    tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 8, 1, 3}}, 1};
+    std::atomic_bool terminal{};
+    core::CancellationSource session{RuntimeGeneration::initial()};
+    core::ObjectNpcStore store;
+    std::vector<std::string> notices;
+    std::vector<std::pair<std::uint32_t, std::string>> created_calls;
+    ObjectNpcs object_npcs{{synth_client, lanes, terminal, session.token(),
+        [&](std::string msg) { notices.push_back(std::move(msg)); },
+        &store,
+        [&](std::uint32_t ref_id, const std::string& name) { created_calls.emplace_back(ref_id, name); }}};
+
+    const auto wait_idle = [&] {
+        std::atomic_bool done{};
+        CHECK(lanes.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{5}, session.token(),
+            [&](const core::CancellationToken&) { done.store(true, std::memory_order_release); }) ==
+            tasks::SubmitResult::accepted);
+        for (int i = 0; i < 400 && !done.load(std::memory_order_acquire); ++i)
+            std::this_thread::sleep_for(5ms);
+        CHECK(done.load(std::memory_order_acquire));
+    };
+
+    // 3. Registration invokes creation hook on pump() and stores record.
+    const auto initial_world = make_snapshot({}, {
+        make_world_item(0x0001F2A3U, "Fallout4.esm", 0x00059B02U, "Skull", 85.0, true)});
+    const auto cmd = ObjectNpcs::parse("/npc make Skully | A talkative skull");
+    CHECK(cmd && !cmd->malformed);
+    object_npcs.make(initial_world, *cmd, {});
+    wait_idle();
+    object_npcs.pump("save:travel-test");
+    wait_idle();
+    CHECK(created_calls.size() == 1 && created_calls[0].first == 0x0001F2A3U && created_calls[0].second == "Skully");
+    CHECK(store.size() == 1);
+
+    const context::ActorIdentity skully_identity{
+        context::FormIdentity{0x0001F2A3U, "Fallout4.esm"},
+        context::PlaythroughIdentity{"save:travel-test"}};
+
+    // 4. Carried base+name match (count == 1) alongside ordinary un-renamed item of same base.
+    //    aimed() stays empty for carried items (never hijacking human NPC targeting); carried() returns the item.
+    {
+        const auto snap = make_snapshot({
+            make_inv_item(0x00059B02U, "Skull", 1),
+            make_inv_item(0x00059B02U, "Skully", 1),
+        }, {});
+        CHECK(!object_npcs.aimed(*snap).has_value());
+        bool is_priv = true;
+        const auto target = object_npcs.carried(*snap, &is_priv);
+        CHECK(target.has_value() && !is_priv);
+        CHECK(target->identity().form().form_id() == 0x0001F2A3U);
+        CHECK(target->identity().form().plugin() == "Fallout4.esm");
+        CHECK(target->name() == "Skully");
+        CHECK(target->distance() == 0.0);
+        const auto located = object_npcs.locate(*snap, skully_identity, &is_priv);
+        CHECK(located.has_value() && located->identity().form().form_id() == 0x0001F2A3U);
+    }
+
+    // 5. Carried count != 1 refused, and duplicate carried count == 1 entries refused.
+    {
+        const auto stacked = make_snapshot({make_inv_item(0x00059B02U, "Skully", 2)}, {});
+        CHECK(!object_npcs.carried(*stacked).has_value());
+        CHECK(!object_npcs.locate(*stacked, skully_identity).has_value());
+
+        const auto dup = make_snapshot({
+            make_inv_item(0x00059B02U, "Skully", 1),
+            make_inv_item(0x00059B02U, "Skully", 1),
+        }, {});
+        CHECK(!object_npcs.carried(*dup).has_value());
+        CHECK(!object_npcs.locate(*dup, skully_identity).has_value());
+    }
+
+    // 6. Live settings refresh (talk_while_carried=false, private=true) hides carried item immediately.
+    const int calls_before = wire.list_calls.load();
+    wire.skully_private.store(true);
+    wire.skully_talk_while_carried.store(false);
+    object_npcs.request_refresh();
+    object_npcs.pump("save:travel-test");
+    wait_idle();
+    CHECK(wire.list_calls.load() == calls_before + 1);
+    CHECK(object_npcs.is_private_actor({"0x0001F2A3", "Fallout4.esm", "save:travel-test", "Skully", ""}));
+    {
+        const auto carried = make_snapshot({make_inv_item(0x00059B02U, "Skully", 1)}, {});
+        CHECK(!object_npcs.carried(*carried).has_value());
+        CHECK(!object_npcs.locate(*carried, skully_identity).has_value());
+    }
+
+    // 7. Dropped to 0xFF world ref: succeeds even when passed a stale cached actor_events snapshot still holding
+    //    the prior original ref 0x0001F2A3, allowed even with talk_while_carried=false, preserves original server
+    //    identity, persists moved in ONPC store, and rejects recycled 0xFF FormID with mismatched display_name!
+    const protocol_native::NarratorObjectRef skully_binding{"Fallout4.esm", "0x0001F2A3", "Fallout4.esm", "0x00059B02"};
+    const auto stale_cached_snap = make_snapshot(
+        {},
+        {make_world_item(0x0001F2A3U, "Fallout4.esm", 0x00059B02U, "Skully", 90.0, false)},
+        "cached");
+    const auto empty_snap = make_snapshot({}, {});
+    CHECK(object_npcs.on_dropped(0x00059B02U, plugins, {{0xFF001234U, 0x00059B02U, "Skully"}}, stale_cached_snap.get()));
+    CHECK(object_npcs.moved_for(skully_binding) == 0xFF001234U);
+    CHECK(store.moved_for({"Fallout4.esm", 0x0001F2A3U, "Fallout4.esm", 0x00059B02U}) == 0xFF001234U);
+
+    {
+        const auto dropped_snap = make_snapshot({}, {
+            make_world_item(0xFF001234U, std::nullopt, 0x00059B02U, "Skully", 90.0, true, 1, {44.0, 55.0, 66.0})});
+        bool is_priv = false;
+        const auto target = object_npcs.aimed(*dropped_snap, &is_priv);
+        CHECK(target.has_value() && is_priv);
+        // Server identity MUST remain the original binding (0x0001F2A3), NEVER the moved 0xFF001234!
+        CHECK(target->identity().form().form_id() == 0x0001F2A3U);
+        CHECK(target->identity().form().plugin() == "Fallout4.esm");
+        CHECK(target->distance() == 90.0);
+        CHECK(target->position().x == 44.0 && target->position().y == 55.0 && target->position().z == 66.0);
+
+        const auto located = object_npcs.locate(*dropped_snap, skully_identity, &is_priv);
+        CHECK(located.has_value() && is_priv && located->identity().form().form_id() == 0x0001F2A3U);
+
+        // Recycled 0xFF FormID carrying a different display name is refused!
+        const auto recycled_snap = make_snapshot({}, {
+            make_world_item(0xFF001234U, std::nullopt, 0x00059B02U, "Ordinary Skull", 90.0, true, 1)});
+        CHECK(!object_npcs.aimed(*recycled_snap).has_value());
+        CHECK(!object_npcs.locate(*recycled_snap, skully_identity).has_value());
+    }
+
+    // 8. Refresh preserves moved 0xFF and aimed world item takes priority over carried item.
+    wire.skully_talk_while_carried.store(true);
+    wire.include_desk_fan.store(true);
+    object_npcs.request_refresh();
+    object_npcs.pump("save:travel-test");
+    wait_idle();
+    CHECK(object_npcs.moved_for(skully_binding) == 0xFF001234U);
+    {
+        const auto both_snap = make_snapshot(
+            {make_inv_item(0x00059B02U, "Skully", 1)},
+            {make_world_item(0x0001F2A4U, "Fallout4.esm", 0x0001F905U, "Desk Fan", 80.0, true)});
+        const auto target = object_npcs.aimed(*both_snap);
+        CHECK(target.has_value() && target->identity().form().form_id() == 0x0001F2A4U && target->name() == "Desk Fan");
+    }
+
+    // 9. Dropping back onto the original reference clears moved in both memory and store.
+    CHECK(object_npcs.on_dropped(0x00059B02U, plugins, {{0x0001F2A3U, 0x00059B02U, "Skully"}}, empty_snap.get()));
+    CHECK(!object_npcs.moved_for(skully_binding).has_value());
+    CHECK(!store.moved_for({"Fallout4.esm", 0x0001F2A3U, "Fallout4.esm", 0x00059B02U}).has_value());
+
+    lanes.shutdown(tasks::ShutdownMode::drain);
+}
+
 
 void test_voice_types_reporting() {
     using namespace synth::voice;
@@ -912,6 +1306,8 @@ int main() {
         test_dialogue_residency_tracker();
         test_smart_wait_notice_and_byte_limit();
         test_object_npc_parse_and_privacy();
+        test_object_npc_store_and_cosave();
+        test_object_npc_travel_drop_and_settings_refresh();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

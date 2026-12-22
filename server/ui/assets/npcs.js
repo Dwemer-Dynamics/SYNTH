@@ -290,6 +290,12 @@ SynthUi.page('npcs', ctx => {
         {key: 'history', icon: '📜', label: 'History'},
         {key: 'info', icon: '🛠', label: 'Info'},
     ];
+    const ITEM_TAB = {key: 'item', icon: '🏺', label: 'Item'};
+    const ITEM_HIDDEN_TABS = new Set(['relationships', 'schedule', 'life']);
+    const ITEM_SETTINGS = [
+        {key: 'private', label: 'Private', note: 'Only you hear it. Other NPCs never know it exists.', fallback: false},
+        {key: 'talk_while_carried', label: 'Talk while carried', note: 'When off, it only talks while it lies in the world, never from your inventory.', fallback: true},
+    ];
     // Record columns by tab and group; kind: text (default), textarea, profile, flag (0/1 checkbox).
     const FIELDS = {
         general: [
@@ -519,6 +525,8 @@ SynthUi.page('npcs', ctx => {
 
     const tristate = (name, label, options) => h('select', {name, 'aria-label': label}, ...options.map(([value, text]) => h('option', {value, text})));
     const objectOf = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+    const isObjectNpc = record => record?.object_binding != null || objectOf(record?.metadata).object_npc === true;
+    const itemSettingOn = (metadata, setting) => (setting.fallback ? metadata[setting.key] !== false : metadata[setting.key] === true);
     const thoughtsValue = record => {
         const own = objectOf(record.extended_data)[THOUGHTS];
         return own === undefined || own === null || own === '' ? '' : (own === true || ['1', 'true', 'on', 'yes'].includes(String(own).toLowerCase()) ? 'on' : 'off');
@@ -617,11 +625,39 @@ SynthUi.page('npcs', ctx => {
             else out.private_thoughts_enabled = enabled;
         }
 
-        const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
+        const savedMeta = objectOf(record.metadata);
+        let itemChanged = false;
+        if (editor.itemSettings) {
+            for (const setting of ITEM_SETTINGS) {
+                if (editor.itemSettings[setting.key].checked !== itemSettingOn(savedMeta, setting)) {
+                    itemChanged = true;
+                    break;
+                }
+            }
+        }
+
+        const fields = savedMeta.DYNAMIC_PROFILE_FIELDS;
         const ticked = overrides.fieldBoxes.filter(box => box.checked).map(box => box.value);
+        const dynamicFieldsChanged = overrides.fieldBoxes.some(box => box.checked !== (Array.isArray(fields) && fields.includes(box.value)));
         if (editor.id === null) {
             if (ticked.length) out.metadata = {DYNAMIC_PROFILE_FIELDS: ticked};
-        } else if (overrides.fieldBoxes.some(box => box.checked !== (Array.isArray(fields) && fields.includes(box.value)))) {
+        } else if (itemChanged) {
+            const nextMeta = {...savedMeta};
+            for (const setting of ITEM_SETTINGS) {
+                const checked = editor.itemSettings[setting.key].checked;
+                if (checked === itemSettingOn(savedMeta, setting)) {
+                    if (Object.hasOwn(savedMeta, setting.key)) nextMeta[setting.key] = savedMeta[setting.key];
+                    else delete nextMeta[setting.key];
+                } else {
+                    nextMeta[setting.key] = checked;
+                }
+            }
+            if (dynamicFieldsChanged) {
+                if (ticked.length) nextMeta.DYNAMIC_PROFILE_FIELDS = ticked;
+                else delete nextMeta.DYNAMIC_PROFILE_FIELDS;
+            }
+            out.metadata = nextMeta;
+        } else if (dynamicFieldsChanged) {
             out.dynamic_profile_fields = ticked;
         }
         return out;
@@ -819,6 +855,13 @@ SynthUi.page('npcs', ctx => {
         if (!changed(overrides.dynamic)) overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
         const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
         overrides.fieldBoxes.forEach(box => { if (!changed(box)) box.checked = Array.isArray(fields) && fields.includes(box.value); });
+        if (editor.itemSettings) {
+            const meta = objectOf(record.metadata);
+            for (const setting of ITEM_SETTINGS) {
+                const box = editor.itemSettings[setting.key];
+                if (!changed(box)) box.checked = itemSettingOn(meta, setting);
+            }
+        }
         editorTitle.replaceChildren(portrait(record), h('span', {},
             editor.id === null ? 'New NPC' : h('small', {text: 'Edit NPC'}),
             editor.id === null ? null : record.npc_name || 'NPC ' + editor.id));
@@ -826,6 +869,7 @@ SynthUi.page('npcs', ctx => {
     };
 
     const selectTab = (key, focus, persist = true) => {
+        if (!editor.tabs.some(entry => entry.key === key)) key = 'general';
         editor.tab = key;
         tabsBox.querySelectorAll('[role="tab"]').forEach(tab => {
             const on = tab.dataset.tab === key;
@@ -847,21 +891,43 @@ SynthUi.page('npcs', ctx => {
         if (key === 'tasks') loadTasks();
     };
 
-    const buildEditor = () => {
+    const buildEditor = (itemNpc = false) => {
         const controls = {};
         let showSavedProfile;
         const panels = {};
-        tabsBox.replaceChildren(...TABS.map(tab => {
+        const tabList = itemNpc ? [TABS[0], ITEM_TAB, ...TABS.slice(1)] : TABS;
+        const visibleTabs = tabList.filter(tab => !(itemNpc && ITEM_HIDDEN_TABS.has(tab.key)));
+        tabsBox.replaceChildren(...visibleTabs.map(tab => {
             const button = h('button', {type: 'button', role: 'tab', id: 'npc-tab-' + tab.key, 'data-tab': tab.key, 'aria-controls': 'npc-panel-' + tab.key},
                 h('span', {'aria-hidden': 'true', text: tab.icon}), tab.label);
             button.addEventListener('click', () => selectTab(tab.key, false));
             return button;
         }));
-        panelsBox.replaceChildren(...TABS.map(tab => {
+        panelsBox.replaceChildren(...tabList.map(tab => {
             const panel = h('section', {role: 'tabpanel', id: 'npc-panel-' + tab.key, 'data-panel': tab.key, 'aria-labelledby': 'npc-tab-' + tab.key, class: 'npcs-panel', hidden: true});
             panels[tab.key] = panel;
             return panel;
         }));
+        let itemSettings = null;
+        if (itemNpc && panels.item) {
+            itemSettings = {};
+            const group = h('fieldset', {class: 'npcs-group is-wide', 'data-item-settings': ''},
+                h('legend', {text: 'Item Settings'}),
+                h('p', {class: 'synth-muted', text: 'Settings for this talking item. Saved changes reach the game straight away.'}));
+            for (const setting of ITEM_SETTINGS) {
+                const id = 'npc-item-' + setting.key;
+                const noteId = id + '-note';
+                const box = h('input', {type: 'checkbox', role: 'switch', id, name: 'item_' + setting.key, 'aria-describedby': noteId});
+                const note = h('small', {class: 'synth-muted', id: noteId, text: setting.note});
+                const row = h('div', {class: 'npcs-field npcs-row', 'data-npc-item-setting': setting.key},
+                    h('span', {class: 'npcs-row-name'}, h('label', {for: id, text: setting.label})),
+                    box,
+                    note);
+                group.append(row);
+                itemSettings[setting.key] = box;
+            }
+            panels.item.append(group);
+        }
         const overrides = overrideBox();
         let knowledge;
         // A group starts at its first field. Keep one control per column across tab switches.
@@ -894,7 +960,7 @@ SynthUi.page('npcs', ctx => {
                 h('small', {class: 'synth-muted', text: 'Asks the Memory summary connector how this NPC changed across its snapshots.'})),
             h('div', {'data-history': ''})));
         panels.info.append(h('div', {class: 'is-wide', 'data-info': ''}));
-        return {controls, panels, overrides, showSavedProfile, knowledge};
+        return {controls, panels, overrides, showSavedProfile, knowledge, itemSettings, tabs: visibleTabs, itemNpc};
     };
 
     // Refresh on each visit. A save, another visit or a different editor invalidates the pending read.
@@ -2419,7 +2485,7 @@ SynthUi.page('npcs', ctx => {
         dialog.scrollTop = 0;
         if (id === null) {
             pending = null;
-            editor = {...current, ...buildEditor()};
+            editor = {...current, ...buildEditor(false)};
             more.inert = false;
             editor.record = {npc_name: '', lock_profile: 1, npc_favorite: 0, dynamic_profile: null, metadata: null, extended_data: null};
             fillForm();
@@ -2448,7 +2514,7 @@ SynthUi.page('npcs', ctx => {
             return;
         }
         pending = null;
-        editor = {...current, ...buildEditor()};
+        editor = {...current, ...buildEditor(isObjectNpc(current.record))};
         more.inert = false;
         status(editorLine, editor.settings ? '' : 'Inherited values could not be read; saving still works.', editor.settings ? undefined : 'error');
         fillForm();
@@ -2459,7 +2525,7 @@ SynthUi.page('npcs', ctx => {
         if (!startGeneral) {
             try { tab = window.localStorage.getItem('synth.npcs.tab') || 'general'; } catch { /* storage blocked */ }
         }
-        selectTab(TABS.some(entry => entry.key === tab) ? tab : 'general', false, !startGeneral);
+        selectTab(editor.tabs.some(entry => entry.key === tab) ? tab : 'general', false, !startGeneral);
         editorTitle.focus();
     };
 
@@ -2536,7 +2602,7 @@ SynthUi.page('npcs', ctx => {
         status(editorLine, 'Saving…');
         const current = editor;
         const {thoughts, dynamic, fieldBoxes} = current.overrides;
-        const controls = [...Object.values(current.controls), thoughts, dynamic, ...fieldBoxes];
+        const controls = [...Object.values(current.controls), thoughts, dynamic, ...fieldBoxes, ...Object.values(current.itemSettings ?? {})];
         const submitted = new Map(controls.map(control => [control, controlValue(control)]));
         try {
             const answer = editor.id === null
@@ -2597,11 +2663,12 @@ SynthUi.page('npcs', ctx => {
     $('[data-editor-close]').addEventListener('click', () => closeEditor());
     tabsBox.addEventListener('keydown', event => {
         if (!editor) return;
-        const index = TABS.findIndex(tab => tab.key === editor.tab);
-        const next = {ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: TABS.length - 1}[event.key];
+        const visible = editor.tabs;
+        const index = visible.findIndex(tab => tab.key === editor.tab);
+        const next = {ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: visible.length - 1}[event.key];
         if (next === undefined) return;
         event.preventDefault();
-        selectTab(TABS[(next + TABS.length) % TABS.length].key, true);
+        selectTab(visible[(next + visible.length) % visible.length].key, true);
     });
     root.querySelector('[data-npc-new]')?.addEventListener('click', () => openEditor('new'));
     const release = guard(() => applying || Boolean(editor) && (editor.busy || dirty()));

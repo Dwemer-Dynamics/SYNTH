@@ -164,6 +164,7 @@ public:
 
     // Installed on the game thread when the coordinator-created session is adopted.
     void set_actor_enricher(ActorEnricher enrich) { observations_.set_actor_enricher(std::move(enrich)); }
+    void set_object_npc_created_hook(ObjectNpcs::CreatedHook hook) { object_npcs_.set_created_hook(std::move(hook)); }
 
     PluginSession(config::Config configuration,
                   core::RuntimeVariant variant,
@@ -375,7 +376,8 @@ public:
             [this](const core::RuntimeSnapshot& snapshot, const context::ActorIdentity& identity, bool* is_private) {
                 return object_npcs_.locate(snapshot, identity, is_private);
             },
-            [this](const protocol_native::Identity& actor) { return object_npcs_.is_private_actor(actor); }});
+            [this](const protocol_native::Identity& actor) { return object_npcs_.is_private_actor(actor); },
+            [this](const core::RuntimeSnapshot& snapshot, bool* is_private) { return object_npcs_.carried(snapshot, is_private); }});
     }
 
     PluginSession(const PluginSession&) = delete;
@@ -1404,9 +1406,28 @@ public:
         return status;
     }
 
-    // Object NPCs (npc.object.v1), game thread: list the playthrough's object NPCs once per session.
+    // Object NPCs (npc.object.v1), game thread: drain creation hooks, honor settings wake hints, and list once per session.
     void pump_object_npcs(const std::string& playthrough_id) noexcept {
-        try { object_npcs_.pump(playthrough_id); } catch (...) {}
+        try {
+            if (const auto wakes = client_.wake_signal().object_npc_settings_refresh_requests();
+                wakes != object_npc_wakes_seen_) {
+                object_npc_wakes_seen_ = wakes;
+                object_npcs_.request_refresh();
+            }
+            object_npcs_.pump(playthrough_id);
+        } catch (...) {}
+    }
+
+    [[nodiscard]] bool object_npcs_ready() const noexcept { return client_.object_npcs_ready(); }
+    [[nodiscard]] bool has_object_npcs() const { return object_npcs_.has_entries(); }
+    [[nodiscard]] std::vector<std::string> object_npc_names_for_base(
+        std::uint32_t base_form_id, const std::vector<core::LoadedPlugin>& plugins) const {
+        return object_npcs_.candidate_names_for_base(base_form_id, plugins);
+    }
+    bool on_object_npc_dropped(std::uint32_t base_form_id, const std::vector<core::LoadedPlugin>& plugins,
+                               const std::vector<ObjectNpcs::DroppedItemCandidate>& candidates,
+                               const core::RuntimeSnapshot* snapshot = nullptr) {
+        return object_npcs_.on_dropped(base_form_id, plugins, candidates, snapshot);
     }
 
     // identity.runtime_actors, game thread: when names, retirements or a post-load sync are queued, one network task sends
@@ -3138,6 +3159,7 @@ private:
     bool narrator_state_requested_{};
     std::uint64_t narrator_wakes_seen_{};
     std::uint64_t profile_wakes_seen_{};
+    std::uint64_t object_npc_wakes_seen_{};
     // Borrows client, network lane, context publication and the terminal/pause flags declared above. Its network tasks
     // capture it and its callbacks capture this session; ~PluginSession joins the network lane first.
     ReadableNotes notes_{{client_, network_, terminal_, runtime_paused_, cancellation_.token(),
@@ -3158,7 +3180,13 @@ private:
     // Borrows client, network lane and the terminal flag. Its network tasks capture it; ~PluginSession joins the network lane
     // first. PlayerDialogue asks it for the aimed object NPC (route set in the constructor body, once every member exists).
     ObjectNpcs object_npcs_{{client_, network_, terminal_, cancellation_.token(),
-        [this](std::string message) { push_notification(std::move(message)); }}};
+        [this](std::string message) { push_notification(std::move(message)); },
+#if !defined(SYNTH_WITH_F4SEVR)
+        &core::object_npc_store()
+#else
+        nullptr
+#endif
+    }};
     // Borrows client, network lane and the terminal flag. Its network task captures it; ~PluginSession joins the network lane
     // first.
     NamedPlaceCommand named_places_{{client_, network_, terminal_, cancellation_.token(),
