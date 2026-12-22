@@ -6,7 +6,6 @@
 
 .roleplay-view [hidden] { display: none !important; }
 
-.roleplay-view .roleplay-views a[aria-current="page"] b { color: var(--synth-accent); }
 
 /* Event Log rows */
 .roleplay-view .roleplay-type { display: inline-block; padding: 0 var(--synth-space-2); color: var(--synth-accent); background: var(--synth-surface-2); border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-xs); font-family: var(--synth-font-mono); font-size: .75rem; white-space: nowrap; }

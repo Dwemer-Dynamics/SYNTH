@@ -172,7 +172,8 @@ $configurationPages = [
     'npcbio' => ['template' => 'biographies.twig', 'menu' => 'world', 'tab' => 'npcbio', 'no_store' => true],
     'worldknowledge' => ['template' => 'worldknowledge.twig', 'menu' => 'world', 'tab' => 'worldknowledge', 'no_store' => true],
     'items' => ['template' => 'descriptions.twig', 'menu' => 'world', 'tab' => 'items', 'no_store' => true],
-    'animations' => $placeholderPage('world', 'animations', 'Animations', 'The Fallout 4 animations NPCs can play'),
+    // WP3: the Fallout 4 gesture idles NPCs can play (managers/DialogueManager/GestureCatalog), read only.
+    'animations' => ['template' => 'animations.twig', 'menu' => 'world', 'tab' => 'animations', 'no_store' => true, 'loader' => 'gestureCatalog'],
     // P40: the Player page (background, diary, quests and reads). Its Settings tab is also the Playthrough menu's first.
     'player' => ['template' => 'player.twig', 'menu' => 'playthrough', 'tab' => 'player', 'no_store' => true],
     // P41: the location catalog, read from /api/v1/locations/catalog. World > Places & Lore, as in chevo.
@@ -200,13 +201,14 @@ $sectionPages = [
         // P37b: AI Responses (ratings, review, Explain on click) and Memories (over P10's memory-edits).
         'responselog' => ['template' => 'roleplay-responses.twig', 'menu' => 'playthrough', 'tab' => 'responselog', 'no_store' => true],
         'memory' => ['template' => 'roleplay-memories.twig', 'menu' => 'playthrough', 'tab' => 'memory', 'no_store' => true],
-        // P37c: the diary books, Songs (not ported yet) and the PipVision gallery.
+        // P37c: the diary books, as CHIM's Diaries tab, and the PipVision gallery (CHIM's Soulgaze tab).
         'diaries' => ['template' => 'roleplay-diaries.twig', 'menu' => 'playthrough', 'tab' => 'diaries', 'no_store' => true],
-        'bardsongs' => $placeholderPage('playthrough', 'bardsongs', 'Songs', 'Songs performed in your playthrough, with lyrics and audio'),
         'pipvision' => ['template' => 'roleplay-pipvision.twig', 'menu' => 'playthrough', 'tab' => 'pipvision', 'no_store' => true],
+        // CHIM's Songs tab over the song repertoire (managers/DialogueManager/SongLibrary).
+        'bardsongs' => ['template' => 'roleplay-bard-songs.twig', 'menu' => 'playthrough', 'tab' => 'bardsongs', 'no_store' => true],
         // P23: the AI Quest Manager, over /api/v1/edit/quests (managers/QuestManager/AuthoredQuests).
         'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
-        // P28: Background Life's roster, over /api/v1/edit/bgl (managers/BglManager).
+        // P28/P32: Background Life, one page as in CHIM: the map with the roster beside it, and History (bgl_tab=history).
         'backgroundlife' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'backgroundlife', 'no_store' => true],
     ],
     'control' => [
@@ -285,6 +287,8 @@ $dataLoaders = [
 
         return ['vars' => ['key_test_token' => $token], 'no_store' => true];
     },
+    // The Animations page's rows: GestureCatalog's reviewed cues (code only, no database).
+    'gestureCatalog' => static fn (): array => ['vars' => ['gestures' => \Synth\Managers\DialogueManager\GestureCatalog::rows()]],
     // The Settings and Profiles pages' labels: each declared setting's display name (lib/settings.php, the names the
     // classic pages show) and the Context Selections choices with their defaults. Read from code and conf_schema.json
     // only: no database. Values and overrides come from the edit API.

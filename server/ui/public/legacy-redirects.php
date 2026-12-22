@@ -30,11 +30,11 @@ return [
     '' => [
         ['match' => ['section' => 'roleplay'], 'tab' => 'eventlog', 'to' => '/?section=roleplay&tab=events'],
         ['match' => ['section' => 'roleplay'], 'tab' => 'adventure', 'to' => '/?section=roleplay&tab=events&view=adventure'],
-        ['match' => ['section' => 'roleplay'], 'tab' => 'diaryarchive', 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'page']],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'diaryarchive', 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'role', 'q', 'playthrough', 'author', 'page']],
         ['match' => ['section' => 'roleplay'], 'tab' => 'diarycalendar', 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'month', 'date']],
         ['match' => ['section' => 'roleplay'], 'tab' => 'quests', 'to' => '/configuration?tab=player#player-quests', 'drop' => ['tab', 'embed', 'section']],
         ['match' => ['section' => 'roleplay'], 'tab' => 'bgl', 'to' => '/?section=roleplay&tab=backgroundlife'],
-        ['match' => ['section' => 'roleplay'], 'tab' => 'bglhistory', 'to' => '/?section=roleplay&tab=backgroundlife'],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'bglhistory', 'to' => '/?section=roleplay&tab=backgroundlife&bgl_tab=history'],
         ['match' => ['section' => 'roleplay'], 'tab' => 'bglmap', 'to' => '/?section=roleplay&tab=backgroundlife'],
         ['match' => ['section' => 'control'], 'tab' => 'health', 'to' => '/?section=home', 'drop' => ['tab', 'embed', 'section']],
         ['match' => ['section' => 'control'], 'tab' => 'relationships', 'to' => '/configuration?tab=npc', 'drop' => ['tab', 'embed', 'section', 'playthrough', 'source', 'target']],
@@ -204,6 +204,8 @@ return [
     'diarylog.php' => [
         ['match' => ['export' => 'csv'], 'to' => '/api/v1/roleplay/diaries.csv', 'root' => true],
         ['match' => ['export' => 'all_csv'], 'to' => '/api/v1/roleplay/diaries.csv', 'root' => true],
+        // R13e: the classic Fallout calendar view opens the diary calendar.
+        ['match' => ['fallout' => 'true'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
         ['to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
     ],
     'image_gallery.php' => [['to' => '/?section=roleplay&tab=pipvision', 'drop' => ['tab', 'embed', 'picker']]],

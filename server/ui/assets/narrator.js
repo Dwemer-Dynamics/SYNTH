@@ -323,8 +323,10 @@ SynthUi.page('narrator', ctx => {
         event.preventDefault();
         navigate(null);
     });
-    const editPrivate = narrator => {
-        newRecord.hidden = true;
+    // narrator: a record to edit, 'new' for an empty editor (New Narrator), or null for no editor.
+    const editPrivate = target => {
+        const creating = target === 'new';
+        const narrator = creating ? null : target;
         status(recordStatus, '');
         editingRevision = narrator?.revision_id;
         editingId = narrator ? narrator.definition_id : '';
@@ -343,8 +345,8 @@ SynthUi.page('narrator', ctx => {
         baseline = privateValues();
         privateForm.hidden = privateSave.disabled = !libraryReady;
         filterDirectory();
-        // Keep one form and one revision baseline. Only named edits cover the directory.
-        if (narrator) {
+        // Keep one form and one revision baseline. As CHIM, every narrator, new or named, is edited in the editor window.
+        if (narrator || creating) {
             status(saveError, '');
             buttons.prepend(privateCancel);
             bar.append(heading, buttons, recordStatus, privateStatus, saveError);
@@ -357,22 +359,23 @@ SynthUi.page('narrator', ctx => {
             privateForm.prepend(heading);
             buttons.append(privateCancel);
             privateForm.append(buttons);
-            newRecord.before(recordStatus);
+            $('[data-private-list]').before(recordStatus);
             $('[data-private-list]').before(privateStatus);
             bar.remove();
             editor.after(privateForm);
             $('#nr-private-title').focus();
         }
+        if (!narrator && !creating) privateForm.hidden = true;
     };
     // Moving between definitions never changes a save's selection or drops other dashboard drafts.
     const navigate = narrator => {
         if (privateBusy) return;
-        if (narrator && narrator.definition_id === editingId && narrator.revision_id === editingRevision) {
+        if (narrator && narrator !== 'new' && narrator.definition_id === editingId && narrator.revision_id === editingRevision) {
             privateForm.elements.name.focus();
             return;
         }
         if (privateDirty() && !window.confirm('Discard unsaved private narrator edits?')) return;
-        history.replaceState(history.state, '', recordUrl(narrator?.definition_id));
+        history.replaceState(history.state, '', recordUrl(narrator === 'new' ? undefined : narrator?.definition_id));
         editPrivate(narrator);
     };
     const checkpoint = roster => JSON.stringify([roster.playthrough_id, roster.state_id]);
@@ -474,7 +477,7 @@ SynthUi.page('narrator', ctx => {
         privateCard.hidden = false;
         libraryReady = library.ready;
         if (!libraryReady) {
-            newRecord.hidden = true;
+            newRecord.disabled = true;
             $('[data-roster-list]').hidden = $('[data-private-list]').hidden = true;
             privateForm.hidden = !editor.open;
             privateSave.disabled = true;
@@ -487,7 +490,8 @@ SynthUi.page('narrator', ctx => {
         select.replaceChildren(h('option', {value: '', text: 'Server Default'}),
             ...library.profiles.map(item => h('option', {value: String(item.id), text: labels.get(item.id)})));
         chooseProfile(chosen);
-        status(privateStatus, library.narrators.length ? '' : 'No private narrators yet. Create one below.');
+        newRecord.disabled = false;
+        status(privateStatus, '');
         $('[data-private-list]').hidden = library.narrators.length === 0;
         // Only a unique private definition can be addressed by the library write routes.
         const editable = item => typeof item.definition_id === 'string' && /^nd-[0-9a-f]{32}$/.test(item.definition_id) && !item.builtIn && !item.built_in
@@ -570,12 +574,11 @@ SynthUi.page('narrator', ctx => {
             const match = requested.length === 1 && library.narrators.find(item => item.definition_id === requested[0] && editable(item));
             if (!requested.length || match) editPrivate(match || null);
             else {
-                newRecord.hidden = false;
                 status(recordStatus, 'This narrator link is invalid or unavailable. Choose a narrator or create one.', 'error');
                 recordStatus.scrollIntoView({block: 'center'});
             }
         } else {
-            privateForm.hidden = false;
+            privateForm.hidden = !editor.open;
             const stale = editingId && !library.narrators.some(item => item.definition_id === editingId
                 && item.revision_id === editingRevision && editable(item));
             privateSave.disabled = !!stale;
@@ -658,7 +661,7 @@ SynthUi.page('narrator', ctx => {
     };
     $('[data-refresh-rosters]').addEventListener('click', () => loadPrivate());
     privateCancel.addEventListener('click', () => navigate(null));
-    newRecord.addEventListener('click', () => navigate(null));
+    newRecord.addEventListener('click', () => navigate('new'));
     privateForm.addEventListener('submit', async event => {
         event.preventDefault();
         if (privateBusy || privateForm.hidden || privateSave.disabled) return;
@@ -697,6 +700,29 @@ SynthUi.page('narrator', ctx => {
         }
     });
 
+    // The built-in narrator's card, first in the directory as on CHIM; it opens the shared settings in their own window.
+    const builtinEditor = $('[data-builtin-editor]');
+    const builtinCard = (settings, profileList) => {
+        const profile = profileList.find(item => String(item.id) === String(settings.profile_id ?? ''));
+        const name = String(settings.roleplay_name || '').trim() || 'The Narrator';
+        const open = h('button', {type: 'button', class: 'nr-card-open', 'aria-label': 'Edit ' + name});
+        const card = h('article', {class: 'nr-openable'},
+            h('h3', {text: name}),
+            h('div', {class: 'nr-divider'}),
+            h('div', {class: 'nr-body'},
+                h('div', {class: 'nr-fields'},
+                    h('div', {}, h('span', {class: 'synth-muted', text: 'Profile: '}), profile ? (profile.name || 'Profile ' + profile.id) : 'Global'),
+                    h('div', {}, h('span', {class: 'synth-muted', text: 'Voice: '}), String(settings.voiceid || '').trim() || 'Not set'),
+                    h('div', {class: 'nr-excerpt synth-muted', text: 'The lead voice the player hears: when it speaks, who it is and how narration text is handled.'}))),
+            h('div', {class: 'nr-chips'}, h('span', {class: 'synth-pill nr-chip-builtin', text: 'Built-In'})),
+            open);
+        const show = () => { builtinEditor.showModal(); builtinEditor.querySelector('#nr-builtin-title').focus(); };
+        card.addEventListener('click', show);
+        $('[data-builtin-rows]').replaceChildren(card);
+    };
+    // Closing keeps the drafts; Save All and Discard stay in the window's bar.
+    $('[data-builtin-close]').addEventListener('click', () => builtinEditor.close());
+
     (async () => {
         let answer, profiles;
         try {
@@ -710,6 +736,7 @@ SynthUi.page('narrator', ctx => {
         }
         status(line, '');
         render(answer.settings, {profiles: profiles.items ?? [], inline_modes: answer.inline_modes ?? [], dynamic_fields: answer.dynamic_fields ?? []});
+        builtinCard(answer.settings, profiles.items ?? []);
         loadActions();
         loadPrivate();
     })();

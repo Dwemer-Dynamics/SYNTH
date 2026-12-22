@@ -12,6 +12,11 @@
  *                                      date, localts}], truncated}.
  * - GET roleplay/pipvision             the PipVision gallery, locked first: {"items": [...]} (managers/VisualContext).
  * - GET roleplay/looks                 the kept PipVision looks of places and NPCs, places first: {"items": [...]}.
+ * - GET roleplay/diary-archive?author=&role=&save=&search=&page=   the Diary Archive (R13d; formerly ui/diaries.php): 20
+ *                                      written diaries per page, newest first, with the author and playthrough lists.
+ * - GET roleplay/diary-calendar        the diary calendar (R13e): the Fallout days with entries, {"days": [{date, entries}]}.
+ * - GET roleplay/diary-calendar?date=YYYY-MM-DD   one Fallout day's entries: {date, entries: [{rowid, people, topic, text,
+ *                                      location, date}], truncated}.
  *
  * The Event Log lines themselves come from the read-only edit API (/edit/context-event). Gates: the dashboard's
  * management guard (allowed host, same-origin), as the edit API's reads. The answers hold private playthrough text, so
@@ -49,6 +54,8 @@ if (!isset($route, $method)) {
         'roleplay/diaries' => ['npc'],
         'roleplay/pipvision' => [],
         'roleplay/looks' => [],
+        'roleplay/diary-archive' => ['author', 'role', 'save', 'search', 'page'],
+        'roleplay/diary-calendar' => ['date'],
     ][$route];
     foreach ($_GET as $name => $value) {
         if (!in_array($name, $allowed, true) || !is_string($value)) {
@@ -63,6 +70,12 @@ if (!isset($route, $method)) {
             synthApiRefuse(400, 'day must be a game day number.', 'invalid');
             return;
         }
+    }
+
+    $date = isset($_GET['date']) ? $_GET['date'] : null;
+    if ($date !== null && (preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/D', $date, $part) !== 1 || !checkdate((int) $part[2], (int) $part[3], (int) $part[1]))) {
+        synthApiRefuse(400, 'date must be a Fallout date as YYYY-MM-DD.', 'invalid');
+        return;
     }
 
     $npc = isset($_GET['npc']) ? trim($_GET['npc']) : null;
@@ -80,6 +93,12 @@ if (!isset($route, $method)) {
             'roleplay/diaries' => $npc === null ? ['authors' => (new DiaryBook())->authors()] : (new DiaryBook())->book($npc),
             'roleplay/pipvision' => ['items' => (new PipVisionGallery(dirname(__DIR__, 3)))->items()],
             'roleplay/looks' => ['items' => (new VisionLooks())->items()],
+            'roleplay/diary-calendar' => $date === null ? (new DiaryBook())->calendar() : (new DiaryBook())->calendarDay($date),
+            // A thin call-through to the archive's legacy reads (frozen path), which validate the filters.
+            'roleplay/diary-archive' => (static function (): array {
+                require_once dirname(__DIR__, 3) . '/managers/MemoryManager/Native/synth_diary_browser.php';
+                return synth_diary_browser_load(\Synth\Bootstrap::db(), $_GET);
+            })(),
         };
     } catch (\InvalidArgumentException $invalid) {
         synthApiRefuse(400, 'Choose valid diary filters and try again.', 'invalid');
