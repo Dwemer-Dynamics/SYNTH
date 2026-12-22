@@ -25,6 +25,10 @@ $hubDrop = ['tab', 'embed', 'page', 'limit', 'offset', 'autorefresh', 'deleted',
 $tableDrop = array_merge($hubDrop, ['table', 'export']);
 
 return [
+    // The ITT tab's old key (ITT/PipVision).
+    'configuration' => [
+        ['tab' => 'pipvision', 'to' => '/configuration?tab=ittcfg'],
+    ],
     // The Roleplay tabs folded into CHIM's pages: Background Life's Map and History are one page, and the diary archive
     // and calendar are the Diaries page.
     '' => [
@@ -63,7 +67,7 @@ return [
         ['tab' => 'llm', 'to' => '/configuration?tab=llm'],
         ['tab' => 'ttscfg', 'to' => '/configuration?tab=ttscfg'],
         ['tab' => 'sttcfg', 'to' => '/configuration?tab=sttcfg'],
-        ['tab' => 'pipvision', 'to' => '/configuration?tab=pipvision'],
+        ['tab' => 'pipvision', 'to' => '/configuration?tab=ittcfg'],
         ['tab' => 'keys', 'to' => '/configuration?tab=keys'],
         ['tab' => 'npcbio', 'to' => '/configuration?tab=npcbio'],
         ['tab' => 'worldknowledge', 'to' => '/configuration?tab=worldknowledge'],
@@ -157,7 +161,7 @@ return [
     'core/api_badge.php' => [['to' => '/configuration?tab=keys', 'drop' => ['tab', 'embed', 'err', 'saved']]],
     'core/tts_connectors.php' => [['to' => '/configuration?tab=ttscfg', 'drop' => ['tab', 'embed', 'edit', 'partial']]],
     'stt_connectors.php' => [['to' => '/configuration?tab=sttcfg', 'drop' => ['tab', 'embed', 'edit', 'partial']]],
-    'itt_connectors.php' => [['to' => '/configuration?tab=pipvision', 'drop' => ['tab', 'embed', 'edit', 'partial']]],
+    'itt_connectors.php' => [['to' => '/configuration?tab=ittcfg', 'drop' => ['tab', 'embed', 'edit', 'partial']]],
     'core/llm_connectors.php' => [['to' => '/configuration?tab=llm', 'drop' => ['tab', 'embed', 'edit', 'partial', 'export']]],
     'core/core_profiles.php' => [['to' => '/configuration?tab=profiles', 'drop' => ['tab', 'embed', 'edit', 'export', 'error']]],
     'prompts_manager.php' => [['to' => '/configuration?tab=prompts', 'drop' => ['tab', 'embed', 'action']]],

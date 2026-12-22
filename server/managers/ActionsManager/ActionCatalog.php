@@ -125,7 +125,7 @@ final class ActionCatalog
             UsePipVision::CODE => [
                 $need('Use PipVision turned on (ACTION_USE_PIPVISION).', $settings(UsePipVision::SETTING), 'Settings',
                     $read(static fn (): bool => UsePipVision::enabled())),
-                $need('A PipVision connector.', '/configuration?tab=pipvision', 'ITT/PipVision',
+                $need('A PipVision connector.', '/configuration?tab=ittcfg', 'ITT',
                     $read(static fn (): bool => UsePipVision::connectorReady())),
                 $need('SYNTH.ini [Actions] UsePipVision=true in the game (flat only).', '', '', null),
             ],

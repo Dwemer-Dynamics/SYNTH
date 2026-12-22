@@ -346,10 +346,13 @@ final class ApiBadgeDao
             'revision' => '0', 'row_version' => $key['row_version'], 'secret' => (string) $key['api_key']] : null;
     }
 
-    /** The ApiBadge of a raw row. */
+    /** The ApiBadge of a raw row. A global key shows eight stars and, when it is long enough to keep the rest hidden, its last four characters. */
     private function entity(array $row): ApiBadge
     {
-        return new ApiBadge(ApiKeyRef::parse($row['id']), $row['label'], $row['provider'], $row['origin'], (int) $row['revision'], trim($row['secret']) !== '');
+        $secret = trim($row['secret']);
+        $preview = $row['store'] === ApiKeyRef::SHARED && $secret !== '' ? '********' . (strlen($secret) >= 16 ? substr($secret, -4) : '') : '';
+
+        return new ApiBadge(ApiKeyRef::parse($row['id']), $row['label'], $row['provider'], $row['origin'], (int) $row['revision'], $secret !== '', $preview);
     }
 
     /** Inserts a SYNTH-only key; the label is unique in exact case. */

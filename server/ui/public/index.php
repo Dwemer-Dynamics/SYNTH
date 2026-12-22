@@ -156,10 +156,12 @@ $connectorPage = static fn (string $tab, string $entity, string $kind, string $n
     'vars' => ['connector' => ['entity' => $entity, 'kind' => $kind, 'tab' => $tab, 'note' => $note]],
 ];
 $configurationPages = [
-    'llm' => $connectorPage('llm', 'llm-connector', 'LLM', 'The language models that write SYNTH dialogue.'),
-    'ttscfg' => $connectorPage('ttscfg', 'tts-connector', 'TTS', 'The text-to-speech services that voice dialogue.'),
-    'sttcfg' => $connectorPage('sttcfg', 'stt-connector', 'STT', 'The speech-to-text services that turn push-to-talk into text.'),
-    'pipvision' => $connectorPage('pipvision', 'itt-connector', 'ITT', 'The image-to-text services behind PipVision.'),
+    'llm' => $connectorPage('llm', 'llm-connector', 'LLM', 'Language model connectors for NPC replies and tasks'),
+    'ttscfg' => $connectorPage('ttscfg', 'tts-connector', 'TTS', 'Text-to-speech connectors for NPC voices'),
+    'sttcfg' => $connectorPage('sttcfg', 'stt-connector', 'STT', "Speech-to-text connectors for the player's microphone"),
+    'ittcfg' => $connectorPage('ittcfg', 'itt-connector', 'ITT', 'Image-to-text connectors for PipVision and vision'),
+    // The music presets (music-connector, server music connectors).
+    'musiccfg' => ['template' => 'music-connectors.twig', 'menu' => 'settings', 'tab' => 'musiccfg', 'no_store' => true, 'loader' => 'musicModels'],
     'keys' => ['template' => 'keys.twig', 'menu' => 'settings', 'tab' => 'keys', 'no_store' => true, 'loader' => 'apiKeyTestToken'],
     // C01b: the named NPC chat modes and their global selection, over /api/v1/edit/chat-mode.
     'chatmodes' => ['template' => 'chat-modes.twig', 'menu' => 'settings', 'tab' => 'chatmodes', 'no_store' => true],
@@ -233,7 +235,8 @@ $sectionPages = [
     ],
 ];
 // TTS Studio (/tts-studio?tab=, P43): one page for every tab of ui/nav.php's studio row; the studioTab loader picks it.
-$studioPage = ['template' => 'tts-studio.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true, 'loader' => 'studioTab'];
+// Studio is a sub-tab of TTS (layouts/tts-studio.twig), so its pages mark the TTS tab.
+$studioPage = ['template' => 'tts-studio.twig', 'menu' => 'settings', 'tab' => 'ttscfg', 'no_store' => true, 'loader' => 'studioTab'];
 
 // Where a tab with no page above lives: the ui/nav.php list that holds the section's tabs and the section's default
 // page. A known tab opens its own href (a classic page); anything else (an unknown or retired tab) the default page.
@@ -290,6 +293,12 @@ $dataLoaders = [
         }
 
         return ['vars' => ['key_test_token' => $token], 'no_store' => true];
+    },
+    // Music: the models each music service offers (MusicConnector::MODELS); none on a server without music connectors.
+    'musicModels' => static function (): array {
+        $class = '\Synth\Core\Entities\System\MusicConnector';
+
+        return ['vars' => ['music_models' => class_exists($class) ? $class::MODELS : []]];
     },
     // The Animations page's rows: GestureCatalog's reviewed cues (code only, no database).
     'gestureCatalog' => static fn (): array => ['vars' => ['gestures' => \Synth\Managers\DialogueManager\GestureCatalog::rows()]],
@@ -459,12 +468,12 @@ $app->get('/tts-studio', static function (ServerRequestInterface $request, Respo
 
 // Keep the Studio form and its dashboard token out of shared caches.
 $app->get('/tts-studio/fillers', static function (ServerRequestInterface $request, ResponseInterface $response) use ($renderPage): ResponseInterface {
-    return $renderPage($request, $response, ['template' => 'tts-fillers.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true]);
+    return $renderPage($request, $response, ['template' => 'tts-fillers.twig', 'menu' => 'settings', 'tab' => 'ttscfg', 'no_store' => true]);
 });
 
 // TTS Studio > Pronunciations (P43): the rule list and editor over /api/v1/tts/pronunciations.
 $app->get('/tts-studio/pronunciations', static function (ServerRequestInterface $request, ResponseInterface $response) use ($renderPage): ResponseInterface {
-    return $renderPage($request, $response, ['template' => 'pronunciations.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true]);
+    return $renderPage($request, $response, ['template' => 'pronunciations.twig', 'menu' => 'settings', 'tab' => 'ttscfg', 'no_store' => true]);
 });
 // The read-only record browser of one generic edit API entity (EntityCatalog). The name is checked against the
 // catalog here, so an unknown entity is a plain 404 and never reaches the page; the page reads /api/v1/edit itself.
