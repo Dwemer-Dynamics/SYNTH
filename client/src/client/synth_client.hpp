@@ -1063,7 +1063,10 @@ public:
                 std::memory_order_release);
             const bool inventory_support = supported_init && (action_inventory_support || status->code == "init_inventory_512_accepted") &&
                 std::ranges::find(options_.capabilities, "context.inventory_512") != options_.capabilities.end();
-            extended_inventory_negotiated_.store(inventory_support, std::memory_order_release);
+            // VR 1.2.72 takes 512 rows with its own inventory acknowledgement; that implies no flat feature.
+            extended_inventory_negotiated_.store(inventory_support || (vr_equipment &&
+                std::ranges::find(options_.capabilities, "context.inventory_512") != options_.capabilities.end()),
+                std::memory_order_release);
             const bool actor_support = supported_init && (action_inventory_support || inventory_support || status->code == "init_actor_events_accepted") &&
                 std::ranges::find(options_.capabilities, "context.actor_events") != options_.capabilities.end();
             // Keep flat inventory and quest status implications isolated from the narrow VR grant.

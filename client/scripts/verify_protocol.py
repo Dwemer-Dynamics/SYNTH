@@ -481,14 +481,16 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if payload_type == "context" and any("wait_held" in state for state in payload.get("actor_states", [])):
         if ("context.vr_wait_state.v1" if vr else "context.wait_state") not in caps:
             raise ValidationError(f"{path}: owned wait state requires negotiated capability")
+    # VR 1.2.72 takes the same 512-row inventory extension as flat.
+    extended_runtime = value.get("runtime_variant") == "flat" or (vr and value.get("runtime_version") == "1.2.72")
     if payload_type == "action_result" and payload.get("result", {}).get("schema") == "synth.action.result.v2":
         if value.get("protocol_version") != 2 or not {"action.inventory_observation", "dialogue.turn_ownership"}.issubset(value.get("capabilities", [])):
             raise ValidationError(f"{path}: post-action inventory requires owned v2 capability")
-        if len(payload["result"]["inventory"]["items"]) > 32 and (value.get("runtime_variant") != "flat" or "context.inventory_512" not in value.get("capabilities", [])):
-            raise ValidationError(f"{path}: post-action extended inventory requires flat capability")
+        if len(payload["result"]["inventory"]["items"]) > 32 and (not extended_runtime or "context.inventory_512" not in value.get("capabilities", [])):
+            raise ValidationError(f"{path}: post-action extended inventory requires flat or VR 1.2.72 capability")
     if payload_type == "context" and any(len(state["inventory"]) > 32 for state in payload.get("actor_states", [])):
-        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.inventory_512" not in value.get("capabilities", []):
-            raise ValidationError(f"{path}: extended inventory requires v2 flat capability")
+        if value.get("protocol_version") != 2 or not extended_runtime or "context.inventory_512" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: extended inventory requires v2 flat or VR 1.2.72 capability")
     if payload_type == "trigger" and payload.get("kind") in {"player_reaction", "companion_combat_comment"} and int(payload["event_id"][7:]) > 9007199254740991:
         raise ValidationError(f"{path}: player reaction ID exceeds wire-safe integer")
     if payload_type == "trigger" and payload.get("kind") == "world_reaction" and int(payload["event_id"][6:]) > 9007199254740991:

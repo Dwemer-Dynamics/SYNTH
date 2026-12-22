@@ -298,6 +298,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Compatibility | fake optional-interface version/readiness paths | Profiles A-E, with exact modlist/dependency versions |
 | Recovery | server/audio/input dependency fault injection | WSL/server/SteamVR/controller loss and safe recovery |
 | Context and events | implemented, headset proof pending: player events, player/party/world reactions, opt-in companion combat remarks (`context.vr_player_events.v1`), save signal, observer-quest sleep/wait diaries | level-up, combat end, party change, furniture remark, sleep/wait diary and save signal on `1.2.72` |
+| Inventory capture | implemented, headset proof pending: flat caps (1024 entries, 512 rows) and flat time budget per read (500 us under the list lock, 2 ms naming rows, one frame, never joined across frames; over budget is partial and every exchange, sale or equip step fails closed); `context.inventory_512` on the VR equipment grant | exchange, sale and equip with a 100+ stack player inventory; frame time on the approval, window open/close and verify frames |
 | Reading text and save rollback | implemented, headset proof pending, off by default: `[VRContext] ReadingText` (`context.vr_reading_text.v1`, world book opens) and `SaveRollback` (game message box) | a world book's text reaches the server; Keep/Delete/Later after loading an older save on `1.2.72` |
 
 No row may inherit `IN-GAME PROVEN` from flat Fallout 4. VR proof is independently required.

@@ -1251,8 +1251,9 @@ This contract is not proof of native consumption, magic effects or game stabilit
 
 VR 1.2.72 v2 may request `action.equip_item` and `action.unequip_item` together with
 `action.inventory_observation` and `dialogue.turn_ownership`. Only that complete set
-and `init_action_inventory_accepted` enable VR single-actor equipment receipts (32 rows).
-The VR acknowledgement grants no extended inventory, event, transfer or consumption features.
+and `init_action_inventory_accepted` enable VR single-actor equipment receipts (32 rows, or
+512 when the init also listed `context.inventory_512`).
+The VR acknowledgement grants no event, transfer or consumption features.
 
 For v2 flat init requesting both `action.inventory_observation` and
 `dialogue.turn_ownership`, `init_action_inventory_accepted` acknowledges the
@@ -1291,8 +1292,11 @@ Optional v2 flat capability `context.inventory_512` permits up to 512 observed
 inventory rows per actor. A complete, correlated init start/status/end response
 with `init_inventory_512_accepted` acknowledges this extension and the existing
 actor/player/quest features individually requested by that same init. It does not
-enable unrequested features. VR, v1, missing-capability, malformed/failed init and
-older acknowledgements retain the 32-row wire limit. Every new generation resets
+enable unrequested features. VR 1.2.72 may list it with its VR equipment manifest;
+there `init_action_inventory_accepted` or `init_vr_exchange_inventory_accepted`
+acknowledges it, and it implies no flat feature. Other VR runtimes, v1,
+missing-capability, malformed/failed init and older acknowledgements retain the
+32-row wire limit. Every new generation resets
 negotiation. Server ingress also requires the initialized session's exact capability
 manifest; a context cannot add the extension after initialization.
 
@@ -1963,7 +1967,7 @@ slotted choices plus the current row. Page locally within one revision. No dialo
 A flat v2 init listing action.worn_gear.v1, action.unequip_item, action.inventory_observation
 and dialogue.turn_ownership can receive worn_gear=true in its inventory acknowledgement.
 VR 1.2.72 v2 instead lists action.vr_worn_gear.v1 alongside the full VR equipment set.
-It requires both init_action_inventory_accepted and worn_gear=true. The 32-row limit still applies.
+It requires both init_action_inventory_accepted and worn_gear=true. The row limit is 32, or 512 with context.inventory_512.
 The runtime-specific markers are mutually exclusive. Older servers ignore the VR marker.
 Only then may unequip_item use arguments.worn, an ordered array of 2 to 10 distinct exact
 0xXXXXXXXX:Name selectors with no target or other arguments. Single item strings remain unchanged.
