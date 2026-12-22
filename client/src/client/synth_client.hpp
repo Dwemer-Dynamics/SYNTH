@@ -340,6 +340,14 @@ public:
     [[nodiscard]] bool everyone_ready() const noexcept {
         return everyone_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // A described Interact action rides on the flat wheel's grants (encode_input_text checks the same list).
+    [[nodiscard]] bool player_action_ready() const noexcept {
+        const auto has = [this](std::string_view value) {
+            return std::ranges::find(options_.capabilities, value) != options_.capabilities.end();
+        };
+        return options_.protocol_version == 2 && options_.runtime_variant == "flat" && has("menu.profile_scene.v1") &&
+            has("action.inventory_observation") && !halted_.load(std::memory_order_acquire);
+    }
     // Readable notes are flat only and need the read and share capabilities, saved anchors and the plugin manifest.
     [[nodiscard]] bool uses_readable_notes_contract() const noexcept {
         const auto has = [this](std::string_view value) {
@@ -1454,7 +1462,8 @@ public:
 
     [[nodiscard]] RequestOutcome send_text(std::string text, LineCallback callback = {},
                                             ContextBinding binding = {}, const protocol_native::ControlSelection& selection = {},
-                                            protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked) {
+                                            protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
+                                            const protocol_native::PlayerAction* action = nullptr) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1477,7 +1486,7 @@ public:
             generation = generation_;
             bind_player_route(turn_id, selection);
             body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent,
-                                                      text_origin_negotiated_.load(std::memory_order_acquire));
+                                                      text_origin_negotiated_.load(std::memory_order_acquire), action);
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
     }
