@@ -133,33 +133,51 @@ public:
 
     // The title page never opens a MenuBridge actor session.
     enum class Connection { checking, reachable, unreachable, unavailable };
-    enum class StartupAction { ignore, check, close };
+    enum class StartupAction { ignore, check, close, save_address };
+    struct StartupCommand { StartupAction action{}; std::string address; };
+    // What the startup page shows besides the health state. The notice answers the last address save.
+    struct StartupInfo { std::string build, address, server_version, notice; };
 
-    std::string startup_state(std::string_view token, Connection state, std::uint32_t scale) const {
+    // Version 2 adds the mod build, server version, server address and save notice.
+    std::string startup_state(std::string_view token, Connection state, std::uint32_t scale, const StartupInfo& info = {}) const {
         if (page_.empty() || opening_.serial || token.empty()) return {};
         const char* status = state == Connection::reachable ? "reachable" :
             state == Connection::unreachable ? "unreachable" :
             state == Connection::checking ? "checking" : "unavailable";
-        return json::write(Object{{"version", 1}, {"type", "startup"}, {"page", page_},
-            {"token", std::string{token}}, {"status", status}, {"scale", static_cast<Id>(scale)}});
+        try {
+            return json::write(Object{{"version", 2}, {"type", "startup"}, {"page", page_},
+                {"token", std::string{token}}, {"status", status}, {"scale", static_cast<Id>(scale)},
+                {"build", info.build}, {"serverVersion", info.server_version}, {"address", info.address},
+                {"notice", info.notice}}, {16384, 2, 4096, 1, 16});
+        } catch (const json::Error&) { return {}; }
     }
 
-    StartupAction startup_command(std::string_view raw, std::string_view token) {
+    StartupCommand startup_command(std::string_view raw, std::string_view token) {
         auto data = parse(raw);
-        if (page_.empty() || opening_.serial || token.empty() || !data || data->as_object().size() != 5 ||
+        if (page_.empty() || opening_.serial || token.empty() || !data ||
             field(*data, "page") != page_ || field(*data, "token") != token ||
-            number(*data, "request") <= last_) return StartupAction::ignore;
+            number(*data, "request") <= last_) return {};
         const auto action = field(*data, "action");
-        if (action != "close" && action != "check") return StartupAction::ignore;
+        const auto count = data->as_object().size();
+        StartupCommand result;
+        if ((action == "close" || action == "check") && count == 5) {
+            result.action = action == "close" ? StartupAction::close : StartupAction::check;
+        } else if (action == "saveAddress" && count == 6) {
+            const auto* address = data->find("address");
+            if (!address || !address->is_string() || address->as_string().size() > 2048) return {};
+            result = {StartupAction::save_address, address->as_string()};
+        } else {
+            return {};
+        }
         last_ = number(*data, "request");
-        return action == "close" ? StartupAction::close : StartupAction::check;
+        return result;
     }
 
     // Each row must already be eligible and managed. Row one is the wheel target.
     [[nodiscard]] std::string open(const Snapshot& now, core::CancellationToken session, std::string token,
                                    std::span<const Row> rows, Permissions allowed, bool server,
                                    std::string location = {}, bool follower = false,
-                                   bool active = true, bool dead = false) {
+                                   bool active = true, bool dead = false, std::string mod_version = {}) {
         if (page_.empty() || opening_.serial || !text(token, 4096) || rows.empty() || rows.size() > 16)
             return {};
         std::vector<std::uint32_t> forms;
@@ -177,7 +195,8 @@ public:
         if (now.variant() != core::RuntimeVariant::flat) allowed_.hud_corners = false;
         name_ = rows.front().name;
         group_ = std::move(targets);
-        auto result = message("masterMenuSetState", {{"server", server}, {"capabilities", capabilities()},
+        // The footer shows this as "Mod {version}".
+        auto result = message("masterMenuSetState", {{"server", server}, {"modVersion", std::move(mod_version)}, {"capabilities", capabilities()},
             {"npc", Object{{"name", name_}, {"location", location}, {"managed", true},
                            {"active", active}, {"dead", dead}, {"follower", follower}}}});
         if (result.empty()) close();

@@ -1,6 +1,7 @@
 #include "fallout/flat/flat_menu.hpp"
 
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+#include "fallout/adapter_descriptor.hpp"
 #include "fallout/flat/prisma_settings_host.hpp"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_fallout_runtime.hpp"
@@ -133,6 +134,10 @@ std::uint64_t probe_opening{};
 Clock::time_point retry_after{};
 Codec::Connection connection{};
 bool check_requested{}, state_dirty{};
+// The server settings the title page was last pumped with, the version its last live answer reported,
+// and the answer to the last address save on this opening.
+config::ServerConfig startup_server;
+std::string server_version, startup_notice;
 std::vector<Target> native_choices;
 Clock::time_point next_probe{};
 std::string expected_echo;
@@ -391,6 +396,40 @@ std::string saved_step(client::PluginSession& owner, const Target& target, const
     return codec.saved_state(state.request, "preview", state.preview->found);
 }
 
+// The mod version the startup header and the menu footer show.
+static std::string mod_version() {
+    return std::to_string(synth_plugin_version.major) + "." + std::to_string(synth_plugin_version.minor) + "." +
+        std::to_string(synth_plugin_version.patch);
+}
+
+static Codec::StartupInfo startup_info() {
+    return {mod_version(), startup_server.base_url, server_version, startup_notice};
+}
+
+// Saves the title page's Server Address as Server.BaseUrl in SYNTH_custom.ini, the file SYNTH Settings writes.
+// The settings watcher reloads it, and the startup page checks the new address on its next pump.
+static std::string save_address(std::string_view typed) {
+    auto candidate = config::Config{};
+    candidate.server = startup_server;
+    candidate.server.base_url = config::detail::trim(typed);
+    if (candidate.server.base_url.empty()) return "Enter the server address.";
+    if (candidate.server.base_url.size() > 512) return "Enter a shorter address.";
+    try {
+        config::detail::validate(candidate);
+    } catch (const config::ConfigError&) {
+        try {
+            const auto url = config::detail::parse_url(candidate.server.base_url);
+            if (!config::detail::is_loopback_host(url.host))
+                return "A remote server needs an https:// address and AllowRemote=true under [Server] in SYNTH_custom.ini.";
+        } catch (const config::ConfigError&) {}
+        return "Enter a full address, like http://127.0.0.1:8087/synth/.";
+    }
+    std::scoped_lock lock{ui::detail::settings_write_mutex};
+    if (!ui::write_setting("Server", "BaseUrl", candidate.server.base_url))
+        return "SYNTH could not write BaseUrl to SYNTH_custom.ini.";
+    return "Server address saved.";
+}
+
 // Capture again before focus or dispatch, retaining the hotkey recipient even when
 // the pick disappears. Capture and admission can re-enter session retirement.
 bool handle(client::PluginSession* owner, const std::string& raw, Capture capture, Submit submit) {
@@ -411,12 +450,16 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             if (!focus_view()) return false;
             check_requested = state_dirty = true;
             connection = Codec::Connection::checking;
-            return publish(serial, codec.startup_state(token, connection, requested_scale));
+            return publish(serial, codec.startup_state(token, connection, requested_scale, startup_info()));
         }
-        const auto action = codec.startup_command(raw, token);
-        if (action == Codec::StartupAction::check && connection != Codec::Connection::checking)
+        const auto command = codec.startup_command(raw, token);
+        if (command.action == Codec::StartupAction::check && connection != Codec::Connection::checking)
             check_requested = true;
-        return action != Codec::StartupAction::close;
+        if (command.action == Codec::StartupAction::save_address) {
+            startup_notice = save_address(command.address);
+            state_dirty = true;
+        }
+        return command.action != Codec::StartupAction::close;
     }
     if (!owner || !recipient) return false;
     const auto target = *recipient;
@@ -494,7 +537,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true,
-                                      npc_location, npc_follower, npc_active, npc_dead);
+                                      npc_location, npc_follower, npc_active, npc_dead, mod_version());
         if (state.empty()) return false;
         if (!focus_view()) return false;
         if (wheelDirectoryOwner && scene->player().playthrough_id() == target.playthrough_id) {
@@ -1057,6 +1100,7 @@ void close() noexcept {
     if (startup_generation && startup_probe) startup_probe->request_stop();
     startup_generation.reset();
     check_requested = state_dirty = false;
+    startup_notice.clear();
     {
         std::scoped_lock lock{gate};
         receiving = false;
@@ -1179,6 +1223,7 @@ static bool update_connection(const config::ServerConfig& server) {
         if (result) {
             if (probe_opening == serial && probe_config == server) {
                 connection = *result ? Codec::Connection::reachable : Codec::Connection::unreachable;
+                server_version = *result ? startup_probe->server_version() : std::string{};
                 state_dirty = true;
             }
             startup_probe.reset();
@@ -1208,7 +1253,7 @@ static bool update_connection(const config::ServerConfig& server) {
     if (!state_dirty && published_scale == requested_scale) return true;
     state_dirty = false;
     published_scale = requested_scale;
-    return publish(serial, codec.startup_state(token, connection, published_scale));
+    return publish(serial, codec.startup_state(token, connection, published_scale, startup_info()));
 }
 
 // A challenge before focus proves the listener is bound. Later echoes also prove
@@ -1731,7 +1776,10 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
 }
 
 void pump_startup(core::RuntimeGeneration generation, const config::ServerConfig& server) {
-    if (startup_generation) (void)pump_view(nullptr, generation, false, nullptr, nullptr, &server, nullptr);
+    if (!startup_generation) return;
+    if (startup_server != server) state_dirty = true;
+    startup_server = server;
+    (void)pump_view(nullptr, generation, false, nullptr, nullptr, &server, nullptr);
 }
 
 std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked, Capture argCapture, Submit argSubmit, Capture argIdleCapture) {

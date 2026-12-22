@@ -43,13 +43,15 @@
                 Search
                 <input id="global-search" type="search" maxlength="64" placeholder="Find a setting" disabled>
                 <span id="global-count" role="status"></span>
-                <small>Configured server switches. Some require other switches to run.</small>
+                <small>Configured server settings. Some require other settings to run.</small>
             </label>
             <div id="global-tabs" class="sub-tabs" role="tablist" aria-label="Setting groups">
                 <button id="global-common" class="sub-tab" type="button" role="tab" aria-selected="false" aria-controls="global-rows" hidden disabled>Common</button>
-                <button id="global-life" class="sub-tab active" type="button" role="tab" aria-selected="true" aria-controls="global-rows" disabled>Background Life</button>
+                <button id="global-chat" class="sub-tab active" type="button" role="tab" aria-selected="true" aria-controls="global-rows" disabled>Chat</button>
+                <button id="global-context" class="sub-tab" type="button" role="tab" aria-selected="false" aria-controls="global-rows" disabled>Context</button>
+                <button id="global-life" class="sub-tab" type="button" role="tab" aria-selected="false" aria-controls="global-rows" disabled>Background Life</button>
             </div>
-            <div id="global-rows" class="settings-section settings-grid" role="tabpanel" aria-labelledby="global-life"></div>
+            <div id="global-rows" class="settings-section settings-grid" role="tabpanel" aria-labelledby="global-chat"></div>
             <footer class="global-actions" hidden>
                 <button class="button" type="button" id="globals-discard" disabled>Discard</button>
                 <button class="button" type="button" id="globals-save" disabled>Save</button>

@@ -29,7 +29,7 @@ bool StarBridge::command(std::string_view argBody, Deadline argEnd) {
     if (pending || host.pending || host.session.is_cancelled() || argEnd <= NativeStars::Clock::now())
         return false;
     try {
-        return receive(json::parse(argBody, {512, 2, 64, 1, 8}), argBody, argEnd);
+        return receive(json::parse(argBody, {512, 2, 128, 1, 8}), argBody, argEnd);
     } catch (const std::exception&) {
         return false;
     }
@@ -173,12 +173,7 @@ std::optional<std::string> StarBridge::pump() {
     result.emplace_back("ok", true);
     result.emplace_back("editable", view->editable);
     result.emplace_back("revision", host.revision);
-    json::Value::Object values;
-    std::size_t index = 0;
-    for (auto key : {"BGL_ENABLED", "BGL_AUTO_ENROLL", "BGL_ENCOUNTERS", "BGL_LIFE_ENABLED",
-                     "BGL_LIFE_LETTERS", "BGL_CONVERSATIONS", "BGL_DRIVE", "BGL_ECONOMY"})
-        values.emplace_back(key, view->observed[index++] == '1');
-    result.emplace_back("values", values);
+    result.emplace_back("values", NativeGlobals::project(view->observed));
     if (operation == Operation::read) {
         if (view->positions) result.emplace_back("favorites", *view->positions);
         const bool stars = host.negotiated && ticket < maxId && display < maxId;

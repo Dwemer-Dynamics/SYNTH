@@ -2,6 +2,7 @@
 
 #include "net/http.hpp"
 #include "core/config.hpp"
+#include "protocol/json.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -177,6 +178,12 @@ public:
 
     [[nodiscard]] const ConnectionNotice& notice() const noexcept { return notice_; }
 
+    // The version the server's last live answer reported, or empty when it sent none.
+    [[nodiscard]] std::string server_version() const {
+        std::scoped_lock lock{queue_mutex_};
+        return server_version_;
+    }
+
 private:
     void probe() {
         bool reachable = false;
@@ -194,6 +201,15 @@ private:
             reachable = result.delivered();
             // Shutdown, not an outage: leave the state alone.
             if (result.failure == TransportFailure::cancelled) return;
+            if (reachable) {
+                std::string version;
+                try {
+                    const auto body = json::parse(result.response.body, {4096, 2, 256, 1, 16});
+                    if (const auto* value = body.find("version"); value && value->is_string()) version = value->as_string();
+                } catch (const json::Error&) {}
+                std::scoped_lock lock{queue_mutex_};
+                server_version_ = std::move(version);
+            }
         } catch (...) {
             reachable = false;
         }
@@ -208,8 +224,9 @@ private:
     std::atomic_bool stopping_{};
     std::atomic_bool finished_{true};
     std::thread worker_;
-    std::mutex queue_mutex_;
+    mutable std::mutex queue_mutex_;
     std::vector<std::string> queue_;
+    std::string server_version_;
 };
 
 // Owns the monitor for the current server settings. Rebuilt when the base URL or timeout changes and dropped when
