@@ -18,7 +18,8 @@ final class Automation {
             $sequence = (int) $context['snapshot_sequence'];
             if ($load['session_id'] !== $input['session_id'] || $load['playthrough_id'] !== $input['playthrough_id']
                 || $generation !== $input['generation'] || $sequence !== $input['context_sequence']
-                || !RuntimeContext::canReadGlobals($input, false, array_key_exists('profile', $input))) {
+                || !RuntimeContext::canReadGlobals($input, false, array_key_exists('profile', $input),
+                    knownCards: str_ends_with($input['type'], '.v3'))) {
                 throw new \DomainException();
             }
             $player = RuntimeContext::savedPlayerIdentityId($load['session_id'], $generation, $sequence);

@@ -1,35 +1,33 @@
 {#
-  Playthrough > AI Responses (/ui/?section=roleplay&tab=responselog): every reply the language model wrote (core_log),
-  newest first, from /api/v1/roleplay/responses. Review opens one reply with its prompt; there it can be rated 1 to 5 stars
-  with a note (/api/v1/edit/reply-ratings/{rowid}) and explained by the Summaries connector, only when Explain is pressed
-  (/api/v1/roleplay/responses/{rowid}/explain). Ratings shows the score counts and the average per service. Nothing is sent
-  to the game. Export downloads the log as CSV (GET /api/v1/roleplay/responses.csv). Delete all (R13d) empties the log and its
-  ratings after the typed words (POST /api/v1/roleplay/responses/delete-all). ui/assets/roleplay-responses.js fills it.
+  Playthrough > AI Responses (/ui/?section=roleplay&tab=responselog), CHIM 4's layout: the Save / Show / Per Page bar, then
+  one page of recorded replies (core_log), newest first, from /api/v1/roleplay/responses. The Save picker is the shared one in
+  roleplay-events.js (/api/v1/edit/playthrough-profile). A row opens the reply with its prompt; there it can be rated 1 to 5
+  stars with a note (/api/v1/edit/reply-ratings/{rowid}) and explained by the Summaries connector, only when Explain is
+  pressed (/api/v1/roleplay/responses/{rowid}/explain). Nothing is sent to the game. ui/assets/roleplay-responses.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'roleplay-responses', class: 'control-view roleplay-view', title: 'AI Responses', note: 'What the language model wrote for your companions and the people of the Commonwealth, with the prompt behind each reply.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-responses.css">{% endblock %}
-{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-summary-open>Ratings</button><a class="button" href="{{ api_root_path }}/roleplay/responses.csv" download>Export</a><button type="button" class="danger" data-delete-all>Delete all</button>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}{% endblock %}
+{% set page = {key: 'roleplay-responses', class: 'control-view roleplay-view roleplay-activity', title: 'AI Responses', note: 'Every AI reply in the selected playthrough, with its prompt and timing'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=activity-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-responses.css?v=activity-1">{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
-<form class="control-filters" data-filters role="search" aria-label="Filter replies">
-    <label class="control-grow">Search<input type="search" name="q" maxlength="200" placeholder="Reply, prompt or service"></label>
-    <label>Rating<select name="rated"><option value="">All replies</option><option value="1">Rated</option><option value="0">Not rated</option></select></label>
-    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
+<form id="activity-filters" class="event-log-toolbar" data-filters aria-label="Response filters">
+    <label>Save<select name="playthrough" data-save><option value="">Choose a save</option></select></label>
+    <label>Show<select name="request_type"><optgroup label="This save"><option value="timeline" selected>Dialogue replies</option></optgroup></select></label>
+    <label>Per Page<select name="limit"><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
+    <button type="submit">Apply</button>
 </form>
-<div class="response-pager">
-<nav class="synth-toolbar" aria-label="Reply pages" data-pager hidden>
-    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
-    <label class="control-inline">Rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
-</nav>
-<p class="synth-status" data-status role="status">Loading replies…</p>
+<div id="roleplay-content">
+<div class="activity-pager" data-pager hidden>
+    <nav class="event-actions activity-pages" aria-label="Response pages" data-pages></nav>
+    <p class="activity-summary" data-summary></p>
 </div>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Recorded replies" data-region hidden>
-    <table class="synth-table control-table">
-        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Reply</th><th scope="col">Service</th><th scope="col">Rating</th></tr></thead>
+<p class="activity-summary" data-status role="status">Loading responses…</p>
+<div class="table-container synth-table-scroll" tabindex="0" role="region" aria-label="AI Responses" data-region hidden>
+    <table class="synth-table control-table activity-table response-table">
+        <thead><tr><th scope="col">Time</th><th scope="col">Reply</th><th scope="col">Service</th><th scope="col">Rating</th></tr></thead>
         <tbody data-rows></tbody>
     </table>
+</div>
 </div>
 <dialog class="control-dialog" data-dialog aria-labelledby="reply-title">
     <div class="control-dialog-head">
@@ -59,15 +57,6 @@
         </section>
     </div>
 </dialog>
-<dialog class="control-dialog" data-summary-dialog aria-labelledby="ratings-title">
-    <div class="control-dialog-head">
-        <h2 id="ratings-title" class="control-dialog-title">Ratings</h2>
-        <div class="control-dialog-actions"><button type="button" data-close>Close</button></div>
-    </div>
-    <p class="synth-status" data-summary-status role="status"></p>
-    <dl class="control-summary" data-scores></dl>
-    <div class="synth-table-scroll"><table class="synth-table control-table"><thead><tr><th scope="col">Service</th><th scope="col">Replies</th><th scope="col">Rated</th><th scope="col">Average</th></tr></thead><tbody data-by-url></tbody></table></div>
-</dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-responses.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=activity-1" defer></script><script src="{{ ui_base_path }}/assets/roleplay-responses.js?v=activity-1" defer></script>{% endblock %}

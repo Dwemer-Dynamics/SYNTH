@@ -69,8 +69,8 @@ struct KnownSettings {
             grant.reset();
         }
         if (argInitial && receipt && !bridge) {
-            const std::string_view flag = grant->knownProfiles
-                ? R"(,"knownNpcs":true,"knownProfiles":true)" : R"(,"knownNpcs":true)";
+            const std::string_view flag = grant->knownCards ? R"(,"knownNpcs":true,"knownProfiles":true,"knownCards":true)"
+                : grant->knownProfiles ? R"(,"knownNpcs":true,"knownProfiles":true)" : R"(,"knownNpcs":true)";
             if (!argInitial->ends_with('}') || argInitial->size() + flag.size() > 65536) {
                 close();
                 return {};

@@ -37,17 +37,18 @@ final class ActorIdentity extends AbstractActorIdentity
         return $row === $offered ? $row : null;
     }
 
-    /** Read assignments only for the validated player and playthrough. Null explicitly selects All. */
+    /** Read assignments only for the validated player and playthrough. Null explicitly selects All. Cards add the NPC card fields. */
     public static function assignedPage(string $playthrough, int $player, string $query, int $offset, int $limit,
-        mixed $profile): array {
+        mixed $profile, bool $cards = false): array {
         return \Synth\Core\DbManager\Dao\ActorIdentityDao::current()
-            ->assignedPage($playthrough, $player, $query, $offset, $limit, $profile);
+            ->assignedPage($playthrough, $player, $query, $offset, $limit, $profile, $cards);
     }
 
     /** Repeat the assignment check within the same snapshot as the freshly validated page. */
-    public static function assignedDetail(string $playthrough, int $player, array $offered, mixed $profile): ?array {
+    public static function assignedDetail(string $playthrough, int $player, array $offered, mixed $profile,
+        bool $cards = false): ?array {
         return \Synth\Core\DbManager\Dao\ActorIdentityDao::current()
-            ->assignedDetail($playthrough, $player, $offered, $profile);
+            ->assignedDetail($playthrough, $player, $offered, $profile, $cards);
     }
 
     /** Copies a loaded row into an untracked system object. */

@@ -1943,6 +1943,24 @@ request and reply shapes. The filter is read-only.
 - Detail keeps the original selector. The page digest also covers the assignments,
   choices and overflow state. Reject stale picks and require a fresh page on return.
 
+#### NPC cards
+
+Use the card format only with a flat paired menu grant that acknowledged both
+`menu.known_profiles.v2` and `menu.known_cards.v3` with `menu_known_profiles` and
+`menu_known_cards` true. Otherwise keep the v2 or v1 shapes.
+
+- `settings.known.page.v3` and `settings.known.detail.v3` use the v2 request fields,
+  including `profile`, and the v2 `choices` and `overflow` rules.
+- A page returns exactly `min(16, max(0, total - offset))` rows. Each row adds, after
+  `local`: `role` (the stored occupation, 0–128 bytes, no control characters or edge
+  spaces), `profile` (the assigned profile ID or null for Global Settings), `favourite`
+  and `locked` (booleans) and `portrait` (null or the base64 of a JPEG thumbnail of at
+  most 24576 bytes, from the NPC's saved portrait). Look up the profile label in
+  `choices`; show the ID when it is absent.
+- The page digest covers the card fields and the saved portrait reference, not the
+  rendered thumbnail. Detail returns the v1 `item` shape.
+- A page reply is at most 655360 bytes.
+
 ### Flat model selection
 
 POST `settings/profiles` with `X-Synth-Models: selection-v1` and `X-Synth-Request: edit-api`.
