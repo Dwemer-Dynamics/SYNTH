@@ -12,8 +12,8 @@ server browser does (`client/docs/design/service-browser.md` in CHIM 4). The she
 
 | Caller | Page |
 | --- | --- |
-| Menu header Player, Narrators; Server Plugins | `ui/configuration?tab=player#player-character`, `?tab=narrator`, `?tab=serverplugins` |
-| Background Life Open On Server (roster, History) | `ui/?section=roleplay&tab=bgl`, `&tab=bgl&bgl_tab=history` |
+| Menu header Player, Narrators; Server Plugins | `ui/configuration?tab=player#player-character`, `?tab=narration`, `?tab=serverplugins` |
+| Background Life Open On Server (roster, History) | `ui/?section=roleplay&tab=backgroundlife`, `&bgl_tab=history` |
 | Settings Open On Web | Models, Profiles (optionally one profile), Narrators, Prompts, Settings, NPCs, one placed NPC's editor |
 
 Server Home's Open Full Dashboard In Browser stays in the web browser, as CHIM 4's Server Home does.

@@ -18,10 +18,10 @@
     // shown in the header strip. The plugin builds the URL from the same fixed list; anything else is refused.
     const PAGES = {
         '': 'Server Home',
-        '?section=roleplay&tab=bgl': 'Background Life',
-        '?section=roleplay&tab=bgl&bgl_tab=history': 'Background Life History',
+        '?section=roleplay&tab=backgroundlife': 'Background Life',
+        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'Background Life History',
         'configuration?tab=player#player-character': 'Player',
-        'configuration?tab=narrator': 'Narrators',
+        'configuration?tab=narration': 'Narrators',
         'configuration?tab=settings&settings_tab=global-connectors': 'Models',
         'configuration?tab=settings': 'Settings',
         'configuration?tab=profiles': 'Profiles',

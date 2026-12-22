@@ -2615,10 +2615,10 @@ public:
     // Only native routes may extend the validated server base. Never accept a renderer URL.
     [[nodiscard]] std::string dashboard_url(DashboardPage page = DashboardPage::home, std::uint64_t profile = 0) const {
         auto target = configuration_.server.base_url +
-            (page == DashboardPage::life ? "ui/?section=roleplay&tab=bgl" :
-             page == DashboardPage::life_history ? "ui/?section=roleplay&tab=bgl&bgl_tab=history" :
+            (page == DashboardPage::life ? "ui/?section=roleplay&tab=backgroundlife" :
+             page == DashboardPage::life_history ? "ui/?section=roleplay&tab=backgroundlife&bgl_tab=history" :
              page == DashboardPage::player ? "ui/configuration?tab=player#player-character" :
-             page == DashboardPage::narrators ? "ui/configuration?tab=narrator" :
+             page == DashboardPage::narrators ? "ui/configuration?tab=narration" :
              page == DashboardPage::models ? "ui/configuration?tab=settings&settings_tab=global-connectors" :
              page == DashboardPage::profiles ? "ui/configuration?tab=profiles" :
              page == DashboardPage::prompts ? "ui/configuration?tab=prompts" :
