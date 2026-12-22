@@ -307,6 +307,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Compatibility | fake optional-interface version/readiness paths | Profiles A-E, with exact modlist/dependency versions |
 | Recovery | server/audio/input dependency fault injection | WSL/server/SteamVR/controller loss and safe recovery |
 | Context and events | implemented, headset proof pending: player events, player/party/world reactions, opt-in companion combat remarks (`context.vr_player_events.v1`), save signal, observer-quest sleep/wait diaries | level-up, combat end, party change, furniture remark, sleep/wait diary and save signal on `1.2.72` |
+| Combat awareness | implemented, headset proof pending, off by default (`[VRContext] CombatAwareness`): combat contacts, enemy awareness and Attack under `context.vr_combat_awareness.v1`; VR IDs 1569706, 1053584, 589441, 1148686 checked at load | an NPC naming a visible enemy, and a follower attacking a named visible hostile, on `1.2.72` |
 | Inventory capture | implemented, headset proof pending: flat caps (1024 entries, 512 rows) and flat time budget per read (500 us under the list lock, 2 ms naming rows, one frame, never joined across frames; over budget is partial and every exchange, sale or equip step fails closed); `context.inventory_512` on the VR equipment grant | exchange, sale and equip with a 100+ stack player inventory; frame time on the approval, window open/close and verify frames |
 | Reading text and save rollback | implemented, headset proof pending, off by default: `[VRContext] ReadingText` (`context.vr_reading_text.v1`, world book opens) and `SaveRollback` (game message box) | a world book's text reaches the server; Keep/Delete/Later after loading an older save on `1.2.72` |
 
@@ -388,10 +389,13 @@ The SYNTH server keeps one Fallout 4 world/memory product but receives:
 The server stores runtime variant with sessions/playthroughs and filters actions by capabilities.
 VR context stays narrower than flat where the headset has no verified source: paper notes and
 note read/share, terminal text, quest tracking and quest reactions, observed and overheard
-dialogue, combat contacts, enemy awareness and the detail/perk/illness/speech world events remain
+dialogue and the detail/perk/illness/speech world events remain
 flat only until their VR addresses or layouts are verified. Book and magazine text of a book opened
 in the world (`context.vr_reading_text.v1`) and save rollback use IDs checked in the loaded VR
-Address Library at load, and stay off behind `[VRContext]` until proven in a headset.
+Address Library at load, and stay off behind `[VRContext]` until proven in a headset. Combat contacts, enemy awareness and Attack run on VR only behind `[VRContext] CombatAwareness`
+(off by default). Quest tracking needs `BGSQuestObjective` and `QUEST_OBJECTIVE_STATE`, which CommonLibF4VR
+only forward-declares; quest start/stop events need the `TESQuestStageEvent`/`TESQuestStartStopEvent`
+layouts and handler addresses, which neither CommonLibF4VR nor the VR Address Library names.
 Memory is not automatically split between flat and VR when canonical player/playthrough identity is
 the same, but rollback/save identity must prevent accidental cross-profile mutation. The management
 UI displays runtime lane and disables unavailable configuration rather than pretending parity.

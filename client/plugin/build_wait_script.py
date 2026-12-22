@@ -38,7 +38,9 @@ def controller_source(vr=False):
     # The VR NPC actions (VrNpcAction): the owned NPC action block without Sleep, which VR never runs.
     npc = source[source.index(b'; Owned NPC actions'):source.index(b'; A meeting with the player')]
     npc = npc[:npc.index(b'Function SleepByFormIds(')] + npc[npc.index(b"; The game's own recruitment"):]
-    return source.splitlines()[0] + b'\n\n' + orders + b'\n' + wait + b'\n' + inventory + b'\n' + npc
+    # Attack ([VRContext] CombatAwareness): the flat block, which owns no wait alias.
+    attack = source[source.index(b'; Bounded action wrapper'):source.index(b'; Conversation navigation has separate')]
+    return source.splitlines()[0] + b'\n\n' + orders + b'\n' + wait + b'\n' + inventory + b'\n' + npc + b'\n' + attack
 
 
 def canonical(data, vr=False):
@@ -76,6 +78,7 @@ def canonical(data, vr=False):
         required |= {'VrWaitByFormIds', 'ResetVrWait', 'VrInventoryReceiptReady', 'ClaimVrInventory', 'FinishedVrInventory', 'VrInventoryByFormIds'}
         required |= {'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'MoveToActorByFormIds', 'SurrenderByFormId',
             'ReturnHomeByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds'}
+        required |= {'CurrentAttack', 'FinishedAttack', 'AttackByFormIds'}
     else:
         required |= {'Current', 'Finished', 'Observed', 'Apply', 'Reset', 'ApplyByFormIds', 'ResetByFormId',
             'RefreshByFormIds', 'HoldActor', 'ReleaseRestraint', 'ReleaseByFormIds', 'ObserveWaitState', 'CurrentAttack', 'FinishedAttack', 'AttackByFormIds',

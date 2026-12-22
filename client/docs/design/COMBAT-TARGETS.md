@@ -50,7 +50,9 @@ extension below provides explicitly witnessed current and recent identities.
 
 Optional v2 `context.enemy_awareness` requires `context.combat_targets` and
 `dialogue.turn_ownership`, and explicit correlated init `enemy_awareness: true`.
-Older servers and VR omit this extension. Existing `combat_contacts` retains its
+Older servers omit this extension. VR lists it, with `combat_contacts` and Attack,
+only under `context.vr_combat_awareness.v1` while `[VRContext] CombatAwareness` is on
+and its native IDs are mapped. Existing `combat_contacts` retains its
 incoming-attacker rules and independent acknowledgement.
 
 The selected live NPC captures at most eight current visible hostile actors,

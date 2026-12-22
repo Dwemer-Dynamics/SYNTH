@@ -163,18 +163,21 @@ companions joining or leaving, and may remark on them or on furniture and activa
 use. Saves are reported to the server. With SYNTHVRObservations.esp enabled, finishing or
 interrupting sleep or a wait can queue an automatic diary. Post-combat companion remarks
 stay off until [RpgEvents] CompanionCombatComments=true, as on flat. Paper notes, terminal
-text, tracked quests, quest reactions, overheard dialogue, combat contacts and the detailed
+text, tracked quests, quest reactions, overheard dialogue and the detailed
 world events (locks, terminals, perks, illness, speech checks) remain flat only.
 None of this has been verified in a headset.
 
-[VRContext] (both off by default; the game addresses they need are checked at load, but
-neither has been tried in a headset)
+[VRContext] (all off by default; the game addresses they need are checked at load, but
+none has been tried in a headset)
   ReadingText   false. When you open a book in the world, NPCs learn its title and text,
                 as on flat. Needs VR Address Library v1.14.0 or newer and a server that
                 grants it. Paper notes stay private. Books read from the Pip-Boy are not
                 reported.
   SaveRollback  false. After you load a save that is older than your latest conversations,
                 SYNTH asks Keep, Delete or Later in the game's message box, as on flat.
+  CombatAwareness false. NPCs know which enemies they can see and who is attacking them, and
+                a follower can attack a hostile you name, as on flat. Reads the game's own
+                detection check, which has not run in a headset.
 
 In-game settings (optional, needs MCM VR)
 

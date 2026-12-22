@@ -240,6 +240,7 @@ struct VrContextConfig {
     bool operator==(const VrContextConfig&) const = default;
     bool reading_text{};   // Book and magazine text read from the opened book's form.
     bool save_rollback{};  // The Keep or Delete question in the game's message box after loading an older save.
+    bool combat_awareness{};  // Combat contacts, enemy awareness and Attack from mapped native IDs.
 };
 
 // Flat passive overlays. Invalid display preferences fall back independently.
@@ -745,6 +746,8 @@ inline void apply(Config& config,
         config.vr_gestures.wave = parse_bool(value, qualified);
     else if (section == "VRFrik" && key == "Enabled")
         config.vr_frik.enabled = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "CombatAwareness")
+        config.vr_context.combat_awareness = parse_bool(value, qualified);
     else if (section == "VRContext" && key == "ReadingText")
         config.vr_context.reading_text = parse_bool(value, qualified);
     else if (section == "VRContext" && key == "SaveRollback")

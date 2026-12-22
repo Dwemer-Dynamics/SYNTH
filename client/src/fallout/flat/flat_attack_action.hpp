@@ -7,7 +7,8 @@
 #include <random>
 
 namespace synth::adapters::commonlib {
-// VM workers see only a random ticket and copied cancellation/deadline, never a game object.
+// VM workers see only a random ticket and copied cancellation/deadline, never a game object. VR runs the same adapter
+// and SYNTHWait call while VrCombatAwareness is ready ([VRContext] CombatAwareness).
 class FlatAttackAction final {
     struct Job { std::string ticket, action; core::CancellationToken cancellation;
         core::SnapshotClock::time_point deadline; bool done{}, success{}, consumed{}; };
@@ -53,8 +54,7 @@ public:
             return {Status::rejected,"Attack requires a follower and a currently hostile target"};
         const auto a=point(actor.GetPosition()),b=point(target->GetPosition());
         const auto dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z;
-        RE::DetectionData detection{};actor.CalculateDetectionFormula(target,&detection);
-        if (!std::isfinite(dx) || !std::isfinite(dy) || !std::isfinite(dz) || dx*dx+dy*dy+dz*dz>2000.0*2000.0 || !detection.LOS || detection.detectionLevel.visualLevel<=0 || detection.targetInvisible)
+        if (!std::isfinite(dx) || !std::isfinite(dy) || !std::isfinite(dz) || dx*dx+dy*dy+dz*dz>2000.0*2000.0 || !visually_detects(actor,*target))
             return {Status::unavailable,"Attack target is outside this follower's current sight or range"};
         std::string ticket;
         {

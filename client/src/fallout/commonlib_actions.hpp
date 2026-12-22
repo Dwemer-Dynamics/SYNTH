@@ -10,6 +10,7 @@
 #include "fallout/vr/VrEquipment.h"
 #include "fallout/vr/VrInventory.h"
 #include "fallout/vr/VrNpcAction.h"
+#include "fallout/flat/flat_attack_action.hpp"
 #else
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
@@ -117,7 +118,9 @@ struct EquipmentInventory final {
     switch (request.name) {
     case runtime::RuntimeActionName::attack:
 #if defined(SYNTH_WITH_F4SEVR)
-        return {runtime::RuntimeActionStatus::unsupported_runtime,"Attack requires the flat combat adapter"};
+        if (!VrCombatAwareness::ready())
+            return {runtime::RuntimeActionStatus::unsupported_runtime,"Attack requires [VRContext] CombatAwareness on VR"};
+        return FlatAttackAction::apply(*actor,request);
 #else
         return FlatAttackAction::apply(*actor,request);
 #endif

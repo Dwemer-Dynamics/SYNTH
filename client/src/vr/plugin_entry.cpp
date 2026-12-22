@@ -257,6 +257,8 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     VrInventory::resetSession();
     synth::adapters::commonlib::FlatOrderAction::retire();
     synth::adapters::commonlib::VrNpcAction::retire();
+    synth::adapters::commonlib::FlatAttackAction::retire();
+    synth::adapters::commonlib::VrCombatAwareness::enable(false);
     dashboard.reset();
     vr_input.reset();
     open_mic_headset_off = false;
@@ -305,7 +307,8 @@ void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot
         runtime && runtime->orders_ready(),
         synth::adapters::commonlib::vr_equipment_ready, exchange_receipt.ready() && VrInventory::ready(),
         synth::adapters::commonlib::FlatOrderAction::wait_ready(),
-        synth::adapters::commonlib::VrNpcAction::ready());
+        synth::adapters::commonlib::VrNpcAction::ready(),
+        synth::adapters::commonlib::VrCombatAwareness::mapped());
 }
 
 void adopt_session_result(synth::core::SnapshotClock::time_point now) {
@@ -593,6 +596,7 @@ void pump_runtime_impl() {
         const auto runtime_paused = configuration.behavior.pause_dialogue_in_menus && menu_mode;
         session->set_runtime_paused(runtime_paused);
         synth::adapters::vrFrik.configure(configuration.vr_frik.enabled);
+        synth::adapters::commonlib::VrCombatAwareness::enable(configuration.vr_context.combat_awareness);
         session->observe_game_frame(menu_mode);
         track_control_status();
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
@@ -739,6 +743,16 @@ void pump_runtime_impl() {
             const auto sample = synth::adapters::commonlib::player_event_sample(*runtime, now);
             if (session.get() == owner_session && runtime->generation() == owner_generation)
                 session->observe_player_events(sample);
+        }
+        // A follower's own visible hostiles between turns, as on flat; only after the server's enemy awareness grant.
+        if (!menu_mode && !session->runtime_paused()) {
+            if (const auto observer = session->enemy_awareness_capture_target(now, player_in_combat)) {
+                const auto* owner = session.get();
+                const auto generation = runtime->generation();
+                const auto captured = synth::adapters::commonlib::background_enemy_awareness(*observer);
+                if (session.get() == owner && runtime->generation() == generation)
+                    session->observe_enemy_awareness(*observer, captured, generation.value(), now);
+            }
         }
         if (save_created_pending.exchange(false, std::memory_order_acq_rel)) {
             auto playthrough = synth::adapters::commonlib::playthrough_id();
@@ -1365,6 +1379,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     synth::adapters::commonlib::check_vr_equipment_support();
     synth::adapters::commonlib::FlatOrderAction::check_mappings();
     synth::adapters::commonlib::VrNpcAction::check_mappings();
+    synth::adapters::commonlib::VrCombatAwareness::check_mappings();
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatOrderAction::wait_observation;
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
     runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);

@@ -915,12 +915,15 @@ public:
                 status->code.ends_with("_accepted") && status->combat_targets &&
                 std::ranges::find(options_.capabilities, "context.combat_targets") != options_.capabilities.end(),
                 std::memory_order_release);
-            combat_contacts_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            // VR combat contacts and enemy awareness need the session's own VR token ([VRContext] CombatAwareness).
+            const bool vr_combat = vr_runtime &&
+                std::ranges::find(options_.capabilities, "context.vr_combat_awareness.v1") != options_.capabilities.end();
+            combat_contacts_negotiated_.store((supported_init || vr_combat) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->combat_contacts && status->combat_targets &&
                 std::ranges::find(options_.capabilities,"context.combat_contacts")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.combat_targets")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
-            enemy_awareness_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            enemy_awareness_negotiated_.store((supported_init || vr_combat) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->enemy_awareness && status->combat_targets &&
                 std::ranges::find(options_.capabilities,"context.enemy_awareness")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.combat_targets")!=options_.capabilities.end() &&
