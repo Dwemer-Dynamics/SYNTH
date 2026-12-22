@@ -25,25 +25,36 @@ $hubDrop = ['tab', 'embed', 'page', 'limit', 'offset', 'autorefresh', 'deleted',
 $tableDrop = array_merge($hubDrop, ['table', 'export']);
 
 return [
-    // The ITT tab's old key (ITT/PipVision).
+    // WP0 (CHIM 4 menus): Slim tabs renamed to CHIM 4's keys or removed. A removed page opens the CHIM 4 home of its
+    // function; the arguments it read travel unless named in drop. The game opens tab=narrator, bgl and bglhistory.
+    '' => [
+        ['match' => ['section' => 'roleplay'], 'tab' => 'eventlog', 'to' => '/?section=roleplay&tab=events'],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'adventure', 'to' => '/?section=roleplay&tab=events&view=adventure'],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'diaryarchive', 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'role', 'q', 'playthrough', 'author', 'page']],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'diarycalendar', 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'month', 'date']],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'quests', 'to' => '/configuration?tab=player#active-quests', 'drop' => ['tab', 'embed', 'section']],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'bgl', 'to' => '/?section=roleplay&tab=backgroundlife'],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'bglhistory', 'to' => '/?section=roleplay&tab=backgroundlife&bgl_tab=history'],
+        ['match' => ['section' => 'roleplay'], 'tab' => 'bglmap', 'to' => '/?section=roleplay&tab=backgroundlife'],
+        ['match' => ['section' => 'control'], 'tab' => 'health', 'to' => '/?section=home', 'drop' => ['tab', 'embed', 'section']],
+        ['match' => ['section' => 'control'], 'tab' => 'relationships', 'to' => '/configuration?tab=npc', 'drop' => ['tab', 'embed', 'section', 'playthrough', 'source', 'target']],
+        ['match' => ['section' => 'control'], 'tab' => 'gallery', 'to' => '/?section=roleplay&tab=pipvision', 'drop' => ['tab', 'embed', 'section', 'picker']],
+        ['match' => ['section' => 'control'], 'tab' => 'playthrough', 'to' => '/?section=control&tab=storage'],
+    ],
     'configuration' => [
         ['tab' => 'pipvision', 'to' => '/configuration?tab=ittcfg'],
-    ],
-    // The Roleplay tabs folded into CHIM's pages: Background Life's Map and History are one page, and the diary archive
-    // and calendar are the Diaries page.
-    '' => [
-        ['tab' => 'bglhistory', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=bgl&bgl_tab=history'],
-        ['tab' => 'bglmap', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=bgl'],
-        ['tab' => 'diaryarchive', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'role', 'q', 'playthrough', 'author', 'page']],
-        ['tab' => 'diarycalendar', 'match' => ['section' => 'roleplay'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'month', 'date']],
+        ['tab' => 'chatmodes', 'to' => '/configuration?tab=settings&settings_tab=global-connectors'],
+        ['tab' => 'extensions', 'to' => '/configuration?tab=serverplugins'],
+        ['tab' => 'actioncatalog', 'to' => '/configuration?tab=actions'],
+        ['tab' => 'narrator', 'to' => '/configuration?tab=narration'],
     ],
     // System Health (Control Panel > Diagnostics), the first page on the Slim/Twig pattern.
     'system_health.php' => [
-        ['to' => '/?section=control&tab=health'],
+        ['to' => '/?section=home'],
     ],
     // The retired Control Panel hub (R13). Ported tabs open their Slim page, the others their classic page.
     'control_panel.php' => [
-        ['tab' => 'health', 'to' => '/?section=control&tab=health'],
+        ['tab' => 'health', 'to' => '/?section=home'],
         ['tab' => 'requests', 'to' => '/?section=control&tab=requests'],
         ['tab' => 'responses', 'to' => '/?section=control&tab=responses'],
         ['tab' => 'audit', 'to' => '/?section=control&tab=audit'],
@@ -51,7 +62,7 @@ return [
         ['tab' => 'rellogs', 'to' => '/?section=control&tab=rellogs'],
         ['tab' => 'worldknowledgeaudit', 'to' => '/?section=control&tab=worldknowledgeaudit'],
         ['tab' => 'srvlogs', 'to' => '/?section=control&tab=srvlogs'],
-        ['tab' => 'relationships', 'to' => '/?section=control&tab=relationships'],
+        ['tab' => 'relationships', 'to' => '/configuration?tab=npc'],
         ['tab' => 'playthrough', 'to' => '/?section=control&tab=storage'],
         ['tab' => 'dbmgr', 'to' => '/?section=control&tab=database'],
         ['to' => '/?section=control&tab=srvlogs'],
@@ -74,16 +85,16 @@ return [
         ['tab' => 'items', 'to' => '/configuration?tab=items'],
         ['tab' => 'player', 'to' => '/configuration?tab=player'],
         ['tab' => 'locations', 'to' => '/configuration?tab=locations'],
-        ['tab' => 'actioncatalog', 'to' => '/configuration?tab=actioncatalog'],
+        ['tab' => 'actioncatalog', 'to' => '/configuration?tab=actions'],
         ['tab' => 'npc', 'to' => '/configuration?tab=npc'],
         ['tab' => 'globals', 'to' => '/configuration?tab=settings'],
         ['tab' => 'profiles', 'to' => '/configuration?tab=profiles'],
         ['tab' => 'prompts', 'to' => '/configuration?tab=prompts'],
         ['tab' => 'xtts', 'to' => '/tts-studio'],
-        ['tab' => 'narrator', 'to' => '/configuration?tab=narrator'],
-        ['tab' => 'actions', 'to' => '/configuration?tab=actioncatalog'],
+        ['tab' => 'narrator', 'to' => '/configuration?tab=narration'],
+        ['tab' => 'actions', 'to' => '/configuration?tab=actions'],
         ['tab' => 'serverplugins', 'to' => '/configuration?tab=serverplugins'],
-        ['tab' => 'extensions', 'to' => '/configuration?tab=extensions'],
+        ['tab' => 'extensions', 'to' => '/configuration?tab=serverplugins'],
         ['to' => '/configuration?tab=npc'],
     ],
     // P43, P43b: the classic studio. Each tab opens its Studio tab, anything else the XTTS tab. The old action, message
@@ -100,13 +111,13 @@ return [
     ],
     // The retired Roleplay hub (R13). Active Quests are on the Player page; anything else opens the Event Log.
     'events-memories.php' => [
-        ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=eventlog&view=adventure', 'drop' => $hubDrop],
+        ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=events&view=adventure', 'drop' => $hubDrop],
         ['tab' => 'responselog', 'to' => '/?section=roleplay&tab=responselog', 'drop' => $hubDrop],
         ['tab' => 'memory', 'to' => '/?section=roleplay&tab=memory', 'drop' => $hubDrop],
         ['tab' => 'diaries', 'to' => '/?section=roleplay&tab=diaries', 'drop' => $hubDrop],
         ['tab' => 'pipvision', 'to' => '/?section=roleplay&tab=pipvision', 'drop' => $hubDrop],
         ['tab' => 'quests', 'to' => '/configuration?tab=player#active-quests', 'drop' => $hubDrop],
-        ['to' => '/?section=roleplay&tab=eventlog', 'drop' => $hubDrop],
+        ['to' => '/?section=roleplay&tab=events', 'drop' => $hubDrop],
     ],
     // The old native inspector and immersion bookmarks, which pointed at the Roleplay hub.
     'native-diaries.php' => [['to' => '/?section=roleplay&tab=diaries', 'drop' => $hubDrop]],
@@ -115,13 +126,13 @@ return [
     'native-relationships.php' => [['to' => '/?section=control&tab=rellogs', 'drop' => $hubDrop]],
     'native_visual_context.php' => [['to' => '/?section=roleplay&tab=pipvision', 'drop' => $hubDrop]],
     'immersion.php' => [
-        ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=eventlog&view=adventure', 'drop' => $hubDrop],
+        ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=events&view=adventure', 'drop' => $hubDrop],
         ['tab' => 'gallery', 'to' => '/?section=roleplay&tab=pipvision', 'drop' => $hubDrop],
         ['to' => '/?section=roleplay&tab=diaries', 'drop' => $hubDrop],
     ],
     // The retired raw table browser (ui/index.php?table=). Each table opens the page that shows it now.
     'index.php' => [
-        ['match' => ['table' => 'eventlog'], 'to' => '/?section=roleplay&tab=eventlog', 'drop' => $tableDrop],
+        ['match' => ['table' => 'eventlog'], 'to' => '/?section=roleplay&tab=events', 'drop' => $tableDrop],
         ['match' => ['table' => 'log'], 'to' => '/?section=roleplay&tab=responselog', 'drop' => $tableDrop],
         ['match' => ['table' => 'responselog'], 'to' => '/?section=control&tab=responses', 'drop' => $tableDrop],
         ['match' => ['table' => 'memory'], 'to' => '/?section=roleplay&tab=memory', 'drop' => $tableDrop],
@@ -153,7 +164,7 @@ return [
     'adventurelog.php' => [
         ['match' => ['export' => 'all_csv'], 'to' => '/api/v1/roleplay/adventure.csv', 'root' => true],
         ['match' => ['export' => 'csv'], 'to' => '/api/v1/roleplay/adventure.csv', 'root' => true],
-        ['to' => '/?section=roleplay&tab=eventlog&view=adventure', 'drop' => ['tab', 'embed', 'date', 'month', 'year', 'fallout']],
+        ['to' => '/?section=roleplay&tab=events&view=adventure', 'drop' => ['tab', 'embed', 'date', 'month', 'year', 'fallout']],
     ],
     // R13b: classic Settings and AI & Voice pages whose last features (presets, tests, pickers) moved to the Slim pages.
     // Their own form and editing arguments do not travel.
@@ -167,8 +178,8 @@ return [
     'prompts_manager.php' => [['to' => '/configuration?tab=prompts', 'drop' => ['tab', 'embed', 'action']]],
     // R13b: World and Control Panel pages. The relationships editor keeps its playthrough and NPC arguments.
     'server_plugins.php' => [['to' => '/configuration?tab=serverplugins']],
-    'extensions.php' => [['to' => '/configuration?tab=extensions']],
-    'relationships.php' => [['to' => '/?section=control&tab=relationships']],
+    'extensions.php' => [['to' => '/configuration?tab=serverplugins']],
+    'relationships.php' => [['to' => '/configuration?tab=npc', 'drop' => ['tab', 'embed', 'playthrough', 'source', 'target']]],
     'playthrough_manager.php' => [['to' => '/?section=control&tab=storage']],
     'playthrough_stats.php' => [['to' => '/?section=control&tab=storage']],
     // R13c: the classic Action Editor. The Action Catalog's Details edit its text and activation (owner decision); its own
@@ -182,8 +193,8 @@ return [
     // R13c: the classic Player page; voice, AI Generate and the game's report are on the Player page.
     'core/player_management.php' => [['to' => '/configuration?tab=player']],
     // R13c: the classic Narrator page; the private narrator library is now a card on Narration.
-    'core/narrator_management.php' => [['to' => '/configuration?tab=narrator', 'drop' => ['tab', 'embed', 'narrator_definition']]],
-    'function_editor.php' => [['to' => '/configuration?tab=actioncatalog', 'drop' => ['tab', 'embed', 'search', 'scope', 'edit', 'saved', 'error']]],
+    'core/narrator_management.php' => [['to' => '/configuration?tab=narration', 'drop' => ['tab', 'embed', 'narrator_definition']]],
+    'function_editor.php' => [['to' => '/configuration?tab=actions', 'drop' => ['tab', 'embed', 'search', 'scope', 'edit', 'saved', 'error']]],
     // R13d: the classic NPC page and its evolution report; AI Generate, From template and the report are in the NPC editor.
     'core/npc_master.php' => [['to' => '/configuration?tab=npc', 'drop' => ['tab', 'embed', 'partial', 'edit', 'id', 'name', 'page', 'letter', 'search']]],
     'core/npc_report.php' => [['to' => '/configuration?tab=npc', 'drop' => ['tab', 'embed', 'npcid']]],
@@ -197,7 +208,7 @@ return [
         ['match' => ['fallout' => 'true'], 'to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
         ['to' => '/?section=roleplay&tab=diaries', 'drop' => ['tab', 'embed', 'filter', 'person', 'fallout', 'month', 'year', 'day', 'date', 'export']],
     ],
-    'image_gallery.php' => [['to' => '/?section=control&tab=gallery', 'drop' => ['tab', 'embed', 'picker']]],
+    'image_gallery.php' => [['to' => '/?section=roleplay&tab=pipvision', 'drop' => ['tab', 'embed', 'picker']]],
     // R13d: Quickstart (its local model part was an include of the same page) and the setup guidance.
     'quickstart.php' => [['to' => '/quickstart', 'drop' => ['tab', 'embed', 'minime_probe', 'url']]],
     'local_llm_quickstart.php' => [['to' => '/quickstart']],

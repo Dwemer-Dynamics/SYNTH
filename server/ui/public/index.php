@@ -163,8 +163,6 @@ $configurationPages = [
     // The music presets (music-connector, server music connectors).
     'musiccfg' => ['template' => 'music-connectors.twig', 'menu' => 'settings', 'tab' => 'musiccfg', 'no_store' => true, 'loader' => 'musicModels'],
     'keys' => ['template' => 'keys.twig', 'menu' => 'settings', 'tab' => 'keys', 'no_store' => true, 'loader' => 'apiKeyTestToken'],
-    // C01b: the named NPC chat modes and their global selection, over /api/v1/edit/chat-mode.
-    'chatmodes' => ['template' => 'chat-modes.twig', 'menu' => 'settings', 'tab' => 'chatmodes', 'no_store' => true],
     // The library pages (P38): World > Characters and World > Places & Lore.
     'factions' => ['template' => 'factions.twig', 'menu' => 'world', 'tab' => 'factions', 'no_store' => true],
     'npcbio' => ['template' => 'biographies.twig', 'menu' => 'world', 'tab' => 'npcbio', 'no_store' => true],
@@ -177,7 +175,7 @@ $configurationPages = [
     // P41: the location catalog, read from /api/v1/locations/catalog. World > Places & Lore, as in chevo.
     'locations' => ['template' => 'locations.twig', 'menu' => 'world', 'tab' => 'locations', 'no_store' => true],
     // P42: the read-only Action Catalog over the action registry (managers/ActionsManager/ActionCatalog).
-    'actioncatalog' => ['template' => 'action-catalog.twig', 'menu' => 'world', 'tab' => 'actioncatalog', 'no_store' => true],
+    'actions' => ['template' => 'action-catalog.twig', 'menu' => 'world', 'tab' => 'actions', 'no_store' => true],
     // P39: the NPC list and editor over the edit API. World > Characters, as in chevo.
     'npc' => ['template' => 'npcs.twig', 'menu' => 'world', 'tab' => 'npc', 'no_store' => true],
     // P35: Settings (five categories over /api/v1/edit/config), Profiles (/api/v1/edit/profile) and the Prompts Manager
@@ -188,15 +186,14 @@ $configurationPages = [
     // R13b: the last classic Settings and World pages.
     'automations' => ['template' => 'automations.twig', 'menu' => 'settings', 'tab' => 'automations', 'no_store' => true],
     'serverplugins' => ['template' => 'server-plugins.twig', 'menu' => 'settings', 'tab' => 'serverplugins', 'no_store' => true],
-    'extensions' => ['template' => 'extensions.twig', 'menu' => 'settings', 'tab' => 'extensions', 'no_store' => true],
-    'narrator' => ['template' => 'narrator.twig', 'menu' => 'world', 'tab' => 'narrator', 'no_store' => true],
+    'narration' => ['template' => 'narrator.twig', 'menu' => 'world', 'tab' => 'narration', 'no_store' => true],
 ];
 $sectionPages = [
     // Home is the section's page with no tab (/?section=home, P40).
     'home' => ['' => ['template' => 'home.twig', 'menu' => 'home', 'no_store' => true]],
-    // P37: the Roleplay pages. Event Log (with delete and undo) and its Adventure view; tabs not here open their legacy page.
+    // P37: the Roleplay pages. Events (with delete and undo); tabs not here open their legacy page.
     'roleplay' => [
-        'eventlog' => ['template' => 'roleplay-events.twig', 'menu' => 'playthrough', 'tab' => 'eventlog', 'no_store' => true],
+        'events' => ['template' => 'roleplay-events.twig', 'menu' => 'playthrough', 'tab' => 'events', 'no_store' => true],
         // P37b: AI Responses (ratings, review, Explain on click) and Memories (over P10's memory-edits).
         'responselog' => ['template' => 'roleplay-responses.twig', 'menu' => 'playthrough', 'tab' => 'responselog', 'no_store' => true],
         'memory' => ['template' => 'roleplay-memories.twig', 'menu' => 'playthrough', 'tab' => 'memory', 'no_store' => true],
@@ -208,10 +205,9 @@ $sectionPages = [
         // P23: the AI Quest Manager, over /api/v1/edit/quests (managers/QuestManager/AuthoredQuests).
         'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
         // P28/P32: Background Life, one page as in CHIM: the map with the roster beside it, and History (bgl_tab=history).
-        'bgl' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'bgl', 'no_store' => true],
+        'backgroundlife' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'backgroundlife', 'no_store' => true],
     ],
     'control' => [
-        'health' => ['template' => 'control-health.twig', 'menu' => 'control', 'tab' => 'health', 'no_store' => true, 'loader' => 'serverBuild'],
         // P33a: the read-only views. Each page reads its rows from /api/v1 (control/* routes, or the edit API).
         'requests' => ['template' => 'control-request-logs.twig', 'menu' => 'control', 'tab' => 'requests', 'no_store' => true],
         'responses' => ['template' => 'control-response-queue.twig', 'menu' => 'control', 'tab' => 'responses', 'no_store' => true],
@@ -223,13 +219,8 @@ $sectionPages = [
         'worldknowledgedynamic' => ['template' => 'control-worldknowledge-dynamic.twig', 'menu' => 'control', 'tab' => 'worldknowledgedynamic', 'no_store' => true],
         // P34: Server Logs and Diagnose, from /api/v1/control/server-logs.
         'srvlogs' => ['template' => 'control-server-logs.twig', 'menu' => 'control', 'tab' => 'srvlogs', 'no_store' => true],
-        // R13b: the authored relationships editor and the read-only playthrough list (snapshots stay paused).
-        'relationships' => ['template' => 'control-relationships.twig', 'menu' => 'control', 'tab' => 'relationships', 'no_store' => true],
-        // Manage Saves (CHIM 4's storage tab); the older playthrough address opens the same page.
+        // R13b: Manage Saves, the read-only playthrough list (snapshots stay paused).
         'storage' => ['template' => 'control-playthroughs.twig', 'menu' => 'control', 'tab' => 'storage', 'no_store' => true],
-        'playthrough' => ['template' => 'control-playthroughs.twig', 'menu' => 'control', 'tab' => 'storage', 'no_store' => true],
-        // R13d: the image gallery (formerly ui/image_gallery.php).
-        'gallery' => ['template' => 'control-gallery.twig', 'menu' => 'control', 'tab' => 'gallery', 'no_store' => true],
         // P44: the Database page (backups, restore, maintenance, reset) over /api/v1/edit/database.
         'database' => ['template' => 'control-database.twig', 'menu' => 'control', 'tab' => 'database', 'no_store' => true],
     ],
@@ -243,7 +234,7 @@ $studioPage = ['template' => 'tts-studio.twig', 'menu' => 'settings', 'tab' => '
 $legacyHomes = [
     'configuration' => ['list' => 'hub', 'home' => '/configuration?tab=npc'],
     'home' => ['list' => null, 'home' => '/?section=home'],
-    'roleplay' => ['list' => 'roleplay', 'home' => '/?section=roleplay&tab=eventlog'],
+    'roleplay' => ['list' => 'roleplay', 'home' => '/?section=roleplay&tab=events'],
     'control' => ['list' => 'control', 'home' => '/?section=control&tab=srvlogs'],
     'tts-studio' => ['list' => 'hub', 'home' => '/tts-studio?tab=samples'],
 ];
@@ -302,13 +293,6 @@ $dataLoaders = [
     },
     // The Animations page's rows: GestureCatalog's reviewed cues (code only, no database).
     'gestureCatalog' => static fn (): array => ['vars' => ['gestures' => \Synth\Managers\DialogueManager\GestureCatalog::rows()]],
-    // The running server's build (.version_number.txt), shown under System Health.
-    'serverBuild' => static function (): array {
-        $file = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.version_number.txt';
-        $build = is_file($file) ? trim((string) file_get_contents($file, false, null, 0, 200)) : '';
-
-        return ['vars' => ['server_build' => preg_match('/^[A-Za-z0-9._+ -]{1,64}$/', $build) === 1 ? $build : '']];
-    },
     // The Settings and Profiles pages' labels: each declared setting's display name (lib/settings.php, the names the
     // classic pages show) and the Context Selections choices with their defaults. Read from code and conf_schema.json
     // only: no database. Values and overrides come from the edit API.
@@ -429,14 +413,14 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
         }
         $where = is_string($section) && isset($sectionPages[$section]) ? $section : 'home';
         $pages = $sectionPages[$where];
-        // The Adventure journal is the Adventure subtab of Events (CHIM 4): ?tab=eventlog&view=adventure, with Events
+        // The Adventure journal is the Adventure subtab of Events (CHIM 4): ?tab=events&view=adventure, with Events
         // marked in the nav. The old ?tab=adventure address redirects there, keeping its day.
         if ($where === 'roleplay' && $tab === 'adventure') {
             $day = is_string($query['day'] ?? null) && preg_match('/^[0-9]{1,9}$/D', $query['day']) === 1 ? '&day=' . $query['day'] : '';
-            return $redirect($response, $synthUiBasePath . '/?section=roleplay&tab=eventlog&view=adventure' . $day);
+            return $redirect($response, $synthUiBasePath . '/?section=roleplay&tab=events&view=adventure' . $day);
         }
-        if ($where === 'roleplay' && $tab === 'eventlog' && ($query['view'] ?? null) === 'adventure') {
-            return $renderPage($request, $response, ['template' => 'roleplay-adventure.twig', 'menu' => 'playthrough', 'tab' => 'eventlog', 'no_store' => true]);
+        if ($where === 'roleplay' && $tab === 'events' && ($query['view'] ?? null) === 'adventure') {
+            return $renderPage($request, $response, ['template' => 'roleplay-adventure.twig', 'menu' => 'playthrough', 'tab' => 'events', 'no_store' => true]);
         }
     }
     if (isset($pages[$tab ?? ''])) {
