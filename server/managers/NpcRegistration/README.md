@@ -16,18 +16,22 @@ Stores the actors a client names and handles the `actor_profile` game-data recor
   - `retireRuntime()` (`deleted`, `id_reused`) and `syncRuntime()` (post-load: refresh the re-bound ids, mark the rest `not_in_save`).
   - `registerObject()`: object NPCs (`npc.object.v1`). One exact placed item becomes a public or private NPC of its playthrough:
     an ordinary `core_npc` row bound to the item's actor identity, with the talking-object binding in `object_binding` (unique
-    per playthrough, migration `Version20270102100000`), `metadata.private` (`true` or `false`), a chosen Fallout 4 vanilla
-    voice or playable local voice sample (or one random game voice chosen once when omitted), the locked name and the player's
-    bio. `core_npc_actor` links its plugin and local id while no other character holds that link. Refused: runtime (`0xFF`)
+    per playthrough, migration `Version20270102100000`), `metadata.private` (`true` or `false`, set on creation and owned by the
+    server NPC editor's Item tab afterwards alongside `metadata.talk_while_carried`, where absent means `true`), a chosen Fallout 4
+    vanilla voice or playable local voice sample (or one random game voice chosen once when omitted), the locked name and the
+    player's bio. `core_npc_actor` links its plugin and local id while no other character holds that link. Refused: runtime (`0xFF`)
     items, an identity that does not match the binding, an item that is a talking object of the playthrough or already an NPC,
     and a 33rd object NPC. Nothing is stored on a refusal.
 - `ObjectNpcWire`: the `npc_add` ingress contract and handler (route `npc_add`): `register` (with optional `bio`, `private`,
-  and `voice_id`) and `list` (emitting `private: true` on private object NPCs), checked against the session like the runtime
-  actor messages, no request claim. An object NPC is never offered actions (`ActionsManager/TurnActionScope`), its prompt says
-  it is an object that cannot move (`PromptManager/TurnPromptBuilder`), and `bind_object` refuses it
-  (`Narrator/PrivateNarratorManager`). When `metadata.private` is `true`, turns targeting it strip bystander witness visibility
-  from player and reply history, force Rechat admission private (`budget = 0`), and prevent shared conversation-group
-  attachment while keeping nearby actors visible in the object NPC's own prompt.
+  and `voice_id`) and `list` (emitting `private: true` on private object NPCs and `talk_while_carried: false` only when disabled,
+  omitting it when `true`, matching `NpcDao::objectSettingsOf()`), checked against the session like the runtime actor messages,
+  no request claim. When the NPC editor saves a change to an object NPC's `private` or `talk_while_carried` metadata through
+  `EntityEditor::update()`, the server publishes the content-free `object_npc.settings_changed` wake hint (`NotifyHint`) so the
+  running game re-lists stored object NPC settings at once; missed wakes catch up on the next load. An object NPC is never offered
+  actions (`ActionsManager/TurnActionScope`), its prompt says it is an object that cannot move (`PromptManager/TurnPromptBuilder`),
+  and `bind_object` refuses it (`Narrator/PrivateNarratorManager`). When `metadata.private` is `true`, turns targeting it strip
+  bystander witness visibility from player and reply history, force Rechat admission private (`budget = 0`), and prevent shared
+  conversation-group attachment while keeping nearby actors visible in the object NPC's own prompt.
 - `ActorProfileRegistration`: the `actor_profile` record, moved out of `gamedata.php` with unchanged behaviour. `gamedata.php`
   and `api/v1/npc/add.php` are thin adapters over it.
 - `NpcProfileRuleLadder`: the Profiles page's rules ladder (`/api/v1/edit/npc-profile-rule/preview`, `order`, `apply-preview`,

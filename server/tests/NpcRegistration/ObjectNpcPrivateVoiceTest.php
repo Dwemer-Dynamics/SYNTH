@@ -8,10 +8,14 @@ require_once dirname(__DIR__, 2) . '/managers/ContextManager/Native/synth_dialog
 require_once dirname(__DIR__, 2) . '/managers/Conversation/Rechat/synth_rechat_admission.php';
 require_once dirname(__DIR__, 2) . '/managers/Conversation/Rechat/synth_rechat_selection.php';
 
+use Doctrine\DBAL\DriverManager;
 use Synth\Core\DbManager\Dao\EventWriterDao;
 use Synth\Core\DbManager\Dao\NativeHistorySql;
 use Synth\Core\DbManager\Dao\NpcDao;
+use Synth\Core\DbManager\Database;
+use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Managers\Conversation\ConversationManager;
+use Synth\Managers\Notification\NotifyHint;
 use Synth\Managers\NpcRegistration\ObjectNpcWire;
 
 final class ObjectNpcPrivateVoiceTest extends DatabaseTestCase
@@ -882,5 +886,244 @@ PHP;
         $exit = proc_close($process);
         $this->assertSame(0, $exit, "Child receipt guard check failed:\nSTDOUT:\n{$stdout}\nSTDERR:\n{$stderr}");
         $this->assertStringContainsString('CHILD_RECEIPT_GUARD_OK', (string) $stdout);
+    }
+
+    public function testObjectSettingsOfDefaultsAndStrictBooleans(): void
+    {
+        $this->assertSame('talk_while_carried', NpcDao::TALK_WHILE_CARRIED);
+        $this->assertSame(
+            ['private' => false, 'talk_while_carried' => true],
+            NpcDao::objectSettingsOf([])
+        );
+        $this->assertSame(
+            ['private' => true, 'talk_while_carried' => true],
+            NpcDao::objectSettingsOf(['private' => true])
+        );
+        $this->assertSame(
+            ['private' => false, 'talk_while_carried' => false],
+            NpcDao::objectSettingsOf(['talk_while_carried' => false])
+        );
+        $this->assertSame(
+            ['private' => true, 'talk_while_carried' => false],
+            NpcDao::objectSettingsOf(['private' => true, 'talk_while_carried' => false])
+        );
+        $this->assertSame(
+            ['private' => false, 'talk_while_carried' => true],
+            NpcDao::objectSettingsOf(['private' => 'true', 'talk_while_carried' => 0])
+        );
+        $this->assertSame(
+            ['private' => false, 'talk_while_carried' => true],
+            NpcDao::objectSettingsOf(['private' => 1, 'talk_while_carried' => null])
+        );
+
+        $this->assertContains('object_npc.settings_changed', NotifyHint::TOPICS);
+        $this->assertSame(
+            '{"schema":"synth.notify.hint.v1","type":"wake","topic":"object_npc.settings_changed"}',
+            NotifyHint::wake('object_npc.settings_changed')
+        );
+    }
+
+    public function testObjectSettingsWirePayloadAndEditorLiveWakePublisher(): void
+    {
+        $db = \Synth\Bootstrap::db();
+        Database::boot($db);
+        $playthrough = 'save:obj:settings-001';
+        $this->seedSession($db, 'sess:obj:settings', $playthrough, 4);
+
+        // Register one public object NPC and one ordinary non-object NPC.
+        $regPayload = ObjectNpcWire::validatePayload(
+            $this->makeRegisterPayload($playthrough, '0x0001F2F1', 'Pocket Lamp', [
+                'private' => false,
+                'voice_id' => 'maleboston',
+            ])
+        );
+        [$regCode, $regDetails] = ObjectNpcWire::handle($db, $this->makeRegisterEvent('sess:obj:settings', 4, $regPayload));
+        $this->assertSame(ObjectNpcWire::REGISTERED, $regCode);
+        $this->assertArrayNotHasKey('private', $regDetails[0]);
+        $this->assertArrayNotHasKey('talk_while_carried', $regDetails[0]);
+        $objectNpcId = intval($regDetails[0]['character_id']);
+
+        $dao = NpcDao::current($db);
+        $this->assertSame(
+            ['private' => false, 'talk_while_carried' => true],
+            $dao->objectSettings($objectNpcId)
+        );
+        $this->assertNull($dao->objectSettings(999999));
+
+        $dbSettings = synthTestDatabaseSettings();
+        $editorConn = DriverManager::getConnection([
+            'driver' => 'pgsql',
+            'host' => $dbSettings['host'],
+            'port' => (int) $dbSettings['port'],
+            'dbname' => $dbSettings['dbname'],
+            'user' => $dbSettings['user'],
+            'password' => $dbSettings['password'],
+        ]);
+        $editor = new EntityEditor($editorConn);
+        $ordinary = $editor->create('npc', ['npc_name' => 'Ordinary Settler']);
+        $ordinaryId = intval($ordinary['id']);
+        $this->assertNull($dao->objectSettings($ordinaryId));
+
+        // Initial list omits both private and talk_while_carried (defaults).
+        $listPayload = ObjectNpcWire::validatePayload([
+            'kind' => 'object',
+            'action' => 'list',
+            'playthrough_id' => $playthrough,
+        ]);
+        [$listCode, $listed] = ObjectNpcWire::handle($db, $this->makeRegisterEvent('sess:obj:settings', 4, $listPayload));
+        $this->assertSame(ObjectNpcWire::LISTED, $listCode);
+        $this->assertCount(1, $listed);
+        $this->assertArrayNotHasKey('private', $listed[0]);
+        $this->assertArrayNotHasKey('talk_while_carried', $listed[0]);
+
+        // Ephemeral loopback listener emulating the internal notify publish endpoint.
+        $captureFile = sys_get_temp_dir() . '/synth-notify-capture-' . bin2hex(random_bytes(6)) . '.ndjson';
+        $listenerCode = <<<'PHP'
+            $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+            if ($server === false) { fwrite(STDERR, $errstr . "\n"); exit(1); }
+            $name = stream_socket_get_name($server, false);
+            $port = substr($name, strrpos($name, ':') + 1);
+            fwrite(STDOUT, $port . "\n");
+            fflush(STDOUT);
+            stream_set_blocking($server, true);
+            $deadline = microtime(true) + 15.0;
+            while (microtime(true) < $deadline) {
+                $read = [$server];
+                $write = null;
+                $except = null;
+                if (@stream_select($read, $write, $except, 0, 200000) < 1) {
+                    continue;
+                }
+                $client = @stream_socket_accept($server, 1);
+                if (!is_resource($client)) {
+                    continue;
+                }
+                stream_set_timeout($client, 1);
+                $raw = '';
+                while (!str_contains($raw, "\r\n\r\n")) {
+                    $chunk = fread($client, 4096);
+                    if ($chunk === '' || $chunk === false) { break; }
+                    $raw .= $chunk;
+                }
+                $len = 0;
+                if (preg_match('/Content-Length:\s*(\d+)/i', $raw, $m)) {
+                    $len = (int) $m[1];
+                }
+                $parts = explode("\r\n\r\n", $raw, 2);
+                $body = $parts[1] ?? '';
+                while (strlen($body) < $len) {
+                    $chunk = fread($client, $len - strlen($body));
+                    if ($chunk === '' || $chunk === false) { break; }
+                    $body .= $chunk;
+                }
+                file_put_contents($argv[1], trim($body) . "\n", FILE_APPEND);
+                fwrite($client, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                fclose($client);
+            }
+            fclose($server);
+PHP;
+        $listener = proc_open(
+            [PHP_BINARY, '-r', $listenerCode, '--', $captureFile],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
+        $this->assertIsResource($listener);
+        fclose($pipes[0]);
+        stream_set_timeout($pipes[1], 5);
+        $port = trim((string) fgets($pipes[1]));
+        $this->assertMatchesRegularExpression('/^\d+$/', $port, 'Notify capture listener did not report a port.');
+
+        $previousPort = getenv('SYNTH_NOTIFY_INTERNAL_PORT');
+        putenv('SYNTH_NOTIFY_INTERNAL_PORT=' . $port);
+        $readPublished = static function () use ($captureFile): array {
+            if (!is_file($captureFile)) {
+                return [];
+            }
+            $lines = file($captureFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+
+            return is_array($lines) ? $lines : [];
+        };
+
+        try {
+            $baseMeta = [
+                'source' => 'synth',
+                'game' => 'fo4',
+                'object_npc' => true,
+                'private' => false,
+            ];
+
+            // 1. Unchanged settings (adding explicit default talk_while_carried: true + unrelated portrait) publishes nothing.
+            $editor->update('npc', [(string) $objectNpcId], [
+                'metadata' => $baseMeta + ['talk_while_carried' => true, 'portrait' => 'profile/lamp.png'],
+            ]);
+            $this->assertSame([], $readPublished());
+
+            // 2. Non-metadata update on an object NPC publishes nothing.
+            $editor->update('npc', [(string) $objectNpcId], [
+                'npc_static_bio' => 'Still a weathered pocket lamp.',
+            ]);
+            $this->assertSame([], $readPublished());
+
+            // 3. Metadata update on an ordinary non-object NPC publishes nothing even with private/talk_while_carried keys.
+            $editor->update('npc', [(string) $ordinaryId], [
+                'metadata' => ['private' => true, 'talk_while_carried' => false],
+            ]);
+            $this->assertSame([], $readPublished());
+
+            // 4. Disabling talk_while_carried on the object NPC publishes one content-free wake and emits false in objectNpcs/LISTED.
+            $editor->update('npc', [(string) $objectNpcId], [
+                'metadata' => $baseMeta + ['talk_while_carried' => false],
+            ]);
+            $this->assertSame(['{"topic":"object_npc.settings_changed"}'], $readPublished());
+            $this->assertSame(
+                ['private' => false, 'talk_while_carried' => false],
+                $dao->objectSettings($objectNpcId)
+            );
+            $listedDisabled = $dao->objectNpcs($playthrough, ObjectNpcWire::MAX_PER_PLAYTHROUGH);
+            $this->assertCount(1, $listedDisabled);
+            $this->assertArrayNotHasKey('private', $listedDisabled[0]);
+            $this->assertFalse($listedDisabled[0]['talk_while_carried']);
+
+            [$wireCode, $wireDisabled] = ObjectNpcWire::handle($db, $this->makeRegisterEvent('sess:obj:settings', 4, $listPayload));
+            $this->assertSame(ObjectNpcWire::LISTED, $wireCode);
+            $this->assertSame($listedDisabled, $wireDisabled);
+
+            // 5. Re-saving the exact same disabled settings publishes nothing.
+            $editor->update('npc', [(string) $objectNpcId], [
+                'metadata' => $baseMeta + ['talk_while_carried' => false, 'note' => 'unchanged'],
+            ]);
+            $this->assertCount(1, $readPublished());
+
+            // 6. Toggling private on and talk_while_carried back on publishes one more wake and omits talk_while_carried in LISTED.
+            $editor->update('npc', [(string) $objectNpcId], [
+                'metadata' => [
+                    'source' => 'synth',
+                    'game' => 'fo4',
+                    'object_npc' => true,
+                    'private' => true,
+                    'talk_while_carried' => true,
+                ],
+            ]);
+            $this->assertSame(
+                ['{"topic":"object_npc.settings_changed"}', '{"topic":"object_npc.settings_changed"}'],
+                $readPublished()
+            );
+            $this->assertSame(
+                ['private' => true, 'talk_while_carried' => true],
+                $dao->objectSettings($objectNpcId)
+            );
+            $listedRestored = $dao->objectNpcs($playthrough, ObjectNpcWire::MAX_PER_PLAYTHROUGH);
+            $this->assertCount(1, $listedRestored);
+            $this->assertTrue($listedRestored[0]['private']);
+            $this->assertArrayNotHasKey('talk_while_carried', $listedRestored[0]);
+        } finally {
+            putenv($previousPort === false ? 'SYNTH_NOTIFY_INTERNAL_PORT' : 'SYNTH_NOTIFY_INTERNAL_PORT=' . $previousPort);
+            $editorConn->close();
+            proc_terminate($listener);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($listener);
+            @unlink($captureFile);
+        }
     }
 }

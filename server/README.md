@@ -45,7 +45,9 @@ acceptance has not been performed.** See [docs/HANDOFF.md](docs/HANDOFF.md) and
 | Optional standalone dev launcher | Windows PHP, `start-dev.ps1` | `http://127.0.0.1:8085/synth/` by default |
 
 The client's default `BaseUrl=http://127.0.0.1:8087/synth/` matches the Apache site in
-`tools/apache/synth.conf`. Apache allows local requests only. The dashboard also refuses a `Host` header that
+`tools/apache/synth.conf`. Apache allows local requests only. To connect from another machine,
+set `AllowRemote=true` and `BaseUrl=http://<server-host>:8087/synth/` in `SYNTH.ini`, and expose
+the server on your LAN or tunnel. The dashboard also refuses a `Host` header that
 is not loopback, an IP address or this machine's name; to open it by another name, list that name in
 `SYNTH_ALLOWED_HOSTS` (see [docs/HANDOFF.md](docs/HANDOFF.md), Dashboard request safety).
 
@@ -247,10 +249,10 @@ for db in testdb testdb_bkp dwemer_unit_keys; do
 done
 ```
 
-A run without a suffix uses the shared names, so it still goes **one at a time** across every
-chat and session, SYNTH and CHIM 4 alike: hold the lock file `D:\build\chevo-test-db.lock`
-(`/mnt/d/build/chevo-test-db.lock` in WSL) only for that capped command, for example
-`flock /mnt/d/build/chevo-test-db.lock timeout 15m env PGHOST=localhost PGPORT=5433 ./vendor/bin/phpunit --filter <Test>`.
+A run without a suffix uses the shared names, so run only **one at a time** across every local
+session sharing the port-5433 test cluster: hold a shared lock file with `flock` only for that
+capped command, for example
+`flock <lock-file> timeout 15m env PGHOST=localhost PGPORT=5433 ./vendor/bin/phpunit --filter <Test>`.
 The full suite runs in CI on the pull request; do not run it per lane on the shared machine.
 Never run tests, migrations or scratch databases against 5432, and never stop or restart the live
 cluster.

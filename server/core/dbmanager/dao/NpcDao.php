@@ -18,6 +18,11 @@ class NpcDao
     use FailSoftQueries;
     use UsesEntityManager;
 
+    // metadata.private of an object NPC that only the player hears.
+    public const PRIVATE_OBJECT = 'private';
+    // metadata.talk_while_carried false: an object NPC the player carries is not present and never answers.
+    public const TALK_WHILE_CARRIED = 'talk_while_carried';
+
     /** Lock the assigned profile after the NPC and reject stale settings before writing. */
     public function lockDiarySettings(int $id, array $values): void {
         $db = $this->connection();
@@ -356,6 +361,44 @@ class NpcDao
         return $this->inTransaction($work);
     }
 
+    /**
+     * Extracts object NPC settings from decoded metadata. Absent or non-boolean keys keep the defaults:
+     * heard by everyone nearby (private: false) and talking while carried (talk_while_carried: true).
+     *
+     * @param array<string, mixed> $metadata
+     * @return array{private: bool, talk_while_carried: bool}
+     */
+    public static function objectSettingsOf(array $metadata): array
+    {
+        return [
+            self::PRIVATE_OBJECT => ($metadata[self::PRIVATE_OBJECT] ?? false) === true,
+            self::TALK_WHILE_CARRIED => ($metadata[self::TALK_WHILE_CARRIED] ?? true) !== false,
+        ];
+    }
+
+    /**
+     * Returns the stored settings of an object NPC (private, talk_while_carried), or null when the row does not exist
+     * or is not an object NPC.
+     *
+     * @return array{private: bool, talk_while_carried: bool}|null
+     */
+    public function objectSettings(int $npcId): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT metadata::text AS metadata
+               FROM public.core_npc
+              WHERE id = ?
+                AND (object_binding IS NOT NULL OR (jsonb_typeof(metadata) = 'object' AND metadata->'object_npc' = 'true'::jsonb))",
+            [$npcId]
+        );
+        if ($row === false) {
+            return null;
+        }
+        $decoded = is_string($row['metadata']) ? json_decode($row['metadata'], true) : null;
+
+        return self::objectSettingsOf(is_array($decoded) ? $decoded : []);
+    }
+
     /** True when the NPC row is an object NPC marked private (metadata.private = true). */
     public function isPrivateObject(int $npcId): bool
     {
@@ -411,12 +454,12 @@ class NpcDao
         ) !== false;
     }
 
-    /** The object NPCs of one playthrough, oldest first. @return list<array{binding: array<string, mixed>, name: string, private?: true}> */
+    /** The object NPCs of one playthrough, oldest first. @return list<array{binding: array<string, mixed>, name: string, private?: true, talk_while_carried?: false}> */
     public function objectNpcs(string $playthroughId, int $limit): array
     {
         $rows = $this->connection()->fetchAllAssociative(
             "SELECT npc_name, object_binding::text AS binding,
-                    (jsonb_typeof(metadata) = 'object' AND metadata->'private' = 'true'::jsonb) AS is_private
+                    CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata::text ELSE NULL END AS metadata
                FROM public.core_npc
               WHERE scope_playthrough_id = ? AND object_binding IS NOT NULL ORDER BY id LIMIT ?", [$playthroughId, max(1, $limit)]
         );
@@ -427,9 +470,15 @@ class NpcDao
             $binding = [];
             foreach (['ref_plugin', 'ref_id', 'base_plugin', 'base_id'] as $key) $binding[$key] = $stored[$key] ?? null;
 
+            $decoded = is_string($row['metadata'] ?? null) ? json_decode($row['metadata'], true) : null;
+            $settings = self::objectSettingsOf(is_array($decoded) ? $decoded : []);
+
             $entry = ['binding' => $binding, 'name' => (string) $row['npc_name']];
-            if (in_array($row['is_private'] ?? false, [true, 't', 'true', 1, '1'], true)) {
-                $entry['private'] = true;
+            if ($settings[self::PRIVATE_OBJECT]) {
+                $entry[self::PRIVATE_OBJECT] = true;
+            }
+            if (!$settings[self::TALK_WHILE_CARRIED]) {
+                $entry[self::TALK_WHILE_CARRIED] = false;
             }
 
             return $entry;
