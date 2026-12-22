@@ -30,7 +30,7 @@ when another framework hotkey already uses it; duplicate keys typed into the INI
 keys used by the game or other mods, may not be detected.
 
   TalkToNPC       Chat: framework window, or clipboard text without the framework
-  ToggleVoice     Push-to-Talk; also needs [Input] PushToTalkEnabled=true
+  ToggleVoice     Push-To-Talk; also needs [Input] PushToTalkEnabled=true
   StopTalking     Halt AI Actions
   SYNTHControl    SYNTH Control menu; requires the framework
   OpenMicMute     Open mic mute for this session only; [OpenMic] Muted is the saved value
@@ -38,7 +38,7 @@ keys used by the game or other mods, may not be detected.
   PipVision       Tap, double-tap or hold PipVision gesture
   WriteDiary      Request a diary entry for the NPC under the crosshair
 
-Narrator and Injection Log chat modes address no NPC, so the chat, Push-to-Talk and
+Narrator and Injection Log chat modes address no NPC, so the chat, Push-To-Talk and
 open mic do not select one in those modes.
 
 Do not put secrets in SYNTH.ini. Use a local SYNTH_custom.ini user override and keep it

@@ -316,7 +316,7 @@ See [SPEECH-POLISH.md](SPEECH-POLISH.md).
 - [ ] Flat, interrupt recording with a skipped update, a one-second stall, cancellation, halt or
   focus loss. Confirm no submission. Hold and release Talk during Open Mic and check for one
   recording at the silence boundary. Change private narrator mid-take and confirm refusal.
-- [ ] Flat in game, picker: choose a second microphone; Push-to-Talk and Open Mic record from it;
+- [ ] Flat in game, picker: choose a second microphone; Push-To-Talk and Open Mic record from it;
   unplug it and confirm nothing records from another device; Windows Default works again.
 - [ ] Flat in game, barge-in: `BargeInConfirmMs=400`, `BargeInDuckPercent=35`; a cough during an NPC line
   dips and restores its voice; sustained speech interrupts it and the words are transcribed.

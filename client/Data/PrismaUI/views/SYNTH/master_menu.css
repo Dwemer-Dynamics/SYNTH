@@ -32,7 +32,6 @@
     font-size: .8em;
     color: var(--accent);
 }
-#master-modal .choices:has(#hud-layout:not([hidden])) { --hud-height: 66px; }
 #hud-layout {
     display: flex;
     align-items: center;
@@ -52,7 +51,6 @@
 #hud-layout select { padding: 6px 8px; }
 #hud-layout select:focus { outline: 2px solid var(--accent); }
 #hud-layout-error { margin-top: 8px; color: var(--warn); }
-#master-menu-server.offline { color: var(--warn); }
 /* Player, Narrators, the Settings gear and Close share the header's right column, as in CHIM 4. */
 #master-modal .menu-header-actions { grid-column: 3; grid-row: 1; justify-self: end; display: flex; align-items: center; gap: 8px; }
 #master-modal .menu-gear {
@@ -78,11 +76,10 @@
     font-size: 18px;
     line-height: 1;
 }
-/* Reserve the donor grid footprint without inserting unavailable commands or scroll targets. */
+/* Buttons pack in order and the grid fits its content, as in CHIM 4. */
 #master-modal .choices {
-    --rows: 4;
     --inset: 24px;
-    flex: 0 1 calc(var(--rows) * 64px - 10px + 2 * var(--inset) + 24px + var(--hud-height, 0px));
+    flex: 0 1 auto;
     min-height: 0;
     overflow-y: auto;
     padding: var(--inset) 24px;
@@ -113,28 +110,27 @@
 #utilities [data-close] { justify-self: end; width: 28px; height: 28px; padding: 0; line-height: 1; }
 #utilities h2 { color: var(--accent); font-size: 1.1em; line-height: 23px; padding-bottom: 8px; border-bottom: 1px solid var(--frame); letter-spacing: .12em; text-transform: uppercase; }
 #utilities .tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
-#utilities .tools > div {
+/* CHIM 4 tool card: name, status (help while idle), one action column; progress and counts span the card. */
+#utilities .voice-card {
     display: grid;
     grid-template-columns: minmax(125px, 1fr) minmax(0, 2fr) minmax(106px, auto);
     align-items: center;
-    gap: 14px;
+    gap: 10px 14px;
     padding: 10px;
     border: 1px solid var(--line);
     background: var(--surface-raised);
 }
-#utilities .voice-readback {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    padding: 0 11px;
-}
-#utilities .voice-readback .row { justify-content: space-between; flex-wrap: wrap; }
-#utilities #voice-stop { flex: 0 0 106px; }
+#utilities .voice-card > :is(span, #voice-status) { grid-area: 1 / 2; }
+#utilities .voice-card:has(#voice-status:not(:empty)) > span, #voice-status:empty, #voice-counts:empty { display: none; }
+#utilities .voice-card .row { grid-area: 1 / 3; }
+#utilities .voice-card .row > button { min-width: 106px; }
+#voice-progress, #voice-counts { grid-column: 1 / -1; }
 @media (max-height: 800px) {
     .enlarged #utilities .tools { padding-block: 8px; gap: 8px; }
     .enlarged #utilities .tools button { padding-block: 6px; }
 }
-#voice-status { white-space: pre-line; overflow-wrap: anywhere; margin: 0; }
+#voice-status { overflow-wrap: anywhere; font-size: 14px; line-height: 20px; }
+#voice-counts { font-size: 14px; line-height: 20px; color: var(--muted); }
 #voice-progress {
     width: 100%;
     min-width: 0;
@@ -164,46 +160,16 @@
     color: var(--muted);
 }
 @media (max-width: 630px) {
-    #utilities .tools > div { grid-template-columns: 1fr auto; gap: 6px; }
-    #utilities .tools span { grid-area: 2 / 1 / 3 / 3; }
+    #utilities .voice-card { grid-template-columns: 1fr auto; gap: 6px; }
+    #utilities .voice-card .row { grid-area: 1 / 2; }
+    #utilities .voice-card > :is(span, #voice-status) { grid-area: 2 / 1 / 3 / 3; }
 }
 @container (max-width: 400px) {
     #utilities .tools { padding: 10px; }
-    #utilities .tools > div { display: flex; flex-direction: column; align-items: stretch; }
+    #utilities .voice-card { display: flex; flex-direction: column; align-items: stretch; }
     #utilities .tools .row { flex-wrap: wrap; }
 }
 
-/* Keep the same grid positions when intervening destinations are unavailable. */
-#open-life { grid-area: 2 / 3; }
-#open-diaries { grid-area: 2 / 2; }
-#utilities-button { grid-area: 3 / 2; }
-#browser-home-button { grid-area: 3 / 3; }
-#server-plugins-button { grid-area: 4 / 1; }
-/* At enlarged scale, pack only if a granted slot falls below the viewport.
-   Each row adds 54px plus a 10px gap. Allow half a pixel for rounding.
-   One-column windows are below the minimum width for zoom. */
-.enlarged #master-modal .choices { container: launcher / size; }
-@media (max-width: 840px) {
-    .enlarged #master-modal .choices { container-name: narrow-launcher; }
-}
-@container launcher (height < 245.5px) {
-    #shortcuts:has(#server-plugins-button) > .setting-btn { grid-area: auto; }
-}
-@container launcher (height < 181.5px) {
-    #shortcuts:has(#utilities-button, #browser-home-button) > .setting-btn { grid-area: auto; }
-}
-@container launcher (height < 117.5px) {
-    #shortcuts > .setting-btn { grid-area: auto; }
-}
-@container narrow-launcher (height < 309.5px) {
-    #shortcuts:has(#browser-home-button, #server-plugins-button) > .setting-btn { grid-area: auto; }
-}
-@container narrow-launcher (height < 245.5px) {
-    #shortcuts:has(#utilities-button) > .setting-btn { grid-area: auto; }
-}
-@container narrow-launcher (height < 181.5px) {
-    #shortcuts > .setting-btn { grid-area: auto; }
-}
 #master-modal .setting-btn {
     display: flex;
     align-items: center;
@@ -254,16 +220,9 @@
 #npc-wheel { line-height: normal; }
 #npc-wheel-name, #npc-wheel-title, #npc-wheel .npc-slot, #master-menu-title { font-family: var(--fo-font); }
 .npc-wheel-actions { margin-top: .6vh; }
-#npc-wheel-refresh {
-    padding: .25em 1em;
-    font-size: clamp(10px, 1.3vh, 15px);
-    letter-spacing: .04em;
-    color: var(--text);
-    background: var(--surface-raised);
-    border: 1px solid var(--frame);
-}
-#npc-wheel-refresh:focus, #npc-wheel-refresh:hover { color: var(--accent); border-color: var(--accent); background: var(--surface-hover); }
 #npc-wheel .npc-slot { width: 20%; line-height: 1.06; }
+/* A wheel icon follows its slot's selection, not the generic button hover ink, so a resting pointer cannot blank it. */
+#npc-wheel .npc-slot svg { color: inherit; }
 #npc-wheel .npc-slot[data-slot=npcDiary],
 #npc-wheel .npc-slot[data-slot=npcBackgroundLife],
 #npc-wheel .npc-slot[data-other] {
@@ -326,30 +285,10 @@
 }
 #npc-wheel .npc-wheel-hints [data-close],
 #npc-wheel .npc-wheel-hints #wheel-escape-button { padding: 0; }
-#npc-wheel-menu {
-    letter-spacing: inherit;
-    color: var(--text);
-    background: var(--surface-raised);
-    border: 1px solid var(--line);
-    padding: .2em .5em;
-}
-#npc-wheel-menu:hover, #npc-wheel-menu:focus { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 840px) {
-    #open-diaries { grid-area: 3 / 1; }
-    #open-life { grid-area: 3 / 2; }
-    #utilities-button { grid-area: 4 / 2; }
-    #browser-home-button { grid-area: 5 / 1; }
-    #server-plugins-button { grid-area: 5 / 2; }
-    #master-modal .choices { --rows: 5; }
     #master-modal .prisma-panels-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 500px) {
-    #open-diaries { grid-area: 5 / 1; }
-    #open-life { grid-area: 6 / 1; }
-    #utilities-button { grid-area: 8 / 1; }
-    #browser-home-button { grid-area: 9 / 1; }
-    #server-plugins-button { grid-area: 10 / 1; }
-    #master-modal .choices { --rows: 10; }
     #master-modal .prisma-panels-layout { grid-template-columns: 1fr; }
 }
 @media (max-height: 560px) {
@@ -381,12 +320,9 @@
 #master-menu-server.offline { color: var(--warn); }
 #target { color: var(--fo); text-transform: uppercase; letter-spacing: .08em; }
 #hud-layout { border-top-color: var(--frame); }
-#utilities .tools strong { color: var(--fo); letter-spacing: .04em; }
+#utilities .voice-card h3 { color: var(--fo); font-weight: 700; letter-spacing: .04em; }
 #utilities .tools span { color: var(--muted); }
-#utilities .voice-readback h3 { color: var(--fo); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 #utilities footer { color: var(--muted); }
-#npc-wheel-refresh, #npc-wheel-menu { color: var(--text); background: var(--surface-raised); border: 1px solid var(--frame); text-transform: uppercase; }
-#npc-wheel-refresh:is(:hover, :focus), #npc-wheel-menu:is(:hover, :focus) { color: var(--fo-ink); background: var(--fo); border-color: var(--fo); }
 /* Review pass: Close and the footer target fill on focus like every other launcher control. */
 #master-modal header [data-close]:is(:hover, :focus):not(:disabled),
 #target:is(:hover, :focus) {

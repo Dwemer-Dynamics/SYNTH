@@ -32,7 +32,7 @@ controller or headset rebinding surface, and SYNTH does not check INI keys for d
 or for conflicts with the game or other mods.
 
   TalkToNPC       Sends 1-4096 characters of clipboard text
-  ToggleVoice     Push-to-Talk; also needs [Input] PushToTalkEnabled=true
+  ToggleVoice     Push-To-Talk; also needs [Input] PushToTalkEnabled=true
   StopTalking     Halt AI Actions
   SYNTHControl    Opens the server dashboard in the desktop browser and retries the
                   server settings check
@@ -56,7 +56,7 @@ Controller feedback, wrist panel and subtitles
 These use the game's own VR runtime. None of it has been checked in a headset.
 
 [VRHaptics]
-  Enabled      true. Short controller pulses when Push-to-Talk starts, a line is sent,
+  Enabled      true. Short controller pulses when Push-To-Talk starts, a line is sent,
                sending fails, you cancel or halt, open mic is muted or unmuted, an
                exchange asks for approval, and an exchange completes
   Strength     50. Pulse strength from 0 to 100; 0 turns pulses off
