@@ -6,6 +6,7 @@
 #include "integration/prompt_target.hpp"
 #include "targeting/targeting.hpp"
 #include "core/task_lanes.hpp"
+#include "features/utilities/UtilitiesReadback.h"
 
 #include <atomic>
 #include <chrono>
@@ -47,6 +48,7 @@ public:
         std::uint64_t audience_reset_epoch{};
         std::string pending_audience;        // Requested audience while that change is unconfirmed.
         std::optional<protocol_native::ChatModes> chat_modes; // Known only after a control_state that carried them.
+        bool ai_quests{}; // A control_state said this server stops AI quests (control.ai_quests).
     };
 
     struct Dependencies final {
@@ -177,6 +179,7 @@ public:
                                 (status->control_audience->everyone && !protocol_native::everyone_audience_mode(mode)))) continue;
                             // Send model_mode only after this reply listed the modes; an empty key keeps the slot.
                             updated.chat_modes = status->chat_modes;
+                            updated.ai_quests = status->ai_quests.has_value();
                             updated.selection = {mode, static_cast<std::uint64_t>(slot - '0'), {}, 0,
                                 status->chat_modes ? status->chat_modes->selected : std::string{}};
                             if (negotiated) {
@@ -218,7 +221,54 @@ public:
         return true;
     }
 
+    // Stop AI Quests from Utilities: one stop at a time, apart from the settings request so neither waits on the other.
+    // The answer's count is kept until the next stop.
+    bool request_ai_quest_stop() {
+        if (!client_.ready() || terminal_.load(std::memory_order_acquire)) return false;
+        {
+            std::scoped_lock lock{mutex_};
+            if (!state_.ai_quests || ai_quest_stop_locked().phase == utilities::QuestStopReadback::Phase::busy) return false;
+            quest_stop_ = {utilities::QuestStopReadback::Phase::busy, 0};
+            quest_stop_deadline_ = tasks::TaskLanes::Clock::now() + std::chrono::seconds{25}; // Queue deadline plus the 5 s request.
+        }
+        const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{15}, session_,
+            [this](const core::CancellationToken& cancellation) {
+                utilities::QuestStopReadback result{utilities::QuestStopReadback::Phase::failed, 0};
+                try {
+                    const auto outcome = client_.control("ai_quests", "stop_all");
+                    if (outcome.status == RequestStatus::complete) {
+                        for (const auto& line : outcome.lines) {
+                            const auto* status = std::get_if<protocol_native::Status>(&line.payload);
+                            if (status && status->code == "control_state" && status->ai_quests && status->ai_quests->stopped)
+                                result = {utilities::QuestStopReadback::Phase::stopped, *status->ai_quests->stopped};
+                        }
+                    }
+                } catch (const std::exception&) {}
+                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                std::scoped_lock lock{mutex_};
+                quest_stop_ = result;
+            });
+        if (accepted == tasks::SubmitResult::accepted) return true;
+        std::scoped_lock lock{mutex_};
+        quest_stop_ = {utilities::QuestStopReadback::Phase::failed, 0};
+        return false;
+    }
+
+    [[nodiscard]] utilities::QuestStopReadback ai_quest_stop() const {
+        std::scoped_lock lock{mutex_};
+        if (!state_.ai_quests || !client_.ready() || terminal_.load(std::memory_order_acquire)) return {};
+        return ai_quest_stop_locked();
+    }
+
 private:
+    // A stop whose task expired in the queue, or never answered, counts as failed so the card can be used again.
+    utilities::QuestStopReadback ai_quest_stop_locked() const {
+        if (quest_stop_.phase == utilities::QuestStopReadback::Phase::busy && tasks::TaskLanes::Clock::now() >= quest_stop_deadline_)
+            quest_stop_ = {utilities::QuestStopReadback::Phase::failed, 0};
+        return quest_stop_;
+    }
+
     // Lost acknowledgement: a requested or held Everyone stays as unconfirmed intent; only an explicit Normal
     // choice drops it without a valid reply.
     static void retain_unconfirmed(State& state) {
@@ -234,6 +284,8 @@ private:
     const core::CancellationToken session_;
     mutable std::mutex mutex_;
     mutable State state_;
+    mutable utilities::QuestStopReadback quest_stop_{utilities::QuestStopReadback::Phase::idle, 0};
+    tasks::TaskLanes::Clock::time_point quest_stop_deadline_{};
 };
 
 }  // namespace synth::client

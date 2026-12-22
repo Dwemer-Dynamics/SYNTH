@@ -947,6 +947,8 @@ The additive v2 `control.menu` capability permits a `control` event with `contex
 
 The additive `dialogue.everyone` capability adds setting `audience` (`normal` or `everyone`), status `control_audience` on a negotiated init or `control_state`, and paired `audience_intent: "everyone"` / `audience_reset_epoch` on Standard or Shout input. See [protocol/v2/README.md](../../protocol/v2/README.md) and [EVERYONE-AUDIENCE.md](EVERYONE-AUDIENCE.md).
 
+The additive `control.ai_quests` capability adds setting `ai_quests` (value `stop_all`): the flat Utilities card's Stop AI Quests. Every `control_state` for a client that offers it carries `ai_quests: {"stop_all": true}`; the answer to `ai_quests`/`stop_all` adds `stopped`, the number of AI quest activations removed, and leaves it out when the asking session is no longer the loaded game.
+
 For flat v2 name targeting, the optional `speech.text_origin.v1` grant distinguishes typed text from
 resent transcripts. See the [wire contract](../../protocol/v2/README.md) for older peers and memory fallback.
 
