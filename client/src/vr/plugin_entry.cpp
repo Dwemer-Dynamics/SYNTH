@@ -232,6 +232,7 @@ void log_conversation_trace() noexcept {
 void invalidate_sessions(bool discard_speech = false) noexcept {
     VrInventory::resetSession();
     synth::adapters::commonlib::FlatOrderAction::retire();
+    synth::adapters::commonlib::VrNpcAction::retire();
     dashboard.reset();
     vr_gestures.reset();
     exchange_receipt.reset();
@@ -273,7 +274,8 @@ void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot
         false, observer && synth::adapters::vrJournalBound.load(), true, false, observer, false, world_events.install(), false,
         runtime && runtime->orders_ready(),
         synth::adapters::commonlib::vr_equipment_ready, exchange_receipt.ready() && VrInventory::ready(),
-        synth::adapters::commonlib::FlatOrderAction::wait_ready());
+        synth::adapters::commonlib::FlatOrderAction::wait_ready(),
+        synth::adapters::commonlib::VrNpcAction::ready());
 }
 
 void adopt_session_result(synth::core::SnapshotClock::time_point now) {
@@ -1207,6 +1209,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     synth::adapters::commonlib::check_vr_capture_support();
     synth::adapters::commonlib::check_vr_equipment_support();
     synth::adapters::commonlib::FlatOrderAction::check_mappings();
+    synth::adapters::commonlib::VrNpcAction::check_mappings();
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatOrderAction::wait_observation;
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
     runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);

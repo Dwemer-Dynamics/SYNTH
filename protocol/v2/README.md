@@ -244,9 +244,11 @@ client applies it only on that day, like work. Once the NPC is at the place (see
 place were both unloaded), the next context carries `schedule_arrival` (`schedule_id`, `revision`, `day`) once; the
 server keeps it as evidence that the NPC came. The server decides the meeting after its window and stops sending it.
 
-`go_to_place` (`action.go_to_place`, flat) is an ordinary v1 action whose `arguments` are exactly `location` (the NPC's
+`go_to_place` (`action.go_to_place`, flat and VR) is an ordinary v1 action whose `arguments` are exactly `location` (the NPC's
 name for the place), `location_form_id` and `location_origin_plugin`, filled by the server from the NPC's remembered
-place. The result is the ordinary action result. Design: `client/docs/design/NPC-TASKS.md`; server:
+place. The result is the ordinary action result. VR 1.2.72 lists `action.come_closer`, `action.move_to`,
+`action.surrender`, `action.return_home`, `action.make_follower`, `action.pickup_item` and `action.go_to_place` together,
+only once its adapter is ready; `action.sleep` stays flat-only and the server refuses a VR event that lists it. Design: `client/docs/design/NPC-TASKS.md`; server:
 `server/managers/NpcTaskManager/README.md`.
 
 ## Readable paper notes (2026-12-10)
