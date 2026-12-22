@@ -33,3 +33,15 @@
 @media (max-width: 900px) {
     .database-page .db-card { padding: 14px; }
 }
+
+/* CHIM 4's Database layout: stacked small labels, the upload row, the list heading and the kind pill. */
+.database-page :is(.db-create, .db-upload) { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; margin: 10px 0 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.database-page .db-label { display: grid; gap: 2px; margin: 0; color: var(--synth-accent); font-size: 11px; font-weight: 700; }
+.database-page .db-label input[type="text"] { box-sizing: border-box; width: 16rem; min-height: 30px; margin: 0; padding: 4px 8px; font-size: 12px; }
+.database-page .db-label input[type="file"] { margin: 0; color: var(--synth-text); font-size: 12px; font-weight: 400; }
+.database-page .db-check { color: var(--synth-text); font-size: 13px; font-weight: 700; margin: 0 0 6px; }
+.database-page h2.db-heading { margin: 22px 0 8px; color: var(--synth-text); font-family: var(--synth-font-body) !important; font-size: 1.1em; font-weight: 700; letter-spacing: normal; text-transform: none; }
+.database-page .db-danger h2.db-heading { margin-top: 0; }
+.database-page [data-facts] code { padding: 1px 5px; border-radius: 4px; background: var(--synth-surface-3); color: var(--synth-text); }
+.database-page .db-kind { padding: 1px 8px; border: 1px solid var(--synth-accent-border); border-radius: 999px; background: transparent !important; color: var(--synth-accent-bright) !important; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.database-page .db-scheduled { margin-top: 16px; font-size: .9em; }

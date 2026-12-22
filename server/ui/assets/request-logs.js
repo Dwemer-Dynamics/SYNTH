@@ -3,11 +3,8 @@
  * (GET /api/v1/edit/llm-request-log), newest first, filtered by purpose, status, text and request ID. The filters,
  * page and open record live in the address, so a reload or a shared link shows the same view. A row's Details dialog
  * reads that record afresh and explains it: outcome, timing, tokens and error first, then the recorded request or
- * result payload. Compare (A80-6) on a dialogue row picks a connector (label, driver and model shown before sending), sends
- * that recorded request once per click (POST /api/v1/edit/llm-request-log/{id}/replay, one provider call) and shows the
- * original and its replays side by side (GET .../comparison). The answer is only a log row, never sent to the game.
- * Clear audit log (R13d) posts to /api/v1/control/request-audit/clear with the
- * session token; it empties the request audit (core_audit_request), not this list.
+ * result payload. Nothing is sent or replayed.
+ * The Log select is CHIM 4's; SYNTH stores language-model requests only, so the other logs say nothing is recorded.
  */
 SynthUi.page('request-logs', ctx => {
     'use strict';
@@ -20,23 +17,32 @@ SynthUi.page('request-logs', ctx => {
     const pager = root.querySelector('[data-pager]');
     const dialog = root.querySelector('[data-dialog]');
     const STATUSES = ['completed', 'failed', 'running', 'cancelled'];
-    const LIMITS = [50, 100, 200];
+    const LIMITS = [100, 200];
+    // CHIM 4's Log select. SYNTH records language-model requests only; the other logs have no store yet.
+    const LOGS = {'': 'Language model', tts: 'Speech (TTS)', stt: 'Transcription (STT)', vision: 'Vision'};
+    const empty = root.querySelector('[data-empty]');
 
     const params = new URLSearchParams(window.location.search);
     const text = name => (params.get(name) ?? '').trim().slice(0, 200);
     const whole = (name, fallback) => /^(0|[1-9][0-9]{0,8})$/.test(params.get(name) ?? '') ? Number(params.get(name)) : fallback;
+    const log = Object.hasOwn(LOGS, params.get('log') ?? '') ? (params.get('log') ?? '') : '';
     const state = {
-        purpose: text('purpose'),
+        log,
+        purpose: log ? '' : text('purpose'),
         status: STATUSES.includes(params.get('status')) ? params.get('status') : '',
         q: text('q'),
         request: text('request'),
-        limit: LIMITS.includes(whole('limit', 0)) ? whole('limit', 0) : 50,
+        limit: LIMITS.includes(whole('limit', 0)) ? whole('limit', 0) : 100,
         offset: whole('offset', 0),
     };
     const filtered = Boolean(state.purpose || state.status || state.q || state.request);
-    const pageUrl = (changes = {}) => url.ui('/', {section: 'control', tab: 'requests', ...state, limit: state.limit === 50 ? '' : state.limit, offset: '', ...changes});
+    const pageUrl = (changes = {}) => url.ui('/', {section: 'control', tab: 'requests', ...state, limit: state.limit, offset: '', ...changes});
 
+    form.elements.log.value = state.log;
     form.elements.status.value = state.status;
+    root.querySelector('[data-purpose-field]').hidden = Boolean(state.log);
+    // Another log opens at once, keeping the filters typed so far.
+    form.elements.log.addEventListener('change', () => form.requestSubmit());
     form.elements.q.value = state.q;
     form.elements.request.value = state.request;
     const clear = root.querySelector('[data-clear]');
@@ -45,15 +51,15 @@ SynthUi.page('request-logs', ctx => {
     form.addEventListener('submit', event => {
         event.preventDefault();
         const data = new FormData(form);
-        window.location.assign(pageUrl({purpose: String(data.get('purpose') ?? ''), status: String(data.get('status') ?? ''),
+        window.location.assign(pageUrl({log: String(data.get('log') ?? ''), purpose: String(data.get('purpose') ?? ''), status: String(data.get('status') ?? ''),
             q: String(data.get('q') ?? '').trim(), request: String(data.get('request') ?? '').trim()}));
     });
     pager.querySelectorAll('[data-size]').forEach(link => {
         const limit = Number(link.dataset.size);
-        link.href = pageUrl({limit: limit === 50 ? '' : limit});
+        link.href = pageUrl({limit});
         if (limit === state.limit) link.setAttribute('aria-current', 'true');
     });
-    pager.querySelector('[data-refresh]').href = pageUrl({offset: state.offset || ''});
+    form.querySelector('[data-refresh]').href = pageUrl({offset: state.offset || ''});
 
     // The purpose list; a purpose named in the address stays selectable even when the log no longer holds it.
     const loadPurposes = async () => {
@@ -64,7 +70,7 @@ SynthUi.page('request-logs', ctx => {
             if (error?.name === 'AbortError') return;
         }
         const cap = value => { const s = String(value ?? ''); return s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s; };
-        const names = purposes.filter(item => typeof item?.purpose === 'string').map(item => [item.purpose, cap(item.purpose) + ' (' + Number(item.requests).toLocaleString('en-US') + ')']);
+        const names = purposes.filter(item => typeof item?.purpose === 'string').map(item => [item.purpose, cap(item.purpose)]);
         if (state.purpose && !names.some(([name]) => name === state.purpose)) names.unshift([state.purpose, cap(state.purpose)]);
         purposeSelect.append(...names.map(([value, label]) => h('option', {value, text: label})));
         purposeSelect.value = state.purpose;
@@ -166,121 +172,31 @@ SynthUi.page('request-logs', ctx => {
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
 
-    // ---- Compare: the recorded request sent again to another connector, read back with its earlier replays. ----
-    const compare = root.querySelector('[data-compare]');
-    const compareForm = compare.querySelector('[data-compare-form]');
-    const compareSelect = compare.querySelector('[data-compare-connector]');
-    const compareSend = compare.querySelector('[data-compare-send]');
-    const compareLine = compare.querySelector('[data-compare-status]');
-    const compareGrid = compare.querySelector('[data-compare-grid]');
-    let compareId = null;
-    let compareOpener = null;
-    let comparing = 0;
-    let connectorsRead = false;
-    let sending = false;
-    const comparable = item => !item.replay_of_id && !item.request_truncated
-        && (item.purpose === 'dialogue' || (item.call_kind === 'stream' && !item.purpose));
-    const loadConnectors = async () => {
-        if (connectorsRead) return;
-        const list = await api.json(url.edit('/llm-connector') + '?limit=500&order=label', {signal});
-        const items = Array.isArray(list.items) ? list.items.filter(item => validId(item?.id)) : [];
-        compareSelect.append(...items.map(item => h('option', {value: String(item.id),
-            text: [item.label || 'Connector ' + item.id, item.driver, item.model].filter(Boolean).join(' · ')})));
-        connectorsRead = true;
-    };
-    const card = (item, original) => h('article', {class: 'compare-card' + (original ? ' is-original' : '')},
-        h('h3', {text: (original ? 'Original' : 'Replay ' + item.id) + ' · ' + (item.connector_label || item.driver)}),
-        h('p', {class: 'compare-meta synth-muted', text: [item.model, item.status, duration(item.duration_ms), tokens(item) && tokens(item) + ' tokens', time(item.created_at)].filter(Boolean).join(' · ')}),
-        h('pre', {text: item.response_content ?? (item.error_message || item.error_class || 'No reply was recorded.')}));
-    const readComparison = async id => {
-        const sequence = ++comparing;
-        const answer = await api.json(url.edit('/llm-request-log/' + Number(id) + '/comparison'), {signal});
-        if (sequence !== comparing) return null;
-        const items = Array.isArray(answer.items) ? answer.items : [];
-        compareGrid.replaceChildren(...items.map(item => card(item, Number(item.id) === Number(answer.original_id))));
-        return {replays: Math.max(0, items.length - 1), max: Number(answer.max_replays) || 12};
-    };
-    const openCompare = async (id, from) => {
-        if (!validId(id)) return;
-        compareId = Number(id);
-        compareOpener = from ?? null;
-        compare.querySelector('[data-compare-title]').textContent = 'Compare request ' + compareId;
-        compareGrid.replaceChildren();
-        compareSend.disabled = true;
-        status(compareLine, 'Loading…');
-        if (!compare.open) compare.showModal();
-        try {
-            await loadConnectors();
-            const read = await readComparison(compareId);
-            if (!read) return;
-            compareSend.disabled = read.replays >= read.max;
-            status(compareLine, read.replays >= read.max ? 'This request already has ' + read.max + ' replays.'
-                : read.replays === 0 ? 'Pick a connector and send to compare.' : read.replays + ' of ' + read.max + ' replays used.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(compareLine, error.message || 'The comparison could not be read.', 'error');
-        }
-    };
-    const closeCompare = () => {
-        comparing++;
-        compare.close();
-        compareId = null;
-        (compareOpener?.isConnected ? compareOpener : root).focus?.();
-    };
-    compareForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        const connectorId = Number(compareSelect.value);
-        if (sending || compareId === null || !validId(compareSelect.value)) return;
-        const id = compareId;
-        sending = true;
-        compareSend.disabled = true;
-        status(compareLine, 'Sending to ' + compareSelect.selectedOptions[0].textContent + '…');
-        try {
-            const answer = await api.json(url.edit('/llm-request-log/' + id + '/replay'), {method: 'POST', purpose: api.EDIT, signal,
-                body: {csrf_token: root.dataset.csrf || '', connector_id: connectorId}});
-            if (compareId !== id) return;
-            const read = await readComparison(id);
-            const failed = answer.replay?.status !== 'completed';
-            status(compareLine, failed ? 'The connector did not complete the reply (' + (answer.replay?.error || answer.replay?.status || 'unknown') + ').'
-                : 'Replay ' + answer.replay.replay_log_id + ' added.', failed ? 'error' : undefined);
-            compareSend.disabled = Boolean(read && read.replays >= read.max);
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            status(compareLine, error.message || 'The replay could not be sent.', 'error');
-            compareSend.disabled = false;
-        } finally {
-            sending = false;
-        }
-    });
-    compare.querySelectorAll('[data-compare-close]').forEach(btn => btn.addEventListener('click', closeCompare));
-    compare.addEventListener('cancel', event => { event.preventDefault(); closeCompare(); });
-    compare.addEventListener('click', event => { if (event.target === compare) closeCompare(); });
-
     const view = (id, kind) => h('td', {}, validId(id) ? h('button', {
         type: 'button', class: 'record-view', 'data-open': id, 'data-view': kind,
         'aria-label': 'View ' + kind + ' payload for log ' + id, text: 'View',
     }) : '');
     const render = list => {
-        rows.replaceChildren(...list.items.map(item => h('tr', {title: 'Log #' + item.id},
+        rows.replaceChildren(...list.items.map(item => h('tr', {'data-record': item.id},
+            h('td', {class: 'synth-mono', text: String(item.id)}),
             h('td', {}, h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? '') + ' · Log #' + item.id, text: time(item.created_at)})),
             h('td', {}, h('div', {text: item.driver}), h('div', {class: 'synth-mono synth-muted', text: item.model})),
             h('td', {}, pill(item.status)),
             h('td', {class: 'synth-mono', text: tokens(item)}),
-            h('td', {}, h('div', {text: item.purpose ? capitalised(item.purpose) : '—'}), h('div', {class: 'synth-muted', text: duration(item.duration_ms)})),
             view(item.id, 'request'),
-            comparable(item) && validId(item.id) ? h('td', {}, view(item.id, 'result').firstChild ?? '', h('button', {
-                type: 'button', class: 'record-view record-compare', 'data-compare-open': item.id,
-                'aria-label': 'Compare log ' + item.id + ' on another connector', text: 'Compare',
-            })) : view(item.id, 'result'),
+            view(item.id, 'result'),
             h('td', {class: 'control-error', text: item.error_message ?? ''}))));
-        rows.querySelectorAll('[data-compare-open]').forEach(button => button.addEventListener('click', () => openCompare(button.dataset.compareOpen, button)));
         rows.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => {
             shown = button.dataset.view;
             open(button.dataset.open, button);
         }));
         region.hidden = list.items.length === 0;
-        status(line, list.items.length === 0
-            ? (state.offset > 0 ? 'No records on this page.' : filtered ? 'No request logs match these filters.' : 'No language-model requests have been logged yet.')
-            : `Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}records. Page ${Math.floor(state.offset / state.limit) + 1} / ${Math.max(1, Math.ceil(list.total / state.limit))}.`);
+        const pages = Math.max(1, Math.ceil(list.total / state.limit));
+        line.hidden = list.items.length === 0;
+        status(line, `Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}${list.total === 1 ? 'record' : 'records'}.${pages > 1 ? ` Page ${Math.floor(state.offset / state.limit) + 1} / ${pages}.` : ''}`);
+        empty.hidden = list.items.length !== 0;
+        empty.textContent = state.offset > 0 ? 'No records on this page. Use Previous to return.'
+            : filtered ? 'No request logs match these filters.' : 'No language-model request logs yet.';
         const previous = pager.querySelector('[data-previous]');
         const next = pager.querySelector('[data-next]');
         previous.hidden = state.offset === 0;
@@ -290,6 +206,12 @@ SynthUi.page('request-logs', ctx => {
     };
 
     const load = async () => {
+        if (state.log) {
+            line.hidden = true;
+            empty.hidden = false;
+            empty.textContent = `SYNTH does not record ${LOGS[state.log].toLowerCase()} requests yet. Only language-model requests are logged.`;
+            return;
+        }
         const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset), order: '-id'});
         if (state.status) query.set('filter[status]', state.status);
         if (state.purpose) query.set('filter[purpose]', state.purpose);
@@ -305,16 +227,6 @@ SynthUi.page('request-logs', ctx => {
     };
 
     loadPurposes();
-    root.querySelector('[data-clear-audit]').addEventListener('click', async () => {
-        if (!window.confirm('Delete every row of the request audit? Home\'s request counts start again from zero. The model requests listed here are kept.')) return;
-        try {
-            await api.json(url.root('/control/request-audit/clear'), {method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: root.dataset.csrf || ''}});
-            status(line, 'The request audit was cleared.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'The request audit could not be cleared.', 'error');
-        }
-    });
-
     load().then(() => { if (validId(params.get('record'))) open(params.get('record')); });
-    return () => { reading++; comparing++; };
+    return () => { reading++; };
 });

@@ -5,8 +5,8 @@
     display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 10px;
 }
 .worldknowledge-audit-page .control-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
-.worldknowledge-audit-page .control-filters label { margin: 0 !important; min-width: 150px; }
-.worldknowledge-audit-page .control-filters input[name="request_id"] { min-width: 260px; font-family: var(--synth-font-mono); font-size: .82rem; }
+.worldknowledge-audit-page .control-filters label { margin: 0 !important; }
+.worldknowledge-audit-page .control-filters input[name="request_id"] { min-width: 140px; font-size: 12px; }
 .worldknowledge-audit-page .control-filter-actions { display: flex; gap: 6px; }
 
 .worldknowledge-audit-page .wk-audit-table { width: 100%; min-width: 760px; }

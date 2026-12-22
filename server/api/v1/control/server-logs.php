@@ -4,7 +4,7 @@
  * The Server Logs page and its Diagnose assistant (managers/ServerLogs); included by routes.php.
  *
  * - GET control/server-logs?view=sources        the log sources with labels, sizes and change times (no paths).
- * - GET control/server-logs?sources=&levels=&q=&request=&since=&limit=[&cursor=]
+ * - GET control/server-logs?sources=&levels=&q=&request=&component=&since=&limit=[&cursor=]
  *                                               one newest-first page of the named sources merged by time (default:
  *                                               the main logs), with next_cursor for older entries. A first page also
  *                                               answers tail, the token for live updates.
@@ -49,7 +49,7 @@ if (!isset($route, $method)) {
     $reader = ServerLogReader::forInstallation();
 
     if ($route === 'control/server-logs') {
-        $names = ['view', 'sources', 'levels', 'q', 'request', 'since', 'limit', 'cursor', 'after'];
+        $names = ['view', 'sources', 'levels', 'q', 'request', 'component', 'since', 'limit', 'cursor', 'after'];
         foreach ($_GET as $name => $value) {
             if (!in_array($name, $names, true) || !is_string($value)) {
                 synthApiRefuse(400, 'Unknown or repeated query option: ' . (is_string($name) ? $name : '?'), 'unknown_parameter');

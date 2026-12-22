@@ -39,9 +39,10 @@ final class RuntimeContext extends AbstractRuntimeContext
 
     /** Only a completed publication of the current player can open global settings. */
     public static function canReadGlobals(array $request, bool $lock = false, bool $knownProfiles = false,
-        bool $vrSuggestions = false): bool
+        bool $vrSuggestions = false, bool $knownCards = false): bool
     {
-        return RuntimeContextDao::current()->canReadGlobals($request, $lock, $knownProfiles, vrSuggestions: $vrSuggestions);
+        return RuntimeContextDao::current()->canReadGlobals($request, $lock, $knownProfiles, vrSuggestions: $vrSuggestions,
+            knownCards: $knownCards);
     }
 
     /** Hold the session guard through both ownership checks and the complete snapshot. */

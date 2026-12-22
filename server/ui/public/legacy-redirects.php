@@ -52,7 +52,7 @@ return [
         ['tab' => 'worldknowledgeaudit', 'to' => '/?section=control&tab=worldknowledgeaudit'],
         ['tab' => 'srvlogs', 'to' => '/?section=control&tab=srvlogs'],
         ['tab' => 'relationships', 'to' => '/?section=control&tab=relationships'],
-        ['tab' => 'playthrough', 'to' => '/?section=control&tab=playthrough'],
+        ['tab' => 'playthrough', 'to' => '/?section=control&tab=storage'],
         ['tab' => 'dbmgr', 'to' => '/?section=control&tab=database'],
         ['to' => '/?section=control&tab=srvlogs'],
     ],
@@ -169,8 +169,8 @@ return [
     'server_plugins.php' => [['to' => '/configuration?tab=serverplugins']],
     'extensions.php' => [['to' => '/configuration?tab=extensions']],
     'relationships.php' => [['to' => '/?section=control&tab=relationships']],
-    'playthrough_manager.php' => [['to' => '/?section=control&tab=playthrough']],
-    'playthrough_stats.php' => [['to' => '/?section=control&tab=playthrough']],
+    'playthrough_manager.php' => [['to' => '/?section=control&tab=storage']],
+    'playthrough_stats.php' => [['to' => '/?section=control&tab=storage']],
     // R13c: the classic Action Editor. The Action Catalog's Details edit its text and activation (owner decision); its own
     // search and editing arguments do not travel.
     // R13c: the classic library pages; their CSV tools are on the Batch card of each page. Their filter and action
