@@ -1,9 +1,7 @@
 {#
   Control Panel > Diagnostics > Request Logs (/ui/?section=control&tab=requests): every request sent to a language
   model (core_llm_request_log), newest first. ui/assets/request-logs.js fills it from the read-only edit API
-  (/api/v1/edit/llm-request-log) and the purpose list (/api/v1/control/request-log-purposes). Compare (A80-6) on a dialogue
-  row sends that recorded request once to a connector the player picks (POST /api/v1/edit/llm-request-log/{id}/replay) and
-  shows the original and its replays side by side (GET .../comparison); nothing else is sent or replayed.
+  (/api/v1/edit/llm-request-log) and the purpose list (/api/v1/control/request-log-purposes). Nothing is sent or replayed.
   The Log select follows CHIM 4; SYNTH records language-model requests only, so the speech, transcription and vision
   logs show that nothing is recorded.
 #}
@@ -53,24 +51,6 @@
     </div>
     <div class="synth-dialog-foot">
         <button type="button" data-close>Close</button>
-    </div>
-</dialog>
-<dialog class="control-dialog" data-compare aria-labelledby="request-compare-title">
-    <div class="synth-dialog-head">
-        <h2 id="request-compare-title" class="control-dialog-title" data-compare-title>Compare</h2>
-        <button type="button" class="synth-dialog-close" data-compare-close aria-label="Close">×</button>
-    </div>
-    <div class="control-dialog-body">
-        <form class="compare-send" data-compare-form>
-            <label>Connector<select name="connector" required data-compare-connector><option value="">Choose a connector</option></select></label>
-            <button type="submit" data-compare-send>Send Once</button>
-        </form>
-        <p class="synth-muted compare-note">Each Send is one request to the chosen connector and may cost what the original cost. The answer is only shown here: nothing reaches the game, voices or history.</p>
-        <p class="synth-status" data-compare-status role="status"></p>
-        <div class="compare-grid" data-compare-grid></div>
-    </div>
-    <div class="synth-dialog-foot">
-        <button type="button" data-compare-close>Close</button>
     </div>
 </dialog>
 {% endblock %}

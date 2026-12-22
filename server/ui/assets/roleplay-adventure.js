@@ -1,5 +1,6 @@
 /**
- * Adventure (templates/roleplay-adventure.twig): the playthrough as a journal. GET /api/v1/roleplay/adventure lists the game
+ * Events > Adventure (templates/roleplay-adventure.twig): the playthrough as a journal. The Save bar comes first
+ * (window.SynthRoleplaySaves, roleplay-events.js); choosing a save opens it at once, as CHIM 4's. GET /api/v1/roleplay/adventure lists the game
  * days with story events and their Fallout dates; the calendar shows them month by month, and a day's chapter is read
  * from GET /api/v1/roleplay/adventure?day=N. The open day lives in the address (?day=N, the game day number). Read-only.
  */
@@ -7,6 +8,12 @@ SynthUi.page('roleplay-adventure', ctx => {
     'use strict';
     const {root, h, api, status, signal, url} = ctx;
     const line = root.querySelector('[data-status]');
+    const saveSelect = root.querySelector('[data-save]');
+    let saves = null;
+    // The address keeps the chosen save; the Adventure journal is the Events page's ?view=adventure.
+    const asked = new URLSearchParams(window.location.search).get('playthrough') || '';
+    const here = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'eventlog', view: 'adventure', playthrough: asked, ...changes});
+    saveSelect.addEventListener('change', () => window.location.assign(here({playthrough: saveSelect.value, day: ''})));
     const layout = root.querySelector('[data-layout]');
     const calendar = root.querySelector('[data-calendar]');
     const picker = root.querySelector('[data-picker]');
@@ -128,7 +135,7 @@ SynthUi.page('roleplay-adventure', ctx => {
         current = day;
         selectedMonth = days[index].date.slice(0, -3);
         const sequence = ++reading;
-        history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'adventure', day}));
+        history.replaceState(null, '', here({day}));
         retry.hidden = true;
         previous.disabled = index === 0;
         next.disabled = index === days.length - 1;
@@ -196,8 +203,11 @@ SynthUi.page('roleplay-adventure', ctx => {
             recover.hidden = false;
             return;
         }
+        // CHIM's empty states: no save at all, else an empty story.
         if (!days.length) {
-            status(line, 'The journal is empty. Chapters appear once the game reports dialogue, quests and finds with an in-game time.');
+            line.classList.toggle('activity-empty', saves?.total !== 0);
+            line.classList.toggle('adventure-plain', saves?.total === 0);
+            status(line, saves?.total === 0 ? 'No save has been made yet.' : 'Nothing has happened in this playthrough yet. Its story starts with the first recorded event.');
             return;
         }
         const asked = new URLSearchParams(window.location.search).getAll('day');
@@ -213,6 +223,20 @@ SynthUi.page('roleplay-adventure', ctx => {
         if (months.length) showJournal(days[days.length - 1].day, true);
         else load(true);
     });
-    load();
+    // The save comes first: another save than the one playing now has no journal here.
+    (async () => {
+        try {
+            saves = await window.SynthRoleplaySaves(ctx, saveSelect);
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+        }
+        if (signal.aborted) return;
+        if (saves?.blocked) {
+            line.classList.add('adventure-plain');
+            status(line, saves.blocked);
+            return;
+        }
+        load();
+    })();
     return () => { reading++; };
 });
