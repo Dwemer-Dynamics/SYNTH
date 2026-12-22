@@ -41,6 +41,19 @@ entity: the same columns, metadata merge, connector locks, slot check, default-p
 reference refusals and `expected_revision`. A stale revision answers `conflict`; any other refusal
 answers `refused` with the editor's message. Both still carry a fresh snapshot.
 
+## Flat NPC editor
+
+The [editor messages](../../protocol/v2/README.md#flat-npc-editor) use the native Profiles
+endpoint with `X-Synth-Request: edit-api`, `X-Synth-Npc-Editor: editor-v1`, direct local
+management access and same-origin checks. `NativeNpcEditor` binds each request to the current
+flat context and resolves the placement with `Npc::editorIdForActor`, as the web NPC handoff does.
+A save runs the web NPC editor's PATCH: `CommittedEvents::editNpc` (recorded profile history in
+the same transaction) around `EntityEditor::update('npc', ...)`. Inside that locked transaction
+it first takes the Globals session guard (`RuntimeContext::guardOpenTransaction`), then compares the
+NPC's revision with `expected`. A changed NPC or placement answers
+`conflict`; any other refusal answers `refused` with the editor's message. Both carry a fresh
+snapshot.
+
 ## Flat Profiles edit fixture
 
 The existing direct flat POST to `/api/v1/settings/profiles` reads `settings.profiles.v1`.

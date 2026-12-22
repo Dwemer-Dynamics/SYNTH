@@ -16,6 +16,11 @@ inline constexpr bool profileEditNegotiated = false;
     return argBody.starts_with(R"({"type":"settings.profile.)");
 }
 
+// The flat NPC editor's bodies name their type first. Only they get the NPC editor marker and the 32 KiB limit.
+[[nodiscard]] inline bool npcEditorBody(std::string_view argBody) noexcept {
+    return argBody.starts_with(R"({"type":"settings.npc.)");
+}
+
 enum class HttpMethod : unsigned char { get, post, put };
 
 struct HttpRequest final {

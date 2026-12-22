@@ -835,7 +835,7 @@
         if (activateSlot) activateSlot.hidden = !wheelReady || primarySlot !== 'npcActivate';
         wheel.querySelector('[data-slot=talk]').hidden = !wheelReady || primarySlot !== 'talk';
         wheel.querySelector('[data-slot=scene]').hidden = !wheelReady;
-        wheel.querySelector('[data-slot=profile]').hidden = !wheelReady || !can('profileRefresh');
+        wheel.querySelector('[data-slot=profile]').hidden = !wheelReady || (!can('profileRefresh') && !can('settings'));
         wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !wheelReady || !can('backgroundLife');
         const diarySlot = wheel.querySelector('[data-slot=npcDiary]');
         if (diarySlot) diarySlot.hidden = !wheelReady || !can('npcDiary');
@@ -1540,6 +1540,13 @@
                 return;
             }
             if (action === 'profile') {
+                // As in CHIM 4, Profile opens this NPC in the Settings NPC editor. Without Settings, the chat profile.
+                if (can('settings')) {
+                    retireHud();
+                    destination = 'settings';
+                    command('settings', { npc: true });
+                    return;
+                }
                 if (!can('chat') || !can('profileRefresh')) return;
                 enterWheelSlot('profile');
                 return;
