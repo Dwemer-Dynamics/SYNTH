@@ -3,7 +3,7 @@ SYNTH Fallout 4 VR package
 Install this package with a mod manager into Fallout 4 VR Data. It contains the
 SYNTHVR.dll client, a safe loopback-only sample configuration, the GNU GPL v3.0 project
 LICENSE, dependency license notices,
-SYNTH.esp, the VR order, Wait and inventory controller SYNTHWait.pex with source and build provenance,
+SYNTH.esp, the VR order, Wait, inventory and NPC action controller SYNTHWait.pex with source and build provenance,
 and a deterministic file manifest. Enable SYNTH.esp for companion orders.
 CompanionOrders in [Actions] defaults to false. Enable it for Wait Here and Release Wait.
 For a supported inventory request, hold the dashboard control to review the details,
@@ -32,7 +32,7 @@ controllers, see Controller buttons below. SYNTH does not check INI keys for dup
 or for conflicts with the game or other mods.
 
   TalkToNPC       Sends 1-4096 characters of clipboard text
-  ToggleVoice     Push-to-Talk; also needs [Input] PushToTalkEnabled=true
+  ToggleVoice     Push-To-Talk; also needs [Input] PushToTalkEnabled=true
   StopTalking     Halt AI Actions
   SYNTHControl    Opens the server dashboard in the desktop browser and retries the
                   server settings check
@@ -109,7 +109,7 @@ Controller feedback, wrist panel and subtitles
 These use the game's own VR runtime. None of it has been checked in a headset.
 
 [VRHaptics]
-  Enabled      true. Short controller pulses when Push-to-Talk starts, a line is sent,
+  Enabled      true. Short controller pulses when Push-To-Talk starts, a line is sent,
                sending fails, you cancel or halt, open mic is muted or unmuted, an
                exchange asks for approval, and an exchange completes
   Strength     50. Pulse strength from 0 to 100; 0 turns pulses off

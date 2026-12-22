@@ -109,18 +109,13 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) [hidden] { display: none !important; }
 :where(.synth-mcm) .settings-shell { grid-template-rows: auto auto auto minmax(0, 1fr); }
 :where(.synth-mcm) .status-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-:where(.synth-mcm) .status-line .button { flex: 0 0 auto; }
 :where(.synth-mcm) .top-tab, :where(.synth-mcm) .sub-tab { color: var(--text); }
 :where(.synth-mcm) .sub-tabs { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 :where(.synth-mcm) .sub-tab { text-transform: capitalize; }
 :where(.synth-mcm) .mcm-column { display: grid; gap: 10px; min-width: 0; }
 :where(.synth-mcm) .mcm-voice .mcm-row { --setting-gap: 5px; margin-bottom: 0; }
 :where(.synth-mcm) .mcm-column > .settings-section h2 { color: var(--accent); font-size: .9rem; margin-bottom: 8px; }
-:where(.synth-mcm) .mcm-confirm {
-    position: relative; z-index: 700;
-    display: grid; gap: 7px; margin-bottom: 9px; padding: 9px;
-    border: 1px solid var(--accent-soft); border-radius: 6px; background: var(--panel-raised); font-size: .78rem;
-}
+:where(.synth-mcm) .mcm-confirm { display: grid; z-index: 700; border: 1px solid var(--accent-soft); }
 :where(.synth-mcm) .mcm-control { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
 :where(.synth-mcm) .mcm-control select { flex: 1 1 140px; min-width: 0; width: auto; }
 :where(.synth-mcm) .mcm-key { flex: 1 1 120px; min-width: 0; text-align: left; }
@@ -132,9 +127,6 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .mcm-value { color: var(--accent); font-size: .78rem; }
 :where(.synth-mcm) .mcm-default { flex: none; min-width: 72px; margin-left: auto; }
 :where(.synth-mcm) .mcm-toggle { flex: 0 1 180px; margin-bottom: 0; }
-@media (max-width: 560px) {
-    :where(.synth-mcm) .status-line { align-items: flex-start; flex-direction: column; }
-}
 :where(.synth-mcm) #settings-shell .mcm-row {
     display: grid;
     grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
@@ -504,3 +496,44 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm .panel-header::after { left: 12px; right: 12px; }
 .synth-mcm input::placeholder { color: rgba(var(--fo-rgb), .55); }
 .synth-mcm .common-intro small, .synth-mcm #npcs-page .filter-field, .synth-mcm #profile-list .profile-badge { font-size: .75rem; }
+
+/* ---- CHIM 4 layout parity (V202) ------------------------------------------------------------------
+   Refresh sits in the header, an empty status row is hidden, the NPC count joins the paging bar and
+   the MCM question is centred over a dimmed window. */
+.synth-mcm .header-actions { display: flex; align-items: center; gap: 8px; }
+.synth-mcm .status-line:has(> #status-line:empty) { display: none; }
+.synth-mcm .settings-shell > .page { grid-row: 4; }
+.synth-mcm #npcs-page .global-pages { position: relative; }
+.synth-mcm #npcs-page .result-count { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); }
+@media (max-width: 720px) {
+    .synth-mcm #npcs-page .result-count { position: static; transform: none; }
+}
+.synth-mcm .mcm-confirm {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(460px, calc(100vw - 32px)); gap: 10px; margin: 0; padding: 16px 18px;
+    font-size: .85rem; line-height: 1.4;
+    box-shadow: 0 0 0 100vmax rgba(0, 4, 2, .66), 0 18px 50px rgba(0, 0, 0, .75);
+}
+.synth-mcm .mcm-confirm h2 { margin: 0; font-size: 1rem; }
+/* The question is modal: this layer, inside the transformed box, catches clicks on the whole window. */
+.synth-mcm .mcm-confirm::before { content: ""; position: absolute; inset: -100vmax; z-index: -1; }
+.synth-mcm .mcm-confirm .button:not(.secondary) { border-color: var(--fo); color: var(--fo); }
+.synth-mcm .mcm-confirm .mcm-control { justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.synth-mcm .mcm-confirm .button.compact { min-height: 32px; padding: 6px 11px; font-size: .85rem; }
+/* An action row has one button; it lines up with the Default column. */
+.synth-mcm .mcm-control > .button:only-child { flex: none; min-width: 72px; margin-left: auto; }
+.synth-mcm #open-utilities { justify-self: end; }
+/* Profiles: the list and the detail scroll on their own, like the CHIM 4 sidebar and editor. */
+@media (min-width: 721px) and (min-height: 501px) {
+    .synth-mcm #profiles-page:not([hidden]) { grid-template-rows: minmax(0, 1fr); align-items: stretch; overflow: hidden; }
+    .synth-mcm #profiles-page > .settings-section:first-child { display: flex; flex-direction: column; min-height: 0; }
+    .synth-mcm #profile-list.continuous { flex: 1 1 auto; min-height: 84px; max-height: none; grid-auto-rows: max-content; align-content: start; }
+    .synth-mcm #profile-detail { min-height: 0; overflow-y: auto; }
+}
+.synth-mcm #profile-summary { display: flex; flex-direction: column; }
+.synth-mcm #profile-summary [data-editor] { align-self: flex-start; margin-top: 7px; }
+.synth-mcm #settings-shell #profile-detail h3 {
+    margin: 12px 0 2px; color: var(--fo); font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+}
+.synth-mcm #profile-detail > .button { margin: 4px 8px 8px 0; }
+.synth-mcm #profile-detail > .global-pages { margin: 0 0 10px; }

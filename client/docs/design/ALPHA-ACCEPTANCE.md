@@ -316,7 +316,7 @@ See [SPEECH-POLISH.md](SPEECH-POLISH.md).
 - [ ] Flat, interrupt recording with a skipped update, a one-second stall, cancellation, halt or
   focus loss. Confirm no submission. Hold and release Talk during Open Mic and check for one
   recording at the silence boundary. Change private narrator mid-take and confirm refusal.
-- [ ] Flat in game, picker: choose a second microphone; Push-to-Talk and Open Mic record from it;
+- [ ] Flat in game, picker: choose a second microphone; Push-To-Talk and Open Mic record from it;
   unplug it and confirm nothing records from another device; Windows Default works again.
 - [ ] Flat in game, barge-in: `BargeInConfirmMs=400`, `BargeInDuckPercent=35`; a cough during an NPC line
   dips and restores its voice; sustained speech interrupts it and the words are transcribed.
@@ -434,7 +434,8 @@ See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
   Return Home sets an NPC walking to its home; Sleep puts an NPC in a nearby bed; Make Follower recruits a companion and
   refuses a settler; Pick Up Item takes the named world item. Each sends one receipt with the observed detail.
 - [ ] Model answers: Read Aloud reads the first passage of a text the NPC saw the player read; "keep reading" continues.
-- [ ] VR: builds; the capabilities are not listed.
+- [ ] VR: builds with the VR `SYNTHWait.pex` rebuilt; the seven VR actions are listed together and Sleep and Take Held
+  Item are not. In headset, repeat the flat checks for those seven, plus a missing mapping and an old script.
 
 See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 

@@ -27,8 +27,13 @@ action runs at a time. The receipt is the ordinary action result with the observ
 
 ## Runtimes
 
-Flat only. VR lists none of these capabilities, so the server never sends them, and the VR adapter answers
-`unsupported_runtime` if one arrives. No new `SYNTH.esp` record is needed: every call uses vanilla scripts by name.
+Flat runs all of them. VR 1.2.72 runs Come Closer, Move To, Surrender, Return Home, Make Follower, Pick Up Item and
+Go To Place through `VrNpcAction` (client/src/fallout/vr/VrNpcAction.h): the same SYNTHWait calls, compiled into the VR
+controller script, and only native reads whose pinned VR address IDs are checked at load (303410, 996227,
+422985, 691815, 1573164, 1148686, 967277, 1376557, 548587). VR lists the seven together once that check and the
+natives pass. Sleep (no VR bed scan) and Take Held Item (no VR held item) stay flat-only: VR never lists them, its
+adapter answers `unsupported_runtime`, and the server refuses a VR `action.sleep`. No new `SYNTH.esp` record is needed:
+every call uses vanilla scripts by name. Implemented, headset proof pending.
 
 ## Not proven
 

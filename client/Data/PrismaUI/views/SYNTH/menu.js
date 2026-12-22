@@ -18,14 +18,6 @@
     const message = byId('chat-input');
     const note = byId('note');
     const discard = byId('discard-chat');
-    if (discard) {
-        discard.style.color = 'inherit';
-        discard.style.zoom = 'var(--scale, 1)';
-        discard.style.maxWidth = 'min(390px, calc(94vw / var(--scale, 1)))';
-        discard.style.maxHeight = 'calc(94vh / var(--scale, 1))';
-        discard.querySelector('.row').style.flexWrap = 'wrap';
-        discard.querySelector('.row').style.marginTop = '12px';
-    }
     let lastEditor = null;
     message.onfocus = note.onfocus = event => { lastEditor = event.target; };
     const page = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
@@ -268,6 +260,14 @@
         return roleplayFields.some(roleplayChanged);
     }
 
+    // The × keeps its place; its name says whether it goes back or, mid-save, closes the chat.
+    function profileCloseLabel(label) {
+        byId('profile-close').textContent = label === 'Back' ? '×' : label;
+        byId('profile-close').classList.toggle('is-text', label !== 'Back');
+        byId('profile-close').setAttribute('aria-label', label);
+        byId('profile-close').title = label + ' (Esc)';
+    }
+
     function closeProfile() {
         // The editor belongs only to the selected row in this frozen opening.
         discardRoleplay.hidden = true;
@@ -275,7 +275,8 @@
         byId('roleplay-status').textContent = '';
         clearTimeout(profileTimer);
         dialog.hidden = true;
-        byId('profile-close').textContent = 'Back';
+        byId('profile-refresh').hidden = true;
+        profileCloseLabel('Back');
         chat.removeAttribute('aria-hidden');
         pendingProfile = 0;
         revision = '';
@@ -356,14 +357,17 @@
             };
             items.onchange();
             fields.hidden = false;
+            // Cancel joins the field row first so focus order matches the Cancel, Compare, Give row.
+            compare.before(leave);
             items.focus();
             return;
         }
         fields.hidden = true;
+        fields.after(leave);
         progress.textContent = data.state === 'compared' ?
-            items.selectedOptions[0].text + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
+            'Done. ' + items.selectedOptions[0].text.replace(/ × \d+$/, '') + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
             (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
-            data.state === 'given' ? 'Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
+            data.state === 'given' ? 'Done. Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
             data.state === 'uncertain' ? 'Transfer unconfirmed. Check both inventories before trying again.' :
             data.state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
         leave.textContent = 'Close';
@@ -373,6 +377,8 @@
         interact.onclick = () => {
             if (interact.hidden || destination || picker.open || disconnected || pendingClose) return;
             fields.hidden = true;
+            fields.after(leave);
+            picker.querySelector('.interact-target').textContent = byId('npc-wheel-name').textContent;
             progress.textContent = 'Checking items...';
             leave.textContent = 'Cancel';
             picker.showModal();
@@ -382,12 +388,16 @@
         if (give) give.onclick = () => {
             if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
             fields.hidden = true;
+            fields.after(leave);
+            leave.focus();
             progress.textContent = 'Resuming and checking permission to give...';
             command('give', {row: Number(items.value), amount: quantity.valueAsNumber});
         };
         compare.onclick = () => {
             if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
             fields.hidden = true;
+            fields.after(leave);
+            leave.focus();
             progress.textContent = 'Resuming and checking inventories...';
             command('compare', {row: Number(items.value), amount: quantity.valueAsNumber});
         };
@@ -412,7 +422,7 @@
     if (exchangeReady) exchange.onclick = () => {
         if (exchange.hidden || destination || exchangeDialog.open || disconnected || pendingClose) return;
         byId('exchange-title').textContent = 'Exchange Items?';
-        byId('exchange-detail').textContent = 'Trade with ' + byId('npc-wheel-name').textContent + ' in Fallout\'s inventory. The game keeps running until it opens.';
+        byId('exchange-detail').textContent = 'Open the trade screen with ' + byId('npc-wheel-name').textContent + '. The game keeps running until it opens.';
         exchangeConfirm.disabled = false;
         exchangeDialog.showModal();
         byId('exchange-cancel').focus();
@@ -438,8 +448,9 @@
         dismissDiscard();
         lastEditor = null;
         voiceRevision = 0;
-        byId('voice-status').textContent = '';
-        byId('voice-progress').hidden = true;
+        byId('voice-status').textContent = byId('voice-counts').textContent = '';
+        byId('voice-progress').hidden = byId('voice-stop').hidden = true;
+        byId('voice-send').hidden = false;
         byId('voice-send').disabled = byId('voice-stop').disabled = false;
         life.clear();
         diaries.clear();
@@ -498,13 +509,25 @@
         if (!open) {
             window.synthDropdown?.close(false);
             disarmHalt();
+            if (advanced.contains(options)) {
+                // Keep the outcome of a delete cut short by closing the drawer readable.
+                if (savedRequest) {
+                    endSaved();
+                    if (byId('saved-result').textContent) byId('controls-status').textContent = byId('saved-result').textContent;
+                }
+            }
         }
         if (open && compactDrawers) showScene(false);
         setDrawer(advanced, 'chat-advanced-toggle', open);
     }
 
+    const haltPrompt = 'Press Confirm to stop all AI replies and orders.';
+    // The status Halt's prompt covers, kept current by showControls until the prompt goes.
+    let haltCovered = '';
+
     function disarmHalt() {
         clearTimeout(haltTimer);
+        if (byId('controls-status').textContent === haltPrompt) byId('controls-status').textContent = haltCovered;
         byId('chat-halt').classList.remove('armed');
         byId('chat-halt').textContent = 'Halt AI Actions';
     }
@@ -610,7 +633,6 @@
         if (activateSlot) activateSlot.hidden = !wheelReady || primarySlot !== 'npcActivate';
         wheel.querySelector('[data-slot=talk]').hidden = !wheelReady || primarySlot !== 'talk';
         wheel.querySelector('[data-slot=scene]').hidden = !wheelReady;
-        wheel.querySelector('[data-slot=menu]').hidden = false;
         wheel.querySelector('[data-slot=profile]').hidden = !wheelReady || !can('profileRefresh');
         wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !wheelReady || !can('backgroundLife');
         const diarySlot = wheel.querySelector('[data-slot=npcDiary]');
@@ -621,7 +643,7 @@
         settingsSlot.hidden = !can('settings');
         let settingsShortcut;
         byId('npc-wheel-refresh').hidden = !available || !can('npcPortrait');
-        const help = {talk: 'Open the chat to talk with ' + (npc?.name || 'this NPC'), scene: 'Open the scene description',
+        const help = {talk: 'Open the chat to talk with ' + (npc?.name || 'this NPC'), scene: 'Open the Scene Note',
             settings: 'Edit local SYNTH settings', profile: 'View the NPC profile and language model'};
         byId('shortcuts').replaceChildren();
         const headerActions = master.querySelector('.menu-header-actions');
@@ -629,7 +651,7 @@
         const headerButtons = {};
         for (const slot of slots) {
             if (slot.hidden || slot.hasAttribute('data-other') ||
-                slot.dataset.slot === 'menu' || slot.dataset.slot === 'npcDiary' ||
+                slot.dataset.slot === 'npcDiary' ||
                 slot.dataset.slot === 'other' || slot.dataset.slot === 'npcActivate' ||
                 slot.dataset.slot === 'npcBackgroundLife') continue;
             const action = slot.dataset.slot;
@@ -803,16 +825,24 @@
         const focused = document.activeElement;
         send.disabled = !phase || bulkPending;
         stop.disabled = !busy;
-        if (!utilities.hidden && (focused === send && send.disabled ||
-            focused === stop && stop.disabled)) byId('utilities-back').focus();
+        // One action column as in CHIM 4: Stop replaces Send All while busy. Send All stays beside Stop
+        // only while an automatic sample runs, because it can still queue a bulk import then.
+        stop.hidden = !busy;
+        send.hidden = busy && (bulk || bulkPending);
+        const usable = button => !button.disabled && !button.hidden;
+        if (!utilities.hidden && (focused === send && !usable(send) || focused === stop && !usable(stop)))
+            ([stop, send].find(usable) || byId('utilities-back')).focus();
         const scope = phase < 2 || phase === 5 || phase === 6 ? '' : bulk ? 'Send All · ' : 'Automatic sample · ';
-        const counts = phase === 9 && !failed && total ? `Import stopped · ${ready} of ${total} ready`
+        const counts = phase === 9 && !failed && total ? `${ready} of ${total} ready`
             : total ? `${ready + failed} of ${total} processed · ${ready} ready · ${failed} failed` : '';
         const queued = !bulk && bulkPending ? ' · Send All queued' : '';
-        const status = scope + voicePhases[phase] + queued;
-        byId('voice-status').textContent = counts ? counts + '\n' + status : status;
+        // While idle the card shows its help line instead of "Ready".
+        // A failure with nothing failed is a stop, not an error.
+        const label = phase === 9 && !failed ? 'Stopped' : voicePhases[phase];
+        byId('voice-status').textContent = phase === 1 && !queued ? '' : scope + label + queued;
+        byId('voice-counts').textContent = counts;
         const bar = byId('voice-progress');
-        bar.hidden = !total;
+        bar.hidden = !total || !busy;
         bar.max = total || 1;
         bar.value = ready + failed;
     }
@@ -854,7 +884,7 @@
 
     function slotDisabled(slot) {
         const name = slot.dataset.slot;
-        if (name === 'menu' || name === 'settings' || name === 'back') return false;
+        if (name === 'settings' || name === 'back') return false;
         if (!wheelNpc || wheelNpc.dead) return true;
         if (name === 'npcActivate') return primarySlot !== 'npcActivate' || !session || !can('npcActivate');
         if (!wheelNpc.active) return true;
@@ -962,7 +992,6 @@
             back: 'Return to the main wheel.',
             settings: 'Edit local SYNTH settings.',
             npcBackgroundLife: 'Browse Background Life and find ' + name + '.',
-            menu: 'Return to the SYNTH menu.',
             profile: 'View roleplay and profile settings for ' + name + '.'
         };
         const unavailable = {
@@ -1057,10 +1086,6 @@
                 });
                 return;
             }
-            if (action === 'menu') {
-                byId('npc-wheel-menu').click();
-                return;
-            }
             if (action === 'settings') {
                 if (!can('settings')) return;
                 enterWheelSlot('settings');
@@ -1078,6 +1103,21 @@
         };
     });
 
+    // Caption help for the wheel's non-slot buttons, as for New Portrait below.
+    for (const [id, help] of [['npc-wheel-interact', 'Pause and compare or give items to {name}.'],
+        ['npc-wheel-exchange', 'Open the trade screen with {name}.'], ['npc-wheel-menu', 'Return to the SYNTH menu.'],
+        ['wheel-escape-button', 'Close the wheel.']]) {
+        const button = byId(id);
+        if (!button) continue;
+        button.addEventListener('focus', () => {
+            choices.forEach((slot, i) => {
+                slot.classList.remove('is-selected');
+                byId('npc-wheel-sectors').children[i]?.classList.remove('is-selected');
+            });
+            byId('npc-wheel-title').textContent = (button.querySelector('span') || button).textContent;
+            byId('npc-wheel-help').textContent = help.replace('{name}', byId('npc-wheel-name').textContent);
+        });
+    }
     // Closes the menu. Native runs the portrait action for this NPC once the game has input again.
     for (const [id, action, help] of [
         ['npc-wheel-refresh', 'npcPortrait', 'Close the menu and take a new portrait of {name}.']]) {
@@ -1240,7 +1280,9 @@
             vanilla.replaceChildren('Vanilla Dialogue ', chip);
             vanilla.onclick = () => setControl('vanillaDialogue', !data.vanillaDialogue);
         }
-        byId('controls-status').textContent = busy ? 'Saving...' : typeof data.status === 'string' ? data.status : '';
+        const status = busy ? 'Saving...' : typeof data.status === 'string' ? data.status : '';
+        if (byId('chat-halt').classList.contains('armed')) haltCovered = status;
+        else byId('controls-status').textContent = status;
         for (const chip of [delivery, mode, mood]) {
             const value = chip.selectedOptions[0]?.textContent;
             chip.title = chip.getAttribute('aria-label') + (value ? ' · ' + value : '');
@@ -1253,7 +1295,7 @@
         syncControls();
     }
 
-    let directRow, sceneRows, groupRows, memberCount, pendingGroup;
+    let directRow, sceneRows, groupRows, memberCount, pendingGroup, groupFocus;
     // Auto needs both the frozen Scene rows and the native membership acknowledgement.
     function groupUnavailable() {
         return groupTools && can('manualGroup') &&
@@ -1268,16 +1310,18 @@
         if (groupTools) {
             groupTools.hidden = !can('manualGroup');
             byId('group-auto').disabled = byId('group-end').disabled = true;
-            byId('group-hint').textContent = '';
+            byId('group-hint').textContent = 'Talk selects one NPC for text and voice until Auto.';
         }
         chat.hidden = false;
         if (can('controlSet')) awaitControls();
-        byId('recipient').textContent = 'Talking to ' + data.name;
-        byId('recipient').title = data.name;
+        byId('recipient').textContent = byId('recipient').title = data.name;
         byId('composer').hidden = !can('send');
         byId('chat-continue').hidden = !can('chatContinue');
         byId('chat-halt').hidden = !can('chatHalt') || !can('chatAdvanced');
         byId('chat-advanced-toggle').hidden = !can('chatAdvanced');
+        // CHIM 4 keeps Delete Events with the other actions in the Advanced drawer.
+        if (can('chatAdvanced')) byId('chat-halt').after(byId('saved-tools'));
+        else byId('context-bar').after(byId('saved-tools'));
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
         showScene(intent !== 'talk' || !can('send'));
         showDescription(intent === 'scene');
@@ -1437,6 +1481,7 @@
         warning.textContent = '';
         syncSuggestions();
         byId('saved-result').textContent = result;
+        if (result && advanced.hidden && advanced.contains(options)) byId('controls-status').textContent = result;
     }
 
     function savedCommand(action, next, fields = {previous: savedRequest}) {
@@ -1446,7 +1491,7 @@
         clearSuggestions();
         const n = savedRequest = ++request;
         savedTimer = setTimeout(() => {
-            if (savedRequest === n) endSaved('Saved lines unavailable.');
+            if (savedRequest === n) endSaved('Events unavailable.');
         }, next === 'submitting' ? 28000 : 19000);
         command(action, fields, n);
     }
@@ -1457,12 +1502,12 @@
         // Give the warning and both confirmation buttons the full compact workspace.
         if (compactDrawers && options.hidden) {
             showScene(false);
-            showAdvanced(false);
+            if (!advanced.contains(options)) showAdvanced(false);
         }
         selectedCount = count;
         for (const n of counts) byId('last-' + n).setAttribute('aria-pressed', String(count === n));
         byId('saved-result').textContent = '';
-        warning.textContent = 'Checking saved lines...';
+        warning.textContent = 'Checking events...';
         options.hidden = offer.hidden = false;
         remove.hidden = true;
         savedToggle.setAttribute('aria-expanded', 'true');
@@ -1498,38 +1543,38 @@
     }
     deliberate(offer, 'selected', (bounds = offer.getBoundingClientRect()) => {
         offerBounds = bounds;
-        warning.textContent = 'Checking saved lines...';
+        warning.textContent = 'Checking events...';
         cancel.focus();
         savedCommand('savedOffer', 'offering');
     });
     deliberate(remove, 'armed', () => {
         if (!confirmationVisible() || performance.now() >= until || pendingSend || controlsBusy || disconnected) return endSaved();
-        warning.textContent = 'Deleting saved lines...';
+        warning.textContent = 'Deleting events...';
         cancel.focus();
         savedCommand('savedDelete', 'submitting');
     });
 
     function showSaved(data) {
         if (!savedRequest || data.request !== savedRequest || disconnected || pendingClose) return;
-        if (data.status === 'unavailable') return endSaved('Saved lines unavailable.');
+        if (data.status === 'unavailable') return endSaved('Events unavailable.');
         if (phase === 'submitting') {
-            if (data.status === 'deleted') return endSaved('Saved lines deleted. Local captions are unchanged.', false);
-            if (data.status === 'refreshFailed') return endSaved('Saved lines deleted. Reopen History to refresh.', false);
+            if (data.status === 'deleted') return endSaved('Events deleted. Local captions are unchanged.', false);
+            if (data.status === 'refreshFailed') return endSaved('Events deleted. Reopen History to refresh.', false);
             return endSaved(uncertain);
         }
         if (phase === 'selecting' && data.status === 'selected') {
             clearTimeout(savedTimer);
             phase = 'selected';
-            warning.textContent = 'Last ' + selectedCount + ' saved lines with ' + session.name + '. Local captions are separate.';
+            warning.textContent = 'Last ' + selectedCount + ' events with ' + session.name + '. Local captions are separate.';
             offer.disabled = false;
         } else if (phase === 'offering' && data.status === 'preview') {
             const n = data.found;
             if (!Number.isInteger(n) || n < 1 || n > selectedCount) return endSaved();
-            warning.textContent = 'Delete ' + n + ' saved ' + (n === 1 ? 'line' : 'lines') +
-                ' from your conversation with ' + session.name + '? Undo may be unavailable. Check Events > Recently deleted on the dashboard.';
+            warning.textContent = 'Press Confirm to delete the last ' + (n === 1 ? 'event.' : n + ' events.');
             offer.hidden = true;
             remove.hidden = false;
             cancel.focus();
+            options.scrollIntoView({block: 'nearest'});
             if (!confirmationVisible()) return endSaved();
             until = performance.now() + 4000;
             savedCommand('savedShown', 'showing');
@@ -1604,6 +1649,7 @@
     function changeGroup(action, fields) {
         if (pendingGroup || directRow === undefined || disconnected || pendingClose) return;
         pendingGroup = ++request;
+        groupFocus = document.activeElement;
         drawMembership();
         byId('group-hint').textContent = 'Confirming recipients...';
         command(action, fields, pendingGroup);
@@ -1613,19 +1659,28 @@
     function drawMembership() {
         if (!sceneRows.length) return;
         const names = groupRows.map(id => sceneRows[id - 1].name);
-        const header = directRow ? 'Talking to ' + sceneRows[directRow - 1].name :
+        // As in CHIM 4 the pill names who answers: one NPC, or Auto with the group in its tooltip.
+        byId('recipient').textContent = directRow ? sceneRows[directRow - 1].name : 'Auto';
+        byId('recipient').title = directRow ? sceneRows[directRow - 1].name :
             memberCount !== names.length ? 'Group members: ' + memberCount + ' (some unavailable)' :
-            names.length ? 'Group: ' + names.join(', ') : sceneRows[0].name + ' (group: nearby)';
-        byId('recipient').textContent = byId('recipient').title = header;
+            names.length ? 'Group: ' + names.join(', ') : 'Nearest NPC';
+        groupTools.querySelector('.group-count')?.replaceChildren('Group · ' + memberCount + ' of 6');
         byId('group-auto').setAttribute('aria-pressed', String(!directRow));
         byId('group-auto').disabled = !!pendingGroup || memberCount !== names.length;
         byId('group-end').disabled = !!pendingGroup || !memberCount;
+        // End Group disables while pending and hides at zero, so return its focus to Auto after the ack.
+        const endFocus = document.activeElement === byId('group-end') ||
+            (groupFocus === byId('group-end') && document.activeElement === document.body);
+        if (!memberCount && !pendingGroup && endFocus) byId('group-auto').focus();
+        if (!pendingGroup) groupFocus = null;
+        byId('group-end').hidden = !memberCount;
         if (memberCount !== names.length) byId('group-hint').textContent = 'Some members are unavailable. End group or choose Talk.';
         syncControls();
         byId('chat-target-list').querySelectorAll('.scene-row').forEach(row => {
             const id = Number(row.dataset.rid);
             const box = row.querySelector('input');
             box.checked = groupRows.includes(id);
+            row.querySelector('.scene-tag').hidden = !box.checked;
             box.disabled = !!pendingGroup || (!box.checked && memberCount >= 6);
             row.querySelector('.scene-direct').disabled = !!pendingGroup;
             row.querySelector('.scene-direct').setAttribute('aria-pressed', String(id === directRow));
@@ -1651,24 +1706,35 @@
             row.className = 'scene-row';
             row.dataset.rid = rid;
             const label = document.createElement('span');
-            label.textContent = name;
+            const shown = document.createElement('span');
+            shown.className = 'scene-name';
+            shown.textContent = name;
+            shown.title = name + tag;
+            label.append(shown);
             const detail = document.createElement('small');
-            const relation = (groupTools && can('manualGroup') ? 'Nearby' : rid === 1 ? 'Talking to' : 'Nearby · Inspect only') + tag;
+            // In group mode the Group tag says how the row takes part; only a duplicate name adds its number.
+            const relation = groupTools && can('manualGroup') ? tag.slice(3) : (rid === 1 ? 'Talking to' : 'Nearby · Inspect only') + tag;
             detail.textContent = [relation, role].filter(Boolean).join(' · ');
+            const member = document.createElement('span');
+            member.className = 'scene-tag';
+            member.textContent = 'Group';
+            member.hidden = true;
+            detail.append(member);
             label.append(detail);
             const button = document.createElement('button');
             button.className = 'scene-profile';
-            button.textContent = 'Profile';
-            button.setAttribute('aria-label', 'Profile · ' + name + ' · ' + relation);
+            button.textContent = '⋯';
+            button.title = 'Profile for ' + name;
+            button.setAttribute('aria-label', ['Profile', name, relation, role].filter(Boolean).join(' · '));
             button.hidden = !can('profileRefresh') || profile === false;
             button.onclick = () => {
                 if (writing || !dialog.hidden || !row.isConnected) return;
-                selected = {rid, button, focusRoleplay: destination === 'profile' && rid === 1,
+                selected = {rid, button, name: name + tag, focusRoleplay: destination === 'profile' && rid === 1,
                     focusLife: destination === 'lifeProfile' && rid === 1};
                 // Keep keyboard order aligned with the entry point, including after Back.
                 if (selected.focusRoleplay) settings.prepend(roleplaySection);
                 else settings.append(roleplaySection);
-                byId('profile-panel-target').textContent = [name, relation, role].filter(Boolean).join(' · ');
+                byId('profile-panel-target').textContent = name + tag;
                 dialog.hidden = false;
                 chat.setAttribute('aria-hidden', 'true');
                 byId('profile-close').focus();
@@ -1689,9 +1755,9 @@
                 direct.textContent = 'Talk';
                 direct.setAttribute('aria-label', 'Talk directly to ' + name + tag);
                 direct.onclick = () => changeGroup('groupTalk', {rid});
-                row.append(box, direct);
-            }
-            row.append(avatar, label, button);
+                // CHIM 4 row order: who, then the row's actions, then the group tick.
+                row.append(avatar, label, direct, button, box);
+            } else row.append(avatar, label, button);
             list.append(row);
         }
         syncControls();
@@ -1706,16 +1772,18 @@
             if (number !== pendingProfile || disconnected || pendingClose) return;
             writing = false;
             discardRoleplay.hidden = true;
-            byId('profile-close').textContent = 'Back';
+            profileCloseLabel('Back');
             if (!retrying) return readProfile(true);
             pendingProfile = 0;
-            byId('profile-refresh').disabled = false;
-            byId('profile-problem').textContent = 'Profile unconfirmed. Press Refresh.';
+            byId('profile-refresh').disabled = byId('profile-refresh').hidden = false;
+            byId('profile-problem').textContent = 'Profile unconfirmed. Press Read Again.';
         }, panelTimeout);
     }
 
     function readProfile(retrying = false) {
         if (!selected || writing) return;
+        // Read Again hides once the reply lands, so give focus a stable home first.
+        if (document.activeElement === byId('profile-refresh')) byId('profile-close').focus();
         discardRoleplay.hidden = true;
         revision = '';
         settings.hidden = settings.disabled = true;
@@ -1735,7 +1803,7 @@
         }
         discardRoleplay.hidden = true;
         writing = true;
-        byId('profile-close').textContent = 'Close Chat';
+        profileCloseLabel('Close Chat');
         settings.disabled = byId('profile-refresh').disabled = true;
         byId('profile-problem').textContent = 'Saving...';
         pendingProfile = ++request;
@@ -1775,18 +1843,20 @@
         discardRoleplay.hidden = true;
         const saved = writing;
         writing = false;
-        byId('profile-close').textContent = 'Back';
+        profileCloseLabel('Back');
         pendingProfile = 0;
         byId('profile-refresh').disabled = false;
         const data = reply.data;
         if (reply.state !== 'ready' || reply.problem || typeof data?.revision !== 'string' ||
             !data.revision.trim() || new TextEncoder().encode(data.revision).length > 256 || (saved && data.revision === revision) ||
             !Array.isArray(data.slots) || data.slots.length > 256 || !data.profile) {
-            byId('profile-problem').textContent = reply.problem || 'Could not confirm the profile. Press Refresh.';
+            byId('profile-problem').textContent = reply.problem || 'Could not confirm the profile. Press Read Again.';
+            byId('profile-refresh').hidden = false;
             return;
         }
         revision = data.revision;
-        byId('profile-problem').textContent = saved ? 'Saved' : data.profile.label;
+        byId('profile-problem').textContent = saved ? 'Saved' : '';
+        byId('profile-refresh').hidden = true;
         // Names only, as in CHIM 4. An ID is added only to a blank name or one that two profiles share.
         const labels = new Map([data.profile, ...data.slots].filter(slot => Number.isSafeInteger(slot?.id) &&
             (slot.id > 0 || slot === data.profile) && typeof slot.label === 'string')
@@ -1805,7 +1875,7 @@
         if (hint) hint.textContent = (data.locked ? 'This profile is read-only.' :
             !offered ? 'No profiles are available to choose from.' :
             !can('profileAssign') ? 'Profile selection is read-only in this menu.' :
-            'Changing this reassigns only this NPC.');
+            'Only affects ' + selected.name + '.');
         if (!Array.from(select.options).some(option => option.value === String(data.profile.id))) {
             const current = new Option(profileName(data.profile), String(data.profile.id));
             current.disabled = true;
@@ -1841,7 +1911,8 @@
         const available = roleplayFields.every(field =>
             typeof roleplay?.[field.dataset.roleplay] === 'string');
         roleplaySection.hidden = !can('profileRoleplay') || (!available && roleplay !== null);
-        byId('profile-access').textContent = roleplaySection.hidden ? 'Roleplay unavailable in this menu.' :
+        byId('profile-access').textContent = !can('profileRoleplay') ? 'Roleplay unavailable in this menu.' :
+            roleplaySection.hidden ? '' :
             roleplay === null ? 'Roleplay is too long to edit in game. Use the server dashboard.' :
             data.locked ? 'This profile is read-only.' : '';
         for (const field of roleplayFields) {
@@ -1858,8 +1929,9 @@
         byId('roleplay-save').disabled = !available;
         byId('roleplay-status').textContent = '';
         if (roleplayDirty()) {
+            byId('profile-refresh').hidden = available && !data.locked;
             byId('profile-problem').textContent = available && !data.locked ?
-                'Unsaved roleplay edits kept. Review before saving.' : 'Unsaved roleplay edits kept. Press Refresh to retry.';
+                'Unsaved roleplay edits kept. Review before saving.' : 'Unsaved roleplay edits kept. Press Read Again to retry.';
         }
         settings.hidden = false;
         settings.disabled = data.locked === true;
@@ -2136,7 +2208,7 @@
     };
 
     document.querySelectorAll('[data-close]').forEach(button => { button.onclick = () => requestClose(); });
-    // Keep profiles reachable while editing a scene description.
+    // Switch the Scene drawer between the NPC list and the Scene Note, starting each at the top.
     function showDescription(open) {
         const available = can('standingNoteRead') || !!note.value || !!note.dataset.saved;
         byId('description').hidden = !available;
@@ -2149,7 +2221,7 @@
         byId('description').setAttribute('aria-expanded', String(expanded));
         byId('show-npcs').setAttribute('aria-pressed', String(!expanded));
         if (expanded) byId('notes').scrollIntoView({block: 'nearest'});
-        else byId('chat-target-list').scrollTop = 0;
+        else drawer.querySelector('.scene-body').scrollTop = 0;
     }
 
     byId('context-toggle').onclick = () => showContext(byId('lines').classList.contains('collapsed'));
@@ -2220,13 +2292,16 @@
         const button = byId('chat-halt');
         if (!button.classList.contains('armed')) {
             button.classList.add('armed');
-            button.textContent = 'Press Again To Stop';
+            button.textContent = 'Confirm';
+            haltCovered = byId('controls-status').textContent;
+            byId('controls-status').textContent = haltPrompt;
             haltTimer = setTimeout(disarmHalt, 4000);
             return;
         }
         disarmHalt();
         command('chatHalt');
     };
+    byId('chat-halt').onblur = disarmHalt;
     byId('query').onclick = () => {
         if (pendingSend) command('query', {}, pendingSend);
     };

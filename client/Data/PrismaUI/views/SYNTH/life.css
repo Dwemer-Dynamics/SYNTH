@@ -23,15 +23,15 @@
 #life-panel button { color: var(--accent); min-height: 30px; }
 #life-panel [aria-selected=true] { background: var(--wash); border-color: var(--accent); }
 #life-close { font-size: 16px; padding: 0 7px; }
-#life-server { margin-left: auto; flex-shrink: 0; }
+#life-server { flex-shrink: 0; }
 #life-summary {
     display: flex;
-    gap: 6px;
     align-items: center;
     min-height: 44px;
     padding: 6px 16px;
     border-bottom: 1px solid var(--line);
 }
+#life-summary:has(> span:empty) { display: none; }
 #life-content { display: flex; flex-direction: column; min-height: 0; flex: auto; padding: 12px 16px; }
 #life-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 10px; font-size: 12px; }
 #life-heading label { font-family: Arial, sans-serif; font-weight: 600; letter-spacing: .06em; }
@@ -124,7 +124,7 @@
 #life-list article strong { display: block; }
 #life-list article :is(span, time, strong):empty { display: none; }
 #life-list p { white-space: pre-wrap; line-height: 1.45; }
-#life-older { display: block; margin: 10px auto; }
+#life-older { display: block; margin: 10px 0; }
 @container (max-width: 700px) {
     #life-summary { min-height: 36px; font-size: 12px; }
     #life-panel header { gap: 8px; padding: 8px; }
@@ -171,7 +171,6 @@
     overflow: hidden;
     flex: none;
 }
-.home #life-summary { flex: none; flex-wrap: wrap; }
 .home #life-server { max-width: 100%; }
 .home #life-list button { scroll-margin: 6px; }
 @media (max-width: 900px) {

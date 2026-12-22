@@ -115,10 +115,10 @@ struct HotkeyBinding final {
 };
 
 // `SYNTH.VoiceChat` keeps its original identifier although the control is now
-// labelled Push-to-Talk, so saved framework bindings still resolve.
+// labelled Push-To-Talk, so saved framework bindings still resolve.
 inline constexpr std::array<HotkeyBinding, 11> hotkey_bindings{{
     {"SYNTH.Chatbox", "TalkToNPC", "Chat"},
-    {"SYNTH.VoiceChat", "ToggleVoice", "Push-to-Talk"},
+    {"SYNTH.VoiceChat", "ToggleVoice", "Push-To-Talk"},
     {"SYNTH.HaltActions", "StopTalking", "Halt AI Actions"},
     {"SYNTH.Control", "SYNTHControl", "SYNTH Control"},
     {"SYNTH.OpenMicMute", "OpenMicMute", "Open Mic Mute"},
@@ -139,9 +139,9 @@ namespace detail {
 // mirrors SYNTH's INI for conflict checks and is never read back.
 inline constexpr Setting hotkeys_page[] = {
     {"Chat & Tools", "", "", "", SettingKind::section},
-    {"Start here: bind Chat or Push-to-Talk, plus SYNTH Control.",
+    {"Start here: bind Chat or Push-To-Talk, plus SYNTH Control.",
      "Open SYNTH > Controls to assign keys. All eleven start unbound. Chat opens text dialogue; "
-     "Push-to-Talk records while held. SYNTH Control chooses the chat mode and server model slot.",
+     "Push-To-Talk records while held. SYNTH Control chooses the chat mode and server model slot.",
      "", "", SettingKind::note},
     {"Change SYNTH keys here or in SYNTH_custom.ini.",
      "SYNTH reads its keys from SYNTH_custom.ini, and a change on this page is saved there. "
@@ -158,11 +158,11 @@ inline constexpr Setting hotkeys_page[] = {
      "eligible NPC within hearing range; pick another nearby NPC from the To: list before "
      "sending. Narrator and Injection Log chat modes select no NPC. Unbound by default.",
      "Hotkeys", "TalkToNPC", SettingKind::keybind, 0, 255, 1},
-    {"Push-to-Talk",
+    {"Push-To-Talk",
      "Hold to talk to the selected NPC. Unbound by default. Recording starts on press and is "
      "sent on release. The NPC is chosen when recording starts (your crosshair NPC, otherwise "
      "the nearest eligible NPC within hearing range) and does not change while you speak. "
-     "Narrator and Injection Log chat modes choose no NPC. Needs Enable Push-to-Talk on the "
+     "Narrator and Injection Log chat modes choose no NPC. Needs Enable Push-To-Talk on the "
      "Voice & Audio page.",
      "Hotkeys", "ToggleVoice", SettingKind::keybind, 0, 255, 1},
     {"Halt AI Actions",
@@ -244,11 +244,11 @@ inline constexpr Setting sound_page[] = {
      "Audio", "HeadTrackingReleaseSeconds", SettingKind::integer, 0, 60, 1},
     {"Microphone", "", "", "", SettingKind::section},
     {"Microphone",
-     "The recording device for Push-to-Talk and Open Mic. Windows Default follows the default input "
+     "The recording device for Push-To-Talk and Open Mic. Windows Default follows the default input "
      "device in Windows sound settings. A chosen device that is unplugged is not replaced by another.",
      "OpenMic", "MicrophoneDevice", SettingKind::microphone},
-    {"Enable Push-to-Talk",
-     "Allow the Push-to-Talk hotkey to record voice input. Set the key on the Controls page.",
+    {"Enable Push-To-Talk",
+     "Allow the Push-To-Talk hotkey to record voice input. Set the key on the Controls page.",
      "Input", "PushToTalkEnabled", SettingKind::toggle},
     {"Enable Open Mic",
      "Listen for speech during normal gameplay. The NPC is chosen when speech starts: your "

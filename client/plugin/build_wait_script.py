@@ -22,7 +22,7 @@ def digest(data):
 
 
 def controller_source(vr=False):
-    """VR binds orders and the confirmed inventory controller. Never ship unrelated unbound entry points."""
+    """VR binds orders, the confirmed inventory controller and its NPC actions. Never ship unrelated unbound entry points."""
     source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()
     if not vr:
         return source + (ROOT / 'papyrus/Source/FlatRoom.psc.inc').read_bytes()
@@ -35,7 +35,10 @@ def controller_source(vr=False):
     reset = b'Function ResetOrdersByFormId(String ticket) Global'
     orders = orders.replace(reset, reset + b'\n    VrInventoryReceiptReady(ticket)')
     inventory = (ROOT / 'papyrus/Source/VrInventory.psc.inc').read_bytes().replace(b'\r\n', b'\n')
-    return source.splitlines()[0] + b'\n\n' + orders + b'\n' + wait + b'\n' + inventory
+    # The VR NPC actions (VrNpcAction): the owned NPC action block without Sleep, which VR never runs.
+    npc = source[source.index(b'; Owned NPC actions'):source.index(b'; A meeting with the player')]
+    npc = npc[:npc.index(b'Function SleepByFormIds(')] + npc[npc.index(b"; The game's own recruitment"):]
+    return source.splitlines()[0] + b'\n\n' + orders + b'\n' + wait + b'\n' + inventory + b'\n' + npc
 
 
 def canonical(data, vr=False):
@@ -71,6 +74,8 @@ def canonical(data, vr=False):
     required = {'CurrentOrder', 'FinishedOrder', 'ObservedOrder', 'OrderByFormIds', 'ResetOrdersByFormId'}
     if vr:
         required |= {'VrWaitByFormIds', 'ResetVrWait', 'VrInventoryReceiptReady', 'ClaimVrInventory', 'FinishedVrInventory', 'VrInventoryByFormIds'}
+        required |= {'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'MoveToActorByFormIds', 'SurrenderByFormId',
+            'ReturnHomeByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds'}
     else:
         required |= {'Current', 'Finished', 'Observed', 'Apply', 'Reset', 'ApplyByFormIds', 'ResetByFormId',
             'RefreshByFormIds', 'HoldActor', 'ReleaseRestraint', 'ReleaseByFormIds', 'ObserveWaitState', 'CurrentAttack', 'FinishedAttack', 'AttackByFormIds',

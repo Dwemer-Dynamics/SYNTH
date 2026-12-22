@@ -8,7 +8,7 @@
             {
                 "Chat & Tools": [
                     ["Hotkeys.TalkToNPC", "Chat", "keybind", "Open text chat with your targeted or nearest NPC. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ToggleVoice", "Push-to-Talk", "keybind", "Hold to speak to your targeted or nearest NPC. Needs Enable Push-to-Talk on Voice & Audio. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ToggleVoice", "Push-To-Talk", "keybind", "Hold to speak to your targeted or nearest NPC. Needs Enable Push-To-Talk on Voice & Audio. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.StopTalking", "Halt AI Actions", "keybind", "Stop active AI speech, replies, and actions at once. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Open the SYNTH control menu. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Mute or unmute Open Mic for this session without saving. Unbound by default.", 0.0, 255.0, 1.0]
@@ -52,8 +52,8 @@
                     ["Audio.HeadTrackingReleaseSeconds", "Head Tracking Release", "integer", "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.", 0.0, 60.0, 1.0]
                 ],
                 "Microphone": [
-                    ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "Input device for Push-to-Talk and Open Mic. Press Refresh after plugging or unplugging a device."],
-                    ["Input.PushToTalkEnabled", "Enable Push-to-Talk", "toggle", "Allow the Push-to-Talk key on Controls to record your voice."],
+                    ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "Input device for Push-To-Talk and Open Mic. Press Refresh after plugging or unplugging a device."],
+                    ["Input.PushToTalkEnabled", "Enable Push-To-Talk", "toggle", "Allow the Push-To-Talk key on Controls to record your voice."],
                     ["OpenMic.Enabled", "Enable Open Mic", "toggle", "Listen for your voice automatically during gameplay."],
                     ["OpenMic.Muted", "Mute Open Mic", "toggle", "Saved preference to keep Open Mic muted. The Open Mic Mute key only mutes this session."],
                     ["OpenMic.Sensitivity", "Open Mic Sensitivity", "integer", "Volume needed to start recording. Higher values require louder speech.", 100.0, 10000.0, 100.0],
@@ -211,12 +211,15 @@
         render();
         const box = element('div', 'mcm-confirm');
         box.setAttribute('role', 'alertdialog');
-        box.setAttribute('aria-labelledby', 'mcm-question');
+        box.setAttribute('aria-labelledby', 'mcm-title');
+        box.setAttribute('aria-describedby', 'mcm-question');
+        const title = element('h2', '', 'Key Already In Use');
+        title.id = 'mcm-title';
         const question = element('span', '', keyName(code) + ' is used by ' + owner[1] +
             '. Go to that binding before assigning it to ' + target[1] + '?');
         question.id = 'mcm-question';
         const actions = element('div', 'mcm-control');
-        const visit = element('button', 'button secondary compact', 'Go To Binding');
+        const visit = element('button', 'button compact', 'Go To Binding');
         const cancel = element('button', 'button secondary compact', 'Cancel');
         visit.onclick = () => {
             keyConflict.visiting = true;
@@ -224,12 +227,11 @@
             focusBinding(owner);
         };
         cancel.onclick = cancelConflict;
-        actions.append(visit, cancel);
-        box.append(question, actions);
+        actions.append(cancel, visit);
+        box.append(title, question, actions);
         sections.before(box);
         hideHelp();
         cancel.focus();
-        box.scrollIntoView({ block: 'center' });
     }
 
     function focusBinding(binding) {
@@ -603,7 +605,7 @@
             const draft = drafts.get(key);
             const text = kind === 'keybind' ? keyName(draft) : kind === 'microphone' ?
                 confirmed.devices.find(d => d.id === draft)?.name || 'Disconnected device' :
-                typeof draft === 'number' ? numberText(key, kind, draft) : String(draft);
+                typeof draft === 'number' ? numberText(key, kind, draft) : typeof draft === 'boolean' ? (draft ? 'On' : 'Off') : String(draft);
             row.append(element('small', '', 'Unconfirmed change: ' + text));
         }
         return row;
@@ -652,10 +654,13 @@
             if (drafts.size && event.currentTarget === open) {
                 const box = element('div', 'mcm-confirm');
                 box.setAttribute('role', 'alertdialog');
-                box.setAttribute('aria-label', 'Discard unconfirmed changes?');
+                box.setAttribute('aria-labelledby', 'utilities-title');
+                box.setAttribute('aria-describedby', 'utilities-question');
+                const title = element('h2', '', 'Discard Unconfirmed Changes?');
+                title.id = 'utilities-title';
                 const actions = element('div', 'mcm-control');
-                const discard = element('button', 'button secondary compact', 'Discard And Open');
-                const cancel = element('button', 'button secondary compact', 'Cancel');
+                const discard = element('button', 'button compact', 'Discard And Open');
+                const cancel = element('button', 'button secondary compact', 'Keep Editing');
                 discard.onclick = leave;
                 cancel.id = 'cancel-utilities';
                 cancel.onclick = () => {
@@ -663,8 +668,10 @@
                     open.disabled = false;
                     open.focus();
                 };
-                actions.append(discard, cancel);
-                box.append(element('span', '', 'Discard unconfirmed local changes and open Utilities?'), actions);
+                actions.append(cancel, discard);
+                const question = element('span', '', 'Discard unconfirmed local changes and open Utilities?');
+                question.id = 'utilities-question';
+                box.append(title, question, actions);
                 open.disabled = true;
                 card.append(box);
                 hideHelp();
@@ -803,6 +810,8 @@
         clearTimeout(starTimer);
         starWork = null;
         conflict = false;
+        const closing = closeAfterDiscard && work.action === 'discard';
+        closeAfterDiscard = false;
         if (performance.now() >= work.deadline || data.ok !== true || data.bits !== work.bits || Object.keys(data).length !== 7) {
             // A recovery read can confirm either the old draft or this exact edit.
             unconfirmedBits = work.bits;
@@ -814,6 +823,7 @@
         }
         snapshot.draftSequence = work.sequence;
         draft = work.values;
+        if (closing && !dirtyGlobals()) return send('close');
         if (ticket && !display) {
             globalsTab.focus();
             return requestCommon();
@@ -884,19 +894,21 @@
     }
 
     const review = byId('global-review');
+    // Set by the review's Discard And Close until the discarded draft is confirmed.
+    let closeAfterDiscard = false;
 
     // Include switches hidden by search. The modal restores focus without rebuilding the draft.
     function reviewGlobals() {
         if (review.open) return;
         const changes = keys.filter(key => draft[key] !== snapshot.values[key]);
         const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
-        byId('review-summary').textContent = 'You have ' + changes.length +
-            (changes.length === 1 ? ' unsaved change.' : ' unsaved changes.') + ' Settings will stay open if you discard.';
+        byId('review-summary').textContent = (changes.length === 1 ? '1 unsaved change' : changes.length + ' unsaved changes') +
+            ' will be lost.';
         first.replaceChildren();
         rest.replaceChildren();
         changes.forEach((key, index) => {
             const item = element('li', '', switches[key]);
-            item.append(element('span', '', ' – Global Settings'));
+            item.append(element('span', '', ' · Global Settings'));
             (index < 3 ? first : rest).append(item);
         });
         more.hidden = !rest.childElementCount;
@@ -911,7 +923,12 @@
         byId('review-discard').onclick = () => {
             if (!review.open) return;
             review.close();
+            closeAfterDiscard = true;
             discardGlobals.click();
+            // A local discard finishes at once; a native draft closes once receiveDraft confirms it.
+            if (starWork) return;
+            closeAfterDiscard = false;
+            if (!dirtyGlobals()) send('close');
         };
         hideHelp();
         review.showModal();
@@ -1362,7 +1379,7 @@
         }
         if (knownProfiles) showAssignments(data.choices, data.overflow);
         message('Read-only · Select a result to see its full name and origin.');
-        byId('npc-count').textContent = total ? total + (total === 1 ? ' match' : ' matches') : 'No matches';
+        byId('npc-count').textContent = total ? total + (total === 1 ? ' NPC' : ' NPCs') : 'No NPCs match.';
         byId('npc-position').textContent = total ? 'Page ' + (1 + knownOffset / 6) + ' of ' + Math.ceil(total / 6) : '';
         npcBack.disabled = !knownOffset;
         npcNext.disabled = knownOffset + 6 >= total || knownOffset + 6 > 100000;
@@ -1571,7 +1588,7 @@
         };
         for (const [key, current] of Object.entries(group.fields)) {
             const mode = values.modes.find(item => 'mode' + item[0] === key);
-            if (mode) labels[key] = 'NPC chat · ' + mode[1];
+            if (mode) labels[key] = 'NPC Chat · ' + mode[1];
             const row = element('label', 'field');
             const control = element('select', '');
             controls.set(key, control);
@@ -1659,7 +1676,6 @@
         const summary = byId('profile-summary');
         summary.textContent = (assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
             profileName(current);
-        addEditor(summary, 'profile:' + profileRequest + ':' + row.id);
         // Profile placements come from the whole snapshot, independently of the stored model slot.
         for (let position = 1; position <= 4; position++) {
             const matches = profiles.filter(item => item.slot === position);
@@ -1669,9 +1685,10 @@
             if (matches.length === 1) value = '#' + matches[0].id + ' ' + matches[0].label.trim();
             const owner = element('span', '', value.trim());
             owner.title = owner.textContent;
-            placement.append(element('strong', '', 'Profile slot ' + position + ' '), owner);
+            placement.append(element('strong', '', 'Profile Slot ' + position + ' '), owner);
             summary.append(document.createElement('br'), placement);
         }
+        addEditor(summary, 'profile:' + profileRequest + ':' + row.id);
         // Reuse the loaded buttons while browsing so focus and scroll stay on the list.
         if (!reuseCards) {
             list.replaceChildren();
@@ -1708,7 +1725,7 @@
         detail.replaceChildren(element('h2', '', profileName(row)));
         const line = text => detail.append(element('p', '', text));
         detail.append(element('h3', '', 'Profile Core'));
-        line((row.slot ? 'Profile slot ' + row.slot : 'Unslotted') + ' · NPC default ' + (row.default ? 'Yes' : 'No'));
+        line((row.slot ? 'Profile Slot ' + row.slot : 'Unslotted') + ' · NPC default ' + (row.default ? 'Yes' : 'No'));
         detail.append(element('h3', '', 'Recollections'));
         line('Profile default ' + (row.memory ? 'on' : 'off') + ' unless overridden for an NPC.');
         line('Summarizes recent conversations for each NPC. The first update needs at least 5 eligible conversation summaries. Later updates need at least 10 new ones.');
@@ -1996,6 +2013,17 @@
         confirmed = null;
     });
     window.addEventListener('keydown', event => {
+        // Keep Tab inside an open MCM question; the page behind it is inert.
+        const question = document.querySelector('.mcm-confirm');
+        if (event.key === 'Tab' && question) {
+            const stops = [...question.querySelectorAll('button:enabled')];
+            const at = stops.indexOf(document.activeElement);
+            if (stops.length) {
+                event.preventDefault();
+                stops[at < 0 ? 0 : (at + (event.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+            }
+            return;
+        }
         // Holding Enter through a dialog transition must not activate the next button.
         if (event.repeat && (!globalPanel.hidden || knownActive) && document.activeElement.matches('button') &&
             (event.key === 'Enter' || event.key === ' ')) {
