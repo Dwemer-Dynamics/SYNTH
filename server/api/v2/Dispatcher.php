@@ -56,11 +56,11 @@ final class Dispatcher
                 $output->complete();
                 return;
             }
-            // `/place`: checked against the session, written in one transaction under the playthrough's lock, no request claim;
-            // a repeated request is refused as name_taken (LocationManager\LocationPlaceWire).
+            // `/place` and the Utilities Custom Location card: checked against the session, written in one transaction under the
+            // playthrough's lock, no request claim; a repeated create is refused as name_taken (LocationManager\LocationPlaceWire).
             if ($route === 'place_name') {
-                [$code, $detail] = $legacy(fn() => \Synth\Managers\LocationManager\LocationPlaceWire::handle($app->db, $event));
-                $output->ack($code, ['detail' => $detail]);
+                $answer = $legacy(fn() => \Synth\Managers\LocationManager\LocationPlaceWire::handle($app->db, $event));
+                $output->ack($answer[0], ['detail' => $answer[1]] + (isset($answer[2]) ? ['place_state' => $answer[2]] : []));
                 return;
             }
             $legacy(synthPlayer2HealthMarkGameActivity(...));

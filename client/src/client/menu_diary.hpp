@@ -5,41 +5,50 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <vector>
 
 namespace synth::client {
 
-// Owned by one flat wheel. Only the private result slot crosses the network lane.
+// Owned by one flat wheel. Only the private result slots cross the network lane.
 class MenuDiary final {
     using Clock = std::chrono::steady_clock;
     using Action = MenuBridgeCodec::DiaryAction;
+    using Kind = DiaryBookRead::Kind;
     struct Result {
-        std::optional<DiaryPage> page;
-        bool retryable{};
+        std::optional<DiaryBook> book;
         std::atomic_bool done{};
     };
-    std::shared_ptr<Result> pending_;
-    Clock::time_point deadline_{};
+    struct Slot {
+        std::shared_ptr<Result> result;
+        Clock::time_point deadline{};
+    };
+    Slot pending_, portrait_;
     Action action_;
     core::MenuBridge::Opening wheel_{};
-    // While pending this is the dispatched cursor. Only a confirmed failure can keep it.
-    std::uint64_t target_{};
-    std::uint64_t older_{}, newer_{};
+    // The rows of the last displayed diarist list and the list read that numbered them.
+    std::vector<Diarist> diarists_;
+    std::uint64_t list_{};
+    std::size_t next_portrait_{};
+    // The NPC whose book was read last, so a new list can say which row it moved to.
+    std::uint64_t read_actor_{};
 public:
     DiaryOpening opening;
 
     void back() {
-        pending_.reset();
+        pending_ = portrait_ = {};
         action_ = {};
-        target_ = 0;
         wheel_ = {};
-        older_ = newer_ = 0;
+        diarists_.clear();
+        list_ = 0;
+        next_portrait_ = 0;
+        read_actor_ = 0;
     }
 
     [[nodiscard]] bool active() const { return action_.request != 0; }
 
     [[nodiscard]] bool current(const DiaryOpening& now) const {
-        return opening.receipt && opening.receipt == now.receipt &&
-            (!opening.player || now.player) && (!opening.narrator || now.narrator);
+        return opening.receipt && opening.receipt == now.receipt && (!opening.player || now.player) &&
+            (!opening.narrator || now.narrator) && (!opening.npc || now.npc);
     }
 
     template<class Owner>
@@ -48,35 +57,25 @@ public:
             back();
             return true;
         }
-        if (pending_ || !argWheel.serial || (active() && argWheel != wheel_) || !current(owner.diary_opening()) ||
-            !(action.role == "player" ? opening.player : action.role == "narrator" && opening.narrator))
+        const bool list = action.role == "diarists", npc = action.role == "npc";
+        if (pending_.result || !argWheel.serial || (active() && argWheel != wheel_) || !current(owner.diary_opening()) ||
+            !(action.role == "player" ? opening.player : action.role == "narrator" ? opening.narrator : (list || npc) && opening.npc) ||
+            (npc && action.diarist > diarists_.size()))
             return false;
-        std::uint64_t cursor{};
-        if (action.direction != "latest") {
-            if (action.role != action_.role) return false;
-            if (action.direction == "retry") {
-                if (action.retryOf != action_.request || action.request <= action.retryOf) return false;
-                cursor = target_;
-            } else {
-                cursor = action.direction == "older" ? older_ : action.direction == "newer" ? newer_ : 0;
-            }
-            if (!cursor) return false;
-        }
+        // The shown rows stay valid until a new list succeeds; only its pending portrait stops.
+        if (list) portrait_ = {};
+        if (npc) read_actor_ = diarists_[action.diarist - 1].actor;
         action_ = action;
         wheel_ = argWheel;
-        target_ = cursor;
-        older_ = newer_ = 0;
-        deadline_ = Clock::now() + std::chrono::seconds{18};
-        pending_ = std::make_shared<Result>();
-        if (!owner.read_diary(DiaryRead{argWheel.generation.value(), action.request, action.role, cursor}, opening,
-                [slot = pending_](std::optional<DiaryPage> argPage, bool argRetryable) {
-                    slot->retryable = argRetryable;
-                    slot->page = std::move(argPage);
-                    slot->done.store(true, std::memory_order_release);
-                })) {
-            pending_->retryable = true;
-            pending_->done.store(true, std::memory_order_release);
-        }
+        auto slot = std::make_shared<Result>();
+        pending_ = {slot, Clock::now() + std::chrono::seconds{18}};
+        const DiaryBookRead read{list ? Kind::diarists : Kind::book, argWheel.generation.value(), action.request,
+            list ? std::string{} : action.role, npc ? diarists_[action.diarist - 1].actor : 0, action.offset};
+        if (!owner.read_diary_book(read, opening, [slot](std::optional<DiaryBook> argBook) {
+                slot->book = std::move(argBook);
+                slot->done.store(true, std::memory_order_release);
+            }))
+            slot->done.store(true, std::memory_order_release);
         return true;
     }
 
@@ -89,21 +88,55 @@ public:
             back();
             return false;
         }
-        if (!pending_) return true;
-        const bool expired = Clock::now() >= deadline_;
-        if (!expired && !pending_->done.load(std::memory_order_acquire)) return true;
-        auto result = std::move(pending_);
-        const auto* page = !expired && result->page ? &*result->page : nullptr;
-        if (page && (page->read.ticket != action_.request || page->read.role != action_.role ||
-                     page->read.cursor != target_ || page->read.generation != wheel_.generation.value())) return false;
-        if (expired || page || !result->retryable) target_ = 0;
-        reply = codec.diary_page(action_, page, target_ != 0);
-        if (reply.empty()) reply = codec.diary_page(action_, nullptr);
-        else if (page) {
-            older_ = page->older;
-            newer_ = page->newer;
+        if (pending_.result) {
+            const bool expired = Clock::now() >= pending_.deadline;
+            if (!expired && !pending_.result->done.load(std::memory_order_acquire)) return true;
+            auto result = std::exchange(pending_, {}).result;
+            const auto* book = !expired && result->book ? &*result->book : nullptr;
+            if (book && (book->read.ticket != action_.request || book->read.generation != wheel_.generation.value())) return false;
+            std::uint64_t keep{};
+            if (book && action_.role == "diarists")
+                for (std::size_t i = 0; i < book->diarists.size(); ++i)
+                    if (book->diarists[i].actor == read_actor_) keep = i + 1;
+            reply = codec.diary_page(action_, book, keep);
+            if (reply.empty()) reply = codec.diary_page(action_, nullptr);
+            else if (book && action_.role == "diarists") {
+                diarists_ = book->diarists;
+                list_ = action_.request;
+                next_portrait_ = 0;
+            }
+            return !reply.empty();
         }
-        return !reply.empty();
+        return portrait(owner, codec, reply);
+    }
+
+private:
+    // One portrait at a time after the list is shown; each row is read at most once per list.
+    template<class Owner>
+    bool portrait(Owner& owner, const MenuBridgeCodec& codec, std::string& reply) {
+        if (portrait_.result) {
+            // A portrait finished while a book read was pending still counts; only an unfinished one expires.
+            const bool done = portrait_.result->done.load(std::memory_order_acquire);
+            if (!done && Clock::now() < portrait_.deadline) return true;
+            auto result = std::exchange(portrait_, {}).result;
+            const auto* book = done && result->book ? &*result->book : nullptr;
+            if (!book || book->jpeg_base64.empty() || book->read.ticket != list_ || !list_ ||
+                next_portrait_ > diarists_.size() || book->read.actor != diarists_[next_portrait_ - 1].actor) return true;
+            reply = codec.diary_portrait(list_, next_portrait_, book->jpeg_base64);
+            return true;
+        }
+        if (!list_ || next_portrait_ >= diarists_.size()) return true;
+        const auto row = ++next_portrait_;
+        auto slot = std::make_shared<Result>();
+        portrait_ = {slot, Clock::now() + std::chrono::seconds{10}};
+        // A new list replaces this slot, so a late portrait of older rows is never shown.
+        const DiaryBookRead read{Kind::portrait, wheel_.generation.value(), list_, "npc", diarists_[row - 1].actor, 0};
+        if (!owner.read_diary_book(read, opening, [slot](std::optional<DiaryBook> argBook) {
+                slot->book = std::move(argBook);
+                slot->done.store(true, std::memory_order_release);
+            }))
+            slot->done.store(true, std::memory_order_release);
+        return true;
     }
 };
 

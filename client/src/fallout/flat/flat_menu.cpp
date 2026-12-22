@@ -528,6 +528,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 diary.opening = books;
                 allowed.player_diary = books.player;
                 allowed.narrator_diary = books.narrator;
+                allowed.npc_diary = books.npc;
             }
         }
         if (owner->connection_ready()) {
@@ -535,6 +536,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
             allowed.initialize = true;
             allowed.quest_stop = owner->quest_stop_readback().phase != utilities::QuestStopReadback::Phase::unavailable;
+            allowed.custom_location = owner->place_readback().phase != utilities::PlaceReadback::Phase::unavailable;
         }
         const bool utilities = opening_utilities;
         if (utilities && (!allowed.voice_ticket || owner->halting() ||
@@ -641,6 +643,29 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             }
         }
         close();
+        return true;
+    }
+    if (event.place) {
+        // The Custom Location card keeps the menu open; the answer reaches the page through the pump as placeState.
+        if (!owner->connection_ready() || target.session.is_cancelled() ||
+            scene->player().playthrough_id() != target.playthrough_id) {
+            codec.place_resend();
+            return false;
+        }
+        using Action = utilities::CustomLocation::Action;
+        const auto& press = *event.place;
+        utilities::CustomLocation::Request request{
+            press.action == "placeCreate" ? Action::create : press.action == "placeUpdate" ? Action::update
+                : press.action == "placeRemove" ? Action::remove : Action::look,
+            press.place, press.name, press.description,
+            press.radius <= 0xFFFFFFFFULL ? static_cast<std::uint32_t>(press.radius) : 1U, {}};
+        for (std::size_t begin = 0; begin < press.types.size();) {
+            const auto end = std::min(press.types.find(',', begin), press.types.size());
+            request.tags.emplace_back(press.types.substr(begin, end - begin));
+            begin = end + 1;
+        }
+        // A press the card cannot take now (busy, or for a place no longer shown) still gets the state shown again.
+        if (!owner->place_action(std::move(request))) codec.place_resend();
         return true;
     }
     if (event.settings) {
@@ -1723,7 +1748,8 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!view || serial != epoch) return {};
             for (const auto& card : {codec.initialize_progress(owner->initialize_readback()),
                                      codec.location_progress(owner->location_readback()),
-                                     codec.quest_stop_state(owner->quest_stop_readback())}) {
+                                     codec.quest_stop_state(owner->quest_stop_readback()),
+                                     codec.place_state(owner->place_readback())}) {
                 if (!card.empty() && !publish(epoch, card)) return failure();
                 if (!view || serial != epoch) return {};
             }

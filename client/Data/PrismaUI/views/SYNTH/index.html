@@ -19,6 +19,7 @@
         <header class="panel-header">
             <h2 id="diaries-title" class="panel-title">Diaries</h2>
             <div class="panel-controls">
+                <button id="player-diary" class="btn-refresh" type="button" aria-pressed="false" hidden>My Diary</button>
                 <button id="diaries-refresh" class="btn-refresh" type="button" title="Read the diaries again"><span aria-hidden="true">&#8635;</span> Refresh</button>
                 <button id="diaries-close" class="btn-close" type="button" title="Close (Esc)" aria-label="Close diaries">&times;</button>
             </div>
@@ -36,11 +37,10 @@
                     <button id="diaries-older" class="btn-retry" type="button" hidden>Older Entries</button>
                 </div>
                 <div id="loading-indicator" role="status" hidden><span class="loading-spinner"></span><span>Loading...</span></div>
-                <div id="empty-message" role="status" hidden><p>No entries in this diary yet.</p></div>
+                <div id="empty-message" role="status" hidden><p>No diaries yet. Use Write Diary on an NPC's wheel.</p></div>
                 <div id="error-message" role="status" hidden>
                     <p>Can't load diaries. Check the SYNTH server.</p>
-                    <button id="diaries-exact" class="btn-retry" type="button" hidden>Retry This Entry</button>
-                    <button id="diaries-retry" class="btn-retry" type="button">Load Latest Entry</button>
+                    <button id="diaries-retry" class="btn-retry" type="button">Retry</button>
                 </div>
             </div>
         </div>
@@ -153,9 +153,54 @@
                     <button id="quests-stop" aria-label="Stop all AI quests">Stop All</button>
                 </div>
             </section>
-            <!-- Custom Location (CHIM 4 screen 106) follows Stop AI Quests here, as the last card. -->
+            <!-- Custom Location (CHIM 4 screen 106), the last card: names the outdoor spot the player stands on. Unlike the cards above
+                 it keeps the menu open while the player types; the menu's Custom Location launcher opens Utilities on this card alone. -->
+            <section class="voice-card place-card" id="place-card" aria-labelledby="place-heading" hidden>
+                <h3 id="place-heading">Custom Location</h3>
+                <span>Save this outdoor spot as a location NPCs recognise. Works outdoors only.</span>
+                <div class="place-fields">
+                    <label for="place-name">Name</label>
+                    <input type="text" id="place-name" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Red Rocket Camp">
+                    <label for="place-size">Size</label>
+                    <select id="place-size" aria-describedby="place-size-help">
+                        <option value="512">Small (a camp)</option>
+                        <option value="1024" selected>Medium (a homestead)</option>
+                        <option value="2048">Large (a settlement)</option>
+                        <option value="4096">Very Large (a town)</option>
+                    </select>
+                    <p id="place-size-help" class="place-hint">How far around this spot still counts as the location.</p>
+                    <fieldset id="place-types" aria-describedby="place-types-help">
+                        <legend>Type</legend>
+                        <label><input type="checkbox" name="place-type" value="home"> Home</label>
+                        <label><input type="checkbox" name="place-type" value="camp"> Camp</label>
+                        <label><input type="checkbox" name="place-type" value="settlement"> Settlement</label>
+                        <label><input type="checkbox" name="place-type" value="city"> City</label>
+                        <label><input type="checkbox" name="place-type" value="bar"> Bar</label>
+                        <label><input type="checkbox" name="place-type" value="shop"> Shop</label>
+                        <label><input type="checkbox" name="place-type" value="farm"> Farm</label>
+                        <label><input type="checkbox" name="place-type" value="landmark"> Landmark</label>
+                    </fieldset>
+                    <p id="place-types-help" class="place-hint">Optional. NPCs hear the types with the name.</p>
+                    <label for="place-description">Description</label>
+                    <textarea id="place-description" maxlength="1000" rows="2" placeholder="A rusted truck stop with a workbench by the garage."></textarea>
+                </div>
+                <div class="place-readback" role="group" aria-labelledby="place-readback-label">
+                    <span id="place-readback-label">Saved Here</span>
+                    <p id="place-here">Looking for a custom location here...</p>
+                    <p id="place-detail" class="tool-counts"></p>
+                    <div class="row">
+                        <button id="place-rename" aria-describedby="place-here" disabled>Save Changes</button>
+                        <button id="place-remove" aria-describedby="place-here" disabled>Remove</button>
+                    </div>
+                    <p id="place-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                </div>
+                <div class="row place-save">
+                    <button id="place-create">Save Location</button>
+                </div>
+                <p id="place-usage" class="tool-counts"></p>
+            </section>
         </div>
-        <footer>Each action closes this menu and runs while you play. Stop keeps what was already sent.</footer>
+        <footer id="utilities-footer">Each action closes this menu and runs while you play. Stop keeps what was already sent.</footer>
     </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">

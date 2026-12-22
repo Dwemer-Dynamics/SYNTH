@@ -1,11 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://synth.local/protocol/v2/schemas/place-name.schema.json",
-  "title": "SYNTH v2 /place: name the spot the player stands on (rides rpc.game, granted by status place_names)",
+  "title": "SYNTH v2 /place and the Custom Location card: name, look up, change or remove the spot the player stands on (rides rpc.game, granted by status place_names; actions by place_editor)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["name"],
   "properties": {
+    "action": {
+      "$comment": "Absent: /place, answered place_named or place_refused. Present: the Utilities Custom Location card, answered place_result (with place_state) or place_refused.",
+      "enum": ["look", "create", "update", "remove"]
+    },
+    "place_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
     "name": {
       "type": "string",
       "minLength": 1,
@@ -13,15 +21,85 @@
       "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\s\\u0000-\\u001F\\u007F][^\\u0000-\\u001F\\u007F]*$"
     },
     "description": {
+      "$comment": "An empty description on update clears it. Line breaks are allowed only from the card.",
       "type": "string",
       "maxLength": 1000,
-      "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+      "pattern": "^[^\\u0000-\\u0009\\u000B-\\u001F\\u007F]*$"
+    },
+    "radius": {
+      "type": "number",
+      "minimum": 256,
+      "maximum": 20000
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/tag"}
     }
   },
+  "allOf": [
+    {
+      "if": {"not": {"required": ["action"]}},
+      "then": {
+        "required": ["name"],
+        "not": {"anyOf": [{"required": ["place_id"]}, {"required": ["radius"]}, {"required": ["tags"]}]},
+        "properties": {"description": {"pattern": "^[^\\u0000-\\u001F\\u007F]*$"}}
+      }
+    },
+    {
+      "if": {"required": ["action"], "properties": {"action": {"const": "look"}}},
+      "then": {"not": {"anyOf": [{"required": ["place_id"]}, {"required": ["name"]}, {"required": ["description"]}, {"required": ["radius"]}, {"required": ["tags"]}]}}
+    },
+    {
+      "if": {"required": ["action"], "properties": {"action": {"const": "create"}}},
+      "then": {"required": ["name"], "not": {"required": ["place_id"]}}
+    },
+    {
+      "if": {"required": ["action"], "properties": {"action": {"const": "update"}}},
+      "then": {"required": ["place_id"], "anyOf": [{"required": ["name"]}, {"required": ["description"]}, {"required": ["radius"]}, {"required": ["tags"]}]}
+    },
+    {
+      "if": {"required": ["action"], "properties": {"action": {"const": "remove"}}},
+      "then": {"required": ["place_id"], "not": {"anyOf": [{"required": ["name"]}, {"required": ["description"]}, {"required": ["radius"]}, {"required": ["tags"]}]}}
+    }
+  ],
   "$defs": {
+    "tag": {
+      "$comment": "The Custom Location types (server LocationPlaces::CUSTOM_TAGS).",
+      "enum": ["home", "camp", "settlement", "city", "bar", "shop", "farm", "landmark"]
+    },
     "refusal": {
-      "$comment": "The detail of a place_refused status. The detail of place_named is the stored place name.",
-      "enum": ["bad_body", "unavailable", "no_game", "no_position", "interior", "name_taken", "limit"]
+      "$comment": "The detail of a place_refused status. The detail of place_named is the stored place name; the detail of place_result is place_state.outcome.",
+      "enum": ["bad_body", "unavailable", "no_game", "no_position", "interior", "name_taken", "limit", "not_found"]
+    },
+    "state": {
+      "$comment": "status place_state: the place whose radius holds the player's spot after the action (null for none), and how many places the playthrough holds of how many.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "here", "count", "limit"],
+      "properties": {
+        "outcome": {"enum": ["found", "none", "created", "updated", "removed"]},
+        "here": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["place_id", "name", "tags", "description", "radius"],
+              "properties": {
+                "place_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+                "name": {"type": "string", "minLength": 1, "maxLength": 80},
+                "tags": {"type": "array", "maxItems": 8, "uniqueItems": true, "items": {"$ref": "#/$defs/tag"}},
+                "description": {"oneOf": [{"type": "null"}, {"type": "string", "maxLength": 1000}]},
+                "radius": {"type": "number", "minimum": 256, "maximum": 20000}
+              }
+            }
+          ]
+        },
+        "count": {"type": "integer", "minimum": 0, "maximum": 64},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 64}
+      }
     }
   }
 }

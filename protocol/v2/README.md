@@ -242,6 +242,21 @@ needs the active load of the named playthrough (`409 session_not_active` otherwi
 
 Continue Speaking adds nothing to the wire: the client sends the existing `external_reaction` trigger to the addressed NPC.
 
+## In-game Diaries reads (2026-12-22)
+
+`POST /api/v1/diary/page` answers the flat client's Diaries book. Bodies are JSON objects named by `type`;
+`schemas/diary-page.schema.json` covers requests and answers, and `fixtures/diary/` holds examples. Each body names the
+acknowledged flat context (`session_id`, `playthrough_id`, `context_request_id`, `generation`, `context_sequence`) and a
+`request_id`; every answer echoes the request. A context that is not the load's newest completed one returns 409.
+
+- `diary.diarists`: up to 100 NPCs with journals visible on this load, newest writer first, each with `actor` (its native
+  identity), `name` (from its latest journal), `entries` and `latest` (Fallout date). Needs `diary.manual.npc`.
+- `diary.book` (`role` player, narrator or npc; `actor` the diarist for npc, else 0; `offset` 0 to 100000): up to ten
+  entries newest first with `date`, `time`, `reason`, `topic` and `content`, and `more` while older entries remain. A page
+  stops early past 128 KiB of text.
+- `diary.portrait` (`actor`): the diarist's saved NPC portrait as a JPEG thumbnail of at most 128 by 192, or null.
+- `diary.page` (`role` player or narrator, `cursor`): one entry and its neighbours, for the SYNTH Control menu.
+
 ## NPC daily routines and Go To Place (2026-12-11)
 
 `npc.schedules` is a flat v2 capability; the server refuses a VR or v1 event that lists it. To such a game every

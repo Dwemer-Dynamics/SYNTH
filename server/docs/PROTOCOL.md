@@ -933,6 +933,13 @@ token, and the client sends the event only after that grant. The answer is one s
 name) or place_refused (detail: unavailable, bad_body, no_game, no_position, interior, name_taken or limit). A client older
 than the field rejects an init status that carries it, so client and server ship together. Nothing calls a model.
 
+Custom Location card (V219): the same event with an action, granted by place_editor: true beside place_names. look (no
+other field), create (name, description?, radius 256 to 20000, tags?), update (place_id and at least one of name,
+description, radius, tags; an empty description clears it) and remove (place_id). tags are at most 8 of home, camp,
+settlement, city, bar, shop, farm and landmark. The answer is place_result (detail: the outcome) with place_state {outcome:
+found, none, created, updated or removed; here: the place whose radius holds the player's spot, or null; count; limit}, or
+place_refused (also not_found). place_state is only ever sent with place_result.
+
 Flat sessions that register context.reading_events receive status.reading_events and may send one
 optional context.reading_event: the bounded title and text of something the player read. The server
 stores one history row for the target NPC only; paper notes are never sent; nothing is summarized, truncation is flagged, and VR is rejected. See

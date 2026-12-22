@@ -42,6 +42,12 @@ and map position, cleared/discovered state per playthrough). Design: [`docs/LOCA
   session is active at the event's generation, calls `LocationPlaces::here()` for the session's playthrough with that
   session's game, and answers one status: `place_named` with the stored name, or `place_refused` with `unavailable`,
   `bad_body`, `no_game`, `no_position`, `interior`, `name_taken` or `limit`. No request claim; a repeat is `name_taken`.
+  The Utilities Custom Location card (V219, CHIM 4 screen 106) sends the same event with an `action`: `look` (`at()`, the
+  place whose radius holds the player's spot), `create` (`here()` with a size and types), `update` (`update()` from the game,
+  with no revision) or `remove`. It is granted as `place_editor` beside `place_names`. The answer is `place_result` (detail:
+  the outcome) with `place_state` {outcome, here, count, limit}, or `place_refused` (also `not_found`). Types are
+  `LocationPlaces::CUSTOM_TAGS` (home, camp, settlement, city, bar, shop, farm, landmark), stored in `core_location_place.tags`
+  and named in the prompt's named-place line.
 
 Limit: the context carries no exact player position, so the "player is at" test uses the nearby line's anchor: the current
 place's catalog position, or outdoors the nearest observed actor within 2000 units. With no actor that close outdoors, the

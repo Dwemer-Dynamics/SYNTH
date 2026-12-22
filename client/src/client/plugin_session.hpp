@@ -53,6 +53,7 @@
 #include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
 #include "features/utilities/InitializeSynth.h"
+#include "features/utilities/CustomLocation.h"
 #include "net/winhttp_notify_transport.hpp"
 #include "net/winhttp_transport.hpp"
 #include "core/config.hpp"
@@ -601,6 +602,34 @@ public:
                 } catch (const std::exception&) {}
                 if (diary_receipt(token) != receipt) return publish(std::nullopt, false);
                 publish(std::move(page), retryable);
+            }) == tasks::SubmitResult::accepted;
+    }
+
+    // The Diaries book: the diarist list, a book page or a diarist portrait, bound to the opening's exact receipt.
+    [[nodiscard]] bool read_diary_book(DiaryBookRead read, const DiaryOpening& opening,
+                                       std::function<void(std::optional<DiaryBook>)> publish) {
+        const auto token = cancellation_.token();
+        const auto receipt = diary_receipt(token).value_or(SynthClient::ContextReceipt{});
+        const auto allowed = client_.diary_opening(receipt);
+        const auto granted = [&](std::string_view role) {
+            return role == "player" ? allowed.player && opening.player :
+                role == "narrator" ? allowed.narrator && opening.narrator : role == "npc" && allowed.npc && opening.npc;
+        };
+        if (!receipt || receipt != opening.receipt || read.generation != receipt->generation.value() ||
+            !granted(read.kind == DiaryBookRead::Kind::diarists ? "npc" : read.role)) return false;
+        read.sequence = receipt->sequence;
+        read.context_request_id = receipt->context_request_id;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token,
+            [this, read = std::move(read), receipt, token, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<DiaryBook> book;
+                try {
+                    const auto [status, body] = client_.post_chat_panel("diary/page",
+                        read.encode(receipt->playthrough_id, receipt->session_id), receipt, token);
+                    if (status == 200) book = DiaryBook::decode(body, read, receipt->playthrough_id, receipt->session_id);
+                } catch (const std::exception&) {}
+                if (diary_receipt(token) != receipt) return publish(std::nullopt);
+                publish(std::move(book));
             }) == tasks::SubmitResult::accepted;
     }
 
@@ -1529,6 +1558,10 @@ public:
     // Any thread: the Utilities Stop AI Quests card (control.ai_quests). The answer arrives on a network worker.
     bool stop_ai_quests() { return server_control_.request_ai_quest_stop(); }
     [[nodiscard]] utilities::QuestStopReadback quest_stop_readback() const { return server_control_.ai_quest_stop(); }
+
+    // Game thread: the Utilities Custom Location card (place_editor). The answer arrives on a network worker.
+    bool place_action(utilities::CustomLocation::Request request) { return custom_location_.start(std::move(request)); }
+    [[nodiscard]] utilities::PlaceReadback place_readback() const { return custom_location_.readback(); }
 
     [[nodiscard]] bool request_control(std::string setting = "status", std::string value = "") {
         return server_control_.request(std::move(setting), std::move(value));
@@ -3294,6 +3327,8 @@ private:
     // first.
     NamedPlaceCommand named_places_{{client_, network_, terminal_, cancellation_.token(),
         [this](std::string message) { push_notification(std::move(message)); }}};
+    // The Utilities Custom Location card. Same borrowing and lifetime as named_places_.
+    utilities::CustomLocation custom_location_{{client_, network_, terminal_, cancellation_.token()}};
     // Borrows configuration, client, network lane, response accounting, context publication and the
     // terminal flag. Its network tasks and progress bindings capture it and its callbacks capture this
     // session; ~PluginSession joins the network lane first. Native visits run only in its game-thread
