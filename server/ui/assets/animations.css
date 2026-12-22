@@ -1,0 +1,24 @@
+/* Animations (templates/animations.twig): CHIM's gesture catalog on the SYNTH library styles (library.css). */
+.animations-page .anim-toolbar { padding: 12px 14px; border: 1px solid var(--synth-border); border-radius: var(--synth-radius); background: var(--synth-surface-1); }
+.animations-page .library-filter-label { color: var(--synth-accent); white-space: nowrap; }
+.animations-page .library-filter-buttons button[aria-pressed="true"] { background: var(--synth-accent-selected) !important; border-color: var(--synth-accent) !important; color: var(--synth-accent) !important; }
+.animations-page .library-search-row { justify-content: flex-end; padding-top: 10px; border-top: 1px solid var(--synth-border); }
+.animations-page .library-search { flex: 0 1 460px; }
+.animations-page .anim-count { margin: 15px 0 10px; color: var(--synth-text-muted); font-size: .9em; }
+.animations-page .anim-count strong { color: var(--synth-accent); font-weight: 600; }
+.animations-page .anim-entries { min-width: 860px; table-layout: fixed; }
+.animations-page .anim-entries tr[hidden] { display: none !important; }
+.animations-page .anim-entries th[scope="row"] { text-align: left; font-weight: normal; }
+.animations-page .anim-variant-name, .animations-page .anim-cue-label { display: block; font-weight: 600; }
+.animations-page .anim-sub { display: block; color: var(--synth-text-muted); font-size: .78rem; overflow-wrap: anywhere; }
+.animations-page .anim-state { margin: 12px 0; padding: 14px 16px; border: 1px solid var(--synth-border); border-radius: var(--synth-radius); background: var(--synth-surface-1); }
+.animations-page .anim-state[hidden] { display: none; }
+.animations-page .library-filters { flex-direction: column; gap: 8px; }
+.animations-page .library-filter { flex-wrap: nowrap; align-items: start; gap: 4px 10px; }
+.animations-page .library-filter-label { padding-top: 5px; }
+.animations-page .library-filter-buttons button, .animations-page .library-search button { min-height: 28px !important; margin: 0 !important; padding: 2px 8px !important; font-size: .8rem; }
+.animations-page .anim-entries :is(th, td) { overflow-wrap: anywhere; }
+.animations-page .anim-variant-name { color: var(--synth-text); }
+.animations-page .anim-entries .synth-pill { display: inline-block; width: auto; }
+.animations-page .anim-entries .synth-pill { background: var(--synth-surface-2) !important; border: 1px solid var(--synth-border) !important; color: var(--synth-text) !important; padding: 1px 8px; }
+.animations-page .anim-variant-name { word-break: break-all; }

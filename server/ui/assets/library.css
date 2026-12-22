@@ -45,6 +45,13 @@
 .library-page .library-chip { padding: 1px 6px; border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-pill); font-size: .75rem; }
 .library-page .library-chip.is-deny { border-color: var(--synth-danger); color: var(--synth-danger); }
 
+/* CHIM's count bar (library-list.js): range and total highlighted on the left, page and Refresh on the right. */
+.library-page .library-count { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--synth-space-2) var(--synth-space-4); margin: var(--synth-space-3) 0; }
+.library-page .library-count strong { color: var(--synth-accent); }
+.library-page .library-count button.library-refresh { min-height: 0 !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; color: var(--synth-accent) !important; font: inherit !important; text-decoration: underline; cursor: pointer; }
+.library-page .library-source-manual { border-color: var(--synth-accent); color: var(--synth-accent); }
+/* Vertical column dividers, as CHIM's library tables. */
+.library-page .library-table :is(th, td) + :is(th, td) { border-left: 1px solid var(--synth-border-soft); }
 .library-page .library-pager { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--synth-space-2); margin: var(--synth-space-4) 0; }
 .library-page .library-pager .is-active { border-color: var(--synth-accent); color: var(--synth-accent); }
 
@@ -92,3 +99,11 @@
     .library-page:is(.biographies-page, .descriptions-page) .library-card:nth-child(2) > summary h2 { font-size: 1.2rem; }
     .library-page.biographies-page #entries { font-size: 1.1rem; }
 }
+
+/* WP3: CHIM's library rows. Item names read as plain text; the biography Details box opens the template. */
+.library-page .library-name { overflow-wrap: anywhere; min-width: 120px; }
+.library-page .bio-details { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 8px; text-align: left; font-size: .8rem; }
+.library-page .bio-details small { color: var(--synth-accent); }
+.library-page .library-chip { padding: 2px 5px; border: 0; border-radius: 3px; background: var(--synth-accent-selected); color: var(--synth-accent); font-size: .7rem; }
+/* CHIM's letter row fits one line at desktop width. */
+.library-page .library-filter-buttons[data-library-letters] button { min-width: 22px; min-height: 26px !important; padding: 2px 5px !important; }
