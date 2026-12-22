@@ -549,8 +549,9 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         itemNpcChoices.clear();
         if (!utilities && owner->connection_ready() && owner->object_npcs_ready()) {
             std::vector<std::string> labels;
+            const auto scan = core::scan_talking_object(*scene);
             for (const auto& item : owner->item_npc_choices(*scene)) {
-                const bool aimed = labels.empty() && item.looking_at && item.distance <= core::talking_object_look_range;
+                const bool aimed = labels.empty() && scan.object && scan.object->identity == item.identity;
                 // About 70 game units to the metre.
                 const auto metres = std::max<long long>(1, std::llround(item.distance / 70.0));
                 labels.push_back(item.display_name + (item.held ? " (held)" : aimed ? " (aimed at)"

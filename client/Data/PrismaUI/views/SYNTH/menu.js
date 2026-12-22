@@ -821,6 +821,7 @@
         window.synthDropdown?.close(false);
         master.classList.add('item-npc-open');
         itemNpc.panel.hidden = false;
+        showHelp();
         const any = itemNpc.items.length > 0;
         itemNpc.itemField.hidden = !any;
         itemNpc.missing.hidden = any;
@@ -849,6 +850,7 @@
         itemNpc.pending = 0;
         itemNpc.create.disabled = itemNpc.items.length === 0;
         itemNpcStatus(data.message.slice(0, 300));
+        if (!itemNpc.panel.hidden) (itemNpc.create.disabled ? itemNpc.name : itemNpc.create).focus();
     }
 
     byId('object-npc-back').onclick = () => {
@@ -1417,7 +1419,9 @@
     // Keep pointer help temporary so keyboard navigation restores the focused hint.
     function showHelp(node) {
         byId('hover-description').textContent = node?.closest('[data-help]')?.dataset.help ||
-            document.activeElement?.dataset.help || 'Choose a shortcut or return to the NPC wheel.';
+            document.activeElement?.dataset.help ||
+            // Item NPC shows no default line, as in CHIM 4.
+            (master.classList.contains('item-npc-open') ? '' : 'Choose a shortcut or return to the NPC wheel.');
     }
     master.onmouseover = event => showHelp(event.target);
     master.onmouseleave = () => showHelp();

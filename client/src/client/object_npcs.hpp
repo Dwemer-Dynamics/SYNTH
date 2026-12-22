@@ -185,7 +185,8 @@ public:
         std::vector<core::TalkingObjectCandidate> out;
         const auto eligible = [&](const core::TalkingObjectCandidate& candidate) {
             if (candidate.kind != core::TalkingObjectKind::item || candidate.identity.runtime_created() ||
-                candidate.display_name.empty() || (!candidate.held && candidate.distance > menu_item_range)) return false;
+                candidate.display_name.empty() || !json::detail::valid_utf8(candidate.display_name) ||
+                (!candidate.held && candidate.distance > menu_item_range)) return false;
             const auto binding = wire(candidate.identity);
             if (std::ranges::find(talking_objects, binding) != talking_objects.end()) return false;
             std::scoped_lock lock{mutex_};
@@ -478,6 +479,7 @@ private:
     // (busy_ is then released by the dropped task).
     [[nodiscard]] bool submit(const core::RuntimeSnapshot& snapshot, Command command, const core::TalkingObjectCandidate& item,
                               const protocol_native::NarratorObjectRef& binding) {
+        auto release = std::make_shared<Release>(busy_);
         char form_id[11]{};
         std::snprintf(form_id, sizeof(form_id), "0x%08X", item.form_id);
         const auto playthrough = snapshot.player().playthrough_id();
@@ -485,7 +487,7 @@ private:
         const auto ref_form_id = item.form_id;
         return network_.try_submit("network", tasks::TaskClass::background,
             tasks::TaskLanes::Clock::now() + std::chrono::seconds{30}, session_,
-            [this, release = std::make_shared<Release>(busy_), actor = std::move(actor), binding, playthrough,
+            [this, release = std::move(release), actor = std::move(actor), binding, playthrough,
              bio = std::move(command.bio), is_private = command.is_private, voice_id = std::move(command.voice_id),
              ref_form_id](const core::CancellationToken& cancellation) {
                 if (!stopped(cancellation))
