@@ -40,7 +40,7 @@ The plugin refuses to run on any other build.
 | Lane | Package | Game | Script extender | Also install |
 |---|---|---|---|---|
 | Flat | `SYNTH-FO4.zip` | Fallout 4 `1.11.240` | F4SE `0.7.9` | Address Library for F4SE Plugins (1.11.240) |
-| VR | `SYNTH-FO4VR.zip` | Fallout 4 VR `1.2.72` | F4SEVR `0.6.21` | VR Address Library `v1.13.1` |
+| VR | `SYNTH-FO4VR.zip` | Fallout 4 VR `1.2.72` | F4SEVR `0.6.21` | VR Address Library `v1.14.0` |
 
 Optional on the flat lane: **F4SE Menu Framework** adds native SYNTH pages (Hotkeys, Auto
 Activate, Behavior, Sound, Tools). SYNTH ships no MCM config. Without the framework, and always
