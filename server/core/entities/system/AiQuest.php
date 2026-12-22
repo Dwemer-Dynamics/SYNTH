@@ -56,6 +56,12 @@ final class AiQuest
         return AiQuestDao::current()->stopAll($verifiedSession, $fingerprint, $token);
     }
 
+    /** The game's Stop AI Quests: stopped count, or null when the asking session is not the loaded game. */
+    public static function stopAllForGame(string $sessionId, int $generation): ?int
+    {
+        return AiQuestDao::current()->stopAllForGame($sessionId, $generation);
+    }
+
     public static function delete(string $playthroughId, string $questId): bool
     {
         return AiQuestDao::current()->delete($playthroughId, $questId);

@@ -120,18 +120,19 @@
     border: 1px solid var(--line);
     background: var(--surface-raised);
 }
-#utilities .voice-card > :is(span, #voice-status) { grid-area: 1 / 2; }
-#utilities .voice-card:has(#voice-status:not(:empty)) > span, #voice-status:empty, #voice-counts:empty { display: none; }
+#utilities .voice-card[hidden] { display: none; }
+#utilities .voice-card > :is(span, .tool-status) { grid-area: 1 / 2; }
+#utilities .voice-card:has(.tool-status:not(:empty)) > span, #utilities .tool-status:empty, #utilities .tool-counts:empty { display: none; }
 #utilities .voice-card .row { grid-area: 1 / 3; }
 #utilities .voice-card .row > button { min-width: 106px; }
-#voice-progress, #voice-counts { grid-column: 1 / -1; }
+#utilities :is(.tool-progress, .tool-counts) { grid-column: 1 / -1; }
 @media (max-height: 800px) {
     .enlarged #utilities .tools { padding-block: 8px; gap: 8px; }
     .enlarged #utilities .tools button { padding-block: 6px; }
 }
-#voice-status { overflow-wrap: anywhere; font-size: 14px; line-height: 20px; }
-#voice-counts { font-size: 14px; line-height: 20px; color: var(--muted); }
-#voice-progress {
+#utilities .tool-status { overflow-wrap: anywhere; font-size: 14px; line-height: 20px; }
+#utilities .tool-counts { font-size: 14px; line-height: 20px; color: var(--muted); }
+#utilities .tool-progress {
     width: 100%;
     min-width: 0;
     height: 10px;
@@ -140,9 +141,9 @@
     background: transparent;
     accent-color: var(--accent);
 }
-#voice-progress::-webkit-progress-bar { background: rgba(var(--fo-rgb), .08); }
-#voice-progress::-webkit-progress-value { background: var(--fo); }
-#voice-progress::-moz-progress-bar { background: var(--fo); }
+#utilities .tool-progress::-webkit-progress-bar { background: rgba(var(--fo-rgb), .08); }
+#utilities .tool-progress::-webkit-progress-value { background: var(--fo); }
+#utilities .tool-progress::-moz-progress-bar { background: var(--fo); }
 #utilities .tools button:disabled { opacity: .55; }
 #utilities .tools .row { gap: 6px; min-width: 106px; }
 #utilities .tools button { flex: auto; padding: 12px 3px; font-size: 14px; line-height: 22px; white-space: nowrap; }
@@ -162,7 +163,7 @@
 @media (max-width: 630px) {
     #utilities .voice-card { grid-template-columns: 1fr auto; gap: 6px; }
     #utilities .voice-card .row { grid-area: 1 / 2; }
-    #utilities .voice-card > :is(span, #voice-status) { grid-area: 2 / 1 / 3 / 3; }
+    #utilities .voice-card > :is(span, .tool-status) { grid-area: 2 / 1 / 3 / 3; }
 }
 @container (max-width: 400px) {
     #utilities .tools { padding: 10px; }

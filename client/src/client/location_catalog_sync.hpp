@@ -16,6 +16,7 @@
 #include "core/snapshot.hpp"
 #include "fallout/fallout_runtime.hpp"
 #include "core/task_lanes.hpp"
+#include "features/utilities/UtilitiesReadback.h"
 
 #include <atomic>
 #include <chrono>
@@ -58,11 +59,52 @@ public:
             return "Stopping the location export after the current batch";
         }
         manual_pending_ = true;
+        last_manual_empty_ = false;
         return "Location export starting";
+    }
+
+    // Game thread: the Utilities Send Locations card. Start queues a manual run unless one is queued or running;
+    // stop ends the running run after the batch on its way. Both return false when nothing changed.
+    bool start_manual() {
+        if (!available_ || manual_pending_ || running()) return false;
+        manual_pending_ = true;
+        last_manual_empty_ = false;
+        return true;
+    }
+
+    bool stop_manual() noexcept {
+        if (std::exchange(manual_pending_, false)) return true;
+        if (!running() || export_->stopping()) return false;
+        export_->stop();
+        return true;
+    }
+
+    // Game thread: true while a manual start waits for the next pump.
+    [[nodiscard]] bool manual_pending() const noexcept { return manual_pending_; }
+
+    // Game thread: what the Utilities card shows. No server text crosses the bridge.
+    [[nodiscard]] utilities::LocationReadback readback() const {
+        using Phase = utilities::LocationReadback::Phase;
+        utilities::LocationReadback result;
+        if (!available_) return result;
+        result.phase = manual_pending_ ? Phase::queued : last_manual_empty_ ? Phase::empty : Phase::idle;
+        if (!export_ || manual_pending_ || last_manual_empty_) return result;
+        const auto& progress = export_->progress();
+        result.total = progress.total;
+        result.sent = progress.sent;
+        result.stored = progress.accepted;
+        result.refused = progress.refused;
+        if (progress.running) result.phase = export_->stopping() ? Phase::stopping : Phase::sending;
+        else if (progress.server_not_storing) result.phase = Phase::not_storing;
+        else if (progress.message == "Stopped") result.phase = Phase::stopped;
+        else if (progress.message == "Incomplete") result.phase = Phase::incomplete;
+        else if (!progress.message.empty()) result.phase = Phase::finished;
+        return result;
     }
 
     // Game thread, once per frame. `playthrough_id` is the save's playthrough; a run never mixes two.
     void pump(runtime::IFalloutRuntime& runtime, std::string_view playthrough_id, Clock::time_point now) {
+        available_ = available(runtime);
         if (dependencies_.terminal.load(std::memory_order_acquire) || dependencies_.cancellation.is_cancelled()) return;
         if (!dependencies_.client.location_catalog_ready()) return;
         // Read every trigger even when nothing can start yet, so a verdict or hint is never lost and never counted twice.
@@ -153,7 +195,10 @@ private:
         if (!manual && !automatic) return;
         auto locations = runtime.list_catalog_locations();
         if (locations.empty()) {
-            if (manual) notify("SYNTH: no named locations were found to send");
+            if (manual) {
+                last_manual_empty_ = true;
+                notify("SYNTH: no named locations were found to send");
+            }
             automatic_pending_ = false;
             return;
         }
@@ -217,6 +262,9 @@ private:
     std::unique_ptr<LocationExport> export_;
     std::string playthrough_;
     std::optional<core::PluginForm> last_entry_;
+    // Whether the last pump found the export usable, and whether the last manual start found nothing to send.
+    bool available_{};
+    bool last_manual_empty_{};
     std::optional<Clock::time_point> last_automatic_start_;
     std::uint64_t seen_hints_{};
     std::uint64_t export_serial_{};

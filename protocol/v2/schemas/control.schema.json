@@ -4,13 +4,14 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["setting", "value"],
-  "properties": {"setting": {"enum": ["status", "mode", "model_slot", "model_mode", "audience"]}, "value": {"type": "string", "maxLength": 32}},
+  "properties": {"setting": {"enum": ["status", "mode", "model_slot", "model_mode", "audience", "ai_quests"]}, "value": {"type": "string", "maxLength": 32}},
   "allOf": [
     {"if": {"properties": {"setting": {"const": "status"}}}, "then": {"properties": {"value": {"const": ""}}}},
     {"if": {"properties": {"setting": {"const": "mode"}}}, "then": {"properties": {"value": {"$ref": "#/$defs/mode"}}}},
     {"if": {"properties": {"setting": {"const": "model_slot"}}}, "then": {"properties": {"value": {"enum": ["1", "2", "3", "4"]}}}},
     {"if": {"properties": {"setting": {"const": "model_mode"}}}, "then": {"properties": {"value": {"$ref": "#/$defs/model_mode"}}}},
-    {"if": {"properties": {"setting": {"const": "audience"}}}, "then": {"properties": {"value": {"enum": ["normal", "everyone"]}}}}
+    {"if": {"properties": {"setting": {"const": "audience"}}}, "then": {"properties": {"value": {"enum": ["normal", "everyone"]}}}},
+    {"if": {"properties": {"setting": {"const": "ai_quests"}}}, "then": {"properties": {"value": {"const": "stop_all"}}}}
   ],
   "$defs": {
     "mode": {"enum": ["STANDARD", "WHISPER", "CLOSE", "SHOUT", "NARRATOR", "DIRECTOR", "INJECTION_LOG", "INJECTION_CHAT", "CHEATMODE", "AUTOCHAT"]},
