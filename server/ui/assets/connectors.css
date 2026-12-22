@@ -312,5 +312,6 @@
 .connectors-page .connector-list-panel :is(.conn-name, .conn-li .title) { font-family: var(--synth-font-body) !important; text-transform: none; }
 .connectors-page .cw-actions .danger { border-color: #bd5858; background: var(--synth-danger-dark); color: #fff; }
 .connectors-page .single-action > :is(a, button) { grid-column: 1 / -1; }
-.connectors-page .list-filters button { border-color: #565656 !important; background: #3b3b3b !important; color: var(--synth-text) !important; }
+body .connectors-page .list-filters button[type="submit"]:not(.btn-danger) { border-color: #565656 !important; background: #3b3b3b !important; color: var(--synth-text) !important; }
 @media (max-width: 980px) { .connectors-page .inline-two { grid-template-columns: minmax(0, 1fr); } }
+.connectors-page .field-block :is(input, select, textarea) { max-width: none; }

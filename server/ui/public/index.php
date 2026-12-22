@@ -160,6 +160,8 @@ $configurationPages = [
     'ttscfg' => $connectorPage('ttscfg', 'tts-connector', 'TTS', 'Text-to-speech connectors for NPC voices'),
     'sttcfg' => $connectorPage('sttcfg', 'stt-connector', 'STT', "Speech-to-text connectors for the player's microphone"),
     'ittcfg' => $connectorPage('ittcfg', 'itt-connector', 'ITT', 'Image-to-text connectors for PipVision and vision'),
+    // The music presets (music-connector, server music connectors).
+    'musiccfg' => ['template' => 'music-connectors.twig', 'menu' => 'settings', 'tab' => 'musiccfg', 'no_store' => true, 'loader' => 'musicModels'],
     'keys' => ['template' => 'keys.twig', 'menu' => 'settings', 'tab' => 'keys', 'no_store' => true, 'loader' => 'apiKeyTestToken'],
     // C01b: the named NPC chat modes and their global selection, over /api/v1/edit/chat-mode.
     'chatmodes' => ['template' => 'chat-modes.twig', 'menu' => 'settings', 'tab' => 'chatmodes', 'no_store' => true],
@@ -291,6 +293,12 @@ $dataLoaders = [
         }
 
         return ['vars' => ['key_test_token' => $token], 'no_store' => true];
+    },
+    // Music: the models each music service offers (MusicConnector::MODELS); none on a server without music connectors.
+    'musicModels' => static function (): array {
+        $class = '\Synth\Core\Entities\System\MusicConnector';
+
+        return ['vars' => ['music_models' => class_exists($class) ? $class::MODELS : []]];
     },
     // The running server's build (.version_number.txt), shown under System Health.
     'serverBuild' => static function (): array {

@@ -42,6 +42,7 @@ $navigation['hub'] = [
         ['key' => 'ttscfg', 'icon' => '🔊', 'label' => 'TTS', 'href' => '/configuration?tab=ttscfg', 'route' => true],
         ['key' => 'sttcfg', 'icon' => '🎤', 'label' => 'STT', 'href' => '/configuration?tab=sttcfg', 'route' => true],
         ['key' => 'ittcfg', 'icon' => '🖼️', 'label' => 'ITT', 'href' => '/configuration?tab=ittcfg', 'route' => true],
+        ['key' => 'musiccfg', 'icon' => '🎵', 'label' => 'Music', 'href' => '/configuration?tab=musiccfg', 'route' => true],
         ['key' => 'keys', 'icon' => '🔑', 'label' => 'API Keys', 'href' => '/configuration?tab=keys', 'route' => true],
     ]],
     ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
@@ -181,7 +182,7 @@ $navigation['synth'] = [
         ...$pick('settings', ['profiles']),
     ]],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick('hub',
-        ['llm', 'chatmodes', 'ttscfg', 'sttcfg', 'ittcfg', 'keys'])],
+        ['llm', 'chatmodes', 'ttscfg', 'sttcfg', 'ittcfg', 'musiccfg', 'keys'])],
     ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick('hub',
         ['prompts', 'automations', 'serverplugins', 'extensions'])],
 ];
