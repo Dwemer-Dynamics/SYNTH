@@ -293,3 +293,4 @@ body .player-page .player-page-head { margin-bottom: 0; }
     outline: 2px solid var(--synth-accent-bright) !important;
     outline-offset: 2px;
 }
+.player-page .background-heading .player-head-link { margin-left: auto; font-size: 13px; }
