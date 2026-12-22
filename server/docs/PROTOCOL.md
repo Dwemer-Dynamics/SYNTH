@@ -31,6 +31,16 @@ Profiles endpoint. Require direct local management access, `X-Synth-Request: edi
 proxy or ordinary inspection can obtain a model edit receipt. Missing storage or a conflicting
 edit requires a fresh read. These requests never activate assigned memory editing.
 
+## Flat profile editor
+
+The [editor messages](../../protocol/v2/README.md#flat-profile-editor) use the native Profiles
+endpoint with `X-Synth-Request: edit-api`, `X-Synth-Profile-Editor: editor-v1`, direct local
+management access and same-origin checks. `NativeProfileEditor` binds each request to the current
+flat context, then reads, saves, creates or deletes through `EntityEditor`, the web Profiles page's
+entity: the same columns, metadata merge, connector locks, slot check, default-profile and
+reference refusals and `expected_revision`. A stale revision answers `conflict`; any other refusal
+answers `refused` with the editor's message. Both still carry a fresh snapshot.
+
 ## Flat Profiles edit fixture
 
 The existing direct flat POST to `/api/v1/settings/profiles` reads `settings.profiles.v1`.
