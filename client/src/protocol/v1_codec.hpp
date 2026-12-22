@@ -3072,7 +3072,9 @@ inline std::string encode_context(const EventContext& context, std::string playt
     if(!actor_states.empty()) {
         if (actor_states.size() > 16) throw std::invalid_argument{"too many context actor states"};
         json::Value::Array states;
-        const std::size_t inventory_limit = context.protocol_version == 2 && context.runtime_variant == "flat" &&
+        // VR 1.2.72 takes the same 512-row extension as flat.
+        const std::size_t inventory_limit = context.protocol_version == 2 && (context.runtime_variant == "flat" ||
+            (context.runtime_variant == "vr" && context.runtime_version == "1.2.72")) &&
             std::ranges::find(context.capabilities, "context.inventory_512") != context.capabilities.end() ? 512 : 32;
         for(const auto& state:actor_states) {
             if (state.wait_held && (context.protocol_version!=2 || (context.runtime_variant!="flat" &&
@@ -3480,7 +3482,8 @@ inline std::string encode_action_result(const ActionResultEvent& e) {
     if ((e.inventory || e.transfer) && (e.protocol_version != 2 || e.context_sequence == 0 ||
         !supports("action.inventory_observation") || !supports("dialogue.turn_ownership")))
         throw std::invalid_argument{"invalid post-action inventory capability"};
-    const bool extended = e.runtime_variant == "flat" && supports("context.inventory_512");
+    const bool extended = (e.runtime_variant == "flat" || (e.runtime_variant == "vr" && e.runtime_version == "1.2.72")) &&
+        supports("context.inventory_512");
     if (e.inventory) result.emplace_back("inventory", action_inventory_value(*e.inventory, extended));
     if (e.transfer) {
         auto donor = action_inventory_value(e.transfer->donor, extended);

@@ -299,6 +299,7 @@ lane, use safe form ID allocation, and pass a full flat+VR xEdit/load matrix. Se
 | Recovery | server/audio/input dependency fault injection | WSL/server/SteamVR/controller loss and safe recovery |
 | Context and events | implemented, headset proof pending: player events, player/party/world reactions, opt-in companion combat remarks (`context.vr_player_events.v1`), save signal, observer-quest sleep/wait diaries | level-up, combat end, party change, furniture remark, sleep/wait diary and save signal on `1.2.72` |
 | Combat awareness | implemented, headset proof pending, off by default (`[VRContext] CombatAwareness`): combat contacts, enemy awareness and Attack under `context.vr_combat_awareness.v1`; VR IDs 1569706, 1053584, 589441, 1148686 checked at load | an NPC naming a visible enemy, and a follower attacking a named visible hostile, on `1.2.72` |
+| Inventory capture | implemented, headset proof pending: flat caps (1024 entries, 512 rows) and flat time budget per read (500 us under the list lock, 2 ms naming rows, one frame, never joined across frames; over budget is partial and every exchange, sale or equip step fails closed); `context.inventory_512` on the VR equipment grant | exchange, sale and equip with a 100+ stack player inventory; frame time on the approval, window open/close and verify frames |
 
 No row may inherit `IN-GAME PROVEN` from flat Fallout 4. VR proof is independently required.
 
