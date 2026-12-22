@@ -27,6 +27,7 @@ WHERE metadata @> '{"source":"functions.php","builtin":true}'::jsonb
     'PickupItem',
     'TakeHeldItem',
     'ReadBook',
+    'PerformSong',
     'ReadQuests',
     'ReleaseWait',
     'Relax',
@@ -81,6 +82,7 @@ WHERE metadata @> '{"source":"functions.php","builtin":true}'::jsonb
     'PickupItem',
     'TakeHeldItem',
     'ReadBook',
+    'PerformSong',
     'ReadQuests',
     'ReleaseWait',
     'Relax',
@@ -172,7 +174,8 @@ INSERT INTO public.core_action (
     ('TakeCapsFromPlayer', 'Take_Caps_From_#PLAYER_NAME#', '#SYNTH_NAME# takes caps from #PLAYER_NAME# once #PLAYER_NAME# agrees.', '#PLAYER_NAME# gave #TARGET# caps to #SYNTH_NAME#.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":["amount"],"properties":{"amount":{"type":"integer","description":"Caps amount to take from #PLAYER_NAME#."},"target":{"type":"string","description":"Optional reason or transaction target."}}}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"plugin_command"}'::jsonb, TRUE, 0, NULL),
     ('TravelTo', 'Travel_To', 'Travel long distance to a building, city, door, or other location.', '#SYNTH_NAME# begins travelling to #TARGET#.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":["location"],"properties":{"location":{"type":"string","description":"Building, city, door, or other location."},"target":{"type":"string","description":"Optional destination fallback. If used, the server treats it as location."}}}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"plugin_command"}'::jsonb, TRUE, 0, NULL),
     ('UnequipItem', 'Unequip_Item', '#SYNTH_NAME# removes a currently equipped weapon or wearable item.', '#SYNTH_NAME# removes #ITEM#.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":["item"],"properties":{"item":{"type":"string","description":"Exact currently equipped weapon or wearable item name from inventory."}}}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"plugin_command"}'::jsonb, TRUE, 0, NULL),
-    ('WaitHere', 'Wait_Here', '#SYNTH_NAME# waits at the current location.', '#SYNTH_NAME# waits and stands at the place.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":[],"properties":{"target":{"type":"string","description":"Keep blank."}}}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"plugin_command","cooldown_seconds":30}'::jsonb, TRUE, 0, NULL)
+    ('WaitHere', 'Wait_Here', '#SYNTH_NAME# waits at the current location.', '#SYNTH_NAME# waits and stands at the place.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":[],"properties":{"target":{"type":"string","description":"Keep blank."}}}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"plugin_command","cooldown_seconds":30}'::jsonb, TRUE, 0, NULL),
+    ('PerformSong', 'PerformSong', 'Perform a sung song now when asked for a song. Introduce its subject in one short spoken sentence using relevant public details you know. Do not write the lyrics, just indicate your intention to sing. Never select this for talk about music or a future performance.', '#SYNTH_NAME# performs a song.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":[],"properties":{},"additionalProperties":false}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"server_action"}'::jsonb, FALSE, 0, NULL)
 ON CONFLICT (code_name) DO UPDATE SET
     action_name = EXCLUDED.action_name,
     description = EXCLUDED.description,

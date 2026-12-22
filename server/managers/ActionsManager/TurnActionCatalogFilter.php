@@ -93,5 +93,10 @@ final class TurnActionCatalogFilter
             \Synth\Bootstrap::set('PATCH_PROMPT_ENFORCE_ACTIONS', false);
             \Synth\Bootstrap::set('COMMAND_PROMPT_ENFORCE_ACTIONS', "");
         }
+
+        // When PerformSong is offered on a music-capable turn, buffer the spoken intro until PerformSong resolves.
+        if (PerformSongAction::isOfferedInBootstrap()) {
+            \Synth\Bootstrap::set('SYNTH_RESPONSE_STREAMING', false);
+        }
     }
 }
