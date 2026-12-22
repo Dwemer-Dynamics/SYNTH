@@ -1007,6 +1007,8 @@ void pump_runtime_impl(bool& dub_checked) {
             try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
             session->pump_location_catalog(*runtime, playthrough);
         }
+        // Initialize SYNTH from Utilities: starts each export in turn once the one before it has ended.
+        session->pump_initialize();
         if (const auto locations = session->location_export_status(); locations != control_locations_status) {
             control_locations_status = locations;
             synth::ui::ControlMenu::publish_locations(locations, session->location_export_running());

@@ -97,6 +97,10 @@ active quests.
   `none` allowed, a 0.6 confidence floor and a 4-second limit. A model answer completes at most one step. Off unless
   `QUEST_AUTHORED_PROGRESSION_ENABLED` is on (default off: one decision call per eligible answer). The page can also
   mark the current step done, restart, stop or delete a quest.
+- **Stop AI Quests in game.** The flat Utilities card asks twice, then sends control `ai_quests`/`stop_all` (capability
+  `control.ai_quests`). `ControlEvent` stops every activation of the playthrough only while the asking session and
+  generation are still the loaded game (`AiQuestDao::stopAllForGame`) and answers `control_state.ai_quests.stopped`.
+  The game's own request is the confirmation, so no fingerprint or token is exchanged.
 - **Stop all AI quests.** Opening the editor reads only stored data. Clicking Stop all checks the displayed
   activations against the last reported load and requests a token. Typing `STOP ALL` submits that token.
   Older clients can still show the journal but cannot confirm a stop without a generation.

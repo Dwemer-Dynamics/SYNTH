@@ -1223,7 +1223,8 @@ function synth_protocol_validate_event(array $event): array
         $transfer = $event['payload']['result']['schema'] === 'synth.action.transfer-result.v2';
         if ($transfer && !isset($seen['action.transfer_inventory']) && !isset($seen['action.vr_exchange.v1'])) synth_protocol_fail('invalid_transfer_capability', 422);
         foreach ($transfer ? ['inventory', 'recipient_inventory'] : ['inventory'] as $key)
-            if (count($event['payload']['result'][$key]['items']) > 32 && ($event['runtime_variant'] !== 'flat'
+            if (count($event['payload']['result'][$key]['items']) > 32 && (($event['runtime_variant'] !== 'flat'
+                && ($event['runtime_variant'] !== 'vr' || ($event['runtime_version'] ?? '') !== '1.2.72'))
                 || !isset($seen['context.inventory_512']))) synth_protocol_fail('invalid_action_inventory_limit', 422);
     }
     if ($event['type']==='context' && array_key_exists('location_ref',$event['payload']['world']??[]) && !isset($seen['context.location_identity']))
@@ -1368,7 +1369,9 @@ function synth_protocol_validate_event(array $event): array
         if (array_key_exists('combat_target', $state) && ($event['protocol_version'] !== 2 || !in_array('context.combat_targets', $event['capabilities'], true))) {
             synth_protocol_fail('invalid_combat_target', 422, [['field' => 'payload.actor_states.' . $index . '.combat_target', 'issue' => 'capability_required']]);
         }
-        if (count($state['inventory']) > 32 && ($event['protocol_version'] !== 2 || $event['runtime_variant'] !== 'flat'
+        // VR 1.2.72 takes the same 512-row extension as flat.
+        if (count($state['inventory']) > 32 && ($event['protocol_version'] !== 2 || ($event['runtime_variant'] !== 'flat'
+            && ($event['runtime_variant'] !== 'vr' || ($event['runtime_version'] ?? '') !== '1.2.72'))
             || !in_array('context.inventory_512', $event['capabilities'], true))) {
             synth_protocol_fail('invalid_actor_state', 422,
                 [['field'=>'payload.actor_states.'.$index.'.inventory','issue'=>'flat_inventory_512_required']]);

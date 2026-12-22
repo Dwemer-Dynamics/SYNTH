@@ -50,6 +50,7 @@
 #include "features/chat/ChatPanel.h"
 #include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
+#include "features/utilities/InitializeSynth.h"
 #include "net/winhttp_notify_transport.hpp"
 #include "net/winhttp_transport.hpp"
 #include "core/config.hpp"
@@ -1512,6 +1513,31 @@ public:
 
     [[nodiscard]] std::string location_export_status() const { return location_sync_.status(); }
     [[nodiscard]] bool location_export_running() const noexcept { return location_sync_.running(); }
+
+    // Game thread: the Utilities Send Locations card's Start and Stop, and what it shows.
+    bool start_location_export() { return location_sync_.start_manual(); }
+    bool stop_location_export() noexcept { return location_sync_.stop_manual(); }
+    [[nodiscard]] utilities::LocationReadback location_readback() const {
+        return connection_ready() ? location_sync_.readback() : utilities::LocationReadback{};
+    }
+
+    // Game thread: the Utilities Initialize SYNTH card. The run is pumped once per frame (pump_initialize).
+    bool start_initialize() {
+        return connection_ready() && initialize_.start(utilities::InitializeSynth::Clock::now());
+    }
+    bool stop_initialize() {
+        auto [locations, voices] = initialize_ports();
+        return initialize_.stop(locations, voices);
+    }
+    void pump_initialize() {
+        auto [locations, voices] = initialize_ports();
+        initialize_.pump(locations, voices, utilities::InitializeSynth::Clock::now());
+    }
+    [[nodiscard]] utilities::InitializeReadback initialize_readback() const { return initialize_.readback(connection_ready()); }
+
+    // Any thread: the Utilities Stop AI Quests card (control.ai_quests). The answer arrives on a network worker.
+    bool stop_ai_quests() { return server_control_.request_ai_quest_stop(); }
+    [[nodiscard]] utilities::QuestStopReadback quest_stop_readback() const { return server_control_.ai_quest_stop(); }
 
     [[nodiscard]] bool request_control(std::string setting = "status", std::string value = "") {
         return server_control_.request(std::move(setting), std::move(value));
@@ -3140,6 +3166,20 @@ private:
     tasks::TaskLanes locations_{{tasks::LaneConfig{std::string{LocationCatalogSync::lane}, 4, 0, 1}}, 1};
     LocationCatalogSync location_sync_{{client_, locations_, terminal_, cancellation_.token(),
                                         [this](std::string message) { push_notification(std::move(message)); }}};
+    // Initialize SYNTH: the location export, then the missing voice samples. Game thread only.
+    utilities::InitializeSynth initialize_;
+    [[nodiscard]] std::pair<utilities::InitializeSynth::Port, utilities::InitializeSynth::Port> initialize_ports() {
+        using Phase = voice::Progress::Phase;
+        return {{[this] { (void)location_sync_.start_manual(); },
+                 [this] { return location_sync_.manual_pending() || location_sync_.running(); },
+                 [this] { (void)location_sync_.stop_manual(); }},
+                {[this] { voice_samples_.request_all(); },
+                 [this] {
+                     const auto progress = voice_samples_.progress(cancellation_.token());
+                     return progress.bulkPending || (progress.phase >= Phase::queued && progress.phase <= Phase::cancelling);
+                 },
+                 [this] { voice_samples_.cancel(); }}};
+    }
     // Automatic item description reports: one worker of their own, one small request at a time.
     tasks::TaskLanes items_{{tasks::LaneConfig{std::string{ItemDescriptionSync::lane}, 2, 0, 1}}, 1};
     ItemDescriptionSync item_descriptions_{{client_, items_, terminal_, cancellation_.token()}};

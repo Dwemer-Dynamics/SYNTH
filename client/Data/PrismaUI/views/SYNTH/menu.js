@@ -6,6 +6,8 @@
     const utilities = byId('utilities');
     let utilitiesClick, utilitiesOpenedAt;
     let voiceRevision = 0;
+    // The other Utilities cards' last native revisions, and Stop AI Quests' first press waiting for its second.
+    let initRevision = 0, locationsRevision = 0, questsRevision = 0, questsArmedAt = 0;
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
     const drawer = byId('chat-scene-drawer');
@@ -471,6 +473,19 @@
         byId('voice-progress').hidden = byId('voice-stop').hidden = true;
         byId('voice-send').hidden = false;
         byId('voice-send').disabled = byId('voice-stop').disabled = false;
+        initRevision = locationsRevision = questsRevision = 0;
+        disarmQuests();
+        for (const card of ['init', 'locations', 'quests']) {
+            byId(`${card}-card`).hidden = true;
+            byId(`${card}-status`).textContent = '';
+        }
+        for (const card of ['init', 'locations']) {
+            byId(`${card}-counts`).textContent = '';
+            byId(`${card}-progress`).hidden = byId(`${card}-stop`).hidden = true;
+            byId(`${card}-start`).hidden = false;
+            byId(`${card}-start`).disabled = byId(`${card}-stop`).disabled = false;
+        }
+        byId('quests-stop').disabled = false;
         life.clear();
         diaries.clear();
         creator.clear();
@@ -609,7 +624,7 @@
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
         retireHud();
-        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel', 'npcActivate', 'npcDeactivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
+        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel', 'initializeStart', 'initializeStop', 'locationsExport', 'locationsStop', 'questsStopAll', 'npcActivate', 'npcDeactivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
@@ -838,10 +853,14 @@
             slot.dataset.available = slot.hasAttribute('data-other') ? 'true' : String(!slot.hidden);
         }
         utilitiesOpenedAt = null;
+        byId('init-card').hidden = !can('initializeUtilities');
+        byId('locations-card').hidden = !can('locationUtilities');
+        byId('quests-card').hidden = !can('questStopUtilities');
         if (wheelReady && can('initialUtilities') && can('voiceUtilities')) {
             // A new DOM cannot compare click coordinates with the Settings launcher.
             utilitiesOpenedAt = performance.now();
             byId('voice-send').disabled = byId('voice-stop').disabled = true;
+            byId('init-start').disabled = byId('locations-start').disabled = byId('quests-stop').disabled = true;
             utilities.hidden = false;
             byId('utilities-back').focus();
         } else if (wheelReady) byId('target').click();
@@ -888,20 +907,112 @@
         bar.value = ready + failed;
     }
 
+    // Shared by the Utilities cards with Start and Stop: one action column, Stop replacing Start while busy.
+    function toolButtons(card, busy, usable, stopping) {
+        const start = byId(`${card}-start`), stop = byId(`${card}-stop`);
+        const focused = document.activeElement;
+        start.disabled = !usable || busy;
+        stop.disabled = !busy || stopping;
+        start.hidden = busy;
+        stop.hidden = !busy;
+        if (!utilities.hidden && (focused === start || focused === stop) && focused.hidden) (busy ? stop : start).focus();
+    }
+    const fresh = (revision, last) => Number.isSafeInteger(revision) && revision > last && can('voiceUtilities') &&
+        !destination && session.type === 'masterMenuSetState';
+    const counted = (...values) => values.every(n => Number.isSafeInteger(n) && n >= 0);
+    const duration = seconds => `Took ${Math.floor(seconds / 60)} min ${seconds % 60} s.`;
+
+    // Native InitializeSynth readback: Step N of M while running, the bar filled by finished steps.
+    const initSteps = ['', 'Locations', 'Voices'];
+    function initializeProgress({revision, available, running, stopping, current, step, steps, outcome, seconds}) {
+        if (!can('initializeUtilities') || !fresh(revision, initRevision) || ![available, running, stopping].every(v => typeof v === 'boolean') ||
+            !Number.isInteger(current) || current < 0 || current >= initSteps.length || !Number.isInteger(outcome) || outcome < 0 || outcome > 2 ||
+            !counted(step, steps, seconds) || step > steps) return;
+        initRevision = revision;
+        toolButtons('init', running, available, stopping);
+        byId('init-status').textContent = stopping ? 'Stopping after the current step...'
+            : running ? (current ? `${initSteps[current]}...` : 'Starting...')
+            : outcome ? `${outcome === 1 ? 'Done.' : 'Stopped.'} ${duration(seconds)}` : '';
+        byId('init-counts').textContent = running && step ? `Step ${step} of ${steps}` : '';
+        const bar = byId('init-progress');
+        bar.hidden = !running || !steps;
+        bar.max = steps || 1;
+        bar.value = Math.max(0, step - 1);
+    }
+
+    // Native LocationCatalogSync readback, in LocationReadback::Phase order. No server text crosses the bridge.
+    function locationProgress({revision, phase, total, sent, stored, refused}) {
+        if (!can('locationUtilities') || !fresh(revision, locationsRevision) || !Number.isInteger(phase) || phase < 0 || phase > 9 ||
+            !counted(total, sent, stored, refused) || sent > total || stored + refused > total) return;
+        locationsRevision = revision;
+        const busy = phase >= 2 && phase <= 4;
+        toolButtons('locations', busy, phase !== 0, phase === 4);
+        // A finished run says its result once, in the window's words: saved, and skipped for what the server refused.
+        const saved = stored + refused < total ? `${stored} of ${total} locations saved`
+            : `${stored} ${stored === 1 ? 'location' : 'locations'} saved`;
+        const result = `${saved}${refused ? ` (${refused} skipped)` : ''}.`;
+        byId('locations-status').textContent = [
+            'Unavailable', '', 'Queued', `Sending locations (${sent} of ${total})...`, 'Stopping after the current batch...',
+            `Done. ${result}`, `Incomplete. ${result}`, `Stopped. ${result}`,
+            'The server is not storing locations yet. Try again later.', 'No named locations were found to send.'][phase];
+        byId('locations-counts').textContent = '';
+        const bar = byId('locations-progress');
+        bar.hidden = !busy || !total;
+        bar.max = total || 1;
+        bar.value = sent;
+    }
+
+    // Native Stop AI Quests readback: unavailable, idle, busy, stopped (with the count) or failed.
+    const QUESTS_LABEL = 'Stop All', QUESTS_CONFIRM = 'Confirm Stop';
+    function disarmQuests(restore = true) {
+        if (!questsArmedAt) return;
+        questsArmedAt = 0;
+        byId('quests-stop').textContent = QUESTS_LABEL;
+        if (restore) byId('quests-status').textContent = byId('quests-status').dataset.before || '';
+    }
+    function questStopState({revision, phase, stopped}) {
+        if (!can('questStopUtilities') || !fresh(revision, questsRevision) || !Number.isInteger(phase) || phase < 0 || phase > 4 ||
+            !counted(stopped)) return;
+        questsRevision = revision;
+        disarmQuests(false);
+        byId('quests-stop').disabled = phase === 0 || phase === 2;
+        byId('quests-status').textContent = ['Unavailable', '', 'Stopping AI quests...',
+            stopped ? `${stopped} AI ${stopped === 1 ? 'quest' : 'quests'} stopped.` : 'No AI quests were running.',
+            'Could not stop AI quests. Load your game and try again.'][phase];
+    }
+
     byId('utilities-back').onclick = () => {
         if (utilities.hidden || destination || disconnected || pendingClose) return;
+        disarmQuests();
         utilities.hidden = true;
         master.hidden = false;
         byId('utilities-button').focus();
     };
-    for (const [id, action] of [['voice-send', 'voiceImport'], ['voice-stop', 'voiceCancel']]) {
+    for (const [id, action, grant] of [['voice-send', 'voiceImport'], ['voice-stop', 'voiceCancel'],
+        ['init-start', 'initializeStart', 'initializeUtilities'], ['init-stop', 'initializeStop', 'initializeUtilities'],
+        ['locations-start', 'locationsExport', 'locationUtilities'], ['locations-stop', 'locationsStop', 'locationUtilities'],
+        ['quests-stop', 'questsStopAll', 'questStopUtilities']]) {
         byId(id).onclick = event => {
             if (!event.isTrusted || !document.hasFocus() || utilities.hidden || !session || destination ||
-                disconnected || pendingClose || !can('voiceUtilities')) return;
+                disconnected || pendingClose || !can('voiceUtilities') || (grant && !can(grant)) || byId(id).disabled) return;
             // A double-click can land on a different button after the launcher disappears.
             if (event.detail && utilitiesOpenedAt !== null && performance.now() - utilitiesOpenedAt < 800) return;
             if (event.detail && utilitiesClick && event.timeStamp - utilitiesClick.time < 800 &&
                 Math.hypot(event.clientX - utilitiesClick.x, event.clientY - utilitiesClick.y) < 12) return;
+            // Stopping every AI quest cannot be undone in game: the first press only asks, as in CHIM 4, and the
+            // second click of a double click is not the answer.
+            if (action === 'questsStopAll') {
+                const status = byId('quests-status');
+                if (!questsArmedAt) {
+                    questsArmedAt = performance.now();
+                    status.dataset.before = status.textContent;
+                    byId(id).textContent = QUESTS_CONFIRM;
+                    status.textContent = `Press ${QUESTS_CONFIRM} to stop every AI quest.`;
+                    return;
+                }
+                if (performance.now() - questsArmedAt < 400) return;
+                disarmQuests(false);
+            }
             destination = action;
             command(action);
         };
@@ -2149,6 +2260,9 @@
         }
         if (data.type === 'hudCorners') return receiveHud(data);
         if (data.type === 'voiceProgress') return voiceProgress(data);
+        if (data.type === 'initializeProgress') return initializeProgress(data);
+        if (data.type === 'locationProgress') return locationProgress(data);
+        if (data.type === 'questStopState') return questStopState(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
         if (data.type === 'creatorReply') return creator.receive(data);

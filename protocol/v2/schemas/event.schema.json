@@ -144,6 +144,11 @@
       "then": {"properties": {"capabilities": {"contains": {"const": "control.chat_modes"}}}}
     },
     {
+      "$comment": "Stop AI Quests from the game's Utilities: the control needs capability control.ai_quests",
+      "if": {"properties": {"type": {"const": "control"}, "payload": {"properties": {"setting": {"const": "ai_quests"}}, "required": ["setting"]}}},
+      "then": {"properties": {"capabilities": {"contains": {"const": "control.ai_quests"}}}}
+    },
+    {
       "if": {
         "properties": {
           "type": {
@@ -330,10 +335,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "contains": {
               "const": "context.inventory_512"
@@ -1734,10 +1737,8 @@
         }
       },
       "then": {
+        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}}}],
         "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
           "capabilities": {
             "contains": {
               "const": "context.inventory_512"

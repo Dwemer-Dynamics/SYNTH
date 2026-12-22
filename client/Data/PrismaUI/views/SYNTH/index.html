@@ -116,20 +116,52 @@
         </header>
         <div class="tools">
             <h2 id="utilities-title">Utilities</h2>
-            <!-- One card per tool, as in CHIM 4: name, status (the help line while idle), one action column, then progress and counts. -->
+            <!-- One card per tool, in CHIM 4's order: name, status (the help line while idle), one action column, then progress and counts.
+                 CHIM 4's Build Map Tiles has no SYNTH counterpart. Cards other than the voice import show only when the plugin grants them. -->
+            <section class="voice-card" id="init-card" aria-labelledby="init-heading" hidden>
+                <h3 id="init-heading">Initialize SYNTH</h3>
+                <span>Sends locations, then missing voice samples. Run again after adding mods.</span>
+                <p id="init-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                <div class="row">
+                    <button id="init-start" aria-label="Start Initialize SYNTH">Start</button>
+                    <button id="init-stop" aria-label="Stop Initialize SYNTH" hidden>Stop</button>
+                </div>
+                <progress id="init-progress" class="tool-progress" aria-label="Initialize steps finished" hidden></progress>
+                <p id="init-counts" class="tool-counts" aria-live="polite"></p>
+            </section>
+            <section class="voice-card" id="locations-card" aria-labelledby="locations-heading" hidden>
+                <h3 id="locations-heading">Send Locations</h3>
+                <span>Run again after adding location mods.</span>
+                <p id="locations-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                <div class="row">
+                    <button id="locations-start" aria-label="Send all locations">Start</button>
+                    <button id="locations-stop" aria-label="Stop sending locations" hidden>Stop</button>
+                </div>
+                <progress id="locations-progress" class="tool-progress" aria-label="Locations sent" hidden></progress>
+                <p id="locations-counts" class="tool-counts" aria-live="polite"></p>
+            </section>
             <section class="voice-card" aria-labelledby="voice-heading">
                 <h3 id="voice-heading">Import Game Voices</h3>
                 <span>Send all voice samples from active game files to your SYNTH server.</span>
-                <p id="voice-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                <p id="voice-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
                 <div class="row">
                     <button id="voice-send" aria-label="Send all voice samples">Send All</button>
                     <button id="voice-stop" aria-label="Stop all voice jobs" hidden>Stop</button>
                 </div>
-                <progress id="voice-progress" aria-label="Voice samples processed" hidden></progress>
-                <p id="voice-counts" aria-live="polite"></p>
+                <progress id="voice-progress" class="tool-progress" aria-label="Voice samples processed" hidden></progress>
+                <p id="voice-counts" class="tool-counts" aria-live="polite"></p>
             </section>
+            <section class="voice-card" id="quests-card" aria-labelledby="quests-heading" hidden>
+                <h3 id="quests-heading">Stop AI Quests</h3>
+                <span>Press twice to stop every AI quest.</span>
+                <p id="quests-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                <div class="row">
+                    <button id="quests-stop" aria-label="Stop all AI quests">Stop All</button>
+                </div>
+            </section>
+            <!-- Custom Location (CHIM 4 screen 106) follows Stop AI Quests here, as the last card. -->
         </div>
-        <footer>Send All and Stop close this menu. Stop keeps samples already imported.</footer>
+        <footer>Each action closes this menu and runs while you play. Stop keeps what was already sent.</footer>
     </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
