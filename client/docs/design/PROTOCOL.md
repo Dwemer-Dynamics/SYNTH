@@ -117,7 +117,7 @@ synth.action.result.v2 result with a closed inventory object: canonical actor,
 items and complete/partial/unavailable observation. Unavailable requires no rows.
 The existing v1 result remains valid and unchanged. The extension requires
 action.inventory_observation, dialogue.turn_ownership and a positive original
-context_sequence. More than 32 rows additionally requires flat context.inventory_512;
+context_sequence. More than 32 rows additionally requires flat or VR 1.2.72 context.inventory_512;
 512 rows is the maximum and the existing request-byte limit still applies.
 
 The server binds observations to the stored EquipItem/UnequipItem intent, its
@@ -164,7 +164,8 @@ durable emitted routes, completed-parent admission and replay-safe decisions.
 
 V2 flat `context.inventory_512` is explicitly acknowledged by
 `init_inventory_512_accepted`. It allows 512 rows per actor under the existing
-1 MiB ingress budget; old peers and VR keep 32. Trimming stays partial and owned
+1 MiB ingress budget; VR 1.2.72 takes it with its VR equipment acknowledgement,
+old peers and other VR runtimes keep 32. Trimming stays partial and owned
 by the original snapshot. See protocol/v2/README.md for negotiation, byte-budget
 and incomplete native/prompt coverage boundaries.
 
