@@ -735,11 +735,12 @@ void pump_runtime_impl() {
             if (!playthrough.empty()) session->notify_save_created(std::move(playthrough));
         }
         // session.save_rollback ([VRContext] SaveRollback, listed only with the mapped message box): after loading an older
-        // save, ask Keep or Delete about the later history once the player is out of combat and every menu.
+        // save, ask Keep or Delete about the later history once the player is out of combat, every menu and any VR approval.
         if (session->configuration().vr_context.save_rollback && synth::core::vr_native_context::message_box.load()) {
             try {
                 if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
-                    session->pump_save_rollback(std::move(playthrough), runtime->generation().value(), !menu_mode && !player_in_combat,
+                    session->pump_save_rollback(std::move(playthrough), runtime->generation().value(),
+                        !menu_mode && !player_in_combat && !VrApproval::pending(),
                         [](const synth::RollbackPrompt::Offer& offer) {
                             const auto shown = synth::adapters::commonlib::show_message_box("SYNTH", synth::RollbackPrompt::message(offer),
                                 {"Keep", "Delete", "Later"}, [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
