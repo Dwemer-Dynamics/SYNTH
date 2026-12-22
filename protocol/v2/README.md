@@ -1580,6 +1580,13 @@ with context.world_events.vr.v1 and the event_comments grant. Overheard and ques
 reactions stay flat only. VR also lists session.save_created and, with the observer
 quest, diary.automatic.sleep and diary.automatic.wait.
 
+VR 1.2.72 clients may also offer context.vr_reading_text.v1 ([VRContext] ReadingText).
+An init_accepted status carrying both reading_events and vr_reading_text: true lets a
+VR reading_event be a book or magazine with its text, read from the opened book's form;
+without the token VR readings stay title-only magazines. Notes, holotapes and terminals
+stay flat only. A VR client lists session.save_rollback only for [VRContext]
+SaveRollback; save_rollback then follows the flat rules unchanged.
+
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated
 identical records are meaningful and are not collapsed. Stage retains its original

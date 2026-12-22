@@ -451,6 +451,10 @@ public:
     [[nodiscard]] bool reading_events_ready() const noexcept {
         return reading_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // VR book and magazine text (context.vr_reading_text.v1): the reading grant plus the server's vr_reading_text.
+    [[nodiscard]] bool vr_reading_text_ready() const noexcept {
+        return vr_reading_text_negotiated_.load(std::memory_order_acquire) && reading_events_ready();
+    }
     [[nodiscard]] bool world_events_ready() const noexcept {
         return world_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -735,6 +739,7 @@ public:
             trade_negotiated_.store(false, std::memory_order_release);
             player_confirm_negotiated_.store(false, std::memory_order_release);
             reading_events_negotiated_.store(false, std::memory_order_release);
+            vr_reading_text_negotiated_.store(false, std::memory_order_release);
             world_events_negotiated_.store(false, std::memory_order_release);
             detail_events_negotiated_.store(false, std::memory_order_release);
             detail_events_v2_negotiated_.store(false, std::memory_order_release);
@@ -932,12 +937,16 @@ public:
                 std::memory_order_release);
             const bool vr_observations = vr_init &&
                 std::ranges::find(options_.capabilities, "context.vr_observations.v1") != options_.capabilities.end();
+            // VR text readings are their own grant, never implied by the observer's title-only magazines.
+            const bool vr_text = vr_init && status->vr_reading_text &&
+                std::ranges::find(options_.capabilities, "context.vr_reading_text.v1") != options_.capabilities.end();
             // Reading context is restricted on VR and needs both the capability and the server's explicit grant.
-            reading_events_negotiated_.store((supported_init || vr_observations) &&
+            reading_events_negotiated_.store((supported_init || vr_observations || vr_text) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->reading_events &&
-                (vr_observations || (options_.runtime_variant == "flat" &&
+                (vr_observations || vr_text || (options_.runtime_variant == "flat" &&
                     std::ranges::find(options_.capabilities,"context.reading_events")!=options_.capabilities.end())),
                 std::memory_order_release);
+            vr_reading_text_negotiated_.store(vr_text && status->reading_events, std::memory_order_release);
             // World events are restricted on VR and need both the capability and the server's explicit grant.
             const bool vr_world = vr_init && status->activation_events &&
                 std::ranges::find(options_.capabilities, "context.world_events.vr.v1") != options_.capabilities.end() &&
@@ -3298,6 +3307,7 @@ private:
     std::atomic_bool dialogue_topic_negotiated_{};
     std::atomic_bool trade_negotiated_{};
     std::atomic_bool reading_events_negotiated_{};
+    std::atomic_bool vr_reading_text_negotiated_{};
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool detail_events_negotiated_{};
     std::atomic_bool detail_events_v2_negotiated_{};

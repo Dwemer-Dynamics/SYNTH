@@ -131,6 +131,7 @@
         },
         "observed_deaths": {"const": true},
         "vr_player_events": {"$comment": "context.vr_player_events.v1: a VR 1.2.72 init may send player events and their reactions", "const": true},
+        "vr_reading_text": {"$comment": "context.vr_reading_text.v1: a VR 1.2.72 init with the reading grant may send book and magazine text", "const": true},
         "actor_resurrections": {
           "$comment": "context.actor_events.resurrected.v1 (flat and VR): the server records a dead NPC seen alive again",
           "const": true

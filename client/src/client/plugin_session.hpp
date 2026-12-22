@@ -59,6 +59,7 @@
 #include "core/companion_combat_comment.hpp"
 #include "core/snapshot.hpp"
 #include "core/save_context.hpp"
+#include "core/vr_native_context.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
@@ -207,7 +208,9 @@ public:
                           configuration_.behavior.name_addressing,
                           configuration_.behavior.background_places,
                           ContextPublication::capabilities_max_for(configuration_.server.base_url),
-                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait, vr_npc_actions),
+                          configuration_.audio.drunk_stumbles, vr_equipment, vr_exchange, vr_wait, vr_npc_actions,
+                          configuration_.vr_context.reading_text && core::vr_native_context::book_text.load(),
+                          configuration_.vr_context.save_rollback && core::vr_native_context::message_box.load()),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -1035,6 +1038,8 @@ public:
     void pump_observed_dialogue() { observations_.pump_observed_dialogue(); }
     [[nodiscard]] bool reading_events_ready() const noexcept { return observations_.reading_events_ready(); }
     [[nodiscard]] bool reading_event_capture_ready() const noexcept { return observations_.reading_event_capture_ready(); }
+    // VR book and magazine text (context.vr_reading_text.v1), granted by the server as vr_reading_text.
+    [[nodiscard]] bool vr_reading_text_ready() const noexcept { return client_.vr_reading_text_ready(); }
     [[nodiscard]] std::uint64_t dropped_reading_events() const noexcept { return observations_.dropped_reading_events(); }
     [[nodiscard]] std::uint64_t next_reading_serial() noexcept { return observations_.next_reading_serial(); }
     [[nodiscard]] bool observe_reading(Snapshot scene, core::ReadingEvent event) {

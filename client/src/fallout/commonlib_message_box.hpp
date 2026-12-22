@@ -1,7 +1,8 @@
 #pragma once
 
 // The game's own message box: a body, up to four buttons, and a callback with the pressed button's index on the
-// game thread. It needs no Menu Framework. Only the flat lane uses it until its VR address is verified in a headset.
+// game thread. It needs no Menu Framework. VR uses it only behind [VRContext] SaveRollback, once fallout/vr/VrContextSources.h
+// found its IDs in the loaded VR Address Library; it has not been seen in a headset.
 
 #include <F4SE/F4SE.h>
 #include <RE/Fallout.h>
