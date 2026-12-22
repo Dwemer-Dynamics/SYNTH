@@ -1,8 +1,9 @@
 {#
   Control Panel > Data & Tools > Manage Saves (/ui/?section=control&tab=storage), in CHIM 4's sections: Make A Copy, Saves,
   Copies, Recovery, Other Timelines and Delete A Save. Saves are the playthrough profiles (edit API playthrough-profile);
-  copies are SYNTH's inactive timeline archives (/api/v1/control/timeline). SYNTH has no recovery list or kept rollback
-  timelines, and those sections say so. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
+  copies are SYNTH's inactive timeline archives (/api/v1/control/timeline). As in CHIM, a section with nothing in it shows
+  only its empty line: no saves hides the copy form, no copies hides the restore picker. SYNTH has no recovery list or kept
+  rollback timelines, and those sections say so. There is no save-point entity, so only Browse Saves is linked. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
   backup (POST api/v1/control/playthrough-delete with the session token data-csrf). ui/assets/playthroughs.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
@@ -12,11 +13,14 @@
 {% block page_body %}
 <div class="synth-card playthroughs-panel" data-timeline>
 <p class="pt-copy-intro">Make a named copy of a save and restore it later, while you are not playing that save. Copies are kept as inactive archives on this server.</p>
+<p class="control-related pt-copy-related"><a href="{{ ui_base_path }}/entity/playthrough-profile">Browse Saves</a></p>
 <div class="synth-card-grid control-stats" data-stats hidden></div>
 <div class="pt-copy-refresh-row"><button type="button" data-saves-refresh>Refresh</button></div>
 
 <section class="pt-copy-section" aria-labelledby="pt-make-title">
     <h2 id="pt-make-title" class="pt-copy-heading">Make A Copy</h2>
+    <p class="pt-copy-empty" data-make-empty hidden>No saves are recorded yet. Load a save in the game to start one.</p>
+    <div data-make-form hidden>
     <p class="pt-copy-intro">Choose a save you are not playing (only saves with halted or expired sessions are listed), name the copy, then review it before it is saved.</p>
     <div class="impact-picker">
         <label>Save<select data-impact-id disabled></select></label>
@@ -46,18 +50,19 @@
     <p role="status" class="synth-status" data-status></p>
     <ol data-lines></ol>
     <button type="button" data-next hidden>Load more replies</button>
+    </div>
 </section>
 
 <section class="pt-copy-section" aria-labelledby="pt-saves-title">
     <h2 id="pt-saves-title" class="pt-copy-heading">Saves</h2>
-    <p class="synth-status" data-saves-status role="status">Loading saves…</p>
+    <p class="pt-copy-empty" data-saves-status data-empty-text="No saves." role="status">Loading saves…</p>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saves" data-saves-region hidden>
         <table class="synth-table control-table">
             <thead><tr><th scope="col">Save</th><th scope="col">Saved</th><th scope="col">Contents</th><th scope="col">Notes</th></tr></thead>
             <tbody data-rows></tbody>
         </table>
     </div>
-    <div class="pt-copy-pager" role="group" aria-label="Save pages">
+    <div class="pt-copy-pager" role="group" aria-label="Save pages" data-saves-pager hidden>
         <button type="button" data-saves-prev>Previous</button>
         <button type="button" data-saves-next>Next</button>
     </div>
@@ -65,6 +70,8 @@
 
 <section class="pt-copy-section" aria-labelledby="pt-copies-title">
     <h2 id="pt-copies-title" class="pt-copy-heading">Copies</h2>
+    <p class="pt-copy-empty" data-copies-empty hidden>No copies yet.</p>
+    <div data-copies-form>
     <p class="pt-copy-intro">To restore, choose the same save under Make A Copy and a copy here. Enter a name there for the undo copy. Restore replaces the copied sets, including rows added since the copy; it never changes history, schedules or game saves. Restore a bookmark, then load that same save.</p>
     <div class="impact-picker">
         <label>Copy<select data-archive></select></label>
@@ -73,12 +80,12 @@
         <button type="button" data-copy disabled>Review transcript copy</button>
         <button type="button" data-restore disabled>Review restore</button>
     </div>
+    </div>
 </section>
 
 <section class="pt-copy-section" aria-labelledby="pt-recovery-title">
     <h2 id="pt-recovery-title" class="pt-copy-heading">Recovery</h2>
-    <p class="pt-copy-intro">SYNTH does not move deleted copies to a recovery list yet.</p>
-    <p class="pt-copy-empty">No deleted copies.</p>
+    <p class="pt-copy-empty">This server did not report deleted copies, so none can be recovered from here.</p>
 </section>
 
 <section class="pt-copy-section" aria-labelledby="pt-timelines-title">
