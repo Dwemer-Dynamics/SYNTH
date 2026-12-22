@@ -1,5 +1,5 @@
 {#
-  World > Characters > Narration (/ui/configuration?tab=narrator): the narrator's settings, chevo's narrator page in SYNTH
+  World > Characters > Narrators (/ui/configuration?tab=narration): the narrator's settings, chevo's narrator page in SYNTH
   form (R13b). ui/assets/narrator.js reads GET /api/v1/narrator/settings and saves the changed fields with one
   PATCH /api/v1/narrator/settings (edit API write gate); the server checks every field and mirrors the narration switches
   into the general settings, as the classic page did. Narration prompts open in the Prompts Manager. Narrator actions
@@ -44,7 +44,7 @@
         <fieldset data-private-actions>
             <legend>Narrator Actions</legend>
             <label><input type="checkbox" name="narrator_actions_enabled" checked> Allow this narrator to suggest game actions</label>
-            <p class="synth-muted">Only actions enabled in the <a href="{{ ui_base_path }}/configuration?tab=actioncatalog" target="_blank" rel="noopener">Action Catalog</a> are available. You still confirm each action in game.</p>
+            <p class="synth-muted">Only actions enabled in the <a href="{{ ui_base_path }}/configuration?tab=actions" target="_blank" rel="noopener">Action Catalog</a> are available. You still confirm each action in game.</p>
             <p class="synth-muted" data-private-actions-off hidden>All private narrator actions are off in the Action Catalog.</p>
         </fieldset>
         <label data-object-hint hidden>Object Hint <input type="text" name="object_hint" maxlength="200" placeholder="What the object is, for example a Vault-Tec wall terminal"></label>

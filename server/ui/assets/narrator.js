@@ -271,7 +271,7 @@ SynthUi.page('narrator', ctx => {
     };
     privateForm.elements.scope.addEventListener('change', showScope);
     const privateDirty = () => baseline && !same(baseline, privateValues());
-    const recordUrl = id => url.ui('/configuration', {tab: 'narrator', narrator_definition: id}) + '#private-narrators';
+    const recordUrl = id => url.ui('/configuration', {tab: 'narration', narrator_definition: id}) + '#private-narrators';
     const filterDirectory = () => {
         const term = search.value.trim().toLowerCase();
         let count = 0;

@@ -61,7 +61,7 @@ SynthUi.page('action-catalog', ctx => {
 
     // The address keeps the filters and the checked NPC, so a reload or a shared link shows the same view.
     const remember = () => {
-        const address = url.ui('/configuration', {tab: 'actioncatalog', q: state.q, family: state.family, show: state.state, as: state.scope,
+        const address = url.ui('/configuration', {tab: 'actions', q: state.q, family: state.family, show: state.state, as: state.scope,
             npc: state.npc, npc_as: state.npc && state.npcScope !== 'npc' ? state.npcScope : ''});
         window.history.replaceState(null, '', address);
     };

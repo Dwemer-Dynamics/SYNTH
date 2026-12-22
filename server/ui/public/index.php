@@ -155,25 +155,30 @@ $connectorPage = static fn (string $tab, string $entity, string $kind, string $n
     'template' => 'connectors.twig', 'menu' => 'settings', 'tab' => $tab, 'no_store' => true,
     'vars' => ['connector' => ['entity' => $entity, 'kind' => $kind, 'tab' => $tab, 'note' => $note]],
 ];
+// A CHIM 4 page not ported yet: its tab and header over one empty card (placeholder.twig) until its lane replaces it.
+$placeholderPage = static fn (string $menu, string $tab, string $title, string $note): array => [
+    'template' => 'placeholder.twig', 'menu' => $menu, 'tab' => $tab,
+    'vars' => ['placeholder' => ['title' => $title, 'note' => $note]],
+];
 $configurationPages = [
     'llm' => $connectorPage('llm', 'llm-connector', 'LLM', 'The language models that write SYNTH dialogue.'),
     'ttscfg' => $connectorPage('ttscfg', 'tts-connector', 'TTS', 'The text-to-speech services that voice dialogue.'),
     'sttcfg' => $connectorPage('sttcfg', 'stt-connector', 'STT', 'The speech-to-text services that turn push-to-talk into text.'),
-    'pipvision' => $connectorPage('pipvision', 'itt-connector', 'ITT', 'The image-to-text services behind PipVision.'),
+    'ittcfg' => $connectorPage('ittcfg', 'itt-connector', 'ITT', 'The image-to-text services behind PipVision.'),
+    'musiccfg' => $placeholderPage('settings', 'musiccfg', 'Music', 'Music connectors for songs'),
     'keys' => ['template' => 'keys.twig', 'menu' => 'settings', 'tab' => 'keys', 'no_store' => true, 'loader' => 'apiKeyTestToken'],
-    // C01b: the named NPC chat modes and their global selection, over /api/v1/edit/chat-mode.
-    'chatmodes' => ['template' => 'chat-modes.twig', 'menu' => 'settings', 'tab' => 'chatmodes', 'no_store' => true],
     // The library pages (P38): World > Characters and World > Places & Lore.
     'factions' => ['template' => 'factions.twig', 'menu' => 'world', 'tab' => 'factions', 'no_store' => true],
     'npcbio' => ['template' => 'biographies.twig', 'menu' => 'world', 'tab' => 'npcbio', 'no_store' => true],
     'worldknowledge' => ['template' => 'worldknowledge.twig', 'menu' => 'world', 'tab' => 'worldknowledge', 'no_store' => true],
     'items' => ['template' => 'descriptions.twig', 'menu' => 'world', 'tab' => 'items', 'no_store' => true],
+    'animations' => $placeholderPage('world', 'animations', 'Animations', 'The Fallout 4 animations NPCs can play'),
     // P40: the Player page (background, diary, quests and reads). Its Settings tab is also the Playthrough menu's first.
     'player' => ['template' => 'player.twig', 'menu' => 'playthrough', 'tab' => 'player', 'no_store' => true],
     // P41: the location catalog, read from /api/v1/locations/catalog. World > Places & Lore, as in chevo.
     'locations' => ['template' => 'locations.twig', 'menu' => 'world', 'tab' => 'locations', 'no_store' => true],
     // P42: the read-only Action Catalog over the action registry (managers/ActionsManager/ActionCatalog).
-    'actioncatalog' => ['template' => 'action-catalog.twig', 'menu' => 'world', 'tab' => 'actioncatalog', 'no_store' => true],
+    'actions' => ['template' => 'action-catalog.twig', 'menu' => 'world', 'tab' => 'actions', 'no_store' => true],
     // P39: the NPC list and editor over the edit API. World > Characters, as in chevo.
     'npc' => ['template' => 'npcs.twig', 'menu' => 'world', 'tab' => 'npc', 'no_store' => true],
     // P35: Settings (five categories over /api/v1/edit/config), Profiles (/api/v1/edit/profile) and the Prompts Manager
@@ -184,36 +189,27 @@ $configurationPages = [
     // R13b: the last classic Settings and World pages.
     'automations' => ['template' => 'automations.twig', 'menu' => 'settings', 'tab' => 'automations', 'no_store' => true],
     'serverplugins' => ['template' => 'server-plugins.twig', 'menu' => 'settings', 'tab' => 'serverplugins', 'no_store' => true],
-    'extensions' => ['template' => 'extensions.twig', 'menu' => 'settings', 'tab' => 'extensions', 'no_store' => true],
-    'narrator' => ['template' => 'narrator.twig', 'menu' => 'world', 'tab' => 'narrator', 'no_store' => true],
+    'narration' => ['template' => 'narrator.twig', 'menu' => 'world', 'tab' => 'narration', 'no_store' => true],
 ];
 $sectionPages = [
     // Home is the section's page with no tab (/?section=home, P40).
     'home' => ['' => ['template' => 'home.twig', 'menu' => 'home', 'no_store' => true]],
-    // P37: the Roleplay pages. Event Log (with delete and undo) and its Adventure view; tabs not here open their legacy page.
+    // P37: the Roleplay pages. Events (with delete and undo); tabs not here open their legacy page.
     'roleplay' => [
-        'eventlog' => ['template' => 'roleplay-events.twig', 'menu' => 'playthrough', 'tab' => 'eventlog', 'no_store' => true],
-        'adventure' => ['template' => 'roleplay-adventure.twig', 'menu' => 'playthrough', 'tab' => 'adventure', 'no_store' => true],
+        'events' => ['template' => 'roleplay-events.twig', 'menu' => 'playthrough', 'tab' => 'events', 'no_store' => true],
         // P37b: AI Responses (ratings, review, Explain on click) and Memories (over P10's memory-edits).
         'responselog' => ['template' => 'roleplay-responses.twig', 'menu' => 'playthrough', 'tab' => 'responselog', 'no_store' => true],
         'memory' => ['template' => 'roleplay-memories.twig', 'menu' => 'playthrough', 'tab' => 'memory', 'no_store' => true],
-        // P37c: the diary books (marks the Diaries menu, as its tab always has) and the PipVision gallery.
-        'diaries' => ['template' => 'roleplay-diaries.twig', 'menu' => 'diaries', 'tab' => 'diaries', 'no_store' => true],
+        // P37c: the diary books, Songs (not ported yet) and the PipVision gallery.
+        'diaries' => ['template' => 'roleplay-diaries.twig', 'menu' => 'playthrough', 'tab' => 'diaries', 'no_store' => true],
+        'bardsongs' => $placeholderPage('playthrough', 'bardsongs', 'Songs', 'Songs performed in your playthrough, with lyrics and audio'),
         'pipvision' => ['template' => 'roleplay-pipvision.twig', 'menu' => 'playthrough', 'tab' => 'pipvision', 'no_store' => true],
-        // R13d: the diary archive (formerly ui/diaries.php), the Diaries menu's second tab.
-        'diaryarchive' => ['template' => 'roleplay-diary-archive.twig', 'menu' => 'diaries', 'tab' => 'diaryarchive', 'no_store' => true],
-        // R13e: the diary calendar (the classic diary log's Fallout calendar view).
-        'diarycalendar' => ['template' => 'roleplay-diary-calendar.twig', 'menu' => 'diaries', 'tab' => 'diarycalendar', 'no_store' => true],
         // P23: the AI Quest Manager, over /api/v1/edit/quests (managers/QuestManager/AuthoredQuests).
         'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
         // P28: Background Life's roster, over /api/v1/edit/bgl (managers/BglManager).
-        'bgl' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'bgl', 'no_store' => true],
-        'bglhistory' => ['template' => 'roleplay-bgl-history.twig', 'menu' => 'playthrough', 'tab' => 'bglhistory', 'no_store' => true],
-        // P32: the Background Life map, over /api/v1/edit/bgl/{pt}/map (managers/BglManager/BglMap.php).
-        'bglmap' => ['template' => 'roleplay-bgl-map.twig', 'menu' => 'playthrough', 'tab' => 'bglmap', 'no_store' => true],
+        'backgroundlife' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'backgroundlife', 'no_store' => true],
     ],
     'control' => [
-        'health' => ['template' => 'control-health.twig', 'menu' => 'control', 'tab' => 'health', 'no_store' => true, 'loader' => 'serverBuild'],
         // P33a: the read-only views. Each page reads its rows from /api/v1 (control/* routes, or the edit API).
         'requests' => ['template' => 'control-request-logs.twig', 'menu' => 'control', 'tab' => 'requests', 'no_store' => true],
         'responses' => ['template' => 'control-response-queue.twig', 'menu' => 'control', 'tab' => 'responses', 'no_store' => true],
@@ -221,26 +217,24 @@ $sectionPages = [
         'cache' => ['template' => 'control-cache.twig', 'menu' => 'control', 'tab' => 'cache', 'no_store' => true],
         'rellogs' => ['template' => 'control-relationship-logs.twig', 'menu' => 'control', 'tab' => 'rellogs', 'no_store' => true],
         'worldknowledgeaudit' => ['template' => 'control-worldknowledge-audit.twig', 'menu' => 'control', 'tab' => 'worldknowledgeaudit', 'no_store' => true],
+        'worldknowledgedynamic' => $placeholderPage('control', 'worldknowledgedynamic', 'Playthrough World Knowledge', 'What this save has learned from quest milestones and from play'),
         // P34: Server Logs and Diagnose, from /api/v1/control/server-logs.
         'srvlogs' => ['template' => 'control-server-logs.twig', 'menu' => 'control', 'tab' => 'srvlogs', 'no_store' => true],
-        // R13b: the authored relationships editor and the read-only playthrough list (snapshots stay paused).
-        'relationships' => ['template' => 'control-relationships.twig', 'menu' => 'control', 'tab' => 'relationships', 'no_store' => true],
-        'playthrough' => ['template' => 'control-playthroughs.twig', 'menu' => 'control', 'tab' => 'playthrough', 'no_store' => true],
-        // R13d: the image gallery (formerly ui/image_gallery.php).
-        'gallery' => ['template' => 'control-gallery.twig', 'menu' => 'control', 'tab' => 'gallery', 'no_store' => true],
+        // R13b: Manage Saves, the read-only playthrough list (snapshots stay paused).
+        'storage' => ['template' => 'control-playthroughs.twig', 'menu' => 'control', 'tab' => 'storage', 'no_store' => true],
         // P44: the Database page (backups, restore, maintenance, reset) over /api/v1/edit/database.
         'database' => ['template' => 'control-database.twig', 'menu' => 'control', 'tab' => 'database', 'no_store' => true],
     ],
 ];
 // TTS Studio (/tts-studio?tab=, P43): one page for every tab of ui/nav.php's studio row; the studioTab loader picks it.
-$studioPage = ['template' => 'tts-studio.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true, 'loader' => 'studioTab'];
+$studioPage = ['template' => 'tts-studio.twig', 'menu' => 'settings', 'tab' => 'ttscfg', 'no_store' => true, 'loader' => 'studioTab'];
 
 // Where a tab with no page above lives: the ui/nav.php list that holds the section's tabs and the section's default
 // page. A known tab opens its own href (a classic page); anything else (an unknown or retired tab) the default page.
 $legacyHomes = [
     'configuration' => ['list' => 'hub', 'home' => '/configuration?tab=npc'],
     'home' => ['list' => null, 'home' => '/?section=home'],
-    'roleplay' => ['list' => 'roleplay', 'home' => '/?section=roleplay&tab=eventlog'],
+    'roleplay' => ['list' => 'roleplay', 'home' => '/?section=roleplay&tab=events'],
     'control' => ['list' => 'control', 'home' => '/?section=control&tab=srvlogs'],
     'tts-studio' => ['list' => 'hub', 'home' => '/tts-studio?tab=samples'],
 ];
@@ -290,13 +284,6 @@ $dataLoaders = [
         }
 
         return ['vars' => ['key_test_token' => $token], 'no_store' => true];
-    },
-    // The running server's build (.version_number.txt), shown under System Health.
-    'serverBuild' => static function (): array {
-        $file = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.version_number.txt';
-        $build = is_file($file) ? trim((string) file_get_contents($file, false, null, 0, 200)) : '';
-
-        return ['vars' => ['server_build' => preg_match('/^[A-Za-z0-9._+ -]{1,64}$/', $build) === 1 ? $build : '']];
     },
     // The Settings and Profiles pages' labels: each declared setting's display name (lib/settings.php, the names the
     // classic pages show) and the Context Selections choices with their defaults. Read from code and conf_schema.json
@@ -448,12 +435,12 @@ $app->get('/tts-studio', static function (ServerRequestInterface $request, Respo
 
 // Keep the Studio form and its dashboard token out of shared caches.
 $app->get('/tts-studio/fillers', static function (ServerRequestInterface $request, ResponseInterface $response) use ($renderPage): ResponseInterface {
-    return $renderPage($request, $response, ['template' => 'tts-fillers.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true]);
+    return $renderPage($request, $response, ['template' => 'tts-fillers.twig', 'menu' => 'settings', 'tab' => 'ttscfg', 'no_store' => true]);
 });
 
 // TTS Studio > Pronunciations (P43): the rule list and editor over /api/v1/tts/pronunciations.
 $app->get('/tts-studio/pronunciations', static function (ServerRequestInterface $request, ResponseInterface $response) use ($renderPage): ResponseInterface {
-    return $renderPage($request, $response, ['template' => 'pronunciations.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true]);
+    return $renderPage($request, $response, ['template' => 'pronunciations.twig', 'menu' => 'settings', 'tab' => 'ttscfg', 'no_store' => true]);
 });
 // The read-only record browser of one generic edit API entity (EntityCatalog). The name is checked against the
 // catalog here, so an unknown entity is a plain 404 and never reaches the page; the page reads /api/v1/edit itself.

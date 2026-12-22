@@ -141,7 +141,7 @@
 }
 
 @media (max-width: 760px) {
-    .connectors-page:is(.connectors-ttscfg, .connectors-pipvision) .synth-page-head .synth-page-head-note {
+    .connectors-page:is(.connectors-ttscfg, .connectors-ittcfg) .synth-page-head .synth-page-head-note {
         font-family: Arial, sans-serif;
     }
 }

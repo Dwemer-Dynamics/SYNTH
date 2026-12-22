@@ -1,5 +1,5 @@
 {#
-  Playthrough > Event Log (/ui/?section=roleplay&tab=eventlog): every line core_context_event holds, newest first, from the
+  Playthrough > Events (/ui/?section=roleplay&tab=events): every line core_context_event holds, newest first, from the
   read-only edit API (/api/v1/edit/context-event) and the type list (/api/v1/roleplay/event-types). Lines can be deleted
   (one row, chosen rows or the newest 5 to 100) through /api/v1/edit/event-edits; each delete can be undone for 30 days, from the
   bar that follows it or from Recently deleted. Delete all events (typed confirmation, not undoable) and the saved hidden
@@ -15,7 +15,6 @@
     <label>Search<input type="search" name="q" maxlength="200"></label>
     <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
 </form>
-{% include 'components/roleplay-views.twig' with {view: 'events'} %}
 <div class="synth-toolbar roleplay-event-tools">
     <div class="synth-toolbar roleplay-edit-bar">
         <button type="button" class="danger" data-delete-selected disabled>Delete selected</button>

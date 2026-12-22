@@ -1,5 +1,5 @@
 {#
-  Playthrough > Background Life (/ui/?section=roleplay&tab=bgl), the first slice of chevo's Background Life page: the
+  Playthrough > Background Life (/ui/?section=roleplay&tab=backgroundlife), the first slice of chevo's Background Life page: the
   roster of one playthrough, where each NPC is now, its newest thoughts, diary entries and letters, what it does with its
   days (drive mode, job, shop and purse), and the player's own enrolment and removal. Reads and writes go
   through /api/v1/edit/bgl/{pt} (managers/BglManager). ui/assets/bgl-roster.js fills it.
@@ -14,7 +14,6 @@
     <label>Add an NPC<select name="npc" data-npc></select></label>
     <button type="submit" data-enroll>Add to roster</button>
     <span class="synth-muted" data-switches></span>
-    <a data-history hidden target="_blank" rel="noopener">All history</a>
 </form>
 <p class="synth-status" data-status role="status">Loading the roster…</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Background Life roster" data-region hidden>

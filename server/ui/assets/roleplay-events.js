@@ -35,11 +35,11 @@ SynthUi.page('roleplay-events', ctx => {
         offset: whole('offset', 0),
     };
     const filtered = Boolean(state.type || state.q);
-    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'eventlog', ...state, limit: state.limit === 50 ? '' : state.limit, offset: '', ...changes});
+    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'events', ...state, limit: state.limit === 50 ? '' : state.limit, offset: '', ...changes});
 
     form.elements.q.value = state.q;
     const clear = root.querySelector('[data-clear]');
-    clear.href = url.ui('/', {section: 'roleplay', tab: 'eventlog'});
+    clear.href = url.ui('/', {section: 'roleplay', tab: 'events'});
     clear.hidden = !filtered;
     form.addEventListener('submit', event => {
         event.preventDefault();

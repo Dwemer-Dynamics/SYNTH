@@ -16,27 +16,23 @@ document.addEventListener('synth:menu-help', function () {
         ['Events', 'Review events in this playthrough.'],
         ['AI Responses', 'Review generated dialogue.'],
         ['Memories', 'Browse remembered events.'],
-        ['SYNTH Diaries', 'Read diary entries.'],
-        ['Diary Calendar', 'Find diary entries by date.'],
-        ['Active Quests', 'Check current quests.'],
-        ['Background Life Map', 'Locate background activity on the map.'],
-        ['Narration', 'Find narrator settings.'],
+        ['Diaries', 'Read diary entries.'],
+        ['Player', 'Check your character, quests and voice.'],
+        ['Background Life', 'Follow NPCs living their own day.'],
+        ['Narrators', 'Find narrator settings.'],
         ['Profiles', 'Find character profiles.'],
         ['NPC Biographies', 'Browse character backgrounds.'],
         ['Locations', 'Browse known places.'],
-        ['Action Catalog', 'Review available actions.'],
+        ['Actions', 'Review available actions.'],
         ['LLM', 'Find language model settings.'],
         ['TTS', 'Find text-to-speech settings.'],
-        ['TTS Studio', 'Find voice samples and pronunciations.'],
         ['STT', 'Find speech recognition settings.'],
         ['API Keys', 'Find provider credentials settings.'],
-        ['Chat Modes', 'Choose the model for NPC replies.'],
         ['Automations', 'Review routines, commitments and social visits.'],
         ['Server Plugins', 'Browse installed server plugins.'],
         ['Server Logs', 'Find server errors and warnings.'],
-        ['System Health', 'Check server health, version and build.'],
         ['Cost Breakdown', 'Review usage costs.'],
-        ['Playthrough Manager', 'Find saved playthroughs.']
+        ['Manage Saves', 'Find saved playthroughs.']
     ]);
 
     // Closed details still contain available pages. Use the menu whose summary is on screen.
@@ -100,7 +96,7 @@ document.addEventListener('synth:menu-help', function () {
     // Do not expose an unstyled control if the stylesheet fails.
     var stylesheet = fragment.querySelector('link');
     stylesheet.addEventListener('load', function () {
-        nav.prepend(toggle);
+        nav.append(toggle);
         root.hidden = false;
     }, {once: true});
     document.body.appendChild(fragment);

@@ -84,7 +84,7 @@ SynthUi.page('home', ctx => {
         if (!answer) {
             tile('server', 'error', 'No answer', 'The health check did not answer');
             tile('db', 'error', 'Unknown');
-            alert('server', 'error', 'The server health check failed.', 'Open System Health for details.', '/?section=control&tab=health', 'System Health');
+            alert('server', 'error', 'The server health check failed.', 'Open Server Logs for details.', '/?section=control&tab=srvlogs', 'Server Logs');
             return;
         }
         const worker = data.background_processor === true;
@@ -94,10 +94,10 @@ SynthUi.page('home', ctx => {
             tile('db', data.schema === true ? 'ok' : 'warn', 'Connected', data.schema === true ? 'Schema current' : 'Schema ' + (data.schema_migrations || 'not current'));
         } else {
             tile('db', 'error', 'Unavailable', 'SYNTH cannot reach PostgreSQL');
-            alert('db', 'error', 'The database is unavailable.', 'Start PostgreSQL, then refresh.', '/?section=control&tab=health', 'System Health');
+            alert('db', 'error', 'The database is unavailable.', 'Start PostgreSQL, then refresh.', '/?section=control&tab=srvlogs', 'Server Logs');
         }
         if (data.status !== 'ok' && data.database === true) {
-            alert('server', 'warn', 'The server reports a degraded state.', String(data.error || ''), '/?section=control&tab=health', 'System Health');
+            alert('server', 'warn', 'The server reports a degraded state.', String(data.error || ''), '/?section=control&tab=srvlogs', 'Server Logs');
         }
     };
 
@@ -221,7 +221,7 @@ SynthUi.page('home', ctx => {
         $('[data-home-activity]').textContent = last ? 'Last event ' + ago(last) : '';
         if (!last) {
             tile('game', 'warn', 'No events yet', 'Load a save in Fallout 4');
-            alert('game', 'warn', 'No game events recorded yet.', 'Start Fallout 4 with SYNTH installed and load a save.', '/?section=roleplay&tab=eventlog', 'Event Log');
+            alert('game', 'warn', 'No game events recorded yet.', 'Start Fallout 4 with SYNTH installed and load a save.', '/?section=roleplay&tab=events', 'Event Log');
         } else {
             const recent = Date.now() / 1000 - last < 900;
             tile('game', recent ? 'ok' : 'off', recent ? 'Connected' : 'Idle', 'Last event ' + ago(last));

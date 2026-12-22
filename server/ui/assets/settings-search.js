@@ -17,7 +17,7 @@
     let promptSource;
     let pluginSource;
     const connectors = new Map();
-    const tabs = new Map([['llm', 'llm'], ['ttscfg', 'tts'], ['sttcfg', 'stt'], ['pipvision', 'itt']]);
+    const tabs = new Map([['llm', 'llm'], ['ttscfg', 'tts'], ['sttcfg', 'stt'], ['ittcfg', 'itt']]);
 
     const available = link =>
         link.matches('.synth-top-all a.synth-top-item[href]') && link.isConnected &&

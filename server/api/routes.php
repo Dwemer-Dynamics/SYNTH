@@ -119,10 +119,6 @@ $synthApiRoutes = [
     'roleplay/diaries' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     'roleplay/pipvision' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     'roleplay/looks' => [['GET', 'HEAD'], 'roleplay/reads.php'],
-    // The Diary Archive (R13d): the written diaries with their author, playthrough and text filters.
-    'roleplay/diary-archive' => [['GET', 'HEAD'], 'roleplay/reads.php'],
-    // The diary calendar (R13e): the Fallout days with diary entries, and one day's entries.
-    'roleplay/diary-calendar' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     // The Roleplay pages' CSV downloads (R13c): AI Responses and the Adventure journal.
     'roleplay/responses.csv' => [['GET'], 'roleplay/exports.php'],
     'roleplay/adventure.csv' => [['GET'], 'roleplay/exports.php'],

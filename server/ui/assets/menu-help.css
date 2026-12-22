@@ -1,11 +1,11 @@
-/** Leave room for the menu help title when the fallback font is wider than Monofonto. */
-@media (min-width: 1001px) and (max-width: 1399px) {
-    .synth-top-nav .synth-top-icon { display: none; }
-    .synth-top-nav .synth-top-link { padding-inline: 6px; letter-spacing: 0; }
+/** Menu help sits at the bar's right end, outside the centred Assistant, logo and menus, so they never move between
+    pages that have it and pages that do not. Below 1000px it follows the Pages menu. */
+.synth-top-nav > .synth-help-toggle { position: absolute; top: 0; right: 18px; }
+@media (max-width: 1299px) {
+    .synth-top-nav > .synth-help-toggle .synth-help-label { display: none; }
 }
-@media (max-width: 480px) {
-    .synth-top-nav .synth-top-link { padding-inline: 3px; letter-spacing: 0; }
-    .synth-top-nav .synth-brand-wordmark { display: none; }
+@media (max-width: 1000px) {
+    .synth-top-nav > .synth-help-toggle { position: static; }
 }
 .synth-help-toggle {
     anchor-name: --synth-help-toggle;
@@ -23,10 +23,10 @@
     white-space: nowrap;
     cursor: pointer;
 }
-.synth-help-toggle::after {
+.synth-help-toggle::before {
     content: "";
     height: 36px;
-    border-right: 1px solid currentColor;
+    border-left: 1px solid currentColor;
 }
 .synth-help-toggle:hover,
 body:has(#synth-menu-help:popover-open) .synth-help-toggle {
@@ -42,8 +42,8 @@ body:has(#synth-menu-help:popover-open) .synth-help-toggle {
     flex-direction: column;
     gap: 8px;
     box-sizing: border-box;
-    inset: calc(var(--synth-bar-height, 64px) + 6px) auto auto max(10px, var(--synth-page-gutter, 10px));
-    left: anchor(--synth-help-toggle left, 10px);
+    inset: calc(var(--synth-bar-height, 64px) + 6px) max(10px, var(--synth-page-gutter, 10px)) auto auto;
+    right: anchor(--synth-help-toggle right, 10px);
     margin: 0;
     width: min(370px, calc(100vw - 20px));
     max-height: min(580px, calc(100dvh - var(--synth-bar-height, 64px) - 14px));
