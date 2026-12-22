@@ -149,6 +149,9 @@ The Dialectic parity experience remains the target in VR, with these adaptations
 
 - Typed text remains available as a desktop/debug fallback, not the primary VR interaction.
 - Push-to-talk binds to a semantic VR action, with keyboard fallback for development.
+  Status (V04): implemented, headset proof pending. `[VRInput]` in `client/src/fallout/vr/VrInput.cpp`
+  reads OpenVR logical buttons from the game's runtime for PushToTalk, Cancel, Halt, ContinueSpeaking,
+  Confirm and Decline, plus VoiceTarget and the open mic proximity pause. See README-vr.txt.
 - Controller family/handedness is resolved at runtime. Do not persist raw device indices or assume
   Oculus Touch, Index, WMR, or Vive button numbers are interchangeable.
 - Open-mic VAD remains disabled by default and must suspend during loading, system overlays, menus,
